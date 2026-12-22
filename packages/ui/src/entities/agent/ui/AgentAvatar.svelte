@@ -1,3 +1,14 @@
+<script lang="ts" module>
+  const HOUSE_DROP_BY_ACCESSORY: Partial<Record<AgentAccessory, number>> = {
+    tuft: 3.4,
+    leaf: 4,
+    mortarboard: 4.6,
+    beret: 4.6,
+    strawHat: 4.6,
+    headphones: 3.2,
+  }
+</script>
+
 <script lang="ts">
   import { cn } from '#shared/lib/utils.js'
   import {
@@ -5,7 +16,9 @@
     defaultProp,
     isHome,
     scaleOf,
-    type AgentColor,
+    wearsHat,
+    type AgentAccessory,
+    type AgentIdentity,
     type AgentMark,
     type AgentPose,
     type AgentProp,
@@ -15,6 +28,8 @@
 
   let {
     color,
+    plumage,
+    accessory,
     pose = 'idle',
     prop,
     mark,
@@ -22,8 +37,7 @@
     badge = true,
     label,
     class: className,
-  }: {
-    color: AgentColor
+  }: AgentIdentity & {
     pose?: AgentPose
     prop?: AgentProp | null
     mark?: AgentMark
@@ -35,13 +49,17 @@
 
   const discClip = $props.id()
 
-  const home = $derived(isHome(pose))
   const tiny = $derived(size <= 20)
-  const held = $derived(
-    size <= 20 ? undefined : prop === undefined ? defaultProp(pose) : (prop ?? undefined),
+  const stance = $derived(
+    wearsHat(accessory)
+      ? `translate(2 1.6) scale(${scaleOf(pose) * 0.95})`
+      : `translate(2.2 0.2) scale(${scaleOf(pose)})`,
   )
-  const shownMark = $derived(size > 20 ? mark : undefined)
-  const badgeKind = $derived(badge && size > 20 && held === undefined ? badgeOf(pose) : undefined)
+  const held = $derived.by(() => {
+    if (tiny || prop === null) return undefined
+    return prop ?? defaultProp(pose)
+  })
+  const badgeKind = $derived(badge && !tiny && held === undefined ? badgeOf(pose) : undefined)
 </script>
 
 <span
@@ -57,27 +75,29 @@
     <defs>
       <clipPath id={discClip}><circle r="20" /></clipPath>
     </defs>
-    <circle r="20" class="fill" />
+    <circle r="20" class="backdrop" />
     <g clip-path={`url(#${discClip})`}>
-      {#if home}
-        <g transform="translate(-27.8,-29.5) scale(.5)">
-          <Birdhouse {color} tint />
-        </g>
-        {#if pose === 'sleep' && size > 20}
-          <g class="z">
-            <text x="4.2" y=".6">z</text>
-            <text x="7.6" y="-4.2">z</text>
-            <text x="10.6" y="-8.6">z</text>
+      {#if isHome(pose)}
+        <g transform={`translate(0 ${HOUSE_DROP_BY_ACCESSORY[accessory] ?? 0})`}>
+          <g transform="translate(-27.8 -29.5) scale(0.5)">
+            <Birdhouse {color} {plumage} {accessory} tint />
           </g>
-        {/if}
+          {#if pose === 'sleep' && !tiny}
+            <g class="snore">
+              <text x="4.2" y="0.6">z</text>
+              <text x="7.6" y="-4.2">z</text>
+              <text x="10.6" y="-8.6">z</text>
+            </g>
+          {/if}
+        </g>
       {:else}
-        <g transform={`translate(2.2,.2) scale(${scaleOf(pose)})`}>
-          <Bird {color} {pose} prop={held} {tiny} />
+        <g transform={stance}>
+          <Bird {color} {plumage} {accessory} {pose} prop={held} {tiny} />
         </g>
       {/if}
     </g>
-    {#if shownMark}
-      <text class="mark" x="11" y="-10">{shownMark}</text>
+    {#if mark && !tiny}
+      <text class="mark" x="11" y="-10">{mark}</text>
     {/if}
   </svg>
   {#if badgeKind}
@@ -102,7 +122,7 @@
     height: 100%;
     overflow: hidden;
   }
-  .fill {
+  .backdrop {
     fill: color-mix(in oklab, var(--hue) 18%, var(--background));
   }
   .gray {
@@ -130,7 +150,7 @@
     background: #c42020;
   }
 
-  .z text {
+  .snore text {
     font: 600 7px var(--font-sans);
     fill: var(--bird-face);
     paint-order: stroke;
@@ -140,17 +160,17 @@
     opacity: 0;
     transform-box: fill-box;
     transform-origin: center;
-    animation: z 3s ease-out infinite;
+    animation: drift-up 3s ease-out infinite;
   }
-  .z text:nth-child(2) {
+  .snore text:nth-child(2) {
     font-size: 6px;
     animation-delay: 1s;
   }
-  .z text:nth-child(3) {
+  .snore text:nth-child(3) {
     font-size: 5px;
     animation-delay: 2s;
   }
-  @keyframes z {
+  @keyframes drift-up {
     0% {
       opacity: 0;
       transform: translate(-3px, 4px) scale(0.6);
@@ -165,7 +185,7 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .z text {
+    .snore text {
       animation: none;
       opacity: 1;
     }

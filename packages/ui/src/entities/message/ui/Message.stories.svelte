@@ -7,6 +7,8 @@
   const research: PeerSender = {
     name: 'research',
     color: 'violet',
+    plumage: 'longTailedTit',
+    accessory: 'mortarboard',
     pose: 'live',
   }
 

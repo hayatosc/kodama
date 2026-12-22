@@ -7,7 +7,8 @@ import m0005 from '../../../sql/durable-object/migrations/0005_agent_permissions
 import m0006 from '../../../sql/durable-object/migrations/0006_background_retained.sql?raw'
 import m0007 from '../../../sql/durable-object/migrations/0007_schedule_budget.sql?raw'
 import m0008 from '../../../sql/durable-object/migrations/0008_contact_wakes.sql?raw'
-import m0009 from '../../../sql/durable-object/migrations/0009_compacted_attachments.sql?raw'
+import m0009 from '../../../sql/durable-object/migrations/0009_agent_avatar.sql?raw'
+import m0010 from '../../../sql/durable-object/migrations/0010_compacted_attachments.sql?raw'
 
 export type LocalDb = DurableObjectStorage
 
@@ -21,7 +22,8 @@ export const localMigrations = [
   { name: '0006_background_retained.sql', sql: m0006 },
   { name: '0007_schedule_budget.sql', sql: m0007 },
   { name: '0008_contact_wakes.sql', sql: m0008 },
-  { name: '0009_compacted_attachments.sql', sql: m0009 },
+  { name: '0009_agent_avatar.sql', sql: m0009 },
+  { name: '0010_compacted_attachments.sql', sql: m0010 },
 ] as const
 
 export const LOCAL_MIGRATIONS_TABLE = '_kodama_migrations'

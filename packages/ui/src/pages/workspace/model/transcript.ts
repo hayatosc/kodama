@@ -1,7 +1,7 @@
 import { attachedInput, type AttachmentRef } from '@kodama/agents/events'
 import { formatToolDisplayName } from '#shared/lib/mcp.js'
 import { isRecord } from '#shared/lib/record.js'
-import type { AgentLook, AgentPose } from '#entities/agent/index.js'
+import type { AgentIdentity, AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
 import type { DraftFile } from '#features/compose-message/index.js'
 import type { AgentEvent, DeferredCallView, MemoryReport } from '@kodama/agents/protocol'
@@ -37,7 +37,7 @@ export type Outcome =
   | { status: 'done' }
   | { status: 'unanswered'; reason: string; inputEntryId?: number }
 
-type Flash = { look: Omit<AgentLook, 'color'>; until: number }
+type Flash = { look: Omit<AgentLook, keyof AgentIdentity>; until: number }
 
 export type AgentLive = {
   loaded: boolean
@@ -832,7 +832,7 @@ export function lookOf(
   live: AgentLive,
   at: number,
   rest: AgentPose = 'idle',
-): Omit<AgentLook, 'color'> {
+): Omit<AgentLook, keyof AgentIdentity> {
   if (live.running) {
     const tool = runningTool(live)
     if (tool !== undefined) {

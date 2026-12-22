@@ -100,6 +100,20 @@
 }
 
 :root {
+  --accessory-leaf: #8cbf67;
+  --accessory-leaf-dark: #6c9a4e;
+  --accessory-petal: #ffffff;
+  --accessory-petal-edge: #e6cfc4;
+  --accessory-gold: #f2bf4a;
+  --accessory-red: #e0626d;
+  --accessory-red-dark: #bf4a57;
+  --accessory-navy: #40425c;
+  --accessory-navy-dark: #33354a;
+  --accessory-navy-light: #5a5d80;
+  --accessory-cushion: #f0888f;
+  --accessory-straw: #ecc877;
+  --accessory-straw-dark: #e2b85e;
+  --accessory-straw-light: #f3d791;
   --spacing-1: 4px;
   --spacing-2: 8px;
   --spacing-3: 12px;

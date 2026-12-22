@@ -1,6 +1,7 @@
 import { command, query } from '$app/server'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
+import { AvatarChoiceSchema } from '#entities/agent/index.js'
 import { isServiceRefusal } from '#shared/api/failure.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { HISTORY_PAGE } from '../model/agent.js'
@@ -30,13 +31,19 @@ export const adminAgents = query(() => attempt(() => agentService().listAgents()
 export const agentPresets = query(() => attempt(() => agentService().listAgentPresets()))
 
 export const createAgent = command(
-  v.object({ requestId: RequestId, displayName: DisplayName, slug: v.optional(Slug) }),
-  ({ requestId, displayName, slug }) =>
+  v.object({
+    requestId: RequestId,
+    displayName: DisplayName,
+    slug: v.optional(Slug),
+    avatar: v.optional(AvatarChoiceSchema),
+  }),
+  ({ requestId, displayName, slug, avatar }) =>
     attempt(() =>
       agentService().createAgent({
         requestId,
         displayName,
         ...(slug === undefined ? {} : { slug }),
+        ...(avatar === undefined ? {} : { avatar }),
       }),
     ),
 )
@@ -107,6 +114,11 @@ export const renameAgent = command(
       }),
     )
   },
+)
+
+export const setAgentAvatar = command(
+  v.object({ agentId: AgentId, avatar: v.nullable(AvatarChoiceSchema) }),
+  ({ agentId, avatar }) => attempt(() => agentService().setAgentAvatar(agentId, avatar)),
 )
 
 const LifecycleAction = v.picklist(['pause', 'resume', 'archive', 'restore', 'delete'])

@@ -1,145 +1,338 @@
 <svelte:options namespace="svg" />
 
 <script lang="ts" module>
-  const BODY =
-    'M-14 3C-14-7-7.5-15 1.4-15 10.6-15 15.9-8.3 16 1.6 18.2 8.5 14.8 15.9 3.8 16.4-6.5 17.1-16 13.1-14 3Z'
-  const FACE =
-    'M-10.7-4.6C-8.5-7.5-4.9-8.7-2.1-8C.5-7.4 2.7-6.5 4.8-6.5C6.9-6.5 8-8.3 10.3-8.2C14.2-8 18.8 1.7 18.6 8.3C18.6 16.9 7.6 20.8-3.7 17.1C-13.2 14.6-13.6 7.6-7.2 2.3C-12.8 2.3-12.7-2-10.7-4.6Z'
-  const TAIL =
-    'M-11.9 7.9C-14.7 7.1-18.3 6.8-19.9 7.6-22.2 8.9-19.9 10.9-18 10.7L-10.3 10.7ZM-11.6 10.5C-14.2 10.4-17.4 10.8-18.5 12-20 13.7-17.8 14.5-16 13.8L-9.8 12.2Z'
-  const FEET =
-    'M-3.8 15.5v3M-3.8 16.7l-1.7 1.1M-3.8 16.7l1.7 1.1M7.2 15.4v2.9M7.2 16.5l-1.7 1.1M7.2 16.5l1.7 1.1'
-  const WING_FOLDED =
-    'M-11.7.2C-16.2 2.8-16.9 8.7-13 11.6-8.4 12.1-3.8 7.1-3.6 2.7-5.2-.3-8.7-.9-11.7.2Z'
-  const WING_RAISED =
-    'M-11.2 4.8C-15.7 3.2-20.8-2.5-19-6.6-16.1-7-10.4-2.3-8.4 1.1Q-6.8 5.9-11.2 4.8Z'
-  const WING_STRETCHED =
-    'M-10.8 3.5C-15.9-.4-18.2-8.9-15.8-14.4-13.1-14.1-9.1-6.9-7.8-.2Q-6.8 4.9-10.8 3.5Z'
-  const FAR_WING = 'M12.3 2C15.4-1.5 17.8-5.7 19.6-5.5 22.1-1.5 18.7 5.6 14.8 6.3Z'
+  const BODY = `
+    M -14 3
+    C -14 -7, -7.5 -15, 1.4 -15
+    C 10.6 -15, 15.9 -8.3, 16 1.6
+    C 18.2 8.5, 14.8 15.9, 3.8 16.4
+    C -6.5 17.1, -16 13.1, -14 3 Z
+  `
+  const TAIL = `
+    M -11.9 7.9
+    C -14.7 7.1, -18.3 6.8, -19.9 7.6
+    C -22.2 8.9, -19.9 10.9, -18 10.7
+    L -10.3 10.7 Z
+    M -11.6 10.5
+    C -14.2 10.4, -17.4 10.8, -18.5 12
+    C -20 13.7, -17.8 14.5, -16 13.8
+    L -9.8 12.2 Z
+  `
+  const WINGS = {
+    folded: `
+      M -11.7 0.2
+      C -16.2 2.8, -16.9 8.7, -13 11.6
+      C -8.4 12.1, -3.8 7.1, -3.6 2.7
+      C -5.2 -0.3, -8.7 -0.9, -11.7 0.2 Z
+    `,
+    raised: `
+      M -11.2 4.8
+      C -15.7 3.2, -20.8 -2.5, -19 -6.6
+      C -16.1 -7, -10.4 -2.3, -8.4 1.1
+      Q -6.8 5.9, -11.2 4.8 Z
+    `,
+    stretched: `
+      M -10.8 3.5
+      C -15.9 -0.4, -18.2 -8.9, -15.8 -14.4
+      C -13.1 -14.1, -9.1 -6.9, -7.8 -0.2
+      Q -6.8 4.9, -10.8 3.5 Z
+    `,
+  }
 </script>
 
 <script lang="ts">
   import {
     eyesOf,
     liftsWings,
-    type AgentColor,
+    type AgentIdentity,
     type AgentPose,
     type AgentProp,
   } from '../model/avatar.js'
+  import Accessory from './Accessory.svelte'
 
   let {
     color,
+    plumage,
+    accessory,
     pose = 'idle',
     prop,
     tiny = false,
-  }: {
-    color: AgentColor
+  }: AgentIdentity & {
     pose?: AgentPose
     prop?: AgentProp
     tiny?: boolean
   } = $props()
 
-  const faceClip = $props.id()
+  const bodyClip = $props.id()
 
-  const cap = $derived(`var(--agent-${color})`)
-  const dark = $derived(`oklch(from ${cap} calc(l * 0.78) c h)`)
-  const edge = $derived(`color-mix(in srgb, ${cap} 22%, #fffcf6)`)
-  const lifted = $derived(liftsWings(pose))
-  const wing = $derived(pose === 'stretch' ? WING_STRETCHED : lifted ? WING_RAISED : WING_FOLDED)
   const eyes = $derived(eyesOf(pose))
+  const wingsLifted = $derived(liftsWings(pose))
+  const wing = $derived.by(() => {
+    if (pose === 'stretch') return WINGS.stretched
+    return wingsLifted ? WINGS.raised : WINGS.folded
+  })
+  const belowBowTie = $derived(accessory === 'bowTie' ? 'translate(0 3.4)' : undefined)
 </script>
 
-{#snippet eye(mirrored: boolean)}
-  {#if eyes === 'closed'}
-    <path class="lid" d="M-1.3 0q1.3 1.4 2.6 0" />
-  {:else if eyes === 'happy'}
-    <path class="lid" d="M-1.3 .35q1.3-2.2 2.6 0" />
-  {:else if eyes === 'wide'}
-    <ellipse rx="1.65" ry="2" class="eye" />
-    <circle cx="-.45" cy="-.7" r=".46" class="hl" />
-  {:else if eyes === 'cross'}
-    <path class="lid" d="M-1.2-1.2 1.2 1.2M1.2-1.2-1.2 1.2" />
-  {:else if eyes === 'worried'}
-    <circle cy=".4" r="1.25" class="eye" />
-    <path class="lid" d={mirrored ? 'M1.5-2.9l-2.8 .9' : 'M-1.5-2.9l2.8 .9'} />
-  {:else}
-    <ellipse rx="1.35" ry="1.65" class="eye" />
-    <circle cx="-.4" cy="-.6" r=".36" class="hl" />
-  {/if}
-{/snippet}
-
-<g class={['bird', `p-${pose}`, tiny && 'tiny']} style:--hue-dark={dark} style:--hue-edge={edge}>
+<g
+  class={['bird', `pose-${pose}`, `plumage-${plumage}`, tiny && 'tiny']}
+  style:--hue={`var(--agent-${color})`}
+>
   <g class="breath">
-    <g class="bod">
-      <g class="tail">
-        <path d={TAIL} fill={cap} />
-        <path d={TAIL} fill={dark} opacity=".4" />
-      </g>
-      <path class="feet" d={FEET} />
-      {#if lifted}
-        <path d={FAR_WING} fill={dark} />
+    <g class="torso">
+      {@render tail()}
+      {@render feet()}
+      {#if wingsLifted}
+        {@render farWing()}
       {/if}
-      <path class="body-edge" d={BODY} fill={cap} />
-      <defs>
-        <clipPath id={faceClip}><path d={BODY} /></clipPath>
-      </defs>
-      <path class="facewhite" clip-path={`url(#${faceClip})`} d={FACE} />
-      <g class="wing">
-        <path d={wing} fill={cap} />
-        <path d={wing} fill={dark} opacity=".3" />
-        {#if !lifted}
-          <path class="featherlines" d="M-12.1 5.8q-.7 2.1-2 3.2M-8.6 6.2q-1 2.2-2.8 3.3" />
-        {/if}
-      </g>
+      {@render body()}
+      <Accessory {accessory} {tiny} />
+      {@render nearWing()}
       {#if prop === 'pen'}
-        <g>
-          <rect x=".5" y="3.8" width="10" height="8" rx="1.3" class="paper" />
-          <path class="ink" d="M2.2 6.5H8" />
-          <path class="ink ink-2" d="M2.2 9h4" />
-        </g>
+        {@render paper()}
       {/if}
-      <g>
-        <ellipse class="blush" cx="-3.3" cy="-.8" rx="1.65" ry="1.1" />
-        <ellipse class="blush" cx="11.2" cy="-1.1" rx="1.4" ry=".95" />
-        <g class="eyes">
-          <g transform="translate(-2.2,-3.8)">{@render eye(false)}</g>
-          <g transform="translate(10.2,-4) scale(.92)">{@render eye(true)}</g>
-        </g>
-        <g transform="translate(0,.65)">
-          <path class="beak" d="M1.4-2.3 6.5-3 8.3-2.1Q7.6 .5 5 .6 2.7 .8 1.4-2.3Z" />
-          <path class="beak-top" d="M1.4-2.3Q1.9-4.7 4.2-5.2 6.1-5.3 8.3-2.1L5.2-1.1Z" />
-          <path class="bill-line" d="M1.6-2.2 5.2-1.1 8.1-2" />
-        </g>
-        {#if prop === 'letter'}
-          <g transform="translate(1.5,3.5) rotate(-8)">
-            <rect width="12" height="8.4" rx="1.6" class="paper" />
-            <path d="M1 1.2l5 3.4 5-3.4" class="fold" />
-          </g>
-        {:else if prop === 'lens'}
-          <g transform="translate(-.6,.3)">
-            <path d="M-4.3 -.4l-3.6 4.5" class="handle" />
-            <circle cx="-1.6" cy="-4.1" r="4.4" class="glass" />
-          </g>
-        {:else if prop === 'pen'}
-          <g class="pen">
-            <path class="pen-body" d="M12.4 1.4L7.6 7.6" />
-            <path class="pen-tip" d="M7.6 7.6l-.9 1.5 1.6-.6z" />
-          </g>
-        {/if}
-      </g>
+      {@render face()}
+      {#if prop === 'letter'}
+        {@render letter()}
+      {:else if prop === 'lens'}
+        {@render lens()}
+      {:else if prop === 'pen'}
+        {@render pen()}
+      {/if}
     </g>
   </g>
 </g>
 
+{#snippet tail()}
+  <g class="tail">
+    <path class="hue" d={TAIL} />
+    <path class="hue-dark" d={TAIL} opacity="0.4" />
+  </g>
+{/snippet}
+
+{#snippet feet()}
+  <path
+    class="feet"
+    d="
+      M -3.8 15.5 v 3
+      M -3.8 16.7 l -1.7 1.1
+      M -3.8 16.7 l 1.7 1.1
+      M 7.2 15.4 v 2.9
+      M 7.2 16.5 l -1.7 1.1
+      M 7.2 16.5 l 1.7 1.1
+    "
+  />
+{/snippet}
+
+{#snippet body()}
+  <path class="body" d={BODY} />
+  <clipPath id={bodyClip}><path d={BODY} /></clipPath>
+  <g clip-path={`url(#${bodyClip})`}>{@render markings()}</g>
+{/snippet}
+
+{#snippet markings()}
+  {#if plumage === 'capped'}
+    <path
+      class="white"
+      d="
+        M -10.7 -4.6
+        C -8.5 -7.5, -4.9 -8.7, -2.1 -8
+        C 0.5 -7.4, 2.7 -6.5, 4.8 -6.5
+        C 6.9 -6.5, 8 -8.3, 10.3 -8.2
+        C 14.2 -8, 18.8 1.7, 18.6 8.3
+        C 18.6 16.9, 7.6 20.8, -3.7 17.1
+        C -13.2 14.6, -13.6 7.6, -7.2 2.3
+        C -12.8 2.3, -12.7 -2, -10.7 -4.6 Z
+      "
+    />
+  {:else if plumage === 'longTailedTit'}
+    <path
+      class="hue"
+      d="
+        M -16 -16
+        H -3
+        C -8 -12, -10.4 -7, -10.4 -1
+        C -10.4 4, -9 8, -10 18
+        H -20 Z
+      "
+    />
+  {:else if plumage === 'chick'}
+    <ellipse class="hue-pale" cx="4.2" cy="14.5" rx="12" ry="8.6" />
+  {:else if plumage === 'whitehead'}
+    <path
+      class="hue"
+      d="
+        M -20 -3
+        C -12 -2, -9 8.2, 3.4 8.8
+        C 11.6 9, 15 4.4, 20 -3
+        V 20
+        H -20 Z
+      "
+    />
+  {:else if plumage === 'barnOwl'}
+    <ellipse class="hue-pale" cx="4.2" cy="16" rx="11.5" ry="8.5" />
+    <path
+      class="white"
+      d="
+        M 4.2 -7.4
+        C 1.6 -11.6, -8.8 -11.4, -8.8 -3.6
+        C -8.8 2, 0.4 6.4, 4.2 7.4
+        C 8 6.4, 16.4 2, 16.4 -3.6
+        C 16.4 -11.4, 6.8 -11.6, 4.2 -7.4 Z
+      "
+    />
+  {/if}
+{/snippet}
+
+{#snippet nearWing()}
+  <g class="wing">
+    <path class="hue" d={wing} />
+    <path class="hue-dark" d={wing} opacity="0.3" />
+    {#if !wingsLifted}
+      <path
+        class="feather-lines"
+        d="
+          M -12.1 5.8 q -0.7 2.1, -2 3.2
+          M -8.6 6.2 q -1 2.2, -2.8 3.3
+        "
+      />
+    {/if}
+  </g>
+{/snippet}
+
+{#snippet farWing()}
+  <path
+    class="hue-dark"
+    d="
+      M 12.3 2
+      C 15.4 -1.5, 17.8 -5.7, 19.6 -5.5
+      C 22.1 -1.5, 18.7 5.6, 14.8 6.3 Z
+    "
+  />
+{/snippet}
+
+{#snippet face()}
+  <ellipse class="blush" cx="-3.3" cy="-0.8" rx="1.65" ry="1.1" />
+  <ellipse class="blush" cx="11.2" cy="-1.1" rx="1.4" ry="0.95" />
+  <g class="eyes">
+    <g transform="translate(-2.2 -3.8)">{@render eye('left')}</g>
+    <g transform="translate(10.2 -4) scale(0.92)">{@render eye('right')}</g>
+  </g>
+  <g transform="translate(0 0.65)">
+    <path
+      class="beak"
+      d="
+        M 1.4 -2.3
+        L 6.5 -3
+        L 8.3 -2.1
+        Q 7.6 0.5, 5 0.6
+        Q 2.7 0.8, 1.4 -2.3 Z
+      "
+    />
+    <path
+      class="beak-top"
+      d="
+        M 1.4 -2.3
+        Q 1.9 -4.7, 4.2 -5.2
+        Q 6.1 -5.3, 8.3 -2.1
+        L 5.2 -1.1 Z
+      "
+    />
+    <path class="beak-line" d="M 1.6 -2.2 L 5.2 -1.1 L 8.1 -2" />
+  </g>
+{/snippet}
+
+{#snippet eye(side: 'left' | 'right')}
+  {#if eyes === 'closed'}
+    <path class="eye-line" d="M -1.3 0 q 1.3 1.4, 2.6 0" />
+  {:else if eyes === 'happy'}
+    <path class="eye-line" d="M -1.3 0.35 q 1.3 -2.2, 2.6 0" />
+  {:else if eyes === 'wide'}
+    <ellipse class="eye" rx="1.65" ry="2" />
+    <circle class="eye-shine" cx="-0.45" cy="-0.7" r="0.46" />
+  {:else if eyes === 'cross'}
+    <path class="eye-line" d="M -1.2 -1.2 L 1.2 1.2 M 1.2 -1.2 L -1.2 1.2" />
+  {:else if eyes === 'worried'}
+    <circle class="eye" cy="0.4" r="1.25" />
+    <path class="eye-line" d={side === 'left' ? 'M -1.5 -2 l 2.8 -0.9' : 'M 1.5 -2 l -2.8 -0.9'} />
+  {:else}
+    <ellipse class="eye" rx="1.35" ry="1.65" />
+    <circle class="eye-shine" cx="-0.4" cy="-0.6" r="0.36" />
+  {/if}
+{/snippet}
+
+{#snippet paper()}
+  <g transform={belowBowTie}>
+    <rect class="paper" x="0.5" y="3.8" width="10" height="8" rx="1.3" />
+    <path class="writing" d="M 2.2 6.5 H 8" />
+    <path class="writing second-line" d="M 2.2 9 h 4" />
+  </g>
+{/snippet}
+
+{#snippet pen()}
+  <g transform={belowBowTie}>
+    <g class="pen">
+      <path class="pen-body" d="M 12.4 1.4 L 7.6 7.6" />
+      <path class="pen-tip" d="M 7.6 7.6 l -0.9 1.5 l 1.6 -0.6 z" />
+    </g>
+  </g>
+{/snippet}
+
+{#snippet letter()}
+  <g transform={belowBowTie}>
+    <g transform="translate(1.5 3.5) rotate(-8)">
+      <rect class="paper" width="12" height="8.4" rx="1.6" />
+      <path class="letter-fold" d="M 1 1.2 l 5 3.4 l 5 -3.4" />
+    </g>
+  </g>
+{/snippet}
+
+{#snippet lens()}
+  <g transform="translate(-0.6 0.3)">
+    <path class="lens-handle" d="M -4.3 -0.4 l -3.6 4.5" />
+    <circle class="lens-glass" cx="-1.6" cy="-4.1" r="4.4" />
+  </g>
+{/snippet}
+
 <style>
-  .facewhite,
-  .hl {
+  .bird {
+    --hue-dark: oklch(from var(--hue) calc(l * 0.78) c h);
+    --hue-soft: color-mix(in oklab, var(--hue) 66%, var(--bird-face));
+    --hue-pale: color-mix(in oklab, var(--hue) 26%, var(--bird-face));
+    --hue-outline: color-mix(in srgb, var(--hue) 22%, var(--bird-face));
+  }
+  .hue {
+    fill: var(--hue);
+  }
+  .hue-dark {
+    fill: var(--hue-dark);
+  }
+  .hue-pale {
+    fill: var(--hue-pale);
+  }
+  .white,
+  .eye-shine {
     fill: var(--bird-face);
   }
+
+  .body {
+    fill: var(--hue);
+    stroke: var(--hue-outline);
+    stroke-width: 0.4;
+    stroke-linejoin: round;
+  }
+  .plumage-longTailedTit .body,
+  .plumage-whitehead .body {
+    fill: var(--bird-face);
+  }
+  .plumage-chick .body {
+    fill: var(--hue-soft);
+  }
+
   .eye {
     fill: var(--bird-eye);
   }
-  .lid {
+  .eye-line {
     fill: none;
     stroke: var(--bird-eye);
     stroke-width: 1.3;
@@ -149,13 +342,16 @@
     fill: var(--bird-blush);
     opacity: 0.6;
   }
+  .plumage-chick .blush {
+    opacity: 0.85;
+  }
   .beak {
     fill: var(--bird-beak);
   }
   .beak-top {
     fill: var(--bird-beak-top);
   }
-  .bill-line {
+  .beak-line {
     fill: none;
     stroke: var(--bird-bill-line);
     stroke-width: 0.45;
@@ -168,12 +364,7 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .body-edge {
-    stroke: var(--hue-edge);
-    stroke-width: 0.4;
-    stroke-linejoin: round;
-  }
-  .featherlines {
+  .feather-lines {
     fill: none;
     stroke: var(--hue-dark);
     stroke-width: 1.05;
@@ -185,13 +376,13 @@
     stroke: var(--input);
     stroke-width: 0.8;
   }
-  .fold {
+  .letter-fold {
     fill: none;
     stroke: var(--muted-foreground);
     stroke-width: 0.9;
     stroke-linecap: round;
   }
-  .ink {
+  .writing {
     fill: none;
     stroke: var(--muted-foreground);
     stroke-width: 0.9;
@@ -208,20 +399,20 @@
   .pen-tip {
     fill: var(--foreground);
   }
-  .glass {
+  .lens-glass {
     fill: var(--bird-face);
     fill-opacity: 0.25;
     stroke: var(--foreground);
     stroke-width: 1.4;
   }
-  .handle {
+  .lens-handle {
     stroke: var(--foreground);
     stroke-width: 2.2;
     stroke-linecap: round;
   }
-  .tiny .featherlines,
-  .tiny .hl,
-  .tiny .bill-line,
+  .tiny .feather-lines,
+  .tiny .eye-shine,
+  .tiny .beak-line,
   .tiny .blush {
     display: none;
   }
@@ -230,7 +421,7 @@
   }
 
   .breath,
-  .bod {
+  .torso {
     transform-origin: 0 16px;
   }
   .wing {
@@ -242,55 +433,55 @@
   .eyes {
     transform-origin: 4px -4px;
   }
-  .p-idle .breath,
-  .p-live .breath,
-  .p-worried .breath {
+  .pose-idle .breath,
+  .pose-live .breath,
+  .pose-worried .breath {
     animation: breathe 3.2s ease-in-out infinite;
   }
-  .p-idle .eyes {
+  .pose-idle .eyes {
     animation: blink 5.2s infinite;
   }
-  .p-idle .tail {
-    animation: tail 3.2s ease-in-out infinite;
+  .pose-idle .tail {
+    animation: sway-tail 3.2s ease-in-out infinite;
   }
-  .p-listen .bod {
+  .pose-listen .torso {
     transform: rotate(-7deg);
   }
-  .p-write .bod {
-    animation: write-head 1.2s ease-in-out infinite;
+  .pose-write .torso {
+    animation: nod 1.2s ease-in-out infinite;
   }
-  .p-write .pen {
-    animation: write 1.2s ease-in-out infinite;
+  .pose-write .pen {
+    animation: move-pen 1.2s ease-in-out infinite;
   }
-  .p-write .ink {
-    animation: ink 2.4s linear infinite;
+  .pose-write .writing {
+    animation: write-line 2.4s linear infinite;
   }
-  .p-write .ink-2 {
+  .pose-write .second-line {
     animation-delay: 1.2s;
   }
-  .p-work .bod {
+  .pose-work .torso {
     animation: search 2.4s ease-in-out infinite;
   }
-  .p-happy .bod {
+  .pose-happy .torso {
     animation: cheer 0.62s ease-in-out;
   }
-  .p-happy .wing,
-  .p-live .wing {
+  .pose-happy .wing,
+  .pose-live .wing {
     animation: wing-wave 1.4s ease-in-out infinite;
   }
-  .p-surprised .bod {
+  .pose-surprised .torso {
     animation: jump 0.45s cubic-bezier(0.3, 1.6, 0.5, 1);
   }
-  .p-stretch .bod {
+  .pose-stretch .torso {
     animation: stretch 1s ease-in-out;
   }
-  .p-tilt .bod {
+  .pose-tilt .torso {
     transform: rotate(-13deg);
   }
-  .p-worried .bod {
+  .pose-worried .torso {
     animation: fidget 2.4s ease-in-out infinite;
   }
-  .p-sleep .breath {
+  .pose-sleep .breath {
     animation: sleep 3.6s ease-in-out infinite;
   }
 
@@ -316,7 +507,7 @@
       transform: scaleY(0.08);
     }
   }
-  @keyframes tail {
+  @keyframes sway-tail {
     0%,
     100% {
       transform: rotate(0);
@@ -325,7 +516,7 @@
       transform: rotate(-6deg);
     }
   }
-  @keyframes write-head {
+  @keyframes nod {
     0%,
     100% {
       transform: rotate(0);
@@ -334,7 +525,7 @@
       transform: rotate(2.5deg);
     }
   }
-  @keyframes write {
+  @keyframes move-pen {
     0%,
     100% {
       transform: translate(0, 0);
@@ -352,7 +543,7 @@
       transform: translate(-1.6px, 0.1px);
     }
   }
-  @keyframes ink {
+  @keyframes write-line {
     0% {
       stroke-dashoffset: 6;
     }

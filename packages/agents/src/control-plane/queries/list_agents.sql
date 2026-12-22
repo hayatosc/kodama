@@ -9,6 +9,7 @@ SELECT
   a.kind,
   a.display_name AS displayName,
   a.slug,
+  a.avatar_json AS avatarJson,
   a.status,
   a.purge_state AS purgeState,
   a.purge_after AS purgeAfter,

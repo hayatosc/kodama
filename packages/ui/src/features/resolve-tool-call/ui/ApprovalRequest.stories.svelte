@@ -15,6 +15,7 @@
       slug: 'research',
       systemPrompt: 'You research a topic and report what the sources say, with links.',
       model: { provider: 'openai', modelId: 'gpt-6-luna' },
+      avatar: { color: 'violet', accessory: 'mortarboard' },
       permissions: 'web',
     }),
     reason:
@@ -50,7 +51,7 @@
   play={async ({ canvas, args }) => {
     await userEvent.click(canvas.getByRole('radio', { name: 'この会話中' }))
     await userEvent.click(canvas.getByRole('button', { name: '承認' }))
-    await expect(args.onresolve).toHaveBeenCalledWith('approve', undefined, 'session')
+    await expect(args.onresolve).toHaveBeenCalledWith('approve', { scope: 'session' })
   }}
 />
 
@@ -104,15 +105,22 @@
   parameters={{
     docs: {
       description: {
-        story: 'The operator can change the proposed permissions before approving creation.',
+        story:
+          'The operator can change the proposed avatar and permissions before approving creation.',
       },
     },
   }}
   play={async ({ canvas, args }) => {
     await expect(canvas.getByRole('radio', { name: /ウェブのみ/ })).toBeChecked()
     await userEvent.click(canvas.getByRole('radio', { name: /標準/ }))
+    await userEvent.click(canvas.getByRole('button', { name: '変更' }))
+    await expect(canvas.getByRole('radio', { name: '博士帽' })).toBeChecked()
+    await userEvent.click(canvas.getByRole('radio', { name: 'ひよこ' }))
     await userEvent.click(canvas.getByRole('button', { name: '承認' }))
-    await expect(args.onresolve).toHaveBeenCalledWith('approve', 'standard', undefined)
+    await expect(args.onresolve).toHaveBeenCalledWith('approve', {
+      agentPermissions: 'standard',
+      agentAvatar: { color: 'violet', plumage: 'chick', accessory: 'mortarboard' },
+    })
   }}
 />
 

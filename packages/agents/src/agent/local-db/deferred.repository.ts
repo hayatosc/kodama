@@ -1,6 +1,8 @@
+import { parseStoredAvatar } from '../../avatar.ts'
 import { parseEnum } from '../../lib/reylo.ts'
+import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import type { AgentPermissions, DeferredCallView } from '../../protocol.ts'
+import type { CreateAgentOverrides, DeferredCallView } from '../../protocol.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
 
@@ -116,17 +118,23 @@ export function hasDeferredInput(db: LocalDb, entryId: number) {
 export function getDeferredCall(db: LocalDb, approvalId: string, now: number) {
   expireDeferredCalls(db, now)
   const row = queries.getDeferredCallById.runSync(db.sql, { approvalId })
-  return row === null
-    ? undefined
-    : {
-        ...parseDeferredCallRow(row),
-        inputEntries: row.inputEntries,
-        decisionVersion: row.decisionVersion,
-        agentPermissions:
-          row.agentPermissions === null
-            ? undefined
-            : parseEnum(['standard', 'ask', 'web'], row.agentPermissions, 'agent permissions'),
-      }
+  if (row === null) return undefined
+  const agentAvatar = parseStoredAvatar(row.agentAvatarJson)
+  return {
+    ...parseDeferredCallRow(row),
+    inputEntries: row.inputEntries,
+    decisionVersion: row.decisionVersion,
+    overrides: {
+      ...(row.agentPermissions !== null && {
+        agentPermissions: parseEnum(
+          ['standard', 'ask', 'web'],
+          row.agentPermissions,
+          'agent permissions',
+        ),
+      }),
+      ...(agentAvatar && { agentAvatar }),
+    } satisfies CreateAgentOverrides,
+  }
 }
 
 export function approvedCall(
@@ -174,18 +182,22 @@ export function decideDeferredCallInTx(
   note: string | undefined,
   now: number,
   decisionVersion?: number,
-  agentPermissions?: AgentPermissions,
+  { agentPermissions, agentAvatar }: CreateAgentOverrides = {},
 ): { row: DeferredCallRow; alreadyDecided: boolean } {
   expireDeferredCalls(tx, now)
   const raw = queries.getDeferredCallById.runSync(tx.sql, { approvalId })
   if (raw === null) throw new Error('approval_not_found')
   const row = parseDeferredCallRow(raw)
-  if (agentPermissions !== undefined && (row.toolName !== 'create_agent' || decision !== 'approve'))
-    throw new TypeError('Unexpected agent permissions')
+  const overridden = agentPermissions !== undefined || agentAvatar !== undefined
+  if (overridden && (row.toolName !== 'create_agent' || decision !== 'approve'))
+    throw new TypeError('Unexpected agent overrides')
+  const agentAvatarJson = agentAvatar === undefined ? null : stableArgsJson(agentAvatar)
   const targetState = decision === 'approve' ? 'approved' : 'denied'
   if (row.state === targetState || (row.state === 'consumed' && decision === 'approve')) {
     if (agentPermissions !== undefined && raw.agentPermissions !== agentPermissions)
       throw new Error('approval_permissions_conflict')
+    if (agentAvatarJson !== null && raw.agentAvatarJson !== agentAvatarJson)
+      throw new Error('approval_avatar_conflict')
     return { row, alreadyDecided: true }
   }
   if (row.state !== 'pending') {
@@ -194,6 +206,7 @@ export function decideDeferredCallInTx(
   const updated = queries.updateDecideDeferredCall.runSync(tx.sql, {
     decisionVersion: decisionVersion ?? null,
     agentPermissions: agentPermissions ?? null,
+    agentAvatarJson,
     state: targetState,
     operatorNote: note ?? null,
     decidedAt: now,

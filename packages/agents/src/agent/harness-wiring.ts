@@ -38,7 +38,7 @@ import type { UsageAttribution } from './local-db/usage.repository.ts'
 import { createWorkingMemoryExtension } from './memory-extension.ts'
 import { sendAgentOutbox } from './outbox.service.ts'
 import {
-  approvedAgentPermissions,
+  approvedAgentOverrides,
   approvedBinding,
   approvedSelection,
   consumeMutationApproval,
@@ -303,7 +303,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         String(api.taskId),
         approvedBinding(api),
         deps.assertToolAllowed,
-        approvedAgentPermissions(),
+        approvedAgentOverrides(),
       )
     },
     async (call, api) => {

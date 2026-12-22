@@ -1114,7 +1114,7 @@ export class Agent extends DurableObject<AgentEnv> {
           note,
           now,
           this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
-          input.agentPermissions,
+          input,
         )
         decideScope(
           local,

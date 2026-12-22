@@ -54,9 +54,10 @@ describe('agent presets', () => {
     })
     expect(first.status).toBe('active')
     expect(first.slug).toBe('tamago')
+    expect(first.avatar).toEqual({ color: 'yellow', plumage: 'capped', accessory: 'mortarboard' })
 
     const config = await exports.default.getConfig(first.agentId)
-    expect(config.settings.preset).toEqual({ id: 'agent-architect', version: 2 })
+    expect(config.settings.preset).toEqual({ id: 'agent-architect', version: 3 })
     expect(config.settings.tools).toEqual(
       expect.arrayContaining([
         'create_agent',
@@ -114,7 +115,7 @@ describe('agent presets', () => {
 
     const after = await exports.default.getConfig(id)
     expect(after.settings.model).toEqual(before.settings.model)
-    expect(after.settings.preset).toEqual({ id: 'agent-architect', version: 2 })
+    expect(after.settings.preset).toEqual({ id: 'agent-architect', version: 3 })
 
     const reapplied = await exports.default.applyAgentPreset(id, {
       requestId: crypto.randomUUID(),

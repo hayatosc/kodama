@@ -11,7 +11,7 @@ import type {
 import { findAgentPreset, type AgentPreset } from '../presets/index.ts'
 import { defaultAgentSettings, parseSettings } from '../config.ts'
 import { findAgentBySlug } from '../registry.repository.ts'
-import { agentRow } from '../registry.service.ts'
+import { agentRow, summaryOf } from '../registry.service.ts'
 import { createAgent, getConfig, updateConfig, type ManagementCall } from './agents.service.ts'
 
 export function resolveTimezone(timezone?: string): string {
@@ -181,6 +181,7 @@ export async function createAgentFromPreset(
     requestId: request.requestId,
     displayName: request.displayName ?? preset.displayName,
     slug,
+    ...(preset.avatar && { avatar: preset.avatar }),
     settings,
   })
   const row = await agentRow(call.db, created.agentId)
@@ -231,19 +232,7 @@ export async function applyAgentPreset(
   })
   const refreshed = await agentRow(call.db, agentId)
   return {
-    agent: {
-      agentId: refreshed.agentId,
-      kind: refreshed.kind,
-      displayName: refreshed.displayName,
-      ...(refreshed.slug === null ? {} : { slug: refreshed.slug }),
-      status: refreshed.status,
-      desiredVersion: refreshed.currentVersion,
-      appliedVersion: refreshed.appliedVersion,
-      pending: refreshed.appliedVersion < refreshed.currentVersion,
-      ...(refreshed.purgeAfter === null ? {} : { purgeAfter: refreshed.purgeAfter }),
-      createdAt: refreshed.createdAt,
-      updatedAt: refreshed.updatedAt,
-    },
+    agent: summaryOf(refreshed),
     config,
     skillsWritten,
     schedulesSeeded,

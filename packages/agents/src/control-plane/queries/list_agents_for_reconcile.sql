@@ -4,6 +4,7 @@ SELECT
   kind,
   display_name AS displayName,
   slug,
+  avatar_json AS avatarJson,
   status,
   purge_state AS purgeState,
   purge_after AS purgeAfter,

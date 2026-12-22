@@ -1,6 +1,7 @@
 <script lang="ts">
   import { CalendarClock, CircleAlert, Inbox, Paperclip, RotateCcw, Square } from '@lucide/svelte'
   import { validate } from 'uuid'
+  import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest, ChoiceRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
@@ -123,9 +124,12 @@
 
   function senderOf(item: Extract<TurnItem, { kind: 'peer' }>): PeerSender {
     const row = agents.find((agent) => agent.agentId === item.senderAgentId)
+    const { color, plumage, accessory } = row?.avatar ?? DEDICATED_IDENTITY
     return {
       name: row?.displayName ?? '不明なエージェント',
-      color: row?.avatar.color ?? 'system',
+      color,
+      plumage,
+      accessory,
       pose: 'idle',
     }
   }
@@ -194,13 +198,8 @@
       {call}
       toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
       {readOnly}
-      onresolve={(decision, agentPermissions, scope) =>
-        onresolve?.({
-          approvalId: call.approvalId,
-          decision,
-          ...(agentPermissions && { agentPermissions }),
-          ...(scope && { scope }),
-        })}
+      onresolve={(decision, options) =>
+        onresolve?.({ approvalId: call.approvalId, decision, ...options })}
     />
   {/if}
 {/snippet}

@@ -38,6 +38,7 @@ export function summaryOf(row: AgentRow): AgentSummary {
     kind: row.kind,
     displayName: row.displayName,
     ...(row.slug === null ? {} : { slug: row.slug }),
+    ...(row.avatar === null ? {} : { avatar: row.avatar }),
     status: row.status,
     desiredVersion: row.currentVersion,
     appliedVersion: row.appliedVersion,

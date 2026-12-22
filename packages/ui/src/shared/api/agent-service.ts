@@ -4,6 +4,7 @@ import type {
   ArtifactMetadata,
   AgentStatus,
   AgentSummary,
+  AvatarChoice,
   AuditPage,
   AuditQuery,
   ChatDiagnostics,
@@ -88,6 +89,7 @@ export interface AgentServiceRpc {
     request: ApplyAgentPresetRequest,
   ): Promise<ApplyAgentPresetResult>
   renameAgent(agentId: string, change: RenameAgentRequest): Promise<AgentSummary>
+  setAgentAvatar(agentId: string, avatar: AvatarChoice | null): Promise<AgentSummary>
   configHistory(
     agentId: string,
     page?: { before?: number; limit?: number },

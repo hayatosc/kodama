@@ -12,6 +12,9 @@ import type {
   UsageState,
 } from '@earendil-works/pi-durable'
 import type { AttachmentRef } from './attachments.ts'
+import type { AvatarChoice } from './avatar.ts'
+
+export type { AvatarChoice }
 
 export interface AttentionItem {
   source: 'execution' | 'contact' | 'approval'
@@ -44,18 +47,22 @@ export interface IngestEventResponse {
 
 export type AgentPermissions = 'standard' | 'ask' | 'web'
 
+export interface CreateAgentOverrides {
+  agentPermissions?: AgentPermissions
+  agentAvatar?: AvatarChoice
+}
+
 export interface ChoicePrompt {
   kind: 'question' | 'instructions'
   question: string
   choices: { label: string; detail: string }[]
 }
 
-export interface ResolveDeferredCallRequest {
+export interface ResolveDeferredCallRequest extends CreateAgentOverrides {
   selected?: number[]
   approvalId: string
   decision: 'approve' | 'deny'
   scope?: 'once' | 'session' | 'always'
-  agentPermissions?: AgentPermissions
   note?: string
 }
 
@@ -290,6 +297,7 @@ export interface AgentSummary {
   kind: 'working' | 'dedicated'
   displayName: string
   slug?: string
+  avatar?: AvatarChoice
   status: AgentStatus
   desiredVersion: number
   appliedVersion: number
@@ -303,6 +311,7 @@ export interface CreateAgentRequest {
   requestId: string
   displayName: string
   slug?: string
+  avatar?: AvatarChoice
   settings?: AgentSettings
 }
 
@@ -312,6 +321,7 @@ export interface AgentPresetSummary {
   kind: 'working' | 'dedicated'
   displayName: string
   defaultSlug?: string
+  avatar?: AvatarChoice
   tagline: string
   summary: string
   highlights: readonly string[]

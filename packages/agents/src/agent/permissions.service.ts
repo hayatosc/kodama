@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { AgentPermissions, AgentSettings } from '../protocol.ts'
+import type { AgentSettings, CreateAgentOverrides } from '../protocol.ts'
 import { defaultToolPolicy, highRiskTools } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
 import type { Context } from '@earendil-works/chord/context'
@@ -171,7 +171,7 @@ const execution = new AsyncLocalStorage<{
   approved: boolean
   automaticMcpWrite: boolean
   signal?: AbortSignal
-  agentPermissions?: AgentPermissions
+  overrides?: CreateAgentOverrides
 }>()
 
 /** Pi owns these IDs; provider-supplied call IDs can contain arbitrary text. */
@@ -179,8 +179,8 @@ export function currentToolTrace() {
   return execution.getStore()?.trace
 }
 
-export function approvedAgentPermissions(): AgentPermissions | undefined {
-  return execution.getStore()?.agentPermissions
+export function approvedAgentOverrides(): CreateAgentOverrides | undefined {
+  return execution.getStore()?.overrides
 }
 
 export function assertExecutionPermission(
@@ -253,7 +253,7 @@ export function wrapToolWithPermissions(
       const refusal = toolRefusal(applied, tool.name, 'working')
       if (refusal) throw new Error(refusal)
       let automaticMcpWrite = false
-      const run = (approved: boolean, agentPermissions?: AgentPermissions, consume?: () => void) =>
+      const run = (approved: boolean, overrides?: CreateAgentOverrides, consume?: () => void) =>
         execution.run(
           {
             name: tool.name,
@@ -261,7 +261,7 @@ export function wrapToolWithPermissions(
             automaticMcpWrite,
             signal,
             trace: { taskId: api.taskId, submissionIds: provenance?.submissionIds ?? [] },
-            ...(agentPermissions && { agentPermissions }),
+            ...(overrides && { overrides }),
           },
           async () => {
             assertExecutionPermission(await deps.settings())
@@ -463,7 +463,7 @@ export function wrapToolWithPermissions(
           if (consumeOnMutation) mutationApprovals.set(api, consume)
           return {
             kind: 'approved' as const,
-            agentPermissions: match.agentPermissions,
+            overrides: match.overrides,
             consume: consumeOnMutation ? undefined : consume,
           }
         }
@@ -473,7 +473,7 @@ export function wrapToolWithPermissions(
           version === deps.configVersion?.() &&
           hasGrant(local, grantKey, version, now, continuation)
         )
-          return { kind: 'approved' as const, agentPermissions: undefined }
+          return { kind: 'approved' as const, overrides: undefined }
         const row = createDeferredCall(
           local,
           {
@@ -517,7 +517,7 @@ export function wrapToolWithPermissions(
       }
       if (outcome.kind === 'approved') {
         if (check) approvedBindings.set(api, check.binding)
-        return run(true, outcome.agentPermissions, outcome.consume)
+        return run(true, outcome.overrides, outcome.consume)
       }
       if (provenance) {
         deps.recordChat?.(provenance.submissionIds, {
