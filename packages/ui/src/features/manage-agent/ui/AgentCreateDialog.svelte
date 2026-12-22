@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { Shuffle } from '@lucide/svelte'
   import { tick } from 'svelte'
+  import { AvatarPicker, avatarFrom } from '#entities/agent/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { issueOf } from '#shared/lib/validation.js'
@@ -22,6 +24,7 @@
 
   let draftName = $state('')
   let draftSlug = $state('')
+  let avatar = $state.raw(avatarFrom(''))
   let session = $state(0)
   let pending = $state<string | undefined>()
   let attempt: { key: string; requestId: string } | undefined
@@ -43,9 +46,14 @@
       attempt = undefined
       draftName = ''
       draftSlug = ''
+      shuffleAvatar()
       void tick()
     },
   )
+
+  function shuffleAvatar(): void {
+    avatar = avatarFrom(crypto.randomUUID())
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault()
@@ -53,7 +61,7 @@
     const current = session
     const name = draftName.trim()
     const slug = draftSlug.trim()
-    const key = JSON.stringify([name, slug])
+    const key = JSON.stringify([name, slug, avatar])
     const requestId = (attempt?.key === key ? attempt : undefined)?.requestId ?? crypto.randomUUID()
     attempt = { key, requestId }
     pending = requestId
@@ -62,6 +70,7 @@
         requestId,
         displayName: name,
         ...(slug === '' ? {} : { slug }),
+        avatar,
       })
       if (!created || session !== current) return
       open = false
@@ -107,6 +116,26 @@
         </Field.Description>
         <Field.Error message={slugError} />
       </Field.Root>
+      <div class="flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-sm font-semibold">アバター</span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={saving}
+            onclick={shuffleAvatar}
+          >
+            <Shuffle aria-hidden="true" strokeWidth={1.75} />
+            シャッフル
+          </Button>
+        </div>
+        <AvatarPicker
+          identity={avatar}
+          disabled={saving}
+          onpick={(choice) => (avatar = { ...avatar, ...choice })}
+        />
+      </div>
       <Dialog.Footer>
         <Dialog.Close type="button">キャンセル</Dialog.Close>
         <Button type="submit" disabled={saving || !canCreate}>

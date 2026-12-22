@@ -359,6 +359,7 @@ const AUDIT_ACTION_WORDS: Record<string, string> = {
   'agent.create': 'エージェントを作成',
   'agent.activate': 'エージェントを有効化',
   'agent.rename': '名前を変更',
+  'agent.avatar': 'アバターを変更',
   'agent.pause': '一時停止',
   'agent.pause.complete': '一時停止が完了',
   'agent.resume': '再開',

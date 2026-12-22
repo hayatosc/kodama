@@ -1,5 +1,7 @@
+import * as v from 'valibot'
+import { AvatarChoiceSchema } from '#entities/agent/index.js'
 import { isRecord } from '#shared/lib/record.js'
-import type { AgentPermissions, DeferredCallView } from '@kodama/agents/protocol'
+import type { AgentPermissions, AvatarChoice, DeferredCallView } from '@kodama/agents/protocol'
 
 export const PERMISSIONS = [
   { value: 'standard', label: '標準', detail: '全機能を許可し、重要な操作のみ確認します。' },
@@ -14,6 +16,13 @@ export function proposedPermissions(argumentsJson: string): AgentPermissions {
       return PERMISSIONS.find(({ value }) => value === input.permissions)?.value ?? 'standard'
   } catch {}
   return 'standard'
+}
+
+const ProposedAvatar = v.pipe(v.string(), v.parseJson(), v.object({ avatar: AvatarChoiceSchema }))
+
+export function proposedAvatar(argumentsJson: string): AvatarChoice {
+  const proposal = v.safeParse(ProposedAvatar, argumentsJson)
+  return proposal.success ? proposal.output.avatar : {}
 }
 
 export const APPROVAL_STATE_WORDS: Record<DeferredCallView['state'], string> = {

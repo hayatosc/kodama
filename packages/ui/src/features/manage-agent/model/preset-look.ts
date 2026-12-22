@@ -1,10 +1,10 @@
 import {
-  DEDICATED_IDENTITY,
   agentIdentity,
   type AgentIdentity,
   type AgentPose,
   type AgentProp,
 } from '#entities/agent/index.js'
+import type { AgentPresetSummary } from '@kodama/agents/protocol'
 
 export type PresetLook = {
   identity: AgentIdentity
@@ -13,27 +13,26 @@ export type PresetLook = {
   prop?: AgentProp
 }
 
-const PRESET_LOOKS: Readonly<Record<string, PresetLook>> = {
+const PRESET_POSES: Readonly<Record<string, Omit<PresetLook, 'identity'>>> = {
   'agent-architect': {
-    identity: { color: 'yellow', plumage: 'capped', accessory: 'none' },
     idlePose: 'work',
     hoverPose: 'happy',
     prop: 'lens',
   },
   'memory-agent': {
-    identity: DEDICATED_IDENTITY,
     idlePose: 'write',
     hoverPose: 'happy',
     prop: 'pen',
   },
 }
 
-export function presetLook(presetId: string): PresetLook {
-  return (
-    PRESET_LOOKS[presetId] ?? {
-      identity: agentIdentity(presetId, { kind: 'working' }),
-      idlePose: 'idle',
-      hoverPose: 'happy',
-    }
-  )
+export function presetLook({
+  id,
+  kind,
+  avatar,
+}: Pick<AgentPresetSummary, 'id' | 'kind' | 'avatar'>): PresetLook {
+  return {
+    identity: agentIdentity(id, { kind }, avatar),
+    ...(PRESET_POSES[id] ?? { idlePose: 'idle', hoverPose: 'happy' }),
+  }
 }

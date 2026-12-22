@@ -5,7 +5,7 @@
   import { tick } from 'svelte'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
-  import { DEDICATED_IDENTITY, isReadable } from '#entities/agent/index.js'
+  import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import { reportRename } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
@@ -36,9 +36,7 @@
   } from '../api/workspace.remote.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
   import {
-    isListed,
     isSavable,
-    mainAgentOf,
     modelFor,
     modelOptions,
     providerOptions,
@@ -432,6 +430,7 @@
     scope,
     selected: indices,
     agentPermissions,
+    agentAvatar,
   }: ResolveDeferredCallRequest): Promise<void> {
     if (!currentAgentId || selected?.status !== 'active') return
     try {
@@ -442,6 +441,7 @@
         decision,
         ...(indices && { selected: indices }),
         ...(agentPermissions && { agentPermissions }),
+        ...(agentAvatar && { agentAvatar }),
         ...(scope && { scope }),
       })
       if (page) void readAgain(page)

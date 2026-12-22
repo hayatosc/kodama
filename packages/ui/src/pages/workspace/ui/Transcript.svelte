@@ -184,13 +184,8 @@
       {call}
       toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
       {readOnly}
-      onresolve={(decision, agentPermissions, scope) =>
-        onresolve?.({
-          approvalId: call.approvalId,
-          decision,
-          ...(agentPermissions && { agentPermissions }),
-          ...(scope && { scope }),
-        })}
+      onresolve={(decision, options) =>
+        onresolve?.({ approvalId: call.approvalId, decision, ...options })}
     />
   {/if}
 {/snippet}

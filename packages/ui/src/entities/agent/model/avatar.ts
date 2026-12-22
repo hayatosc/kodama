@@ -1,3 +1,5 @@
+import type { AvatarChoice } from '@kodama/agents/protocol'
+
 export const WORKING_COLORS = [
   'orange',
   'yellow',
@@ -12,7 +14,9 @@ export const WORKING_COLORS = [
   'brown',
 ] as const
 
-export type AgentColor = (typeof WORKING_COLORS)[number] | 'ink' | 'system'
+export type WorkingColor = (typeof WORKING_COLORS)[number]
+
+export type AgentColor = WorkingColor | 'ink' | 'system'
 
 export const PLUMAGES = ['capped', 'longTailedTit', 'chick', 'whitehead', 'barnOwl'] as const
 
@@ -32,6 +36,41 @@ export const ACCESSORIES = [
 ] as const
 
 export type AgentAccessory = (typeof ACCESSORIES)[number]
+
+export const COLOR_WORDS: Record<WorkingColor, string> = {
+  orange: 'オレンジ',
+  yellow: '黄色',
+  green: '緑',
+  teal: '青緑',
+  sky: '空色',
+  blue: '青',
+  violet: '紫',
+  plum: '赤紫',
+  pink: 'ピンク',
+  red: '赤',
+  brown: '茶色',
+}
+
+export const PLUMAGE_WORDS: Record<AgentPlumage, string> = {
+  capped: 'ことり',
+  longTailedTit: 'シマエナガ',
+  chick: 'ひよこ',
+  whitehead: 'しろあたま',
+  barnOwl: 'メンフクロウ',
+}
+
+export const ACCESSORY_WORDS: Record<AgentAccessory, string> = {
+  none: 'なし',
+  tuft: 'はね毛',
+  leaf: '葉っぱ',
+  flower: '花',
+  ribbon: 'リボン',
+  bowTie: '蝶ネクタイ',
+  mortarboard: '博士帽',
+  beret: 'ベレー帽',
+  strawHat: '麦わら帽子',
+  headphones: 'ヘッドホン',
+}
 
 export type AgentIdentity = {
   color: AgentColor
@@ -123,10 +162,22 @@ export type AgentLook = AgentIdentity & {
 export function agentIdentity(
   agentId: string,
   role: { kind: 'working' | 'dedicated'; main?: boolean },
+  choice?: AvatarChoice,
+): AgentIdentity {
+  return { ...defaultIdentity(agentId, role), ...choice }
+}
+
+function defaultIdentity(
+  agentId: string,
+  role: { kind: 'working' | 'dedicated'; main?: boolean },
 ): AgentIdentity {
   if (role.kind === 'dedicated') return DEDICATED_IDENTITY
   if (role.main === true) return MAIN_IDENTITY
-  let remaining = hashOf(agentId)
+  return avatarFrom(agentId)
+}
+
+export function avatarFrom(seed: string): Required<AvatarChoice> {
+  let remaining = hashOf(seed)
   const pick = <T>(options: readonly [T, ...T[]]): T => {
     const picked = options[remaining % options.length] ?? options[0]
     remaining = Math.floor(remaining / options.length)

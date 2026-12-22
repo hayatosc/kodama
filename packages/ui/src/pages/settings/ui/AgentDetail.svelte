@@ -1,12 +1,13 @@
 <script lang="ts">
   import { Clock, Sparkles } from '@lucide/svelte'
   import { untrack } from 'svelte'
-  import { AgentAvatar } from '#entities/agent/index.js'
+  import { AgentAvatar, AvatarPicker, agentIdentity, mainAgentOf } from '#entities/agent/index.js'
   import {
     adminAgents,
     agentConfig,
     agentPresets,
     renameAgent,
+    setAgentAvatar,
   } from '#features/manage-agent/api/agent-management.remote.js'
   import { presetLook, reportApplyPreset, reportMove } from '#features/manage-agent/index.js'
   import { readAgain } from '#shared/api/read-again.js'
@@ -47,6 +48,7 @@
   import { configReads, readChangedAgent } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { createConfigDrafts } from '../model/config-drafts.svelte.js'
+  import type { AgentSummary, AvatarChoice } from '@kodama/agents/protocol'
 
   let {
     agentId,
@@ -59,7 +61,7 @@
     configDraft: ReturnType<typeof createConfigDrafts>
     onchanged: (id: string) => Promise<void>
   } = $props()
-  const { draft, name, writes } = untrack(() => configDraft(agentId))
+  const { draft, name, avatar, writes } = untrack(() => configDraft(agentId))
 
   const loaded = $derived(agentConfig(agentId))
   const agents = adminAgents()
@@ -141,6 +143,31 @@
   const stale = $derived(
     draft.base !== undefined && config !== undefined && draft.base.version !== config.version,
   )
+
+  function identityOf({ kind, avatar: saved }: AgentSummary, choice?: AvatarChoice) {
+    const main = mainAgentOf(registryRows ?? []) === agentId
+    return agentIdentity(agentId, { kind, main }, { ...saved, ...choice })
+  }
+
+  async function saveAvatar(next: AvatarChoice | null): Promise<void> {
+    if (avatar.saving) return
+    const target = agentId
+    avatar.saving = true
+    try {
+      const receipt = await report(
+        {
+          done: 'アバターを変更しました',
+          refused: 'アバターを変更できませんでした',
+          unknown: 'アバターを変更できたか分かりません',
+        },
+        () => setAgentAvatar({ agentId: target, avatar: next }),
+      )
+      await onchanged(target)
+      if (receipt) avatar.choice = {}
+    } finally {
+      avatar.saving = false
+    }
+  }
 
   async function rename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
@@ -311,7 +338,7 @@
       {#if currentPreset}
         {@const preset = currentPreset}
         {@const hasUpdate = (appliedPreset?.version ?? 0) < preset.version}
-        {@const look = presetLook(preset.id)}
+        {@const look = presetLook(preset)}
         {@const excited = hoveredPresetId === preset.id || applyingPreset === preset.id}
         <Card.Root>
           <Card.Header>
@@ -440,6 +467,45 @@
           </form>
         </Card.Content>
       </Card.Root>
+
+      {#if agent.kind === 'working' && registryRows}
+        {@const saved = identityOf(agent)}
+        {@const identity = identityOf(agent, avatar.choice)}
+        {@const changed =
+          identity.color !== saved.color ||
+          identity.plumage !== saved.plumage ||
+          identity.accessory !== saved.accessory}
+        <Card.Root>
+          <Card.Header>
+            <Card.Title>アバター</Card.Title>
+          </Card.Header>
+          <Card.Content class="flex flex-col gap-4">
+            <AvatarPicker
+              {identity}
+              disabled={avatar.saving}
+              onpick={(choice) => (avatar.choice = { ...avatar.choice, ...choice })}
+            />
+            <div class="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                disabled={avatar.saving || !changed}
+                onclick={() => void saveAvatar({ ...agent.avatar, ...avatar.choice })}
+              >
+                アバターを変更
+              </Button>
+              {#if agent.avatar}
+                <Button
+                  variant="secondary"
+                  disabled={avatar.saving}
+                  onclick={() => void saveAvatar(null)}
+                >
+                  初期の姿に戻す
+                </Button>
+              {/if}
+            </div>
+          </Card.Content>
+        </Card.Root>
+      {/if}
 
       <Card.Root>
         <Card.Header>

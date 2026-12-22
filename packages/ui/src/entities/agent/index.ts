@@ -1,4 +1,5 @@
 export { default as AgentAvatar } from './ui/AgentAvatar.svelte'
+export { default as AvatarPicker } from './ui/AvatarPicker.svelte'
 export { default as Birdhouse } from './ui/Birdhouse.svelte'
 export {
   ACCESSORIES,
@@ -8,6 +9,7 @@ export {
   POSES,
   WORKING_COLORS,
   agentIdentity,
+  avatarFrom,
   badgeOf,
   defaultProp,
   isHome,
@@ -21,6 +23,8 @@ export {
   type AgentPose,
   type AgentProp,
 } from './model/avatar.js'
+export { AvatarChoiceSchema } from './model/avatar-choice.js'
+export { isListed, mainAgentOf } from './model/roster.js'
 export { default as StatusBadge } from './ui/StatusBadge.svelte'
 export {
   RUN_STATES,

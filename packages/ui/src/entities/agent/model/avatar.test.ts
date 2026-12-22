@@ -19,6 +19,19 @@ describe('agentIdentity', () => {
     )
   })
 
+  it('replaces only the chosen parts', () => {
+    const derived = agentIdentity('agent-1', working)
+    expect(agentIdentity('agent-1', working, { accessory: 'mortarboard' })).toEqual({
+      ...derived,
+      accessory: 'mortarboard',
+    })
+    expect(agentIdentity('a', { kind: 'working', main: true }, { accessory: 'beret' })).toEqual({
+      color: 'ink',
+      plumage: 'capped',
+      accessory: 'beret',
+    })
+  })
+
   it('spreads working agents over every combination of color, plumage, and accessory', () => {
     const looks = new Set(
       Array.from({ length: 10_000 }, (_, index) => {
