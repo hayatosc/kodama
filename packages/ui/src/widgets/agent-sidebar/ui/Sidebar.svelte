@@ -7,15 +7,19 @@
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
-  import * as Select from '#shared/ui/select/index.js'
-  import { SegmentedControl } from '#shared/ui/toggle-group/index.js'
-  import { sortAgents, type SidebarAgent, type SidebarView } from '../model/sidebar.js'
+  import {
+    groupAgents,
+    sortAgents,
+    type SidebarGroup,
+    type SidebarAgent,
+    type SidebarView,
+  } from '../model/sidebar.js'
   import SidebarAgentRow from './SidebarAgentRow.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 
   let {
     agents,
-    view = $bindable({ filter: 'all', positions: {} }),
+    view = $bindable({ top: 0, limits: {} }),
     mainAgentId,
     currentAgentId,
     account,
@@ -72,22 +76,22 @@
 
   const manageable = $derived(new Set(summaries?.map((agent) => agent.agentId)))
   const pageSize = 30
-  let limit = $state(pageSize)
-  const filter = $derived(view.filter)
-  const waiting = $derived(agents.filter((agent) => agent.awaitingReply).length)
-  const unread = $derived(agents.filter((agent) => (agent.unread ?? 0) > 0).length)
-  const filters = $derived([
-    { id: 'all', label: 'すべて' },
-    { id: 'waiting', label: waiting ? '確認待ち ' + waiting : '確認待ち' },
-    { id: 'unread', label: unread ? '未読 ' + unread : '未読' },
-  ])
+  let searchLimit = $state(pageSize)
 
-  async function more(): Promise<void> {
-    const firstNew = limit
-    limit += pageSize
-    rememberPosition()
+  function limitFor(id: SidebarGroup): number {
+    return searchOpen ? searchLimit : (view.limits[id] ?? pageSize)
+  }
+
+  async function more(id: SidebarGroup, rows: readonly SidebarAgent[]): Promise<void> {
+    const limit = limitFor(id)
+    const firstNew = rows[limit]
+    if (searchOpen) searchLimit += pageSize
+    else view.limits[id] = limit + pageSize
     await tick()
-    results?.querySelectorAll<HTMLElement>('[data-agent-id]')[firstNew]?.focus()
+    if (firstNew)
+      results
+        ?.querySelector<HTMLElement>(`[data-agent-id="${CSS.escape(firstNew.agentId)}"]`)
+        ?.focus()
   }
 
   const main = $derived(
@@ -95,32 +99,25 @@
   )
   const otherAgents = $derived(sortAgents(agents.filter((agent) => agent !== main)))
   const needle = $derived(searchKey(query))
-  const browsing = $derived(!searchOpen && filter === 'all')
-  const shownMain = $derived(browsing ? main : undefined)
+  const shownMain = $derived(searchOpen ? undefined : main)
   const visibleRows = $derived.by(() => {
-    const rows = !browsing && main ? [main, ...otherAgents] : otherAgents
-    const filtered = rows.filter(
-      (agent) =>
-        filter === 'all' || (filter === 'waiting' ? agent.awaitingReply : (agent.unread ?? 0) > 0),
-    )
-    if (!needle) return filtered
-    const named = filtered.filter((agent) => searchKey(agent.displayName).includes(needle))
-    return named.length
-      ? named
-      : filtered.filter((agent) => searchKey(agent.latest).includes(needle))
+    const rows = searchOpen && main ? [main, ...otherAgents] : otherAgents
+    if (!needle) return rows
+    const named = rows.filter((agent) => searchKey(agent.displayName).includes(needle))
+    return named.length ? named : rows.filter((agent) => searchKey(agent.latest).includes(needle))
   })
-  const noMatches = $derived(needle !== '' && visibleRows.length === 0)
+  const groups = $derived(groupAgents(visibleRows, searchOpen))
 
   function rememberPosition(): void {
-    if (!searchOpen && results) view.positions[filter] = { limit, top: results.scrollTop }
+    if (!searchOpen && results) view.top = results.scrollTop
   }
 
   watch(
-    () => [needle, filter, searchOpen],
+    () => [needle, searchOpen],
     () => {
-      const saved = searchOpen ? undefined : view.positions[filter]
-      limit = saved?.limit ?? pageSize
-      void tick().then(() => results?.scrollTo({ top: saved?.top ?? 0 }))
+      searchLimit = pageSize
+      const top = searchOpen ? 0 : view.top
+      void tick().then(() => results?.scrollTo({ top }))
     },
   )
 
@@ -140,7 +137,6 @@
   async function created(agent: AgentSummary, action: 'open' | 'refresh'): Promise<void> {
     await onchanged?.(agent.agentId)
     if (action === 'open') {
-      view.filter = 'all'
       select(agent.agentId)
     }
   }
@@ -190,7 +186,7 @@
     <SidebarAgentRow
       {agent}
       main={isMain}
-      searching={Boolean(needle)}
+      grouped={!isMain && !searchOpen}
       current={agent.agentId === currentAgentId}
       {mobile}
       {now}
@@ -225,23 +221,6 @@
     <AgentCreateMenu variant="ghost-icon" oncreated={created} />
   </div>
 
-  {#if agents.length > 1 || filter !== 'all'}
-    <div class="shrink-0 pb-1 @max-[14rem]/sidebar:hidden">
-      <SegmentedControl
-        label="エージェントの絞り込み"
-        options={filters}
-        selected={filter}
-        onselect={(item) => (view.filter = item.id)}
-      />
-    </div>
-    <div class="hidden shrink-0 pb-1 @max-[14rem]/sidebar:block">
-      <Select.Root aria-label="エージェントの絞り込み" bind:value={view.filter}>
-        {#each filters as item (item.id)}
-          <Select.Item value={item.id}>{item.label}</Select.Item>
-        {/each}
-      </Select.Root>
-    </div>
-  {/if}
   {#if searchOpen}
     <div class="shrink-0 px-1 pb-2">
       <SearchInput
@@ -264,31 +243,35 @@
       mobile ? '-mx-2 px-2' : '-mx-3 px-3',
     )}
   >
-    {#if noMatches}
-      <p role="status" class="px-3 py-4 text-center text-sm text-muted-foreground">
-        一致するエージェントはありません。
-      </p>
-    {:else if !visibleRows.length && !shownMain}
-      <p role="status" class="px-3 py-4 text-center text-sm text-muted-foreground">
-        {filter === 'waiting'
-          ? '確認待ちはありません。'
-          : filter === 'unread'
-            ? '未読はありません。'
-            : '＋からエージェントを作成できます。'}
-      </p>
-    {/if}
-    {#if visibleRows.length}
-      <ul class="flex flex-col gap-1">
-        {#each visibleRows.slice(0, limit) as agent (agent.agentId)}
-          <li class="relative">{@render agentRow(agent)}</li>
-        {/each}
-      </ul>
-      {#if visibleRows.length > limit}
-        <Button variant="ghost" class="w-full" onclick={more}>
-          さらに{Math.min(pageSize, visibleRows.length - limit)}件を表示
-        </Button>
+    {#each groups as group (group.id)}
+      {@const limit = limitFor(group.id)}
+      <section aria-label={searchOpen ? '検索結果' : group.label} class="mt-3 first:mt-0">
+        {#if !searchOpen}
+          <h3 class="flex items-center gap-2 px-3 py-1 text-xs font-semibold text-muted-foreground">
+            {group.label}
+            <span class="font-normal tabular-nums">
+              {group.rows.length.toLocaleString('ja-JP')}
+            </span>
+          </h3>
+        {/if}
+        <ul class="flex flex-col gap-1">
+          {#each group.rows.slice(0, limit) as agent (agent.agentId)}
+            <li class="relative">{@render agentRow(agent)}</li>
+          {/each}
+        </ul>
+        {#if group.rows.length > limit}
+          <Button variant="ghost" class="w-full" onclick={() => more(group.id, group.rows)}>
+            さらに{Math.min(pageSize, group.rows.length - limit)}件を表示
+          </Button>
+        {/if}
+      </section>
+    {:else}
+      {#if !shownMain}
+        <p role="status" class="px-3 py-4 text-center text-sm text-muted-foreground">
+          {needle ? '一致するエージェントはありません。' : '＋からエージェントを作成できます。'}
+        </p>
       {/if}
-    {/if}
+    {/each}
   </div>
 
   {#if !mobile}

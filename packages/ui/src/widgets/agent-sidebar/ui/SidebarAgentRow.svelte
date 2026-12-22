@@ -8,7 +8,7 @@
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import {
-    compactName,
+    splitName,
     formatRelativeTime,
     formatUnread,
     type SidebarAgent,
@@ -20,7 +20,7 @@
     main = false,
     current,
     mobile,
-    searching,
+    grouped,
     now,
     linkAgents,
     menuOpen,
@@ -31,7 +31,7 @@
     main?: boolean
     current: boolean
     mobile: boolean
-    searching: boolean
+    grouped: boolean
     now: Date
     linkAgents: boolean
     menuOpen: boolean
@@ -41,7 +41,7 @@
 
   let trigger = $state<HTMLButtonElement | null>(null)
   let pressedOpen = false
-  const name = $derived(searching ? agent.displayName : compactName(agent.displayName))
+  const name = $derived(splitName(agent.displayName))
   const rowLink = $derived(
     cn(
       'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-start',
@@ -81,8 +81,28 @@
   }
 </script>
 
+{#snippet metadata()}
+  {#if agent.unread === null}
+    <span class="shrink-0 text-xs text-muted-foreground" title="未読数不明">
+      <span class="sr-only">未読数不明</span><span aria-hidden="true">—</span>
+    </span>
+  {:else if agent.unread > 0}
+    <Badge
+      class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground @max-[14rem]/sidebar:self-start"
+    >
+      <span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span class="sr-only">
+        件
+      </span>
+    </Badge>
+  {:else}
+    <time datetime={agent.latestAt} class="shrink-0 text-xs text-muted-foreground">
+      {formatRelativeTime(agent.latestAt, now)}
+    </time>
+  {/if}
+{/snippet}
+
 {#snippet agentBody()}
-  <span class="shrink-0 self-start @max-[14rem]/sidebar:hidden">
+  <span class="shrink-0 @max-[14rem]/sidebar:hidden">
     <AgentAvatar
       {...agent.avatar}
       size={main ? 56 : mobile ? 40 : 36}
@@ -90,48 +110,34 @@
     />
   </span>
   <span class="min-w-0 flex-1">
-    {#if main}<span class="block text-xs text-muted-foreground">メイン</span>{/if}
-    <span
-      class={cn(
-        'flex items-baseline gap-x-2 @max-[14rem]/sidebar:flex-col',
-        agent.unread === null && 'flex-col',
-      )}
-    >
+    {#if main}
+      <span class="flex items-center justify-between text-xs text-muted-foreground">
+        メイン{@render metadata()}
+      </span>
+    {/if}
+    <span class="flex items-center gap-2">
       <span
-        class={cn(
-          'max-w-full min-w-0 flex-1 wrap-anywhere @max-[14rem]/sidebar:flex-none',
-          main ? 'type-lg' : 'font-semibold',
-        )}
+        class={cn('flex min-w-0 flex-1 truncate', main ? 'type-lg' : 'font-semibold')}
         title={agent.displayName}
       >
-        {#if name !== agent.displayName}
-          <span class="sr-only">{agent.displayName}</span><span aria-hidden="true">{name}</span>
+        {#if name.end}
+          <span class="sr-only">{agent.displayName}</span>
+          <span aria-hidden="true" class="truncate whitespace-pre">{name.start}</span><span
+            aria-hidden="true"
+            class="max-w-[55%] shrink-0 truncate whitespace-pre"
+          >
+            {name.end}
+          </span>
         {:else}
-          {name}
+          <span class="truncate">{name.start}</span>
         {/if}
       </span>
-      {#if agent.unread === null}
-        <span class="shrink-0 text-xs text-muted-foreground">未読数不明</span>
-      {:else if agent.unread > 0}
-        <Badge
-          class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground @max-[14rem]/sidebar:self-start"
-        >
-          <span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span class="sr-only">
-            件
-          </span>
-        </Badge>
-      {:else}
-        <time datetime={agent.latestAt} class="shrink-0 text-xs text-muted-foreground">
-          {formatRelativeTime(agent.latestAt, now)}
-        </time>
-      {/if}
+      {#if !main}{@render metadata()}{/if}
     </span>
-    <span class="text-sm">
-      {#if agent.awaitingReply}
-        <span class="block font-semibold text-running">確認待ち</span>
-      {/if}
-      {#if searching && agent.latest}
-        <span class="block wrap-anywhere text-muted-foreground">{agent.latest}</span>
+    <span class="block truncate text-sm" title={agent.latest}>
+      {#if agent.awaitingReply && !grouped}
+        <span class="font-semibold text-running">確認待ち</span>
+        {#if agent.latest}<span class="text-muted-foreground"> · {agent.latest}</span>{/if}
       {:else}
         <AgentStatusLine status={agent.status} latest={agent.latest} compact={!main} />
       {/if}

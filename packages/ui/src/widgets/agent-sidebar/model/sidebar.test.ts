@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vite-plus/test'
 import {
-  compactName,
+  splitName,
+  groupAgents,
   formatRelativeTime,
   formatUnread,
   sortAgents,
@@ -24,11 +25,26 @@ function agent(name: string, extra: Partial<SidebarAgent>): SidebarAgent {
   }
 }
 
-test('keeps distinguishing suffixes and complete emoji in compact names', () => {
-  expect(compactName('👩🏽‍💻 国際事業部 業務支援アシスタント担当（東京）')).toBe(
-    '👩🏽‍💻 国際事業部…当（東京）',
-  )
-  expect(compactName('👩🏽‍💻 Priya')).toBe('👩🏽‍💻 Priya')
+test('keeps distinguishing suffixes and complete emoji when truncating names', () => {
+  expect(splitName('海外事業部・週次売上レポート（東京）').end).toBe('（東京）')
+  expect(splitName('開発チーム担当者👩🏽‍💻東京組').end).toBe('👩🏽‍💻東京組')
+  expect(splitName('👩🏽‍💻 Priya')).toEqual({ start: '👩🏽‍💻 Priya', end: '' })
+})
+
+test('shows each conversation once and keeps all results together during search', () => {
+  const rows = [
+    agent('new', { unread: 1 }),
+    agent('read', {}),
+    agent('both', { unread: 3, awaitingReply: true }),
+  ]
+  const groups = groupAgents(rows, false)
+  expect(groups.map((group) => [group.label, group.rows.map((row) => row.agentId)])).toEqual([
+    ['確認待ち', ['both']],
+    ['未読', ['new']],
+    ['その他', ['read']],
+  ])
+  expect(groupAgents(rows, true)).toEqual([{ id: 'all', label: 'すべて', rows }])
+  expect(groupAgents([], false)).toEqual([])
 })
 
 describe('sortAgents', () => {

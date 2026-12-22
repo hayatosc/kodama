@@ -108,7 +108,7 @@
   }
 
   let root: HTMLElement | undefined = $state()
-  let sidebarView = $state<SidebarView>({ filter: 'all', positions: {} })
+  let sidebarView = $state<SidebarView>({ top: 0, limits: {} })
   let list: HTMLDivElement | undefined = $state()
   let scroller: HTMLElement | undefined
   let followingLatest = $state(true)
