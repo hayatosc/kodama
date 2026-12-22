@@ -7,13 +7,19 @@ import { createAgent, getConfig } from '../control-plane/workflows/agents.servic
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import { findProviderCredential } from '../credentials/vault.repository.ts'
 import type { AgentEnv } from '../env.ts'
+import { AvatarChoiceSchema } from '../avatar.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import { listMcpCatalog } from '../mcp/registration/catalog.service.ts'
 import {
   syncSyncedMcpServersToAgent,
   type ApprovedMcpServer,
 } from '../mcp/registration/sync.service.ts'
-import type { AgentPermissions, AgentSettings } from '../protocol.ts'
+import type {
+  AgentPermissions,
+  AgentSettings,
+  AvatarChoice,
+  CreateAgentOverrides,
+} from '../protocol.ts'
 import type { CreateAgentInput } from '../tools/create-agent.ts'
 import { DisplayNameSchema, parseInput } from '../validation.ts'
 import { expandsPermissions } from './runtime/tool-permissions.ts'
@@ -22,6 +28,7 @@ import { stableArgsJson } from '../lib/stable-args-json.ts'
 const InputSchema = v.strictObject({
   displayName: DisplayNameSchema,
   systemPrompt: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32_768))),
+  avatar: v.optional(AvatarChoiceSchema),
   model: v.optional(v.strictObject({ provider: v.string(), modelId: v.string() })),
   permissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
   extraTools: v.optional(v.array(v.string())),
@@ -31,6 +38,7 @@ type ChatAgentPlan =
   | {
       requestId: string
       displayName: string
+      avatar?: AvatarChoice
       settings: AgentSettings
       synced: ApprovedMcpServer[]
       summary: string
@@ -51,7 +59,7 @@ async function planAgentFromChat(
   creator: AgentSettings,
   value: unknown,
   taskId: string,
-  approvedPermissions?: AgentPermissions,
+  overrides: CreateAgentOverrides = {},
 ): Promise<ChatAgentPlan> {
   const input = parseInput(InputSchema, value)
   const db = managementDb(env.MANAGEMENT_DB)
@@ -90,9 +98,10 @@ async function planAgentFromChat(
   const choices = { standard: preset('standard'), ask: preset('ask'), web: preset('web') }
   if (input.extraTools?.some((name) => !choices.standard.tools.includes(name)))
     throw new TypeError('Unknown extra tool')
-  const permissions = approvedPermissions ?? input.permissions ?? 'standard'
+  const permissions = overrides.agentPermissions ?? input.permissions ?? 'standard'
   const settings = choices[permissions]
   const permissionLabel = { standard: '標準', ask: '毎回確認', web: 'ウェブのみ' }[permissions]
+  const avatar = overrides.agentAvatar ?? input.avatar
   const catalog = await listMcpCatalog(db).catch(() => undefined)
   const synced = (catalog ?? [])
     .filter((server) => server.enabled && server.syncEnabled && server.catalogDigest !== null)
@@ -106,6 +115,7 @@ async function planAgentFromChat(
   return {
     requestId,
     displayName: input.displayName,
+    ...(avatar && { avatar }),
     settings,
     synced,
     elevation: synced.length > 0 || expandsPermissions(creator, settings),
@@ -141,9 +151,9 @@ export async function createAgentFromChat(
   taskId: string,
   approved?: string,
   beforeCreate?: () => void,
-  approvedPermissions?: AgentPermissions,
+  overrides?: CreateAgentOverrides,
 ): Promise<string> {
-  const plan = await planAgentFromChat(env, creatorId, creator, input, taskId, approvedPermissions)
+  const plan = await planAgentFromChat(env, creatorId, creator, input, taskId, overrides)
   if (!plan.committed && approved !== undefined && approved !== plan.binding)
     throw new TypeError(
       "create_agent_changed: this agent's model or tools changed after the operator approved; call create_agent again to ask for a new approval",
@@ -174,6 +184,12 @@ export async function createAgentFromChat(
       requestId: plan.requestId,
       displayName: plan.displayName,
       ...(plan.committed ? {} : { settings: plan.settings }),
+      ...(plan.committed
+        ? {}
+        : {
+            ...(plan.avatar && { avatar: plan.avatar }),
+            settings: plan.settings,
+          }),
     },
     false,
     creatorId,

@@ -148,7 +148,12 @@ export function createLiveWorkspace(
     return {
       ...row,
       status,
-      avatar: { color: row.avatar.color, ...lookOf(live, now, rest) },
+      avatar: {
+        color: row.avatar.color,
+        plumage: row.avatar.plumage,
+        accessory: row.avatar.accessory,
+        ...lookOf(live, now, rest),
+      },
       latest:
         activityOf(
           live,

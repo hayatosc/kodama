@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Plus } from '@lucide/svelte'
+  import Plus from '@lucide/svelte/icons/plus'
   import { findMcpPreset, MCP_PRESETS, type McpServer } from '#shared/lib/mcp.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'

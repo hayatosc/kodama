@@ -1,6 +1,7 @@
 import { command, query } from '$app/server'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
+import { AvatarChoiceSchema } from '#entities/agent/index.js'
 import { isServiceRefusal } from '#shared/api/failure.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { HISTORY_PAGE } from '../model/agent.js'
@@ -30,8 +31,19 @@ export const adminAgents = query(() => attempt(() => agentService().listAgents()
 export const agentPresets = query(() => attempt(() => agentService().listAgentPresets()))
 
 export const createAgent = command(
-  v.strictObject({ requestId: RequestId, displayName: DisplayName }),
-  (input) => attempt(() => agentService().createAgent(input)),
+  v.strictObject({
+    requestId: RequestId,
+    displayName: DisplayName,
+    avatar: v.optional(AvatarChoiceSchema),
+  }),
+  ({ requestId, displayName, avatar }) =>
+    attempt(() =>
+      agentService().createAgent({
+        requestId,
+        displayName,
+        ...(avatar === undefined ? {} : { avatar }),
+      }),
+    ),
 )
 
 export const createAgentFromPreset = command(
@@ -74,19 +86,25 @@ export const agentConfig = query(AgentId, (agentId) =>
     const rpc = agentService()
     const agent = await rpc.getAgent(agentId)
     const removed = agent.status === 'deleting' || agent.status === 'deleted'
-    const [config, history] = removed
-      ? [undefined, []]
+    const [config, history, mainAgentId] = removed
+      ? [undefined, [], undefined]
       : await Promise.all([
           rpc.getConfig(agentId),
           rpc.configHistory(agentId, { limit: HISTORY_PAGE }),
+          rpc.mainAgentId(),
         ])
-    return { agent, config, history }
+    return { agent, config, history, mainAgentId }
   }),
 )
 
 export const renameAgent = command(
   v.strictObject({ agentId: AgentId, displayName: DisplayName }),
   ({ agentId, displayName }) => attempt(() => agentService().renameAgent(agentId, { displayName })),
+)
+
+export const setAgentAvatar = command(
+  v.object({ agentId: AgentId, avatar: v.nullable(AvatarChoiceSchema) }),
+  ({ agentId, avatar }) => attempt(() => agentService().setAgentAvatar(agentId, avatar)),
 )
 
 const LifecycleAction = v.picklist(['pause', 'resume', 'archive', 'restore', 'delete'])

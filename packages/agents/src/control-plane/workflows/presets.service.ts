@@ -164,6 +164,7 @@ export async function createAgentFromPreset(
   const created = await createAgent(call, {
     requestId: request.requestId,
     displayName: request.displayName ?? preset.displayName,
+    ...(preset.avatar && { avatar: preset.avatar }),
     settings,
   })
   const row = await agentRow(call.db, created.agentId)

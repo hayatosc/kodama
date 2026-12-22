@@ -31,6 +31,7 @@ export function listAgentPresets(): AgentPresetSummary[] {
     version: preset.version,
     kind: preset.kind,
     displayName: preset.displayName,
+    ...(preset.avatar === undefined ? {} : { avatar: preset.avatar }),
     tagline: preset.tagline,
     summary: preset.summary,
     highlights: preset.highlights,

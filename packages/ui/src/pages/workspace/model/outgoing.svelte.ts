@@ -1,7 +1,8 @@
+import { AttachmentFilename, AttachmentRef, MAX_ATTACHMENT_BYTES } from '@kodama/agents/events'
 import * as v from 'valibot'
+import { messageLabel, type QueuedMessage } from '#features/compose-message/index.js'
 import { UNLABELED_QUEUE_TEXT } from './live.svelte.js'
 import { reconcileRestored, settleSends, type OptimisticSend, type UserItem } from './transcript.js'
-import type { QueuedMessage } from '#features/compose-message/index.js'
 
 const STORAGE_KEY = 'kodama.outgoing'
 
@@ -32,7 +33,7 @@ export function shownQueue(
     ...extras.map((send) => ({
       submissionId: send.submissionId ?? localQueueId(send.requestId),
       mode: 'followUp' as const,
-      text: send.text,
+      text: messageLabel(send.text, send.attachments),
     })),
     ...labeled,
   ]
@@ -42,6 +43,23 @@ const StoredSend: v.GenericSchema<OptimisticSend> = v.object({
   requestId: v.string(),
   agentId: v.string(),
   text: v.string(),
+  attachments: v.optional(
+    v.array(
+      v.union([
+        AttachmentRef,
+        v.object({
+          missing: v.literal(true),
+          filename: AttachmentFilename,
+          size: v.pipe(
+            v.number(),
+            v.safeInteger(),
+            v.minValue(0),
+            v.maxValue(MAX_ATTACHMENT_BYTES),
+          ),
+        }),
+      ]),
+    ),
+  ),
   whenBusy: v.picklist(['steer', 'followUp']),
   phase: v.picklist(['sending', 'failed']),
   seenKeys: v.array(v.string()),
@@ -82,7 +100,12 @@ function sameSends(left: readonly OptimisticSend[], right: readonly OptimisticSe
 
 function writeStored(sends: readonly OptimisticSend[]): void {
   try {
-    const stored = sends.map(({ session: _session, ...send }) => send)
+    const stored = sends.map(({ session: _session, attachments, ...send }) => ({
+      ...send,
+      attachments: attachments?.map((item) =>
+        'file' in item ? { missing: true, filename: item.filename, size: item.size } : item,
+      ),
+    }))
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
   } catch {}
 }
@@ -108,8 +131,9 @@ export function createOutgoing() {
       agentId: string | undefined,
       items: readonly UserItem[],
       queue: readonly QueueRow[],
+      running: boolean,
     ): void {
-      const next = reconcileRestored(sends, agentId, items, queue)
+      const next = reconcileRestored(sends, agentId, items, queue, running)
       if (!sameSends(sends, next)) commit(next)
     },
     add(echo: OptimisticSend): void {
@@ -125,8 +149,9 @@ export function createOutgoing() {
       agentId: string | undefined,
       items: readonly UserItem[],
       queue: readonly QueueRow[],
+      running: boolean,
     ): void {
-      const next = settleSends(sends, agentId, items, queue)
+      const next = settleSends(sends, agentId, items, queue, running)
       if (!sameSends(sends, next)) commit(next)
     },
   }

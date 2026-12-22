@@ -1,0 +1,224 @@
+import { expect, test } from '@playwright/test'
+import {
+  ensureWorkspace,
+  fakeControl,
+  fakeState,
+  waitIdle,
+  waitTranscriptLoaded,
+} from '../../../support/boot.ts'
+
+test('file picker, clipboard, removal, and retry preserve attachments without uploading drafts', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await waitIdle(page)
+  const field = page.getByLabel(/にメッセージ/)
+  const list = page.getByRole('list', { name: '添付ファイル' })
+  const send = page.getByRole('button', { name: '送信', exact: true })
+  let uploads = 0
+  page.on('request', (request) => {
+    if (request.url().endsWith('/uploadAttachment')) uploads++
+  })
+  await field.focus()
+  await page.evaluate(() => navigator.clipboard.writeText('添付の仮文です'))
+  await field.press('Control+v')
+  await expect(field).toHaveValue('添付の仮文です')
+  const picker = page.locator('[data-slot="composer"] input[type="file"]')
+  const file = { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('ATTACHMENT_BODY') }
+  await picker.setInputFiles(Array.from({ length: 5 }, () => file))
+  await expect(page.getByRole('alert').filter({ hasText: '4件まで' })).toBeVisible()
+  await picker.setInputFiles({ ...file, buffer: Buffer.alloc(4 * 1024 * 1024 + 1) })
+  await expect(page.getByRole('alert').filter({ hasText: '4 MB以内' })).toBeVisible()
+  await expect(list).toHaveCount(0)
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'ファイルを添付' }).click()
+  const selected = await chooser
+  await selected.setFiles([
+    file,
+    { name: 'remove.txt', mimeType: 'text/plain', buffer: Buffer.from('NOT_SENT') },
+  ])
+  await list.getByRole('button', { name: 'remove.txtを取り消す' }).click()
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 10
+    const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve))
+    if (!png) throw new Error('Failed to encode PNG')
+    const text = new Blob(['確認'], { type: 'text/plain' })
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png, 'text/plain': text })])
+  })
+  await field.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(3, 5))
+  await field.press('Control+v')
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(list.locator('img')).toBeVisible()
+  await expect(field).toHaveValue('添付の確認です')
+  await expect(field).toHaveJSProperty('selectionStart', 5)
+  expect(uploads).toBe(0)
+  await page.route('**/sendInput', (route) => route.abort(), { times: 1 })
+  await field.press('Enter')
+  await expect(list).toHaveCount(0)
+  const retry = page.getByRole('button', { name: '再送', exact: true })
+  await expect(retry).toBeVisible()
+  expect(uploads).toBe(2)
+  await retry.click()
+  const user = page.locator('[data-role="user"]').filter({ hasText: '添付の確認' })
+  await expect(user).toContainText('note.txt')
+  await expect(user).toContainText('.png')
+  await expect(user).not.toContainText('artifactId')
+  await expect
+    .poll(async () =>
+      (await fakeState()).calls.some(
+        (call) =>
+          call.lastUserText.includes('ATTACHMENT_BODY') &&
+          call.lastUserText.includes('.png') &&
+          !call.lastUserText.includes('NOT_SENT'),
+      ),
+    )
+    .toBe(true)
+  expect(uploads).toBe(2)
+  await waitIdle(page)
+  await page.reload()
+  await waitTranscriptLoaded(page)
+  await expect(user).toContainText('note.txt')
+  await expect(send).toBeDisabled()
+  await page.evaluate(async () => {
+    const [mixed] = await navigator.clipboard.read()
+    if (!mixed) throw new Error('Missing clipboard image')
+    await navigator.clipboard.write([
+      new ClipboardItem({ 'image/png': await mixed.getType('image/png') }),
+    ])
+  })
+  await field.press('Control+v')
+  await expect(field).toHaveValue('')
+  await expect(send).toBeEnabled()
+  await send.click()
+  await expect(page.locator('[data-role="user"]').filter({ hasText: '.png' })).toHaveCount(2)
+  await expect.poll(async () => (await fakeState()).calls.at(-1)?.lastUserText).toContain('.png')
+  await waitIdle(page)
+})
+
+test('a reload after a partial upload lets the user reselect only the missing file', async ({
+  page,
+}) => {
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await waitIdle(page)
+  const field = page.getByLabel(/にメッセージ/)
+  const file = { name: 'again.txt', mimeType: 'text/plain', buffer: Buffer.from('second') }
+  let uploads = 0
+  await page.route('**/uploadAttachment', (route) =>
+    ++uploads === 2 ? route.abort() : route.continue(),
+  )
+  await field.fill('再選択して送る本文')
+  await page
+    .locator('[data-slot="composer"] input[type="file"]')
+    .setInputFiles([{ ...file, name: 'first.txt' }, file])
+  await field.press('Enter')
+  const retry = page.getByRole('button', { name: '再送', exact: true })
+  await expect(retry).toBeVisible()
+  await page.reload()
+  await waitTranscriptLoaded(page)
+  const failed = page.getByRole('region', { name: '送信に失敗したメッセージ' })
+  await expect(failed).toContainText('再選択して送る本文')
+  await expect(failed).toContainText('again.txtを再選択してください')
+  await expect(retry).toHaveCount(0)
+  const pick = page.waitForEvent('filechooser')
+  await failed.getByRole('button', { name: 'ファイルを再選択' }).click()
+  await (await pick).setFiles(file)
+  await retry.click()
+  const user = page.locator('[data-role="user"]').filter({ hasText: '再選択して送る本文' })
+  await expect(user).toContainText('first.txt')
+  await expect(user).toContainText('again.txt')
+  await waitIdle(page)
+  expect(uploads).toBe(3)
+})
+
+test('Stop during upload withdraws the message and puts the attachment back in the draft', async ({
+  page,
+}) => {
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await waitIdle(page)
+  const field = page.getByLabel(/にメッセージ/)
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const finished = Promise.withResolvers<void>()
+  await page.route('**/uploadAttachment', async (route) => {
+    started.resolve()
+    await release.promise
+    await route.fulfill({ response: await route.fetch() })
+    finished.resolve()
+  })
+  try {
+    await fakeControl({ delayMs: 15000 })
+    await field.fill('running before upload')
+    await field.press('Enter')
+    const stop = page.getByRole('button', { name: '停止', exact: true })
+    await expect(stop).toBeVisible()
+    let admissions = 0
+    page.on('request', (request) => {
+      if (request.url().endsWith('/sendInput')) admissions++
+    })
+    await field.fill('withdraw during upload')
+    await page.locator('[data-slot="composer"] input[type="file"]').setInputFiles({
+      name: 'withdraw.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('withdraw'),
+    })
+    await field.press('Enter')
+    await started.promise
+    await stop.click()
+    await expect(field).toHaveValue('withdraw during upload')
+    await expect(page.getByRole('list', { name: '添付ファイル' })).toContainText('withdraw.txt')
+    await waitIdle(page)
+    release.resolve()
+    await finished.promise
+    await expect(field).toHaveValue('withdraw during upload')
+    expect(admissions).toBe(0)
+  } finally {
+    release.resolve()
+    await fakeControl({ delayMs: 0 })
+  }
+})
+
+test('Stop withdraws an upload while the agent is idle', async ({ page }) => {
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await waitIdle(page)
+  const field = page.getByLabel(/にメッセージ/)
+  const stop = page.getByRole('button', { name: '停止', exact: true })
+  const release = Promise.withResolvers<void>()
+  await page.route('**/uploadAttachment', async (route) => {
+    await release.promise
+    await route.continue()
+  })
+  let admissions = 0
+  page.on('request', (request) => {
+    if (request.url().endsWith('/sendInput')) admissions++
+  })
+  try {
+    await field.fill('withdraw while idle')
+    await page.locator('[data-slot="composer"] input[type="file"]').setInputFiles({
+      name: 'idle.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('idle'),
+    })
+    await expect(stop).toHaveCount(0)
+    await field.press('Enter')
+    await stop.click()
+    await expect(field).toHaveValue('withdraw while idle')
+    await expect(page.getByRole('list', { name: '添付ファイル' })).toContainText('idle.txt')
+    await expect(stop).toHaveCount(0)
+    const uploaded = page.waitForResponse((response) =>
+      response.url().endsWith('/uploadAttachment'),
+    )
+    release.resolve()
+    await uploaded
+    await expect(field).toHaveValue('withdraw while idle')
+    expect(admissions).toBe(0)
+  } finally {
+    release.resolve()
+  }
+})

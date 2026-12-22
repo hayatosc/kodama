@@ -1,14 +1,25 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { AgentPermissions, AgentSettings } from '../protocol.ts'
+import type { AgentSettings, CreateAgentOverrides } from '../protocol.ts'
 import { defaultToolPolicy, highRiskTools } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
 import type { Context } from '@earendil-works/chord/context'
 import { activateGrant, hasGrant, offerApproval } from './local-db/approval-grants.repository.ts'
 import { operatorInput } from './runtime/inputs.ts'
 import type { currentRunProvenance } from './runtime/inputs.ts'
-import { approvalNotice, steeredApprovals, type MutationResume } from './approval-resume.ts'
+import {
+  approvalNotice,
+  isPeerApproval,
+  peerApprovalPrefix,
+  steeredApprovals,
+  type MutationResume,
+} from './approval-resume.ts'
 import type { RecordChat } from './local-db/chat.repository.ts'
-import type { SubmissionId, ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
+import type {
+  EntryRecord,
+  SubmissionId,
+  ToolExecutionApi,
+  ToolRegistration,
+} from '@earendil-works/pi-durable'
 import { choicePrompt, readSelection } from './choices.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 import { sha256Hex } from '../lib/hash.ts'
@@ -161,7 +172,7 @@ const execution = new AsyncLocalStorage<{
   approved: boolean
   automaticMcpWrite: boolean
   signal?: AbortSignal
-  agentPermissions?: AgentPermissions
+  overrides?: CreateAgentOverrides
 }>()
 
 /** Pi owns these IDs; provider-supplied call IDs can contain arbitrary text. */
@@ -169,8 +180,8 @@ export function currentToolTrace() {
   return execution.getStore()?.trace
 }
 
-export function approvedAgentPermissions(): AgentPermissions | undefined {
-  return execution.getStore()?.agentPermissions
+export function approvedAgentOverrides(): CreateAgentOverrides | undefined {
+  return execution.getStore()?.overrides
 }
 
 export function assertExecutionPermission(
@@ -190,6 +201,44 @@ export function assertExecutionPermission(
     throw new Error('approval_required')
 }
 
+function approvalReason(base: string, detail: string | undefined, prompt: boolean) {
+  if (!detail) return base
+  return prompt ? detail : `${base}. ${detail}`
+}
+
+function peerAccess(entries: readonly EntryRecord[], tool: string): 'normal' | 'proposal' {
+  const resume = entries.some(isPeerApproval)
+  const peer = entries.some(
+    ({ kind, data }) =>
+      kind === 'kodama.agent-message' ||
+      (kind === 'kodama.event-message' &&
+        typeof data === 'object' &&
+        data !== null &&
+        'source' in data &&
+        data.source === 'peer'),
+  )
+  if (
+    tool === 'current_time' ||
+    tool === 'discover_agents' ||
+    (!resume && (!peer || tool === 'contact_agent'))
+  )
+    return 'normal'
+  const first = entries[0]
+  const direct =
+    first?.kind === 'kodama.agent-message' &&
+    typeof first.data === 'object' &&
+    first.data !== null &&
+    'hop' in first.data &&
+    first.data.hop === 1
+  if (
+    entries.length === 1 &&
+    (direct || resume) &&
+    ['inspect_agent', 'update_agent_config', 'write_agent_skill'].includes(tool)
+  )
+    return 'proposal'
+  throw new Error(scheduleMutation(tool) ? 'schedule_owner_required' : 'peer_tool_restricted')
+}
+
 export function wrapToolWithPermissions(
   tool: ToolRegistration,
   deps: PermissionDeps,
@@ -205,7 +254,7 @@ export function wrapToolWithPermissions(
       const refusal = toolRefusal(applied, tool.name, 'working')
       if (refusal) throw new Error(refusal)
       let automaticMcpWrite = false
-      const run = (approved: boolean, agentPermissions?: AgentPermissions, consume?: () => void) =>
+      const run = (approved: boolean, overrides?: CreateAgentOverrides, consume?: () => void) =>
         execution.run(
           {
             name: tool.name,
@@ -213,7 +262,7 @@ export function wrapToolWithPermissions(
             automaticMcpWrite,
             signal,
             trace: { taskId: api.taskId, submissionIds: provenance?.submissionIds ?? [] },
-            ...(agentPermissions && { agentPermissions }),
+            ...(overrides && { overrides }),
           },
           async () => {
             assertExecutionPermission(await deps.settings())
@@ -233,21 +282,7 @@ export function wrapToolWithPermissions(
       }
       const provenance = await deps.provenance?.(context)
       signal?.throwIfAborted()
-      if (
-        provenance?.entries.some(
-          ({ kind, data }) =>
-            kind === 'kodama.agent-message' ||
-            (kind === 'kodama.event-message' &&
-              typeof data === 'object' &&
-              data !== null &&
-              'source' in data &&
-              data.source === 'peer'),
-        ) &&
-        !['current_time', 'discover_agents', 'contact_agent'].includes(tool.name)
-      )
-        throw new Error(
-          scheduleMutation(tool.name) ? 'schedule_owner_required' : 'peer_tool_restricted',
-        )
+      const peerFleet = peerAccess(provenance?.entries ?? [], tool.name) === 'proposal'
       const steered = steeredApprovals(provenance?.entries)
       const inputs = steered?.inputs ?? provenance?.entries
       const notice = approvalNotice(provenance?.entries)
@@ -259,11 +294,14 @@ export function wrapToolWithPermissions(
             )
           : []
       const resumed = decisions.find((row) => row?.toolName === tool.name) ?? decisions[0]
+      if (peerFleet && notice && (!resumed || resumed.state === 'expired'))
+        throw new Error('approval_unavailable')
       if (policy !== 'ask' && deps.automaticMcpWrite)
         automaticMcpWrite = await deps.automaticMcpWrite(args)
       signal?.throwIfAborted()
       const prompt = choicePrompt(tool.name, args, '')
       const automatic =
+        !peerFleet &&
         !prompt &&
         resumed?.toolName !== tool.name &&
         !needsApproval(applied, tool.name, automaticMcpWrite)
@@ -320,9 +358,15 @@ export function wrapToolWithPermissions(
         : policy === 'ask'
           ? '実行前に毎回確認する設定です。'
           : '影響の大きい操作のため、自動実行の設定でも承認が必要です。'
-      const reason = prompt && check ? check.detail : check ? `${base}${check.detail}` : base
+      if (peerFleet && !check?.binding) throw new Error('peer_tool_restricted')
+      const reason =
+        check && peerFleet
+          ? `エージェントからの依頼：${check.detail}`
+          : approvalReason(base, check?.detail, !!prompt)
       const digest =
-        [deps.toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
+        peerFleet && check
+          ? `${peerApprovalPrefix}${check.binding}`
+          : [deps.toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const owner =
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
@@ -386,7 +430,7 @@ export function wrapToolWithPermissions(
         const match = lookup()
         if (settled && !exact(match)) return { kind: 'settled' as const, state: settled }
         if (
-          prompt &&
+          (prompt || peerFleet) &&
           match &&
           sameCall(match) &&
           (match.state === 'denied' || match.state === 'consumed')
@@ -434,7 +478,7 @@ export function wrapToolWithPermissions(
           if (consumeOnMutation) mutationApprovals.set(api, consume)
           return {
             kind: 'approved' as const,
-            agentPermissions: match.agentPermissions,
+            overrides: match.overrides,
             consume: consumeOnMutation ? undefined : consume,
           }
         }
@@ -444,7 +488,7 @@ export function wrapToolWithPermissions(
           version === deps.configVersion?.() &&
           hasGrant(local, grantKey, version, now, continuation)
         )
-          return { kind: 'approved' as const, agentPermissions: undefined }
+          return { kind: 'approved' as const, overrides: undefined }
         const row = createDeferredCall(
           local,
           {
@@ -488,7 +532,7 @@ export function wrapToolWithPermissions(
       }
       if (outcome.kind === 'approved') {
         if (check) approvedBindings.set(api, check.binding)
-        return run(true, outcome.agentPermissions, outcome.consume)
+        return run(true, outcome.overrides, outcome.consume)
       }
       if (provenance) {
         deps.recordChat?.(provenance.submissionIds, {

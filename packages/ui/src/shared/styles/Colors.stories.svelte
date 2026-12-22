@@ -142,6 +142,70 @@
         { token: 'house-hole', usage: 'var(--house-hole)', use: 'Entrance hole.' },
       ],
     },
+    {
+      title: 'Accessories',
+      rule: 'What an agent’s bird wears, on the bird and on its birdhouse. Identical in both themes, like the bird itself.',
+      swatches: [
+        { token: 'accessory-leaf', usage: 'var(--accessory-leaf)', use: 'Leaf.' },
+        {
+          token: 'accessory-leaf-dark',
+          usage: 'var(--accessory-leaf-dark)',
+          use: 'Leaf stem and vein.',
+        },
+        { token: 'accessory-petal', usage: 'var(--accessory-petal)', use: 'Flower petals.' },
+        {
+          token: 'accessory-petal-edge',
+          usage: 'var(--accessory-petal-edge)',
+          use: 'Outline of the petals.',
+        },
+        {
+          token: 'accessory-gold',
+          usage: 'var(--accessory-gold)',
+          use: 'Flower center and mortarboard tassel.',
+        },
+        {
+          token: 'accessory-red',
+          usage: 'var(--accessory-red)',
+          use: 'Ribbon, beret, and straw hat band.',
+        },
+        {
+          token: 'accessory-red-dark',
+          usage: 'var(--accessory-red-dark)',
+          use: 'Ribbon knot and beret trim.',
+        },
+        {
+          token: 'accessory-navy',
+          usage: 'var(--accessory-navy)',
+          use: 'Bow tie, mortarboard top, and headphones.',
+        },
+        {
+          token: 'accessory-navy-dark',
+          usage: 'var(--accessory-navy-dark)',
+          use: 'Mortarboard cap, below the board.',
+        },
+        {
+          token: 'accessory-navy-light',
+          usage: 'var(--accessory-navy-light)',
+          use: 'Bow tie knot.',
+        },
+        {
+          token: 'accessory-cushion',
+          usage: 'var(--accessory-cushion)',
+          use: 'Headphone ear cushion.',
+        },
+        { token: 'accessory-straw', usage: 'var(--accessory-straw)', use: 'Straw hat crown.' },
+        {
+          token: 'accessory-straw-dark',
+          usage: 'var(--accessory-straw-dark)',
+          use: 'Straw hat brim.',
+        },
+        {
+          token: 'accessory-straw-light',
+          usage: 'var(--accessory-straw-light)',
+          use: 'Highlight on the straw hat brim.',
+        },
+      ],
+    },
   ]
 </script>
 

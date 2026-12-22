@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { Search, Settings, X } from '@lucide/svelte'
+  import Search from '@lucide/svelte/icons/search'
+  import Settings from '@lucide/svelte/icons/settings'
+  import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { AgentCreateMenu, AgentMenu, type AgentMenuTarget } from '#features/manage-agent/index.js'
   import { watch } from '#shared/lib/effects/index.js'

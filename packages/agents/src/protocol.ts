@@ -11,6 +11,10 @@ import type {
   TaskId,
   UsageState,
 } from '@earendil-works/pi-durable'
+import type { AttachmentRef } from './attachments.ts'
+import type { AvatarChoice } from './avatar.ts'
+
+export type { AvatarChoice }
 
 export interface AttentionItem {
   source: 'execution' | 'contact' | 'approval'
@@ -43,18 +47,22 @@ export interface IngestEventResponse {
 
 export type AgentPermissions = 'standard' | 'ask' | 'web'
 
+export interface CreateAgentOverrides {
+  agentPermissions?: AgentPermissions
+  agentAvatar?: AvatarChoice
+}
+
 export interface ChoicePrompt {
   kind: 'question' | 'instructions'
   question: string
   choices: { label: string; detail: string }[]
 }
 
-export interface ResolveDeferredCallRequest {
+export interface ResolveDeferredCallRequest extends CreateAgentOverrides {
   selected?: number[]
   approvalId: string
   decision: 'approve' | 'deny'
   scope?: 'once' | 'session' | 'always'
-  agentPermissions?: AgentPermissions
   note?: string
 }
 
@@ -289,6 +297,7 @@ export interface AgentSummary {
   agentId: string
   kind: 'working' | 'dedicated'
   displayName: string
+  avatar?: AvatarChoice
   status: AgentStatus
   desiredVersion: number
   appliedVersion: number
@@ -301,6 +310,7 @@ export interface AgentSummary {
 export interface CreateAgentRequest {
   requestId: string
   displayName: string
+  avatar?: AvatarChoice
   settings?: AgentSettings
 }
 
@@ -309,6 +319,7 @@ export interface AgentPresetSummary {
   version: number
   kind: 'working' | 'dedicated'
   displayName: string
+  avatar?: AvatarChoice
   tagline: string
   summary: string
   highlights: readonly string[]
@@ -379,6 +390,7 @@ export interface SeedResult {
 export interface SendMessageRequest {
   requestId: string
   content: string
+  attachmentIds?: string[]
   expectedVersion?: number
   sessionMode?: SessionMode
   whenBusy?: 'followUp' | 'steer' | 'interrupt'
@@ -510,6 +522,7 @@ export interface ChatDiagnostics {
 
 export interface AgentMessage {
   entryId: number
+  attachments?: AttachmentRef[]
   role: 'user' | 'assistant'
   text: string
 }

@@ -323,6 +323,29 @@ describe('createOutbox', () => {
     expect((await outbox.send(agentId, 'deliberate', 'steer')).status).toBe('accepted')
   })
 
+  test('Stop withdraws an upload immediately and never admits its late result', async () => {
+    const upload = deferred<void>()
+    const submit = vi.fn<Submit>(async () => ({ submissionId: 1 }))
+    const prepare = vi.fn(async (_message: Outgoing, signal: AbortSignal) => {
+      await upload.promise
+      expect(signal.aborted).toBe(true)
+      return []
+    })
+    const outbox = createOutbox(ready, submit, newId, prepare)
+    const file = new File(['body'], 'note.txt')
+    const pending = outbox.send(agentId, 'keep', 'followUp', 'upload', [
+      { file, filename: file.name, size: file.size },
+    ])
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalledOnce())
+    const cancel = vi.fn(async () => {})
+    await outbox.stop(agentId, cancel)
+    expect(cancel).toHaveBeenCalledWith(agentId)
+    expect(await pending).toEqual({ status: 'stopped' })
+    upload.resolve()
+    await prepare.mock.results[0]?.value
+    expect(submit).not.toHaveBeenCalled()
+  })
+
   test('orders an admission, Stop and a new send without waiting for an unsubmitted message', async () => {
     const settings = deferred<number>()
     const admitted = deferred<{ submissionId: number }>()

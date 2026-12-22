@@ -26,6 +26,8 @@ function contactAnswer(result: Fields, fallback: string): string {
 function contactStatusText(receipt: Record<string, unknown>): string | undefined {
   if (receipt.expired === true) return '期限切れ'
   switch (receipt.status) {
+    case 'approval_requested':
+      return '依頼先のチャットで承認を確認してください'
     case 'deferred':
       return '承認待ち'
     case 'answered':

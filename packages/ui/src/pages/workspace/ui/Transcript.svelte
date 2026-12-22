@@ -1,5 +1,11 @@
 <script lang="ts">
-  import { CalendarClock, CircleAlert, Inbox, RotateCcw, Square } from '@lucide/svelte'
+  import CalendarClock from '@lucide/svelte/icons/calendar-clock'
+  import CircleAlert from '@lucide/svelte/icons/circle-alert'
+  import Inbox from '@lucide/svelte/icons/inbox'
+  import Paperclip from '@lucide/svelte/icons/paperclip'
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
+  import Square from '@lucide/svelte/icons/square'
+  import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest, ChoiceRequest } from '#features/resolve-tool-call/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
@@ -17,13 +23,14 @@
     type ApprovalDecision,
     assistantReplyKeys,
     replyAnnouncement,
-    stoppedText,
+    stoppedInput,
     transcriptView,
     workingCue,
     type AgentLive,
     type TurnItem,
   } from '../model/transcript.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
+  import type { AttachmentRef } from '@kodama/agents/events'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let {
@@ -44,16 +51,21 @@
     approvals?: readonly DeferredCallView[]
     decisions?: readonly ApprovalDecision[]
     mcpTools?: McpToolDisplayMap
-    optimistic?: readonly { requestId: string; text: string; phase: 'sending' | 'failed' }[]
+    optimistic?: readonly {
+      requestId: string
+      text: string
+      phase: 'sending' | 'failed'
+      attachments?: { filename: string }[]
+    }[]
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
-    onretry?: (text: string) => void
+    onretry?: (text: string, attachments?: AttachmentRef[]) => void
   } = $props()
 
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
   const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
-  const stopped = $derived(awaitingEcho ? undefined : stoppedText(live))
+  const stopped = $derived(awaitingEcho ? undefined : stoppedInput(live))
   const cue = $derived(workingCue(live, awaitingEcho))
   const items = $derived(transcriptView(live).items)
   const replyMark = $derived(live.loaded ? assistantReplyKeys(items) : '')
@@ -113,9 +125,12 @@
 
   function senderOf(item: Extract<TurnItem, { kind: 'peer' }>): PeerSender {
     const row = agents.find((agent) => agent.agentId === item.senderAgentId)
+    const { color, plumage, accessory } = row?.avatar ?? DEDICATED_IDENTITY
     return {
       name: row?.displayName ?? '不明なエージェント',
-      color: row?.avatar.color ?? 'system',
+      color,
+      plumage,
+      accessory,
       pose: 'idle',
     }
   }
@@ -133,6 +148,14 @@
   }
 </script>
 
+{#snippet userContent(item: { text: string; attachments?: { filename: string }[] })}
+  {item.text}{#each item.attachments ?? [] as file (file)}
+    <span class="flex items-center gap-1.5 text-sm">
+      <Paperclip class="size-4 shrink-0" aria-hidden="true" />{file.filename}
+    </span>
+  {/each}
+{/snippet}
+
 {#snippet request(call: DeferredCallView)}
   <div data-entry-key={approvalEntryKey(call)} class="flex min-w-0 flex-col gap-3 rounded-xl">
     {#if call.prompt}
@@ -146,13 +169,9 @@
         toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
         recipientName={resolveTarget(agents, call.targetAgentId)?.displayName}
         {readOnly}
-        onresolve={(decision, agentPermissions, scope) =>
-          onresolve?.({
-            approvalId: call.approvalId,
-            decision,
-            ...(agentPermissions && { agentPermissions }),
-            ...(scope && { scope }),
-          })}
+        onresolve={(decision, options) => {
+          return onresolve?.({ approvalId: call.approvalId, decision, ...options })
+        }}
       />
     {/if}
   </div>
@@ -181,7 +200,7 @@
   {/if}
   {#each items.filter((item) => !approvalRows.hidden.has(item.key)) as item (item.key)}
     {#if item.kind === 'user'}
-      <Message role="user" entryKey={item.key}>{item.text}</Message>
+      <Message role="user" entryKey={item.key}>{@render userContent(item)}</Message>
     {:else if item.kind === 'peer'}
       <Message role="peer" entryKey={item.key} from={senderOf(item)}>
         {@render prose(item.text)}
@@ -264,7 +283,7 @@
           size="sm"
           variant="secondary"
           disabled={readOnly}
-          onclick={() => onretry(stopped)}
+          onclick={() => onretry(stopped.text, stopped.attachments)}
         >
           <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
           再試行
@@ -284,7 +303,7 @@
   {/each}
   {#each optimistic as echo (echo.requestId)}
     <div class="flex flex-col items-end gap-1">
-      <Message role="user" delivery={echo.phase}>{echo.text}</Message>
+      <Message role="user" delivery={echo.phase}>{@render userContent(echo)}</Message>
       <p class="px-1 text-xs text-muted-foreground" role="status">
         {echo.phase === 'failed' ? '送信に失敗しました' : '送信中'}
       </p>

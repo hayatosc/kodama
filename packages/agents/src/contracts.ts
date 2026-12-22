@@ -1,3 +1,4 @@
+export const DAILY_MAINTENANCE_CRON = '17 3 * * *'
 export const MAX_ARTIFACT_BYTES = 10 * 1024 * 1024
 export const MAX_CODE_OUTPUT_FILES = 4
 export const EXTENSION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
@@ -38,6 +39,7 @@ export interface ArtifactUpload {
 
 export interface ContactResult {
   outcome: CompletionOutcome
+  approvalRequested?: boolean
   text: string
   truncated: boolean
   artifactIds: string[]

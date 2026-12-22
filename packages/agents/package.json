@@ -14,7 +14,7 @@
     "cli": "node --experimental-strip-types cli/index.ts",
     "db:prepare": "node --experimental-strip-types cli/prepare-reylo.ts",
     "dev": "pnpm db:prepare && node --experimental-strip-types cli/migrate.ts && vp dev",
-    "deploy": "pnpm db:prepare && cf deploy",
+    "deploy": "pnpm db:prepare && node cli/deploy.ts",
     "build": "pnpm db:prepare && cf build",
     "cf": "cf",
     "cf:types": "cf workers types",
@@ -39,11 +39,13 @@
     "@cloudflare/vite-plugin": "^2.2.0",
     "@cloudflare/vitest-plugin": "1.13.0",
     "@types/node": "^26.6.12",
+    "@types/yargs-parser": "catalog:",
     "@vitest/coverage-istanbul": "catalog:",
     "cf": "1.2.0",
     "miniflare": "5.20261216.0",
     "vite": "catalog:",
     "vite-plus": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yargs-parser": "catalog:"
   }
 }

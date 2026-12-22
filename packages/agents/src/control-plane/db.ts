@@ -1,3 +1,4 @@
+import { parseStoredAvatar, type AvatarChoice } from '../avatar.ts'
 import { parseEnum, parseNullableEnum } from '../lib/reylo.ts'
 
 export const MANAGEMENT_SOURCES = ['operator', 'system'] as const
@@ -21,6 +22,7 @@ export interface AgentRow {
   objectName: string
   kind: (typeof AGENT_KINDS)[number]
   displayName: string
+  avatar: AvatarChoice | null
   status: (typeof AGENT_STATUSES)[number]
   purgeState: (typeof PURGE_STATES)[number] | null
   purgeAfter: number | null
@@ -45,6 +47,7 @@ export function parseAgentRow(row: {
   objectName: string
   kind: string
   displayName: string
+  avatarJson: string | null
   status: string
   purgeState: string | null
   purgeAfter: number | null
@@ -53,8 +56,10 @@ export function parseAgentRow(row: {
   createdAt: number
   updatedAt: number
 }): AgentRow {
+  const { avatarJson, ...columns } = row
   return {
-    ...row,
+    ...columns,
+    avatar: parseStoredAvatar(avatarJson),
     kind: parseEnum(AGENT_KINDS, row.kind, 'agent kind'),
     status: parseEnum(AGENT_STATUSES, row.status, 'agent status'),
     purgeState: parseNullableEnum(PURGE_STATES, row.purgeState, 'purge state'),

@@ -1,5 +1,7 @@
+import { AttachmentFilename, AttachmentIds } from './attachments.ts'
 import * as v from 'valibot'
 import { AGENT_KINDS, AGENT_STATUSES } from './control-plane/db.ts'
+import { AvatarChoiceSchema } from './avatar.ts'
 import { AGENT_REF_PATTERN, UUID_PATTERN } from './lib/uuid.ts'
 import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 import type {
@@ -41,16 +43,7 @@ export const AgentIdSchema = v.pipe(v.string(agentIdMessage), v.regex(UUID_PATTE
 export const ExtensionIdSchema = idSchema('extension ID', 128)
 
 export const ArtifactUploadSchema = v.strictObject({
-  filename: v.pipe(
-    v.string(),
-    v.minLength(1),
-    v.maxLength(255),
-    v.check((name) => {
-      for (const char of name)
-        if (char < ' ' || char === '\u007f' || char === '/' || char === '\\') return false
-      return true
-    }, 'Invalid artifact filename'),
-  ),
+  filename: AttachmentFilename,
   mediaType: v.pipe(v.string(), v.minLength(1), v.maxLength(255), v.regex(/^[\x20-\x7e]+$/)),
   bytes: v.pipe(
     v.instance(Uint8Array),
@@ -154,6 +147,8 @@ export const RenameAgentSchema = v.strictObject({
   displayName: DisplayNameSchema,
 }) satisfies v.GenericSchema<unknown, RenameAgentRequest>
 
+export const SetAgentAvatarSchema = v.nullable(AvatarChoiceSchema)
+
 export const VersionSchema = v.pipe(
   v.number('version must be a positive integer'),
   v.integer('version must be a positive integer'),
@@ -173,6 +168,7 @@ export const CreateAgentSchema = v.strictObject(
   {
     requestId: RequestIdSchema,
     displayName: DisplayNameSchema,
+    avatar: v.optional(AvatarChoiceSchema),
     settings: v.optional(v.unknown()),
   },
   'Expected requestId and displayName',
@@ -218,9 +214,9 @@ const SendMessageRequestSchema = v.object(
     sessionMode: v.optional(v.picklist(['resume', 'new'])),
     content: v.pipe(
       v.string(contentMessage),
-      v.check((content) => content.trim().length > 0, contentMessage),
       v.maxLength(MESSAGE_CONTENT_MAX_LENGTH, contentMessage),
     ),
+    attachmentIds: v.optional(AttachmentIds),
     whenBusy: v.optional(
       v.picklist(
         ['followUp', 'steer', 'interrupt'],
@@ -261,6 +257,7 @@ const ResolveDeferredCallSchema = v.strictObject({
   decision: v.picklist(['approve', 'deny']),
   scope: v.optional(v.picklist(['once', 'session', 'always'])),
   agentPermissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
+  agentAvatar: v.optional(AvatarChoiceSchema),
   note: v.optional(v.pipe(v.string(), v.maxLength(1_000))),
 }) satisfies v.GenericSchema<unknown, ResolveDeferredCallRequest>
 
@@ -277,7 +274,9 @@ export function parseRequestId(value: unknown): string {
 }
 
 export function parseMessage(value: unknown): SendMessageRequest {
-  return parseInput(SendMessageRequestSchema, value)
+  const message = parseInput(SendMessageRequestSchema, value)
+  if (!message.content.trim() && !message.attachmentIds) throw new TypeError(contentMessage)
+  return message
 }
 
 export function parseIngestEvent(value: unknown): IngestEventRequest {

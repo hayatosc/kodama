@@ -2,16 +2,14 @@
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
-  import {
-    ArrowLeft,
-    Bot,
-    ChartColumn,
-    ChevronRight,
-    KeyRound,
-    Plug,
-    ScrollText,
-    ShieldCheck,
-  } from '@lucide/svelte'
+  import ArrowLeft from '@lucide/svelte/icons/arrow-left'
+  import Bot from '@lucide/svelte/icons/bot'
+  import ChartColumn from '@lucide/svelte/icons/chart-column'
+  import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import KeyRound from '@lucide/svelte/icons/key-round'
+  import Plug from '@lucide/svelte/icons/plug'
+  import ScrollText from '@lucide/svelte/icons/scroll-text'
+  import ShieldCheck from '@lucide/svelte/icons/shield-check'
   import { MediaQuery } from 'svelte/reactivity'
   import {
     parseSettingsHash,

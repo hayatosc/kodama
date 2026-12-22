@@ -2,16 +2,15 @@
 import { env } from 'cloudflare:workers'
 import * as v from 'valibot'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { Agent } from '../../agent/agent.ts'
 import { checkAgentFromChat, createAgentFromChat } from '../../agent/create-agent.service.ts'
 import * as workflows from '../../control-plane/workflows/agents.service.ts'
 import { defaultAgentSettings } from '../../control-plane/config.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { inheritedReadAsks } from '../../control-plane/versions.repository.ts'
-import {
-  reconcileAgents,
-  reconcileStoredSettings,
-} from '../../control-plane/workflows/reconcile.service.ts'
+import { reconcileAgents } from '../../control-plane/workflows/reconcile.service.ts'
+import { migrateSettingsPage } from '../../control-plane/workflows/settings-migration.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
   agentService,
@@ -112,7 +111,6 @@ describe('durable MCP sync policy', () => {
         ServerIdSchema,
         await svc.mcpManage({ operation: 'add', name: 'GitHub', endpoint }),
       )
-      createdServerIds.push(serverId)
       await svc.mcpManage({ operation: 'bearer', serverId, secret: 'fixture' })
       await svc.mcpManage({
         operation: 'sync',
@@ -139,93 +137,122 @@ describe('durable MCP sync policy', () => {
       expect((await findAgentById(management, agentId))?.currentVersion).toBe(
         before?.currentVersion,
       )
+      await svc.mcpManage({
+        operation: 'delete',
+        serverId,
+        expectedRevision: (await mcpServer(management, serverId)).revision,
+      })
       await holdStatus(agentId, 'deleting')
     },
   )
 
-  it('migrates only inherited read asks once on an already applied version', async () => {
-    const inputSchema = { type: 'object' as const }
-    const definitions = ['get_file_contents', 'search_code', 'update_file'].map((name) => ({
-      name,
-      inputSchema,
-      annotations: { readOnlyHint: name !== 'update_file' },
-    }))
-    stubMcpServer(definitions)
-    const svc = agentService()
-    const agentId = await newAgentId()
-    const { serverId } = v.parse(
-      ServerIdSchema,
-      await svc.mcpManage({
-        operation: 'add',
-        name: 'GitHub',
-        endpoint: 'https://api.githubcopilot.com/mcp/',
-      }),
-    )
-    createdServerIds.push(serverId)
-    await svc.mcpManage({ operation: 'update', serverId, enabled: true })
-    const { credentialId } = v.parse(
-      CredentialIdSchema,
-      await svc.mcpManage({ operation: 'bearer', serverId, secret: 'fixture' }),
-    )
-    await svc.mcpManage({ operation: 'discover', serverId })
-    const { server, tools } = v.parse(
-      StatusSchema,
-      await svc.mcpManage({ operation: 'status', serverId }),
-    )
-    if (!server.catalogDigest) throw new Error('Expected catalog digest')
-    await svc.mcpManage({
-      operation: 'assign',
-      serverId,
-      credentialId,
-      agentId,
-      catalogDigest: server.catalogDigest,
-      toolIds: tools.map((tool) => tool.toolId),
-      readOnly: false,
-    })
-    const { settings, version } = await svc.getConfig(agentId)
-    const selected = settings.mcp?.filter((tool) => tool.serverId === serverId) ?? []
-    const [inherited, explicit] = selected.filter((tool) => tool.readOnly !== false)
-    const write = selected.find((tool) => tool.readOnly === false)
-    if (!inherited || !explicit || !write) throw new Error('Missing selections')
-    const legacy = {
-      ...settings,
-      mcp: settings.mcp?.map((tool) => ({ ...tool, readOnly: false })),
-      toolPolicy: {
-        ...settings.toolPolicy,
-        [inherited.modelName]: 'ask' as const,
-        [write.modelName]: 'ask' as const,
-      },
-    }
-    await management
-      .prepare(
-        'UPDATE agent_config_versions SET settings_json = ? WHERE agent_id = ? AND version = ?',
+  it.each(['deploy', 'restore', 'restore with a failed push', 'restore with a version conflict'])(
+    'migrates only inherited read asks once on %s',
+    async (trigger) => {
+      const inputSchema = { type: 'object' as const }
+      const definitions = ['get_file_contents', 'search_code', 'update_file'].map((name) => ({
+        name,
+        inputSchema,
+        annotations: { readOnlyHint: name !== 'update_file' },
+      }))
+      stubMcpServer(definitions)
+      const svc = agentService()
+      const agentId = await newAgentId()
+      const { serverId } = v.parse(
+        ServerIdSchema,
+        await svc.mcpManage({
+          operation: 'add',
+          name: 'GitHub',
+          endpoint: 'https://api.githubcopilot.com/mcp/',
+        }),
       )
-      .bind(JSON.stringify(legacy), agentId, version)
-      .run()
-    const toolPolicy = { ...legacy.toolPolicy, [explicit.modelName]: 'ask' as const }
-    await svc.updateConfig(agentId, {
-      requestId: uuidv7(),
-      expectedVersion: version,
-      settings: { ...settings, toolPolicy },
-    })
-    expect([...(await inheritedReadAsks(management, agentId, version + 1))]).toEqual([
-      inherited.modelName,
-    ])
-    const call = {
-      env,
-      db: management,
-      models: createAgentModels(),
-      source: 'system' as const,
-      now: Date.now(),
-    }
-    await reconcileStoredSettings(call)
-    await reconcileStoredSettings(call)
-    const migrated = await svc.getConfig(agentId)
-    expect(migrated.version).toBe(version + 2)
-    expect(migrated.settings.toolPolicy?.[inherited.modelName]).toBeUndefined()
-    expect(migrated.settings.toolPolicy?.[explicit.modelName]).toBe('ask')
-    expect(migrated.settings.toolPolicy?.[write.modelName]).toBe('ask')
-  })
+      createdServerIds.push(serverId)
+      expect((await mcpServer(management, serverId)).syncEnabled).toBe(false)
+      const { credentialId } = v.parse(
+        CredentialIdSchema,
+        await svc.mcpManage({ operation: 'bearer', serverId, secret: 'fixture' }),
+      )
+      await svc.mcpManage({ operation: 'discover', serverId })
+      await svc.mcpManage({ operation: 'update', serverId, enabled: true })
+      const { server, tools } = v.parse(
+        StatusSchema,
+        await svc.mcpManage({ operation: 'status', serverId }),
+      )
+      if (!server.catalogDigest) throw new Error('Expected catalog digest')
+      await svc.mcpManage({
+        operation: 'assign',
+        serverId,
+        credentialId,
+        agentId,
+        catalogDigest: server.catalogDigest,
+        toolIds: tools.map((tool) => tool.toolId),
+        readOnly: false,
+      })
+      const { settings, version } = await svc.getConfig(agentId)
+      const selected = settings.mcp?.filter((tool) => tool.serverId === serverId) ?? []
+      const [inherited, explicit] = selected.filter((tool) => tool.readOnly !== false)
+      const write = selected.find((tool) => tool.readOnly === false)
+      if (!inherited || !explicit || !write) throw new Error('Missing selections')
+      const legacy = {
+        ...settings,
+        mcp: settings.mcp?.map((tool) => ({ ...tool, readOnly: false })),
+        toolPolicy: {
+          ...settings.toolPolicy,
+          [inherited.modelName]: 'ask' as const,
+          [write.modelName]: 'ask' as const,
+        },
+      }
+      await management
+        .prepare(
+          'UPDATE agent_config_versions SET settings_json = ? WHERE agent_id = ? AND version = ?',
+        )
+        .bind(JSON.stringify(legacy), agentId, version)
+        .run()
+      const toolPolicy = { ...legacy.toolPolicy, [explicit.modelName]: 'ask' as const }
+      await svc.updateConfig(agentId, {
+        requestId: uuidv7(),
+        expectedVersion: version,
+        settings: { ...settings, toolPolicy },
+      })
+      expect([...(await inheritedReadAsks(management, agentId, version + 1))]).toEqual([
+        inherited.modelName,
+      ])
+      const call = {
+        env,
+        db: management,
+        models: createAgentModels(),
+        source: 'system' as const,
+        now: Date.now(),
+      }
+      if (trigger !== 'deploy') await svc.archiveAgent(agentId)
+      await migrateSettingsPage(call, '')
+      if (trigger !== 'deploy') {
+        expect((await svc.getAgent(agentId)).desiredVersion).toBe(version + 1)
+        using sync = vi.spyOn(fleet, 'syncSyncedMcpServersToAgent')
+        using push = vi.spyOn(Agent.prototype, 'applyConfig')
+        using migrate = vi.spyOn(workflows, 'migrateConfigMetadata')
+        const conflict = trigger === 'restore with a version conflict'
+        const failedPush = trigger === 'restore with a failed push'
+        if (failedPush) push.mockRejectedValueOnce(new Error('push lost'))
+        if (conflict) migrate.mockRejectedValueOnce(new Error('version_conflict'))
+        expect(await svc.restoreAgent(agentId)).toMatchObject({
+          status: 'active',
+          desiredVersion: version + (conflict ? 1 : 2),
+          pending: failedPush,
+        })
+        expect(sync).toHaveBeenCalledOnce()
+        if (conflict) await migrateSettingsPage(call, '')
+      }
+      const migrated = await svc.getConfig(agentId)
+      await migrateSettingsPage(call, '')
+      expect((await svc.getAgent(agentId)).appliedVersion).toBe(version + 2)
+      expect(await svc.getConfig(agentId)).toEqual(migrated)
+      expect(migrated.version).toBe(version + 2)
+      expect(migrated.settings.toolPolicy?.[inherited.modelName]).toBeUndefined()
+      expect(migrated.settings.toolPolicy?.[explicit.modelName]).toBe('ask')
+      expect(migrated.settings.toolPolicy?.[write.modelName]).toBe('ask')
+    },
+  )
 
   it('discovers, selects and applies a catalog larger than 100 tools', async () => {
     const definitions = Array.from({ length: 159 }, (_, index) => ({

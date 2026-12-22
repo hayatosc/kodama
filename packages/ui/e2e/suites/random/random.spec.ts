@@ -47,10 +47,10 @@ interface Sent {
   marker: string
   plain: boolean
   intent: Intent
-  queuedWhileRunning: boolean
   placed: boolean
   answered: boolean
   interrupted: boolean
+  cutOff?: boolean
 }
 
 const runningOps = {
@@ -145,7 +145,9 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
       const dropWithdrawn = () => {
         for (let i = sent.length - 1; i >= 0; i -= 1) {
           const entry = sent[i]
-          if (entry && !entry.placed && entry.queuedWhileRunning) sent.splice(i, 1)
+          if (!entry || entry.placed) continue
+          if (entry.intent === 'followUp') sent.splice(i, 1)
+          else entry.cutOff = true
         }
       }
 
@@ -203,7 +205,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
         }
         await composer().fill(content)
         const running = await isRunning(page)
-        let queuedWhileRunning = running
         let intent: Intent = 'fresh'
         if (running && rand() < 0.5) {
           log(`send-tab ${marker}`)
@@ -211,7 +212,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           if ((await composer().inputValue()) !== '') {
             log(`send-tab-fallback ${marker}`)
             await page.getByRole('button', { name: '送信' }).click()
-            queuedWhileRunning = false
           } else {
             runningOps.followUp += 1
             intent = 'followUp'
@@ -233,7 +233,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           marker,
           plain,
           intent,
-          queuedWhileRunning,
           placed: false,
           answered: false,
           interrupted: false,
@@ -258,7 +257,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           marker: markerA,
           plain: false,
           intent: 'fresh',
-          queuedWhileRunning: false,
           placed: false,
           answered: false,
           interrupted: false,
@@ -286,7 +284,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
             marker: markerB,
             plain: true,
             intent: 'steer',
-            queuedWhileRunning: true,
             placed: false,
             answered: false,
             interrupted: false,
@@ -307,7 +304,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
             marker: markerC,
             plain: true,
             intent: 'fresh',
-            queuedWhileRunning: false,
             placed: false,
             answered: false,
             interrupted: false,
@@ -318,7 +314,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
             marker: markerC,
             plain: true,
             intent: 'followUp',
-            queuedWhileRunning: true,
             placed: false,
             answered: false,
             interrupted: false,
@@ -330,14 +325,12 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
         counter += 1
         const markerD = `e2e-${seed}-m${counter}`
         await fakeControl({ delayMs: 3_000 })
-        const queuedD = await isRunning(page)
         await composer().fill(markerD)
         await page.getByRole('button', { name: '送信' }).click()
         sent.push({
           marker: markerD,
           plain: true,
           intent: 'fresh',
-          queuedWhileRunning: queuedD,
           placed: false,
           answered: false,
           interrupted: false,
@@ -372,6 +365,11 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
         }
       }
 
+      const closeSettings = async (): Promise<void> => {
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('navigation', { name: '設定の項目' })).toBeHidden()
+      }
+
       const togglePause = async (): Promise<void> => {
         await page.getByRole('button', { name: '設定' }).first().click()
         if (!paused) {
@@ -389,7 +387,7 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           await expect(page.getByText(/を再開しました/)).toBeVisible()
           paused = false
         }
-        await page.keyboard.press('Escape')
+        await closeSettings()
       }
 
       const settingsTour = async (): Promise<void> => {
@@ -401,7 +399,7 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           await nav.click()
           await expect(nav).toHaveAttribute('aria-current', 'true')
         }
-        await page.keyboard.press('Escape')
+        await closeSettings()
       }
 
       const profileTabs = async (): Promise<void> => {
@@ -415,6 +413,9 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
 
       const reload = async (): Promise<void> => {
         log('reload')
+        for (const entry of sent) {
+          if ((await userPillCount(page, entry.marker)) === 0) entry.cutOff = true
+        }
         await page.reload()
         await waitTranscriptLoaded(page)
         if (paused) {
@@ -426,6 +427,34 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
             .poll(async () => namedComposerVisible(page), { timeout: 60_000, intervals: [500] })
             .toBe(true)
         }
+      }
+
+      const resendUndelivered = async (): Promise<void> => {
+        const undelivered = page.getByRole('region', { name: '送信に失敗したメッセージ' })
+        for (const entry of sent) {
+          if (!entry.cutOff) continue
+          const row = undelivered
+            .getByRole('listitem')
+            .filter({ hasText: new RegExp(`${entry.marker}(?![0-9])`) })
+          await expect
+            .poll(async () => (await row.count()) + (await userPillCount(page, entry.marker)), {
+              timeout: 60_000,
+            })
+            .toBe(1)
+          if ((await row.count()) === 0) continue
+          log(`resend ${entry.marker}`)
+          await row.getByRole('button', { name: '再送' }).click()
+          await expect(row).toHaveCount(0)
+        }
+      }
+
+      const allDelivered = async (): Promise<boolean> => {
+        await refreshAnswered()
+        for (const entry of sent) {
+          if ((await userPillCount(page, entry.marker)) !== 1) return false
+          if (!REAL_KEY && !entry.answered && !entry.interrupted) return false
+        }
+        return true
       }
 
       let stoppedEarly = false
@@ -444,7 +473,9 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
             if (await stop.isVisible().catch(() => false)) {
               runningOps.stopWhileRunning += 1
               await markInterrupted()
-              await stop.click()
+              await expect(async () => {
+                if (await stop.isVisible()) await stop.click({ timeout: 1_000 })
+              }).toPass()
             }
             dropWithdrawn()
             await settle('stop')
@@ -483,6 +514,11 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
 
       if (!stoppedEarly) {
         if (paused) await togglePause()
+        await resendUndelivered()
+        await expect
+          .poll(allDelivered, { timeout: 60_000, intervals: [250] })
+          .toBe(true)
+          .catch(() => {})
         await settle('final', 120_000)
 
         for (const entry of sent) {

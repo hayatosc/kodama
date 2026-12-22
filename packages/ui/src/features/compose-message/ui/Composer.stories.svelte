@@ -398,10 +398,10 @@
     const input = canvas.getByRole('textbox')
     await userEvent.type(input, '次の質問をキューへ')
     await userEvent.click(canvas.getByRole('button', { name: 'キューに追加' }))
-    await expect(args.onqueue).toHaveBeenCalledWith('次の質問をキューへ')
+    await expect(args.onqueue).toHaveBeenCalledWith('次の質問をキューへ', [])
     await userEvent.type(input, '今すぐ送る')
     await userEvent.click(canvas.getByRole('button', { name: '送信' }))
-    await expect(args.onsend).toHaveBeenCalledWith('今すぐ送る')
+    await expect(args.onsend).toHaveBeenCalledWith('今すぐ送る', [])
   }}
 />
 

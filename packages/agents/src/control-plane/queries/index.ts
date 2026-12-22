@@ -52,6 +52,7 @@ import listConsistencyCursors from './list_consistency_cursors.sql'
 import listConsistencyDrift from './list_consistency_drift.sql'
 import listConsistencyStuckPurges from './list_consistency_stuck_purges.sql'
 import listDiscoverAgents from './list_discover_agents.sql'
+import listSettingsMigrationCandidates from './list_settings_migration_candidates.sql'
 import listUsageByAgent from './list_usage_by_agent.sql'
 import listUsageByCredential from './list_usage_by_credential.sql'
 import listUsageByDay from './list_usage_by_day.sql'
@@ -70,6 +71,7 @@ import updatePurgeLeaseRelease from './update_purge_lease_release.sql'
 import updatePurgeLeaseRenew from './update_purge_lease_renew.sql'
 import updatePurgeStep from './update_purge_step.sql'
 import updateMainAgentAfterDelete from './update_main_agent_after_delete.sql'
+import updateAgentAvatar from './update_agent_avatar.sql'
 import updateRenameAgent from './update_rename_agent.sql'
 import updateReportAppliedVersion from './update_report_applied_version.sql'
 import updateStopAttempted from './update_stop_attempted.sql'
@@ -130,12 +132,14 @@ export const queries = {
   listConsistencyDrift,
   listConsistencyStuckPurges,
   listDiscoverAgents,
+  listSettingsMigrationCandidates,
   listUsageByAgent,
   listUsageByCredential,
   listUsageByDay,
   listUsageByModel,
   updateActivateAgent,
   updateAdvanceDesiredVersion,
+  updateAgentAvatar,
   updateAgentDelete,
   updateAgentPurged,
   updateAgentStatus,

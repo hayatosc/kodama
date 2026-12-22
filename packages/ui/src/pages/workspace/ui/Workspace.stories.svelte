@@ -27,6 +27,7 @@
 <script lang="ts">
   import { expect, userEvent, waitFor } from 'storybook/test'
   import { onDestroy } from 'svelte'
+  import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import {
     assistantEntry,
@@ -342,7 +343,7 @@
           agentId: currentAgentId,
           displayName: '',
           status: 'live' as const,
-          avatar: { color: 'system' as const, pose: 'idle' as const },
+          avatar: { ...DEDICATED_IDENTITY, pose: 'idle' as const },
         },
     onrename: async (displayName: string) => {
       registry = registry.map((agent) =>

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { Pencil, Plus, Sparkles } from '@lucide/svelte'
+  import Pencil from '@lucide/svelte/icons/pencil'
+  import Plus from '@lucide/svelte/icons/plus'
+  import Sparkles from '@lucide/svelte/icons/sparkles'
   import * as DropdownMenu from '#shared/ui/dropdown-menu/index.js'
   import AgentCreateDialog from './AgentCreateDialog.svelte'
   import AgentPresetDialog from './AgentPresetDialog.svelte'

@@ -3,6 +3,7 @@ import { isKnownUrl } from './local-db/external-data.repository.ts'
 import { openLocalDb } from './local-db/local.ts'
 import { insertReservation } from './local-db/scheduled-tasks.repository.ts'
 import { setAlarm } from './runtime/alarms.ts'
+import { attachmentListing } from './runtime/attachments.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
@@ -17,7 +18,8 @@ import {
 import { recordNotification } from './notifications.service.ts'
 import { EXTENSION_RETENTION_MS } from '../contracts.ts'
 import { parseMessage } from '../validation.ts'
-import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
+import { COMPACT_AFTER_TURN_7, FILLER, mockModel, say } from '../testing/conversation.ts'
+import { isSummaryRequest, requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import {
   modelResponse,
   readEvents,
@@ -164,6 +166,127 @@ describe('agent RPC', () => {
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 
+  it('expands operator attachments only for the model, without granting file URLs', async () => {
+    const agentId = await newAgentId()
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    const image = await exports.default.uploadArtifact(agentId, {
+      filename: 'paste.png',
+      mediaType: 'image/png',
+      bytes: Uint8Array.from(atob(png), (c) => c.charCodeAt(0)),
+    })
+    const note = await exports.default.uploadArtifact(agentId, {
+      filename: 'note.txt',
+      mediaType: 'text/plain',
+      bytes: new TextEncoder().encode('https://example.org/file'),
+    })
+    const message = {
+      requestId: 'files',
+      content: 'See https://example.org/typed',
+      attachmentIds: [image.artifactId, note.artifactId],
+    }
+    const otherId = await newAgentId()
+    await expect(Promise.resolve(exports.default.sendMessage(otherId, message))).rejects.toThrow(
+      `attachment_unavailable:${image.artifactId},${note.artifactId}`,
+    )
+    const deleted = await exports.default.uploadArtifact(agentId, {
+      filename: 'deleted.txt',
+      mediaType: 'text/plain',
+      bytes: new TextEncoder().encode('gone'),
+    })
+    await exports.default.deleteArtifact(agentId, deleted.artifactId)
+    const partial = { ...message, attachmentIds: [image.artifactId, deleted.artifactId] }
+    await expect(
+      Promise.resolve(exports.default.sendAttachedMessage(agentId, partial)),
+    ).rejects.toHaveProperty('message', `attachment_unavailable:${deleted.artifactId}`)
+    const receipt = await exports.default.sendAttachedMessage(agentId, message)
+    await waitForAnswer(agentId, message.requestId)
+    const body = requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])
+    expect(body).toContain(png)
+    expect(body).toContain('https://example.org/file')
+    expect(body).not.toContain('kodamaAttachments')
+    const snapshot = await exports.default.snapshot(agentId)
+    expect(snapshot.snapshot.messages[0]).toMatchObject({
+      text: message.content,
+      attachments: [{ filename: 'paste.png' }, { filename: 'note.txt' }],
+    })
+    expect(JSON.stringify(snapshot.snapshot)).not.toContain(png)
+    const known = await runInDurableObject(env.AGENTS.getByName(agentId), async (_agent, state) => {
+      const db = await openLocalDb(state.storage)
+      return ['typed', 'file'].map((path) =>
+        isKnownUrl(db, String(ROOT_CONVERSATION_ID), `https://example.org/${path}`),
+      )
+    })
+    expect(known).toEqual([true, false])
+    await exports.default.sendMessage(agentId, { requestId: 'next', content: 'Next question' })
+    await waitForAnswer(agentId, 'next')
+    const next = requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])
+    expect(next).toContain(note.artifactId)
+    expect(next).not.toContain(png)
+    expect(next).not.toContain('https://example.org/file')
+    await exports.default.deleteArtifact(agentId, image.artifactId)
+    expect((await exports.default.sendMessage(agentId, message)).submissionId).toBe(
+      receipt.submissionId,
+    )
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([false, true])(
+    'retains attachment-only references through compaction (peer: %s)',
+    async (peer) => {
+      const id = await newAgentId()
+      const file = await exports.default.uploadArtifact(id, {
+        filename: 'brief.txt',
+        mediaType: 'text/plain',
+        bytes: new TextEncoder().encode('PRIVATE_FILE_BODY'),
+      })
+      let attempts = 0
+      const bodies = mockModel({
+        usage: (n) => COMPACT_AFTER_TURN_7(n % 8),
+        summary: () => {
+          attempts++
+          if (!peer && attempts === 1)
+            return Response.json({ error: { message: 'Overloaded' } }, { status: 503 })
+          if (peer && attempts === 2) {
+            const { artifactId, filename, size } = file
+            const listing = attachmentListing([{ artifactId, filename, size }])
+            return textResponse(`Summary with echoed files.\n\n${listing}`)
+          }
+          return undefined
+        },
+      })
+      await exports.default.sendMessage(id, {
+        requestId: 'files',
+        content: '',
+        attachmentIds: [file.artifactId],
+      })
+      await waitForAnswer(id, 'files')
+      if (peer) {
+        await env.AGENTS.getByName(uuidv7()).sendTo(id, {
+          requestId: 'peer',
+          content: 'ISOLATED_PEER_DATA',
+        })
+        await waitForAnswer(id, 'peer')
+      }
+      for (let n = peer ? 2 : 1; n <= 7; n++) await say(id, `t${n}`, `Long turn ${n}.${FILLER}`)
+      await say(id, 'compact', 'Continue.')
+      for (let n = 9; n <= 15; n++) await say(id, `t${n}`, `More turns ${n}.${FILLER}`)
+      await say(id, 'compact-again', 'Continue again.')
+      const prompts = vi
+        .mocked(fetch)
+        .mock.calls.map(([, init]) => requestBody(init))
+        .filter(isSummaryRequest)
+      expect(prompts).toHaveLength(peer ? 2 : 3)
+      expect(bodies.at(-1)?.split(file.artifactId)).toHaveLength(2)
+      for (const body of [prompts[0], bodies[8], bodies.at(-1)]) {
+        expect(body).toContain('brief.txt')
+        expect(body).toContain(file.artifactId)
+        expect(body).not.toContain('PRIVATE_FILE_BODY')
+        expect(body).not.toContain('ISOLATED_PEER_DATA')
+      }
+    },
+  )
+
   it('isolates agents and deduplicates concurrent sends', async () => {
     const agentId = await newAgentId()
     const message = { requestId: 'same', content: 'Remember this' }
@@ -217,6 +340,15 @@ describe('agent RPC', () => {
     await expect(
       Promise.resolve(stub.sendMessage({ requestId: 'large', content: 'x'.repeat(16_001) })),
     ).rejects.toThrow('content')
+    const file = uuidv7()
+    for (const attachmentIds of [
+      [],
+      ['not-an-id'],
+      [file, file],
+      Array.from({ length: 5 }, () => uuidv7()),
+    ]) {
+      expect(() => parseMessage({ requestId: 'attachments', content: '', attachmentIds })).toThrow()
+    }
     expect(() => parseMessage({ requestId: 'mode', content: 'Hello', whenBusy: 'reject' })).toThrow(
       'whenBusy',
     )

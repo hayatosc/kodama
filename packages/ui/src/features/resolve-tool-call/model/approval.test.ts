@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vite-plus/test'
-import { formatArguments, formatDeadline, creationProposal } from './approval.js'
+import { formatArguments, formatDeadline, creationProposal, proposedAvatar } from './approval.js'
 
 test('uses only a recognized creation preset, defaulting legacy proposals to standard', () => {
   expect(creationProposal('{"permissions":"web"}').permissions).toBe('web')
@@ -24,6 +24,13 @@ test('only summarizes creation requests whose fields the approval card understan
       permissions: 'ask',
     })
   }
+})
+
+test('reads the proposed avatar, ignoring one it does not recognize', () => {
+  expect(proposedAvatar('{"avatar":{"accessory":"beret"}}')).toEqual({ accessory: 'beret' })
+  expect(proposedAvatar('{"avatar":{"accessory":"crown"}}')).toEqual({})
+  expect(proposedAvatar('{"displayName":"a"}')).toEqual({})
+  expect(proposedAvatar('not json')).toEqual({})
 })
 
 describe('formatArguments', () => {

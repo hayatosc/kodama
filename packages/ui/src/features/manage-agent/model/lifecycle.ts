@@ -10,7 +10,7 @@ import {
   renameAgent,
 } from '../api/agent-management.remote.js'
 import { LIFECYCLE_WORDS, MOVE_WORDS, newestAgent, type LifecycleMove } from './agent.js'
-import type { AgentSummary, ApplyAgentPresetResult } from '@kodama/agents/protocol'
+import type { AgentSummary, ApplyAgentPresetResult, AvatarChoice } from '@kodama/agents/protocol'
 
 const destination: Record<LifecycleMove, AgentSummary['status']> = {
   pause: 'paused',
@@ -71,6 +71,7 @@ export async function reportMove(
 export async function reportCreate(input: {
   requestId: string
   displayName: string
+  avatar?: AvatarChoice
 }): Promise<AgentSummary | undefined> {
   try {
     const created = await createAgent(input)

@@ -1,10 +1,13 @@
 import type { Message } from '@earendil-works/pi-ai'
+import * as v from 'valibot'
+import { AttachmentRef } from '../../attachments.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
 
 export type BackgroundRetained = {
   head: number
   summary: string
+  attachments: readonly AttachmentRef[]
   before: readonly Message[]
   after: readonly Message[]
 }
@@ -35,7 +38,8 @@ export function backgroundRetained(
   if (!row) return undefined
   const before = parseMessages(row.beforeJson)
   const after = parseMessages(row.afterJson)
-  return { head: row.head, summary: row.summary, before, after }
+  const attachments = v.parse(v.array(AttachmentRef), JSON.parse(row.attachmentsJson))
+  return { head: row.head, summary: row.summary, attachments, before, after }
 }
 
 export function backgroundScopeForSource(
@@ -78,6 +82,7 @@ export function saveBackgroundRetained(
     conversationId,
     head: retained.head,
     summary: retained.summary,
+    attachmentsJson: JSON.stringify(retained.attachments),
     beforeJson: JSON.stringify(retained.before),
     afterJson: JSON.stringify(retained.after),
     updatedAt: now,

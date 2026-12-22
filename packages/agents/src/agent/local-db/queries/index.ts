@@ -24,6 +24,7 @@ import getContactReceipt from './get_contact_receipt.sql'
 import getContactRequestById from './get_contact_request_by_id.sql'
 import getContactRequestBySourceTask from './get_contact_request_by_source_task.sql'
 import getDeferredCallById from './get_deferred_call_by_id.sql'
+import getDeferredCallByInput from './get_deferred_call_by_input.sql'
 import getDeferredCallBySourceTask from './get_deferred_call_by_source_task.sql'
 import getDueMemoryJob from './get_due_memory_job.sql'
 import getExternalData from './get_external_data.sql'
@@ -184,6 +185,7 @@ export const queries = {
   getContactRequestById,
   getContactRequestBySourceTask,
   getDeferredCallById,
+  getDeferredCallByInput,
   getDeferredCallBySourceTask,
   getDueMemoryJob,
   getExternalData,

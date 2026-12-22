@@ -1,16 +1,14 @@
 <script lang="ts">
-  import {
-    ArrowLeftRight,
-    CalendarClock,
-    Check,
-    CircleAlert,
-    Clock3,
-    MessageCircle,
-    Plug,
-    Send,
-    ShieldCheck,
-    Square,
-  } from '@lucide/svelte'
+  import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right'
+  import CalendarClock from '@lucide/svelte/icons/calendar-clock'
+  import Check from '@lucide/svelte/icons/check'
+  import CircleAlert from '@lucide/svelte/icons/circle-alert'
+  import Clock3 from '@lucide/svelte/icons/clock-3'
+  import MessageCircle from '@lucide/svelte/icons/message-circle'
+  import Plug from '@lucide/svelte/icons/plug'
+  import Send from '@lucide/svelte/icons/send'
+  import ShieldCheck from '@lucide/svelte/icons/shield-check'
+  import Square from '@lucide/svelte/icons/square'
   import { cn } from '#shared/lib/utils.js'
   import { ExpandButton } from '#shared/ui/button/index.js'
   import {

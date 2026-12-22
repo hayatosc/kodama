@@ -1,0 +1,25 @@
+import { expect, it } from 'vite-plus/test'
+import { mainAgentOf } from './roster.js'
+import type { AgentSummary } from '@kodama/agents/protocol'
+
+function summary(agentId: string, change: Partial<AgentSummary> = {}): AgentSummary {
+  return {
+    agentId,
+    kind: 'working',
+    displayName: agentId,
+    status: 'active',
+    desiredVersion: 1,
+    appliedVersion: 1,
+    pending: false,
+    createdAt: 0,
+    updatedAt: 0,
+    ...change,
+  }
+}
+
+it('uses the designated main agent or falls back to a listed working agent', () => {
+  expect(mainAgentOf([summary('a'), summary('b')], 'b')).toBe('b')
+  expect(mainAgentOf([summary('x'), summary('y')])).toBe('x')
+  expect(mainAgentOf([summary('x', { status: 'deleting' }), summary('y')])).toBe('y')
+  expect(mainAgentOf([summary('m', { kind: 'dedicated' })])).toBeUndefined()
+})

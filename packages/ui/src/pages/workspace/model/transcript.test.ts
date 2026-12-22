@@ -26,7 +26,7 @@ import {
   reconcileRestored,
   replyAnnouncement,
   settleSends,
-  stoppedText,
+  stoppedInput,
   workingCue,
   type AgentLive,
   type OptimisticSend,
@@ -640,6 +640,17 @@ describe('a reply the provider failed to give', () => {
 })
 
 describe('lookOf', () => {
+  test('works from run start through reasoning until reply text arrives', () => {
+    const started = play([event.runStart(1)])
+    expect(lookOf(started, 1000)).toEqual({ pose: 'work' })
+    const waiting = applyEvent(started, event.messageStart(), 1001)
+    expect(lookOf(waiting, 1001)).toEqual({ pose: 'work' })
+    const thinking = applyEvent(waiting, event.thinking('調べ中'), 1002)
+    expect(lookOf(thinking, 1002)).toEqual({ pose: 'work' })
+    const replying = applyEvent(thinking, event.text('結果'), 1003)
+    expect(lookOf(replying, 1003)).toEqual({ pose: 'write' })
+  })
+
   test('works through a tool, holds a letter for contact_agent, and writes while replying', () => {
     const search = play([
       event.runStart(1),
@@ -687,12 +698,12 @@ describe('lookOf', () => {
       event.unanswered(2, 'aborted', 1),
       event.runEnd(2),
     ])
-    expect(stoppedText(stopped)).toBe('やっぱりやめて')
+    expect(stoppedInput(stopped)?.text).toBe('やっぱりやめて')
     expect(
-      stoppedText(play([event.runStart(1), event.unanswered(1, 'aborted', 1)])),
+      stoppedInput(play([event.runStart(1), event.unanswered(1, 'aborted', 1)])),
     ).toBeUndefined()
     expect(
-      stoppedText(
+      stoppedInput(
         play([
           event.snapshot([userEntry(1, 'overflow')]),
           event.runStart(2),
@@ -708,20 +719,21 @@ describe('lookOf', () => {
       event.snapshot([userEntry(1, 'やっぱりやめて'), scheduledEntry(2, 'task-1', 0)]),
       event.unanswered(2, 'aborted', 2),
     ])
-    expect(stoppedText(stopped)).toBeUndefined()
+    expect(stoppedInput(stopped)).toBeUndefined()
     const restored = play([
       event.snapshot([userEntry(1, '古い依頼')]),
       event.unanswered(2, 'aborted', 1),
     ])
-    expect(stoppedText(restored)).toBe('古い依頼')
-    expect(stoppedText(applyEvent(restored, event.runStart(3), 1000))).toBeUndefined()
+    expect(stoppedInput(restored)?.text).toBe('古い依頼')
+    expect(stoppedInput(applyEvent(restored, event.runStart(3), 1000))).toBeUndefined()
   })
 
   test('stretches when a reservation wakes it, and a new run ends a passing pose', () => {
     const live = play([event.messageEnd(scheduledEntry(1, 'task-1', 0)), event.runStart(1)])
     expect(lookOf(live, 1001)).toEqual({ pose: 'stretch' })
+    expect(lookOf(live, 1001 + FLASH_MS)).toEqual({ pose: 'work' })
     const next = play([event.unanswered(1, 'aborted'), event.runStart(2)])
-    expect(lookOf(next, 1001)).toEqual({ pose: 'idle' })
+    expect(lookOf(next, 1001)).toEqual({ pose: 'work' })
   })
 })
 
@@ -865,10 +877,10 @@ describe('pendingEchoes', () => {
     const entry = { ...userEntry(1, 'hello'), data: { requestId: 'b' } }
     const items = play([event.messageEnd(entry)]).items
     expect(pendingEchoes(items, [first, second])).toEqual([first])
-    const pending = settleSends([first, second], 'agent', items, [])
+    const pending = settleSends([first, second], 'agent', items, [], false)
     expect(pending).toEqual([first])
     const restored = play([event.snapshot([entry])]).items
-    expect(reconcileRestored(pending, 'agent', restored, [])).toEqual([
+    expect(reconcileRestored(pending, 'agent', restored, [], false)).toEqual([
       { ...first, phase: 'failed' },
     ])
     expect(pendingFollowUps([], [{ ...first, whenBusy: 'followUp' }], restored)).toHaveLength(1)
@@ -877,12 +889,18 @@ describe('pendingEchoes', () => {
   test('does not spend an older entry twice across queue refreshes without request IDs', () => {
     const sends = [echo('same', [], 'a'), echo('same', [], 'b')]
     const items = [{ kind: 'user', key: 'e1', text: 'same' }]
-    const pending = settleSends(sends, 'agent', items, [])
+    const pending = settleSends(sends, 'agent', items, [], false)
     expect(pending.map((send) => send.requestId)).toEqual(['b'])
     expect(pendingEchoes(items, pending)).toEqual(pending)
-    expect(settleSends(pending, 'agent', items, [])).toEqual(pending)
+    expect(settleSends(pending, 'agent', items, [], false)).toEqual(pending)
     expect(
-      settleSends(pending, 'agent', [...items, { kind: 'user', key: 'e2', text: 'same' }], []),
+      settleSends(
+        pending,
+        'agent',
+        [...items, { kind: 'user', key: 'e2', text: 'same' }],
+        [],
+        false,
+      ),
     ).toEqual([])
   })
 })
@@ -908,19 +926,20 @@ describe('follow-up lifecycle', () => {
       'agent',
       [],
       [{ submissionId: 4 }],
+      false,
     )
     expect(queued).toEqual([follow('a', { submissionId: 4, seenQueued: true })])
     expect(pendingFollowUps([{ submissionId: 4 }], queued, [])).toEqual([])
-    expect(settleSends(queued, 'agent', [], [])).toEqual([])
+    expect(settleSends(queued, 'agent', [], [], false)).toEqual([])
     expect(pendingFollowUps([], queued, [])).toEqual([])
   })
 
   test('an unacked follow-up whose entry landed does not return, and one the snapshot misses becomes a retry', () => {
     const waiting = follow('a')
-    expect(settleSends([waiting], 'agent', hello, [])).toEqual([])
+    expect(settleSends([waiting], 'agent', hello, [], false)).toEqual([])
     expect(pendingFollowUps([], [waiting], hello)).toEqual([])
     const missed = follow('b', { text: 'nowhere' })
-    expect(reconcileRestored([missed], 'agent', hello, [])).toEqual([
+    expect(reconcileRestored([missed], 'agent', hello, [], false)).toEqual([
       { ...missed, phase: 'failed' },
     ])
   })
@@ -934,12 +953,14 @@ describe('follow-up lifecycle', () => {
       phase: 'sending',
       seenKeys: ['e1'],
     }
-    expect(reconcileRestored([restored], 'agent', hello, [])).toEqual([
+    expect(reconcileRestored([restored], 'agent', hello, [], false)).toEqual([
       { ...restored, phase: 'failed' },
     ])
     const session = { ...restored, requestId: 'now', session: true }
-    expect(reconcileRestored([session], 'agent', hello, [])).toEqual([session])
-    expect(reconcileRestored([{ ...restored, text: 'later' }], 'agent', hello, [])).toEqual([])
+    expect(reconcileRestored([session], 'agent', hello, [], false)).toEqual([session])
+    expect(reconcileRestored([{ ...restored, text: 'later' }], 'agent', hello, [], false)).toEqual(
+      [],
+    )
   })
 })
 
@@ -967,11 +988,21 @@ describe('settleSends', () => {
       { kind: 'user', key: 'e2', text: 'hello' },
     ]
     expect(
-      settleSends([steer('a'), follow], 'agent', landed, []).map((send) => send.requestId),
+      settleSends([steer('a'), follow], 'agent', landed, [], false).map((send) => send.requestId),
     ).toEqual(['later'])
     expect(
-      settleSends([steer('a', 'failed')], 'agent', landed, []).map((send) => send.requestId),
+      settleSends([steer('a', 'failed')], 'agent', landed, [], false).map((send) => send.requestId),
     ).toEqual([])
+  })
+
+  test('turns a queued steer that a stopped run withdrew into a retry', () => {
+    const sent = { ...steer('a'), text: 'withdrawn', submissionId: 4 }
+    expect(settleSends([sent], 'agent', [], [], false)).toEqual([sent])
+    const queued = settleSends([sent], 'agent', [], [{ submissionId: 4 }], true)
+    expect(settleSends(queued, 'agent', [], [], true)).toEqual(queued)
+    expect(settleSends(queued, 'agent', [], [], false)).toMatchObject([
+      { requestId: 'a', phase: 'failed' },
+    ])
   })
 })
 

@@ -418,7 +418,7 @@ export async function executeFleetTool(
   selection?: { approvalId: string; indices: number[] },
 ): Promise<string> {
   if (call.tool === 'inspect_agent') {
-    return inspectAgentForFleet(env, call.input.target)
+    return inspectAgentForFleet(env, approved ?? call.input.target)
   }
   if (call.tool === 'read_agent_transcript') {
     return readAgentTranscriptForFleet(env, call.input)

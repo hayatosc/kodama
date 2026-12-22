@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight } from '@lucide/svelte'
+  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { cn } from '#shared/lib/utils.js'
   import ProviderIcon from './ProviderIcon.svelte'
   import type { Snippet } from 'svelte'

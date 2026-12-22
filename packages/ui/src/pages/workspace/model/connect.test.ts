@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { mainAgentOf } from '#entities/agent/index.js'
 import {
   applyEdit,
   editOf,
   isSavable,
-  mainAgentOf,
   modelFor,
   modelOptions,
   parseAgentFrame,
@@ -82,6 +82,20 @@ describe('registry rows', () => {
     ).toBe('first')
     expect(mainAgentOf([summary('paused', { status: 'paused' }), summary('active')])).toBe('active')
     expect(mainAgentOf([summary('m', { kind: 'dedicated' })])).toBeUndefined()
+  })
+  it('shows each agent in its chosen avatar', () => {
+    const rows = sidebarRows(
+      [
+        summary('a', { avatar: { color: 'sky', plumage: 'chick', accessory: 'beret' } }),
+        summary('b', { avatar: { accessory: 'mortarboard' } }),
+      ],
+      {},
+      'b',
+    )
+    expect(rows.map((row) => row.avatar)).toMatchObject([
+      { color: 'sky', plumage: 'chick', accessory: 'beret' },
+      { color: 'ink', plumage: 'capped', accessory: 'mortarboard' },
+    ])
   })
 
   it('lists everything but deleted agents, resting in their registry state', () => {

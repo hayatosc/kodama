@@ -1,5 +1,5 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
-import type { AgentPermissions, SessionMode } from '../../protocol.ts'
+import type { AgentPermissions, AvatarChoice, SessionMode } from '../../protocol.ts'
 
 export interface AgentPresetSchedule {
   key: string
@@ -21,6 +21,7 @@ export interface AgentPreset {
   version: number
   kind: 'working' | 'dedicated'
   displayName: string
+  avatar?: AvatarChoice
   tagline: string
   summary: string
   highlights: readonly string[]

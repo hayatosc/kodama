@@ -1,5 +1,5 @@
 import { requestIds } from './admin.js'
-import type { RollbackConfigRequest } from '@kodama/agents/protocol'
+import type { AvatarChoice, RollbackConfigRequest } from '@kodama/agents/protocol'
 
 function createDraft() {
   const name = $state<{ displayName: string; base?: string; saving: boolean }>({
@@ -23,7 +23,8 @@ function createDraft() {
     saving: false,
     reloading: false,
   })
-  return { draft, name, writes: requestIds() }
+  const avatar = $state<{ choice: AvatarChoice; saving: boolean }>({ choice: {}, saving: false })
+  return { draft, name, avatar, writes: requestIds() }
 }
 
 export function createConfigDrafts() {

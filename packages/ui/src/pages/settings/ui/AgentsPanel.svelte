@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
-  import { ChevronRight } from '@lucide/svelte'
+  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { AgentActions, AgentCreateMenu } from '#features/manage-agent/index.js'
   import { settingsHash } from '#shared/config/settings-route.js'

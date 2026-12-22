@@ -54,6 +54,7 @@ describe('agent presets', () => {
     })
     expect(first.status).toBe('active')
     expect(first.displayName).toBeTruthy()
+    expect(first.avatar).toEqual({ color: 'yellow', plumage: 'capped', accessory: 'mortarboard' })
 
     const config = await exports.default.getConfig(first.agentId)
     expect(config.settings.preset).toEqual({ id: 'agent-architect', version: 3 })

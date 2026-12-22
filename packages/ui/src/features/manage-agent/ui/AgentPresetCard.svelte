@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Clock } from '@lucide/svelte'
+  import Clock from '@lucide/svelte/icons/clock'
   import { AgentAvatar } from '#entities/agent/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { presetLook } from '../model/preset-look.js'
@@ -19,7 +19,7 @@
   } = $props()
 
   const id = $props.id()
-  const look = $derived(presetLook(preset.id))
+  const look = $derived(presetLook(preset))
   let hovered = $state(false)
   let focused = $state(false)
   const excited = $derived(pending || hovered || focused)
@@ -35,7 +35,7 @@
     onfocusout={() => (focused = false)}
   >
     <AgentAvatar
-      color={look.color}
+      {...look.identity}
       pose={excited ? look.hoverPose : look.idlePose}
       prop={excited ? null : look.prop}
       size={56}

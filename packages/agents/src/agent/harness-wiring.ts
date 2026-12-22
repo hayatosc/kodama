@@ -38,7 +38,7 @@ import type { UsageAttribution } from './local-db/usage.repository.ts'
 import { createWorkingMemoryExtension } from './memory-extension.ts'
 import { sendAgentOutbox } from './outbox.service.ts'
 import {
-  approvedAgentPermissions,
+  approvedAgentOverrides,
   approvedBinding,
   approvedSelection,
   consumeMutationApproval,
@@ -49,6 +49,7 @@ import {
 } from './permissions.service.ts'
 import type { chatRecorder } from './runtime/chat-archive.ts'
 import { CONFIG_VERSION_KEY, toolSettings } from './runtime/config-apply.ts'
+import { attachmentExtension } from './runtime/attachments.ts'
 import { backgroundContextExtension } from './runtime/background-context.ts'
 import { chatDiagnosticsExtension } from './runtime/diagnostics.ts'
 import { currentRunProvenance } from './runtime/inputs.ts'
@@ -86,14 +87,20 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
     onDeferred: async () => rearmScheduling(await deps.local(), deps.storage),
     precheck: async (toolName, args, api) => {
       if (
-        toolName === 'contact_agent' &&
+        (toolName === 'contact_agent' || toolName === 'inspect_agent') &&
         typeof args === 'object' &&
         args !== null &&
         'target' in args &&
         typeof args.target === 'string'
       ) {
         const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), args.target)
-        return { binding: target.agentId, detail: `「${target.displayName}」に依頼します。` }
+        return {
+          binding: target.agentId,
+          detail:
+            toolName === 'inspect_agent'
+              ? `${target.displayName} の設定・スキル一覧・定期実行を確認`
+              : `「${target.displayName}」に依頼します。`,
+        }
       }
       if (isFleetMutationTool(toolName)) {
         return checkFleetMutation(deps.env, deps.agentId(), toolName, args, String(api.taskId))
@@ -135,6 +142,9 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
     [
       deps.mcpExtension,
       backgroundContextExtension(deps.harness, deps.local),
+      attachmentExtension(async (id) =>
+        downloadArtifact(await deps.local(), deps.env.ARCHIVE, deps.agentId(), id),
+      ),
       chatDiagnosticsExtension(deps.recordChat, deps.harness),
       defineExtension({
         name: 'kodama-identity',
@@ -291,7 +301,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         String(api.taskId),
         approvedBinding(api),
         deps.assertToolAllowed,
-        approvedAgentPermissions(),
+        approvedAgentOverrides(),
       )
     },
     async (call, api) => {

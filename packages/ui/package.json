@@ -76,6 +76,7 @@
     "playwright": "1.66.1",
     "storybook": "11.0.7",
     "svelte": "5.61.1",
+    "svgo": "4.1.0",
     "tailwindcss": "4.3.5",
     "tw-animate-css": "1.5.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",

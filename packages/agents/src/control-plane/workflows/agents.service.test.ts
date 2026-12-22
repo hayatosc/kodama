@@ -418,6 +418,41 @@ describe('renameAgent', () => {
   })
 })
 
+describe('setAgentAvatar', () => {
+  it('keeps the chosen parts until they are cleared, without a new config version', async () => {
+    await caller()
+    const created = await agentService().createAgent({
+      requestId: uuidv7(),
+      displayName: 'Dressed',
+      avatar: { accessory: 'beret' },
+    })
+    const { agentId } = created
+    expect(created.avatar).toEqual({ accessory: 'beret' })
+
+    const changed = await agentService().setAgentAvatar(agentId, {
+      color: 'sky',
+      accessory: 'mortarboard',
+    })
+    expect(changed).toMatchObject({
+      avatar: { color: 'sky', accessory: 'mortarboard' },
+      desiredVersion: created.desiredVersion,
+    })
+    expect(changed.updatedAt).toBeGreaterThan(created.updatedAt)
+    const listed = (await agentService().listAgents()).find((agent) => agent.agentId === agentId)
+    expect(listed?.avatar).toEqual(changed.avatar)
+
+    expect((await agentService().setAgentAvatar(agentId, null)).avatar).toBeUndefined()
+  })
+
+  it('refuses an unknown accessory', async () => {
+    await caller()
+    const { agentId } = await create('Plain')
+    const refused = exports.default.setAgentAvatar(agentId, JSON.parse('{"accessory":"crown"}'))
+    expect(await rejection(refused)).toMatch(/Invalid type/)
+    expect((await agentService().getAgent(agentId)).avatar).toBeUndefined()
+  })
+})
+
 describe('listAgents and resolveAgent', () => {
   it('lists registry rows with desired and applied versions, and the memory agent as dedicated', async () => {
     await caller()

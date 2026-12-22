@@ -5,6 +5,7 @@ import {
   credentialRows,
   history,
   mcpIds,
+  savedAgents,
   scenario,
   usagePage,
   type SettingsRead,
@@ -15,6 +16,7 @@ import type {
   AgentPresetSummary,
   AgentSummary,
   AuditQuery,
+  AvatarChoice,
   ConfigWriteResult,
   CredentialMetadata,
   ProviderCatalog,
@@ -32,9 +34,10 @@ interface Read<T> {
 
 function read<T>(name: SettingsRead, answer: () => T): Read<T> {
   const failed = scenario.failing.includes(name)
-  const current = failed ? undefined : answer()
   return {
-    current,
+    get current() {
+      return failed ? undefined : answer()
+    },
     error: failed ? { message: 'agents Worker に届きませんでした (503)' } : undefined,
     loading: false,
     refresh: () => (failed ? Promise.reject(new Error('503')) : Promise.resolve()),
@@ -46,7 +49,8 @@ function answer<T>(value: T): Promise<T> {
 }
 
 function agentOf(agentId: string): AgentSummary {
-  const found = scenario.agents.find((agent) => agent.agentId === agentId)
+  const found =
+    savedAgents.get(agentId) ?? scenario.agents.find((agent) => agent.agentId === agentId)
   if (!found) throw new Error(`No mock agent ${agentId}`)
   return found
 }
@@ -57,6 +61,7 @@ const MOCK_PRESETS: AgentPresetSummary[] = [
     version: 1,
     kind: 'working',
     displayName: 'たまご博士',
+    avatar: { color: 'yellow', plumage: 'capped', accessory: 'mortarboard' },
     tagline: '巣箱のドクター',
     summary: '新しい小鳥を一緒に生み出して、巣箱のみんなを毎朝見守るエージェント博士。',
     highlights: ['対話で新エージェント作成', '平日の履歴パトロール', '週次の定期実行チェック'],
@@ -77,7 +82,9 @@ const MOCK_PRESETS: AgentPresetSummary[] = [
   },
 ]
 
-export const adminAgents = fn(() => read('adminAgents', () => scenario.agents))
+export const adminAgents = fn(() =>
+  read('adminAgents', () => scenario.agents.map(({ agentId }) => agentOf(agentId))),
+)
 
 export const agentPresets = fn(() => read('agentPresets', () => MOCK_PRESETS))
 
@@ -86,30 +93,44 @@ export const agentConfig = fn((agentId: string) =>
     const agent = agentOf(agentId)
     const removed = agent.status === 'deleting' || agent.status === 'deleted'
     const [config] = history
-    return { agent, config: removed ? undefined : config, history: removed ? [] : history }
+    return {
+      agent,
+      mainAgentId: scenario.agents[0]?.agentId,
+      config: removed ? undefined : config,
+      history: removed ? [] : history,
+    }
   }),
 )
 
 export const configHistoryPage = (request: { agentId: string; before: number }) =>
   read('configHistoryPage', () => history.filter((version) => version.version < request.before))
 
-export const createAgent = fn(({ displayName }: { displayName: string }): Promise<AgentSummary> => {
-  const template = scenario.agents[0]
-  if (!template) throw new Error('No mock agent template')
-  const created: AgentSummary = {
-    ...template,
-    agentId: crypto.randomUUID(),
+export const createAgent = fn(
+  ({
     displayName,
-    status: 'active',
-    desiredVersion: 1,
-    appliedVersion: 1,
-    pending: false,
-    createdAt: now.getTime(),
-    updatedAt: now.getTime(),
-  }
-  scenario.agents = [...scenario.agents, created]
-  return answer(created)
-})
+    avatar,
+  }: {
+    displayName: string
+    avatar?: AvatarChoice
+  }): Promise<AgentSummary> => {
+    const template = scenario.agents[0]
+    if (!template) throw new Error('No mock agent template')
+    const created: AgentSummary = {
+      ...template,
+      agentId: crypto.randomUUID(),
+      displayName,
+      ...(avatar === undefined ? {} : { avatar }),
+      status: 'active',
+      desiredVersion: 1,
+      appliedVersion: 1,
+      pending: false,
+      createdAt: now.getTime(),
+      updatedAt: now.getTime(),
+    }
+    scenario.agents = [...scenario.agents, created]
+    return answer(created)
+  },
+)
 
 export const createAgentFromPreset = fn(
   ({
@@ -163,6 +184,15 @@ export const applyAgentPreset = fn(
 
 export const renameAgent = fn(({ agentId, ...changes }: { agentId: string; displayName: string }) =>
   answer({ ...agentOf(agentId), ...changes }),
+)
+
+export const setAgentAvatar = fn(
+  ({ agentId, avatar }: { agentId: string; avatar: AvatarChoice | null }) => {
+    const { avatar: _, ...agent } = agentOf(agentId)
+    const saved = { ...agent, ...(avatar && { avatar }), updatedAt: agent.updatedAt + 1 }
+    savedAgents.set(agentId, saved)
+    return answer(saved)
+  },
 )
 
 export const moveAgent = fn(

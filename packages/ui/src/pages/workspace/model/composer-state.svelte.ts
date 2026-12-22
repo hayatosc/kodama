@@ -1,10 +1,12 @@
 import { untrack } from 'svelte'
+import { on } from 'svelte/events'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
+import { messageLabel, type DraftFile } from '#features/compose-message/index.js'
 import { formatFailureReason } from '#shared/api/failure.js'
 import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
 import { toast } from '#shared/ui/toast/index.js'
-import { cancelRun, sendInput } from '../api/workspace.remote.js'
+import { cancelRun, sendInput, uploadAttachment, wasWithdrawn } from '../api/workspace.remote.js'
 import { createOutbox, type Outgoing } from './outbox.js'
 import { createOutgoing, shownQueue } from './outgoing.svelte.js'
 import {
@@ -15,6 +17,7 @@ import {
   type OptimisticSend,
 } from './transcript.js'
 import type { createLiveWorkspace } from './live.svelte.js'
+import type { AttachmentRef } from '@kodama/agents/events'
 
 export interface WorkspaceComposerDeps {
   getCurrentAgentId: () => string | undefined
@@ -35,7 +38,19 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     if (agentId) drafts[agentId] = text
   }
 
+  const files = new SvelteMap<string, DraftFile[]>()
+  const attachments = $derived(files.get(deps.getCurrentAgentId() ?? '') ?? [])
+
+  function setAttachments(next: DraftFile[]): void {
+    const agentId = deps.getCurrentAgentId()
+    if (!agentId) return
+    if (next.length) files.set(agentId, next)
+    else files.delete(agentId)
+  }
+
   const unknownLabels = new SvelteMap<string, (submissionId: number) => void>()
+  const uploads = new SvelteMap<string, string>()
+  const uploading = $derived([...uploads.values()].some((id) => id === deps.getCurrentAgentId()))
   const outgoing = createOutgoing()
   const userItems = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
@@ -44,6 +59,14 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   const serverQueue = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
     return agentId ? deps.live.queue(agentId) : []
+  })
+  const loaded = $derived.by(() => {
+    const agentId = deps.getCurrentAgentId()
+    return agentId !== undefined && deps.live.live(agentId).loaded
+  })
+  const running = $derived.by(() => {
+    const agentId = deps.getCurrentAgentId()
+    return agentId !== undefined && deps.live.live(agentId).running
   })
   const echoed = $derived(
     `${deps.getCurrentAgentId() ?? ''}\n${userItemKeys(userItems).join('\n')}`,
@@ -91,23 +114,81 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     )
   })
 
-  const outbox = createOutbox(deps.beforeSend, async (message) => {
-    const label =
-      unknownLabels.get(message.requestId) ?? deps.live.labelOnAck(message.agentId, message.content)
-    try {
-      const ack = await sendInput(message)
-      if (ack !== 'stale') {
-        label(ack.submissionId)
-        unknownLabels.delete(message.requestId)
+  async function prepareAttachments(message: Outgoing, signal: AbortSignal) {
+    const pending = [...(message.attachments ?? [])]
+    const ready: AttachmentRef[] = []
+    for (const [index, item] of pending.entries()) {
+      if ('missing' in item) throw new Error('Missing attachment')
+      if ('artifactId' in item) {
+        ready.push(item)
+        continue
       }
-      return ack
-    } catch (error) {
-      unknownLabels.set(message.requestId, label)
-      throw error
+      const bytes = new Uint8Array(await item.file.arrayBuffer())
+      signal.throwIfAborted()
+      const uploaded = await uploadAttachment({
+        agentId: message.agentId,
+        filename: item.filename,
+        mediaType: item.file.type || 'application/octet-stream',
+        bytes,
+      })
+      signal.throwIfAborted()
+      pending[index] = uploaded
+      outgoing.patch(message.requestId, { attachments: [...pending] })
+      ready.push(uploaded)
     }
-  })
+    return ready
+  }
+
+  const outbox = createOutbox(
+    deps.beforeSend,
+    async ({ attachments = [], ...message }) => {
+      // The agent answers a known request ID with its first submission, even one that was withdrawn.
+      if (
+        retrying.includes(message.requestId) &&
+        (await wasWithdrawn({ agentId: message.agentId, requestId: message.requestId }))
+      )
+        message.requestId = renew(message.requestId)
+      const attachmentIds = attachments.map((item) => item.artifactId)
+      const label =
+        unknownLabels.get(message.requestId) ??
+        deps.live.labelOnAck(message.agentId, messageLabel(message.content, attachments))
+      try {
+        const ack = await sendInput({ ...message, ...(attachmentIds.length && { attachmentIds }) })
+        if (ack !== 'stale' && 'unavailable' in ack) {
+          outgoing.patch(message.requestId, {
+            attachments: attachments.map(({ artifactId, filename, size }) =>
+              ack.unavailable.includes(artifactId)
+                ? { missing: true, filename, size }
+                : { artifactId, filename, size },
+            ),
+          })
+          throw new Error('attachment_unavailable')
+        }
+        if (ack !== 'stale') {
+          label(ack.submissionId)
+          unknownLabels.delete(message.requestId)
+        }
+        return ack
+      } catch (error) {
+        unknownLabels.set(message.requestId, label)
+        throw error
+      }
+    },
+    undefined,
+    async (message, signal) => {
+      const finish = () => uploads.delete(message.requestId)
+      uploads.set(message.requestId, message.agentId)
+      on(signal, 'abort', finish, { once: true })
+      try {
+        return await prepareAttachments(message, signal)
+      } finally {
+        finish()
+      }
+    },
+  )
 
   let retrying: string[] = $state.raw<string[]>([])
+  const renewals = new Map<string, string>()
   let storageReady = $state(false)
   const reconciled = new SvelteSet<string>()
 
@@ -124,21 +205,15 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     (id) => {
       if (!id || reconciled.has(id)) return
       reconciled.add(id)
-      outgoing.reconcile(id, deps.live.live(id).items, deps.live.queue(id))
+      const live = deps.live.live(id)
+      outgoing.reconcile(id, live.items, deps.live.queue(id), live.running)
     },
   )
 
-  watch(
-    () => `${echoed}\0${queueSig}`,
-    () => {
-      const agentId = deps.getCurrentAgentId()
-      if (!agentId) return
-      outgoing.settle(agentId, userItems, serverQueue)
-    },
-  )
+  watch(() => `${echoed}\0${queueSig}\0${running}\0${loaded}`, caughtUp)
 
   function caughtUp(): void {
-    outgoing.settle(deps.getCurrentAgentId(), userItems, serverQueue)
+    if (loaded) outgoing.settle(deps.getCurrentAgentId(), userItems, serverQueue, running)
   }
 
   const failedNow = $derived.by(() => {
@@ -152,18 +227,24 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       .filter((send) => send.phase === 'failed' && !landed.has(send.requestId))
       .map((send) => ({
         id: send.requestId,
-        text: send.text,
+        text: messageLabel(send.text, send.attachments),
         sending: retrying.includes(send.requestId),
+        missing: send.attachments?.find((file) => 'missing' in file)?.filename,
       }))
   })
 
-  let unsent: { id: string; agentId: string; text: string; whenBusy: Outgoing['whenBusy'] }[] =
-    $state([])
+  let unsent: {
+    id: string
+    agentId: string
+    text: string
+    whenBusy: Outgoing['whenBusy']
+    attachments: DraftFile[]
+  }[] = $state.raw([])
   const unsentNow = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
     return unsent
       .filter((message) => message.agentId === agentId)
-      .map((message) => ({ id: message.id, text: message.text }))
+      .map((message) => ({ id: message.id, text: messageLabel(message.text, message.attachments) }))
   })
 
   function stopped(agentId: string, status: 'unsaved' | 'unapplied' | 'stale'): void {
@@ -179,7 +260,11 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     })
   }
 
-  async function send(text: string, whenBusy: 'steer' | 'followUp'): Promise<void> {
+  async function send(
+    text: string,
+    whenBusy: 'steer' | 'followUp',
+    attachments: DraftFile[] = [],
+  ): Promise<void> {
     const agentId = deps.getCurrentAgentId()
     if (!agentId) return
     const requestId = crypto.randomUUID()
@@ -187,19 +272,18 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       requestId,
       agentId,
       text,
+      attachments,
       whenBusy,
       phase: 'sending',
       seenKeys: userItemKeys(deps.live.live(agentId).items),
     }
     outgoing.add(echo)
     caughtUp()
-    const outcome = await outbox.send(agentId, text, whenBusy, requestId)
+    const outcome = await outbox.send(agentId, text, whenBusy, requestId, attachments)
     if (outcome.status === 'accepted') {
-      if (whenBusy === 'followUp') {
-        outgoing.patch(requestId, { submissionId: outcome.submissionId })
-        caughtUp()
-        announce('メッセージが受け付けられました')
-      }
+      outgoing.patch(requestId, { submissionId: outcome.submissionId })
+      caughtUp()
+      if (whenBusy === 'followUp') announce('メッセージが受け付けられました')
       return
     }
     if (outcome.status === 'failed') {
@@ -212,10 +296,15 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       return
     }
     if (outcome.status === 'sending') return
+    const saved =
+      outgoing.all.find((item) => item.requestId === requestId)?.attachments ?? attachments
     outgoing.remove(requestId)
     caughtUp()
-    if (!(drafts[agentId] ?? '').trim()) drafts[agentId] = text
-    else unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy }]
+    if (!(drafts[agentId] ?? '').trim() && !files.get(agentId)?.length) {
+      drafts[agentId] = text
+      if (saved.length) files.set(agentId, saved)
+    } else
+      unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy, attachments: saved }]
     if (outcome.status !== 'stopped') stopped(agentId, outcome.status)
   }
 
@@ -224,34 +313,73 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const message = unsent.find((each) => each.id === id)
     if (!message || message.agentId !== agentId) return
     unsent = unsent.filter((each) => each.id !== id)
-    void send(message.text, message.whenBusy)
+    void send(message.text, message.whenBusy, message.attachments)
   }
 
   function restoreUnsent(id: string): void {
     const agentId = deps.getCurrentAgentId()
     const message = unsent.find((each) => each.id === id)
-    if (!message || message.agentId !== agentId || draft.trim() !== '') return
+    if (!message || message.agentId !== agentId || draft.trim() !== '' || attachments.length) return
     unsent = unsent.filter((each) => each.id !== id)
     setDraft(message.text)
+    setAttachments(message.attachments)
   }
 
   function dropUnsent(id: string): void {
     unsent = unsent.filter((each) => each.id !== id)
   }
 
+  function reselect(requestId: string, file: File): void {
+    const message = outgoing.all.find((send) => send.requestId === requestId)
+    if (!message || message.phase !== 'failed' || message.agentId !== deps.getCurrentAgentId())
+      return
+    const attachments = [...(message.attachments ?? [])]
+    const index = attachments.findIndex((item) => 'missing' in item)
+    const original = attachments[index]
+    if (!original) return
+    if (original.filename !== file.name || original.size !== file.size) {
+      toast(`元のファイル「${original.filename}」を選択してください`, { variant: 'destructive' })
+      return
+    }
+    attachments[index] = { file, filename: file.name, size: file.size }
+    outgoing.patch(requestId, { attachments })
+  }
+
+  function renew(requestId: string): string {
+    const next = crypto.randomUUID()
+    unknownLabels.delete(requestId)
+    outgoing.patch(requestId, { requestId: next })
+    renewals.set(requestId, next)
+    retrying = retrying.map((each) => (each === requestId ? next : each))
+    return next
+  }
+
   async function retry(requestId: string): Promise<void> {
     const message = outgoing.all.find((send) => send.requestId === requestId)
-    if (!message || message.phase !== 'failed') return
+    if (
+      !message ||
+      message.phase !== 'failed' ||
+      message.attachments?.some((file) => 'missing' in file)
+    )
+      return
     retrying = [...retrying, requestId]
     const outcome = await outbox.retry({
       agentId: message.agentId,
       content: message.text,
+      attachments: message.attachments,
       whenBusy: message.whenBusy,
-      requestId: message.requestId,
+      requestId,
     })
+    const renewed = renewals.get(requestId)
+    renewals.delete(requestId)
+    requestId = renewed ?? requestId
     retrying = retrying.filter((each) => each !== requestId)
     if (outcome.status === 'accepted') {
-      outgoing.patch(requestId, { phase: 'sending', submissionId: outcome.submissionId })
+      outgoing.patch(requestId, {
+        phase: 'sending',
+        submissionId: outcome.submissionId,
+        seenQueued: false,
+      })
       caughtUp()
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
     } else if (outcome.status === 'failed') {
@@ -286,6 +414,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     optimistic.map((echo) => ({
       requestId: echo.requestId,
       text: echo.text,
+      attachments: echo.attachments,
       phase: retrying.includes(echo.requestId) ? ('sending' as const) : echo.phase,
     })),
   )
@@ -295,6 +424,13 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       return draft
     },
     setDraft,
+    get attachments() {
+      return attachments
+    },
+    setAttachments,
+    get uploading() {
+      return uploading
+    },
     get queue() {
       return composerQueue
     },
@@ -313,6 +449,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     restoreUnsent,
     dropUnsent,
     retry,
+    reselect,
     discard,
     cancel,
   }

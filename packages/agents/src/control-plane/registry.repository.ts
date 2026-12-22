@@ -9,6 +9,7 @@ export interface InsertAgentParams {
   objectName: string
   kind: AgentRow['kind']
   displayName: string
+  avatarJson?: string
   status: AgentStatus
   currentVersion: number
   createdAt: number
@@ -96,7 +97,7 @@ export function insertAgentStatement(
   db: ManagementDb,
   params: InsertAgentParams,
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.insertAgent, params)
+  return prepareQuery(db, queries.insertAgent, { avatarJson: null, ...params })
 }
 
 export function activateAgentStatement(
@@ -152,6 +153,13 @@ export function renameAgentStatement(
   },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updateRenameAgent, params)
+}
+
+export function updateAvatarStatement(
+  db: ManagementDb,
+  params: { agentId: string; avatarJson: string | null; updatedAt: number },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateAgentAvatar, params)
 }
 
 export function advanceDesiredVersionStatement(

@@ -1,7 +1,10 @@
 import type {
   AgentCatalog,
+  ArtifactUpload,
+  ArtifactMetadata,
   AgentStatus,
   AgentSummary,
+  AvatarChoice,
   AuditPage,
   AuditQuery,
   ChatDiagnostics,
@@ -37,6 +40,7 @@ import type {
   SeedResult,
   SendMessageRequest,
   SendMessageResponse,
+  SubmissionResponse,
   UpdateConfigRequest,
 } from '@kodama/agents/protocol'
 
@@ -52,7 +56,13 @@ export interface AgentServiceRpc {
   updateConfig(agentId: string, request: UpdateConfigRequest): Promise<ConfigWriteResult>
   catalog(): Promise<AgentCatalog>
   subscribe(agentId: string): Promise<ReadableStream<Uint8Array>>
+  uploadArtifact(agentId: string, file: ArtifactUpload): Promise<ArtifactMetadata>
   sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse>
+  sendAttachedMessage(
+    agentId: string,
+    message: SendMessageRequest & { attachmentIds: string[] },
+  ): Promise<SendMessageResponse>
+  submission(agentId: string, requestId: string): Promise<SubmissionResponse | undefined>
   cancel(agentId: string): Promise<void>
   notifications(agentId: string, query?: NotificationQuery): Promise<NotificationPage>
   notificationSummary(agentId: string): Promise<{ unread: number; awaitingReply: boolean }>
@@ -84,6 +94,7 @@ export interface AgentServiceRpc {
     request: ApplyAgentPresetRequest,
   ): Promise<ApplyAgentPresetResult>
   renameAgent(agentId: string, change: RenameAgentRequest): Promise<AgentSummary>
+  setAgentAvatar(agentId: string, avatar: AvatarChoice | null): Promise<AgentSummary>
   configHistory(
     agentId: string,
     page?: { before?: number; limit?: number },

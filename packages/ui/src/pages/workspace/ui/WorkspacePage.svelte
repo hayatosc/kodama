@@ -4,7 +4,7 @@
   import { page } from '$app/state'
   import { tick } from 'svelte'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
-  import { isReadable } from '#entities/agent/index.js'
+  import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import { reportRename } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
@@ -37,9 +37,7 @@
   import { workActivity } from '../model/activity.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
   import {
-    isListed,
     isSavable,
-    mainAgentOf,
     modelFor,
     modelOptions,
     providerOptions,
@@ -461,16 +459,18 @@
     scope,
     selected: indices,
     agentPermissions,
+    agentAvatar,
   }: ResolveDeferredCallRequest): Promise<void> {
     if (!currentAgentId || selected?.status !== 'active') return
+    const page = approvals
     try {
-      const page = approvals
       const result = await resolveApproval({
         agentId: currentAgentId,
         approvalId,
         decision,
         ...(indices && { selected: indices }),
         ...(agentPermissions && { agentPermissions }),
+        ...(agentAvatar && { agentAvatar }),
         ...(scope && { scope }),
       })
       if (page) void readAgain(page)
@@ -479,6 +479,7 @@
       else if (result.state !== (decision === 'approve' ? 'approved' : 'denied'))
         toast(result.state === 'approved' ? 'すでに承認されています' : 'すでに拒否されています')
     } catch (error) {
+      if (page) void readAgain(page)
       toast('承認・拒否を反映できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',
@@ -515,7 +516,7 @@
           agentId: currentAgentId ?? '',
           displayName: '',
           status: 'live' as const,
-          avatar: { color: 'system' as const, pose: 'idle' as const },
+          avatar: { ...DEDICATED_IDENTITY, pose: 'idle' as const },
         },
     tasks: operations?.current?.tasks ?? [],
     operationsState: !readable
@@ -565,21 +566,23 @@
 {#snippet composer(mobile: boolean)}
   <Composer
     bind:value={() => composerState.draft, composerState.setDraft}
+    bind:attachments={() => composerState.attachments, composerState.setAttachments}
     agentName={current?.displayName ?? ''}
-    {running}
+    running={running || composerState.uploading}
     queue={composerState.queue}
     {mobile}
     focusToken={currentAgentId ?? ''}
     unavailable={refusal}
     failed={composerState.failed}
     onretry={(requestId) => void composerState.retry(requestId)}
+    onreselect={composerState.reselect}
     ondiscard={composerState.discard}
     unsent={composerState.unsent}
     onsendunsent={composerState.sendUnsent}
     onrestoreunsent={composerState.restoreUnsent}
     ondropunsent={composerState.dropUnsent}
-    onsend={(text) => void composerState.send(text, 'steer')}
-    onqueue={(text) => void composerState.send(text, 'followUp')}
+    onsend={(text, files) => void composerState.send(text, 'steer', files)}
+    onqueue={(text, files) => void composerState.send(text, 'followUp', files)}
     oncancel={() => void composerState.cancel()}
   />
 {/snippet}
@@ -663,7 +666,7 @@
         mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
-        onretry={(text) => void composerState.send(text, 'steer')}
+        onretry={(text, files) => void composerState.send(text, 'steer', files)}
       />
       {#if reports?.current && !reports.error && reportHistory.items.length === 0}
         <p class="text-sm text-muted-foreground">記憶を整理すると、ここに結果が表示されます。</p>

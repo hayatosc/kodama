@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown } from '@lucide/svelte'
+  import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import { cn } from '#shared/lib/utils.js'
   import Button from './Button.svelte'
   import type { Snippet } from 'svelte'

@@ -362,6 +362,12 @@ describe('auditDetail', () => {
     )
   })
 
+  it('names the parts of an avatar', () => {
+    expect(auditDetail({ color: 'violet', plumage: 'chick', accessory: 'mortarboard' }, name)).toBe(
+      '色: 紫 / 鳥の種類: ひよこ / アクセサリー: 博士帽',
+    )
+  })
+
   it('omits internal-only fields like fingerprint', () => {
     expect(auditDetail({ fingerprint: 'ba56fa38402ae790b0d334a1480e4fda' }, name)).toBe('')
   })

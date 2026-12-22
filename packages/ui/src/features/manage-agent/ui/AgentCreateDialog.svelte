@@ -1,5 +1,7 @@
 <script lang="ts">
+  import Shuffle from '@lucide/svelte/icons/shuffle'
   import { tick } from 'svelte'
+  import { AvatarPicker, avatarFrom } from '#entities/agent/index.js'
   import { issueOf } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -25,21 +27,29 @@
     (agent, action) => oncreated?.(agent, action),
   )
   const saving = $derived(creation.pending !== undefined)
+  let avatar = $state.raw(avatarFrom(crypto.randomUUID()))
 
   const displayNameError = $derived(draftName === '' ? undefined : issueOf(DisplayName, draftName))
   const canCreate = $derived(!saving && draftName !== '' && !displayNameError)
 
   async function resetForm(): Promise<void> {
     draftName = ''
+    shuffleAvatar()
     await tick()
     form?.reset()
+  }
+
+  function shuffleAvatar(): void {
+    avatar = avatarFrom(crypto.randomUUID())
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     if (!canCreate) return
     const displayName = draftName.trim()
-    await creation.submit(displayName, (requestId) => reportCreate({ requestId, displayName }))
+    await creation.submit(JSON.stringify([displayName, avatar]), (requestId) =>
+      reportCreate({ requestId, displayName, avatar }),
+    )
   }
 </script>
 
@@ -68,6 +78,26 @@
         />
         <Field.Error message={displayNameError} />
       </Field.Root>
+      <div class="flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-sm font-semibold">アバター</span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={Boolean(creation.pending)}
+            onclick={shuffleAvatar}
+          >
+            <Shuffle aria-hidden="true" strokeWidth={1.75} />
+            シャッフル
+          </Button>
+        </div>
+        <AvatarPicker
+          identity={avatar}
+          disabled={Boolean(creation.pending)}
+          onpick={(choice) => (avatar = { ...avatar, ...choice })}
+        />
+      </div>
       <Dialog.Footer>
         <Dialog.Close type="button">{saving ? '閉じる' : 'キャンセル'}</Dialog.Close>
         <Button type="submit" disabled={!canCreate}>

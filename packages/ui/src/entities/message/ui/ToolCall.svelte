@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight } from '@lucide/svelte'
+  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { useClampedText } from '#shared/lib/clamped-text.svelte.js'
   import { useInterval } from '#shared/lib/effects/index.js'
   import { cn, variants } from '#shared/lib/utils.js'

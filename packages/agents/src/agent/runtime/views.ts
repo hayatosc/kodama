@@ -4,6 +4,7 @@ import {
   type Harness,
   type SubmissionRecord,
 } from '@earendil-works/pi-durable'
+import { attachedInput } from '../../attachments.ts'
 import { readSnapshot, type SnapshotEvent } from './agent-events.ts'
 import type {
   AgentSnapshot,
@@ -100,7 +101,12 @@ function toAgentSnapshot(snapshot: PiSnapshot): AgentSnapshot {
   for (const entry of snapshot.entries) {
     for (const message of entry.model ?? []) {
       if (message.role !== 'user' && message.role !== 'assistant') continue
-      messages.push({ entryId: entry.id, role: message.role, text: messageText(message.content) })
+      const input = message.role === 'user' ? attachedInput(message.content) : undefined
+      messages.push({
+        entryId: entry.id,
+        role: message.role,
+        ...(input ?? { text: messageText(message.content) }),
+      })
     }
   }
   return { messages, busy: snapshot.run !== undefined || snapshot.inbox.length > 0 }

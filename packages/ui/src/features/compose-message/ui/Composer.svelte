@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { ArrowUp, Square } from '@lucide/svelte'
+  import ArrowUp from '@lucide/svelte/icons/arrow-up'
+  import FileText from '@lucide/svelte/icons/file-text'
+  import Paperclip from '@lucide/svelte/icons/paperclip'
+  import Square from '@lucide/svelte/icons/square'
+  import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import * as v from 'valibot'
@@ -8,6 +12,7 @@
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
+  import { attachmentError, type DraftFile } from '../model/attachments.js'
   import PendingMessage from './PendingMessage.svelte'
   import RecoverableMessages from './RecoverableMessages.svelte'
   import type { QueuedMessage } from '../model/queue.js'
@@ -15,6 +20,7 @@
 
   let {
     value = $bindable(''),
+    attachments = $bindable([]),
     agentName,
     running = false,
     queue = [],
@@ -25,6 +31,7 @@
     unavailable,
     failed = [],
     onretry,
+    onreselect,
     ondiscard,
     unsent = [],
     onsendunsent,
@@ -34,15 +41,22 @@
     class: className,
   }: {
     value?: string
+    attachments?: DraftFile[]
     agentName: string
     running?: boolean
     queue?: readonly QueuedMessage[]
-    onsend: (text: string) => void
-    onqueue: (text: string) => void
+    onsend: (text: string, attachments: DraftFile[]) => void
+    onqueue: (text: string, attachments: DraftFile[]) => void
     oncancel: () => void
     mobile?: boolean
     unavailable?: string | undefined
-    failed?: readonly { id: string; text: string; sending: boolean }[]
+    failed?: readonly {
+      id: string
+      text: string
+      sending: boolean
+      missing?: string | undefined
+    }[]
+    onreselect?: (requestId: string, file: File) => void
     onretry?: (requestId: string) => void
     ondiscard?: (requestId: string) => void
     unsent?: readonly { id: string; text: string }[]
@@ -77,27 +91,60 @@
   const id = $props.id()
   const hintId = `${id}-hint`
 
+  let picker: HTMLInputElement
+  let fileError = $state<{ token: string; message: string }>()
+  const error = $derived(fileError?.token === focusToken ? fileError.message : undefined)
+
+  function addFiles(files: FileList): void {
+    const next = [
+      ...attachments,
+      ...Array.from(files, (file) => ({ file, filename: file.name, size: file.size })),
+    ]
+    const message = attachmentError(next)
+    fileError = message ? { token: focusToken, message } : undefined
+    if (!message) attachments = next
+    focusField()
+  }
+
+  function onpaste(event: ClipboardEvent): void {
+    const data = event.clipboardData
+    if (!data?.files.length) return
+    event.preventDefault()
+    const text = data.getData('text/plain')
+    if (text && field) {
+      field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end')
+      value = field.value
+    }
+    addFiles(data.files)
+  }
+
+  function preview(file: File): Attachment<HTMLImageElement> {
+    return (image) => {
+      const url = URL.createObjectURL(file)
+      image.src = url
+      return () => URL.revokeObjectURL(url)
+    }
+  }
+
   const typed = $derived(value.trim())
+  const hasContent = $derived(typed !== '' || attachments.length > 0)
   const tooLong = $derived(typed !== '' && !v.is(MessageContent, typed))
   const maxLength = MESSAGE_CONTENT_MAX_LENGTH.toLocaleString('ja-JP')
   function followUpNumber(item: QueuedMessage): number {
     return queue.filter((each) => each.mode !== 'steer').indexOf(item) + 1
   }
-  const canQueue = $derived(running && typed !== '' && !tooLong && unavailable === undefined)
+  const canSend = $derived(hasContent && !tooLong && unavailable === undefined)
+  const canQueue = $derived(running && canSend)
   const queueOpen = $derived(queue.length > 0 || canQueue)
   const label = $derived(`${agentName}にメッセージ`)
 
-  function send(): void {
-    if (!typed || tooLong || unavailable !== undefined) return
-    onsend(typed)
+  function send(queue = false): void {
+    if (!canSend || (queue && !canQueue)) return
+    if (queue) onqueue(typed, attachments)
+    else onsend(typed, attachments)
     value = ''
-    focusField()
-  }
-
-  function addToQueue(): void {
-    if (!canQueue) return
-    onqueue(typed)
-    value = ''
+    attachments = []
+    fileError = undefined
     focusField()
   }
 
@@ -109,12 +156,18 @@
       send()
     } else if (event.key === 'Tab' && !event.shiftKey && canQueue && !showQueueButton) {
       event.preventDefault()
-      addToQueue()
+      send(true)
     }
   }
 
   const sheetOpen = $derived(
-    tooLong || queueOpen || failed.length > 0 || unsent.length > 0 || unavailable !== undefined,
+    error ||
+      attachments.length > 0 ||
+      tooLong ||
+      queueOpen ||
+      failed.length > 0 ||
+      unsent.length > 0 ||
+      unavailable !== undefined,
   )
 
   const sheet = cn(
@@ -137,6 +190,37 @@
       class={sheet}
       {@attach focusableWhileScrolling}
     >
+      {#if attachments.length}
+        <ul class="flex flex-wrap gap-1.5" aria-label="添付ファイル">
+          {#each attachments as item (item)}
+            <li class="flex min-w-0 items-center gap-1.5 rounded-xl bg-muted ps-2 text-sm">
+              {#if 'file' in item && ['image/png', 'image/jpeg', 'image/webp'].includes(item.file.type)}
+                <img {@attach preview(item.file)} alt="" class="size-8 rounded-md object-cover" />
+              {:else}
+                <FileText class="size-4 shrink-0" aria-hidden="true" />
+              {/if}
+              <span class="truncate" title={item.filename}>{item.filename}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                class="rounded-full"
+                aria-label={`${item.filename}を取り消す`}
+                onclick={() => {
+                  attachments = attachments.filter((file) => file !== item)
+                  fileError = undefined
+                  focusField()
+                }}
+              >
+                <X aria-hidden="true" />
+              </Button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if error}
+        <p role="alert" class="px-2 text-xs text-destructive">{error}</p>
+      {/if}
       {#if tooLong}
         <p id={`${id}-length`} role="status" class="px-2 pt-0.5 text-xs text-destructive">
           送信するにはメッセージを{maxLength}文字以内に短くしてください。
@@ -150,6 +234,7 @@
       <RecoverableMessages
         kind="failed"
         messages={failed}
+        {onreselect}
         disabled={unavailable !== undefined}
         onsend={onretry}
         {ondiscard}
@@ -179,7 +264,7 @@
                 variant="secondary"
                 size="sm"
                 class={cn('h-7 rounded-full px-3 shadow-none', queue.length > 0 && 'ms-auto')}
-                onclick={addToQueue}
+                onclick={() => send(true)}
               >
                 キューに追加
               </Button>
@@ -213,7 +298,30 @@
       send()
     }}
   >
+    <input
+      type="file"
+      multiple
+      hidden
+      bind:this={picker}
+      onchange={() => {
+        if (picker.files?.length) addFiles(picker.files)
+        picker.value = ''
+      }}
+    />
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      class="rounded-full"
+      aria-label="ファイルを添付"
+      title="ファイルを添付（入力欄への貼り付けもできます）"
+      disabled={unavailable !== undefined}
+      onclick={() => picker.click()}
+    >
+      <Paperclip aria-hidden="true" />
+    </Button>
     <textarea
+      {onpaste}
       {@attach focusAgent(focusToken, unavailable)}
       bind:value
       rows="1"
@@ -232,13 +340,13 @@
       disabled={unavailable !== undefined}
       class={promptInput}
       {onkeydown}></textarea>
-    {#if !running || typed}
+    {#if !running || hasContent}
       <Button
         type="submit"
         size="icon-sm"
         class="rounded-full"
         aria-label="送信"
-        disabled={!typed || tooLong || unavailable !== undefined}
+        disabled={!canSend}
         onmousedown={(event) => event.preventDefault()}
       >
         <ArrowUp aria-hidden="true" />

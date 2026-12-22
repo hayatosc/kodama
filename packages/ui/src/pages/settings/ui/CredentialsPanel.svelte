@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight } from '@lucide/svelte'
+  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { tick } from 'svelte'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { formatFailureReason } from '#shared/api/failure.js'

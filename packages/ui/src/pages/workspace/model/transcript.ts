@@ -1,8 +1,10 @@
+import { attachedInput, type AttachmentRef } from '@kodama/agents/events'
 import { formatToolActivity } from '#shared/lib/mcp.js'
 import { preview } from '#shared/lib/preview.js'
 import { isRecord } from '#shared/lib/record.js'
-import type { AgentLook, AgentPose } from '#entities/agent/index.js'
+import type { AgentIdentity, AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
+import type { DraftFile } from '#features/compose-message/index.js'
 import type { AgentEvent, DeferredCallView, MemoryReport } from '@kodama/agents/protocol'
 
 type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
@@ -13,7 +15,14 @@ type DraftBlock = { type: 'text' | 'thinking'; text: string } | undefined
 type ToolArgs = Extract<AgentEvent, { type: 'tool_execution_start' }>['args']
 
 export type TurnItem =
-  | { kind: 'user'; key: string; text: string; timestamp: number; requestId?: string }
+  | {
+      kind: 'user'
+      key: string
+      text: string
+      timestamp: number
+      requestId?: string
+      attachments?: AttachmentRef[]
+    }
   | { kind: 'peer'; key: string; senderAgentId: string; text: string; timestamp: number }
   | { kind: 'scheduled'; key: string; taskId: string; nominalAt: number }
   | { kind: 'event'; key: string; source: string; count: number; decisions?: ApprovalDecision[] }
@@ -43,7 +52,7 @@ export type Outcome =
   | { status: 'done' }
   | { status: 'unanswered'; reason: string; inputEntryId?: number }
 
-type Flash = { look: Omit<AgentLook, 'color'>; until: number }
+type Flash = { look: Omit<AgentLook, keyof AgentIdentity>; until: number }
 
 export type AgentLive = {
   loaded: boolean
@@ -180,12 +189,14 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
     case 'kodama.operator-message':
     case 'pi.user': {
       const requestId = dataString(entry, 'requestId')
+      const content = message?.['content']
+      const input = attachedInput(content) ?? { text: textOf(content) }
       return [
         {
           kind: 'user',
           key,
-          text: textOf(message?.['content']),
           timestamp: entry.model?.[0]?.timestamp ?? 0,
+          ...input,
           ...(requestId && { requestId }),
         },
       ]
@@ -787,24 +798,28 @@ export function failed(live: AgentLive): boolean {
   return live.outcome?.status === 'unanswered' && FAILURES.has(live.outcome.reason)
 }
 
-export function stoppedText(live: AgentLive): string | undefined {
+export function stoppedInput(live: AgentLive) {
   if (live.running || live.outcome?.status !== 'unanswered' || live.outcome.reason !== 'aborted')
     return undefined
   const inputEntryId = live.outcome.inputEntryId
   if (inputEntryId === undefined) return undefined
   const item = live.items.find((item) => item.entryId === inputEntryId)
-  return item?.kind === 'user' ? item.text : undefined
+  return item?.kind === 'user' ? item : undefined
 }
 
 function runningTool(live: AgentLive): string | undefined {
   return Object.entries(live.tools).find(([, tool]) => tool.state === 'running')?.[0]
 }
 
+function hasReplyText(live: AgentLive): boolean {
+  return live.draft?.some((block) => block?.type === 'text' && block.text) ?? false
+}
+
 export function lookOf(
   live: AgentLive,
   at: number,
   rest: AgentPose = 'idle',
-): Omit<AgentLook, 'color'> {
+): Omit<AgentLook, keyof AgentIdentity> {
   if (live.running) {
     const tool = runningTool(live)
     if (tool !== undefined) {
@@ -812,10 +827,10 @@ export function lookOf(
         ? { pose: 'idle', prop: 'letter' }
         : { pose: 'work' }
     }
-    if (live.draft?.some((block) => block?.text)) return { pose: 'write' }
+    if (hasReplyText(live)) return { pose: 'write' }
   }
   if (live.flash && live.flash.until > at) return live.flash.look
-  if (live.running) return { pose: 'idle' }
+  if (live.running) return { pose: 'work' }
   if (failed(live)) return { pose: 'error' }
   if (live.outcome?.status === 'unanswered' && live.outcome.reason !== 'aborted') {
     return { pose: 'tilt', mark: '?' }
@@ -861,8 +876,7 @@ export function activityOf(
     const subject = toolSubject(call.name, call.args)
     return subject ? `${action} · ${subject}` : action
   }
-  if (live.draft?.some((block) => block?.type === 'text' && block.text))
-    return '返答を作成しています'
+  if (hasReplyText(live)) return '返答を作成しています'
   const request = live.items.findLast(
     ({ kind }) => kind === 'user' || kind === 'peer' || kind === 'scheduled' || kind === 'event',
   )
@@ -890,6 +904,7 @@ export function workingCue(live: AgentLive, awaitingEcho = false): 'none' | 'pil
 }
 
 export type OptimisticSend = {
+  attachments?: DraftFile[]
   requestId: string
   agentId: string
   text: string
@@ -922,6 +937,7 @@ function matchSends(items: readonly UserItem[], echoes: readonly OptimisticSend[
       landed.add(echo.requestId)
       continue
     }
+    if (echo.attachments?.length) continue
     const keys = used.get(echo.text) ?? []
     const match = legacy.find(
       (item) =>
@@ -987,6 +1003,7 @@ export function settleSends(
   agentId: string | undefined,
   items: readonly UserItem[],
   queue: readonly { submissionId: number }[],
+  running: boolean,
 ): OptimisticSend[] {
   if (!agentId) return [...sends]
   const queued = new Set(queue.map((item) => item.submissionId))
@@ -1000,10 +1017,11 @@ export function settleSends(
     const keys = used.get(send.text)?.filter((key) => !send.seenKeys.includes(key))
     if (keys?.length) send = { ...send, seenKeys: [...send.seenKeys, ...keys] }
     if (send.phase === 'failed') return [send]
-    if (send.whenBusy === 'followUp' && send.submissionId !== undefined) {
+    if (send.submissionId !== undefined) {
       const inQueue = queued.has(send.submissionId)
       if (inQueue) return [send.seenQueued ? send : { ...send, seenQueued: true }]
-      if (send.seenQueued) return []
+      if (send.seenQueued && send.whenBusy === 'followUp') return []
+      if (send.seenQueued && !running) return [{ ...send, phase: 'failed' }]
     }
     return [send]
   })
@@ -1014,8 +1032,9 @@ export function reconcileRestored(
   agentId: string | undefined,
   items: readonly UserItem[],
   queue: readonly { submissionId: number }[],
+  running: boolean,
 ): OptimisticSend[] {
-  const settled = settleSends(sends, agentId, items, queue)
+  const settled = settleSends(sends, agentId, items, queue, running)
   if (!agentId) return settled
   const queued = new Set(queue.map((item) => item.submissionId))
   return settled.map((send) => {

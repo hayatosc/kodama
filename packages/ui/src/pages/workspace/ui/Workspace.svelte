@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { ArrowDown, ChevronLeft, Info, Mail } from '@lucide/svelte'
+  import ArrowDown from '@lucide/svelte/icons/arrow-down'
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left'
+  import Info from '@lucide/svelte/icons/info'
+  import Mail from '@lucide/svelte/icons/mail'
   import { on } from 'svelte/events'
   import { createSubscriber, MediaQuery } from 'svelte/reactivity'
   import { AgentAvatar, AgentStatusLine } from '#entities/agent/index.js'
@@ -330,7 +333,14 @@
               peek ? '-translate-y-7 opacity-100' : 'translate-y-2 opacity-0',
             )}
           >
-            <AgentAvatar color={current.avatar.color} pose="listen" size={36} badge={false} />
+            <AgentAvatar
+              color={current.avatar.color}
+              plumage={current.avatar.plumage}
+              accessory={current.avatar.accessory}
+              pose="listen"
+              size={36}
+              badge={false}
+            />
           </span>
           {@render composer(phone.current)}
         </div>

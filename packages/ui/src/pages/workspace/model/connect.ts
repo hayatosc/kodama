@@ -1,14 +1,16 @@
 import { isAgentEvent } from '@kodama/agents/events'
 import { on } from 'svelte/events'
-import { agentColor, isReadable, runStateOf, type AgentPose } from '#entities/agent/index.js'
+import {
+  agentIdentity,
+  isListed,
+  isReadable,
+  runStateOf,
+  type AgentPose,
+} from '#entities/agent/index.js'
 import type { ComboboxOption } from '#shared/ui/combobox/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
 import type { AgentTool, ToolPolicy } from '#widgets/profile-panel/index.js'
 import type { AgentCatalog, AgentEvent, AgentSettings, AgentSummary } from '@kodama/agents/protocol'
-
-export function isListed(agent: Pick<AgentSummary, 'status'>): boolean {
-  return agent.status !== 'deleting' && agent.status !== 'deleted'
-}
 
 export function streamKeyOf(agents: readonly AgentSummary[]): string {
   return agents
@@ -16,16 +18,6 @@ export function streamKeyOf(agents: readonly AgentSummary[]): string {
     .map((agent) => agent.agentId)
     .toSorted()
     .join(',')
-}
-
-export function mainAgentOf(
-  agents: readonly AgentSummary[],
-  mainAgentId?: string,
-): string | undefined {
-  const working = agents.filter((agent) => agent.kind === 'working' && isListed(agent))
-  const preferred = working.find((agent) => agent.agentId === mainAgentId)
-  const byAge = working.toSorted((a, b) => a.createdAt - b.createdAt)
-  return (preferred ?? byAge.find((agent) => agent.status === 'active') ?? byAge[0])?.agentId
 }
 
 export function selectedAgentOf(
@@ -62,10 +54,11 @@ export function sidebarRows(
     displayName: agent.displayName,
     status: runStateOf(agent.status),
     avatar: {
-      color: agentColor(agent.agentId, {
-        kind: agent.kind,
-        main: agent.agentId === mainAgentId,
-      }),
+      ...agentIdentity(
+        agent.agentId,
+        { kind: agent.kind, main: agent.agentId === mainAgentId },
+        agent.avatar,
+      ),
       pose: restingPose(agent.status),
     },
     latest: RESTING_LINE[agent.status] ?? '',

@@ -213,7 +213,7 @@
     retry.mockClear()
     await expect(canvas.getByText('応答を停止しました')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: '再試行' }))
-    expect(retry).toHaveBeenCalledWith('やっぱりやめて')
+    expect(retry).toHaveBeenCalledWith('やっぱりやめて', undefined)
   }}
 />
 

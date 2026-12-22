@@ -97,6 +97,7 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
     await kodamaRow.getByRole('link', { name: 'Kodama', exact: true }).click()
     await expect(page.getByText(/適用済み (\d+) \/ 最新 \1$/u)).toBeVisible()
     await page.keyboard.press('Escape')
+    await expect(page.getByRole('navigation', { name: '設定の項目' })).toBeHidden()
   }
   const produceConflict = async (): Promise<ConflictRound> => {
     await pageB.goto('/')

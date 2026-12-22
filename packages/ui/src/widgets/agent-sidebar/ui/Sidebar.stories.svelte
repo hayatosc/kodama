@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
+  import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import { agentRows } from '#testing/settings.js'
   import { account, agents, ids, mainAgentId, now } from '#testing/workspace.js'
   import Sidebar from './Sidebar.svelte'
@@ -301,7 +302,7 @@
       agents={Array.from({ length: 1000 }, (_, i) => ({
         kind: 'working',
         status: 'live',
-        avatar: { color: 'violet', pose: 'idle' },
+        avatar: { ...DEDICATED_IDENTITY, color: 'violet', pose: 'idle' },
         latest: '集計中',
         latestAt: now.toISOString(),
         agentId: '019abf00-0000-7000-8000-' + String(i).padStart(12, '0'),

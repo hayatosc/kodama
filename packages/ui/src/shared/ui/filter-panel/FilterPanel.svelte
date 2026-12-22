@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ListFilter } from '@lucide/svelte'
+  import ListFilter from '@lucide/svelte/icons/list-filter'
   import { cn } from '#shared/lib/utils.js'
   import { Button, ExpandButton } from '../button/index.js'
   import type { Snippet } from 'svelte'

@@ -1,4 +1,5 @@
 import type { Message } from '@earendil-works/pi-ai'
+import { retryAssistantCall } from '@earendil-works/pi-ai/utils/retry'
 import { BACKGROUND_CONTEXT, type Context } from '@earendil-works/chord/context'
 import {
   AgentDoc,
@@ -19,6 +20,9 @@ import type {
   SubmissionDraft,
   UserInput,
 } from '@earendil-works/pi-durable'
+import { attachedInput } from '../../attachments.ts'
+import { attachmentListing } from './attachments.ts'
+import { RETRY_POLICY } from './harness.ts'
 import { currentRunInputs } from './inputs.ts'
 import type { LocalDb } from '../local-db/local.ts'
 import { continuationSources } from '../local-db/continuations.repository.ts'
@@ -264,7 +268,10 @@ function serializeConversation(messages: readonly Message[]) {
   const parts: string[] = []
   for (const message of messages) {
     if (message.role === 'user') {
-      const text = contentText(message.content)
+      const input = attachedInput(message.content)
+      const text = input
+        ? [input.text, attachmentListing(input.attachments)].filter(Boolean).join('\n')
+        : contentText(message.content)
       if (text.length > 0) parts.push(`[User]: ${text}`)
     } else if (message.role === 'assistant') {
       const text = message.content.flatMap((content) =>
@@ -295,7 +302,7 @@ function summaryPrompt(messages: readonly Message[], instructions: string | unde
 }
 
 async function summarizeWithoutBackground(
-  messages: readonly Message[],
+  source: readonly Message[],
   instructions: string | undefined,
   api: HookApi,
   context: Context,
@@ -310,7 +317,6 @@ async function summarizeWithoutBackground(
         : `Model ${ref.provider}/${ref.modelId} is not available`,
     )
   const now = api.now()
-  const source = requestContext(messages, undefined)
   const requestMessages: Message[] = [
     { role: 'system', content: SUMMARIZATION_SYSTEM_PROMPT, timestamp: now },
     {
@@ -325,15 +331,21 @@ async function summarizeWithoutBackground(
     model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
   )
   const thinkingLevel = agent?.thinkingLevel ?? 'off'
-  const message = await api.models.completeSimple(
-    model,
-    { messages: requestMessages },
-    {
-      cacheRetention: 'none',
-      maxTokens,
-      timeoutMs: 300_000,
-      ...(thinkingLevel === 'off' ? {} : { reasoning: thinkingLevel }),
-    },
+  const message = await retryAssistantCall(
+    () =>
+      api.models.completeSimple(
+        model,
+        { messages: requestMessages },
+        {
+          cacheRetention: 'none',
+          maxTokens,
+          timeoutMs: 300_000,
+          signal: context.abortSignal,
+          ...(thinkingLevel === 'off' ? {} : { reasoning: thinkingLevel }),
+        },
+      ),
+    { ...RETRY_POLICY, maxRetries: Math.min(3, RETRY_POLICY.maxRetries) },
+    context.abortSignal,
   )
   const text = message.content
     .flatMap((content) => (content.type === 'text' ? [content.text] : []))
@@ -411,24 +423,49 @@ export function backgroundContextExtension(
             const view = await (await (await harness()).root(context)).context(context)
             if (activeScope(view.messages)) return { kind: 'decline' as const }
           }
-          if (!compaction.messages.some((message) => backgroundScope(message) !== undefined))
-            return undefined
-          const view = await (await (await harness()).root(context)).context(context)
-          const cut = view.entries.findIndex((entry) => entry.id === compaction.firstKept)
-          if (cut < 0) return { kind: 'decline' as const }
           const db = await local()
-          const pending = continuationSources(db, Date.now())
-          const retained = retainContinuations(view, cut, compaction.messages, pending)
-          const summary = await summarizeWithoutBackground(
-            compaction.messages,
+          const conversationId = String(api.conversationId)
+          const previous = await latestCompaction(api, context)
+          const stored = previous && backgroundRetained(db, conversationId, previous.head)
+          const source = requestContext(compaction.messages, undefined)
+          const priorFiles =
+            stored && stored.summary === previous?.summary ? stored.attachments : []
+          const files = new Map(priorFiles.map((file) => [file.artifactId, file]))
+          for (const message of source) {
+            if (message.role !== 'user') continue
+            for (const file of attachedInput(message.content)?.attachments ?? [])
+              files.set(file.artifactId, file)
+          }
+          let retained: Pick<BackgroundRetained, 'before' | 'after'> = { before: [], after: [] }
+          if (compaction.messages.some((message) => backgroundScope(message) !== undefined)) {
+            const view = await (await (await harness()).root(context)).context(context)
+            const cut = view.entries.findIndex((entry) => entry.id === compaction.firstKept)
+            if (cut < 0) return { kind: 'decline' as const }
+            retained = retainContinuations(
+              view,
+              cut,
+              compaction.messages,
+              continuationSources(db, Date.now()),
+            )
+          } else if (!files.size) return undefined
+          const text = await summarizeWithoutBackground(
+            source,
             compaction.instructions,
             api,
             context,
           )
+          const attachments = [...files.values()]
+          let summary = text
+          if (attachments.length) {
+            const listing = attachmentListing(attachments)
+            if (priorFiles.length) summary = summary.replaceAll(attachmentListing(priorFiles), '')
+            summary = [summary.replaceAll(listing, '').trim(), listing].filter(Boolean).join('\n\n')
+          }
+          deleteBackgroundRetainedBefore(db, conversationId, previous?.head ?? 0)
           saveBackgroundRetained(
             db,
-            String(api.conversationId),
-            { head: Number(compaction.firstKept), summary, ...retained },
+            conversationId,
+            { head: Number(compaction.firstKept), summary, attachments, ...retained },
             Date.now(),
           )
           return { kind: 'summary' as const, summary }

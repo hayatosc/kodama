@@ -2,6 +2,7 @@ import adapter from '@sveltejs/adapter-cloudflare'
 import { sveltekit } from '@sveltejs/kit/vite'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite-plus'
+import { svgo } from './tools/svgo.ts'
 
 export default defineConfig({
   environments: {
@@ -19,6 +20,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    svgo(),
     tailwindcss(),
     sveltekit({
       adapter: adapter(),

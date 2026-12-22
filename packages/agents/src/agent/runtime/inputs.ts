@@ -1,19 +1,17 @@
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { EntryId, EntryRecord, Harness } from '@earendil-works/pi-durable'
 import { awaitWithContext, type Context } from '@earendil-works/chord/context'
+import { attachedInput } from '../../attachments.ts'
 
 export function operatorInput(
   entry: EntryRecord,
 ): { content: string; createdAt: number } | undefined {
   if (entry.kind !== 'kodama.operator-message' || entry.model?.length !== 1) return undefined
   const message = entry.model[0]
-  if (
-    message?.role !== 'user' ||
-    typeof message.content !== 'string' ||
-    !Number.isFinite(message.timestamp)
-  )
-    return undefined
-  return { content: message.content, createdAt: message.timestamp }
+  if (message?.role !== 'user' || !Number.isFinite(message.timestamp)) return undefined
+  const content =
+    typeof message.content === 'string' ? message.content : attachedInput(message.content)?.text
+  return content === undefined ? undefined : { content, createdAt: message.timestamp }
 }
 
 export async function currentRunInputs(

@@ -1,6 +1,7 @@
 import { command, getRequestEvent, query } from '$app/server'
+import { AttachmentFilename, AttachmentIds, MAX_ATTACHMENT_BYTES } from '@kodama/agents/events'
 import * as v from 'valibot'
-import { isReadable } from '#entities/agent/index.js'
+import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
 import { MessageContent } from '#shared/config/message-limit.js'
 import { McpServerSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
@@ -106,22 +107,59 @@ export const agentApprovals = query(
   async ({ agentId, cursor }) => service().pendingApprovals(agentId, cursor ? { cursor } : {}),
 )
 
-export const sendInput = command(
+export const uploadAttachment = command(
   v.object({
     agentId: AgentId,
-    requestId: v.pipe(v.string(), v.uuid()),
-    content: MessageContent,
-    whenBusy: v.picklist(['steer', 'followUp']),
-    expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    filename: AttachmentFilename,
+    mediaType: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),
+    bytes: v.pipe(
+      v.instance(Uint8Array),
+      v.check((bytes) => bytes.byteLength <= MAX_ATTACHMENT_BYTES),
+    ),
   }),
+  async ({ agentId, ...file }) => {
+    const { artifactId, filename, size } = await service().uploadArtifact(agentId, file)
+    return { artifactId, filename, size }
+  },
+)
+
+export const sendInput = command(
+  v.pipe(
+    v.object({
+      agentId: AgentId,
+      requestId: v.pipe(v.string(), v.uuid()),
+      content: v.union([MessageContent, v.literal('')]),
+      attachmentIds: v.optional(AttachmentIds),
+      whenBusy: v.picklist(['steer', 'followUp']),
+      expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    }),
+    v.check(({ content, attachmentIds }) => content !== '' || attachmentIds !== undefined),
+  ),
   async ({ agentId, ...message }) => {
     try {
+      // Older Workers silently discard unknown fields on sendMessage.
+      if (message.attachmentIds)
+        return await service().sendAttachedMessage(agentId, {
+          ...message,
+          attachmentIds: message.attachmentIds,
+        })
       return await service().sendMessage(agentId, message)
     } catch (error) {
       if (error instanceof Error && error.message === 'stale_message_settings')
         return 'stale' as const
+      const unavailable =
+        error instanceof Error && /^attachment_unavailable:(.+)$/.exec(error.message)?.[1]
+      if (unavailable) return { unavailable: unavailable.split(',') }
       throw error
     }
+  },
+)
+
+export const wasWithdrawn = command(
+  v.object({ agentId: AgentId, requestId: v.pipe(v.string(), v.uuid()) }),
+  async ({ agentId, requestId }) => {
+    const submission = (await service().submission(agentId, requestId))?.submission
+    return submission?.status === 'unanswered' && submission.reason === 'aborted'
   },
 )
 
@@ -137,6 +175,7 @@ export const resolveApproval = command(
     selected: v.optional(v.array(v.number())),
     scope: v.optional(v.picklist(['once', 'session', 'always'])),
     agentPermissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
+    agentAvatar: v.optional(AvatarChoiceSchema),
   }),
   async ({ agentId, ...request }) => {
     try {

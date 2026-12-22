@@ -11,16 +11,25 @@
     ondiscard,
     hasDraft,
     onrestore,
+    onreselect,
   }: {
     kind: 'failed' | 'unsent'
-    messages: readonly { id: string; text: string; sending?: boolean }[]
+    messages: readonly {
+      id: string
+      text: string
+      sending?: boolean
+      missing?: string | undefined
+    }[]
     disabled: boolean
     onsend: ((id: string) => void) | undefined
     ondiscard: ((id: string) => void) | undefined
+    onreselect?: ((id: string, file: File) => void) | undefined
     hasDraft?: boolean
     onrestore?: (id: string) => void
   } = $props()
 
+  let picker = $state<HTMLInputElement>()
+  let recoveryId: string | undefined
   const failed = $derived(kind === 'failed')
 </script>
 
@@ -32,17 +41,35 @@
     <p class={cn('px-2 pb-1 text-xs', failed ? 'text-destructive' : 'text-muted-foreground')}>
       {failed ? '送信に失敗しました' : '未送信のメッセージ'}
     </p>
+    {#if onreselect}
+      <input
+        hidden
+        type="file"
+        bind:this={picker}
+        onchange={(event) => {
+          const file = event.currentTarget.files?.[0]
+          if (file && recoveryId) onreselect?.(recoveryId, file)
+          event.currentTarget.value = ''
+        }}
+      />
+    {/if}
     <ul class="flex flex-col gap-0.5">
       {#each messages as item (item.id)}
-        <PendingMessage text={item.text}>
+        <PendingMessage
+          text={item.missing ? `${item.text}\n${item.missing}を再選択してください` : item.text}
+        >
           <Button
             variant="secondary"
             size="sm"
             class="rounded-full shadow-none"
             disabled={disabled || item.sending === true}
-            onclick={() => onsend?.(item.id)}
+            onclick={() => {
+              if (!item.missing) return onsend?.(item.id)
+              recoveryId = item.id
+              picker?.click()
+            }}
           >
-            {item.sending ? '再送中' : failed ? '再送' : '送る'}
+            {item.missing ? 'ファイルを再選択' : item.sending ? '再送中' : failed ? '再送' : '送る'}
           </Button>
           {#if onrestore}
             <Button

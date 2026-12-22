@@ -92,9 +92,14 @@
     class={cn('w-fit max-w-message rounded-2xl border bg-background px-3.5 py-2.5', props.class)}
   >
     <p class="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-      <AgentAvatar color={props.from.color} pose={props.from.pose} size={20} badge={false} /><span
-        class="font-semibold wrap-anywhere text-foreground"
-      >
+      <AgentAvatar
+        color={props.from.color}
+        plumage={props.from.plumage}
+        accessory={props.from.accessory}
+        pose={props.from.pose}
+        size={20}
+        badge={false}
+      /><span class="font-semibold wrap-anywhere text-foreground">
         {props.from.name}
       </span>
     </p>

@@ -15,6 +15,7 @@ const CONTACT_STATES = ['dispatching', 'submitted', 'settled', 'failed'] as cons
 const outcomeSchema = v.picklist(['succeeded', 'failed', 'cancelled', 'unanswered'])
 const contactResultSchema = v.object({
   outcome: outcomeSchema,
+  approvalRequested: v.optional(v.boolean()),
   text: v.string(),
   truncated: v.boolean(),
   artifactIds: v.array(v.string()),
@@ -302,6 +303,7 @@ export function listContacts(db: LocalDb, cursor?: string, limit = 50) {
         contactSummary(
           row,
           row.outcome === null ? undefined : v.parse(outcomeSchema, row.outcome),
+          row.approvalRequested === 1,
           now,
         ),
       ),
@@ -315,10 +317,12 @@ function contactSummary(
     'id' | 'targetAgentId' | 'requestId' | 'submissionId' | 'createdAt' | 'settledAt' | 'expiresAt'
   > & { state: string },
   outcome: ContactResult['outcome'] | undefined,
+  approvalRequested: boolean,
   now: number,
 ) {
   const expired = row.expiresAt !== null && row.expiresAt <= now
-  const status = expired ? 'expired' : outcome === 'succeeded' ? 'answered' : (outcome ?? 'expired')
+  const reply = approvalRequested ? 'approval_requested' : 'answered'
+  const status = expired ? 'expired' : outcome === 'succeeded' ? reply : (outcome ?? 'expired')
   return {
     contactId: row.id,
     agentId: row.targetAgentId,
@@ -335,7 +339,7 @@ function contactSummary(
 
 export function contactView(row: ContactRequest, includeResult: boolean, now = Date.now()) {
   const { result } = row
-  const summary = contactSummary(row, result?.outcome, now)
+  const summary = contactSummary(row, result?.outcome, result?.approvalRequested === true, now)
   if (!includeResult || summary.expired || !result) return summary
   const view = { ...summary, result, truncated: result.truncated }
   if (result.outcome === 'succeeded') {

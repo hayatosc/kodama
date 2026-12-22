@@ -1,5 +1,13 @@
 import * as v from 'valibot'
 import type { AgentEvent, AgentSendEvent } from './protocol.ts'
+export {
+  attachedInput,
+  AttachmentIds,
+  AttachmentRef,
+  AttachmentFilename,
+  MAX_ATTACHMENTS,
+  MAX_ATTACHMENT_BYTES,
+} from './attachments.ts'
 export { sseFrames } from './lib/sse.ts'
 
 /**

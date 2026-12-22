@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { Check, Pencil, X } from '@lucide/svelte'
+  import Check from '@lucide/svelte/icons/check'
+  import Pencil from '@lucide/svelte/icons/pencil'
+  import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { ActivityFeed, type ActivityItem } from '#entities/activity/index.js'

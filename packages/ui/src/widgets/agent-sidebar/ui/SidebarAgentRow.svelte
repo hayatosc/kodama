@@ -1,6 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import { EllipsisVertical } from '@lucide/svelte'
+  import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical'
   import { AgentAvatar, AgentStatusLine } from '#entities/agent/index.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { contextMenu, type ContextPoint } from '#shared/lib/context-menu.js'
@@ -109,13 +109,11 @@
       badge={main || agent.kind !== 'dedicated'}
     />
   </span>
-  <span class="min-w-0 flex-1">
+  <span class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2">
     {#if main}
-      <span class="flex items-center justify-between text-xs text-muted-foreground">
-        メイン{@render metadata()}
-      </span>
+      <span class="text-xs text-muted-foreground">メイン</span>
     {/if}
-    <span class="flex items-center gap-2">
+    <span class={cn('flex min-w-0', main && 'col-span-2 row-start-2')}>
       <span
         class={cn('flex min-w-0 flex-1 truncate', main ? 'type-lg' : 'font-semibold')}
         title={agent.displayName}
@@ -132,9 +130,9 @@
           <span class="truncate">{name.start}</span>
         {/if}
       </span>
-      {#if !main}{@render metadata()}{/if}
     </span>
-    <span class="block truncate text-sm" title={agent.latest}>
+    <span class="col-start-2 row-start-1 flex items-center">{@render metadata()}</span>
+    <span class="col-span-2 block truncate text-sm" title={agent.latest}>
       {#if agent.awaitingReply && !grouped}
         <span class="font-semibold text-running">確認待ち</span>
         {#if agent.latest}<span class="text-muted-foreground"> · {agent.latest}</span>{/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CalendarClock } from '@lucide/svelte'
+  import CalendarClock from '@lucide/svelte/icons/calendar-clock'
   import { formatRule, formatNextRun, taskLabel } from '#shared/lib/schedule.js'
   import { ExpandButton } from '#shared/ui/button/index.js'
   import { currentTasks } from '../model/profile.js'
