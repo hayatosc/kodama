@@ -14,6 +14,20 @@ export const WORKING_COLORS = [
 
 export type AgentColor = (typeof WORKING_COLORS)[number] | 'ink' | 'system'
 
+export const PLUMAGES = ['capped', 'longTailedTit', 'chick', 'whitehead', 'barnOwl'] as const
+
+export type AgentPlumage = (typeof PLUMAGES)[number]
+
+export type AgentIdentity = {
+  color: AgentColor
+  plumage: AgentPlumage
+  tuft: boolean
+}
+
+export const MAIN_IDENTITY: AgentIdentity = { color: 'ink', plumage: 'capped', tuft: false }
+
+export const DEDICATED_IDENTITY: AgentIdentity = { color: 'system', plumage: 'capped', tuft: false }
+
 export const POSES = [
   'idle',
   'listen',
@@ -75,20 +89,25 @@ export function isHome(pose: AgentPose): boolean {
   return pose === 'sleep' || pose === 'paused'
 }
 
-export type AgentLook = {
-  color: AgentColor
+export type AgentLook = AgentIdentity & {
   pose: AgentPose
   prop?: AgentProp | null
   mark?: AgentMark
 }
 
-export function agentColor(
+export function agentIdentity(
   agentId: string,
   role: { kind: 'working' | 'dedicated'; main?: boolean },
-): AgentColor {
-  if (role.kind === 'dedicated') return 'system'
-  if (role.main === true) return 'ink'
+): AgentIdentity {
+  if (role.kind === 'dedicated') return DEDICATED_IDENTITY
+  if (role.main === true) return MAIN_IDENTITY
   let hash = 0
   for (const char of agentId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
-  return WORKING_COLORS[hash % WORKING_COLORS.length] ?? 'blue'
+  const perColor = Math.floor(hash / WORKING_COLORS.length)
+  const perPlumage = Math.floor(perColor / PLUMAGES.length)
+  return {
+    color: WORKING_COLORS[hash % WORKING_COLORS.length] ?? 'blue',
+    plumage: PLUMAGES[perColor % PLUMAGES.length] ?? 'capped',
+    tuft: perPlumage % 2 === 1,
+  }
 }

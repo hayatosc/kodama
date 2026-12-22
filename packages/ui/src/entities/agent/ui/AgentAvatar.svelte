@@ -5,7 +5,7 @@
     defaultProp,
     isHome,
     scaleOf,
-    type AgentColor,
+    type AgentIdentity,
     type AgentMark,
     type AgentPose,
     type AgentProp,
@@ -15,6 +15,8 @@
 
   let {
     color,
+    plumage,
+    tuft,
     pose = 'idle',
     prop,
     mark,
@@ -22,8 +24,7 @@
     badge = true,
     label,
     class: className,
-  }: {
-    color: AgentColor
+  }: AgentIdentity & {
     pose?: AgentPose
     prop?: AgentProp | null
     mark?: AgentMark
@@ -60,19 +61,21 @@
     <circle r="20" class="fill" />
     <g clip-path={`url(#${discClip})`}>
       {#if home}
-        <g transform="translate(-27.8,-29.5) scale(.5)">
-          <Birdhouse {color} tint />
-        </g>
-        {#if pose === 'sleep' && size > 20}
-          <g class="z">
-            <text x="4.2" y=".6">z</text>
-            <text x="7.6" y="-4.2">z</text>
-            <text x="10.6" y="-8.6">z</text>
+        <g transform={tuft ? 'translate(0,3.4)' : undefined}>
+          <g transform="translate(-27.8,-29.5) scale(.5)">
+            <Birdhouse {color} {plumage} {tuft} tint />
           </g>
-        {/if}
+          {#if pose === 'sleep' && size > 20}
+            <g class="z">
+              <text x="4.2" y=".6">z</text>
+              <text x="7.6" y="-4.2">z</text>
+              <text x="10.6" y="-8.6">z</text>
+            </g>
+          {/if}
+        </g>
       {:else}
         <g transform={`translate(2.2,.2) scale(${scaleOf(pose)})`}>
-          <Bird {color} {pose} prop={held} {tiny} />
+          <Bird {color} {plumage} {tuft} {pose} prop={held} {tiny} />
         </g>
       {/if}
     </g>

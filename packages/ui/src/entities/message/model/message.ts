@@ -1,8 +1,7 @@
-import type { AgentColor, AgentPose } from '#entities/agent/@x/message.js'
+import type { AgentIdentity, AgentPose } from '#entities/agent/@x/message.js'
 
-export type PeerSender = {
+export type PeerSender = AgentIdentity & {
   name: string
-  color: AgentColor
   pose?: AgentPose
 }
 

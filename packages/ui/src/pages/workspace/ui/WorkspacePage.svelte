@@ -5,7 +5,7 @@
   import { tick } from 'svelte'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
-  import { isReadable } from '#entities/agent/index.js'
+  import { DEDICATED_IDENTITY, isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import { reportRename } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
@@ -468,7 +468,7 @@
       : {
           displayName: '',
           status: 'live' as const,
-          avatar: { color: 'system' as const, pose: 'idle' as const },
+          avatar: { ...DEDICATED_IDENTITY, pose: 'idle' as const },
         },
     tasks: operations?.current?.tasks ?? [],
     operationsState: !readable

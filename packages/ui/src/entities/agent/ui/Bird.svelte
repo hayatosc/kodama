@@ -5,6 +5,11 @@
     'M-14 3C-14-7-7.5-15 1.4-15 10.6-15 15.9-8.3 16 1.6 18.2 8.5 14.8 15.9 3.8 16.4-6.5 17.1-16 13.1-14 3Z'
   const FACE =
     'M-10.7-4.6C-8.5-7.5-4.9-8.7-2.1-8C.5-7.4 2.7-6.5 4.8-6.5C6.9-6.5 8-8.3 10.3-8.2C14.2-8 18.8 1.7 18.6 8.3C18.6 16.9 7.6 20.8-3.7 17.1C-13.2 14.6-13.6 7.6-7.2 2.3C-12.8 2.3-12.7-2-10.7-4.6Z'
+  const LONG_TAILED_TIT_BACK = 'M-16-16H-3C-8-12-10.4-7-10.4-1C-10.4 4-9 8-10 18H-20Z'
+  const WHITEHEAD_BREAST = 'M-20-3C-12-2-9 8.2 3.4 8.8C11.6 9 15 4.4 20-3V20H-20Z'
+  const BARN_OWL_FACE =
+    'M4.2-7.4C1.6-11.6-8.8-11.4-8.8-3.6C-8.8 2 .4 6.4 4.2 7.4C8 6.4 16.4 2 16.4-3.6C16.4-11.4 6.8-11.6 4.2-7.4Z'
+  const TUFT = 'M1.8-14.2C.8-16.4 1.8-18 3.6-18.7M2.6-14.2C3.4-15.8 5-16.6 6.8-16.6'
   const TAIL =
     'M-11.9 7.9C-14.7 7.1-18.3 6.8-19.9 7.6-22.2 8.9-19.9 10.9-18 10.7L-10.3 10.7ZM-11.6 10.5C-14.2 10.4-17.4 10.8-18.5 12-20 13.7-17.8 14.5-16 13.8L-9.8 12.2Z'
   const FEET =
@@ -23,27 +28,41 @@
     eyesOf,
     liftsWings,
     type AgentColor,
+    type AgentPlumage,
     type AgentPose,
     type AgentProp,
   } from '../model/avatar.js'
 
   let {
     color,
+    plumage,
+    tuft,
     pose = 'idle',
     prop,
     tiny = false,
   }: {
     color: AgentColor
+    plumage: AgentPlumage
+    tuft: boolean
     pose?: AgentPose
     prop?: AgentProp
     tiny?: boolean
   } = $props()
 
-  const faceClip = $props.id()
+  const bodyClip = $props.id()
 
   const cap = $derived(`var(--agent-${color})`)
   const dark = $derived(`oklch(from ${cap} calc(l * 0.78) c h)`)
   const edge = $derived(`color-mix(in srgb, ${cap} 22%, #fffcf6)`)
+  const pale = $derived(`color-mix(in oklab, ${cap} 26%, var(--bird-face))`)
+  const soft = $derived(`color-mix(in oklab, ${cap} 66%, var(--bird-face))`)
+  const body = $derived(
+    plumage === 'chick'
+      ? soft
+      : plumage === 'longTailedTit' || plumage === 'whitehead'
+        ? 'var(--bird-face)'
+        : cap,
+  )
   const lifted = $derived(liftsWings(pose))
   const wing = $derived(pose === 'stretch' ? WING_STRETCHED : lifted ? WING_RAISED : WING_FOLDED)
   const eyes = $derived(eyesOf(pose))
@@ -68,7 +87,11 @@
   {/if}
 {/snippet}
 
-<g class={['bird', `p-${pose}`, tiny && 'tiny']} style:--hue-dark={dark} style:--hue-edge={edge}>
+<g
+  class={['bird', `p-${pose}`, `plumage-${plumage}`, tiny && 'tiny']}
+  style:--hue-dark={dark}
+  style:--hue-edge={edge}
+>
   <g class="breath">
     <g class="bod">
       <g class="tail">
@@ -79,11 +102,27 @@
       {#if lifted}
         <path d={FAR_WING} fill={dark} />
       {/if}
-      <path class="body-edge" d={BODY} fill={cap} />
+      <path class="body-edge" d={BODY} fill={body} />
       <defs>
-        <clipPath id={faceClip}><path d={BODY} /></clipPath>
+        <clipPath id={bodyClip}><path d={BODY} /></clipPath>
       </defs>
-      <path class="facewhite" clip-path={`url(#${faceClip})`} d={FACE} />
+      <g clip-path={`url(#${bodyClip})`}>
+        {#if plumage === 'capped'}
+          <path class="facewhite" d={FACE} />
+        {:else if plumage === 'longTailedTit'}
+          <path d={LONG_TAILED_TIT_BACK} fill={cap} />
+        {:else if plumage === 'chick'}
+          <ellipse cx="4.2" cy="14.5" rx="12" ry="8.6" fill={pale} />
+        {:else if plumage === 'whitehead'}
+          <path d={WHITEHEAD_BREAST} fill={cap} />
+        {:else}
+          <ellipse cx="4.2" cy="16" rx="11.5" ry="8.5" fill={pale} />
+          <path class="facewhite" d={BARN_OWL_FACE} />
+        {/if}
+      </g>
+      {#if tuft}
+        <path class="tuft" d={TUFT} stroke={cap} />
+      {/if}
       <g class="wing">
         <path d={wing} fill={cap} />
         <path d={wing} fill={dark} opacity=".3" />
@@ -148,6 +187,14 @@
   .blush {
     fill: var(--bird-blush);
     opacity: 0.6;
+  }
+  .plumage-chick .blush {
+    opacity: 0.85;
+  }
+  .tuft {
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
   }
   .beak {
     fill: var(--bird-beak);
@@ -224,6 +271,9 @@
   .tiny .bill-line,
   .tiny .blush {
     display: none;
+  }
+  .tiny .tuft {
+    stroke-width: 2.2;
   }
   .tiny .feet {
     stroke-width: 1.8;

@@ -338,7 +338,7 @@
               >
                 <div class="flex items-start gap-3">
                   <AgentAvatar
-                    color={look.color}
+                    {...look.identity}
                     pose={excited ? look.hoverPose : look.idlePose}
                     prop={excited ? null : look.prop}
                     size={40}

@@ -1,12 +1,13 @@
 import {
-  agentColor,
-  type AgentColor,
+  DEDICATED_IDENTITY,
+  agentIdentity,
+  type AgentIdentity,
   type AgentPose,
   type AgentProp,
 } from '#entities/agent/index.js'
 
 export type PresetLook = {
-  color: AgentColor
+  identity: AgentIdentity
   idlePose: AgentPose
   hoverPose: AgentPose
   prop?: AgentProp
@@ -14,13 +15,13 @@ export type PresetLook = {
 
 const PRESET_LOOKS: Readonly<Record<string, PresetLook>> = {
   'agent-architect': {
-    color: 'yellow',
+    identity: { color: 'yellow', plumage: 'capped', tuft: false },
     idlePose: 'work',
     hoverPose: 'happy',
     prop: 'lens',
   },
   'memory-agent': {
-    color: 'system',
+    identity: DEDICATED_IDENTITY,
     idlePose: 'write',
     hoverPose: 'happy',
     prop: 'pen',
@@ -30,7 +31,7 @@ const PRESET_LOOKS: Readonly<Record<string, PresetLook>> = {
 export function presetLook(presetId: string): PresetLook {
   return (
     PRESET_LOOKS[presetId] ?? {
-      color: agentColor(presetId, { kind: 'working' }),
+      identity: agentIdentity(presetId, { kind: 'working' }),
       idlePose: 'idle',
       hoverPose: 'happy',
     }

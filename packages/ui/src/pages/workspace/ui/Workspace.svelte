@@ -272,7 +272,14 @@
               peek ? '-translate-y-7 opacity-100' : 'translate-y-2 opacity-0',
             )}
           >
-            <AgentAvatar color={current.avatar.color} pose="listen" size={36} badge={false} />
+            <AgentAvatar
+              color={current.avatar.color}
+              plumage={current.avatar.plumage}
+              tuft={current.avatar.tuft}
+              pose="listen"
+              size={36}
+              badge={false}
+            />
           </span>
           {@render composer(phone.current)}
         </div>

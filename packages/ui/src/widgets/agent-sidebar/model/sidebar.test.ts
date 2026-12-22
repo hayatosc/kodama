@@ -10,7 +10,7 @@ function agent(slug: string, extra: Partial<SidebarAgent>): SidebarAgent {
     displayName: slug,
     kind: 'working',
     status: 'live',
-    avatar: { color: 'violet', pose: 'idle' },
+    avatar: { color: 'violet', plumage: 'capped', tuft: false, pose: 'idle' },
     latest: '',
     latestAt: ago(60),
     unread: 0,

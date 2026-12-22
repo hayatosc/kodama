@@ -1,16 +1,21 @@
 export { default as AgentAvatar } from './ui/AgentAvatar.svelte'
 export { default as Birdhouse } from './ui/Birdhouse.svelte'
 export {
+  DEDICATED_IDENTITY,
+  MAIN_IDENTITY,
+  PLUMAGES,
   POSES,
   WORKING_COLORS,
-  agentColor,
+  agentIdentity,
   badgeOf,
   defaultProp,
   isHome,
   scaleOf,
   type AgentColor,
+  type AgentIdentity,
   type AgentLook,
   type AgentMark,
+  type AgentPlumage,
   type AgentPose,
   type AgentProp,
 } from './model/avatar.js'

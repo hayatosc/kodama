@@ -103,7 +103,7 @@
             }}
           >
             <AgentAvatar
-              color={look.color}
+              {...look.identity}
               pose={excited ? look.hoverPose : look.idlePose}
               prop={excited ? null : look.prop}
               size={72}

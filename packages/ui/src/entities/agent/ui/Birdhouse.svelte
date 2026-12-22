@@ -1,36 +1,59 @@
 <svelte:options namespace="svg" />
 
 <script lang="ts">
-  import type { AgentColor } from '../model/avatar.js'
+  import type { AgentColor, AgentPlumage } from '../model/avatar.js'
   import type { Snippet } from 'svelte'
 
   let {
     color,
+    plumage = 'capped',
+    tuft = false,
     tint = false,
     inside,
   }: {
     color: AgentColor
+    plumage?: AgentPlumage
+    tuft?: boolean
     tint?: boolean
     inside?: Snippet
   } = $props()
 </script>
 
-<g class={['house', tint && 'tint']} style:--hue={`var(--agent-${color})`}>
+<g class={['house', tint && ['tint', plumage]]} style:--hue={`var(--agent-${color})`}>
   <ellipse cx="56" cy="119.5" rx="15" ry="2" class="ground" />
   <rect x="52" y="96" width="9" height="24" rx="3" class="post" />
+  {#if tint && tuft}
+    <path
+      d="M57.6 33.8C56 28.2 58 24.6 61.6 23.2M58.8 33.8C60.4 29.4 63.6 27.4 67.2 27.4"
+      class="tuft"
+    />
+  {/if}
   <path d="M38 52L26 45v48c0 2 1 3.4 3 4l9 3.6z" class="wood-side" />
   <path
     d="M38 52L58 34 78 52v45.5c0 1.4-1.1 2.5-2.5 2.5h-35c-1.4 0-2.5-1.1-2.5-2.5z"
     class="wood"
   />
+  {#if tint && (plumage === 'whitehead' || plumage === 'barnOwl')}
+    <path
+      d="M38 80Q58 88 78 80V97.5c0 1.4-1.1 2.5-2.5 2.5h-35c-1.4 0-2.5-1.1-2.5-2.5z"
+      class="wood-base"
+    />
+  {/if}
   <g class="flag">
     <path d="M47.5 27.2V13.5" class="pole" />
     <path d="M47.8 13.6l9.6 2.9-9.6 3z" fill="var(--hue)" />
   </g>
   <path d="M57 31.5L35 51 23 44.5 45 25z" class="roof-side" />
   <path d="M34 53.5L58 32 82 53.5" class="roof" />
-  <circle cx="58" cy="62" r="8.6" class="hole" />
-  <path d="M50.2 62a7.8 7.8 0 0 1 15.6 0" class="hole-rim" />
+  {#if tint && plumage === 'barnOwl'}
+    <path
+      d="M58 73C52 68.6 47.6 64.6 47.6 59.6C47.6 53.4 55.2 52 58 57C60.8 52 68.4 53.4 68.4 59.6C68.4 64.6 64 68.6 58 73Z"
+      class="hole"
+    />
+  {:else}
+    <circle cx="58" cy="62" r="8.6" class="hole" />
+    <path d="M50.2 62a7.8 7.8 0 0 1 15.6 0" class="hole-rim" />
+  {/if}
   {@render inside?.()}
   <path d="M57 77.5h10.5a2.2 2.2 0 0 1 0 4.4H57z" class="post" />
 </g>
@@ -97,6 +120,37 @@
   }
   .tint .hole {
     fill: oklch(from var(--hue) 0.26 calc(c * 0.3) h);
+  }
+  .tuft {
+    fill: none;
+    stroke: var(--hue);
+    stroke-width: 3.6;
+    stroke-linecap: round;
+  }
+  .longTailedTit .wood,
+  .whitehead .wood {
+    fill: var(--bird-face);
+  }
+  .longTailedTit .wood-side,
+  .whitehead .wood-side {
+    fill: color-mix(in oklab, var(--hue) 42%, var(--bird-face));
+  }
+  .chick .wood {
+    fill: color-mix(in oklab, var(--hue) 66%, var(--bird-face));
+  }
+  .chick .wood-side {
+    fill: var(--hue);
+  }
+  .longTailedTit .roof,
+  .chick .roof,
+  .whitehead .roof {
+    stroke: var(--hue);
+  }
+  .whitehead .wood-base {
+    fill: var(--hue);
+  }
+  .barnOwl .wood-base {
+    fill: color-mix(in oklab, var(--hue) 26%, var(--bird-face));
   }
   .tint .flag,
   .tint .ground {

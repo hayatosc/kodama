@@ -1,6 +1,6 @@
 import { isAgentEvent } from '@kodama/agents/events'
 import { on } from 'svelte/events'
-import { agentColor, isReadable, runStateOf, type AgentPose } from '#entities/agent/index.js'
+import { agentIdentity, isReadable, runStateOf, type AgentPose } from '#entities/agent/index.js'
 import type { ComboboxOption } from '#shared/ui/combobox/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
 import type { AgentTool, ToolPolicy } from '#widgets/profile-panel/index.js'
@@ -56,7 +56,7 @@ export function sidebarRows(
     ...(agent.slug === undefined ? {} : { slug: agent.slug }),
     status: runStateOf(agent.status),
     avatar: {
-      color: agentColor(agent.agentId, {
+      ...agentIdentity(agent.agentId, {
         kind: agent.kind,
         main: agent.agentId === mainAgentId,
       }),
