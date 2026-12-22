@@ -407,6 +407,12 @@ export function wrapToolWithPermissions(
       const version = deps.configVersion?.()
       const outcome = await deps.serialize(async () => {
         const local = await deps.local()
+        const mayRecheck =
+          peerFleet &&
+          tool.name === 'inspect_agent' &&
+          policy === 'allow' &&
+          ((await deps.settings())?.toolPolicy?.[tool.name] ?? defaultToolPolicy(tool.name)) ===
+            'allow'
         signal?.throwIfAborted()
         const now = deps.now?.() ?? Date.now()
         // Identical calls can be pending on different turns. A steered retry
@@ -452,9 +458,7 @@ export function wrapToolWithPermissions(
         }
         const match = lookup()
         if (
-          peerFleet &&
-          tool.name === 'inspect_agent' &&
-          policy === 'allow' &&
+          mayRecheck &&
           match?.state === 'consumed' &&
           (match.toolName === 'update_agent_config' || match.toolName === 'write_agent_skill') &&
           match.decisionVersion === version &&
@@ -472,7 +476,7 @@ export function wrapToolWithPermissions(
             review.decisionVersion === version &&
             review.expiresAt > now
           )
-            return { kind: 'approved' as const, overrides: undefined }
+            return { kind: 'recheck' as const }
         }
         if (settled && !exact(match)) return { kind: 'settled' as const, state: settled }
         if (
@@ -575,6 +579,10 @@ export function wrapToolWithPermissions(
             },
           ],
         }
+      }
+      if (outcome.kind === 'recheck') {
+        if (check) approvedBindings.set(api, check.binding)
+        return run(false)
       }
       if (outcome.kind === 'approved') {
         if (check) approvedBindings.set(api, check.binding)
