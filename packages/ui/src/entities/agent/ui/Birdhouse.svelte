@@ -28,11 +28,11 @@
     inside,
   }: {
     color: AgentColor
-    plumage?: AgentPlumage
-    accessory?: AgentAccessory
-    tint?: boolean
     inside?: Snippet
-  } = $props()
+  } & (
+    | { tint: true; plumage: AgentPlumage; accessory: AgentAccessory }
+    | { tint?: false; plumage?: undefined; accessory?: undefined }
+  ) = $props()
 
   const sproutsFromRoof = $derived(accessory === 'tuft' || accessory === 'leaf')
 </script>
