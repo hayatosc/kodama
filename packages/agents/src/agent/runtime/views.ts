@@ -120,8 +120,15 @@ export function toSubmissionStatus(
   if (submission.status === 'done' && submission.type === 'input')
     return { id, requestId, status: 'done', answerEntryId: submission.answer }
   if (submission.status !== 'unanswered') return { id, requestId, status: submission.status }
-  const { status, reason, detail } = submission
-  if (detail === undefined) return { id, requestId, status, reason }
-  const text = typeof detail === 'string' ? detail : JSON.stringify(detail)
-  return { id, requestId, status, reason, detail: text }
+  const { status, reason, detail, entry } = submission
+  return {
+    id,
+    requestId,
+    status,
+    reason,
+    ...(detail !== undefined && {
+      detail: typeof detail === 'string' ? detail : JSON.stringify(detail),
+    }),
+    ...(entry !== undefined && { entryId: entry }),
+  }
 }

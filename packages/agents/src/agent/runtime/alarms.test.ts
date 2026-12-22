@@ -382,6 +382,35 @@ describe('agent failures, cancellation, and recovery', () => {
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 
+  it('reports the entry of a cancelled message only when it reached the transcript', async () => {
+    const started = Promise.withResolvers<void>()
+    vi.mocked(globalThis.fetch).mockImplementationOnce(async (_input, init) => {
+      started.resolve()
+      return new Promise<Response>((_resolve, reject) => {
+        const abort = () => reject(new DOMException('Aborted', 'AbortError'))
+        if (init?.signal?.aborted) abort()
+        else init?.signal?.addEventListener('abort', abort, { once: true })
+      })
+    })
+    const agentId = await newAgentId()
+    await exports.default.sendMessage(agentId, { requestId: 'landed', content: 'First' })
+    await started.promise
+    await exports.default.sendMessage(agentId, { requestId: 'withdrawn', content: 'Second' })
+    await exports.default.cancel(agentId)
+    const submission = async (requestId: string) =>
+      (await exports.default.submission(agentId, requestId))?.submission
+    await expect
+      .poll(() => submission('landed'))
+      .toMatchObject({
+        status: 'unanswered',
+        reason: 'aborted',
+        entryId: expect.any(Number),
+      })
+    const withdrawn = await submission('withdrawn')
+    expect(withdrawn).toMatchObject({ status: 'unanswered', reason: 'aborted' })
+    expect(withdrawn).not.toHaveProperty('entryId')
+  })
+
   it('resumes an interrupted generation from SQLite when an alarm wakes the object', async () => {
     const agentId = await newAgentId()
     const stub = env.AGENTS.getByName(agentId)

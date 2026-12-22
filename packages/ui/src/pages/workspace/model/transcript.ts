@@ -992,7 +992,6 @@ export function settleSends(
   agentId: string | undefined,
   items: readonly UserItem[],
   queue: readonly { submissionId: number }[],
-  running: boolean,
 ): OptimisticSend[] {
   if (!agentId) return [...sends]
   const queued = new Set(queue.map((item) => item.submissionId))
@@ -1006,14 +1005,26 @@ export function settleSends(
     const keys = used.get(send.text)?.filter((key) => !send.seenKeys.includes(key))
     if (keys?.length) send = { ...send, seenKeys: [...send.seenKeys, ...keys] }
     if (send.phase === 'failed') return [send]
-    if (send.submissionId !== undefined) {
-      const inQueue = queued.has(send.submissionId)
-      if (inQueue) return [send.seenQueued ? send : { ...send, seenQueued: true }]
-      if (send.seenQueued && send.whenBusy === 'followUp') return []
-      if (send.seenQueued && !running) return [{ ...send, phase: 'failed' }]
-    }
-    return [send]
+    if (send.seenQueued || send.submissionId === undefined || !queued.has(send.submissionId))
+      return [send]
+    return [{ ...send, seenQueued: true }]
   })
+}
+
+export function unplacedSends(
+  sends: readonly OptimisticSend[],
+  agentId: string,
+  live: Pick<AgentLive, 'loaded' | 'running' | 'inbox'>,
+): OptimisticSend[] {
+  if (!live.loaded || live.running) return []
+  const queued = new Set<number>(live.inbox.map((item) => item.id))
+  return sends.filter(
+    (send) =>
+      send.agentId === agentId &&
+      send.phase === 'sending' &&
+      send.submissionId !== undefined &&
+      !queued.has(send.submissionId),
+  )
 }
 
 export function reconcileRestored(
@@ -1021,9 +1032,8 @@ export function reconcileRestored(
   agentId: string | undefined,
   items: readonly UserItem[],
   queue: readonly { submissionId: number }[],
-  running: boolean,
 ): OptimisticSend[] {
-  const settled = settleSends(sends, agentId, items, queue, running)
+  const settled = settleSends(sends, agentId, items, queue)
   if (!agentId) return settled
   const queued = new Set(queue.map((item) => item.submissionId))
   return settled.map((send) => {
