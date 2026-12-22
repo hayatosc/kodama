@@ -131,8 +131,9 @@ export function createOutgoing() {
       agentId: string | undefined,
       items: readonly UserItem[],
       queue: readonly QueueRow[],
+      running: boolean,
     ): void {
-      const next = reconcileRestored(sends, agentId, items, queue)
+      const next = reconcileRestored(sends, agentId, items, queue, running)
       if (!sameSends(sends, next)) commit(next)
     },
     add(echo: OptimisticSend): void {
@@ -148,8 +149,9 @@ export function createOutgoing() {
       agentId: string | undefined,
       items: readonly UserItem[],
       queue: readonly QueueRow[],
+      running: boolean,
     ): void {
-      const next = settleSends(sends, agentId, items, queue)
+      const next = settleSends(sends, agentId, items, queue, running)
       if (!sameSends(sends, next)) commit(next)
     },
   }

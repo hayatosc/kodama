@@ -39,6 +39,7 @@ import type {
   SeedResult,
   SendMessageRequest,
   SendMessageResponse,
+  SubmissionResponse,
   UpdateConfigRequest,
 } from '@kodama/agents/protocol'
 
@@ -59,6 +60,7 @@ export interface AgentServiceRpc {
     agentId: string,
     message: SendMessageRequest & { attachmentIds: string[] },
   ): Promise<SendMessageResponse>
+  submission(agentId: string, requestId: string): Promise<SubmissionResponse | undefined>
   cancel(agentId: string): Promise<void>
   notifications(agentId: string, query?: NotificationQuery): Promise<NotificationPage>
   unreadNotificationCount(agentId: string): Promise<number>

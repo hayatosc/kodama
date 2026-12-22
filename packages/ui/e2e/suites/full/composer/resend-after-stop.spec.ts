@@ -1,0 +1,88 @@
+import { expect, test } from '@playwright/test'
+import {
+  ensureWorkspace,
+  fakeControl,
+  fakeState,
+  isRunning,
+  userPillCount,
+  waitIdle,
+  waitTranscriptLoaded,
+} from '../../../support/boot.ts'
+
+test('resending a message that Stop withdrew after a reload delivers it once', async ({ page }) => {
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await waitIdle(page)
+  const composer = page.getByLabel(/にメッセージ/)
+  await fakeControl({ hold: true })
+  try {
+    await composer.fill('BEFORE_STOP')
+    await composer.press('Enter')
+    await expect.poll(() => isRunning(page)).toBe(true)
+
+    const admitted = Promise.withResolvers<void>()
+    await page.route(
+      '**/sendInput',
+      async (route) => {
+        await route.fetch()
+        admitted.resolve()
+      },
+      { times: 1 },
+    )
+    await composer.fill('WITHDRAWN')
+    await composer.press('Tab')
+    await admitted.promise
+    await page.reload()
+    await waitTranscriptLoaded(page)
+    const row = page
+      .getByRole('region', { name: '送信に失敗したメッセージ' })
+      .getByRole('listitem')
+      .filter({ hasText: 'WITHDRAWN' })
+    await expect(row).toBeVisible()
+    await page.getByRole('button', { name: '停止' }).click()
+    await waitIdle(page)
+    await fakeControl({ hold: false })
+
+    await row.getByRole('button', { name: '再送' }).click()
+    await expect.poll(() => userPillCount(page, 'WITHDRAWN')).toBe(1)
+    await expect(row).toHaveCount(0)
+    await waitIdle(page)
+    const { calls } = await fakeState()
+    expect(calls.filter((call) => call.lastUserText === 'WITHDRAWN')).toHaveLength(1)
+  } finally {
+    await fakeControl({ hold: false })
+  }
+})
+
+test('a steer that Stop withdraws from the queue can be resent', async ({ page }) => {
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await waitIdle(page)
+  const composer = page.getByLabel(/にメッセージ/)
+  await fakeControl({ hold: true })
+  try {
+    await composer.fill('BEFORE_STEER')
+    await composer.press('Enter')
+    await expect.poll(() => isRunning(page)).toBe(true)
+    const accepted = page.waitForResponse('**/sendInput')
+    await composer.fill('STEERED')
+    await composer.press('Enter')
+    await accepted
+    await page.getByRole('button', { name: '停止' }).click()
+    await waitIdle(page)
+    await fakeControl({ hold: false })
+
+    const row = page
+      .getByRole('region', { name: '送信に失敗したメッセージ' })
+      .getByRole('listitem')
+      .filter({ hasText: 'STEERED' })
+    await row.getByRole('button', { name: '再送' }).click()
+    await expect.poll(() => userPillCount(page, 'STEERED')).toBe(1)
+    await expect(row).toHaveCount(0)
+    await waitIdle(page)
+    const { calls } = await fakeState()
+    expect(calls.filter((call) => call.lastUserText === 'STEERED')).toHaveLength(1)
+  } finally {
+    await fakeControl({ hold: false })
+  }
+})
