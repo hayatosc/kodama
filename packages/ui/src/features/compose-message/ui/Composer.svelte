@@ -24,6 +24,7 @@
     unavailable,
     failed = [],
     onretry,
+    onreselect,
     ondiscard,
     unsent = [],
     onsendunsent,
@@ -42,7 +43,13 @@
     oncancel: () => void
     mobile?: boolean
     unavailable?: string | undefined
-    failed?: readonly { requestId: string; text: string; sending: boolean }[]
+    failed?: readonly {
+      requestId: string
+      text: string
+      sending: boolean
+      missing?: string | undefined
+    }[]
+    onreselect?: (requestId: string, file: File) => void
     onretry?: (requestId: string) => void
     ondiscard?: (requestId: string) => void
     unsent?: readonly { id: string; text: string }[]
@@ -76,6 +83,8 @@
   const hintId = `${id}-hint`
 
   let picker: HTMLInputElement
+  let recoveryPicker = $state<HTMLInputElement>()
+  let recoveryId: string | undefined
   let fileError = $state<{ token: string; message: string }>()
   const error = $derived(fileError?.token === focusToken ? fileError.message : undefined)
 
@@ -215,18 +224,37 @@
       {#if failed.length > 0}
         <section aria-label="送信に失敗したメッセージ" class="flex flex-col gap-0.5">
           <p class="px-2 pt-0.5 pb-1 text-xs text-destructive">送信に失敗しました</p>
+          <input
+            hidden
+            type="file"
+            bind:this={recoveryPicker}
+            onchange={({ currentTarget }) => {
+              const file = currentTarget.files?.[0]
+              if (file && recoveryId) onreselect?.(recoveryId, file)
+              currentTarget.value = ''
+            }}
+          />
           <ul class="flex flex-col gap-0.5">
             {#each failed as item (item.requestId)}
-              <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
-                <span class="min-w-0 flex-1 truncate">{item.text}</span>
+              <li class="flex min-h-8 items-center gap-2 rounded-md px-2 text-sm">
+                <span class="min-w-0 flex-1 truncate">
+                  {item.text}
+                  {#if item.missing}<span class="block truncate text-xs text-muted-foreground">
+                      {item.missing}を再選択してください
+                    </span>{/if}
+                </span>
                 <Button
                   variant="secondary"
                   size="sm"
                   class="h-7 rounded-full px-3 shadow-none"
                   disabled={item.sending || unavailable !== undefined}
-                  onclick={() => onretry?.(item.requestId)}
+                  onclick={() => {
+                    if (!item.missing) return onretry?.(item.requestId)
+                    recoveryId = item.requestId
+                    recoveryPicker?.click()
+                  }}
                 >
-                  {item.sending ? '再送中' : '再送'}
+                  {item.missing ? 'ファイルを再選択' : item.sending ? '再送中' : '再送'}
                 </Button>
                 <Button
                   variant="ghost"

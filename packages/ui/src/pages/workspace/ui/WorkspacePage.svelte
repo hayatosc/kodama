@@ -515,6 +515,7 @@
     unavailable={refusal}
     failed={composerState.failed}
     onretry={(requestId) => void composerState.retry(requestId)}
+    onreselect={composerState.reselect}
     ondiscard={composerState.discard}
     unsent={composerState.unsent}
     onsendunsent={composerState.sendUnsent}

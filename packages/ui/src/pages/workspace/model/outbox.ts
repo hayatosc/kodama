@@ -1,4 +1,5 @@
 import type { DraftFile } from '#features/compose-message/index.js'
+import type { AttachmentRef } from '@kodama/agents/events'
 
 export type SaveResult = 'saved' | 'unsaved' | 'unapplied'
 
@@ -107,9 +108,13 @@ type SendOutcome =
 export function createOutbox(
   ready: (agentId: string) => Promise<number | 'unsaved' | 'unapplied' | 'stale'>,
   submit: (
-    message: Outgoing & { expectedVersion: number },
+    message: Omit<Outgoing, 'attachments'> & {
+      expectedVersion: number
+      attachments?: AttachmentRef[]
+    },
   ) => Promise<{ submissionId: number } | 'stale'>,
   newId: () => string = () => crypto.randomUUID(),
+  prepare?: (message: Outgoing, signal: AbortSignal) => Promise<AttachmentRef[]>,
 ) {
   const sending = new Map<
     string,
@@ -125,11 +130,11 @@ export function createOutbox(
     const done = Promise.withResolvers<void>()
     lastSend.set(agentId, done.promise)
     const withdrawn = Promise.withResolvers<'stopped'>()
-    let stopped = false
+    const controller = new AbortController()
     sending.set(requestId, {
       agentId,
       withdraw() {
-        stopped = true
+        controller.abort()
         withdrawn.resolve('stopped')
       },
     })
@@ -142,16 +147,32 @@ export function createOutbox(
           stopping.get(agentId)?.catch(() => {}),
         ]).then(([version]) => version),
       ])
-      if (stopped) return { status: 'stopped' }
+      if (controller.signal.aborted) return { status: 'stopped' }
       if (typeof settings !== 'number') return { status: settings }
       try {
-        const admission = submit({ ...message, expectedVersion: settings })
+        const { attachments, ...input } = message
+        let uploaded: AttachmentRef[] | undefined
+        if (attachments?.length) {
+          if (!prepare) throw new Error('Missing attachment preparation')
+          const result = await Promise.race([
+            withdrawn.promise,
+            prepare(message, controller.signal),
+          ])
+          if (result === 'stopped' || controller.signal.aborted) return { status: 'stopped' }
+          uploaded = result
+        }
+        const admission = submit({
+          ...input,
+          expectedVersion: settings,
+          ...(uploaded && { attachments: uploaded }),
+        })
         sending.set(requestId, { agentId, admission })
         const accepted = await admission
         return accepted === 'stale'
           ? { status: 'stale' }
           : { status: 'accepted', submissionId: accepted.submissionId }
       } catch (error) {
+        if (controller.signal.aborted) return { status: 'stopped' }
         return { status: 'failed', message, error }
       }
     } finally {

@@ -16,6 +16,7 @@ import {
   type OptimisticSend,
 } from './transcript.js'
 import type { createLiveWorkspace } from './live.svelte.js'
+import type { AttachmentRef } from '@kodama/agents/events'
 
 export interface WorkspaceComposerDeps {
   getCurrentAgentId: () => string | undefined
@@ -102,37 +103,53 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     )
   })
 
-  const outbox = createOutbox(deps.beforeSend, async ({ attachments = [], ...message }) => {
-    const pending = [...attachments]
-    const attachmentIds: string[] = []
+  async function prepareAttachments(message: Outgoing, signal: AbortSignal) {
+    const pending = [...(message.attachments ?? [])]
+    const ready: AttachmentRef[] = []
     for (const [index, item] of pending.entries()) {
-      if ('file' in item) {
-        const uploaded = await uploadAttachment({
-          agentId: message.agentId,
-          filename: item.filename,
-          mediaType: item.file.type || 'application/octet-stream',
-          bytes: new Uint8Array(await item.file.arrayBuffer()),
-        })
-        pending[index] = uploaded
-        outgoing.patch(message.requestId, { attachments: [...pending] })
-        attachmentIds.push(uploaded.artifactId)
-      } else attachmentIds.push(item.artifactId)
-    }
-    const label =
-      unknownLabels.get(message.requestId) ??
-      deps.live.labelOnAck(message.agentId, messageLabel(message.content, pending))
-    try {
-      const ack = await sendInput({ ...message, ...(attachmentIds.length && { attachmentIds }) })
-      if (ack !== 'stale') {
-        label(ack.submissionId)
-        unknownLabels.delete(message.requestId)
+      if ('missing' in item) throw new Error('Missing attachment')
+      if ('artifactId' in item) {
+        ready.push(item)
+        continue
       }
-      return ack
-    } catch (error) {
-      unknownLabels.set(message.requestId, label)
-      throw error
+      const bytes = new Uint8Array(await item.file.arrayBuffer())
+      signal.throwIfAborted()
+      const uploaded = await uploadAttachment({
+        agentId: message.agentId,
+        filename: item.filename,
+        mediaType: item.file.type || 'application/octet-stream',
+        bytes,
+      })
+      signal.throwIfAborted()
+      pending[index] = uploaded
+      outgoing.patch(message.requestId, { attachments: [...pending] })
+      ready.push(uploaded)
     }
-  })
+    return ready
+  }
+
+  const outbox = createOutbox(
+    deps.beforeSend,
+    async ({ attachments = [], ...message }) => {
+      const attachmentIds = attachments.map((item) => item.artifactId)
+      const label =
+        unknownLabels.get(message.requestId) ??
+        deps.live.labelOnAck(message.agentId, messageLabel(message.content, attachments))
+      try {
+        const ack = await sendInput({ ...message, ...(attachmentIds.length && { attachmentIds }) })
+        if (ack !== 'stale') {
+          label(ack.submissionId)
+          unknownLabels.delete(message.requestId)
+        }
+        return ack
+      } catch (error) {
+        unknownLabels.set(message.requestId, label)
+        throw error
+      }
+    },
+    undefined,
+    prepareAttachments,
+  )
 
   let retrying: string[] = $state.raw<string[]>([])
   let storageReady = $state(false)
@@ -181,6 +198,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
         requestId: send.requestId,
         text: messageLabel(send.text, send.attachments),
         sending: retrying.includes(send.requestId),
+        missing: send.attachments?.find((file) => 'missing' in file)?.filename,
       }))
   })
 
@@ -282,9 +300,30 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     unsent = unsent.filter((each) => each.id !== id)
   }
 
+  function reselect(requestId: string, file: File): void {
+    const message = outgoing.all.find((send) => send.requestId === requestId)
+    if (!message || message.phase !== 'failed' || message.agentId !== deps.getCurrentAgentId())
+      return
+    const attachments = [...(message.attachments ?? [])]
+    const index = attachments.findIndex((item) => 'missing' in item)
+    const original = attachments[index]
+    if (!original) return
+    if (original.filename !== file.name || original.size !== file.size) {
+      toast(`元のファイル「${original.filename}」を選択してください`, { variant: 'destructive' })
+      return
+    }
+    attachments[index] = { file, filename: file.name, size: file.size }
+    outgoing.patch(requestId, { attachments })
+  }
+
   async function retry(requestId: string): Promise<void> {
     const message = outgoing.all.find((send) => send.requestId === requestId)
-    if (!message || message.phase !== 'failed') return
+    if (
+      !message ||
+      message.phase !== 'failed' ||
+      message.attachments?.some((file) => 'missing' in file)
+    )
+      return
     retrying = [...retrying, requestId]
     const outcome = await outbox.retry({
       agentId: message.agentId,
@@ -362,6 +401,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     restoreUnsent,
     dropUnsent,
     retry,
+    reselect,
     discard,
     cancel,
   }

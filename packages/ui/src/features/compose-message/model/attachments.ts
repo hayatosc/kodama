@@ -6,7 +6,10 @@ import {
 } from '@kodama/agents/events'
 import * as v from 'valibot'
 
-export type DraftFile = AttachmentRef | { filename: string; size: number; file: File }
+export type DraftFile =
+  | AttachmentRef
+  | { filename: string; size: number; file: File }
+  | { filename: string; size: number; missing: true }
 
 export function attachmentError(files: DraftFile[]): string | undefined {
   if (files.length > MAX_ATTACHMENTS)
