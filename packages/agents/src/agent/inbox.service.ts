@@ -31,6 +31,7 @@ export function isBusyForNewSessionError(error: unknown): boolean {
 }
 
 export interface AdmitOptions {
+  attachmentIds?: string[]
   beforeSubmit?: () => void
   expectedVersion?: number
   interrupt?: boolean

@@ -13,7 +13,7 @@ export function harnessStorage(harness: Harness): Storage | undefined {
 
 const MODEL_REQUEST_TIMEOUT_MS = 300_000
 
-const RETRY_POLICY = {
+export const RETRY_POLICY = {
   enabled: true,
   maxRetries: Number.MAX_SAFE_INTEGER,
   baseDelayMs: 2_000,

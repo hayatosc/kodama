@@ -13,6 +13,7 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   timeout: '処理がタイムアウトしました。時間をおいてやり直してください。',
   service_unavailable: 'サービスに接続できませんでした。時間をおいてやり直してください。',
   internal_error: 'サーバー側でエラーが発生しました。時間をおいてやり直してください。',
+  attachment_unavailable: '添付ファイルの保存期限が切れたか、削除されています。',
   not_found: '対象が見つかりません。',
   conflict: '別の更新と競合しました。確認してやり直してください。',
   offline: 'ネットワークに接続できませんでした。接続を確認してやり直してください。',

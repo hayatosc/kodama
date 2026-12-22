@@ -28,7 +28,7 @@ import {
   reconcileRestored,
   replyAnnouncement,
   settleSends,
-  stoppedText,
+  stoppedInput,
   workingCue,
   type AgentLive,
   type OptimisticSend,
@@ -241,6 +241,9 @@ test('shows only actual changes in the memory chat', () => {
 describe('contactOutcome', () => {
   test('uses the persisted peer outcome, not merely a nonempty result', () => {
     expect(contactOutcome('{"status":"answered","answer":"yes"}')).toBe('返信あり')
+    expect(contactOutcome('{"status":"approval_requested"}')).toBe(
+      '依頼先のチャットで承認を確認してください',
+    )
     expect(contactOutcome('{"status":"pending"}')).toBe('返信待ち')
     expect(contactOutcome('{"status":"failed"}')).toBe('連絡失敗')
     expect(contactOutcome('{"status":"unanswered"}')).toBe('返信なし')
@@ -696,12 +699,12 @@ describe('lookOf', () => {
       event.unanswered(2, 'aborted', 1),
       event.runEnd(2),
     ])
-    expect(stoppedText(stopped)).toBe('やっぱりやめて')
+    expect(stoppedInput(stopped)?.text).toBe('やっぱりやめて')
     expect(
-      stoppedText(play([event.runStart(1), event.unanswered(1, 'aborted', 1)])),
+      stoppedInput(play([event.runStart(1), event.unanswered(1, 'aborted', 1)])),
     ).toBeUndefined()
     expect(
-      stoppedText(
+      stoppedInput(
         play([
           event.snapshot([userEntry(1, 'overflow')]),
           event.runStart(2),
@@ -717,13 +720,13 @@ describe('lookOf', () => {
       event.snapshot([userEntry(1, 'やっぱりやめて'), scheduledEntry(2, 'task-1', 0)]),
       event.unanswered(2, 'aborted', 2),
     ])
-    expect(stoppedText(stopped)).toBeUndefined()
+    expect(stoppedInput(stopped)).toBeUndefined()
     const restored = play([
       event.snapshot([userEntry(1, '古い依頼')]),
       event.unanswered(2, 'aborted', 1),
     ])
-    expect(stoppedText(restored)).toBe('古い依頼')
-    expect(stoppedText(applyEvent(restored, event.runStart(3), 1000))).toBeUndefined()
+    expect(stoppedInput(restored)?.text).toBe('古い依頼')
+    expect(stoppedInput(applyEvent(restored, event.runStart(3), 1000))).toBeUndefined()
   })
 
   test('stretches when a reservation wakes it, and a new run ends a passing pose', () => {

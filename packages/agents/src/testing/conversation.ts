@@ -22,6 +22,7 @@ export const FILLER = ' filler'.repeat(2_000)
 export function mockModel(options: {
   usage: (n: number) => number
   gate?: () => Promise<void> | undefined
+  summary?: () => Response | undefined
   memory?: (body: string) => Response
   answer?: (body: string, n: number) => Response | undefined
 }) {
@@ -36,7 +37,10 @@ export function mockModel(options: {
     }
     if (isSummaryRequest(body)) {
       await options.gate?.()
-      return textResponse('Summary: the user set a codename and talked at length.')
+      return (
+        options.summary?.() ??
+        textResponse('Summary: the user set a codename and talked at length.')
+      )
     }
     bodies.push(body)
     const n = bodies.length - 1

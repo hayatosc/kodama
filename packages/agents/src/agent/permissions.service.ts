@@ -6,9 +6,20 @@ import type { Context } from '@earendil-works/chord/context'
 import { activateGrant, hasGrant, offerApproval } from './local-db/approval-grants.repository.ts'
 import { operatorInput } from './runtime/inputs.ts'
 import type { currentRunProvenance } from './runtime/inputs.ts'
-import { approvalNotice, steeredApprovals, type MutationResume } from './approval-resume.ts'
+import {
+  approvalNotice,
+  isPeerApproval,
+  peerApprovalPrefix,
+  steeredApprovals,
+  type MutationResume,
+} from './approval-resume.ts'
 import type { RecordChat } from './local-db/chat.repository.ts'
-import type { SubmissionId, ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
+import type {
+  EntryRecord,
+  SubmissionId,
+  ToolExecutionApi,
+  ToolRegistration,
+} from '@earendil-works/pi-durable'
 import { choicePrompt, readSelection } from './choices.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 import { sha256Hex } from '../lib/hash.ts'
@@ -189,6 +200,44 @@ export function assertExecutionPermission(
     throw new Error('approval_required')
 }
 
+function approvalReason(base: string, detail: string | undefined, prompt: boolean) {
+  if (!detail) return base
+  return prompt ? detail : `${base}. ${detail}`
+}
+
+function peerAccess(entries: readonly EntryRecord[], tool: string): 'normal' | 'proposal' {
+  const resume = entries.some(isPeerApproval)
+  const peer = entries.some(
+    ({ kind, data }) =>
+      kind === 'kodama.agent-message' ||
+      (kind === 'kodama.event-message' &&
+        typeof data === 'object' &&
+        data !== null &&
+        'source' in data &&
+        data.source === 'peer'),
+  )
+  if (
+    tool === 'current_time' ||
+    tool === 'discover_agents' ||
+    (!resume && (!peer || tool === 'contact_agent'))
+  )
+    return 'normal'
+  const first = entries[0]
+  const direct =
+    first?.kind === 'kodama.agent-message' &&
+    typeof first.data === 'object' &&
+    first.data !== null &&
+    'hop' in first.data &&
+    first.data.hop === 1
+  if (
+    entries.length === 1 &&
+    (direct || resume) &&
+    ['inspect_agent', 'update_agent_config', 'write_agent_skill'].includes(tool)
+  )
+    return 'proposal'
+  throw new Error(scheduleMutation(tool) ? 'schedule_owner_required' : 'peer_tool_restricted')
+}
+
 export function wrapToolWithPermissions(
   tool: ToolRegistration,
   deps: PermissionDeps,
@@ -232,21 +281,7 @@ export function wrapToolWithPermissions(
       }
       const provenance = await deps.provenance?.(context)
       signal?.throwIfAborted()
-      if (
-        provenance?.entries.some(
-          ({ kind, data }) =>
-            kind === 'kodama.agent-message' ||
-            (kind === 'kodama.event-message' &&
-              typeof data === 'object' &&
-              data !== null &&
-              'source' in data &&
-              data.source === 'peer'),
-        ) &&
-        !['current_time', 'discover_agents', 'contact_agent'].includes(tool.name)
-      )
-        throw new Error(
-          scheduleMutation(tool.name) ? 'schedule_owner_required' : 'peer_tool_restricted',
-        )
+      const peerFleet = peerAccess(provenance?.entries ?? [], tool.name) === 'proposal'
       const steered = steeredApprovals(provenance?.entries)
       const inputs = steered?.inputs ?? provenance?.entries
       const notice = approvalNotice(provenance?.entries)
@@ -258,11 +293,14 @@ export function wrapToolWithPermissions(
             )
           : []
       const resumed = decisions.find((row) => row?.toolName === tool.name) ?? decisions[0]
+      if (peerFleet && notice && (!resumed || resumed.state === 'expired'))
+        throw new Error('approval_unavailable')
       if (policy !== 'ask' && deps.automaticMcpWrite)
         automaticMcpWrite = await deps.automaticMcpWrite(args)
       signal?.throwIfAborted()
       const prompt = choicePrompt(tool.name, args, '')
       const automatic =
+        !peerFleet &&
         !prompt &&
         resumed?.toolName !== tool.name &&
         !needsApproval(applied, tool.name, automaticMcpWrite)
@@ -304,10 +342,16 @@ export function wrapToolWithPermissions(
         : policy === 'ask'
           ? `Tool ${tool.name} requires operator approval before execution`
           : `Auto-mode policy deferred high-risk call to ${tool.name} for operator approval`
-      const reason = prompt && check ? check.detail : check ? `${base}. ${check.detail}` : base
+      if (peerFleet && !check?.binding) throw new Error('peer_tool_restricted')
+      const reason =
+        check && peerFleet
+          ? `エージェントからの依頼：${check.detail}`
+          : approvalReason(base, check?.detail, !!prompt)
       const argumentsJson = stableArgsJson(args)
       const digest =
-        [deps.toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
+        peerFleet && check
+          ? `${peerApprovalPrefix}${check.binding}`
+          : [deps.toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const owner =
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
@@ -371,7 +415,7 @@ export function wrapToolWithPermissions(
         const match = lookup()
         if (settled && !exact(match)) return { kind: 'settled' as const, state: settled }
         if (
-          prompt &&
+          (prompt || peerFleet) &&
           match &&
           sameCall(match) &&
           (match.state === 'denied' || match.state === 'consumed')

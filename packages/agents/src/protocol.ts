@@ -11,6 +11,7 @@ import type {
   TaskId,
   UsageState,
 } from '@earendil-works/pi-durable'
+import type { AttachmentRef } from './attachments.ts'
 import type { AvatarChoice } from './avatar.ts'
 
 export type { AvatarChoice }
@@ -393,6 +394,7 @@ export interface SeedResult {
 export interface SendMessageRequest {
   requestId: string
   content: string
+  attachmentIds?: string[]
   expectedVersion?: number
   sessionMode?: SessionMode
   whenBusy?: 'followUp' | 'steer' | 'interrupt'
@@ -524,6 +526,7 @@ export interface ChatDiagnostics {
 
 export interface AgentMessage {
   entryId: number
+  attachments?: AttachmentRef[]
   role: 'user' | 'assistant'
   text: string
 }

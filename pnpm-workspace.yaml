@@ -8,11 +8,13 @@ allowBuilds:
 catalog:
   '@earendil-works/pi-schema': 1.10.0
   '@modelcontextprotocol/client': 2.6.0
+  '@types/yargs-parser': '21'
   cf: 1.2.0
   vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vitest: 5.1.2
   vite-plus: 1.11.1
   '@vitest/coverage-istanbul': 5.1.2
+  yargs-parser: '22'
 minimumReleaseAgeExclude:
   - '@voidzero-dev/vite-plus-core@8.4.4001'
   - '@voidzero-dev/vite-plus-darwin-arm64@1.11.1'

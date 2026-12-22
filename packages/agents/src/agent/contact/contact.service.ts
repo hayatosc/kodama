@@ -3,6 +3,7 @@ import { InboxDoc, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-dura
 import type { Cursor, EntryRecord, Harness, ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
 import type { LocalDb } from '../local-db/local.ts'
+import { hasDeferredInput } from '../local-db/deferred.repository.ts'
 import {
   acceptContact,
   acknowledgeReceipt,
@@ -316,15 +317,31 @@ export async function reconcileContactReceipts(
     if (!status) continue
     let result: ContactResult | undefined
     if (status.status === 'done') {
-      const entry = await harness.commit(async (tx) => {
+      const { entry, input } = await harness.commit(async (tx) => {
         const submission = await tx.submissionByRequest(ROOT_CONVERSATION_ID, status.requestId)
-        return submission?.type === 'input' &&
-          submission.status === 'done' &&
-          submission.answer !== undefined
-          ? tx.entry(submission.answer)
-          : undefined
+        if (submission?.type !== 'input' || submission.status !== 'done') return {}
+        return {
+          input: submission.entry,
+          entry: submission.answer !== undefined ? await tx.entry(submission.answer) : undefined,
+        }
       }, BACKGROUND_CONTEXT)
-      if (!entry || entry.kind !== 'pi.assistant' || !entry.model)
+      if (
+        input !== undefined &&
+        entry?.model?.some(
+          (message) =>
+            message.role === 'assistant' &&
+            message.content.some((part) => part.type === 'toolCall'),
+        ) &&
+        hasDeferredInput(local, input)
+      ) {
+        result = {
+          ...boundedContactResult(
+            'succeeded',
+            'The receiving agent requested operator approval. Ask the operator to check that agent’s chat. This receipt does not confirm execution.',
+          ),
+          approvalRequested: true,
+        }
+      } else if (!entry || entry.kind !== 'pi.assistant' || !entry.model)
         result = boundedContactResult('unanswered', 'answer_unavailable')
       else {
         const text = entry.model

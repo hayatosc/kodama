@@ -5,6 +5,7 @@
  *
  * @module
  */
+import { encodeBase64Bytes, rasterMime } from '../../lib/raster.ts'
 import { isRecord } from '../../lib/record.ts'
 import { readBody } from '../../tools/web/stream.ts'
 import { normalizeUrl } from '../../tools/web/url.ts'
@@ -14,7 +15,7 @@ const MCP_ICON_DATA_URI_MAX_LENGTH = 96_000
 const MCP_ICON_CANDIDATE_LIMIT = 3
 const MCP_ICON_TIMEOUT_MS = 3_000
 
-export type McpRasterIconMime = 'image/png' | 'image/jpeg' | 'image/webp'
+export type McpRasterIconMime = NonNullable<ReturnType<typeof rasterMime>>
 
 interface IconCandidate {
   src: string
@@ -23,38 +24,7 @@ interface IconCandidate {
 }
 
 /** Detect supported raster image formats exclusively from leading magic bytes. */
-export function detectRasterIconMime(bytes: Uint8Array): McpRasterIconMime | null {
-  if (
-    bytes.byteLength >= 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  ) {
-    return 'image/png'
-  }
-  if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return 'image/jpeg'
-  }
-  if (
-    bytes.byteLength >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
-    return 'image/webp'
-  }
-  return null
-}
+export const detectRasterIconMime = rasterMime
 
 function decodeBase64Bytes(base64: string): Uint8Array | null {
   try {
@@ -68,15 +38,6 @@ function decodeBase64Bytes(base64: string): Uint8Array | null {
   } catch {
     return null
   }
-}
-
-function encodeBase64Bytes(bytes: Uint8Array): string {
-  const chunk = 0x4000
-  let binary = ''
-  for (let i = 0; i < bytes.byteLength; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
-  }
-  return btoa(binary)
 }
 
 function toCanonicalDataUrl(bytes: Uint8Array): string | null {

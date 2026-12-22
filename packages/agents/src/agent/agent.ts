@@ -1,3 +1,4 @@
+import { attachFiles } from './runtime/attachments.ts'
 import { createCodeExecutor } from '../tools/code/execute.ts'
 import {
   cleanupArtifacts,
@@ -848,10 +849,23 @@ export class Agent extends DurableObject<AgentEnv> {
         )
           throw new Error('schedule_disabled')
       }
+      let routed = draft
+      if (options?.attachmentIds) {
+        if (actorKind !== 'user' || draft.type !== 'input' || typeof draft.content !== 'string')
+          throw new TypeError('Only operator messages can have attachments')
+        routed = {
+          ...draft,
+          content: attachFiles(
+            await this.#local,
+            draft.content,
+            options.attachmentIds,
+            devClockNowMs(this.env),
+          ),
+        }
+      }
       if (options?.interrupt && !(await isIdle(harness))) {
         await conversation.abort(context)
       }
-      let routed = draft
       if (actorKind === 'agent' && draft.type === 'input') {
         routed = isolatedInput(draft)
       } else if (options?.sessionMode === 'new') {
@@ -1012,6 +1026,7 @@ export class Agent extends DurableObject<AgentEnv> {
           ? { sessionMode: message.sessionMode, onSessionReset }
           : {}),
         directMessage,
+        ...(message.attachmentIds && { attachmentIds: message.attachmentIds }),
         ...(message.expectedVersion === undefined
           ? {}
           : { expectedVersion: message.expectedVersion }),

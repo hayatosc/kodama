@@ -146,6 +146,46 @@ function contactBudgetTimers() {
 const CONTACT_LIVENESS_MS = 2_000
 
 describe('model contacts', () => {
+  it('reports a delegated approval request instead of an empty answer or a completed change', async () => {
+    const sender = await enabled()
+    const receiver = await exports.default.createAgentFromPreset({
+      requestId: crypto.randomUUID(),
+      presetId: 'agent-architect',
+      timezone: 'UTC',
+    })
+    const target = await newAgentId()
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'contact_agent',
+          arguments: { target: receiver.agentId, message: 'Review this agent.' },
+        }),
+      )
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'inspect_agent', arguments: { target } }),
+      )
+    await say(sender, 'review', 'Request a review.')
+    const output = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
+    expect(output).toContain('requested operator approval')
+    const row = await runInDurableObject(
+      env.AGENTS.getByName(sender),
+      (_, state) => listAllContactRequests(state.storage.sql)[0],
+    )
+    if (!row) throw new Error('Missing contact')
+    for (const result of [
+      output,
+      await invokeTool(sender, 'contact_status', { contact_id: row.id }),
+      await invokeTool(sender, 'contact_result', { contact_id: row.id }),
+      await invokeTool(sender, 'list_contacts', {}),
+    ]) {
+      expect(result).toContain('"status":"approval_requested"')
+    }
+    expect(output).not.toContain((await exports.default.getConfig(target)).settings.systemPrompt)
+    expect((await exports.default.pendingApprovals(receiver.agentId)).calls).toMatchObject([
+      { toolName: 'inspect_agent' },
+    ])
+  })
+
   it('delivers one copy of a long Unicode reply and returns it again through contact_result', async () => {
     const sender = await enabled()
     const receiver = await newAgentId()

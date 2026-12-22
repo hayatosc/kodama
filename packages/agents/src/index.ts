@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { safeFailure } from './lib/errors.ts'
-import type { ArtifactMetadata, ArtifactUpload } from './contracts.ts'
+import { DAILY_MAINTENANCE_CRON, type ArtifactMetadata, type ArtifactUpload } from './contracts.ts'
 import { listMcpToolNames } from './mcp/registration/catalog.repository.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
@@ -66,10 +66,8 @@ import type {
   ProviderCatalog,
   ProviderSearchSetting,
 } from './protocol.ts'
-import {
-  reconcileAgents,
-  reconcileStoredSettings,
-} from './control-plane/workflows/reconcile.service.ts'
+import { reconcileAgents } from './control-plane/workflows/reconcile.service.ts'
+import { migrateAgentSettings } from './control-plane/workflows/settings-migration.ts'
 import { aggregateUsage } from './control-plane/workflows/usage-sync.service.ts'
 import { readUsage } from './control-plane/usage.service.ts'
 import { UsageQuerySchema, AuditQuerySchema } from './validation.ts'
@@ -122,6 +120,7 @@ import {
 } from './validation.ts'
 
 export { AgentObject as Agent } from './agent-object.ts'
+export { SettingsMigration } from './control-plane/workflows/settings-migration.ts'
 
 export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   override async fetch(_request: Request): Promise<Response> {
@@ -129,10 +128,7 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   override async scheduled(controller: ScheduledController): Promise<void> {
-    if (controller.cron === '*/10 * * * *') {
-      await reconcileStoredSettings({ ...this.#systemCall(), now: controller.scheduledTime })
-      return
-    }
+    if (controller.cron !== DAILY_MAINTENANCE_CRON) return
     try {
       const result = await reconcileAgents(
         {
@@ -495,11 +491,15 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const call = this.#call()
     const id = parseAgentId(agentId)
     const restored = await lifecycle.restoreAgent(call, id)
-    if (restored.status === 'active') {
-      const synced = await syncSyncedMcpServersToAgent(call, this.env.CREDENTIAL_KEK_V1, id)
-      if (synced) return flows.getAgent(call, id)
+    if (restored.status !== 'active') return restored
+    try {
+      const delivery = await migrateAgentSettings({ ...call, source: 'system' }, id)
+      if (delivery === 'failed') console.warn(`Restored ${id} with a pending settings version`)
+    } catch (error) {
+      console.warn(`Settings migration failed after restoring ${id}`, safeFailure(error))
     }
-    return restored
+    await syncSyncedMcpServersToAgent(call, this.env.CREDENTIAL_KEK_V1, id)
+    return flows.getAgent(call, id)
   }
 
   async deleteAgent(agentId: string): Promise<AgentSummary> {
@@ -642,6 +642,13 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async cancel(agentId: string): Promise<void> {
     return (await this.#agent(agentId, 'read')).cancel()
+  }
+
+  async sendAttachedMessage(
+    agentId: string,
+    message: SendMessageRequest & { attachmentIds: string[] },
+  ): Promise<SendMessageResponse> {
+    return this.sendMessage(agentId, message)
   }
 
   async sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse> {

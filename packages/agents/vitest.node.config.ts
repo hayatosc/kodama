@@ -3,6 +3,7 @@ import { defineConfig } from 'vite-plus'
 
 export const nodeTestFiles = [
   'cli/command.test.ts',
+  'cli/deploy.test.ts',
   'cli/index.test.ts',
   'cli/mcp-login.test.ts',
   'cli/migrate.test.ts',

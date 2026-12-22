@@ -3,6 +3,7 @@ import { validate } from 'uuid'
 import { AGENT_KINDS, AGENT_STATUSES } from './control-plane/db.ts'
 import { AvatarChoiceSchema } from './avatar.ts'
 import { UUID_PATTERN } from './lib/uuid.ts'
+import { AttachmentFilename, AttachmentIds } from './attachments.ts'
 import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 import type {
   ApplyAgentPresetRequest,
@@ -43,16 +44,7 @@ export const AgentIdSchema = v.pipe(v.string(agentIdMessage), v.regex(UUID_PATTE
 export const ExtensionIdSchema = idSchema('extension ID', 128)
 
 export const ArtifactUploadSchema = v.strictObject({
-  filename: v.pipe(
-    v.string(),
-    v.minLength(1),
-    v.maxLength(255),
-    v.check((name) => {
-      for (const char of name)
-        if (char < ' ' || char === '\u007f' || char === '/' || char === '\\') return false
-      return true
-    }, 'Invalid artifact filename'),
-  ),
+  filename: AttachmentFilename,
   mediaType: v.pipe(v.string(), v.minLength(1), v.maxLength(255), v.regex(/^[\x20-\x7e]+$/)),
   bytes: v.pipe(
     v.instance(Uint8Array),
@@ -242,9 +234,9 @@ const SendMessageRequestSchema = v.object(
     sessionMode: v.optional(v.picklist(['resume', 'new'])),
     content: v.pipe(
       v.string(contentMessage),
-      v.check((content) => content.trim().length > 0, contentMessage),
       v.maxLength(MESSAGE_CONTENT_MAX_LENGTH, contentMessage),
     ),
+    attachmentIds: v.optional(AttachmentIds),
     whenBusy: v.optional(
       v.picklist(
         ['followUp', 'steer', 'interrupt'],
@@ -302,7 +294,9 @@ export function parseRequestId(value: unknown): string {
 }
 
 export function parseMessage(value: unknown): SendMessageRequest {
-  return parseInput(SendMessageRequestSchema, value)
+  const message = parseInput(SendMessageRequestSchema, value)
+  if (!message.content.trim() && !message.attachmentIds) throw new TypeError(contentMessage)
+  return message
 }
 
 export function parseIngestEvent(value: unknown): IngestEventRequest {

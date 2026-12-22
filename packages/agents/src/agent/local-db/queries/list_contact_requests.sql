@@ -8,6 +8,7 @@ SELECT
   c.state,
   c.submission_id AS submissionId,
   CAST(json_extract(c.result, '$.outcome') AS TEXT) AS outcome,
+  CAST(json_extract(c.result, '$.approvalRequested') AS INTEGER) AS approvalRequested,
   c.created_at AS createdAt,
   c.settled_at AS settledAt,
   c.expires_at AS expiresAt

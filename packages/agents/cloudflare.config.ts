@@ -1,6 +1,11 @@
 import { bindings, defineConfig, defineWorker, exports, triggers } from 'cf/config'
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
 import * as cliEntrypoint from './cli/worker.ts' with { type: 'cf-worker' }
+import {
+  MANAGEMENT_DATABASE,
+  MEMORY_DATABASE,
+  SETTINGS_MIGRATION_WORKFLOW,
+} from './cli/deployment.ts'
 import { createLocalToken } from './cli/token.ts'
 
 const agentWorker = defineWorker({
@@ -11,13 +16,11 @@ const agentWorker = defineWorker({
   compatibilityFlags: ['global_fetch_strictly_public', 'fetch_redirect_error'],
   exports: {
     Agent: exports.durableObject({ storage: 'sqlite' }),
+    SettingsMigration: exports.workflow({ name: SETTINGS_MIGRATION_WORKFLOW }),
   },
   // cf deploy forwards this deployment field via metadata; active objects otherwise lag by up to five minutes.
   unsafe: { metadata: { code_update_strategy: { mode: 'immediate' } } },
-  triggers: [
-    triggers.scheduled({ schedule: '17 3 * * *' }),
-    triggers.scheduled({ schedule: '*/10 * * * *' }),
-  ],
+  triggers: [triggers.scheduled({ schedule: '17 3 * * *' })],
   workersDev: false,
   observability: { enabled: true },
 })
@@ -29,8 +32,8 @@ export const agentConfig = defineWorker({
       worker: agentWorker,
       exportName: 'Agent',
     }),
-    MANAGEMENT_DB: bindings.d1({ name: 'kodama-management' }),
-    MEMORY_DB: bindings.d1({ name: 'kodama-memory' }),
+    MANAGEMENT_DB: bindings.d1({ name: MANAGEMENT_DATABASE }),
+    MEMORY_DB: bindings.d1({ name: MEMORY_DATABASE }),
     ARCHIVE: bindings.r2({ name: 'kodama-archive' }),
     WORKER_VERSION: bindings.versionMetadata(),
     HARNESS_COMMIT: bindings.text(process.env.WORKERS_CI_COMMIT_SHA ?? ''),
