@@ -80,7 +80,7 @@
     <path class="lid" d="M-1.2-1.2 1.2 1.2M1.2-1.2-1.2 1.2" />
   {:else if eyes === 'worried'}
     <circle cy=".4" r="1.25" class="eye" />
-    <path class="lid" d={mirrored ? 'M1.5-2.9l-2.8 .9' : 'M-1.5-2.9l2.8 .9'} />
+    <path class="lid" d={mirrored ? 'M1.5-2l-2.8-.9' : 'M-1.5-2l2.8-.9'} />
   {:else}
     <ellipse rx="1.35" ry="1.65" class="eye" />
     <circle cx="-.4" cy="-.6" r=".36" class="hl" />
