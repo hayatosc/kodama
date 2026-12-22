@@ -182,7 +182,7 @@ describe('fleet tools', () => {
     expect(await exports.default.deferredCalls(agentId)).toMatchObject([{ state: 'consumed' }])
   })
 
-  it('requires separate approvals for delegated inspection and edits and keeps the retry isolated', async () => {
+  it('requires separate delegated read and write approvals but rechecks only the approved target', async () => {
     const sender = await newAgentId()
     const target = await newAgentId()
     const { agentId } = await exports.default.createAgentFromPreset({
@@ -213,6 +213,7 @@ describe('fleet tools', () => {
     if (!read) throw new Error('Missing inspection approval')
     expect(read.toolName).toBe('inspect_agent')
     expect(read.grantTarget).toBeUndefined()
+    expect(read.reason).toContain('同じ依頼での再確認')
     vi.mocked(fetch)
       .mockImplementationOnce(async () => toolCallResponse(inspect))
       .mockImplementationOnce(async () => toolCallResponse(transcript))
@@ -239,17 +240,25 @@ describe('fleet tools', () => {
     if (!write) throw new Error('Missing edit approval')
     vi.mocked(fetch)
       .mockImplementationOnce(async () => toolCallResponse(edit))
-      .mockImplementationOnce(async () => textResponse('Changed.'))
+      .mockImplementationOnce(async () => toolCallResponse(inspect))
+      .mockImplementationOnce(async (_url, init) => {
+        expect(toolOutputs(requestBody(init)).at(-1)).toContain(edit.arguments.systemPrompt)
+        return toolCallResponse({ name: 'inspect_agent', arguments: { target: sender } })
+      })
     await exports.default.resolveDeferredCall(agentId, {
       approvalId: write.approvalId,
       decision: 'approve',
     })
     await wakeInbox(agentId)
-    await waitForAssistantText(agentId, 'Changed.')
+    await expect
+      .poll(async () => (await exports.default.pendingApprovals(agentId)).calls[0]?.argumentsJson)
+      .toContain(sender)
+    expect(fetch).toHaveBeenCalledTimes(9)
     const after = await exports.default.getConfig(target)
     expect(after.version).toBe(before.version + 1)
     expect(after.settings.systemPrompt).toBe(edit.arguments.systemPrompt)
     expect((await exports.default.deferredCalls(agentId)).map((row) => row.state)).toEqual([
+      'pending',
       'consumed',
       'consumed',
     ])
@@ -332,7 +341,8 @@ describe('fleet tools', () => {
         arguments: {
           target: targetId,
           expectedVersion: before.version,
-          reason: 'Tighten prompt to stay concise',
+          reason: 'Rename and tighten prompt',
+          displayName: 'ひよこ',
           systemPrompt: 'One job: answer in two bullets.',
         },
       }),
@@ -347,6 +357,9 @@ describe('fleet tools', () => {
     const [pendingCfg] = await exports.default.deferredCalls(architect.agentId)
     if (!pendingCfg) throw new Error('Expected pending update_agent_config approval')
     expect(pendingCfg.toolName).toBe('update_agent_config')
+    expect(pendingCfg.reason).toContain('表示名 → ひよこ')
+    expect(pendingCfg.reason).not.toContain('Creating this agent')
+    expect((await exports.default.getAgent(targetId)).displayName).not.toBe('ひよこ')
     expect((await exports.default.getConfig(targetId)).version).toBe(before.version)
 
     await exports.default.resolveDeferredCall(architect.agentId, {
@@ -360,7 +373,8 @@ describe('fleet tools', () => {
           arguments: {
             target: targetId,
             expectedVersion: before.version,
-            reason: 'Tighten prompt to stay concise',
+            reason: 'Rename and tighten prompt',
+            displayName: 'ひよこ',
             systemPrompt: 'One job: answer in two bullets.',
           },
         }),
@@ -371,6 +385,7 @@ describe('fleet tools', () => {
 
     const after = await exports.default.getConfig(targetId)
     expect(after.version).toBe(before.version + 1)
+    expect((await exports.default.getAgent(targetId)).displayName).toBe('ひよこ')
     expect(after.settings.systemPrompt).toBe('One job: answer in two bullets.')
 
     vi.mocked(fetch).mockImplementationOnce(async () =>

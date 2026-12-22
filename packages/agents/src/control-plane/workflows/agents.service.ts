@@ -263,6 +263,27 @@ export async function resolveAgent(call: ManagementCall, ref: string): Promise<A
   return summaryOf(await resolveAgentRef(call.db, ref))
 }
 
+function renameStatements(call: ManagementCall, agentId: string, change: RenameAgentRequest) {
+  return [
+    renameAgentStatement(call.db, {
+      displayName: change.displayName ?? null,
+      updateSlug: change.slug === undefined ? 0 : 1,
+      slug: change.slug ?? null,
+      updatedAt: call.now,
+      agentId,
+    }),
+    auditStatement(call.db, {
+      opId: `agent.rename:${agentId}:${uuidv7(call.now)}`,
+      at: call.now,
+      source: call.source,
+      action: 'agent.rename',
+      targetKind: 'agent',
+      targetId: agentId,
+      detail: { ...change },
+    }),
+  ]
+}
+
 export async function renameAgent(
   call: ManagementCall,
   agentId: string,
@@ -272,26 +293,7 @@ export async function renameAgent(
   assertNotRemoved(await agentRow(call.db, agentId))
   const [fence, release] = agentWriteFence(call.db, agentId, expectedDisplayName)
   try {
-    await runBatch(call.db, [
-      fence,
-      renameAgentStatement(call.db, {
-        displayName: change.displayName ?? null,
-        updateSlug: change.slug === undefined ? 0 : 1,
-        slug: change.slug ?? null,
-        updatedAt: call.now,
-        agentId,
-      }),
-      auditStatement(call.db, {
-        opId: `agent.rename:${agentId}:${uuidv7(call.now)}`,
-        at: call.now,
-        source: call.source,
-        action: 'agent.rename',
-        targetKind: 'agent',
-        targetId: agentId,
-        detail: { ...change },
-      }),
-      release,
-    ])
+    await runBatch(call.db, [fence, ...renameStatements(call, agentId, change), release])
   } catch (error) {
     if (isConstraintError(error) && /agents\.slug/.test(errorText(error))) {
       throw new TypeError(`slug is taken: ${change.slug}`)
@@ -352,6 +354,11 @@ function versionConflict(agentId: string, expected: number): Error {
   return new Error(`version_conflict: agent ${agentId} is no longer at version ${expected}`)
 }
 
+interface ConfigRename {
+  expectedDisplayName: string
+  displayName: string
+}
+
 async function writeVersion(
   call: ManagementCall,
   agentId: string,
@@ -362,6 +369,7 @@ async function writeVersion(
     comment?: string
     rollbackOf?: number
     validateModel?: boolean
+    rename?: ConfigRename
   },
 ): Promise<ConfigWriteResult> {
   const applyIfDesired = async (
@@ -383,11 +391,12 @@ async function writeVersion(
   const replayed = async (): Promise<ConfigWriteResult | undefined> => {
     const audit = await auditByOpId(call.db, write.opId)
     if (audit === undefined) return undefined
-    const { version, comment, rollbackOf } = v.parse(
+    const { version, comment, rollbackOf, rename } = v.parse(
       v.object({
         version: VersionSchema,
         comment: v.optional(v.string()),
         rollbackOf: v.optional(VersionSchema),
+        rename: v.optional(v.object({ expectedDisplayName: v.string(), displayName: v.string() })),
       }),
       JSON.parse(audit.detailJson),
     )
@@ -396,6 +405,8 @@ async function writeVersion(
     if (
       comment !== write.comment ||
       rollbackOf !== write.rollbackOf ||
+      rename?.expectedDisplayName !== write.rename?.expectedDisplayName ||
+      rename?.displayName !== write.rename?.displayName ||
       stableArgsJson(settings) !== stableArgsJson(parseStoredSettings(write.settings))
     )
       throw new TypeError('Request ID already used for a different configuration edit')
@@ -438,8 +449,9 @@ async function writeVersion(
   const detail = {
     ...(write.comment === undefined ? {} : { comment: write.comment }),
     ...(write.rollbackOf === undefined ? {} : { rollbackOf: write.rollbackOf }),
+    ...(write.rename && { rename: write.rename }),
   }
-  const [fence, release] = agentWriteFence(call.db, agentId)
+  const [fence, release] = agentWriteFence(call.db, agentId, write.rename?.expectedDisplayName)
   try {
     await runBatch(call.db, [
       fence,
@@ -452,6 +464,9 @@ async function writeVersion(
         settings,
         detail,
       ),
+      ...(write.rename
+        ? renameStatements(call, agentId, { displayName: write.rename.displayName })
+        : []),
       ...mcpFences,
       release,
     ])
@@ -471,12 +486,13 @@ async function writeVersion(
 export function updateConfig(
   call: ManagementCall,
   agentId: string,
-  request: Omit<UpdateConfigRequest, 'settings'> & { settings: unknown },
+  request: Omit<UpdateConfigRequest, 'settings'> & { settings: unknown; rename?: ConfigRename },
 ): Promise<ConfigWriteResult> {
   return writeVersion(call, agentId, {
     opId: `agent.config:${agentId}:${request.requestId}`,
     expected: request.expectedVersion,
     settings: request.settings,
+    ...(request.rename && { rename: request.rename }),
     ...(request.comment === undefined ? {} : { comment: request.comment }),
   })
 }
