@@ -1,24 +1,21 @@
 <script lang="ts">
-  import { resolve } from '$app/paths'
-  import { EllipsisVertical, Search, Settings, X } from '@lucide/svelte'
+  import { Search, Settings, X } from '@lucide/svelte'
   import { tick } from 'svelte'
-  import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
-  import { AgentCreateMenu, AgentMenu } from '#features/manage-agent/index.js'
-  import { encodeAgentId } from '#shared/lib/agent-id-url.js'
+  import { AgentCreateMenu, AgentMenu, type AgentMenuTarget } from '#features/manage-agent/index.js'
+  import { watch } from '#shared/lib/effects/index.js'
+  import { searchKey } from '#shared/lib/search.js'
   import { cn } from '#shared/lib/utils.js'
-  import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
-  import { Input } from '#shared/ui/input/index.js'
-  import {
-    formatRelativeTime,
-    formatUnread,
-    sortAgents,
-    type SidebarAgent,
-  } from '../model/sidebar.js'
+  import { SearchInput } from '#shared/ui/search-input/index.js'
+  import * as Select from '#shared/ui/select/index.js'
+  import { SegmentedControl } from '#shared/ui/toggle-group/index.js'
+  import { sortAgents, type SidebarAgent, type SidebarView } from '../model/sidebar.js'
+  import SidebarAgentRow from './SidebarAgentRow.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 
   let {
     agents,
+    view = $bindable({ filter: 'all', positions: {} }),
     mainAgentId,
     currentAgentId,
     account,
@@ -33,6 +30,7 @@
     class: className,
   }: {
     agents: readonly SidebarAgent[]
+    view?: SidebarView
     mainAgentId?: string
     currentAgentId?: string
     account: { name: string }
@@ -47,12 +45,12 @@
     class?: string
   } = $props()
 
-  let menu: { agentId: string; x: number; y: number } | null = $state(null)
-  let pressedOpen: string | undefined
+  let menu = $state<AgentMenuTarget | null>(null)
   let query = $state('')
   let searchOpen = $state(false)
   let searchInput: HTMLInputElement | null = $state(null)
   let searchToggle: HTMLButtonElement | null = $state(null)
+  let results: HTMLDivElement | undefined
 
   async function toggleSearch(): Promise<void> {
     if (searchOpen) {
@@ -72,74 +70,79 @@
     searchToggle?.focus()
   }
 
-  function canManage(agentId: string): boolean {
-    if (!summaries || !onchanged) return false
-    return summaries.some((agent) => agent.agentId === agentId)
-  }
+  const manageable = $derived(new Set(summaries?.map((agent) => agent.agentId)))
+  const pageSize = 30
+  let limit = $state(pageSize)
+  const filter = $derived(view.filter)
+  const waiting = $derived(agents.filter((agent) => agent.awaitingReply).length)
+  const unread = $derived(agents.filter((agent) => (agent.unread ?? 0) > 0).length)
+  const filters = $derived([
+    { id: 'all', label: 'すべて' },
+    { id: 'waiting', label: waiting ? '確認待ち ' + waiting : '確認待ち' },
+    { id: 'unread', label: unread ? '未読 ' + unread : '未読' },
+  ])
 
-  function openContext(event: MouseEvent, agentId: string): void {
-    if (!canManage(agentId)) return
-    event.preventDefault()
-    menu = { agentId, x: event.clientX, y: event.clientY }
-  }
-
-  function trackTriggerPress(event: PointerEvent, agentId: string): void {
-    pressedOpen = undefined
-    if (event.button !== 0 || menu?.agentId !== agentId) return
-    pressedOpen = agentId
-    menu = null
-  }
-
-  function trackTriggerCancel(agentId: string): void {
-    if (pressedOpen === agentId) pressedOpen = undefined
-  }
-
-  function openMenuAt(event: MouseEvent, agentId: string): void {
-    const button = event.currentTarget
-    if (!(button instanceof HTMLElement)) return
-    if (pressedOpen === agentId) {
-      pressedOpen = undefined
-      button.focus({ preventScroll: true })
-      return
-    }
-    if (menu?.agentId === agentId) {
-      menu = null
-      return
-    }
-    const rect = button.getBoundingClientRect()
-    menu = { agentId, x: rect.left, y: rect.bottom + 4 }
+  async function more(): Promise<void> {
+    const firstNew = limit
+    limit += pageSize
+    rememberPosition()
+    await tick()
+    results?.querySelectorAll<HTMLElement>('[data-agent-id]')[firstNew]?.focus()
   }
 
   const main = $derived(
     agents.find((agent) => agent.kind === 'working' && agent.agentId === mainAgentId),
   )
   const otherAgents = $derived(sortAgents(agents.filter((agent) => agent !== main)))
-  const needle = $derived(query.trim().toLocaleLowerCase())
-  const matches = (agent: SidebarAgent): boolean =>
-    needle === '' ||
-    [agent.displayName, agent.slug ?? ''].some((value) =>
-      value.toLocaleLowerCase().includes(needle),
+  const needle = $derived(searchKey(query))
+  const browsing = $derived(!searchOpen && filter === 'all')
+  const shownMain = $derived(browsing ? main : undefined)
+  const visibleRows = $derived.by(() => {
+    const rows = !browsing && main ? [main, ...otherAgents] : otherAgents
+    const filtered = rows.filter(
+      (agent) =>
+        filter === 'all' || (filter === 'waiting' ? agent.awaitingReply : (agent.unread ?? 0) > 0),
     )
-  const shownMain = $derived(main && matches(main) ? main : undefined)
-  const shownOther = $derived(otherAgents.filter(matches))
-  const noMatches = $derived(needle !== '' && !shownMain && shownOther.length === 0)
+    if (!needle) return filtered
+    const named = filtered.filter((agent) => searchKey(agent.displayName).includes(needle))
+    return named.length
+      ? named
+      : filtered.filter((agent) => searchKey(agent.latest).includes(needle))
+  })
+  const noMatches = $derived(needle !== '' && visibleRows.length === 0)
 
-  async function created(agent: AgentSummary): Promise<void> {
-    await onchanged?.(agent.agentId)
-    onselect?.(agent.agentId)
+  function rememberPosition(): void {
+    if (!searchOpen && results) view.positions[filter] = { limit, top: results.scrollTop }
   }
 
-  const rowLink = cn(
-    'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-start',
-    'transition-colors hover:bg-accent aria-current:bg-muted',
+  watch(
+    () => [needle, filter, searchOpen],
+    () => {
+      const saved = searchOpen ? undefined : view.positions[filter]
+      limit = saved?.limit ?? pageSize
+      void tick().then(() => results?.scrollTo({ top: saved?.top ?? 0 }))
+    },
   )
 
-  function selectFromLink(event: MouseEvent, agentId: string): void {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-      return
+  function select(agentId: string): void {
+    if (searchOpen) {
+      query = ''
+      searchOpen = false
     }
-    event.preventDefault()
     onselect?.(agentId)
+  }
+
+  function selectMatch(): void {
+    const match = visibleRows[0]
+    if (needle && visibleRows.length === 1 && match) select(match.agentId)
+  }
+
+  async function created(agent: AgentSummary, action: 'open' | 'refresh'): Promise<void> {
+    await onchanged?.(agent.agentId)
+    if (action === 'open') {
+      view.filter = 'all'
+      select(agent.agentId)
+    }
   }
 </script>
 
@@ -148,14 +151,18 @@
   data-slot="sidebar"
   data-mobile={mobile || undefined}
   class={cn(
-    'flex h-full flex-col gap-0.5 overflow-y-auto',
+    '@container/sidebar flex h-full min-h-0 scrollbar-thin flex-col gap-0.5 overflow-y-auto overscroll-contain',
     mobile ? 'w-full bg-background p-2' : 'w-sidebar bg-sidebar p-3',
     className,
   )}
 >
   {#if mobile}
     <div class="flex items-center gap-2 px-2 pb-1">
-      <h1 class="flex-1 font-display text-3xl/9 font-semibold tracking-tight">Kodama</h1>
+      <h1
+        class="flex-1 font-display text-3xl/9 font-semibold tracking-tight @max-[14rem]/sidebar:hidden"
+      >
+        Kodama
+      </h1>
       <Button
         variant="secondary"
         size="icon-sm"
@@ -171,7 +178,7 @@
           size="icon-sm"
           class="rounded-full bg-background"
           aria-label="閉じる"
-          onclick={onclose}
+          onclick={() => onclose?.()}
         >
           <X aria-hidden="true" strokeWidth={1.75} />
         </Button>
@@ -179,170 +186,36 @@
     </div>
   {/if}
 
-  {#if shownMain}
-    {@const main = shownMain}
-    {@const manageable = canManage(main.agentId)}
-    {#snippet mainBody()}
-      <AgentAvatar {...main.avatar} size={56} />
-      <span class="min-w-0 flex-1">
-        <span class="block text-xs text-muted-foreground">メイン</span>
-        <span class="flex items-baseline gap-2">
-          <span class="type-lg min-w-0 flex-1 truncate">{main.displayName}</span>
-          {#if main.unread === null}
-            <span class="shrink-0 text-xs text-muted-foreground">未読数不明</span>
-          {:else if main.unread > 0}
-            <Badge
-              class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
-            >
-              <span class="sr-only">未読 </span>{formatUnread(main.unread)}<span class="sr-only">
-                件
-              </span>
-            </Badge>
-          {:else}
-            <time datetime={main.latestAt} class="shrink-0 text-xs text-muted-foreground">
-              {formatRelativeTime(main.latestAt, now)}
-            </time>
-          {/if}
-        </span>
-        <span class="block truncate text-sm text-muted-foreground">
-          <span class={statusTextVariants({ status: main.status }) || undefined}>
-            {STATUS_WORDS[main.status]}
-          </span>
-          {#if main.latest}· {main.latest}{/if}
-        </span>
-      </span>
-    {/snippet}
+  {#snippet agentRow(agent: SidebarAgent, isMain = false)}
+    <SidebarAgentRow
+      {agent}
+      main={isMain}
+      searching={Boolean(needle)}
+      current={agent.agentId === currentAgentId}
+      {mobile}
+      {now}
+      {linkAgents}
+      menuOpen={menu?.agentId === agent.agentId}
+      onselect={() => select(agent.agentId)}
+      onmenu={onchanged && manageable.has(agent.agentId) ? (target) => (menu = target) : undefined}
+    />
+  {/snippet}
 
-    <div class="relative mb-1">
-      {#if linkAgents}
-        <a
-          href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(main.agentId) })}
-          aria-current={main.agentId === currentAgentId ? 'true' : undefined}
-          data-agent-id={main.agentId}
-          class={cn(rowLink, manageable && 'pe-10')}
-          onclick={(event) => selectFromLink(event, main.agentId)}
-          oncontextmenu={(event) => openContext(event, main.agentId)}
-        >
-          {@render mainBody()}
-        </a>
-      {:else}
-        <button
-          type="button"
-          aria-current={main.agentId === currentAgentId ? 'true' : undefined}
-          data-agent-id={main.agentId}
-          class={cn(rowLink, manageable && 'pe-10')}
-          onclick={() => onselect?.(main.agentId)}
-          oncontextmenu={(event) => openContext(event, main.agentId)}
-        >
-          {@render mainBody()}
-        </button>
-      {/if}
-      {#if manageable}
-        <Button
-          id={`agent-menu-trigger-${main.agentId}`}
-          variant="ghost"
-          size="icon-sm"
-          class="absolute inset-e-1.5 top-1/2 -translate-y-1/2 rounded-full"
-          aria-label={`${main.displayName} の操作`}
-          aria-haspopup="menu"
-          aria-expanded={menu?.agentId === main.agentId}
-          onpointerdown={(event) => trackTriggerPress(event, main.agentId)}
-          onpointercancel={() => trackTriggerCancel(main.agentId)}
-          onclick={(event) => openMenuAt(event, main.agentId)}
-        >
-          <EllipsisVertical aria-hidden="true" strokeWidth={1.75} />
-        </Button>
-      {/if}
+  {#if shownMain}
+    <div class="relative mb-1 shrink-0">
+      {@render agentRow(shownMain, true)}
     </div>
   {/if}
 
-  {#snippet agentList(list: readonly SidebarAgent[])}
-    <ul class="flex flex-col gap-1">
-      {#each list as agent (agent.agentId)}
-        {@const manageable = canManage(agent.agentId)}
-        {#snippet agentBody()}
-          <AgentAvatar
-            {...agent.avatar}
-            size={mobile ? 40 : 36}
-            badge={agent.kind !== 'dedicated'}
-          />
-          <span class="min-w-0 flex-1">
-            <span class="flex items-baseline gap-2">
-              <span class="min-w-0 flex-1 truncate font-semibold">{agent.displayName}</span>
-              {#if agent.unread === null}
-                <span class="shrink-0 text-xs text-muted-foreground">未読数不明</span>
-              {:else if agent.unread > 0}
-                <Badge
-                  class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
-                >
-                  <span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span
-                    class="sr-only"
-                  >
-                    件
-                  </span>
-                </Badge>
-              {:else}
-                <time datetime={agent.latestAt} class="shrink-0 text-xs text-muted-foreground">
-                  {formatRelativeTime(agent.latestAt, now)}
-                </time>
-              {/if}
-            </span>
-            <span class="block truncate text-sm text-muted-foreground">
-              <span class="sr-only">{STATUS_WORDS[agent.status]}: </span>{agent.latest}
-            </span>
-          </span>
-        {/snippet}
-
-        <li class="relative" oncontextmenu={(event) => openContext(event, agent.agentId)}>
-          {#if linkAgents}
-            <a
-              href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(agent.agentId) })}
-              aria-current={agent.agentId === currentAgentId ? 'true' : undefined}
-              data-agent-id={agent.agentId}
-              class={cn(rowLink, manageable && 'pe-10')}
-              onclick={(event) => selectFromLink(event, agent.agentId)}
-            >
-              {@render agentBody()}
-            </a>
-          {:else}
-            <button
-              type="button"
-              aria-current={agent.agentId === currentAgentId ? 'true' : undefined}
-              data-agent-id={agent.agentId}
-              class={cn(rowLink, manageable && 'pe-10')}
-              onclick={() => onselect?.(agent.agentId)}
-            >
-              {@render agentBody()}
-            </button>
-          {/if}
-          {#if manageable}
-            <Button
-              id={`agent-menu-trigger-${agent.agentId}`}
-              variant="ghost"
-              size="icon-sm"
-              class="absolute inset-e-1.5 top-1/2 -translate-y-1/2 rounded-full"
-              aria-label={`${agent.displayName} の操作`}
-              aria-haspopup="menu"
-              aria-expanded={menu?.agentId === agent.agentId}
-              onpointerdown={(event) => trackTriggerPress(event, agent.agentId)}
-              onpointercancel={() => trackTriggerCancel(agent.agentId)}
-              onclick={(event) => openMenuAt(event, agent.agentId)}
-            >
-              <EllipsisVertical aria-hidden="true" strokeWidth={1.75} />
-            </Button>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  {/snippet}
-
-  <div class="flex items-center gap-0.5 ps-3 pe-1 pt-3 pb-1">
-    <h2 class="flex-1 text-xs font-normal text-muted-foreground">エージェント</h2>
+  <div class="flex shrink-0 items-center gap-0.5 ps-3 pe-1 pt-3 pb-1">
+    <h2 class="flex-1 text-xs font-normal text-muted-foreground @max-[14rem]/sidebar:sr-only">
+      エージェント
+    </h2>
     <Button
       bind:ref={searchToggle}
       variant="ghost"
       size="icon-sm"
-      class="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+      class="shrink-0 rounded-full text-muted-foreground hover:text-foreground pointer-coarse:size-11"
       aria-label="エージェントを検索"
       aria-expanded={searchOpen}
       onclick={() => void toggleSearch()}
@@ -352,46 +225,74 @@
     <AgentCreateMenu variant="ghost-icon" oncreated={created} />
   </div>
 
+  {#if agents.length > 1 || filter !== 'all'}
+    <div class="shrink-0 pb-1 @max-[14rem]/sidebar:hidden">
+      <SegmentedControl
+        label="エージェントの絞り込み"
+        options={filters}
+        selected={filter}
+        onselect={(item) => (view.filter = item.id)}
+      />
+    </div>
+    <div class="hidden shrink-0 pb-1 @max-[14rem]/sidebar:block">
+      <Select.Root aria-label="エージェントの絞り込み" bind:value={view.filter}>
+        {#each filters as item (item.id)}
+          <Select.Item value={item.id}>{item.label}</Select.Item>
+        {/each}
+      </Select.Root>
+    </div>
+  {/if}
   {#if searchOpen}
-    <div class="relative px-1 pb-2">
-      <Search
-        class="pointer-events-none absolute inset-s-3.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-        aria-hidden="true"
-        strokeWidth={1.75}
-      />
-      <Input
+    <div class="shrink-0 px-1 pb-2">
+      <SearchInput
         bind:ref={searchInput}
-        type="search"
-        class="h-8 bg-background px-8 text-sm"
-        placeholder="エージェントを検索"
-        aria-label="エージェントを検索"
         bind:value={query}
-        onkeydown={(event) => {
-          if (event.key === 'Escape') void closeSearch()
-        }}
+        label="エージェントを検索"
+        placeholder="名前・作業内容を検索"
+        onenter={selectMatch}
+        onescape={() => void closeSearch()}
       />
-      <button
-        type="button"
-        class="absolute inset-e-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:size-9"
-        aria-label="検索をクリア"
-        onclick={() => void closeSearch()}
-      >
-        <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-      </button>
     </div>
   {/if}
 
-  {#if noMatches}
-    <p role="status" class="px-3 py-4 text-center text-sm text-muted-foreground">
-      一致するエージェントはありません。
-    </p>
-  {/if}
-  {#if shownOther.length > 0}
-    {@render agentList(shownOther)}
-  {/if}
+  <div
+    bind:this={results}
+    onscroll={rememberPosition}
+    data-slot="agent-list"
+    class={cn(
+      'relative min-h-14 flex-1 scrollbar-thin overflow-y-auto overscroll-contain py-1',
+      mobile ? '-mx-2 px-2' : '-mx-3 px-3',
+    )}
+  >
+    {#if noMatches}
+      <p role="status" class="px-3 py-4 text-center text-sm text-muted-foreground">
+        一致するエージェントはありません。
+      </p>
+    {:else if !visibleRows.length && !shownMain}
+      <p role="status" class="px-3 py-4 text-center text-sm text-muted-foreground">
+        {filter === 'waiting'
+          ? '確認待ちはありません。'
+          : filter === 'unread'
+            ? '未読はありません。'
+            : '＋からエージェントを作成できます。'}
+      </p>
+    {/if}
+    {#if visibleRows.length}
+      <ul class="flex flex-col gap-1">
+        {#each visibleRows.slice(0, limit) as agent (agent.agentId)}
+          <li class="relative">{@render agentRow(agent)}</li>
+        {/each}
+      </ul>
+      {#if visibleRows.length > limit}
+        <Button variant="ghost" class="w-full" onclick={more}>
+          さらに{Math.min(pageSize, visibleRows.length - limit)}件を表示
+        </Button>
+      {/if}
+    {/if}
+  </div>
 
   {#if !mobile}
-    <div class="mt-auto flex items-center gap-3 px-1 pt-2">
+    <div class="mt-auto flex shrink-0 items-center gap-3 px-1 pt-2">
       <span
         class={cn(
           'grid size-8 shrink-0 place-items-center rounded-full bg-accent',
@@ -401,7 +302,7 @@
       >
         {account.name.slice(0, 1).toUpperCase()}
       </span>
-      <span class="min-w-0 flex-1 truncate font-semibold">{account.name}</span>
+      <span title={account.name} class="min-w-0 flex-1 truncate font-semibold">{account.name}</span>
       <Button variant="ghost" size="icon" aria-label="設定" onclick={() => onsettings?.()}>
         <Settings aria-hidden="true" strokeWidth={1.75} />
       </Button>
@@ -409,18 +310,6 @@
   {/if}
 
   {#if summaries && onchanged}
-    <AgentMenu
-      {menu}
-      agents={summaries}
-      onclose={() => (menu = null)}
-      {onchanged}
-      onsettings={onsettings
-        ? (agentId) => {
-            pressedOpen = undefined
-            onsettings?.(agentId)
-          }
-        : undefined}
-      triggerId={menu ? `agent-menu-trigger-${menu.agentId}` : undefined}
-    />
+    <AgentMenu {menu} agents={summaries} onclose={() => (menu = null)} {onchanged} {onsettings} />
   {/if}
 </nav>

@@ -65,6 +65,7 @@ export interface ResolveDeferredCallResponse {
 }
 
 export interface DeferredCallView {
+  targetAgentId?: string
   prompt?: ChoicePrompt
   approvalId: string
   grantTarget?: string
@@ -288,7 +289,6 @@ export interface AgentSummary {
   agentId: string
   kind: 'working' | 'dedicated'
   displayName: string
-  slug?: string
   status: AgentStatus
   desiredVersion: number
   appliedVersion: number
@@ -301,7 +301,6 @@ export interface AgentSummary {
 export interface CreateAgentRequest {
   requestId: string
   displayName: string
-  slug?: string
   settings?: AgentSettings
 }
 
@@ -310,7 +309,6 @@ export interface AgentPresetSummary {
   version: number
   kind: 'working' | 'dedicated'
   displayName: string
-  defaultSlug?: string
   tagline: string
   summary: string
   highlights: readonly string[]
@@ -321,7 +319,6 @@ export interface CreateAgentFromPresetRequest {
   requestId: string
   presetId: string
   displayName?: string
-  slug?: string
   timezone?: string
 }
 
@@ -339,8 +336,7 @@ export interface ApplyAgentPresetResult {
 }
 
 export interface RenameAgentRequest {
-  displayName?: string
-  slug?: string | null
+  displayName: string
 }
 
 export interface UpdateConfigRequest {
@@ -545,6 +541,7 @@ export interface ScheduledRunView {
 
 export interface ScheduledTaskView {
   taskId: string
+  title?: string
   rule: ScheduleRule
   instruction: string
   category: 'schedule' | 'followup'
@@ -554,6 +551,14 @@ export interface ScheduledTaskView {
   executions?: number
   maxExecutions?: number
   latest?: ScheduledRunView
+}
+
+export interface TaskProgressView {
+  slug: string
+  title: string
+  status: 'in_progress' | 'blocked' | 'completed'
+  summary: string
+  updatedAt: number
 }
 
 export interface ScheduledTaskQuery {
@@ -647,6 +652,7 @@ export interface AgentCatalog {
     standardPolicy?: 'allow' | 'ask' | 'auto'
   }[]
   models: { provider: string; modelId: string; name: string }[]
+  providerNames?: Record<string, string>
   mcpTools?: Record<string, { serverName: string; remoteName: string }>
 }
 

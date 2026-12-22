@@ -25,7 +25,7 @@
   bind:this={ref}
   id={`${dialog.id}-title`}
   data-slot="dialog-title"
-  class={cn('type-lg', className)}
+  class={cn('type-lg wrap-anywhere', className)}
   {@attach register}
   {...restProps}
 >

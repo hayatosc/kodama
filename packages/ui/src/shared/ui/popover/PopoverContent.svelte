@@ -21,7 +21,7 @@
 
   const popoverVariants = variants({
     base: [
-      'min-w-56 rounded-xl border bg-popover p-1 shadow-lg',
+      'min-w-56 popover-surface p-1',
       anchoredBase,
       'anchored:my-1 anchored:try-flip',
       topLayerFadeScale,

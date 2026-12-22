@@ -5,7 +5,7 @@ import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId, seedOnce, updateSettings } from '../testing/management.ts'
 import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
-import { updateAgentSlug, updateAgentStatus } from '../testing/test-db.repository.ts'
+import { updateAgentStatus } from '../testing/test-db.repository.ts'
 import { defaultAgentSettings } from './config.ts'
 import { insertAgentStatement } from './registry.repository.ts'
 import { discoverAgents, resolveAgentRef } from './registry.service.ts'
@@ -99,7 +99,6 @@ describe('discoverAgents', () => {
             objectName: agentId,
             kind: 'working',
             displayName: 'Discovery fixture',
-            slug: null,
             status: 'active',
             currentVersion: 1,
             createdAt: start,
@@ -165,7 +164,6 @@ describe('discoverAgents', () => {
       {
         agentId: active,
         displayName: `test ${active.slice(0, 8)}`,
-        slug: null,
         description: 'Specialist in Japanese literature',
         labels: ['literature', 'ja'],
       },
@@ -186,29 +184,17 @@ describe('discoverAgents', () => {
 })
 
 describe('resolveAgentRef', () => {
-  it('resolves a UUID, a slug, and a unique UUID prefix to the registry row', async () => {
+  it('resolves a UUID and a unique UUID prefix to the registry row', async () => {
     const agentId = await newAgentId()
-    const slug = `ref-${uuidv7().slice(-12)}`
-    await updateAgentSlug(management, { agentId, slug })
-    for (const ref of [agentId, slug, agentId.slice(0, 24)]) {
+    for (const ref of [agentId, agentId.toUpperCase(), agentId.slice(0, 24)]) {
       expect((await resolveAgentRef(management, ref)).agentId).toBe(agentId)
     }
   })
 
-  it("does not let a slug capture another agent's UUID prefix", async () => {
-    const target = await newAgentId()
-    const squatter = await newAgentId()
-    const prefix = target.slice(0, 18)
-    const hexSlug = `cafe-${uuidv7().slice(-12)}`
-    await updateAgentSlug(management, { agentId: squatter, slug: prefix })
-    const other = await newAgentId()
-    await updateAgentSlug(management, { agentId: other, slug: hexSlug })
-
-    const captured = await rejection(resolveAgentRef(management, prefix))
-    expect(captured).toMatch(/Ambiguous agent prefix/)
-    expect(captured).toContain(target)
-    expect(captured).toContain(squatter)
-    expect((await resolveAgentRef(management, hexSlug)).agentId).toBe(other)
+  it('rejects wildcard and display name lookups', async () => {
+    for (const ref of ['Researcher', '1234%', '1234_', 'abc', 'ab']) {
+      expect(await rejection(resolveAgentRef(management, ref))).toMatch(/Expected an agent UUID/)
+    }
   })
 
   it('reports an ambiguous prefix with its candidates, and unknown references', async () => {
@@ -221,8 +207,6 @@ describe('resolveAgentRef', () => {
     expect(ambiguous).toMatch(/Ambiguous agent prefix/)
     expect(ambiguous).toContain(first)
     expect(ambiguous).toContain(second)
-    expect(await rejection(resolveAgentRef(management, 'no-such-slug'))).toMatch(/Unknown agent/)
-    expect(await rejection(resolveAgentRef(management, 'ab'))).toMatch(/Unknown agent/)
-    expect(await rejection(resolveAgentRef(management, first.slice(0, 3)))).toMatch(/Unknown agent/)
+    expect(await rejection(resolveAgentRef(management, uuidv7()))).toMatch(/Unknown agent/)
   })
 })

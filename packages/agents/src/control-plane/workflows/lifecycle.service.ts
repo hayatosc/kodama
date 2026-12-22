@@ -1,6 +1,7 @@
 import { runBatch } from '../../lib/reylo.ts'
 import type { AgentStatus, AgentSummary } from '../../protocol.ts'
 import type { AgentRow } from '../db.ts'
+import { replaceDeletedMainAgentStatement } from '../settings.repository.ts'
 import { canMove } from '../lifecycle-rules.ts'
 import type { HeldStatus } from '../lifecycle-rules.ts'
 import { deleteAgentStatement, markObjectStopped } from '../purge.repository.ts'
@@ -135,6 +136,7 @@ export async function deleteAgent(call: ManagementCall, agentId: string): Promis
         purgeAfter,
         updatedAt: at,
       }),
+      replaceDeletedMainAgentStatement(call.db, agentId),
       lifecycleAuditStatement(call.db, {
         opId: `agent.delete:${agentId}`,
         at,

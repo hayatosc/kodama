@@ -3,6 +3,7 @@ import type { AgentPermissions, SessionMode } from '../../protocol.ts'
 
 export interface AgentPresetSchedule {
   key: string
+  title: string
   summary: string
   schedule: { kind: 'interval'; every_seconds: number } | { kind: 'cron'; expression: string }
   instruction: string
@@ -20,7 +21,6 @@ export interface AgentPreset {
   version: number
   kind: 'working' | 'dedicated'
   displayName: string
-  defaultSlug?: string
   tagline: string
   summary: string
   highlights: readonly string[]

@@ -1,12 +1,29 @@
 import { describe, expect, test } from 'vite-plus/test'
-import { formatArguments, formatDeadline, proposedPermissions } from './approval.js'
+import { formatArguments, formatDeadline, creationProposal } from './approval.js'
 
 test('uses only a recognized creation preset, defaulting legacy proposals to standard', () => {
-  expect(proposedPermissions('{"permissions":"web"}')).toBe('web')
-  expect(proposedPermissions('{"permissions":"ask"}')).toBe('ask')
-  expect(proposedPermissions('{"extraTools":["contact_agent"]}')).toBe('standard')
-  expect(proposedPermissions('{"permissions":"allow"}')).toBe('standard')
-  expect(proposedPermissions('not json')).toBe('standard')
+  expect(creationProposal('{"permissions":"web"}').permissions).toBe('web')
+  expect(creationProposal('{"permissions":"ask"}').permissions).toBe('ask')
+  expect(creationProposal('{"extraTools":["contact_agent"]}').permissions).toBe('standard')
+  expect(creationProposal('{"permissions":"allow"}').permissions).toBe('standard')
+  expect(creationProposal('not json').permissions).toBe('standard')
+})
+
+test('only summarizes creation requests whose fields the approval card understands', () => {
+  const proposal = { displayName: '調査係', systemPrompt: '資料を集める', permissions: 'ask' }
+  expect(creationProposal(JSON.stringify(proposal))).toEqual({
+    preview: proposal,
+    permissions: 'ask',
+  })
+  for (const fields of [
+    { extraTools: ['contact_agent'] },
+    { model: { id: 42 } },
+    { newSetting: true },
+  ]) {
+    expect(creationProposal(JSON.stringify({ ...proposal, ...fields }))).toEqual({
+      permissions: 'ask',
+    })
+  }
 })
 
 describe('formatArguments', () => {

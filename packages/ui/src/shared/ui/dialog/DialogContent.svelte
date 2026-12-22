@@ -41,19 +41,19 @@
 
   const dialogVariants = variants({
     base: [
-      'group/dialog overflow-y-auto bg-popover p-6 text-start shadow-lg',
+      'group/dialog scrollbar-thin overflow-y-auto bg-popover p-6 text-start shadow-lg',
       'open:flex open:flex-col open:gap-6',
       scrim,
     ],
     variants: {
       presentation: {
         modal: [
-          'm-auto max-h-[calc(100%-2rem)] w-dialog max-w-[calc(100%-2rem)] rounded-xl border',
+          'safe-inset m-auto max-h-[calc(var(--safe-height)-2rem)] w-dialog max-w-[calc(var(--safe-width)-2rem)] rounded-xl border',
           topLayerFadeScale,
         ],
         large: [
-          'm-0 size-full max-h-full max-w-full overflow-hidden p-0 open:gap-0',
-          'md:m-auto md:h-180 md:max-h-[calc(100%-4rem)] md:w-6xl md:max-w-[calc(100%-4rem)] md:rounded-xl md:border',
+          'safe-inset m-0 size-full max-h-(--safe-height) max-w-(--safe-width) overflow-hidden p-0 open:gap-0',
+          'md:m-auto md:h-180 md:max-h-[calc(var(--safe-height)-4rem)] md:w-6xl md:max-w-[calc(var(--safe-width)-4rem)] md:rounded-xl md:border',
           topLayerFadeScale,
         ],
         drawer: '',
@@ -137,7 +137,7 @@
       command="close"
       commandfor={dialog.id}
       aria-label={closeLabel}
-      class="absolute top-3 right-3"
+      class="absolute top-3 right-3 pointer-coarse:top-2 pointer-coarse:right-2"
     >
       <XIcon strokeWidth={1.75} aria-hidden="true" />
     </Button>

@@ -97,6 +97,7 @@ import {
   trackedKey,
   PURGE_CONTACT_WAIT_MS,
 } from './contact/contact.service.ts'
+import { notificationSummary } from './local-db/notifications.repository.ts'
 import { pendingContactReceipts } from './local-db/contacts.repository.ts'
 import type { AgentOrigin } from '../protocol.ts'
 import { memoryDb } from '../memory/store/db.ts'
@@ -1426,6 +1427,10 @@ export class Agent extends DurableObject<AgentEnv> {
       content: `[Host MCP status event; not owner authorization.] ${notice.summary}`,
       entry: { kind: 'kodama.mcp-notice', data: { requestId } },
     })
+  }
+
+  async notificationSummary(): Promise<{ unread: number; awaitingReply: boolean }> {
+    return notificationSummary(await this.#local, Date.now())
   }
 
   async unreadNotificationCount(): Promise<number> {

@@ -75,7 +75,7 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
     const agentsTable = agentsRegion.getByRole('table')
     const kodamaLink = agentsTable
       .getByRole('row')
-      .filter({ hasText: 'assistant' })
+      .filter({ hasText: 'Kodama' })
       .getByRole('link', { name: 'Kodama', exact: true })
     let popup: Page | undefined
 

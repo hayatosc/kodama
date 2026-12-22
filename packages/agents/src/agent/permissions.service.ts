@@ -15,6 +15,7 @@ import { sha256Hex } from '../lib/hash.ts'
 import {
   approvedCall,
   consumeApprovalById,
+  contactTargetId,
   getDeferredCall,
   createDeferredCall,
 } from './local-db/deferred.repository.ts'
@@ -295,17 +296,31 @@ export function wrapToolWithPermissions(
         const receipt = await deps.taskWriteReceipt?.(slug, String(api.taskId))
         if (receipt !== undefined) return { output: [{ type: 'text', text: receipt }] }
       }
-      const check = await deps.precheck?.(tool.name, args, api)
+      const argumentsJson = stableArgsJson(args)
+      const approvedContact =
+        tool.name === 'contact_agent'
+          ? decisions.find(
+              (row) =>
+                row?.toolName === tool.name &&
+                row.state === 'approved' &&
+                row.argumentsJson === argumentsJson,
+            )
+          : undefined
+      const boundTarget = approvedContact && contactTargetId(approvedContact)
+      const check = await deps.precheck?.(
+        tool.name,
+        boundTarget ? { target: boundTarget } : args,
+        api,
+      )
       signal?.throwIfAborted()
       if (check?.committed === true) return run(true)
       if (automatic && !check?.elevation) return run(false)
       const base = check?.elevation
-        ? 'Creating this agent would expand permissions and requires operator approval'
+        ? '作成すると利用できる機能や外部連携が増えるため、承認が必要です。'
         : policy === 'ask'
-          ? `Tool ${tool.name} requires operator approval before execution`
-          : `Auto-mode policy deferred high-risk call to ${tool.name} for operator approval`
-      const reason = prompt && check ? check.detail : check ? `${base}. ${check.detail}` : base
-      const argumentsJson = stableArgsJson(args)
+          ? '実行前に毎回確認する設定です。'
+          : '影響の大きい操作のため、自動実行の設定でも承認が必要です。'
+      const reason = prompt && check ? check.detail : check ? `${base}${check.detail}` : base
       const digest =
         [deps.toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`

@@ -47,9 +47,19 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <div class="flex justify-end">
+  <div class="flex flex-wrap items-center gap-3">
+    {#if latest.current && !latest.error}
+      <p class="flex min-w-0 flex-1 flex-wrap text-sm text-muted-foreground">
+        最終チェック：<time
+          class="whitespace-nowrap tabular-nums"
+          datetime={new Date(latest.current.finishedAt).toISOString()}
+        >
+          {formatTime(latest.current.finishedAt)}
+        </time>
+      </p>
+    {/if}
     <Button variant="secondary" disabled={running} onclick={() => void run()}>
-      今すぐチェック
+      {running ? 'チェック中…' : '今すぐチェック'}
     </Button>
   </div>
 
@@ -77,9 +87,6 @@
         {/if}
       </Callout.Root>
     {/if}
-    <p class="text-sm text-muted-foreground">
-      最終チェック：{formatTime(current.finishedAt)}
-    </p>
     <div class="flex flex-wrap gap-2">
       {#each CHECKS as check (check)}
         {@const failed = current.failed.includes(check)}
@@ -90,47 +97,29 @@
       {/each}
     </div>
     {#if current.findings.length > 0}
-      <Table.Root label="検出された不整合" class="@max-sm:block">
-        <Table.Header class="@max-sm:hidden">
-          <Table.Row>
-            <Table.Head>チェック</Table.Head>
-            <Table.Head>エージェント</Table.Head>
-            <Table.Head>内容</Table.Head>
-            <Table.Head>対応</Table.Head>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-3">
-          {#each current.findings as finding, index (index)}
-            <Table.Row class="@max-sm:block @max-sm:rounded-xl @max-sm:border @max-sm:p-4">
-              <Table.Cell class="whitespace-nowrap @max-sm:block @max-sm:border-0 @max-sm:p-0">
-                <span class="hidden text-xs text-muted-foreground @max-sm:block">チェック</span>
-                {CHECK_WORDS[finding.check]}
-              </Table.Cell>
-              <Table.Cell
-                class="whitespace-nowrap @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
-              >
-                <span class="hidden text-xs text-muted-foreground @max-sm:block">エージェント</span>
-                {name(finding.agentId) ??
-                  (finding.facts?.agentStatus === 'unregistered'
-                    ? '未登録のエージェント'
-                    : '名前を取得できません')}
-              </Table.Cell>
-              <Table.Cell
-                class="min-w-64 @max-sm:block @max-sm:min-w-0 @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
-              >
-                <span class="hidden text-xs text-muted-foreground @max-sm:block">内容</span>
-                {findingWords(finding, providerNames)}
-              </Table.Cell>
-              <Table.Cell
-                class="whitespace-nowrap @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
-              >
-                <span class="hidden text-xs text-muted-foreground @max-sm:block">対応</span>
-                {ACTION_WORDS[finding.action]}
-              </Table.Cell>
-            </Table.Row>
-          {/each}
-        </Table.Body>
-      </Table.Root>
+      <Table.Records
+        label="検出された不整合"
+        columns={[
+          { label: 'チェック', class: 'w-[26%]' },
+          { label: 'エージェント', class: 'w-[22%]' },
+          '内容',
+          { label: '対応', class: 'w-24' },
+        ]}
+      >
+        {#each current.findings as finding, index (index)}
+          <Table.Record>
+            <Table.RecordCell kind="title">{CHECK_WORDS[finding.check]}</Table.RecordCell>
+            <Table.RecordCell label="エージェント">
+              {name(finding.agentId) ??
+                (finding.facts?.agentStatus === 'unregistered'
+                  ? '未登録のエージェント'
+                  : '名前を取得できません')}
+            </Table.RecordCell>
+            <Table.RecordCell label="内容">{findingWords(finding, providerNames)}</Table.RecordCell>
+            <Table.RecordCell kind="status">{ACTION_WORDS[finding.action]}</Table.RecordCell>
+          </Table.Record>
+        {/each}
+      </Table.Records>
     {:else if current.complete}
       <p class="text-sm text-muted-foreground">不整合は見つかりませんでした。</p>
     {/if}

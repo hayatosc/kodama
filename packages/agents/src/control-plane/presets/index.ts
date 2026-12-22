@@ -9,6 +9,16 @@ export type { AgentPreset, AgentPresetSchedule, AgentPresetSkill } from './types
 
 export const AGENT_PRESETS: readonly AgentPreset[] = [agentArchitectPreset, memoryAgentPreset]
 
+const scheduleTitles = new Map(
+  AGENT_PRESETS.flatMap((preset) =>
+    preset.schedules.map((item) => [item.instruction, item.title] as const),
+  ),
+)
+
+export function presetScheduleTitle(instruction: string): string | undefined {
+  return scheduleTitles.get(instruction)
+}
+
 const presetsById = new Map<string, AgentPreset>(AGENT_PRESETS.map((preset) => [preset.id, preset]))
 
 export function findAgentPreset(id: string): AgentPreset | undefined {
@@ -21,7 +31,6 @@ export function listAgentPresets(): AgentPresetSummary[] {
     version: preset.version,
     kind: preset.kind,
     displayName: preset.displayName,
-    ...(preset.defaultSlug === undefined ? {} : { defaultSlug: preset.defaultSlug }),
     tagline: preset.tagline,
     summary: preset.summary,
     highlights: preset.highlights,

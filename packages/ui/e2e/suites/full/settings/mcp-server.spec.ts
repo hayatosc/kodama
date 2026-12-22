@@ -16,7 +16,7 @@ test('MCP settings allow editing and deleting a server even when discovery fails
   await button('MCP サーバーを接続').first().click()
   await page.locator('input[name=mcpName]').fill('Unconnected fixture')
   await page.locator('input[name=mcpEndpoint]').fill('https://kodama-mcp.example.com/mcp')
-  await button('次へ（接続方法を確認）').click()
+  await button('次へ').click()
   await expect(page.getByText('Unconnected fixture に接続', { exact: true })).toBeVisible()
   const failure = 'OAuth 接続を開始できませんでした'
   const notice = page.getByRole('alert').filter({ hasText: failure })

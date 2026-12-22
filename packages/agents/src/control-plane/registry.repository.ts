@@ -9,7 +9,6 @@ export interface InsertAgentParams {
   objectName: string
   kind: AgentRow['kind']
   displayName: string
-  slug: string | null
   status: AgentStatus
   currentVersion: number
   createdAt: number
@@ -40,14 +39,6 @@ export async function findAgentByObjectName(
   objectName: string,
 ): Promise<AgentRow | undefined> {
   const row = await queries.getAgentByObjectName.run(db, { objectName })
-  return row === null ? undefined : parseAgentRow(row)
-}
-
-export async function findAgentBySlug(
-  db: ManagementDb,
-  slug: string,
-): Promise<AgentRow | undefined> {
-  const row = await queries.getAgentBySlug.run(db, { slug })
   return row === null ? undefined : parseAgentRow(row)
 }
 
@@ -155,9 +146,7 @@ export async function confirmObjectStatus(
 export function renameAgentStatement(
   db: ManagementDb,
   params: {
-    displayName: string | null
-    updateSlug: number
-    slug: string | null
+    displayName: string
     updatedAt: number
     agentId: string
   },

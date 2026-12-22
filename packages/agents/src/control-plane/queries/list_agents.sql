@@ -8,7 +8,6 @@ SELECT
   a.object_name AS objectName,
   a.kind,
   a.display_name AS displayName,
-  a.slug,
   a.status,
   a.purge_state AS purgeState,
   a.purge_after AS purgeAfter,

@@ -58,7 +58,7 @@
         {
           token: 'muted-foreground',
           usage: 'text-muted-foreground',
-          use: 'Times, slugs, model names, placeholders.',
+          use: 'Times, model names, placeholders.',
         },
         {
           token: 'border',

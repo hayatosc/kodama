@@ -8,7 +8,7 @@ import {
   parseInput,
   parseMessage,
   parseRequestId,
-  SlugSchema,
+  parseAgentRef,
 } from './validation.ts'
 import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 
@@ -64,11 +64,12 @@ describe('public agent IDs', () => {
     }
   })
 
-  it('keeps UUIDs out of slugs, including rejected v4 IDs', () => {
-    for (const id of [v4, v7]) {
-      expect(() => parseInput(SlugSchema, id)).toThrow('slug cannot be a UUID')
+  it('normalizes agent IDs and only accepts ID prefixes of at least four characters', () => {
+    expect(parseAgentRef(v7.toUpperCase())).toBe(v7)
+    expect(parseAgentRef('ABCD')).toBe('abcd')
+    for (const invalid of ['abc', 'assistant', 'abcd%', 'abcd_', 'a'.repeat(37)]) {
+      expect(() => parseAgentRef(invalid)).toThrow('Expected an agent UUID')
     }
-    expect(parseInput(SlugSchema, 'assistant')).toBe('assistant')
   })
 })
 

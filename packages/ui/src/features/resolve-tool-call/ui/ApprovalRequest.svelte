@@ -1,16 +1,19 @@
 <script lang="ts">
-  import { ShieldQuestionMark } from '@lucide/svelte'
+  import { Shield, ShieldQuestionMark } from '@lucide/svelte'
   import { formatToolDisplayName } from '#shared/lib/mcp.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
+  import * as Accordion from '#shared/ui/accordion/index.js'
   import { Button } from '#shared/ui/button/index.js'
+  import { ChoiceOption } from '#shared/ui/choice-option/index.js'
   import * as RadioGroup from '#shared/ui/radio-group/index.js'
   import {
     APPROVAL_STATE_WORDS,
     formatArguments,
     formatDeadline,
     PERMISSIONS,
-    proposedPermissions,
+    creationProposal,
+    contactMessage,
   } from '../model/approval.js'
   import type {
     AgentPermissions,
@@ -21,12 +24,14 @@
   let {
     call,
     toolLabel,
+    recipientName,
     readOnly = false,
     onresolve,
     class: className,
   }: {
     call: DeferredCallView
     toolLabel?: string
+    recipientName?: string
     readOnly?: boolean
     onresolve: (
       decision: ResolveDeferredCallRequest['decision'],
@@ -37,6 +42,7 @@
   } = $props()
 
   const id = $props.id()
+  const message = $derived(contactMessage(call))
   const creating = $derived(call.toolName === 'create_agent')
   let scope = $state<NonNullable<ResolveDeferredCallRequest['scope']>>('once')
   const scopes = [
@@ -45,32 +51,78 @@
     { value: 'always', label: '今後も許可' },
   ] as const
   let selectedPermissions = $state<AgentPermissions>()
-  const permissions = $derived(selectedPermissions ?? proposedPermissions(call.argumentsJson))
+  const proposal = $derived(creating ? creationProposal(call.argumentsJson) : undefined)
+  const permissions = $derived(selectedPermissions ?? proposal?.permissions ?? 'standard')
 </script>
 
 <section
   aria-labelledby={`${id}-title`}
   data-slot="approval-request"
   data-state={call.state}
-  class={cn('flex w-full max-w-message flex-col gap-2 rounded-xl border bg-card p-3', className)}
+  class={cn(
+    'flex w-full max-w-message min-w-0 flex-col gap-2 rounded-xl border bg-card p-3',
+    className,
+  )}
 >
   <h3 id={`${id}-title`} class="flex items-center gap-2 text-sm font-normal">
-    <ShieldQuestionMark class="text-running" strokeWidth={1.75} aria-hidden="true" />
-    <span>
-      <span class="mono-sm font-semibold">{toolLabel ?? formatToolDisplayName(call.toolName)}</span>
-      の実行に承認が必要です
+    {#if call.state === 'pending'}
+      <ShieldQuestionMark
+        class="size-5 shrink-0 text-running"
+        strokeWidth={1.75}
+        aria-hidden="true"
+      />
+    {:else}
+      <Shield class="size-5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+    {/if}
+    <span class="min-w-0 text-balance">
+      <span class="font-semibold wrap-anywhere">
+        {toolLabel ?? formatToolDisplayName(call.toolName)}
+      </span>{#if call.state === 'pending'}には承認が必要です{/if}
     </span>
   </h3>
-  {#if !call.grantTarget && !call.toolName.startsWith('mcp_')}<p
-      class="text-sm text-muted-foreground"
-    >
-      {call.reason}
-    </p>{/if}
-  <pre
-    {@attach focusableWhileScrolling}
-    class="mono-sm m-0 max-h-28 overflow-auto rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap">{formatArguments(
-      call.argumentsJson,
-    )}</pre>
+  {#if message === undefined && !call.grantTarget && !call.toolName.startsWith('mcp_')}
+    <p class="text-sm wrap-anywhere text-muted-foreground">{call.reason}</p>
+  {/if}
+  {#snippet argumentsBlock()}
+    <pre
+      {@attach focusableWhileScrolling}
+      class="mono-sm m-0 max-h-44 scrollbar-thin overflow-auto overscroll-contain rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap">{formatArguments(
+        call.argumentsJson,
+      )}</pre>
+  {/snippet}
+  {#if message !== undefined}
+    <div class="min-w-0 rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere">
+      <h4 class="mb-1 font-semibold">{recipientName ?? '不明なエージェント'}への依頼内容</h4>
+      <p
+        {@attach focusableWhileScrolling}
+        class="max-h-44 scrollbar-thin overflow-y-auto overscroll-contain whitespace-pre-wrap"
+      >
+        {message}
+      </p>
+    </div>
+  {:else if proposal?.preview && !call.grantTarget && call.state === 'pending'}
+    {#if proposal.preview.systemPrompt}
+      <div class="rounded-lg bg-muted px-3 py-2 text-sm">
+        <h4 class="mb-1 font-semibold">エージェントへの指示</h4>
+        <p
+          {@attach focusableWhileScrolling}
+          class="max-h-44 scrollbar-thin overflow-y-auto overscroll-contain wrap-anywhere whitespace-pre-wrap"
+        >
+          {proposal.preview.systemPrompt}
+        </p>
+      </div>
+    {/if}
+    <Accordion.Item class="border-0">
+      <Accordion.Trigger
+        class="min-h-8 cursor-pointer py-1 text-muted-foreground pointer-coarse:min-h-11"
+      >
+        作成内容の詳細
+      </Accordion.Trigger>
+      {@render argumentsBlock()}
+    </Accordion.Item>
+  {:else}
+    {@render argumentsBlock()}
+  {/if}
   {#if call.state === 'pending'}
     {#if creating}
       <h4 class="text-sm font-semibold" id={`${id}-permissions`}>新しいエージェントの権限</h4>
@@ -86,12 +138,9 @@
         }
       >
         {#each PERMISSIONS as choice (choice.value)}
-          <label class="flex items-start gap-2 py-1 text-sm">
+          <ChoiceOption label={choice.label} detail={choice.detail}>
             <RadioGroup.Item class="mt-0.5" value={choice.value} />
-            <span>
-              {choice.label}<span class="block text-xs text-muted-foreground">{choice.detail}</span>
-            </span>
-          </label>
+          </ChoiceOption>
         {/each}
       </RadioGroup.Root>
     {/if}
@@ -99,10 +148,9 @@
       <h4 class="text-sm font-semibold" id={`${id}-scope`}>許可する範囲</h4>
       <RadioGroup.Root aria-labelledby={`${id}-scope`} disabled={readOnly} bind:value={scope}>
         {#each scopes as choice (choice.value)}
-          <label class="flex items-center gap-2 py-1 text-sm">
+          <ChoiceOption label={choice.label}>
             <RadioGroup.Item value={choice.value} />
-            {choice.label}
-          </label>
+          </ChoiceOption>
         {/each}
       </RadioGroup.Root>
     {/if}
@@ -111,9 +159,9 @@
         承認・拒否するにはエージェントを再開してください。
       </p>
     {/if}
-    <div class="flex flex-wrap items-center justify-end gap-2">
+    <div class="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
       <span class="me-auto text-xs text-muted-foreground">
-        期限 <time datetime={new Date(call.expiresAt).toISOString()}>
+        承認期限 <time datetime={new Date(call.expiresAt).toISOString()}>
           {formatDeadline(call.expiresAt)}
         </time>
       </span>

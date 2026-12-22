@@ -1,5 +1,6 @@
 import * as v from 'valibot'
 import { toolPage } from '../lib/tool-output.ts'
+import { parseAgentRef } from '../validation.ts'
 import { isUuid } from '../lib/uuid.ts'
 import type { AgentStatus, AgentSummary } from '../protocol.ts'
 import type { AgentRow, ManagementDb } from './db.ts'
@@ -8,7 +9,6 @@ import type { AgentUse } from './lifecycle-rules.ts'
 import {
   findAgentById,
   findAgentByObjectName,
-  findAgentBySlug,
   listAgentsByPrefix,
   listDiscoverAgentRows,
   listRegistryAgents,
@@ -37,7 +37,6 @@ export function summaryOf(row: AgentRow): AgentSummary {
     agentId: row.agentId,
     kind: row.kind,
     displayName: row.displayName,
-    ...(row.slug === null ? {} : { slug: row.slug }),
     status: row.status,
     desiredVersion: row.currentVersion,
     appliedVersion: row.appliedVersion,
@@ -62,7 +61,6 @@ export async function admitAgent(
   return row.objectName
 }
 
-const MIN_PREFIX_LENGTH = 4
 const MAX_CANDIDATES = 10
 
 async function prefixMatches(db: ManagementDb, prefix: string): Promise<AgentRow[]> {
@@ -74,16 +72,10 @@ function ambiguous(ref: string, rows: readonly AgentRow[]): TypeError {
   return new TypeError(`Ambiguous agent prefix ${ref}; candidates: ${candidates.join(', ')}`)
 }
 
-export async function resolveAgentRef(db: ManagementDb, ref: string): Promise<AgentRow> {
+export async function resolveAgentRef(db: ManagementDb, input: string): Promise<AgentRow> {
+  const ref = parseAgentRef(input)
   if (isUuid(ref)) return agentRow(db, ref)
-  const bySlug = await findAgentBySlug(db, ref)
-  const prefix = ref.length >= MIN_PREFIX_LENGTH && /^[0-9a-f-]+$/.test(ref)
-  const matches = prefix ? await prefixMatches(db, ref) : []
-  if (bySlug !== undefined) {
-    const others = matches.filter((row) => row.agentId !== bySlug.agentId)
-    if (others.length > 0) throw ambiguous(ref, [bySlug, ...others])
-    return bySlug
-  }
+  const matches = await prefixMatches(db, ref)
   const [first, ...others] = matches
   if (first === undefined) throw new TypeError(`Unknown agent: ${ref}`)
   if (others.length > 0) throw ambiguous(ref, matches)
@@ -106,15 +98,12 @@ export async function discoverAgents(
         }),
         JSON.parse(row.settingsJson),
       )
-      return { agentId: row.agentId, displayName: row.displayName, slug: row.slug, ...metadata }
+      return { agentId: row.agentId, displayName: row.displayName, ...metadata }
     })
     .filter(
       (row) =>
         (!filter.label || row.labels.includes(filter.label)) &&
-        (!query ||
-          `${row.displayName}\n${row.slug ?? ''}\n${row.description}`
-            .toLowerCase()
-            .includes(query)),
+        (!query || `${row.displayName}\n${row.description}`.toLowerCase().includes(query)),
     )
   const agents = toolPage(found, { agents: [], nextCursor: found[0]?.agentId })
   const nextCursor =

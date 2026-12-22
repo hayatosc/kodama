@@ -13,21 +13,25 @@ const AgentId = v.pipe(v.string(), v.uuid())
 
 export const workspace = query(async () => {
   const rpc = service()
-  const agents = await rpc.listAgents()
-  const unread = Object.fromEntries(
+  const [agents, mainAgentId] = await Promise.all([rpc.listAgents(), rpc.mainAgentId()])
+  const notifications = Object.fromEntries(
     await Promise.all(
       agents
         .filter((agent) => agent.kind === 'working' && isReadable(agent.status))
         .map(async (agent) => {
           try {
-            return [agent.agentId, await rpc.unreadNotificationCount(agent.agentId)] as const
+            return [agent.agentId, await rpc.notificationSummary(agent.agentId)] as const
           } catch {
             return [agent.agentId, null] as const
           }
         }),
     ),
   )
-  return { agents, unread, operator: getRequestEvent().locals.operator }
+  const unread = Object.fromEntries(
+    Object.entries(notifications).map(([id, value]) => [id, value?.unread ?? null] as const),
+  )
+  const waiting = Object.keys(notifications).filter((id) => notifications[id]?.awaitingReply)
+  return { agents, mainAgentId, unread, waiting, operator: getRequestEvent().locals.operator }
 })
 
 export const missingSeedProviders = query(async () => {
@@ -72,18 +76,22 @@ export const agentDetails = query(AgentId, async (agentId) => {
 
 export const memoryReports = query(() => service().memoryReports())
 
+export const agentMemories = query(AgentId, async (agentId) => {
+  const page = await service().memories(agentId, { limit: 50 })
+  return { memories: page.memories, moreMemories: Boolean(page.nextBefore) }
+})
+
 export const agentOperations = query(AgentId, async (agentId) => {
   const rpc = service()
-  const [reservations, notifications, memories] = await Promise.all([
+  const [reservations, notifications, progress] = await Promise.all([
     rpc.scheduledTasks(agentId, { state: 'open' }),
     rpc.notifications(agentId, { limit: 30 }),
-    rpc.memories(agentId, { limit: 50 }),
+    rpc.taskProgress(agentId),
   ])
   return {
     tasks: reservations.tasks,
+    progress,
     notifications: notifications.notifications,
-    memories: memories.memories,
-    moreMemories: Boolean(memories.nextBefore),
   }
 })
 

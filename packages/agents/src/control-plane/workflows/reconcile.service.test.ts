@@ -39,7 +39,6 @@ async function stuckAgents(count: number): Promise<string[]> {
       objectName: agentId,
       kind: 'working',
       displayName: 'stuck',
-      slug: null,
       status: 'active',
       currentVersion: 1,
       createdAt: 1,

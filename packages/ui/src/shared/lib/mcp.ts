@@ -231,12 +231,20 @@ export type McpAssignResult = v.InferOutput<typeof McpAssignResultSchema>
 
 /** Per-server live connection & tool summary shown in the MCP catalog list. */
 export const McpServerSummarySchema = v.object({
-  authStatus: v.picklist(['connected', 'needs_reauth', 'unconnected']),
+  authStatus: v.picklist(['connected', 'needs_reauth', 'unconnected', 'unknown']),
   activeToolCount: v.number(),
   totalToolCount: v.number(),
 })
 
 export type McpServerSummary = v.InferOutput<typeof McpServerSummarySchema>
+
+export function mcpConnectionStatus(
+  credentials: readonly Pick<McpServerCredential, 'status'>[],
+): McpServerSummary['authStatus'] {
+  if (credentials.some((item) => item.status === 'active')) return 'connected'
+  if (credentials.some((item) => item.status === 'needs_reauth')) return 'needs_reauth'
+  return 'unconnected'
+}
 
 /** Outcome of callback-side tool synchronization for non-chat OAuth flows. */
 export const McpSyncOutcomeSchema = v.picklist([
@@ -499,7 +507,7 @@ const MCP_ERROR_WORDS: Record<string, string> = {
   mcp_ui_origin_invalid:
     '接続先の公開 HTTPS URL が設定されていないか不正なため、Web UI の OAuth 機能は無効化されています。',
   mcp_server_not_found: '指定された MCP サーバーが見つかりません。',
-  mcp_discovery_required: '有効化する前にツール一覧を取得して検閲を完了してください。',
+  mcp_discovery_required: '有効にするには、まずツール一覧を取得して内容を確認してください。',
   mcp_auth_required: '認証が必要です。OAuth で接続するか Bearer トークンを登録してください。',
   mcp_scope_required: 'サーバーが必要とする権限（スコープ）が不足しています。再認可してください。',
   mcp_reauth_required: '認証情報の有効期限切れまたは交換失敗のため、再認可が必要です。',
@@ -508,7 +516,7 @@ const MCP_ERROR_WORDS: Record<string, string> = {
   mcp_resource_mismatch:
     'サーバーの認証メタデータに含まれるリソース URL がサーバー URL と一致しません。',
   mcp_issuer_selection_required:
-    '認可サーバー（Issuer）を特定できません。詳細設定で Issuer URL を明示してください。',
+    '認可サーバー（Issuer）を特定できません。高度な認証設定で認可サーバーの URL を指定してください。',
   mcp_issuer_mismatch: '認可サーバーのメタデータの issuer が指定値と一致しません。',
   mcp_oauth_unsupported:
     '認可サーバーが OAuth 2.1（PKCE S256 / Authorization Code）に対応していません。',
@@ -566,6 +574,49 @@ export function mcpFailureWords(reason: string): string {
   return formatFailureReason(reason)
 }
 
+const TOOL_LABELS = new Map(
+  Object.entries({
+    current_time: '現在時刻の確認',
+    web_fetch: 'ウェブページの取得',
+    web_search: 'ウェブ検索',
+    execute_code: 'コードの実行',
+    discover_agents: 'エージェントの検索',
+    create_agent: 'エージェントの作成',
+    contact_agent: 'エージェントへの依頼',
+    list_contacts: '依頼一覧の確認',
+    contact_result: '返信の確認',
+    contact_status: '依頼状況の確認',
+    inspect_agent: 'エージェント情報の確認',
+    read_agent_transcript: '会話の確認',
+    update_agent_config: 'エージェントの設定変更',
+    write_agent_skill: 'スキルの保存',
+    manage_agent_schedule: 'エージェントの予約管理',
+    create_artifact: 'ファイルの作成',
+    read_artifact: 'ファイルの読み込み',
+    list_artifacts: 'ファイル一覧の確認',
+    delete_artifact: 'ファイルの削除',
+    schedule_task: 'タスクの予約',
+    list_scheduled_tasks: '予約一覧の確認',
+    update_scheduled_task: '予約の変更',
+    cancel_scheduled_task: '予約の取り消し',
+    remember: '記憶の保存',
+    memory_search: '記憶の検索',
+    memory_list: '記憶の確認',
+    memory_job_status: '記憶の整理状況の確認',
+    task_read: '作業の進捗確認',
+    task_write: '作業の進捗更新',
+    history_search: '履歴の検索',
+    list_skills: 'スキル一覧の確認',
+    skill_read: 'スキルの確認',
+    send_outbox: '通知の送信',
+    approval_status: '承認状況の確認',
+    list_approvals: '承認一覧の確認',
+    get_usage: '使用量の確認',
+    runtime_info: '稼働状況の確認',
+    mcp_registration: '外部連携の登録',
+  }),
+)
+
 const MCP_MODEL_NAME = /^mcp_[a-f0-9]{20}_[a-f0-9]{20}$/u
 
 export type McpToolDisplayMap = Readonly<Record<string, { serverName: string; remoteName: string }>>
@@ -574,7 +625,12 @@ export function formatToolDisplayName(name: string, mcpTools?: McpToolDisplayMap
   const mapped = mcpTools?.[name]
   if (mapped) return `${mapped.serverName} / ${mapped.remoteName}`
   if (MCP_MODEL_NAME.test(name)) return 'MCP ツール'
-  return name
+  return TOOL_LABELS.get(name) ?? name
+}
+
+export function formatToolActivity(name: string, mcpTools?: McpToolDisplayMap): string {
+  const label = formatToolDisplayName(name, mcpTools)
+  return TOOL_LABELS.has(name) ? `${label}中` : `${label} を実行中`
 }
 
 const MCP_TOOL_REJECTION_WORDS: Record<string, string> = {

@@ -61,7 +61,7 @@
   }
 
   const surface = cn(
-    'min-w-48 rounded-xl border bg-popover p-1 shadow-lg',
+    'min-w-48 popover-surface p-1',
     anchoredBase,
     'anchored:my-1 anchored:position-area-below-start anchored:try-flip',
   )

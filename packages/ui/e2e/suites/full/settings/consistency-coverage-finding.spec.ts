@@ -49,12 +49,14 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
     const settingsDialog = page
       .locator('dialog')
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
-    const credentialsRegion = page.getByRole('region', { name: '登録済みの認証情報' })
-    const emptyText = settingsDialog.getByText('まだ登録されていません。', { exact: true })
+    const credentialsRegion = settingsDialog.getByRole('region', { name: '認証情報', exact: true })
+    const emptyText = settingsDialog.getByText('まだ接続されていません', { exact: true })
     const providerInput = settingsDialog.locator('input[name="provider"]')
-    const secretInput = settingsDialog.getByRole('textbox', { name: 'キー', exact: true })
+    const secretInput = settingsDialog.getByLabel('キー', { exact: true })
     const registerButton = settingsDialog.getByRole('button', { name: '登録', exact: true })
-    const openaiRow = credentialsRegion.getByRole('row').filter({ hasText: 'openai' })
+    const openaiRow = credentialsRegion
+      .getByRole('row')
+      .filter({ has: page.getByRole('button', { name: 'OpenAI', exact: true }) })
     const revokeTrigger = openaiRow.getByRole('button', { name: '失効', exact: true }).first()
     const revokeDialog = page.getByRole('alertdialog').filter({ hasText: REVOKE_HEADING })
     const revokeConfirm = revokeDialog.getByRole('button', { name: '失効', exact: true })
@@ -94,7 +96,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       await expect(emptyText).toBeVisible()
       await settingsDialog
         .getByRole('article', { name: 'OpenAI', exact: true })
-        .getByRole('button', { name: '設定' })
+        .getByRole('button', { name: 'OpenAI の設定', exact: true })
         .click()
       await expect(providerInput).toHaveValue('openai')
       await expect(registerButton).toBeDisabled()

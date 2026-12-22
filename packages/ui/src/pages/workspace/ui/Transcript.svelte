@@ -1,28 +1,24 @@
 <script lang="ts">
   import { CalendarClock, CircleAlert, Inbox, RotateCcw, Square } from '@lucide/svelte'
-  import { validate } from 'uuid'
   import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest, ChoiceRequest } from '#features/resolve-tool-call/index.js'
+  import { formatFailureReason } from '#shared/api/failure.js'
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
-  import {
-    formatToolDisplayName,
-    mcpFailureWords,
-    type McpToolDisplayMap,
-  } from '#shared/lib/mcp.js'
+  import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
+  import { resolveTarget } from '../model/agent-reference.js'
+  import { toolView } from '../model/tool-view.js'
   import {
+    approvalEntryKey,
     approvalSlots,
     type ApprovalDecision,
     assistantReplyKeys,
-    contactOutcome,
-    contactRecipient,
     replyAnnouncement,
     stoppedText,
-    toolResultText,
-    transcriptItems,
+    transcriptView,
     workingCue,
     type AgentLive,
     type TurnItem,
@@ -59,7 +55,7 @@
   const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
   const stopped = $derived(awaitingEcho ? undefined : stoppedText(live))
   const cue = $derived(workingCue(live, awaitingEcho))
-  const items = $derived(transcriptItems(live))
+  const items = $derived(transcriptView(live).items)
   const replyMark = $derived(live.loaded ? assistantReplyKeys(items) : '')
 
   const hasProse = $derived(
@@ -124,38 +120,6 @@
     }
   }
 
-  function resolveAgent(ref: string | undefined): SidebarAgent | undefined {
-    if (!ref) return undefined
-    const exact = agents.find((agent) => agent.agentId === ref)
-    if (exact) return exact
-    if (/^[0-9a-f-]{4,}$/i.test(ref)) {
-      const lower = ref.toLowerCase()
-      const matches = agents.filter((agent) => agent.agentId.toLowerCase().startsWith(lower))
-      if (matches.length === 1) return matches[0]
-    }
-    return undefined
-  }
-
-  function summaryOf(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
-    const target = 'target' in item.args ? item.args['target'] : undefined
-    if (item.name === 'contact_agent' && typeof target === 'string') {
-      const recipient = contactRecipient(result)
-      const row = resolveAgent(recipient) ?? resolveAgent(target)
-      const label =
-        row?.displayName ??
-        (recipient && !validate(recipient)
-          ? recipient
-          : !validate(target)
-            ? target
-            : '不明なエージェント')
-      return [label, contactOutcome(result)].filter(Boolean).join(' · ')
-    }
-    const line = result.trim().split('\n', 1)[0] ?? ''
-    const limit = 40
-    const characters = Array.from(line.slice(0, limit * 2))
-    return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : line
-  }
-
   const clock = (at: number) => {
     const date = new Date(at)
     return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
@@ -170,25 +134,28 @@
 </script>
 
 {#snippet request(call: DeferredCallView)}
-  {#if call.prompt}
-    <Message role="assistant"><p class="whitespace-pre-wrap">{call.prompt.question}</p></Message>
-    {#key call.approvalId}
-      <ChoiceRequest prompt={call.prompt} approvalId={call.approvalId} {readOnly} {onresolve} />
-    {/key}
-  {:else}
-    <ApprovalRequest
-      {call}
-      toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
-      {readOnly}
-      onresolve={(decision, agentPermissions, scope) =>
-        onresolve?.({
-          approvalId: call.approvalId,
-          decision,
-          ...(agentPermissions && { agentPermissions }),
-          ...(scope && { scope }),
-        })}
-    />
-  {/if}
+  <div data-entry-key={approvalEntryKey(call)} class="flex min-w-0 flex-col gap-3 rounded-xl">
+    {#if call.prompt}
+      <Message role="assistant"><p class="whitespace-pre-wrap">{call.prompt.question}</p></Message>
+      {#key call.approvalId}
+        <ChoiceRequest prompt={call.prompt} approvalId={call.approvalId} {readOnly} {onresolve} />
+      {/key}
+    {:else}
+      <ApprovalRequest
+        {call}
+        toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
+        recipientName={resolveTarget(agents, call.targetAgentId)?.displayName}
+        {readOnly}
+        onresolve={(decision, agentPermissions, scope) =>
+          onresolve?.({
+            approvalId: call.approvalId,
+            decision,
+            ...(agentPermissions && { agentPermissions }),
+            ...(scope && { scope }),
+          })}
+      />
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet prose(content: string, streaming = false)}
@@ -199,9 +166,13 @@
   {/if}
 {/snippet}
 
-<div data-slot="transcript" data-loaded={live.loaded} class="flex flex-col gap-3">
+<div
+  data-slot="transcript"
+  data-loaded={live.loaded}
+  class="flex flex-col gap-3 **:data-entry-key:scroll-my-1 **:data-entry-key:focus:ring-2 **:data-entry-key:focus:ring-ring **:data-entry-key:focus:ring-offset-2 **:data-entry-key:focus:ring-offset-background"
+>
   {#if !live.loaded}
-    <div role="status" class="flex flex-col gap-3">
+    <div role="status" class="relative flex max-h-[34dvh] flex-col gap-3">
       <span class="sr-only">会話を読み込んでいます</span>
       <Skeleton class="ms-auto h-10 w-2/5 rounded-3xl" />
       <Skeleton class="h-16 w-3/5 max-w-message rounded-2xl" />
@@ -210,13 +181,16 @@
   {/if}
   {#each items.filter((item) => !approvalRows.hidden.has(item.key)) as item (item.key)}
     {#if item.kind === 'user'}
-      <Message role="user">{item.text}</Message>
+      <Message role="user" entryKey={item.key}>{item.text}</Message>
     {:else if item.kind === 'peer'}
-      <Message role="peer" from={senderOf(item)}>
+      <Message role="peer" entryKey={item.key} from={senderOf(item)}>
         {@render prose(item.text)}
       </Message>
     {:else if item.kind === 'scheduled'}
-      <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+      <p
+        data-entry-key={item.key}
+        class="flex items-center justify-center gap-1.5 rounded-lg text-xs text-muted-foreground"
+      >
         <CalendarClock class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
         予約で起動 ·
         <time datetime={new Date(item.nominalAt).toISOString()}>{clock(item.nominalAt)}</time>
@@ -225,7 +199,7 @@
       {#if item.source !== 'approval'}
         <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
           <Inbox class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-          {SOURCE_WORDS[item.source] ?? item.source} から {item.count} 件
+          {SOURCE_WORDS[item.source] ?? '外部サービス'} から {item.count} 件
         </p>
       {/if}
     {:else if item.kind === 'thinking'}
@@ -233,7 +207,7 @@
         {lastLine(item.text)}
       </Message>
     {:else if item.kind === 'assistant'}
-      <Message role="assistant">
+      <Message role="assistant" entryKey={item.key}>
         {#if item.plain}<p class="whitespace-pre-wrap">{item.text}</p>{:else}{@render prose(
             item.text,
           )}{/if}
@@ -250,8 +224,8 @@
             : 'モデルの呼び出しでエラーが発生しました'}
         </Callout.Title>
         {#if item.detail}
-          <Callout.Description class="mono-xs line-clamp-3 break-all" title={item.detail}>
-            {item.detail}
+          <Callout.Description>
+            {formatFailureReason(item.detail)}
           </Callout.Description>
         {/if}
       </Callout.Root>
@@ -269,36 +243,11 @@
         </p>
       {:else if slot}
         {@render request(slot)}
-      {:else if progress?.state === 'done'}
-        {@const result = toolResultText(item.name, progress.result)}
-        <ToolCall
-          class="w-full max-w-message"
-          name={toolName}
-          summary={summaryOf(item, item.name === 'contact_agent' ? progress.result : result)}
-          state="done"
-          durationMs={progress.durationMs}
-          args={item.args}
-          {result}
-        />
-      {:else if !progress || progress.state === 'error' || !live.running}
-        <ToolCall
-          class="w-full max-w-message"
-          name={toolName}
-          summary={summaryOf(item, '')}
-          state="error"
-          durationMs={progress?.durationMs ?? 0}
-          args={item.args}
-          error={progress?.result ? mcpFailureWords(progress.result) : '結果がありません'}
-        />
       {:else}
         <ToolCall
           class="w-full max-w-message"
           name={toolName}
-          summary={summaryOf(item, '')}
-          state={progress.state}
-          startedAt={progress.startedAt}
-          durationMs={progress.durationMs}
-          args={item.args}
+          {...toolView(item, progress, live.running, agents)}
         />
       {/if}
     {/if}

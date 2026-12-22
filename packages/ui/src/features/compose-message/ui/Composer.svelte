@@ -1,12 +1,15 @@
 <script lang="ts">
   import { ArrowUp, Square } from '@lucide/svelte'
   import { tick } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
   import * as v from 'valibot'
   import { MESSAGE_CONTENT_MAX_LENGTH, MessageContent } from '#shared/config/message-limit.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
+  import PendingMessage from './PendingMessage.svelte'
+  import RecoverableMessages from './RecoverableMessages.svelte'
   import type { QueuedMessage } from '../model/queue.js'
   import type { Attachment } from 'svelte/attachments'
 
@@ -39,7 +42,7 @@
     oncancel: () => void
     mobile?: boolean
     unavailable?: string | undefined
-    failed?: readonly { requestId: string; text: string; sending: boolean }[]
+    failed?: readonly { id: string; text: string; sending: boolean }[]
     onretry?: (requestId: string) => void
     ondiscard?: (requestId: string) => void
     unsent?: readonly { id: string; text: string }[]
@@ -69,6 +72,8 @@
     }
   }
 
+  const touch = new MediaQuery('(pointer: coarse)', false)
+  const showQueueButton = $derived(mobile || touch.current)
   const id = $props.id()
   const hintId = `${id}-hint`
 
@@ -80,7 +85,7 @@
   }
   const canQueue = $derived(running && typed !== '' && !tooLong && unavailable === undefined)
   const queueOpen = $derived(queue.length > 0 || canQueue)
-  const placeholder = $derived(unavailable ?? `${agentName}にメッセージ`)
+  const label = $derived(`${agentName}にメッセージ`)
 
   function send(): void {
     if (!typed || tooLong || unavailable !== undefined) return
@@ -99,9 +104,10 @@
   function onkeydown(event: KeyboardEvent): void {
     if (event.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter' && !event.shiftKey) {
+      if (touch.current && !event.ctrlKey && !event.metaKey) return
       event.preventDefault()
       send()
-    } else if (event.key === 'Tab' && !event.shiftKey && canQueue && !mobile) {
+    } else if (event.key === 'Tab' && !event.shiftKey && canQueue && !showQueueButton) {
       event.preventDefault()
       addToQueue()
     }
@@ -112,13 +118,13 @@
   )
 
   const sheet = cn(
-    'relative z-0 mx-5 -mb-px flex max-h-[35dvh] flex-col gap-2 overflow-y-auto overscroll-contain px-1.5 pt-1.5 pb-2',
+    '@container relative z-0 mx-5 -mb-px flex max-h-[35dvh] scrollbar-thin flex-col gap-2 overflow-y-auto overscroll-contain p-1.5 pointer-coarse:max-h-[40dvh]',
     'rounded-t-xl border border-b-0 bg-card',
   )
 
   const promptInput = cn(
-    'max-h-[8lh] min-w-0 flex-1 resize-none self-center bg-transparent px-2 py-1 text-base/6 outline-none',
-    'field-sizing-content placeholder:text-muted-foreground',
+    'max-h-[min(8lh,28dvh)] min-h-8 min-w-0 flex-1 resize-none scrollbar-thin self-center bg-transparent px-2 py-1 text-base/6 outline-none',
+    'field-sizing-content placeholder:text-muted-foreground pointer-coarse:min-h-10 pointer-coarse:px-3 pointer-coarse:py-2',
     'placeholder-shown:field-sizing-fixed placeholder-shown:h-8 placeholder-shown:truncate',
   )
 </script>
@@ -137,77 +143,29 @@
         </p>
       {/if}
       {#if unavailable !== undefined}
-        <p role="status" class="px-2 pt-0.5 text-xs text-muted-foreground">{unavailable}</p>
+        <p id={`${id}-unavailable`} role="status" class="px-2 pt-0.5 text-xs text-muted-foreground">
+          {unavailable}
+        </p>
       {/if}
-      {#if failed.length > 0}
-        <section aria-label="送信に失敗したメッセージ" class="flex flex-col gap-0.5">
-          <p class="px-2 pt-0.5 pb-1 text-xs text-destructive">送信に失敗しました</p>
-          <ul class="flex flex-col gap-0.5">
-            {#each failed as item (item.requestId)}
-              <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
-                <span class="min-w-0 flex-1 truncate">{item.text}</span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  class="h-7 rounded-full px-3 shadow-none"
-                  disabled={item.sending || unavailable !== undefined}
-                  onclick={() => onretry?.(item.requestId)}
-                >
-                  {item.sending ? '再送中' : '再送'}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="h-7 rounded-full px-3"
-                  disabled={item.sending}
-                  onclick={() => ondiscard?.(item.requestId)}
-                >
-                  破棄
-                </Button>
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
-      {#if unsent.length > 0}
-        <section aria-label="未送信のメッセージ" class="flex flex-col gap-0.5">
-          <p class="px-2 pt-0.5 pb-1 text-xs text-muted-foreground">未送信のメッセージ</p>
-          <ul class="flex flex-col gap-0.5">
-            {#each unsent as item (item.id)}
-              <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
-                <span class="min-w-0 flex-1 truncate">{item.text}</span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  class="h-7 rounded-full px-3 shadow-none"
-                  disabled={unavailable !== undefined}
-                  onclick={() => onsendunsent?.(item.id)}
-                >
-                  送る
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="h-7 rounded-full px-3"
-                  disabled={typed !== ''}
-                  title={typed === '' ? undefined : '入力欄を空にすると戻せます'}
-                  onclick={() => onrestoreunsent?.(item.id)}
-                >
-                  入力欄に戻す
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="h-7 rounded-full px-3"
-                  onclick={() => ondropunsent?.(item.id)}
-                >
-                  破棄
-                </Button>
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
+      <RecoverableMessages
+        kind="failed"
+        messages={failed}
+        disabled={unavailable !== undefined}
+        onsend={onretry}
+        {ondiscard}
+      />
+      <RecoverableMessages
+        kind="unsent"
+        messages={unsent}
+        disabled={unavailable !== undefined}
+        onsend={onsendunsent}
+        ondiscard={ondropunsent}
+        hasDraft={typed !== ''}
+        onrestore={(id) => {
+          onrestoreunsent?.(id)
+          focusField()
+        }}
+      />
       {#if queueOpen}
         <div role="group" aria-label="キュー" class="flex flex-col gap-0.5">
           <div
@@ -216,7 +174,7 @@
             {#if queue.length > 0}
               <span class="shrink-0 whitespace-nowrap">キュー {queue.length}</span>
             {/if}
-            {#if canQueue && mobile}
+            {#if canQueue && showQueueButton}
               <Button
                 variant="secondary"
                 size="sm"
@@ -234,12 +192,10 @@
           {#if queue.length > 0}
             <ol class="flex flex-col gap-0.5">
               {#each queue as item (item.submissionId)}
-                <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
-                  <span class="shrink-0 font-mono text-xs text-muted-foreground">
-                    {item.mode === 'steer' ? '割り込み' : followUpNumber(item)}
-                  </span>
-                  <span class="min-w-0 flex-1 truncate">{item.text}</span>
-                </li>
+                <PendingMessage
+                  text={item.text}
+                  position={item.mode === 'steer' ? '割り込み' : followUpNumber(item)}
+                />
               {/each}
             </ol>
           {/if}
@@ -249,7 +205,7 @@
   {/if}
   <form
     class={cn(
-      'relative z-10 flex items-end gap-1 p-2',
+      'relative z-10 flex items-end gap-1 p-2 pointer-coarse:p-1',
       'rounded-3xl border bg-background shadow-lg transition-colors focus-within:border-input',
     )}
     onsubmit={(event) => {
@@ -261,12 +217,18 @@
       {@attach focusAgent(focusToken, unavailable)}
       bind:value
       rows="1"
-      enterkeyhint="send"
-      {placeholder}
+      enterkeyhint={touch.current ? 'enter' : 'send'}
+      placeholder={unavailable ? '閲覧のみ' : label}
       data-agent-name={agentName}
-      aria-label={placeholder}
+      aria-label={label}
       aria-invalid={tooLong}
-      aria-describedby={tooLong ? `${id}-length` : canQueue && !mobile ? hintId : undefined}
+      aria-describedby={unavailable
+        ? `${id}-unavailable`
+        : tooLong
+          ? `${id}-length`
+          : canQueue && !showQueueButton
+            ? hintId
+            : undefined}
       disabled={unavailable !== undefined}
       class={promptInput}
       {onkeydown}></textarea>

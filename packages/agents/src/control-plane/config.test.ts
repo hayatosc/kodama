@@ -109,6 +109,7 @@ describe('agent configuration', () => {
     await waitForAnswer(agentId, 'configured')
     expect(requestBody(0)).toContain('gpt-6-sol')
     expect(requestBody(0)).toContain('You are a research assistant. Cite evidence.')
+    expect(requestBody(0)).toContain('Use natural Japanese for user-facing replies')
     expect(requestBody(0)).toContain('current_time')
     expect(requestBody(0)).not.toContain(original.systemPrompt)
     await expect
@@ -118,6 +119,8 @@ describe('agent configuration', () => {
     await exports.default.sendMessage(agentId, { requestId: 'disabled', content: 'Again' })
     await waitForAnswer(agentId, 'disabled')
     expect(requestBody(1)).not.toContain('current_time')
+    expect(requestBody(1)).toContain('Use natural Japanese for user-facing replies')
+    expect(requestBody(1)).toContain('unless the user explicitly requests another language')
     expect(requestBody(1)).toContain('memory_search')
     expect(requestBody(1)).toContain('remember')
   })
@@ -126,13 +129,11 @@ describe('agent configuration', () => {
     const created = await exports.default.createAgent({
       requestId: uuidv7(),
       displayName: 'Alpha Bird',
-      slug: 'alpha-bird',
     })
     await exports.default.sendMessage(created.agentId, { requestId: 'name-before', content: 'Hi' })
     await waitForAnswer(created.agentId, 'name-before')
-    expect(requestBody(0)).toContain(
-      String.raw`Your current name is \"Alpha Bird\" (slug: alpha-bird).`,
-    )
+    expect(requestBody(0)).toContain('Use natural Japanese for user-facing replies')
+    expect(requestBody(0)).toContain(String.raw`Your current name is \"Alpha Bird\".`)
 
     await expect
       .poll(async () => (await exports.default.snapshot(created.agentId)).snapshot.busy)
@@ -144,9 +145,7 @@ describe('agent configuration', () => {
     })
     await waitForAnswer(created.agentId, 'name-after')
     expect(requestBody(1)).toContain(String.raw`Updated system prompt section \"identity\":`)
-    expect(requestBody(1)).toContain(
-      String.raw`Your current name is \"ぴよ太\" (slug: alpha-bird).`,
-    )
+    expect(requestBody(1)).toContain(String.raw`Your current name is \"ぴよ太\".`)
   })
 
   it('rejects invalid settings without writing a version or changing the agent', async () => {

@@ -26,6 +26,7 @@
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
   import { createConfigDrafts } from '../model/config-drafts.svelte.js'
+  import { createListNavigation } from '../model/list-navigation.svelte.js'
   import { createRegistrationIds } from '../model/registration-ids.js'
   import { registryRevision } from '../model/revision.js'
   import { SECTION_WORDS } from '../model/sections.js'
@@ -39,7 +40,8 @@
     registryReads,
   } from '../model/settings-reads.js'
   import { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
-  import ReadFailed from './ReadFailed.svelte'
+  import { panels } from './panels.js'
+  import SettingsPanel from './SettingsPanel.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
@@ -58,10 +60,10 @@
     onconfigchange?: (id: string) => void
   } = $props()
 
+  const lists = createListNavigation()
   const configDraft = createConfigDrafts()
   const session = createSubscriptionLogin()
   const registrationId = createRegistrationIds()
-  let panelAttempt = $state(0)
   let settingsWrites = $state(0)
   function agentChanged(id: string): Promise<void> {
     settingsWrites++
@@ -114,6 +116,38 @@
   const providerId = $derived(place?.section === 'credentials' ? place.provider : undefined)
   const serverId = $derived(place?.section === 'mcp' ? place.serverId : undefined)
   const titleId = $props.id()
+  const parent = $derived.by((): { label: string; route: SettingsRoute; item?: string } => {
+    if (agentId)
+      return { label: 'エージェントの一覧へ戻る', route: { section: 'agents' }, item: agentId }
+    if (providerId)
+      return { label: '認証情報の一覧へ戻る', route: { section: 'credentials' }, item: providerId }
+    if (serverId)
+      return { label: 'MCP サーバーの一覧へ戻る', route: { section: 'mcp' }, item: serverId }
+    return { label: '設定の項目へ戻る', route: {} }
+  })
+
+  let content: HTMLDivElement | undefined
+  let heading = $state<HTMLHeadingElement>()
+  const menu: Partial<Record<Section, HTMLButtonElement | null>> = {}
+  let previous: { hash: string; section: Section | undefined; item: string | undefined } | undefined
+  watch(
+    () => route && settingsHash(route),
+    (hash) => {
+      const from = previous
+      if (!hash) {
+        previous = undefined
+        lists.reset()
+        return
+      }
+      previous = { hash, section, item: parent.item }
+      if (from?.hash === hash) return
+      content?.scrollTo({ top: 0 })
+      if (!from) return
+      if (!section && from.section) menu[from.section]?.focus()
+      else heading?.focus({ preventScroll: true })
+      lists.returnTo(from.section === section && !parent.item ? from.item : undefined)
+    },
+  )
 
   const registry = $derived(
     open ? registryRevision(workspaceSaves, observedAgents ?? []) : undefined,
@@ -208,7 +242,7 @@
     <nav
       aria-label="設定の項目"
       class={cn(
-        'flex w-full shrink-0 flex-col gap-1 overflow-y-auto bg-sidebar p-3 md:w-56 md:border-e',
+        'flex w-full shrink-0 scrollbar-thin flex-col gap-1 overflow-y-auto overscroll-contain bg-sidebar p-3 md:w-56 md:border-e',
         section !== undefined && 'max-md:hidden',
       )}
     >
@@ -219,6 +253,7 @@
           <li>
             <Button
               variant="ghost"
+              bind:ref={() => menu[item] ?? null, (element) => (menu[item] = element)}
               class={navItem}
               aria-current={item === section ? 'true' : undefined}
               autofocus={item === section}
@@ -242,113 +277,114 @@
       class={cn('flex min-w-0 flex-1 flex-col', section === undefined && 'max-md:hidden')}
     >
       <header class="flex h-14 shrink-0 items-center gap-2 border-b ps-3 pe-14 md:ps-6">
-        {#if agentId}
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="エージェントの一覧へ戻る"
-            onclick={() => show({ section: 'agents' })}
-          >
-            <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
-          </Button>
-        {:else if providerId}
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="認証情報の一覧へ戻る"
-            onclick={() => show({ section: 'credentials' })}
-          >
-            <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
-          </Button>
-        {:else if serverId}
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="MCP サーバーの一覧へ戻る"
-            onclick={() => show({ section: 'mcp' })}
-          >
-            <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
-          </Button>
-        {:else}
-          <Button
-            variant="ghost"
-            size="icon"
-            class="md:hidden"
-            aria-label="設定の項目へ戻る"
-            onclick={() => show({})}
-          >
-            <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
-          </Button>
-        {/if}
+        <Button
+          variant="ghost"
+          size="icon"
+          class={parent.item ? undefined : 'md:hidden'}
+          aria-label={parent.label}
+          onclick={() => show(parent.route)}
+        >
+          <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
+        </Button>
         {#if section}
-          <h3 id={titleId} class="type-lg truncate font-semibold">{SECTION_WORDS[section]}</h3>
+          <h3 bind:this={heading} id={titleId} tabindex="-1" class="type-lg truncate font-semibold">
+            {SECTION_WORDS[section]}
+          </h3>
         {/if}
       </header>
-      <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
+      <div
+        bind:this={content}
+        class="relative min-h-0 min-w-0 flex-1 scrollbar-thin overflow-y-auto overscroll-contain p-4 md:p-6"
+      >
         {#if place}
-          {#key panelAttempt}
-            {#await import('./panels.js')}
-              <p role="status" class="text-sm text-muted-foreground">読み込み中…</p>
-            {:then panels}
-              {#if agentId}
-                {#key agentId}
-                  <panels.AgentDetail
+          {#if agentId}
+            {#key agentId}
+              <SettingsPanel load={panels.agent}>
+                {#snippet children(Panel)}
+                  <Panel
                     {agentId}
                     {configDraft}
                     onconfigsettled={configSettled}
                     onchanged={agentChanged}
                   />
-                {/key}
-              {:else if section === 'agents'}
-                <panels.AgentsPanel
+                {/snippet}
+              </SettingsPanel>
+            {/key}
+          {:else if section === 'agents'}
+            <SettingsPanel load={panels.agents}>
+              {#snippet children(Panel)}
+                <Panel
+                  {lists}
                   onchanged={agentChanged}
                   onopen={(id) => show({ section: 'agents', agentId: id })}
                 />
-              {:else if providerId && open}
-                {#key providerId}
-                  <panels.ProviderDetail
+              {/snippet}
+            </SettingsPanel>
+          {:else if providerId && open}
+            {#key providerId}
+              <SettingsPanel load={panels.provider}>
+                {#snippet children(Panel)}
+                  <Panel
                     provider={providerId}
                     {session}
                     {registrationId}
                     onsettled={credentialSettled}
                   />
-                {/key}
-              {:else if section === 'credentials' && open}
-                <panels.CredentialsPanel
+                {/snippet}
+              </SettingsPanel>
+            {/key}
+          {:else if section === 'credentials' && open}
+            <SettingsPanel load={panels.credentials}>
+              {#snippet children(Panel)}
+                <Panel
+                  {lists}
                   {registrationId}
                   onsettled={credentialSettled}
                   onopen={(id) => show({ section: 'credentials', provider: id })}
                 />
-              {:else if serverId && open}
-                {#key serverId}
-                  <panels.McpServerDetail
+              {/snippet}
+            </SettingsPanel>
+          {:else if serverId && open}
+            {#key serverId}
+              <SettingsPanel load={panels.server}>
+                {#snippet children(Panel)}
+                  <Panel
                     {serverId}
                     onchanged={mcpSettled}
                     ondeleted={() => show({ section: 'mcp' })}
                   />
-                {/key}
-              {:else if section === 'mcp' && open}
-                <panels.McpPanel
+                {/snippet}
+              </SettingsPanel>
+            {/key}
+          {:else if section === 'mcp' && open}
+            <SettingsPanel load={panels.mcp}>
+              {#snippet children(Panel)}
+                <Panel
+                  {lists}
                   onchanged={mcpSettled}
                   onopen={(id) => show({ section: 'mcp', serverId: id })}
                 />
-              {:else if section === 'usage'}
-                <panels.UsagePanel visible={open} />
-              {:else if section === 'audit'}
-                <panels.AuditPanel
-                  visibleRevision={open ? workspaceSaves + settingsWrites : undefined}
-                />
-              {:else if section === 'consistency'}
-                <panels.ConsistencyPanel onsettled={consistencySettled} />
-              {/if}
-            {:catch error}
-              <ReadFailed
-                title="設定画面を読み込めませんでした"
-                {error}
-                onretry={() => panelAttempt++}
-              />
-            {/await}
-          {/key}
+              {/snippet}
+            </SettingsPanel>
+          {:else if section === 'usage'}
+            <SettingsPanel load={panels.usage}>
+              {#snippet children(Panel)}
+                <Panel visible={open} />
+              {/snippet}
+            </SettingsPanel>
+          {:else if section === 'audit'}
+            <SettingsPanel load={panels.audit}>
+              {#snippet children(Panel)}
+                <Panel visibleRevision={open ? workspaceSaves + settingsWrites : undefined} />
+              {/snippet}
+            </SettingsPanel>
+          {:else if section === 'consistency'}
+            <SettingsPanel load={panels.consistency}>
+              {#snippet children(Panel)}
+                <Panel onsettled={consistencySettled} />
+              {/snippet}
+            </SettingsPanel>
+          {/if}
         {/if}
       </div>
     </section>

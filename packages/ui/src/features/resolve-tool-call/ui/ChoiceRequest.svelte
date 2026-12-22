@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button } from '#shared/ui/button/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
+  import { ChoiceOption } from '#shared/ui/choice-option/index.js'
   import type { ChoicePrompt, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let {
@@ -39,8 +40,8 @@
   class="flex w-full max-w-message min-w-0 flex-col gap-2 rounded-2xl border bg-card p-4 shadow-sm"
 >
   <legend class="sr-only">{instructions ? '指示文に追加する内容' : '回答の選択'}</legend>
-  <div class="flex items-center justify-between gap-2">
-    <div>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="min-w-0 flex-1 basis-48">
       <p class="text-sm font-semibold">
         {instructions ? 'どれを指示文に追加しますか？' : 'どれを選びますか？'}
       </p>
@@ -57,9 +58,7 @@
     </Button>
   </div>
   {#each prompt.choices as choice, i (i)}
-    <label
-      class="flex cursor-pointer items-start gap-3 rounded-lg p-2 text-sm hover:bg-muted has-checked:bg-muted"
-    >
+    <ChoiceOption label={choice.label} detail={choice.detail}>
       <Checkbox
         class="mt-0.5"
         checked={selected.includes(i)}
@@ -68,14 +67,7 @@
             ? [...selected, i]
             : selected.filter((item) => item !== i))}
       />
-      <span class="min-w-0 wrap-anywhere">
-        <strong>{choice.label}</strong><span
-          class="block whitespace-pre-wrap text-muted-foreground"
-        >
-          {choice.detail}
-        </span>
-      </span>
-    </label>
+    </ChoiceOption>
   {/each}
   <div class="flex flex-wrap justify-end gap-2 border-t pt-3">
     <Button variant="ghost" size="sm" onclick={() => void submit('deny')}>今回は見送る</Button>

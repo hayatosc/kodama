@@ -39,7 +39,7 @@ function taskKey(agentId: string, slug: string): string {
 }
 
 export async function visibleTasks(db: MemoryDb, agentId: string): Promise<VisibleTask[]> {
-  const rows = await listVisibleTaskRows(db, agentId, TASK_LIST_LIMIT)
+  const rows = await listVisibleTaskRows(db, agentId, { limit: TASK_LIST_LIMIT })
   const tasks: VisibleTask[] = []
   for (const row of rows) {
     if (row.status === 'in_progress' || row.status === 'blocked') {

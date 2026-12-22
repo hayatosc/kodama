@@ -1,4 +1,6 @@
-import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
+import { formatToolActivity, type McpToolDisplayMap } from '#shared/lib/mcp.js'
+import { preview } from '#shared/lib/preview.js'
+import { resolveTarget } from './agent-reference.js'
 import {
   activityOf,
   answeringRecipient,
@@ -25,19 +27,6 @@ const TRANSIENT: ReadonlySet<RunState> = new Set(['running', 'queued', 'error'])
 
 const RESTING: ReadonlySet<AgentPose> = new Set(['idle', 'live', 'sleep', 'worried', 'paused'])
 
-export function resolveTarget<Row extends Pick<SidebarAgent, 'agentId' | 'slug'>>(
-  agents: readonly Row[],
-  target: string,
-): Row | undefined {
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-  if (uuid.test(target)) return agents.find((agent) => agent.agentId === target)
-  const prefix = target.length >= 4 && /^[0-9a-f-]+$/.test(target)
-  const matches = agents.filter(
-    (agent) => agent.slug === target || (prefix && agent.agentId.startsWith(target)),
-  )
-  return matches.length === 1 ? matches[0] : undefined
-}
-
 function targetOf(args: unknown): string | undefined {
   if (typeof args !== 'object' || args === null || !('target' in args)) return undefined
   return typeof args.target === 'string' ? args.target : undefined
@@ -46,7 +35,7 @@ function targetOf(args: unknown): string | undefined {
 function lastReply(items: readonly TurnItem[]): string | undefined {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index]
-    if (item?.kind === 'assistant') return item.text.trim().split('\n')[0]
+    if (item?.kind === 'assistant') return preview(item.text)
   }
   return undefined
 }
@@ -55,7 +44,7 @@ export function createLiveWorkspace(
   registry: () => readonly SidebarAgent[],
   clock: () => number = Date.now,
   onapprovals: (agentId: string) => void = () => {},
-  references: () => readonly Pick<SidebarAgent, 'agentId' | 'slug'>[] = registry,
+  references: () => readonly Pick<SidebarAgent, 'agentId'>[] = registry,
   onstalled?: () => void,
   mcpTools?: () => McpToolDisplayMap | undefined,
 ) {
@@ -163,8 +152,8 @@ export function createLiveWorkspace(
       latest:
         activityOf(
           live,
-          (target) => recipient(target)?.displayName ?? target,
-          (name) => formatToolDisplayName(name, mcpTools?.()),
+          (target) => recipient(target)?.displayName,
+          (name) => formatToolActivity(name, mcpTools?.()),
         ) ??
         lastReply(live.items) ??
         row.latest,
@@ -202,14 +191,21 @@ export function createLiveWorkspace(
       now = clock()
       fly(agentId, item)
       reconcileLabels(agentId, item)
-      lives[agentId] = applyEvent(lives[agentId] ?? emptyLive(), item, now)
+      const current = lives[agentId]
+      const next = applyEvent(current ?? emptyLive(), item, now)
+      if (current && (item.type === 'message_start' || item.type === 'message_update')) {
+        current.draft = next.draft
+      } else {
+        lives[agentId] = next
+      }
       if (item.type === 'snapshot') {
         for (const entry of item.entries) {
           for (const message of entry.model ?? []) {
             if (message.timestamp > (lastAt[agentId] ?? 0)) lastAt[agentId] = message.timestamp
           }
         }
-      } else lastAt[agentId] = now
+      } else if (item.type !== 'submission' || item.record.status !== 'unanswered')
+        lastAt[agentId] = now
       wake()
       if (changesApprovals(item)) onapprovals(agentId)
     },

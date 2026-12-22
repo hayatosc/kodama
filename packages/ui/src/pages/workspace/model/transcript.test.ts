@@ -12,12 +12,10 @@ import {
 } from '#testing/events.js'
 import {
   activityOf,
-  contactOutcome,
-  contactRecipient,
   failed,
   applyEvent,
   approvalSlots,
-  transcriptItems,
+  transcriptView,
   emptyLive,
   FLASH_MS,
   lookOf,
@@ -61,12 +59,17 @@ test('promotes paced reports only after their batch dispatch and keeps a repeate
   for (const state of [
     play([event.entry(sent)], 2000, live),
     play([event.snapshot([...entries, sent])]),
-  ])
-    expect(transcriptItems(state)).toMatchObject([
+  ]) {
+    const { items, reports } = transcriptView(state)
+    expect(reports.size).toBe(2)
+    expect(reports.get(1)?.entryKey).toBe('e2.0')
+    expect(reports.get(2)?.entryKey).toBe('e8.0')
+    expect(items).toMatchObject([
       { kind: 'assistant', text: 'Report 1' },
       { kind: 'tool' },
       { kind: 'assistant', text: 'Report 2' },
     ])
+  }
 })
 
 test('renders each dispatched report once on live delivery and replay', () => {
@@ -86,7 +89,7 @@ test('renders each dispatched report once on live delivery and replay', () => {
   const live = play(entries.map((entry) => event.entry(entry)))
   const replay = play([event.snapshot(entries)], 2000, live)
   for (const state of [live, replay]) {
-    expect(transcriptItems(state)).toMatchObject([
+    expect(transcriptView(state).items).toMatchObject([
       { kind: 'scheduled' },
       { kind: 'assistant', text: 'First' },
       { kind: 'scheduled' },
@@ -106,7 +109,7 @@ test.each(['pending', 'expired', 'failed'])(
         }),
       ]),
     ])
-    expect(transcriptItems(live)).toMatchObject([{ kind: 'tool' }])
+    expect(transcriptView(live).items).toMatchObject([{ kind: 'tool' }])
   },
 )
 
@@ -183,7 +186,15 @@ test('prefers current expiry over an earlier approval event', () => {
   const live = emptyLive()
   const approvalId = 'request'
   live.items.push(
-    { kind: 'tool', key: 'tool', entryId: 1, toolCallId: 'call', name: 'save', args: {} },
+    {
+      kind: 'tool',
+      key: 'tool',
+      timestamp: 0,
+      entryId: 1,
+      toolCallId: 'call',
+      name: 'save',
+      args: {},
+    },
     {
       kind: 'event',
       key: 'event',
@@ -238,17 +249,6 @@ test('shows only actual changes in the memory chat', () => {
   ])
 })
 
-describe('contactOutcome', () => {
-  test('uses the persisted peer outcome, not merely a nonempty result', () => {
-    expect(contactOutcome('{"status":"answered","answer":"yes"}')).toBe('返信あり')
-    expect(contactOutcome('{"status":"pending"}')).toBe('返信待ち')
-    expect(contactOutcome('{"status":"failed"}')).toBe('連絡失敗')
-    expect(contactOutcome('{"status":"unanswered"}')).toBe('返信なし')
-    expect(contactOutcome('other tool output')).toBeUndefined()
-    expect(contactRecipient('{"status":"answered","agentId":"original"}')).toBe('original')
-  })
-})
-
 describe('applyEvent', () => {
   test('a snapshot replaces the state with its entries, run, and inbox', () => {
     const before = play([event.runStart(1), event.thinking('考え中')])
@@ -263,7 +263,7 @@ describe('applyEvent', () => {
     expect(live.draft).toBeUndefined()
     expect(live.inbox).toEqual([{ id: 4, mode: 'followUp' }])
     expect(live.items).toEqual([
-      { kind: 'user', key: 'e1', entryId: 1, text: 'まとめて' },
+      { kind: 'user', key: 'e1', entryId: 1, text: 'まとめて', timestamp: 0 },
       { kind: 'assistant', key: 'e2.0', entryId: 2, text: '了解' },
     ])
   })
@@ -370,6 +370,7 @@ describe('applyEvent', () => {
       {
         kind: 'tool',
         key: 'e2.0',
+        timestamp: 0,
         entryId: 2,
         toolCallId: 't1',
         name: 'web_search',
@@ -391,9 +392,10 @@ describe('applyEvent', () => {
         key: 'e1',
         entryId: 1,
         senderAgentId: 'kodama-id',
+        timestamp: 0,
         text: '論文側をお願い',
       },
-      { kind: 'scheduled', key: 'e2', entryId: 2, nominalAt: 5000 },
+      { kind: 'scheduled', key: 'e2', entryId: 2, taskId: 'task-1', nominalAt: 5000 },
     ])
   })
 
@@ -534,7 +536,7 @@ describe('applyEvent on a snapshot mid-tool', () => {
     )
     expect(live.tools['e2.0']).toMatchObject({ state: 'running' })
     expect(lookOf(live, 1000)).toEqual({ pose: 'work' })
-    expect(activityOf(live)).toBe('web_fetch を実行中')
+    expect(activityOf(live)).toBe('ウェブページの取得中 · example.org')
   })
 })
 
@@ -543,7 +545,7 @@ describe('tool calls', () => {
     const args = { values: [null, [1, 2]], flag: null }
     const live = play([event.messageEnd(assistantEntry(2, [block.toolCall('t1', 'x', args)]))])
     expect(live.items).toEqual([
-      { kind: 'tool', key: 'e2.0', entryId: 2, toolCallId: 't1', name: 'x', args },
+      { kind: 'tool', key: 'e2.0', timestamp: 0, entryId: 2, toolCallId: 't1', name: 'x', args },
     ])
   })
 
@@ -724,14 +726,47 @@ describe('lookOf', () => {
 })
 
 describe('activityOf', () => {
-  test('names the running tool, then writing, then the latest thought', () => {
+  test('names the active request until a tool or a reply takes over', () => {
+    const request = userEntry(1, '**来週の資料を準備して**\n添付のファイルを参考に')
+    const thinking = assistantEntry(2, [block.thinking('internal')])
+    const show = (rows: Parameters<typeof event.snapshot>[0]) =>
+      activityOf(play([event.snapshot(rows, { running: true })]))
+    expect(show([request, thinking])).toBe('来週の資料を準備して')
+    expect(show([request, scheduledEntry(3, 'task-id', 1234), thinking])).toBe(
+      '予約したタスクを実行中',
+    )
+    const search = block.toolCall('t1', 'web_search', { query: '会場の開館時間' })
+    expect(
+      activityOf(
+        play([
+          event.snapshot([request, assistantEntry(2, [search])], {
+            running: true,
+            tools: [['t1', 'web_search']],
+          }),
+        ]),
+      ),
+    ).toBe('ウェブ検索中 · 会場の開館時間')
+    const fetch = block.toolCall('t1', 'web_fetch', { url: 'https://example.org/private?q=omit' })
+    expect(
+      activityOf(
+        play([
+          event.snapshot([request, assistantEntry(2, [fetch])], {
+            running: true,
+            tools: [['t1', 'web_fetch']],
+          }),
+        ]),
+      ),
+    ).toBe('ウェブページの取得中 · example.org')
+  })
+
+  test('names the running tool, then writing, then a neutral fallback', () => {
     expect(activityOf(emptyLive())).toBeUndefined()
     const tool = play([
       event.runStart(1),
       event.messageEnd(assistantEntry(2, [block.toolCall('t1', 'web_fetch', {})])),
       event.toolStart('t1', 'web_fetch', {}),
     ])
-    expect(activityOf(tool)).toBe('web_fetch を実行中')
+    expect(activityOf(tool)).toBe('ウェブページの取得中')
     const mcpTool = play([
       event.runStart(1),
       event.messageEnd(
@@ -742,7 +777,7 @@ describe('activityOf', () => {
       event.toolStart('m1', 'mcp_7247a06065503c3b0129_774192c5999b604182bb', {}),
     ])
     expect(activityOf(mcpTool)).toBe('MCP ツール を実行中')
-    expect(activityOf(mcpTool, undefined, () => 'Linear / list_issues')).toBe(
+    expect(activityOf(mcpTool, undefined, () => 'Linear / list_issues を実行中')).toBe(
       'Linear / list_issues を実行中',
     )
     const contact = play([
@@ -759,7 +794,7 @@ describe('activityOf', () => {
     )
     expect(
       activityOf(play([event.runStart(1), event.thinking('一行目\n公式と突き合わせ中')])),
-    ).toBe('公式と突き合わせ中')
+    ).toBe('考えています')
     expect(activityOf(play([event.runStart(1)]))).toBe('考えています')
   })
 })

@@ -21,7 +21,6 @@ export interface AgentRow {
   objectName: string
   kind: (typeof AGENT_KINDS)[number]
   displayName: string
-  slug: string | null
   status: (typeof AGENT_STATUSES)[number]
   purgeState: (typeof PURGE_STATES)[number] | null
   purgeAfter: number | null
@@ -46,7 +45,6 @@ export function parseAgentRow(row: {
   objectName: string
   kind: string
   displayName: string
-  slug: string | null
   status: string
   purgeState: string | null
   purgeAfter: number | null

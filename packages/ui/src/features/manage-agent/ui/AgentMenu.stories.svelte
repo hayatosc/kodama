@@ -3,6 +3,7 @@
   import { fn } from 'storybook/test'
   import { agentRows } from '#testing/settings.js'
   import AgentMenu from './AgentMenu.svelte'
+  import type { AgentMenuTarget } from './agent-menu.js'
 
   const { Story } = defineMeta({
     title: 'Kodama/AgentMenu',
@@ -27,7 +28,7 @@
   const menuAgentId = agent.agentId
   const dedicatedAgentId = dedicatedAgent.agentId
 
-  let menu = $state<{ agentId: string; x: number; y: number } | null>(null)
+  let menu = $state<AgentMenuTarget | null>(null)
   const onclose = fn(() => {
     menu = null
   })
@@ -36,8 +37,7 @@
 
   function openMenu(event: MouseEvent, agentId = menuAgentId): void {
     if (!(event.currentTarget instanceof HTMLElement)) return
-    const rect = event.currentTarget.getBoundingClientRect()
-    menu = { agentId, x: rect.left, y: rect.bottom + 4 }
+    menu = { agentId, trigger: event.currentTarget }
   }
 </script>
 
@@ -60,15 +60,10 @@
   }}
 >
   <div class="flex h-64 items-start p-8">
-    <button
-      id="menu-trigger"
-      type="button"
-      class="rounded-lg border px-3 py-2 text-sm"
-      onclick={openMenu}
-    >
+    <button type="button" class="rounded-lg border px-3 py-2 text-sm" onclick={openMenu}>
       操作を開く
     </button>
-    <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} triggerId="menu-trigger" />
+    <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} />
   </div>
 </Story>
 

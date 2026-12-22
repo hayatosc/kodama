@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import { expect, userEvent, within } from 'storybook/test'
+  import { formatToolDisplayName } from '#shared/lib/mcp.js'
   import ToolCall from './ToolCall.svelte'
 
   const fetchedPage = `# Alarms
@@ -28,7 +29,7 @@ Each Durable Object can have one alarm set at a time.`
     component: ToolCall,
     tags: ['autodocs'],
     args: {
-      name: 'history_search',
+      name: formatToolDisplayName('history_search'),
       summary: '4 件',
       state: 'done',
       durationMs: 400,
@@ -58,7 +59,9 @@ Each Durable Object can have one alarm set at a time.`
 <Story
   name="Default"
   play={async ({ canvas }) => {
-    await userEvent.click(canvas.getByText('history_search'))
+    const tool = canvas.getByText('履歴の検索')
+    await expect(tool.closest('summary')).toHaveTextContent('履歴の検索 · 4 件')
+    await userEvent.click(tool)
     await expect(canvas.getByText(/アラームの再試行について/)).toBeVisible()
   }}
 />
@@ -79,13 +82,20 @@ Each Durable Object can have one alarm set at a time.`
     if (!details) throw new Error('Expected second tool call details')
     const scoped = within(details)
     const showAll = await scoped.findByRole('button', { name: 'すべて表示' })
-    await userEvent.click(showAll)
-    await expect(scoped.getByRole('button', { name: '折りたたむ' })).toBeVisible()
+    const result = scoped.getByText(/Each Durable Object/)
+    await expect(result.scrollHeight).toBeGreaterThan(result.clientHeight)
+    showAll.focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(result.scrollHeight).toBe(result.clientHeight)
+    await expect(scoped.getByRole('button', { name: '折りたたむ' })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(result.scrollHeight).toBeGreaterThan(result.clientHeight)
+    await expect(showAll).toHaveFocus()
   }}
 >
   <div class="mx-auto flex max-w-message flex-col gap-3">
     <ToolCall
-      name="web_search"
+      name={formatToolDisplayName('web_search')}
       summary="&quot;Durable Objects alarms&quot;"
       state="done"
       durationMs={2_100}
@@ -95,7 +105,7 @@ Each Durable Object can have one alarm set at a time.`
       open
     />
     <ToolCall
-      name="web_fetch"
+      name={formatToolDisplayName('web_fetch')}
       summary="developers.cloudflare.com/…/alarms"
       state="done"
       durationMs={900}
@@ -105,7 +115,7 @@ Each Durable Object can have one alarm set at a time.`
       open
     />
     <ToolCall
-      name="contact_agent"
+      name={formatToolDisplayName('contact_agent')}
       summary="research に依頼中"
       state="running"
       durationMs={12_000}
@@ -113,12 +123,12 @@ Each Durable Object can have one alarm set at a time.`
       open
     />
     <ToolCall
-      name="web_fetch"
-      summary="403 Forbidden"
+      name={formatToolDisplayName('web_fetch')}
+      summary="アクセスできませんでした"
       state="error"
       durationMs={800}
       args={{ url: 'https://example.com/paper.pdf' }}
-      error="403 Forbidden"
+      error="このページを開く権限がありません。アカウントのアクセス権を確認してください。"
       open
     />
   </div>

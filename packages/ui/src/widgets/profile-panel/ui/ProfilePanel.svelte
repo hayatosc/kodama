@@ -1,43 +1,25 @@
 <script lang="ts">
-  import { Check, Pencil, Search, X } from '@lucide/svelte'
+  import { Check, Pencil, X } from '@lucide/svelte'
   import { tick } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
   import { ActivityFeed, type ActivityItem } from '#entities/activity/index.js'
   import { AgentAvatar, StatusBadge } from '#entities/agent/index.js'
   import { DISPLAY_NAME_MAX_LENGTH } from '#features/manage-agent/index.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
-  import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Combobox, type ComboboxOption } from '#shared/ui/combobox/index.js'
-  import * as InputGroup from '#shared/ui/input-group/index.js'
+  import * as Drawer from '#shared/ui/drawer/index.js'
   import { Input } from '#shared/ui/input/index.js'
-  import * as RadioGroup from '#shared/ui/radio-group/index.js'
   import * as SettingsList from '#shared/ui/settings-list/index.js'
-  import { Switch } from '#shared/ui/switch/index.js'
   import * as Tabs from '#shared/ui/tabs/index.js'
-  import {
-    capabilityRows,
-    confirmation,
-    CONFIRMATIONS,
-    setConfirmation,
-    toggleCapability,
-  } from '../model/capabilities.js'
-  import {
-    MEMORY_KIND_WORDS,
-    MEMORY_ORIGIN_WORDS,
-    currentTasks,
-    filterMemories,
-    formatMemoryDate,
-    formatNextRun,
-    formatRule,
-    nextRun,
-    taskLabel,
-    type AgentTool,
-    type ProfileAgent,
-  } from '../model/profile.js'
+  import { toggleTool } from '../model/capabilities.js'
+  import { type AgentTool, type ProfileAgent } from '../model/profile.js'
+  import AgentCapabilities from './AgentCapabilities.svelte'
+  import AgentMemories from './AgentMemories.svelte'
+  import UpcomingTasks from './UpcomingTasks.svelte'
   import type { MemoryView, ScheduledTaskView } from '@kodama/agents/protocol'
-  import type { Snippet } from 'svelte'
 
   let {
     agent,
@@ -49,6 +31,9 @@
     activity,
     memories,
     moreMemories = false,
+    memoryState = 'ready',
+    onmemoryopen,
+    retryMemory,
     operationsState = 'ready',
     retryOperations,
     tools = $bindable([]),
@@ -57,10 +42,12 @@
     saveConflict = false,
     onresolveconflict,
     onrename,
+    onrequest,
     retrySave,
     tab = $bindable('details'),
-    sheet = false,
-    close,
+    presentation = 'inline',
+    open = $bindable(false),
+    onclose,
     now = new Date(),
     class: className,
   }: {
@@ -73,6 +60,9 @@
     activity: readonly ActivityItem[]
     memories: readonly MemoryView[]
     moreMemories?: boolean
+    memoryState?: 'ready' | 'loading' | 'error'
+    onmemoryopen?: () => () => void
+    retryMemory?: () => void
     operationsState?: 'ready' | 'loading' | 'error' | 'unsupported'
     retryOperations?: () => void
     tools?: AgentTool[]
@@ -80,173 +70,343 @@
     modelUnavailable?: boolean
     saveConflict?: boolean
     onresolveconflict?: (keep: boolean) => void
+    onrequest?: (key: string) => void
     onrename?: (displayName: string) => Promise<boolean>
     retrySave?: (() => void) | undefined
     tab?: 'details' | 'memory' | 'tools'
-    sheet?: boolean
-    close?: Snippet
+    presentation?: 'inline' | 'drawer' | 'sheet'
+    open?: boolean
+    onclose?: () => void
     now?: Date
     class?: string
   } = $props()
 
   const id = $props.id()
+  const sheet = $derived(presentation === 'sheet')
+  const tabState = $derived(
+    tab === 'memory' ? memoryState : tab === 'details' ? operationsState : 'ready',
+  )
+
+  const agentId = $derived(agent.agentId)
+  const viewingMemory = $derived(tab === 'memory' && (!sheet || open))
+  watch(
+    () => viewingMemory,
+    (visible) => (visible ? onmemoryopen?.() : undefined),
+  )
 
   let query = $state('')
+  let memorySearch: HTMLInputElement | null = $state(null)
   let renaming = $state(false)
   let renameDraft = $state('')
-  let renameSaving = $state(false)
+  let savingIdentity = $state<string>()
+  const renameSaving = $derived(savingIdentity !== undefined)
   let renameInput: HTMLInputElement | null = $state(null)
+  let renameButton: HTMLButtonElement | null = $state(null)
   let renameSession = 0
-
-  const agentDisplayName = $derived(agent.displayName)
-  const agentIdentityKey = $derived(`${agent.slug ?? ''}\u0000${agent.displayName}`)
+  let allTasks = $state(false)
+  let content: HTMLDivElement | undefined = $state()
+  const short = new MediaQuery('(height < 34rem)')
+  const compactHeader = $derived(sheet || short.current)
+  const contentClass =
+    'relative min-h-0 scrollbar-thin overflow-y-auto overscroll-contain px-4 pb-4'
+  const tabClass =
+    'min-w-0 flex-1 justify-center px-1 pointer-coarse:h-10 data-[state=active]:bg-background data-[state=active]:shadow-sm data-[state=active]:after:border-0'
 
   watch(
-    () => agentIdentityKey,
+    () => agentId,
     () => {
-      renameSession += 1
-      renaming = false
-      renameSaving = false
+      query = ''
+      allTasks = false
     },
   )
 
-  async function startRename(): Promise<void> {
-    if (!onrename) return
-    renameSession += 1
-    renameSaving = false
-    renameDraft = agentDisplayName
-    renaming = true
-    await tick()
-    renameInput?.focus()
-    renameInput?.select()
-  }
+  watch(
+    () => [agentId, tab],
+    () => {
+      content?.scrollTo({ top: 0 })
+    },
+  )
 
-  function cancelRename(): void {
+  const agentDisplayName = $derived(agent.displayName)
+  const agentIdentityKey = $derived(`${agentId}\u0000${agent.displayName}`)
+
+  function clearRename(): void {
     renameSession += 1
     renaming = false
-    renameSaving = false
+    savingIdentity = undefined
+  }
+
+  watch(
+    () => agentIdentityKey,
+    (identity) => {
+      if (identity !== savingIdentity) clearRename()
+    },
+  )
+  watch(
+    () => open,
+    (visible) => {
+      if (!visible && presentation !== 'inline') clearRename()
+    },
+  )
+
+  async function focusEditor(select = false): Promise<void> {
+    await tick()
+    const input = renaming ? renameInput : memorySearch
+    if (!input || (!select && input === document.activeElement)) return
+    input.focus()
+    if (select) input.select()
+    else input.setSelectionRange(input.value.length, input.value.length)
+  }
+
+  watch(
+    () => [presentation, compactHeader],
+    () => {
+      if (open && (renaming || (tab === 'memory' && query))) void focusEditor()
+    },
+  )
+
+  function startRename(): void {
+    if (!onrename) return
+    renameSession += 1
+    savingIdentity = undefined
+    renameDraft = agentDisplayName
+    renaming = true
+    void focusEditor(true)
+  }
+
+  async function cancelRename(): Promise<void> {
+    if (renameSaving) return
+    clearRename()
+    await tick()
+    renameButton?.focus()
   }
 
   async function submitRename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     if (!onrename || renameSaving) return
     const trimmed = renameDraft.trim()
-    if (!trimmed || trimmed === agentDisplayName) {
-      renaming = false
-      return
-    }
+    if (!trimmed || trimmed === agentDisplayName) return
     const currentSession = renameSession
-    renameSaving = true
+    savingIdentity = `${agentId}\u0000${trimmed}`
     try {
       const ok = await onrename(trimmed)
-      if (ok && renameSession === currentSession) renaming = false
+      if (ok && renameSession === currentSession) {
+        renaming = false
+        await tick()
+        renameButton?.focus()
+      }
     } finally {
-      if (renameSession === currentSession) renameSaving = false
+      if (renameSession === currentSession) savingIdentity = undefined
     }
   }
 
-  const shownMemories = $derived(filterMemories(memories, query))
-  const shownTasks = $derived(currentTasks(tasks))
-  const next = $derived(nextRun(tasks))
   const blocked = $derived(disabled || modelUnavailable || operationsState === 'unsupported')
-  const capabilities = $derived(capabilityRows(tools))
-  const policy = $derived(confirmation(tools))
   const remember = $derived(tools.find((item) => item.name === 'remember'))
-  const registration = $derived(tools.find((item) => item.name === 'mcp_registration'))
-  const assignments = $derived(tools.filter((item) => item.external))
 </script>
 
-<svelte:element
-  this={sheet ? 'div' : 'aside'}
-  aria-label={sheet ? undefined : 'エージェントの詳細'}
-  data-slot="profile-panel"
-  data-sheet={sheet || undefined}
-  class={cn(
-    'flex flex-col',
-    sheet ? 'gap-3' : 'h-full w-panel gap-4 overflow-y-auto border-s bg-background p-4',
-    className,
-  )}
->
-  {#snippet nameDisplay(centered: boolean)}
-    {#if renaming}
-      <form
-        class={cn('flex items-center gap-1', centered ? 'w-full justify-center px-2' : 'w-full')}
-        onsubmit={submitRename}
-      >
-        <Input
-          bind:ref={renameInput}
-          bind:value={renameDraft}
-          aria-label="エージェント名"
-          class="h-8 min-w-0 flex-1 text-sm"
-          maxlength={DISPLAY_NAME_MAX_LENGTH}
-          readonly={renameSaving}
-          onkeydown={(event) => {
-            if (event.key === 'Escape') cancelRename()
-          }}
-        />
-        <Button
-          type="submit"
-          variant="ghost"
-          size="icon-sm"
-          class="shrink-0 rounded-full"
-          aria-label="名前を保存"
-          disabled={renameSaving || renameDraft.trim() === ''}
+{#if presentation === 'inline'}
+  {@render panel()}
+{:else}
+  <Drawer.Root bind:open>
+    <Drawer.Content
+      side={sheet ? 'bottom' : 'right'}
+      aria-label={`${agent.displayName} の詳細`}
+      showCloseButton={false}
+      {onclose}
+      class={cn(
+        sheet
+          ? 'overflow-hidden rounded-t-3xl pt-3 pr-(--safe-right) pl-(--safe-left) open:gap-2'
+          : 'w-panel overflow-hidden p-0',
+        sheet && operationsState !== 'unsupported' && 'h-full',
+      )}
+    >
+      {@render panel()}
+    </Drawer.Content>
+  </Drawer.Root>
+{/if}
+
+{#snippet close()}
+  <Drawer.Close
+    variant={sheet ? 'ghost' : 'secondary'}
+    size={sheet ? 'icon' : 'icon-sm'}
+    class={sheet ? undefined : 'rounded-full'}
+    aria-label="閉じる"
+  >
+    <X aria-hidden="true" strokeWidth={1.75} />
+  </Drawer.Close>
+{/snippet}
+
+{#snippet panel()}
+  <svelte:element
+    this={sheet ? 'div' : 'aside'}
+    aria-label={sheet ? undefined : 'エージェントの詳細'}
+    data-slot="profile-panel"
+    data-sheet={sheet || undefined}
+    class={cn(
+      'flex min-h-0 min-w-0 flex-col gap-3',
+      !sheet && 'h-full w-panel border-s bg-background pt-4',
+      presentation === 'drawer' && 'w-full border-s-0',
+      className,
+    )}
+  >
+    {#snippet nameDisplay(centered: boolean)}
+      {#if renaming}
+        <form
+          class={cn('flex items-center gap-1', centered ? 'w-full justify-center px-2' : 'w-full')}
+          onsubmit={submitRename}
         >
-          <Check class="size-4" aria-hidden="true" strokeWidth={1.75} />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          class="shrink-0 rounded-full"
-          aria-label="キャンセル"
-          disabled={renameSaving}
-          onclick={cancelRename}
-        >
-          <X class="size-4" aria-hidden="true" strokeWidth={1.75} />
-        </Button>
-      </form>
-    {:else}
-      <div class={cn('flex max-w-full items-center gap-1', centered && 'justify-center')}>
-        <h2 class="type-lg min-w-0 truncate">{agent.displayName}</h2>
-        {#if onrename}
+          <Input
+            bind:ref={renameInput}
+            bind:value={renameDraft}
+            aria-label="エージェント名"
+            class="min-w-0 flex-1 text-sm pointer-coarse:text-base"
+            autocomplete="off"
+            maxlength={DISPLAY_NAME_MAX_LENGTH}
+            readonly={renameSaving}
+            onkeydown={(event) => {
+              if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {
+                event.preventDefault()
+                void cancelRename()
+              }
+            }}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="icon-sm"
+            class="shrink-0 rounded-full pointer-coarse:size-11"
+            aria-label="名前を保存"
+            disabled={renameSaving ||
+              !renameDraft.trim() ||
+              renameDraft.trim() === agentDisplayName}
+          >
+            <Check class="size-4" aria-hidden="true" strokeWidth={1.75} />
+          </Button>
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            class="size-7 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
-            aria-label={`${agent.displayName} の名前を変更`}
-            onclick={() => void startRename()}
+            class="shrink-0 rounded-full pointer-coarse:size-11"
+            aria-label="キャンセル"
+            disabled={renameSaving}
+            onclick={() => void cancelRename()}
           >
-            <Pencil class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+            <X class="size-4" aria-hidden="true" strokeWidth={1.75} />
           </Button>
+        </form>
+      {:else}
+        <div class={cn('flex max-w-full items-center gap-1', centered && 'justify-center')}>
+          <h2 class="type-lg min-w-0 truncate" title={agent.displayName}>{agent.displayName}</h2>
+          {#if onrename}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              class="size-7 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+              bind:ref={renameButton}
+              aria-label={`${agent.displayName} の名前を変更`}
+              onclick={startRename}
+            >
+              <Pencil class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+            </Button>
+          {/if}
+        </div>
+      {/if}
+    {/snippet}
+
+    {#if compactHeader}
+      <div class="mx-4 flex min-h-15 shrink-0 items-center gap-3 pt-1">
+        {#if renaming}
+          {@render nameDisplay(false)}
+        {:else}
+          <AgentAvatar {...agent.avatar} size={56} />
+          <div class="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+            {@render nameDisplay(false)}
+            <StatusBadge status={agent.status} />
+          </div>
+          {#if presentation !== 'inline'}{@render close()}{/if}
         {/if}
       </div>
-    {/if}
-  {/snippet}
-
-  {#if sheet}
-    <div class="flex items-center gap-3 pt-1">
-      <AgentAvatar {...agent.avatar} size={56} />
-      <div class="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        {@render nameDisplay(false)}
+    {:else}
+      <div class="relative mx-4 flex shrink-0 flex-col items-center gap-1.5">
+        {#if presentation !== 'inline'}
+          <div class="absolute inset-e-0 top-0">{@render close()}</div>
+        {/if}
+        <AgentAvatar {...agent.avatar} size={72} />
+        {@render nameDisplay(true)}
         <StatusBadge status={agent.status} />
       </div>
-      {@render close?.()}
-    </div>
-  {:else}
-    <div class="flex items-center justify-end gap-2">
-      {@render close?.()}
-    </div>
+    {/if}
 
-    <div class="flex flex-col items-center gap-2 pt-4">
-      <AgentAvatar {...agent.avatar} size={72} />
-      {@render nameDisplay(true)}
-      <StatusBadge status={agent.status} />
-    </div>
-  {/if}
+    {#if operationsState === 'unsupported'}
+      <div bind:this={content} class={contentClass}>
+        {@render notices()}
+        {@render modelSettings()}
+      </div>
+    {:else}
+      <Tabs.Root bind:value={tab} class="min-h-0 gap-1">
+        <Tabs.List aria-label="表示する内容" class="mx-4 shrink-0 rounded-lg bg-muted p-1">
+          <Tabs.Trigger class={tabClass} value="details">詳細</Tabs.Trigger>
+          <Tabs.Trigger class={tabClass} value="memory">記憶</Tabs.Trigger>
+          <Tabs.Trigger class={tabClass} value="tools">できること</Tabs.Trigger>
+        </Tabs.List>
+        <div bind:this={content} class={contentClass}>
+          {@render notices()}
+          {#if tabState === 'loading'}
+            <p role="status" class="px-1 pt-3 text-sm text-muted-foreground">読み込んでいます…</p>
+          {/if}
+          <Tabs.Content value="details" class="gap-4">
+            {#if operationsState === 'ready' || activity.length}
+              <section aria-labelledby={`${id}-activity`} class="flex flex-col gap-2">
+                <h3
+                  id={`${id}-activity`}
+                  class={cn(
+                    'px-1 text-xs font-semibold text-muted-foreground',
+                    activity.length && 'sr-only',
+                  )}
+                >
+                  アクティビティ
+                </h3>
+                {#key agentId}
+                  <ActivityFeed items={activity} compact {now} {onrequest} />
+                {/key}
+              </section>
+            {/if}
+            {#if operationsState === 'ready'}
+              <UpcomingTasks {tasks} {now} bind:expanded={allTasks} />
+            {/if}
+            {@render modelSettings()}
+          </Tabs.Content>
 
-  <div role="status" class="flex flex-col gap-3">
+          <Tabs.Content value="memory">
+            {#if remember}
+              <SettingsList.Root>
+                <SettingsList.SwitchRow
+                  label="会話中の記憶の保存"
+                  disabled={blocked}
+                  bind:checked={
+                    () => remember.enabled && remember.policy !== 'deny',
+                    (enabled) => (tools = toggleTool(tools, 'remember', enabled))
+                  }
+                />
+              </SettingsList.Root>
+            {/if}
+            {#if memoryState === 'ready'}
+              <AgentMemories {memories} {moreMemories} bind:query bind:searchInput={memorySearch} />
+            {/if}
+          </Tabs.Content>
+
+          <Tabs.Content value="tools" class="gap-4">
+            <AgentCapabilities bind:tools disabled={blocked} />
+          </Tabs.Content>
+        </div>
+      </Tabs.Root>
+    {/if}
+  </svelte:element>
+{/snippet}
+
+{#snippet notices()}
+  <div role="status" class="flex flex-col gap-3 has-[>div]:pt-3">
     {#if saveConflict}
       <Callout.Root>
         <Callout.Title>設定が別の場所で更新されました</Callout.Title>
@@ -264,7 +424,7 @@
       <Callout.Root variant="destructive">
         <Callout.Title>設定を自動保存できませんでした</Callout.Title>
         <div class="col-start-2 mt-2">
-          <Button size="sm" variant="secondary" onclick={retrySave}>もう一度保存</Button>
+          <Button size="sm" variant="secondary" onclick={() => retrySave?.()}>もう一度保存</Button>
         </div>
       </Callout.Root>
     {/if}
@@ -274,236 +434,47 @@
         <Callout.Description>別のモデルを選ぶまで、機能は変更できません。</Callout.Description>
       </Callout.Root>
     {/if}
-    {#if operationsState === 'error'}
+    {#if tabState === 'error'}
       <Callout.Root variant="destructive">
-        <Callout.Title>予約・アクティビティ・記憶を読み込めませんでした</Callout.Title>
+        <Callout.Title>
+          {tab === 'memory'
+            ? '記憶を読み込めませんでした'
+            : '予約と作業の進捗を読み込めませんでした'}
+        </Callout.Title>
         <div class="col-start-2 mt-2">
-          <Button size="sm" variant="secondary" onclick={retryOperations}>再読み込み</Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            onclick={() => (tab === 'memory' ? retryMemory?.() : retryOperations?.())}
+          >
+            再読み込み
+          </Button>
         </div>
       </Callout.Root>
     {/if}
   </div>
-  {#if operationsState === 'unsupported'}
-    <p class="px-1 text-sm text-muted-foreground">
-      このエージェントの予約・アクティビティ・記憶は表示できません。
-    </p>
-  {/if}
-  <Tabs.Root bind:value={tab}>
-    <Tabs.List aria-label="表示する内容">
-      <Tabs.Trigger value="details">詳細</Tabs.Trigger>
-      <Tabs.Trigger value="memory">記憶</Tabs.Trigger>
-      <Tabs.Trigger value="tools">できること</Tabs.Trigger>
-    </Tabs.List>
-
-    <Tabs.Content value="details" class="gap-4">
-      {#if !sheet && operationsState === 'ready'}
-        {@render routineList()}
-      {/if}
-      <SettingsList.Root heading="設定">
-        <SettingsList.Row label="プロバイダー">
-          <Combobox
-            label="プロバイダー"
-            options={providers}
-            variant="inline"
-            {disabled}
-            bind:value={provider}
-          />
-        </SettingsList.Row>
-        <SettingsList.Row label="モデル">
-          <Combobox
-            label="モデル"
-            options={models}
-            variant="inline"
-            mono
-            {disabled}
-            bind:value={model}
-          />
-        </SettingsList.Row>
-      </SettingsList.Root>
-      {#if sheet && operationsState === 'ready'}
-        {@render routineList()}
-      {/if}
-      {#if operationsState === 'ready'}
-        <section aria-labelledby={`${id}-activity`} class="flex flex-col gap-2">
-          <h3 id={`${id}-activity`} class="px-1 text-xs font-normal text-muted-foreground">
-            アクティビティ
-          </h3>
-          <ActivityFeed items={activity} compact {now} />
-        </section>
-      {/if}
-    </Tabs.Content>
-
-    <Tabs.Content value="memory">
-      {#if remember}
-        {@render separateSetting(remember, '会話中の記憶の保存')}
-      {/if}
-      {#if operationsState === 'ready'}
-        {#if moreMemories}
-          <p class="px-1 text-xs text-muted-foreground">
-            最新の {memories.length} 件を表示しています。検索もこの範囲が対象です。
-          </p>
-        {/if}
-        <InputGroup.Root>
-          <InputGroup.Addon><Search strokeWidth={1.75} aria-hidden="true" /></InputGroup.Addon>
-          <InputGroup.Input
-            bind:value={query}
-            type="search"
-            placeholder="記憶を検索"
-            aria-label="記憶を検索"
-          />
-        </InputGroup.Root>
-        {#if shownMemories.length > 0}
-          <ul class="flex flex-col">
-            {#each shownMemories as memory (memory.memoryId)}
-              <li class="flex flex-col gap-0.5 px-2.5 py-2">
-                <span class="type-xs flex items-center gap-2 text-muted-foreground">
-                  <Badge class="px-1.5">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
-                  <span>
-                    {MEMORY_ORIGIN_WORDS[memory.origin]} ·
-                    <time datetime={new Date(memory.createdAt).toISOString()}>
-                      {formatMemoryDate(memory.createdAt)}
-                    </time>
-                  </span>
-                </span>
-                <span class="text-sm">{memory.content}</span>
-              </li>
-            {/each}
-          </ul>
-        {:else}
-          <p class="px-2.5 py-2 text-sm text-muted-foreground" role="status">
-            {memories.length === 0
-              ? 'まだ何も覚えていません'
-              : '表示中の記憶に一致するものがありません'}
-          </p>
-        {/if}
-      {/if}
-    </Tabs.Content>
-
-    <Tabs.Content value="tools" class="gap-4">
-      {#if capabilities.length}
-        <ul class="flex flex-col divide-y">
-          {#each capabilities as row (row.label)}
-            <li class="flex min-h-11 items-center gap-2 px-1 py-2 text-sm">
-              <span class="flex-1">{row.label}</span>
-              {#if row.partial}<Badge id={`${id}-${row.names[0]}`}>一部のみ</Badge>{/if}
-              <Switch
-                aria-label={row.label}
-                aria-describedby={row.partial ? `${id}-${row.names[0]}` : undefined}
-                disabled={blocked}
-                bind:checked={
-                  () => row.checked,
-                  (enabled) => {
-                    tools = toggleCapability(tools, row.names, enabled)
-                  }
-                }
-              />
-            </li>
-          {/each}
-        </ul>
-        <section class="flex flex-col gap-1 px-1">
-          <h3 class="text-xs text-muted-foreground" id={`${id}-confirm`}>実行時の確認</h3>
-          {#if !policy}<p class="text-xs text-muted-foreground">
-              個別設定を使用中です。選ぶと上の機能に一括で適用します。
-            </p>{/if}
-          <RadioGroup.Root
-            aria-labelledby={`${id}-confirm`}
-            disabled={blocked}
-            bind:value={
-              () => policy ?? '',
-              (value) => {
-                tools = setConfirmation(tools, value)
-              }
-            }
-          >
-            {#each CONFIRMATIONS as choice (choice.value)}
-              <label class="flex min-h-9 items-center gap-2 text-sm">
-                <RadioGroup.Item value={choice.value} />{choice.label}
-              </label>
-            {/each}
-          </RadioGroup.Root>
-        </section>
-      {:else if operationsState === 'unsupported'}
-        <p class="text-sm text-muted-foreground">このエージェントの機能は変更できません。</p>
-      {/if}
-      {#if registration || assignments.length}
-        <section class="border-t pt-3" aria-labelledby={`${id}-mcp`}>
-          <h3 class="px-1 text-xs text-muted-foreground" id={`${id}-mcp`}>外部連携（MCP）</h3>
-          {#if registration}{@render separateSetting(registration, 'チャットからの登録')}{/if}
-          {#each assignments as server (server.name)}
-            {@render separateSetting(server, server.description)}
-            {#if server.enabled && server.writeConfirmation}
-              <RadioGroup.Root
-                aria-label={`${server.description}の書き込み`}
-                disabled={blocked}
-                class="flex gap-4 px-1 pb-2 text-sm"
-                bind:value={
-                  () => server.writeConfirmation ?? '',
-                  (value) => {
-                    if (value !== 'auto' && value !== 'ask') return
-                    tools = tools.map((item) =>
-                      item.name === server.name ? { ...item, writeConfirmation: value } : item,
-                    )
-                  }
-                }
-              >
-                <label class="flex min-h-9 items-center gap-2">
-                  <RadioGroup.Item value="auto" />重要な操作のみ確認
-                </label>
-                <label class="flex min-h-9 items-center gap-2">
-                  <RadioGroup.Item value="ask" />毎回確認
-                </label>
-              </RadioGroup.Root>
-            {/if}
-          {/each}
-        </section>
-      {/if}
-    </Tabs.Content>
-  </Tabs.Root>
-</svelte:element>
-
-{#snippet separateSetting(tool: AgentTool, label: string)}
-  <div class="flex min-h-11 items-center justify-between gap-2 px-1 text-sm">
-    <span class="min-w-0 wrap-anywhere">{label}</span>
-    <Switch
-      aria-label={label}
-      disabled={blocked}
-      bind:checked={
-        () => tool.enabled && tool.policy !== 'deny',
-        (enabled) => {
-          tools = tools.map((item) =>
-            item.name === tool.name
-              ? {
-                  ...item,
-                  enabled,
-                  policy: enabled && item.policy === 'deny' ? 'allow' : item.policy,
-                }
-              : item,
-          )
-        }
-      }
-    />
-  </div>
 {/snippet}
 
-{#snippet routineList()}
-  <SettingsList.Root heading="予約">
-    {#each shownTasks as task (task.taskId)}
-      <SettingsList.Value
-        label={taskLabel(task)}
-        value={task.state === 'paused'
-          ? `${formatRule(task.rule)} · 停止中`
-          : formatRule(task.rule)}
-        valueClass="text-xs"
+{#snippet modelSettings()}
+  <SettingsList.Root heading="設定">
+    <SettingsList.Row label="プロバイダー">
+      <Combobox
+        label="プロバイダー"
+        options={providers}
+        variant="inline"
+        {disabled}
+        bind:value={provider}
       />
-    {:else}
-      <SettingsList.Value label="予約はありません" value="" />
-    {/each}
-    {#if next !== undefined}
-      <SettingsList.Value
-        label="次回の実行"
-        value={formatNextRun(next, now)}
-        valueClass="text-xs"
+    </SettingsList.Row>
+    <SettingsList.Row label="モデル">
+      <Combobox
+        label="モデル"
+        options={models}
+        variant="inline"
+        mono
+        {disabled}
+        bind:value={model}
       />
-    {/if}
+    </SettingsList.Row>
   </SettingsList.Root>
 {/snippet}

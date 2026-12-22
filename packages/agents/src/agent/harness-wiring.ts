@@ -93,7 +93,7 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
         typeof args.target === 'string'
       ) {
         const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), args.target)
-        return { binding: target.agentId, detail: `Contact agent ${target.agentId}` }
+        return { binding: target.agentId, detail: `「${target.displayName}」に依頼します。` }
       }
       if (isFleetMutationTool(toolName)) {
         return checkFleetMutation(deps.env, deps.agentId(), toolName, args, String(api.taskId))
@@ -145,9 +145,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
               deps.agentId(),
             )
             if (!row) return undefined
-            return row.slug
-              ? `Your current name is "${row.displayName}" (slug: ${row.slug}).`
-              : `Your current name is "${row.displayName}".`
+            return `Your current name is "${row.displayName}".`
           }),
         ],
       }),

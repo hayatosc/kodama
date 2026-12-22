@@ -14,13 +14,12 @@ export {
   type AgentPose,
   type AgentProp,
 } from './model/avatar.js'
+export { default as AgentStatusLine } from './ui/AgentStatusLine.svelte'
 export { default as StatusBadge } from './ui/StatusBadge.svelte'
 export {
   RUN_STATES,
-  STATUS_WORDS,
   isReadable,
   runStateOf,
-  statusTextVariants,
   type AgentLifecycle,
   type RunState,
 } from './model/status.js'

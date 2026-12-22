@@ -163,7 +163,13 @@ describe('sender contact store', () => {
       settleContact(db, first.id, boundedContactResult('failed', 'Later failure'), 3000)
       expect(contactRequest(db, first.id)?.result).toEqual(answer())
       expect(listAllNotifications(db.sql)).toMatchObject([
-        { source: 'contact', sourceId: first.id, outcome: 'succeeded', createdAt: 2000 },
+        {
+          source: 'contact',
+          sourceId: first.id,
+          outcome: 'succeeded',
+          details: 'question',
+          createdAt: 2000,
+        },
       ])
       deleteAllNotifications(db.sql)
       settleContact(db, first.id, answer(), 4000)

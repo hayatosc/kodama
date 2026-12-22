@@ -198,12 +198,17 @@ export function check(files: string[], read: (file: string) => string): Violatio
   return out
 }
 
+function gitFiles(...options: string[]): string[] {
+  return execFileSync('git', ['ls-files', '-z', ...options], { encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean)
+}
+
 if (import.meta.main) {
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
-    encoding: 'utf8',
-  })
-    .split('\n')
-    .filter((file) => file !== '')
+  const deleted = new Set(gitFiles('--deleted'))
+  const files = gitFiles('--cached', '--others', '--exclude-standard').filter(
+    (file) => !deleted.has(file),
+  )
   const violations = check(files, (file) => readFileSync(file, 'utf8'))
   violations.push(...checkConfig(files, (file) => readFileSync(file, 'utf8')))
   for (const violation of violations) {
@@ -213,5 +218,5 @@ if (import.meta.main) {
     console.error(`${violations.length} policy violation(s).`)
     process.exit(1)
   }
-  console.log(`Policy: ${files.length} tracked files checked, 0 violations.`)
+  console.log(`Policy: ${files.length} working tree files checked, 0 violations.`)
 }

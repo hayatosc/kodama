@@ -137,6 +137,13 @@ html {
   }
 }
 
+@utility popover-surface {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background-color: var(--popover);
+  box-shadow: var(--shadow-lg);
+}
+
 @utility position-area-below-start {
   position-area: block-end span-inline-end;
 }
@@ -172,8 +179,17 @@ html {
     display: none;
   }
 }
+@utility safe-frame {
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+@utility safe-inset {
+  inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
 @utility pb-safe {
-  padding-bottom: max(24px, env(safe-area-inset-bottom));
+  padding-bottom: max(1.5rem, var(--safe-bottom));
+}
+@utility pb-composer {
+  padding-bottom: max(0.5rem, 1.5rem - var(--safe-bottom));
 }
 @utility slider-fill {
   background: linear-gradient(
@@ -184,6 +200,15 @@ html {
 }
 
 @layer base {
+  :root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-width: calc(100% - var(--safe-left) - var(--safe-right));
+    --safe-height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
+  }
+
   :root,
   [data-theme='light'] {
     color-scheme: light;
@@ -211,6 +236,10 @@ html {
     -moz-osx-font-smoothing: grayscale;
   }
 
+  :where(h1) {
+    margin-block: 0;
+  }
+
   :where(dialog, [popover]) {
     color: inherit;
   }
@@ -220,7 +249,7 @@ html {
   }
 
   :where(input[type='search'])::-webkit-search-cancel-button {
-    appearance: none;
+    display: none;
   }
 
   :where([interestfor]) {

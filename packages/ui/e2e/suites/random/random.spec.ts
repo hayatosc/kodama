@@ -525,7 +525,9 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           }
         }
 
-        const apiErrors = await page.getByText(/OpenAI API error/).count()
+        const apiErrors = await page
+          .getByText(/OpenAI API error|プロバイダーの認証に失敗しました/)
+          .count()
         if (apiErrors > 0) fail(`provider error surfaced in UI ${apiErrors} time(s)`)
         if (pageErrors.length > 0) fail(`page errors: ${pageErrors.join(' | ')}`)
         if (consoleErrors.length > 0) fail(`console errors: ${consoleErrors.join(' | ')}`)

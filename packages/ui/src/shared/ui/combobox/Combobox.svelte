@@ -61,8 +61,8 @@
     base: 'text-sm font-normal',
     variants: {
       variant: {
-        field: 'h-9 w-56 justify-between px-2.5',
-        inline: 'h-7 max-w-full gap-1 rounded-md px-2',
+        field: 'h-9 w-56 justify-between px-2.5 pointer-coarse:h-11',
+        inline: 'h-7 max-w-full gap-1 rounded-md px-2 pointer-coarse:h-10',
       },
     },
     defaultVariants: {

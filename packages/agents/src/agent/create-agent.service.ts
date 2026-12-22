@@ -3,7 +3,6 @@ import { auditByOpId } from '../control-plane/audit.service.ts'
 import { defaultAgentSettings, parseSettings } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
-import { findAgentBySlug } from '../control-plane/registry.repository.ts'
 import { createAgent, getConfig } from '../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import { findProviderCredential } from '../credentials/vault.repository.ts'
@@ -16,13 +15,12 @@ import {
 } from '../mcp/registration/sync.service.ts'
 import type { AgentPermissions, AgentSettings } from '../protocol.ts'
 import type { CreateAgentInput } from '../tools/create-agent.ts'
-import { DisplayNameSchema, parseInput, SlugSchema } from '../validation.ts'
+import { DisplayNameSchema, parseInput } from '../validation.ts'
 import { expandsPermissions } from './runtime/tool-permissions.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 
 const InputSchema = v.strictObject({
   displayName: DisplayNameSchema,
-  slug: v.optional(SlugSchema),
   systemPrompt: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32_768))),
   model: v.optional(v.strictObject({ provider: v.string(), modelId: v.string() })),
   permissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
@@ -33,7 +31,6 @@ type ChatAgentPlan =
   | {
       requestId: string
       displayName: string
-      slug?: string
       settings: AgentSettings
       synced: ApprovedMcpServer[]
       summary: string
@@ -95,6 +92,7 @@ async function planAgentFromChat(
     throw new TypeError('Unknown extra tool')
   const permissions = approvedPermissions ?? input.permissions ?? 'standard'
   const settings = choices[permissions]
+  const permissionLabel = { standard: '標準', ask: '毎回確認', web: 'ウェブのみ' }[permissions]
   const catalog = await listMcpCatalog(db).catch(() => undefined)
   const synced = (catalog ?? [])
     .filter((server) => server.enabled && server.syncEnabled && server.catalogDigest !== null)
@@ -105,18 +103,15 @@ async function planAgentFromChat(
       catalogDigest,
     }))
     .sort((a, b) => a.serverId.localeCompare(b.serverId))
-  if (input.slug !== undefined && (await findAgentBySlug(db, input.slug)))
-    throw new TypeError(`slug ${input.slug} is taken`)
   return {
     requestId,
     displayName: input.displayName,
-    ...(input.slug === undefined ? {} : { slug: input.slug }),
     settings,
     synced,
     elevation: synced.length > 0 || expandsPermissions(creator, settings),
     binding: await sha256Hex(stableArgsJson({ choices, synced: catalog ? synced : null })),
     committed: false,
-    summary: `New agent: model ${model.provider}/${model.modelId}, permissions ${permissions}.${synced.length ? ` Includes ${synced.length} synced MCP connection(s).` : ''}`,
+    summary: `「${input.displayName}」を作成します。モデルは ${model.provider}/${model.modelId}、提案された権限は「${permissionLabel}」です。${synced.length ? `外部連携を${synced.length}件同期します。` : ''}`,
   }
 }
 
@@ -178,9 +173,7 @@ export async function createAgentFromChat(
     {
       requestId: plan.requestId,
       displayName: plan.displayName,
-      ...(plan.committed
-        ? {}
-        : { ...(plan.slug === undefined ? {} : { slug: plan.slug }), settings: plan.settings }),
+      ...(plan.committed ? {} : { settings: plan.settings }),
     },
     false,
     creatorId,
@@ -198,7 +191,6 @@ export async function createAgentFromChat(
   return JSON.stringify({
     agentId: created.agentId,
     displayName: created.displayName,
-    ...(created.slug === undefined ? {} : { slug: created.slug }),
     status: created.status,
     ...(plan.synced.length ? { mcp: { planned: plan.synced.length, attached } } : {}),
   })

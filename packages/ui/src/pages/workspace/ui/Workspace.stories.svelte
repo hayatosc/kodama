@@ -42,6 +42,7 @@
     activity,
     agents as registryRows,
     ids,
+    integrations,
     mainAgentId,
     memories,
     models,
@@ -64,7 +65,7 @@
   let draft = $state('')
   let provider = $state('anthropic')
   let model = $state('claude-sonnet-5-5')
-  let agentTools = $state(tools.map((tool) => ({ ...tool })))
+  let agentTools = $state([...tools, ...integrations].map((tool) => ({ ...tool })))
   let approvals: Record<string, DeferredCallView[]> = $state({})
 
   let nextEntry = 100
@@ -96,7 +97,7 @@
         assistantEntry(2, [
           block.thinking('research に論文側を頼んでくる。'),
           block.toolCall('c1', 'contact_agent', {
-            target: 'research',
+            target: ids.research,
             message: '論文側の調査をお願い',
           }),
         ]),
@@ -212,7 +213,7 @@
     async contact() {
       ensureRun()
       const callId = `c${nextEntry}`
-      const args = { target: 'research', message: 'アラームの再試行の論文を探して' }
+      const args = { target: ids.research, message: 'アラームの再試行の論文を探して' }
       emit(
         ids.kodama,
         event.messageEnd(
@@ -338,10 +339,17 @@
     agent: current
       ? profileOf(current)
       : {
+          agentId: currentAgentId,
           displayName: '',
           status: 'live' as const,
           avatar: { color: 'system' as const, pose: 'idle' as const },
         },
+    onrename: async (displayName: string) => {
+      registry = registry.map((agent) =>
+        agent.agentId === currentAgentId ? { ...agent, displayName } : agent,
+      )
+      return true
+    },
     tasks: currentAgentId === mainAgentId ? tasks : [],
     providers,
     models,

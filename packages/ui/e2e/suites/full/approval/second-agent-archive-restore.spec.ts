@@ -9,10 +9,9 @@ import {
 } from '../../../support/boot.ts'
 
 const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
-const SLUG = 'probe61'
 const DISPLAY_NAME = 'ProbeSixtyOne'
-const MESSAGE = '[e2e:create] ProbeSixtyOne | probe61'
-const HEADING = 'create_agent の実行に承認が必要です'
+const MESSAGE = `[e2e:create] ${DISPLAY_NAME}`
+const HEADING = 'エージェントの作成には承認が必要です'
 const BEFORE_TOKEN = 'ARCH61BEFORE'
 const RESTORE_TOKEN = 'RESTORE61TOKEN'
 const ARCHIVE_HEADING = DISPLAY_NAME + ' をアーカイブしますか？'
@@ -57,7 +56,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const probeSidebarButton = sidebarNav.getByRole('link').filter({ hasText: DISPLAY_NAME })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
-    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
+    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: DISPLAY_NAME })
     const approveButton = card.getByRole('button', { name: '承認', exact: true })
     const denyButton = card.getByRole('button', { name: '拒否', exact: true })
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
@@ -67,8 +66,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    const probeRow = agentsTable.getByRole('row').filter({ hasText: SLUG })
-    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'assistant' })
+    const probeRow = agentsTable.getByRole('row').filter({ hasText: DISPLAY_NAME })
+    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'Kodama' })
     const probeStatusCell = probeRow.getByRole('cell').nth(1)
     const kodamaStatusCell = kodamaRow.getByRole('cell').nth(1)
     const probePauseTrigger = probeRow
@@ -89,8 +88,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const pauseToast = page.getByText(DISPLAY_NAME + ' を一時停止しました').first()
     const resumeToast = page.getByText(DISPLAY_NAME + ' を再開しました').first()
     const deleteToast = settingsDialog.getByText(DISPLAY_NAME + ' は削除予定です').first()
-    const archivedComposer = page.getByRole('textbox', { name: ARCHIVED_REFUSAL, exact: true })
-    const pausedComposer = page.getByRole('textbox', { name: PAUSED_REFUSAL, exact: true })
     let deleted = false
 
     const openAgentsSection = async (): Promise<void> => {
@@ -166,14 +163,14 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await kodamaComposer.fill(MESSAGE)
       await kodamaComposer.press('Enter')
       await expect
-        .poll(async () => userPillCount(page, SLUG), { timeout: 30_000, intervals: [250] })
+        .poll(async () => userPillCount(page, DISPLAY_NAME), { timeout: 30_000, intervals: [250] })
         .toBe(1)
       await waitIdle(page)
-      expect(await userPillCount(page, SLUG)).toBe(1)
+      expect(await userPillCount(page, DISPLAY_NAME)).toBe(1)
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(card.getByRole('heading', { name: HEADING })).toBeVisible()
       await expect(card.locator('pre')).toContainText('"displayName": "ProbeSixtyOne"')
-      await expect(card.locator('pre')).toContainText('"slug": "probe61"')
+      await expect(card.locator('pre')).not.toContainText('"slug"')
       await expect(approveButton).toBeEnabled()
       await expect(denyButton).toBeEnabled()
       await approveButton.click()
@@ -230,8 +227,9 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expectKodamaActive()
       await closeSettings()
       await openProbeConversation()
-      await expect(archivedComposer).toBeVisible()
-      await expect(archivedComposer).toBeDisabled()
+      await expect(probeComposer).toBeVisible()
+      await expect(probeComposer).toHaveAccessibleDescription(ARCHIVED_REFUSAL)
+      await expect(probeComposer).toBeDisabled()
       await expect(page.getByText(ARCHIVED_REFUSAL).first()).toBeVisible()
       expect(await userPillCount(page, BEFORE_TOKEN)).toBe(1)
       await expect
@@ -284,8 +282,9 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await closeSettings()
       await openProbeConversation()
       await expect(page.getByText(PAUSED_REFUSAL).first()).toBeVisible()
-      await expect(pausedComposer).toBeVisible()
-      await expect(pausedComposer).toBeDisabled()
+      await expect(probeComposer).toBeVisible()
+      await expect(probeComposer).toHaveAccessibleDescription(PAUSED_REFUSAL)
+      await expect(probeComposer).toBeDisabled()
       await openAgentsSection()
       await expectProbeStatus('一時停止')
       await expect(probeResumeTrigger).toBeVisible()

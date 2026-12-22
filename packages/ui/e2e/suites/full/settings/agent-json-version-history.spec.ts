@@ -163,6 +163,11 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       await expect(appliedParagraph).toHaveText(
         '適用済み ' + String(initialVersion) + ' / 最新 ' + String(initialVersion),
       )
+      await expect(
+        settingsDialog.getByRole('textbox', { name: 'エージェントへの指示' }),
+      ).toBeVisible()
+      await expect(jsonBox).toHaveCount(0)
+      await settingsDialog.getByRole('button', { name: 'JSONで編集' }).click()
       await expect(jsonBox).toBeVisible()
       await expect(memoBox).toBeVisible()
       await expect(memoBox).toHaveValue('')
@@ -177,11 +182,13 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
         (text) => text.trim(),
       )
       expect(headerTexts).toEqual(['バージョン', '日時', '変更元', 'メモ', '戻す'])
-      const createRow = historyRegion.getByRole('row').filter({ hasText: 'create' })
+      const createRow = historyRegion.getByRole('row').filter({ hasText: 'エージェントを作成' })
       await expect(createRow).toHaveCount(1)
       await expect(createRow.getByRole('cell').nth(0)).toHaveText('1', { useInnerText: true })
       await expect(createRow.getByRole('cell').nth(2)).toHaveText('手動', { useInnerText: true })
-      await expect(createRow.getByRole('cell').nth(3)).toHaveText('create', { useInnerText: true })
+      await expect(createRow.getByRole('cell').nth(3)).toHaveText('エージェントを作成', {
+        useInnerText: true,
+      })
       if (initialVersion === 1) {
         await expect(createRow.getByRole('cell').nth(4)).toHaveText('')
       }
@@ -252,11 +259,21 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
 
       const version1Rollback = historyRegion
         .getByRole('row')
-        .filter({ hasText: 'create' })
+        .filter({ hasText: 'エージェントを作成' })
         .getByRole('button', { name: 'この内容に戻す', exact: true })
       await expect(version1Rollback).toBeEnabled()
       await version1Rollback.click()
+      const confirmation = page.getByRole('alertdialog', {
+        name: 'バージョン 1 の設定に戻しますか？',
+      })
+      await expect(confirmation).toContainText('説明')
+      await confirmation.getByRole('button', { name: 'キャンセル' }).click()
+      await expect(confirmation).toBeHidden()
+      await expect(headingFor(initialVersion + 1)).toBeVisible()
+      await version1Rollback.click()
+      await confirmation.getByRole('button', { name: '設定を戻す' }).click()
       await expect(headingFor(initialVersion + 2)).toBeVisible({ timeout: 30_000 })
+      await expect(historyRegion.getByText('バージョン 1 の内容を復元')).toBeVisible()
       await expectVersionConsistent()
       await expect(jsonBox).not.toHaveValue(new RegExp(DESC_PROBE))
       await expect(jsonBox).toBeVisible()

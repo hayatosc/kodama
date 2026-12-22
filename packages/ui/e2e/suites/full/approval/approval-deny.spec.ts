@@ -10,10 +10,9 @@ import {
 } from '../../../support/boot.ts'
 
 const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
-const SLUG = 'probe58'
 const DISPLAY_NAME = 'ProbeFiftyEight'
-const MESSAGE = '[e2e:create] ProbeFiftyEight | probe58'
-const HEADING = 'create_agent の実行に承認が必要です'
+const MESSAGE = `[e2e:create] ${DISPLAY_NAME}`
+const HEADING = 'エージェントの作成には承認が必要です'
 
 test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 08)', () => {
   let page: Page
@@ -42,7 +41,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const probeSidebarButton = sidebarNav.getByRole('link').filter({ hasText: DISPLAY_NAME })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
-    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
+    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: DISPLAY_NAME })
     const cardHeading = card.getByRole('heading', { name: HEADING })
     const denyButton = card.getByRole('button', { name: '拒否', exact: true })
     const approveButton = card.getByRole('button', { name: '承認', exact: true })
@@ -53,24 +52,24 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    const probeRow = agentsTable.getByRole('row').filter({ hasText: SLUG })
+    const probeRow = agentsTable.getByRole('row').filter({ hasText: DISPLAY_NAME })
     const probeNameRow = agentsTable.getByRole('row').filter({ hasText: DISPLAY_NAME })
-    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'assistant' })
+    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'Kodama' })
     const callsBefore = (await fakeState()).calls.length
 
     try {
       await composer.fill(MESSAGE)
       await composer.press('Enter')
       await expect
-        .poll(async () => userPillCount(page, SLUG), { timeout: 30_000, intervals: [250] })
+        .poll(async () => userPillCount(page, DISPLAY_NAME), { timeout: 30_000, intervals: [250] })
         .toBe(1)
       await waitIdle(page)
-      expect(await userPillCount(page, SLUG)).toBe(1)
+      expect(await userPillCount(page, DISPLAY_NAME)).toBe(1)
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(cardHeading).toBeVisible()
-      await expect(card).toContainText('New agent: model openai/gpt-6-luna')
+      await expect(card).toContainText('モデルは openai/gpt-6-luna')
       await expect(card.locator('pre')).toContainText('"displayName": "ProbeFiftyEight"')
-      await expect(card.locator('pre')).toContainText('"slug": "probe58"')
+      await expect(card.locator('pre')).not.toContainText('"slug"')
       await expect
         .poll(
           async () => {
@@ -92,7 +91,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .poll(
           async () => {
             const text = (await transcript.textContent()) ?? ''
-            return text.includes('create_agent · 拒否しました') &&
+            return text.includes('エージェントの作成 · 拒否しました') &&
               !/(?:承認|approval)\s*から\s*\d+\s*件/.test(text) &&
               text.includes('Operator denied deferred tool call') &&
               text.includes('Do NOT invoke create_agent')
@@ -104,7 +103,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .not.toBe('')
       await waitIdle(page)
       await expect(composer).toBeEnabled()
-      expect(await userPillCount(page, SLUG)).toBe(1)
+      expect(await userPillCount(page, DISPLAY_NAME)).toBe(1)
       await expect(transcript).not.toContainText('fake-answer[' + MESSAGE + ']')
       await expect(page.getByText('すでに拒否されています')).toHaveCount(0)
       await expect(page.getByText('すでに承認されています')).toHaveCount(0)

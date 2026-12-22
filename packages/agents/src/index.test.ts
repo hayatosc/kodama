@@ -18,6 +18,7 @@ import { jobId } from './memory/jobs.ts'
 import { management, newAgentId, seedOnce } from './testing/management.ts'
 import { context, db, memoryAgent, write } from './testing/memory.ts'
 import { recordLedger } from './memory/store/statements.repository.ts'
+import { writeTaskProgress } from './memory/store/tasks.service.ts'
 import { applyOperation } from './memory/store/records.service.ts'
 import type { NewRecord } from './memory/store/records.service.ts'
 import { agentScope } from './memory/store/db.ts'
@@ -55,6 +56,36 @@ async function agentWithLostVersion(systemPrompt: string): Promise<string> {
 }
 
 describe('AgentService', () => {
+  it('only exposes recent task summaries belonging to the requested readable agent', async () => {
+    const agentId = await newAgentId()
+    const other = await newAgentId()
+    const task = {
+      slug: 'weekly-review',
+      title: '週報の作成',
+      status: 'blocked' as const,
+      summary: '売上データを確認中',
+    }
+    await writeTaskProgress(db, context(1000), { ...task, agentId, body: 'Internal notes' })
+    await writeTaskProgress(db, context(2000), {
+      ...task,
+      agentId: other,
+      body: 'Other notes',
+      title: 'Other',
+    })
+    await writeTaskProgress(db, context(3000), {
+      ...task,
+      agentId,
+      slug: 'earlier',
+      status: 'completed',
+      body: 'History',
+    })
+    expect(await exports.default.taskProgress(agentId)).toEqual([
+      { ...task, updatedAt: 1000 },
+      { ...task, slug: 'earlier', status: 'completed', updatedAt: 3000 },
+    ])
+    await expect(Promise.resolve(exports.default.taskProgress(uuidv7()))).rejects.toThrow(TypeError)
+  })
+
   it('reports committed curator changes by Japan day without exposing memory contents', async () => {
     const at = Date.parse('2026-01-01T15:00:00Z')
     const change = (action: string, now: number, actor = 'memory-agent') =>
@@ -341,6 +372,7 @@ describe('memories', () => {
 describe('catalog', () => {
   it('lists the registered optional tools and the models of providers with a credential', async () => {
     const catalog = await exports.default.catalog()
+    expect(catalog.providerNames?.['openai']).toBe('OpenAI')
     expect(catalog.tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(['web_search', 'web_fetch', 'contact_agent', 'schedule_task']),
     )

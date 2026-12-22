@@ -1,13 +1,19 @@
 import { describe, expect, test } from 'vite-plus/test'
-import { formatRelativeTime, formatUnread, sortAgents, type SidebarAgent } from './sidebar.js'
+import {
+  compactName,
+  formatRelativeTime,
+  formatUnread,
+  sortAgents,
+  type SidebarAgent,
+} from './sidebar.js'
 
 const now = new Date(2026, 10, 25, 9, 30)
 const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString()
 
-function agent(slug: string, extra: Partial<SidebarAgent>): SidebarAgent {
+function agent(name: string, extra: Partial<SidebarAgent>): SidebarAgent {
   return {
-    agentId: slug,
-    displayName: slug,
+    agentId: name,
+    displayName: name,
     kind: 'working',
     status: 'live',
     avatar: { color: 'violet', pose: 'idle' },
@@ -17,6 +23,13 @@ function agent(slug: string, extra: Partial<SidebarAgent>): SidebarAgent {
     ...extra,
   }
 }
+
+test('keeps distinguishing suffixes and complete emoji in compact names', () => {
+  expect(compactName('👩🏽‍💻 国際事業部 業務支援アシスタント担当（東京）')).toBe(
+    '👩🏽‍💻 国際事業部…当（東京）',
+  )
+  expect(compactName('👩🏽‍💻 Priya')).toBe('👩🏽‍💻 Priya')
+})
 
 describe('sortAgents', () => {
   test('puts pinned agents first, then running ones, then the most recent', () => {
@@ -32,6 +45,7 @@ describe('sortAgents', () => {
 
 describe('formatRelativeTime', () => {
   test('writes minutes, hours, yesterday, days, then the date', () => {
+    expect(formatRelativeTime(new Date(2023, 10, 26).toISOString(), now)).toBe('2023/11/26')
     expect(formatRelativeTime(ago(0), now)).toBe('今')
     expect(formatRelativeTime(ago(12), now)).toBe('12分')
     expect(formatRelativeTime(ago(185), now)).toBe('3時間')

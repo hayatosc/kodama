@@ -2,7 +2,7 @@
   import { isRefused, reasonOf } from '#shared/api/failure.js'
   import { useInterval } from '#shared/lib/effects/index.js'
   import { issueOf } from '#shared/lib/validation.js'
-  import { Button } from '#shared/ui/button/index.js'
+  import { Button, buttonVariants, CopyButton } from '#shared/ui/button/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
@@ -171,15 +171,23 @@
         : null,
   )
 
-  async function copyCode(code: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(code)
-      toast('コードをコピーしました', { variant: 'success', duration: 2500 })
-    } catch {
-      toast('コードを選択してコピーしてください')
-    }
-  }
+  const codeId = $props.id()
 </script>
+
+{#snippet signInLink(url: string | undefined)}
+  {#if url}
+    <li>
+      <a
+        href={url}
+        target="_blank"
+        rel="external noopener noreferrer"
+        class={buttonVariants({ size: 'sm', variant: 'secondary' })}
+      >
+        {openLabel}
+      </a>
+    </li>
+  {/if}
+{/snippet}
 
 <!--
   Subscription sign-in. Redirect providers leave the browser on a loopback address the Worker
@@ -217,46 +225,22 @@
           </div>
         {:else if session.pending.mode === 'device' && session.pending.userCode}
           <ol class="flex list-decimal flex-col gap-4 ps-5 text-sm">
-            <li>
-              <Button
-                size="sm"
-                variant="secondary"
-                onclick={() =>
-                  window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')}
-              >
-                {openLabel}
-              </Button>
-            </li>
+            {@render signInLink(session.pending.authorizationUrl)}
             <li>
               <div class="flex flex-wrap items-center gap-2">
-                <code class="mono-sm rounded-md bg-muted px-2 py-1 text-base tracking-widest">
+                <code
+                  id={codeId}
+                  class="mono-sm min-w-0 rounded-md bg-muted px-2 py-1 text-base tracking-widest wrap-anywhere select-all"
+                >
                   {session.pending.userCode}
                 </code>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  type="button"
-                  onclick={() => void copyCode(session.pending?.userCode ?? '')}
-                >
-                  コードをコピー
-                </Button>
+                <CopyButton for={codeId} what="コード" />
               </div>
             </li>
           </ol>
         {:else}
           <ol class="flex list-decimal flex-col gap-4 ps-5 text-sm">
-            {#if session.pending.authorizationUrl}
-              <li>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onclick={() =>
-                    window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')}
-                >
-                  {openLabel}
-                </Button>
-              </li>
-            {/if}
+            {@render signInLink(session.pending.authorizationUrl)}
             <li>
               <Field.Root invalid={callbackError !== undefined}>
                 <Field.Label>

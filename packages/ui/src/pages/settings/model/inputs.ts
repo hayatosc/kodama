@@ -2,19 +2,14 @@ import * as v from 'valibot'
 import { isRecord } from '#shared/lib/record.js'
 import type { AgentSettings } from '@kodama/agents/protocol'
 
-export {
-  DISPLAY_NAME_MAX_LENGTH,
-  DisplayName,
-  SLUG_MAX_LENGTH,
-  Slug,
-  isSlug,
-} from '#features/manage-agent/model/name.js'
+export { DISPLAY_NAME_MAX_LENGTH, DisplayName } from '#features/manage-agent/model/name.js'
 
 // The rules for what the settings screens send. The remote functions validate
 // with these schemas, and the screens check the same schemas before sending,
 // so a rule lives in one place and the error shows under its field.
 
 export const CONFIG_COMMENT_MAX_LENGTH = 200
+export const SYSTEM_PROMPT_MAX_LENGTH = 64_000
 const SETTINGS_JSON_MAX_LENGTH = 200_000
 const SECRET_MIN_LENGTH = 8
 const SECRET_MAX_LENGTH = 16_384
@@ -38,7 +33,7 @@ export const SettingsJson = v.pipe(
     SETTINGS_JSON_MAX_LENGTH,
     `設定は${count(SETTINGS_JSON_MAX_LENGTH)}文字以内にしてください`,
   ),
-  v.parseJson(undefined, (issue) => `JSON として読めません: ${issue.received}`),
+  v.parseJson(undefined, 'JSON として読めません。括弧や区切り記号を確認してください。'),
   v.custom<AgentSettings>(isRecord, '設定は JSON のオブジェクト（{ … }）にしてください'),
 )
 

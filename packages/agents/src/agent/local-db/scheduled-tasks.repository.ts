@@ -1,6 +1,8 @@
 import * as v from 'valibot'
 import { EXTENSION_RETENTION_MS } from '../../contracts.ts'
+import { presetScheduleTitle } from '../../control-plane/presets/index.ts'
 import { parseEnum, parseJsonValue } from '../../lib/reylo.ts'
+import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import type { ScheduleSpec } from '../scheduling/schedule-spec.ts'
 import type { LocalDb } from './local.ts'
@@ -551,12 +553,16 @@ export function settleOccurrence(
             ? 'cancelled'
             : 'unanswered'
     if (completion !== 'succeeded') {
+      const task = getReservation(db, settled.taskId)
+      const subject =
+        task && (presetScheduleTitle(task.instruction) ?? task.instruction.trim().split('\n', 1)[0])
       insertNotificationRow(
         db,
         {
           source: 'schedule',
           sourceId: occurrence.id,
           outcome: completion,
+          ...(subject && { details: sliceCodePoints(subject, 0, 240) }),
           summary:
             completion === 'cancelled'
               ? 'Scheduled execution was cancelled.'

@@ -136,6 +136,7 @@
     tags: ['autodocs'],
     args: { live, agents },
     parameters: {
+      layout: 'padded',
       docs: {
         description: {
           component:
@@ -152,7 +153,10 @@
   name="Scheduled report without a final reply"
   args={{ live: report }}
   play={async ({ canvas }) => {
-    await expect(canvas.getByText(/予約の確認が終わりました。/)).toBeVisible()
+    await expect(canvas.getByText(/予約で起動/)).toHaveAttribute('data-entry-key', 'e1')
+    const report = canvas.getByText(/予約の確認が終わりました。/)
+    await expect(report).toBeVisible()
+    await expect(report.closest('[data-slot="message"]')).toHaveAttribute('data-entry-key', 'e2.0')
     await expect(canvas.getByText(/明日の予定が2件あります。/)).toBeVisible()
     await expect(canvas.queryByText(/send_outbox|dispatched/)).not.toBeInTheDocument()
   }}
@@ -196,7 +200,7 @@
     docs: {
       description: {
         story:
-          'A reply the model failed to give: 応答できませんでした with the provider’s error, confirmed by the terminal submission receipt. A cold snapshot shows the provider attempt without asserting a final outcome.',
+          'A reply the model failed to give: 応答できませんでした with the provider’s error, confirmed by the terminal submission receipt. If the event stream has no final receipt, the transcript shows the provider attempt without asserting a final outcome.',
       },
     },
   }}
@@ -233,9 +237,11 @@
     ),
   }}
   play={async ({ canvas }) => {
-    await expect(canvas.getByText('· mailer · 承認待ち')).toBeVisible()
-    await expect(canvas.getByText('· assistant · 承認待ち')).toBeVisible()
-    await expect(canvas.queryByText('· Kodama · 承認待ち')).not.toBeInTheDocument()
+    const target = canvas.getByText('mailer · 承認待ち')
+    await expect(target).toBeVisible()
+    await expect(target.clientWidth).toBeGreaterThan(0)
+    await expect(canvas.getByText('不明なエージェント · 承認待ち')).toBeVisible()
+    await expect(canvas.queryByText('Kodama · 承認待ち')).not.toBeInTheDocument()
   }}
 />
 

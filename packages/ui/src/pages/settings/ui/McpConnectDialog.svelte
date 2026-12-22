@@ -3,8 +3,8 @@
   import * as v from 'valibot'
   import { watch } from '#shared/lib/effects/index.js'
   import {
+    findMcpPreset,
     MCP_CALLBACK_OUTCOME_WORDS,
-    MCP_CREDENTIAL_KIND_WORDS,
     MCP_OAUTH_BROADCAST_CHANNEL,
     MCP_SYNC_OUTCOME_WORDS,
     McpOAuthBroadcastSchema,
@@ -16,6 +16,7 @@
     type McpServerCredential,
     type McpSetup,
   } from '#shared/lib/mcp.js'
+  import * as Accordion from '#shared/ui/accordion/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -35,11 +36,13 @@
     saveMcpInitialToken,
     syncMcpServer,
   } from '../api/settings.remote.js'
-  import { CREDENTIAL_STATUS_WORDS } from '../model/admin.js'
   import { mcpFailureMessage, toastMcpFailure } from '../model/feedback.js'
   import { launchMcpAuthorization } from '../model/mcp-authorization.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
+  import McpCredentialPicker from './McpCredentialPicker.svelte'
+  import McpServerFields from './McpServerFields.svelte'
   import McpServerIcon from './McpServerIcon.svelte'
+  import UrlField from './UrlField.svelte'
 
   let {
     open = $bindable(false),
@@ -85,7 +88,7 @@
   }>()
   let pending: McpOAuthStart | undefined = $state()
   let setup = $state.raw<McpSetup>()
-  const github = $derived(activeServer?.endpoint === 'https://api.githubcopilot.com/mcp/')
+  const github = $derived(activeServer && findMcpPreset(activeServer.endpoint)?.id === 'github')
 
   let scopeInput = $state('')
   let issuerInput = $state('')
@@ -110,13 +113,6 @@
 
   let dialogSession = 0
   let oauthAttempt = 0
-
-  const activeCredentials = $derived(credentials.filter((item) => item.status === 'active'))
-  const attachCredentialId = $derived(
-    selectedAttachId && activeCredentials.some((item) => item.credentialId === selectedAttachId)
-      ? selectedAttachId
-      : (activeCredentials[0]?.credentialId ?? ''),
-  )
 
   function isCurrentSession(session: number, expectedServerId?: string, attempt?: number): boolean {
     if (session !== dialogSession || !open) return false
@@ -653,17 +649,16 @@
     }
   }
 
-  async function attachExisting(): Promise<void> {
-    if (!requestId || !attachCredentialId || !activeServer || attaching) return
+  async function attachExisting(credentialId: string): Promise<void> {
+    if (!requestId || !activeServer || attaching) return
     const session = dialogSession
     const targetServerId = activeServer.serverId
     const targetRequestId = requestId
-    const targetCredentialId = attachCredentialId
     attaching = true
     try {
       const attached = await attachMcpCredential({
         requestId: targetRequestId,
-        credentialId: targetCredentialId,
+        credentialId,
       })
       await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
       if (!isCurrentSession(session, targetServerId)) return
@@ -689,7 +684,7 @@
 <Dialog.Root bind:open>
   <Dialog.Content
     closedby={syncing ? 'none' : 'any'}
-    class="max-h-[calc(100dvh-2rem)] overflow-hidden p-4 sm:p-6 {activeServer ? 'w-2xl' : ''}"
+    class="p-4 sm:p-6 {activeServer ? 'w-2xl' : ''}"
   >
     <Dialog.Header class="shrink-0">
       <div class="flex items-center gap-3">
@@ -714,7 +709,7 @@
       </div>
     </Dialog.Header>
 
-    <div class="@container -m-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain p-1">
+    <div class="@container relative shrink-0 space-y-4">
       {#if startError}
         <Callout.Root role="alert" variant={startError.tone ?? 'destructive'}>
           <Callout.Title>{startError.title}</Callout.Title>
@@ -740,31 +735,7 @@
 
       {#if !activeServer}
         <form class="flex flex-col gap-3" onsubmit={(event) => void submitNewServer(event)}>
-          <Field.Root>
-            <Field.Label>表示名</Field.Label>
-            <Input
-              name="mcpName"
-              required
-              placeholder="Linear"
-              bind:value={newName}
-              readonly={creating}
-              autofocus
-            />
-          </Field.Root>
-          <Field.Root>
-            <Field.Label>エンドポイント URL</Field.Label>
-            <Input
-              name="mcpEndpoint"
-              type="url"
-              required
-              placeholder="https://mcp.example.com/v1"
-              autocorrect="off"
-              autocapitalize="none"
-              spellcheck="false"
-              bind:value={newEndpoint}
-              readonly={creating}
-            />
-          </Field.Root>
+          <McpServerFields bind:name={newName} bind:endpoint={newEndpoint} readonly={creating} />
           <Dialog.Footer>
             <Button
               type="button"
@@ -778,7 +749,7 @@
               type="submit"
               disabled={creating || newName.trim().length === 0 || newEndpoint.trim().length === 0}
             >
-              {creating ? '登録中…' : '次へ（接続方法を確認）'}
+              {creating ? '登録中…' : '次へ'}
             </Button>
           </Dialog.Footer>
         </form>
@@ -789,7 +760,7 @@
           <Spinner label="ツールとアイコンを取得してエージェントへ同期しています…" />
           <p class="text-sm font-semibold">ツールとアイコンを取得中…</p>
           <p class="text-xs text-muted-foreground">
-            検閲完了後、稼働中の全エージェントへ自動的に利用可能になります。
+            ツールの確認が終わると、稼働中のすべてのエージェントが使えるようになります。
           </p>
         </div>
       {:else if clientMetadata === null}
@@ -887,22 +858,20 @@
             認証なしで接続
           </Button>
         {/if}
-        <details
+        <Accordion.Item
           open={setup?.setup === 'client' || !!startError || clientMetadata === null}
-          class="@container rounded-lg border px-3.5 py-2.5 text-sm"
+          class="@container rounded-lg border px-3.5 py-1 text-sm"
         >
-          <summary class="cursor-pointer font-semibold select-none">
-            高度な認証設定（Bearer トークン / 事前登録クライアント / DCR）
-          </summary>
+          <Accordion.Trigger class="cursor-pointer select-none">高度な認証設定</Accordion.Trigger>
           <div class="mt-3 flex flex-col gap-3">
             {#if github}
               {@render bearerForm()}
             {/if}
             {#if clientMetadata !== null}
-              <details name={authGroup} class="border-t pt-3">
-                <summary class="cursor-pointer font-semibold">
-                  スコープ・Issuer を指定して再開始
-                </summary>
+              <Accordion.Item name={authGroup} class="border-t pt-1">
+                <Accordion.Trigger class="cursor-pointer">
+                  認可の範囲や認可サーバーを指定
+                </Accordion.Trigger>
                 <form
                   class="mt-3 flex flex-col gap-3"
                   onsubmit={(event) => {
@@ -923,19 +892,13 @@
                         readonly={starting}
                       />
                     </Field.Root>
-                    <Field.Root>
-                      <Field.Label>Issuer URL</Field.Label>
-                      <Input
-                        name="oauthIssuer"
-                        type="url"
-                        placeholder="https://auth.example.com"
-                        autocorrect="off"
-                        autocapitalize="none"
-                        spellcheck="false"
-                        bind:value={issuerInput}
-                        readonly={starting}
-                      />
-                    </Field.Root>
+                    <UrlField
+                      label="認可サーバーの URL（Issuer）"
+                      name="oauthIssuer"
+                      placeholder="https://auth.example.com"
+                      bind:value={issuerInput}
+                      readonly={starting}
+                    />
                   </div>
                   <Field.Root>
                     <Field.Label>初期登録トークン ID</Field.Label>
@@ -955,30 +918,28 @@
                     </Button>
                   </div>
                 </form>
-              </details>
-              <details name={authGroup} open={setup?.setup === 'client'} class="border-t pt-3">
-                <summary class="cursor-pointer font-semibold">
+              </Accordion.Item>
+              <Accordion.Item
+                name={authGroup}
+                open={setup?.setup === 'client'}
+                class="border-t pt-1"
+              >
+                <Accordion.Trigger class="cursor-pointer">
                   事前登録 OAuth クライアントを保存
-                </summary>
+                </Accordion.Trigger>
                 <form
                   class="mt-3 flex flex-col gap-3"
                   onsubmit={(event) => void submitPreregisteredClient(event)}
                 >
                   <div class="grid grid-cols-1 gap-3 @lg:grid-cols-2">
-                    <Field.Root>
-                      <Field.Label>Issuer URL</Field.Label>
-                      <Input
-                        name="clientIssuer"
-                        type="url"
-                        required
-                        placeholder="https://auth.example.com"
-                        autocorrect="off"
-                        autocapitalize="none"
-                        spellcheck="false"
-                        bind:value={clientIssuer}
-                        readonly={savingClient}
-                      />
-                    </Field.Root>
+                    <UrlField
+                      label="認可サーバーの URL（Issuer）"
+                      name="clientIssuer"
+                      placeholder="https://auth.example.com"
+                      required
+                      bind:value={clientIssuer}
+                      readonly={savingClient}
+                    />
                     <Field.Root>
                       <Field.Label>クライアント ID</Field.Label>
                       <Input
@@ -994,9 +955,9 @@
                     <Field.Root>
                       <Field.Label>トークン認証方式</Field.Label>
                       <Select.Root bind:value={clientMethod} disabled={savingClient}>
-                        <Select.Item value="none">none（公開クライアント）</Select.Item>
-                        <Select.Item value="client_secret_basic">client_secret_basic</Select.Item>
-                        <Select.Item value="client_secret_post">client_secret_post</Select.Item>
+                        <Select.Item value="none">なし（公開クライアント）</Select.Item>
+                        <Select.Item value="client_secret_basic">Basic 認証</Select.Item>
+                        <Select.Item value="client_secret_post">リクエスト本文で送信</Select.Item>
                       </Select.Root>
                     </Field.Root>
                     {#if clientMethod !== 'none'}
@@ -1019,42 +980,32 @@
                     </Button>
                   </div>
                 </form>
-              </details>
-              <details name={authGroup} class="border-t pt-3">
-                <summary class="cursor-pointer font-semibold">DCR 初期登録トークンを保存</summary>
+              </Accordion.Item>
+              <Accordion.Item name={authGroup} class="border-t pt-1">
+                <Accordion.Trigger class="cursor-pointer">
+                  DCR 初期登録トークンを保存
+                </Accordion.Trigger>
                 <form
                   class="mt-3 flex flex-col gap-3"
                   onsubmit={(event) => void submitInitialToken(event)}
                 >
                   <div class="grid grid-cols-1 gap-3 @lg:grid-cols-2">
-                    <Field.Root>
-                      <Field.Label>Issuer URL</Field.Label>
-                      <Input
-                        name="initIssuer"
-                        type="url"
-                        required
-                        placeholder="https://auth.example.com"
-                        autocorrect="off"
-                        autocapitalize="none"
-                        spellcheck="false"
-                        bind:value={initIssuer}
-                        readonly={savingInitialToken}
-                      />
-                    </Field.Root>
-                    <Field.Root>
-                      <Field.Label>登録エンドポイント</Field.Label>
-                      <Input
-                        name="initRegEndpoint"
-                        type="url"
-                        required
-                        placeholder="https://auth.example.com/register"
-                        autocorrect="off"
-                        autocapitalize="none"
-                        spellcheck="false"
-                        bind:value={initRegEndpoint}
-                        readonly={savingInitialToken}
-                      />
-                    </Field.Root>
+                    <UrlField
+                      label="認可サーバーの URL（Issuer）"
+                      name="initIssuer"
+                      placeholder="https://auth.example.com"
+                      required
+                      bind:value={initIssuer}
+                      readonly={savingInitialToken}
+                    />
+                    <UrlField
+                      label="登録エンドポイント"
+                      name="initRegEndpoint"
+                      placeholder="https://auth.example.com/register"
+                      required
+                      bind:value={initRegEndpoint}
+                      readonly={savingInitialToken}
+                    />
                   </div>
                   <Field.Root>
                     <Field.Label>初期登録トークン</Field.Label>
@@ -1078,7 +1029,7 @@
                     </Button>
                   </div>
                 </form>
-              </details>
+              </Accordion.Item>
             {/if}
 
             {#snippet bearerForm()}
@@ -1118,36 +1069,16 @@
               {@render bearerForm()}
             {/if}
           </div>
-        </details>
+        </Accordion.Item>
       {/if}
 
-      {#if activeServer && requestId && activeCredentials.length > 0 && !syncing}
-        <div class="flex flex-col gap-2.5 rounded-lg border bg-muted/30 p-3.5 text-sm">
-          <p class="font-semibold">既存の認証情報でツール取得を再開</p>
-          <div class="flex flex-col gap-2 @lg:flex-row @lg:items-end">
-            <Field.Root class="flex-1">
-              <Field.Label>使用する認証情報</Field.Label>
-              <Select.Root bind:value={selectedAttachId} disabled={attaching}>
-                {#each activeCredentials as item, index (item.credentialId)}
-                  <Select.Item value={item.credentialId}>
-                    {MCP_CREDENTIAL_KIND_WORDS[item.kind]}{activeCredentials.length > 1
-                      ? ` ${index + 1}`
-                      : ''}・{CREDENTIAL_STATUS_WORDS[item.status]}
-                  </Select.Item>
-                {/each}
-              </Select.Root>
-            </Field.Root>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={attaching || !attachCredentialId}
-              onclick={() => void attachExisting()}
-            >
-              {attaching ? '再開中…' : 'この認証情報で再開'}
-            </Button>
-          </div>
-        </div>
+      {#if activeServer && requestId && !syncing}
+        <McpCredentialPicker
+          {credentials}
+          preferred={selectedAttachId}
+          {attaching}
+          onattach={attachExisting}
+        />
       {/if}
     </div>
     <Toaster />

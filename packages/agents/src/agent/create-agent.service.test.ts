@@ -41,10 +41,9 @@ describe('create_agent', () => {
     async ({ proposal, override, expected }) => {
       const id = await newAgentId()
       const creator = await exports.default.getConfig(id)
-      const slug = `made-${id.slice(-12)}`
+      const displayName = `Researcher-${id.slice(-12)}`
       const args = {
-        displayName: 'Researcher',
-        slug,
+        displayName,
         systemPrompt: 'You research papers.',
         ...(proposal && { permissions: proposal }),
         extraTools: ['current_time', 'execute_code'],
@@ -62,12 +61,14 @@ describe('create_agent', () => {
 
       using report = await exports.default.diagnostics(id)
       expect(report.events.filter((step) => step.message === 'chat.model.started')).toHaveLength(1)
-      expect((await exports.default.listAgents()).some((agent) => agent.slug === slug)).toBe(false)
+      expect(
+        (await exports.default.listAgents()).some((agent) => agent.displayName === displayName),
+      ).toBe(false)
       const [pending] = await exports.default.deferredCalls(id)
       if (!pending) throw new Error('Expected a pending approval')
       expect(pending.toolName).toBe('create_agent')
       const { provider, modelId } = creator.settings.model
-      expect(pending.reason).toContain(`model ${provider}/${modelId}`)
+      expect(pending.reason).toContain(`モデルは ${provider}/${modelId}`)
 
       await exports.default.resolveDeferredCall(id, {
         approvalId: pending.approvalId,
@@ -96,10 +97,12 @@ describe('create_agent', () => {
       await wakeInbox(id)
       await waitForAssistantText(id, 'Created Researcher.')
 
-      const agent = (await exports.default.listAgents()).find((row) => row.slug === slug)
+      const agent = (await exports.default.listAgents()).find(
+        (row) => row.displayName === displayName,
+      )
       if (!agent) throw new Error('Expected the new agent')
       expect(created).toContain(agent.agentId)
-      expect(agent).toMatchObject({ displayName: 'Researcher', status: 'active' })
+      expect(agent).toMatchObject({ displayName, status: 'active' })
       const { settings } = await exports.default.getConfig(agent.agentId)
       expect(settings.systemPrompt).toBe('You research papers.')
       expect(settings.model).toEqual(creator.settings.model)
@@ -126,7 +129,7 @@ describe('create_agent', () => {
         expect.objectContaining({
           action: 'agent.create',
           source: 'system',
-          detail: { displayName: 'Researcher', slug, createdBy: id },
+          detail: { displayName, createdBy: id },
         }),
       )
     },
@@ -137,7 +140,7 @@ describe('create_agent', () => {
     async (policy) => {
       const id = await newAgentId()
       await updateSettings(id, { toolPolicy: { create_agent: 'allow' } })
-      const slug = `blocked-${id.slice(-12)}`
+      const displayName = `Blocked-${id.slice(-12)}`
       const read = audit.auditByOpId
       const lookup = Promise.withResolvers<void>()
       const resume = Promise.withResolvers<void>()
@@ -153,7 +156,7 @@ describe('create_agent', () => {
       let output = ''
       vi.mocked(fetch)
         .mockImplementationOnce(async () =>
-          toolCallResponse({ name: 'create_agent', arguments: { displayName: 'Blocked', slug } }),
+          toolCallResponse({ name: 'create_agent', arguments: { displayName } }),
         )
         .mockImplementationOnce(async (_, init) => {
           output = requestBody(init)
@@ -174,7 +177,9 @@ describe('create_agent', () => {
       }
       await waitForAnswer(id, 'create-race')
       expect(output).toContain(policy === 'ask' ? 'approval_required' : 'denied by the agent')
-      expect((await exports.default.listAgents()).some((row) => row.slug === slug)).toBe(false)
+      expect(
+        (await exports.default.listAgents()).some((row) => row.displayName === displayName),
+      ).toBe(false)
     },
   )
 
@@ -190,14 +195,14 @@ describe('create_agent', () => {
     })
     await waitForAnswer(id, 'expand')
     const [request] = await exports.default.deferredCalls(id)
-    expect(request?.reason).toContain('expand permissions')
+    expect(request?.reason).toContain('利用できる機能や外部連携が増える')
     expect(request?.grantTarget).toBeUndefined()
   })
 
   it('asks again instead of creating when the creator’s model changed after approval', async () => {
     const id = await newAgentId()
-    const slug = `moved-${id.slice(-12)}`
-    const args = { displayName: 'Moved', slug }
+    const displayName = `Moved-${id.slice(-12)}`
+    const args = { displayName }
     const turn = (requestId: string) => {
       vi.mocked(fetch).mockImplementationOnce(async () =>
         toolCallResponse({ name: 'create_agent', arguments: args }),
@@ -222,12 +227,14 @@ describe('create_agent', () => {
     await wakeInbox(id)
     await expect.poll(async () => (await exports.default.deferredCalls(id)).length).toBe(2)
 
-    expect((await exports.default.listAgents()).some((agent) => agent.slug === slug)).toBe(false)
+    expect(
+      (await exports.default.listAgents()).some((agent) => agent.displayName === displayName),
+    ).toBe(false)
     const calls = await exports.default.deferredCalls(id)
     expect(calls.find((call) => call.approvalId === approved.approvalId)?.state).toBe('approved')
     const pending = calls.filter((call) => call.state === 'pending')
     expect(pending).toEqual([expect.objectContaining({ toolName: 'create_agent' })])
-    expect(pending[0]?.reason).toContain('model openai/gpt-6-sol')
+    expect(pending[0]?.reason).toContain('モデルは openai/gpt-6-sol')
   })
 
   it('rechecks the creator’s current permissions before unapproved provisioning', async () => {
@@ -297,18 +304,18 @@ describe('create_agent', () => {
       .mockImplementationOnce(async () =>
         toolCallResponse({
           name: 'create_agent',
-          arguments: { displayName: 'Bad slug', slug: 'Not A Slug' },
+          arguments: { displayName: '   ' },
         }),
       )
       .mockImplementationOnce(async (_input, init) => {
         result = requestBody(init)
-        return textResponse('That slug is invalid.')
+        return textResponse('The display name is missing.')
       })
-    await exports.default.sendMessage(id, { requestId: 'req-bad-slug', content: 'Make one.' })
-    await waitForAnswer(id, 'req-bad-slug')
+    await exports.default.sendMessage(id, { requestId: 'req-bad-name', content: 'Make one.' })
+    await waitForAnswer(id, 'req-bad-name')
 
     expect(result).not.toContain('\\"status\\":\\"deferred\\"')
-    expect(result).toContain('slug')
+    expect(result).toContain('displayName')
     expect(await exports.default.deferredCalls(id)).toEqual([])
   })
   it('returns the agent a task already created even after its provider lost the credential', async () => {

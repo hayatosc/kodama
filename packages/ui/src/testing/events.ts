@@ -44,12 +44,12 @@ export function assistantMessage(content: Block[]): AssistantMessage {
   }
 }
 
-export function userEntry(entryId: number, text: string): Entry {
+export function userEntry(entryId: number, text: string, timestamp = 0): Entry {
   return {
     id: id<EntryId>(entryId),
     conversationId,
     kind: 'kodama.operator-message',
-    model: [{ role: 'user', content: text, timestamp: 0 }],
+    model: [{ role: 'user', content: text, timestamp }],
   }
 }
 

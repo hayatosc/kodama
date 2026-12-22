@@ -4,7 +4,6 @@
   import { page } from '$app/state'
   import { tick } from 'svelte'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
-  import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import { reportRename } from '#features/manage-agent/index.js'
@@ -23,6 +22,7 @@
   import {
     agentApprovals,
     agentDetails,
+    agentMemories,
     agentOperations,
     agentVersions,
     memoryReports,
@@ -34,6 +34,7 @@
     saveSettings,
     workspace,
   } from '../api/workspace.remote.js'
+  import { workActivity } from '../model/activity.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
   import {
     isListed,
@@ -68,6 +69,7 @@
     $props()
 
   const REGISTRY_REFRESH_MS = 30_000
+  const MEMORY_REFRESH_MS = 5_000
   const SAVE_DELAY_MS = 600
 
   const registry = workspace()
@@ -79,8 +81,10 @@
   const detailReads = createQueryRefresh(agentDetails)
 
   const summaries = $derived(registry.current?.agents ?? [])
-  const mainAgentId = $derived(mainAgentOf(summaries))
-  const rows = $derived(sidebarRows(summaries, registry.current?.unread ?? {}, mainAgentId))
+  const mainAgentId = $derived(mainAgentOf(summaries, registry.current?.mainAgentId))
+  const rows = $derived(
+    sidebarRows(summaries, registry.current?.unread ?? {}, mainAgentId, registry.current?.waiting),
+  )
   const routeAgentFound = $derived(
     routeAgentId !== undefined && rows.some((row) => row.agentId === routeAgentId),
   )
@@ -130,16 +134,30 @@
     },
   )
   const operations = $derived(readable ? agentOperations(readable) : undefined)
+  let viewingMemory = $state(false)
+  const memory = $derived(readable && viewingMemory ? agentMemories(readable) : undefined)
+
+  useInterval(
+    () => {
+      if (memory && !document.hidden && !memory.loading) void readAgain(memory)
+    },
+    () => (memory ? MEMORY_REFRESH_MS : null),
+  )
+
   const reports = $derived(
     selected?.kind === 'dedicated' && isReadable(selected.status) ? memoryReports() : undefined,
   )
   const reportHistory = $derived(memoryTranscript(reports?.current, Boolean(reports?.error)))
+  let reading = $state<string>()
   const ackInFlight = new SvelteSet<string>()
   watch(
     () => {
       const agentId = readable
-      if (!agentId) return undefined
-      return (registry.current?.unread[agentId] ?? 0) > 0 ? agentId : undefined
+      if (!agentId || agentId !== reading || parseSettingsHash(page.url.hash)) return undefined
+      const unread =
+        (registry.current?.unread[agentId] ?? 0) > 0 ||
+        operations?.current?.notifications.some((notice) => notice.readAt === null)
+      return unread ? agentId : undefined
     },
     (agentId) => {
       if (!agentId || ackInFlight.has(agentId)) return
@@ -153,12 +171,23 @@
   const streamKey = $derived(streamKeyOf(summaries))
   const stream = createAgentEventStream(
     () => streamKey,
-    (agentId, event) => live.dispatch(agentId, event),
+    (agentId, event) => {
+      live.dispatch(agentId, event)
+      if (agentId !== readable || !operations) return
+      if (
+        event.type === 'tool_execution_end' &&
+        ['task_write', 'schedule_task', 'update_scheduled_task', 'cancel_scheduled_task'].includes(
+          event.toolName,
+        )
+      )
+        void readAgain(operations)
+    },
   )
   const live = createLiveWorkspace(
     () => rows,
     Date.now,
     (agentId) => {
+      void registryReads.refresh()
       if (agentId !== currentAgentId) return
       void detailReads.refresh(agentId)
       if (approvals) void readAgain(approvals)
@@ -457,15 +486,33 @@
     }
   }
 
+  const runningLabel = $derived(current?.latest)
+  const activity = $derived(
+    readable
+      ? workActivity({
+          live: live.live(readable),
+          agents: summaries,
+          notifications: operations?.current?.notifications ?? [],
+          progress: operations?.current?.progress ?? [],
+          tasks: operations?.current?.tasks ?? [],
+          approvals: pendingApprovals,
+          decisions: approvals?.current?.decisions,
+          mcpTools: tools.current?.mcpTools,
+          runningLabel,
+        })
+      : [],
+  )
+
   const profile = $derived({
     agent: current
       ? {
           displayName: current.displayName,
-          ...(current.slug === undefined ? {} : { slug: current.slug }),
+          agentId: current.agentId,
           status: current.status,
           avatar: current.avatar,
         }
       : {
+          agentId: currentAgentId ?? '',
           displayName: '',
           status: 'live' as const,
           avatar: { color: 'system' as const, pose: 'idle' as const },
@@ -481,17 +528,29 @@
     retryOperations: () => {
       if (operations) void readAgain(operations)
     },
-    moreMemories: operations?.current?.moreMemories ?? false,
+    onmemoryopen: () => {
+      viewingMemory = true
+      return () => {
+        viewingMemory = false
+      }
+    },
+    memoryState: memory?.error
+      ? ('error' as const)
+      : memory?.current
+        ? ('ready' as const)
+        : ('loading' as const),
+    retryMemory: () => {
+      if (memory) void readAgain(memory)
+    },
+    moreMemories: memory?.current?.moreMemories ?? false,
     providers:
       tools.current && editing ? providerOptions(tools.current, editing.base.edit.provider) : [],
     models:
       tools.current && editing
         ? modelOptions(tools.current, editing.draft.provider, editing.base.edit)
         : [],
-    activity: (operations?.current?.notifications ?? []).map((notification) =>
-      activityOf(notification, { agents: summaries, mcpTools: tools.current?.mcpTools }),
-    ),
-    memories: operations?.current?.memories ?? [],
+    activity,
+    memories: memory?.current?.memories ?? [],
     disabled: !editing || reloads.locked(currentAgentId),
     modelUnavailable: Boolean(tools.current && editing && !isSavable(tools.current, editing.draft)),
     saveConflict: editing?.conflict ?? false,
@@ -588,6 +647,7 @@
     peek={running && composerState.draft.trim() !== ''}
     flights={live.flights}
     onland={live.land}
+    onreading={(id) => (reading = id)}
     onsettings={(agentId) => void openSettings(agentId ? { section: 'agents', agentId } : {})}
     agentSummaries={summaries}
     onagentchanged={agentChanged}
@@ -605,9 +665,7 @@
         onresolve={decide}
         onretry={(text) => void composerState.send(text, 'steer')}
       />
-      {#if reports?.error}
-        <p role="alert">整理結果を読み込めませんでした。</p>
-      {:else if reports?.current?.length === 0}
+      {#if reports?.current && !reports.error && reportHistory.items.length === 0}
         <p class="text-sm text-muted-foreground">記憶を整理すると、ここに結果が表示されます。</p>
       {/if}
       {#if approvals?.current?.nextCursor}
@@ -619,6 +677,10 @@
         disconnected={Boolean(stream.disconnected && readable && !stream.hasSnapshot(readable))}
         settingsError={Boolean(details?.error || tools.error)}
         approvalsError={approvals?.error}
+        reportsError={reports?.error}
+        onreloadreports={() => {
+          if (reports) void readAgain(reports)
+        }}
         onreloadsettings={() => {
           if (currentAgentId && details?.error) void detailReads.refresh(currentAgentId)
           if (tools.error) void catalogReads.refresh()

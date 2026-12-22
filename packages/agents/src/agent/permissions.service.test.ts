@@ -444,6 +444,10 @@ describe('tool permissions and deferred approvals', () => {
     expect(await exports.default.unreadNotificationCount(id)).toBe(1)
     await exports.default.markAllNotificationsRead(id)
     expect(await exports.default.unreadNotificationCount(id)).toBe(0)
+    expect(await exports.default.notificationSummary(id)).toMatchObject({
+      unread: 0,
+      awaitingReply: true,
+    })
 
     vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Normal Q&A works fine.'))
     await exports.default.sendMessage(id, {
@@ -463,6 +467,7 @@ describe('tool permissions and deferred approvals', () => {
     expect(resolved.resumeEventId).toBeTruthy()
     using updated = await exports.default.diagnostics(id, report.submissions[0]?.submissionId)
     expect(updated.submissions[0]?.pendingApprovals).toBe(0)
+    expect((await exports.default.notificationSummary(id)).awaitingReply).toBe(false)
 
     vi.mocked(fetch)
       .mockImplementationOnce(async (_input, init) => {

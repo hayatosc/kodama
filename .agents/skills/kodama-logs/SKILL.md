@@ -9,7 +9,7 @@ Use read-only access. Work from the repository root with dependencies installed,
 
 ## Locate the turn
 
-1. Establish the deployment, agent and a narrow time range; convert the reported timezone to Unix milliseconds. For an authenticated UI session, `/api/diagnostics` lists agents, `?agent=assistant` returns recent submissions, and `&submission=8` narrows to one. Inspect `failureSeqs` even for `done`. This is a 512-event window, not the archive.
+1. Identify the deployment, agent and a narrow time range. Convert the reported timezone to Unix milliseconds. For an authenticated UI session, `/api/diagnostics` lists agents, `?agent=<agentId>` returns recent submissions, and `&submission=8` narrows to one. Inspect `failureSeqs` even for `done`. The endpoint covers the latest 512 events. Use the archive for earlier records.
 2. With Cloudflare access, use the helper below. It outputs selected fields, not raw Workers payloads. Halve the time range if the 2,000-event cap is reached. Check both Workers for delivery failures. Missing telemetry alone does not prove a request failed.
 
 ```bash
@@ -20,7 +20,7 @@ from=$((to - 10 * 60 * 1000))
 "$trace" events ui "$from" "$to"
 ```
 
-3. Set `agent` to the internal ID (not slug), `submission` to a numeric Pi ID, and `file` to an **exact filename** from `index`. Index times are upload times; allow at least a minute for the archive alarm. Check adjacent ranges, including later retries. After a full 1,000-object page, pass the last filename to `index` as a second argument. The filename range is journal sequence numbers, not submission IDs.
+3. Set `agent` to the internal agent ID, `submission` to a numeric Pi ID, and `file` to an **exact filename** from `index`. Index times are upload times. Allow at least a minute for the archive alarm. Check adjacent ranges, including later retries. After a full 1,000-object page, pass the last filename to `index` as a second argument. The filename range refers to journal sequence numbers.
 
 ```bash
 "$trace" index "$agent"

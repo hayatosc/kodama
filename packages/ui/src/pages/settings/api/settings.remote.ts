@@ -265,7 +265,7 @@ export const mcpCatalog = query(() =>
         } catch {
           return [
             server.serverId,
-            { authStatus: 'unconnected' as const, activeToolCount: 0, totalToolCount: 0 },
+            { authStatus: 'unknown' as const, activeToolCount: 0, totalToolCount: 0 },
           ] as const
         }
       }),

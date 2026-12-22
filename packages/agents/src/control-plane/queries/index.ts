@@ -10,7 +10,6 @@ import deleteProviderSearchModel from './delete_provider_search_model.sql'
 import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
 import getAgentById from './get_agent_by_id.sql'
 import getAgentByObjectName from './get_agent_by_object_name.sql'
-import getAgentBySlug from './get_agent_by_slug.sql'
 import getAgentObjectStopped from './get_agent_object_stopped.sql'
 import getAuditByOpId from './get_audit_by_op_id.sql'
 import getConfigVersion from './get_config_version.sql'
@@ -70,6 +69,7 @@ import updatePurgeLeaseClaim from './update_purge_lease_claim.sql'
 import updatePurgeLeaseRelease from './update_purge_lease_release.sql'
 import updatePurgeLeaseRenew from './update_purge_lease_renew.sql'
 import updatePurgeStep from './update_purge_step.sql'
+import updateMainAgentAfterDelete from './update_main_agent_after_delete.sql'
 import updateRenameAgent from './update_rename_agent.sql'
 import updateReportAppliedVersion from './update_report_applied_version.sql'
 import updateStopAttempted from './update_stop_attempted.sql'
@@ -88,7 +88,6 @@ export const queries = {
   deletePurgeUsageIngestion,
   getAgentById,
   getAgentByObjectName,
-  getAgentBySlug,
   getAgentObjectStopped,
   getAuditByOpId,
   getConfigVersion,
@@ -148,6 +147,7 @@ export const queries = {
   updatePurgeLeaseRelease,
   updatePurgeLeaseRenew,
   updatePurgeStep,
+  updateMainAgentAfterDelete,
   updateRenameAgent,
   updateReportAppliedVersion,
   updateStopAttempted,

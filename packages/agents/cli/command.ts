@@ -7,6 +7,7 @@ import type {
   SendMessageRequest,
 } from '../src/protocol.ts'
 import {
+  DisplayNameSchema,
   parseAgentId,
   parseAgentRef,
   parseInput,
@@ -29,7 +30,7 @@ export const USAGE = `Usage:
   pnpm agent mcp list
   pnpm agent mcp connect|status|auth-status <server-id>
   pnpm agent mcp add|update|discover|assign|unassign|bearer|client|client-loopback|initial-token|attach|disconnect < request.json
-  pnpm agent create <slug> [--name NAME]
+  pnpm agent create <name>
   pnpm agent tools <agent> [tool ...]
   pnpm agent tools <agent-uuid> [tool ...] --request-id ID --expected-version N
   pnpm agent credentials add --provider PROVIDER_ID [--key-from-env ENV_NAME]
@@ -51,11 +52,11 @@ export const USAGE = `Usage:
   pnpm agent artifacts delete <agent> <artifact-id>
 
 Start pnpm dev:agents in another terminal first (localhost:5173).
-<agent> is a UUID, a slug, or a unique UUID prefix; the seed creates the
-first agent, slug assistant. Register a key or log in, then seed before sending.
+<agent> is an agent ID or a unique ID prefix of at least 4 characters from list.
+Register a key or log in, then seed before sending.
 The same agent continues its conversation. --events prints JSON events.
 For a retryable send, use the full agentId from list and --request-id from the first
-attempt. Repeat the command unchanged; a slug may later name a different agent.
+attempt. Repeat the command unchanged.
 Tools replaces the optional tool list; omit names to disable all. For retryable edits,
 use the full agentId and both flags from the first attempt (N is desiredVersion from list).
 Repeat the command unchanged.
@@ -126,7 +127,6 @@ export const CLI_OPTIONS = {
   before: { type: 'string' },
   limit: { type: 'string' },
   unread: { type: 'boolean' },
-  name: { type: 'string' },
   provider: { type: 'string' },
   'key-from-env': { type: 'string' },
   'media-type': { type: 'string' },
@@ -147,7 +147,6 @@ interface ParsedArgs {
     before?: string
     limit?: string
     unread?: boolean
-    name?: string
     provider?: string
     'key-from-env'?: string
     'media-type'?: string
@@ -247,8 +246,7 @@ export function toCommand(
       action,
       request: {
         requestId: values['request-id'] ?? newRequestId(),
-        slug: rawAgentRef,
-        displayName: values.name ?? rawAgentRef,
+        displayName: parseInput(DisplayNameSchema, rawAgentRef),
       },
     }
   if (action === 'artifacts') {

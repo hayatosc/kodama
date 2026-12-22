@@ -47,6 +47,7 @@ import type {
   MemoryQuery,
   ScheduledTaskPage,
   ScheduledTaskQuery,
+  TaskProgressView,
   AgentStatus,
   AgentSummary,
   ConfigVersion,
@@ -80,12 +81,16 @@ import { admitAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { memoryDb, readableScopes } from './memory/store/db.ts'
 import { listMemoryReports } from './memory/store/job-results.repository.ts'
+import { listVisibleTaskRows } from './memory/store/tasks.repository.ts'
 import { listMemories } from './memory/store/records.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
 import { agentTools } from './tools/index.ts'
 import { defaultToolPolicy } from './agent/runtime/tool-permissions.ts'
 import { standardToolPolicy } from './control-plane/config.ts'
-import { listAgentPresets as catalogAgentPresets } from './control-plane/presets/index.ts'
+import {
+  listAgentPresets as catalogAgentPresets,
+  presetScheduleTitle,
+} from './control-plane/presets/index.ts'
 import * as flows from './control-plane/workflows/agents.service.ts'
 import * as presetFlows from './control-plane/workflows/presets.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
@@ -96,7 +101,7 @@ import {
   checkConsistency,
   consistencyReport,
 } from './control-plane/workflows/consistency.service.ts'
-import { installationId } from './control-plane/installation.service.ts'
+import { installationId, mainAgentId } from './control-plane/installation.service.ts'
 import {
   ApplyAgentPresetSchema,
   CreateAgentFromPresetSchema,
@@ -112,7 +117,6 @@ import {
   ScheduledTaskQuerySchema,
   ExtensionPageSchema,
   parseAgentId,
-  parseAgentRef,
   ProviderIdSchema,
   parseIngestEvent,
   parseInput,
@@ -339,14 +343,21 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
         .filter((credential) => credential.status === 'active')
         .map((credential) => credential.provider),
     )
+    const models = createAgentModels()
     return {
+      providerNames: Object.fromEntries(
+        models
+          .getProviders()
+          .filter(({ id }) => usable.has(id))
+          .map(({ id, name }) => [id, name]),
+      ),
       tools: agentTools.map((tool) => ({
         name: tool.name,
         description: tool.description,
         policy: defaultToolPolicy(tool.name),
         standardPolicy: standardToolPolicy(tool.name) ?? defaultToolPolicy(tool.name),
       })),
-      models: createAgentModels()
+      models: models
         .getModels()
         .filter((model) => usable.has(model.provider))
         .map((model) => ({ provider: model.provider, modelId: model.id, name: model.name })),
@@ -396,7 +407,6 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const created = await flows.createAgent(call, {
       requestId: input.requestId,
       displayName: input.displayName,
-      ...(input.slug === undefined ? {} : { slug: input.slug }),
       ...(input.settings === undefined ? {} : { settings: input.settings }),
     })
     if (created.status === 'active') {
@@ -439,6 +449,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     return presetFlows.applyAgentPreset(call, this.env, id, input)
   }
 
+  async mainAgentId(): Promise<string | undefined> {
+    return mainAgentId(this.#call().db)
+  }
+
   async listAgents(
     filter: { kind?: 'working' | 'dedicated'; status?: AgentStatus } = {},
   ): Promise<AgentSummary[]> {
@@ -450,7 +464,7 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   async resolveAgent(ref: string): Promise<AgentSummary> {
-    return flows.resolveAgent(this.#call(), parseAgentRef(ref))
+    return flows.resolveAgent(this.#call(), ref)
   }
 
   async renameAgent(agentId: string, change: RenameAgentRequest): Promise<AgentSummary> {
@@ -675,9 +689,21 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const input = parseInput(ScheduledTaskQuerySchema, query)
     using page = await (await this.#agent(agentId, 'read')).scheduledTasks(input)
     return {
-      tasks: page.tasks,
+      tasks: page.tasks.map((task) => {
+        const title = presetScheduleTitle(task.instruction)
+        return title ? { ...task, title } : task
+      }),
       ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
     }
+  }
+
+  async taskProgress(agentId: string): Promise<TaskProgressView[]> {
+    const id = parseAgentId(agentId)
+    await admitAgent(managementDb(this.env.MANAGEMENT_DB), id, 'read')
+    return listVisibleTaskRows(memoryDb(this.env.MEMORY_DB), id, {
+      limit: 30,
+      includeCompleted: true,
+    })
   }
 
   async memoryReports(): Promise<MemoryReport[]> {
@@ -695,6 +721,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       memories: page.memories,
       ...(page.nextBefore === undefined ? {} : { nextBefore: page.nextBefore }),
     }
+  }
+
+  async notificationSummary(agentId: string): Promise<{ unread: number; awaitingReply: boolean }> {
+    return (await this.#agent(agentId, 'read')).notificationSummary()
   }
 
   async unreadNotificationCount(agentId: string): Promise<number> {

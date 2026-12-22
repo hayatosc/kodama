@@ -12,13 +12,12 @@
     toolName: 'create_agent',
     argumentsJson: JSON.stringify({
       displayName: 'research',
-      slug: 'research',
       systemPrompt: 'You research a topic and report what the sources say, with links.',
       model: { provider: 'openai', modelId: 'gpt-6-luna' },
       permissions: 'web',
     }),
     reason:
-      'Tool create_agent requires operator approval before execution. New agent: model openai/gpt-6-luna, permissions web.',
+      '実行前に毎回確認する設定です。「research」を作成します。モデルは openai/gpt-6-luna、提案された権限は「ウェブのみ」です。',
   }
 
   const { Story } = defineMeta({
@@ -109,6 +108,14 @@
     },
   }}
   play={async ({ canvas, args }) => {
+    await expect(canvas.getByText('エージェントへの指示')).toBeVisible()
+    await expect(canvas.getByText(/You research a topic/, { selector: 'p' })).toBeVisible()
+    const original = canvas.getByText(/"systemPrompt"/)
+    await expect(original).not.toBeVisible()
+    await userEvent.click(canvas.getByText('作成内容の詳細'))
+    await expect(original).toBeVisible()
+    await expect(original).toHaveTextContent('"displayName": "research"')
+    await userEvent.click(canvas.getByText('作成内容の詳細'))
     await expect(canvas.getByRole('radio', { name: /ウェブのみ/ })).toBeChecked()
     await userEvent.click(canvas.getByRole('radio', { name: /標準/ }))
     await userEvent.click(canvas.getByRole('button', { name: '承認' }))
@@ -136,6 +143,7 @@
   name="Expired and noted"
   asChild
   play={async ({ canvas }) => {
+    await expect(canvas.queryAllByText(/には承認が必要です/)).toHaveLength(0)
     await expect(canvas.getByText('期限が切れました')).toBeVisible()
     await expect(canvas.getByText('拒否しました · 本番環境のため不可')).toBeVisible()
   }}
@@ -154,3 +162,24 @@
     />
   </div>
 </Story>
+
+<Story
+  name="Contact"
+  args={{
+    recipientName: '調査担当',
+    call: {
+      ...pendingApproval,
+      grantTarget: undefined,
+      toolName: 'contact_agent',
+      argumentsJson: JSON.stringify({
+        target: '019abf00-0000-7000-8000-000000000001',
+        message: '資料の出典と更新日を確認してください。',
+      }),
+    },
+  }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('調査担当への依頼内容')).toBeVisible()
+    await expect(canvas.getByText('資料の出典と更新日を確認してください。')).toBeVisible()
+    expect(canvas.queryByText(/019abf00/)).toBeNull()
+  }}
+/>

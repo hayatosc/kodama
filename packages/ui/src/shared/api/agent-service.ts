@@ -33,6 +33,7 @@ import type {
   ResolveDeferredCallResponse,
   ScheduledTaskPage,
   ScheduledTaskQuery,
+  TaskProgressView,
   SeedResult,
   SendMessageRequest,
   SendMessageResponse,
@@ -40,6 +41,7 @@ import type {
 } from '@kodama/agents/protocol'
 
 export interface AgentServiceRpc {
+  mainAgentId(): Promise<string | undefined>
   listAgents(filter?: {
     kind?: 'working' | 'dedicated'
     status?: AgentStatus
@@ -53,9 +55,10 @@ export interface AgentServiceRpc {
   sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse>
   cancel(agentId: string): Promise<void>
   notifications(agentId: string, query?: NotificationQuery): Promise<NotificationPage>
-  unreadNotificationCount(agentId: string): Promise<number>
+  notificationSummary(agentId: string): Promise<{ unread: number; awaitingReply: boolean }>
   markAllNotificationsRead(agentId: string): Promise<void>
   scheduledTasks(agentId: string, query?: ScheduledTaskQuery): Promise<ScheduledTaskPage>
+  taskProgress(agentId: string): Promise<TaskProgressView[]>
   memoryReports(): Promise<MemoryReport[]>
   memories(agentId: string, query?: MemoryQuery): Promise<MemoryPage>
   pendingApprovals(

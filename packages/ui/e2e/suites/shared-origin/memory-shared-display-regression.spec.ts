@@ -15,10 +15,9 @@ const TOKEN119 = 'SHARED119TOKEN'
 const SHARED118_CONTENT = 'SHARED118TOKEN shared fact'
 const REG_TOKEN = 'REG119TOKEN'
 const REG_CONTENT = 'REG119TOKEN probe own fact'
-const SLUG = 'probeshared119'
 const DISPLAY_NAME = 'ProbeShared119'
-const CREATE_MESSAGE = '[e2e:create] ProbeShared119 | probeshared119'
-const HEADING = 'create_agent の実行に承認が必要です'
+const CREATE_MESSAGE = `[e2e:create] ${DISPLAY_NAME}`
+const HEADING = 'エージェントの作成には承認が必要です'
 const DELETE_BODY = '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
 const NO_MATCH_TEXT = '表示中の記憶に一致するものがありません'
 const BANNER_TEXT = '最新の 50 件を表示しています。検索もこの範囲が対象です。'
@@ -68,7 +67,7 @@ test.describe
       .filter({ hasNotText: 'メイン' })
     const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'メモ鳥' })
     const kodamaMainButton = page.locator('a[data-agent-id]').filter({ hasText: 'メイン' }).first()
-    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
+    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: DISPLAY_NAME })
     const cardHeading = card.getByRole('heading', { name: HEADING })
     const denyButton = card.getByRole('button', { name: '拒否', exact: true })
     const approveButton = card.getByRole('button', { name: '承認', exact: true })
@@ -79,8 +78,8 @@ test.describe
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    const probeRow = agentsTable.getByRole('row').filter({ hasText: SLUG })
-    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'assistant' })
+    const probeRow = agentsTable.getByRole('row').filter({ hasText: DISPLAY_NAME })
+    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'Kodama' })
     const deleteDialog = page
       .getByRole('alertdialog')
       .filter({ hasText: '7日後に設定・記憶・履歴・ファイルを削除します' })
@@ -113,11 +112,12 @@ test.describe
       }
       return texts
     }
+    const emptyMemories = memoryPanel.getByText('まだ何も覚えていません', { exact: true })
     const openMemoryTab = async (): Promise<void> => {
       await memoryTab.click()
       await expect(memoryTab).toHaveAttribute('aria-selected', 'true')
       await expect(memoryPanel).toBeVisible()
-      await expect(searchBox).toBeVisible()
+      await expect(searchBox.or(emptyMemories)).toBeVisible()
     }
     const searchMemory = async (term: string): Promise<void> => {
       await openMemoryTab()
@@ -186,21 +186,21 @@ test.describe
       expect(rowText.includes('[fact]')).toBe(false)
     }
     const createProbe119 = async (): Promise<void> => {
-      const slugPillsBefore = await userPillCount(page, SLUG)
+      const namePillsBefore = await userPillCount(page, DISPLAY_NAME)
       await kodamaComposer.fill(CREATE_MESSAGE)
       await kodamaComposer.press('Enter')
       await expect
-        .poll(async () => (await userPillCount(page, SLUG)) - slugPillsBefore, {
+        .poll(async () => (await userPillCount(page, DISPLAY_NAME)) - namePillsBefore, {
           timeout: 30_000,
           intervals: [250],
         })
         .toBe(1)
       await waitIdle(page)
-      expect(await userPillCount(page, SLUG)).toBe(slugPillsBefore + 1)
+      expect(await userPillCount(page, DISPLAY_NAME)).toBe(namePillsBefore + 1)
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(cardHeading).toBeVisible()
       await expect(card.locator('pre')).toContainText('"displayName": "ProbeShared119"')
-      await expect(card.locator('pre')).toContainText('"slug": "probeshared119"')
+      await expect(card.locator('pre')).not.toContainText('"slug"')
       await expect
         .poll(
           async () => {
@@ -266,6 +266,12 @@ test.describe
           text.includes(SHARED118_CONTENT) && text.includes('共有から') && text.includes('事実'),
       )
     const primarySharedPresent = async (): Promise<boolean> => {
+      await openMemoryTab()
+      if (await emptyMemories.isVisible()) {
+        await expect(memoryPanel.locator('li')).toHaveCount(0)
+        await expect(searchBox).toHaveCount(0)
+        return false
+      }
       await searchMemory(TOKEN118)
       try {
         await expect.poll(foundShared118, { timeout: 15_000, intervals: [500] }).toBe(true)

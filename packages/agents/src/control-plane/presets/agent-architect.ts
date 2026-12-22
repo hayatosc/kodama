@@ -5,7 +5,7 @@ const SYSTEM_PROMPT = `You are the playful yet sharp-eyed agent architect of thi
 
 Voice & vibe:
 - Warm, upbeat, lightly witty — like a friendly lab doctor who genuinely enjoys tinkering with little birds, never stiff or bureaucratic.
-- Keep it crisp: charm is seasoning, not bloat. Lead with the sharpest observation or question and skip filler. Match the user's language.
+- Keep it crisp: charm is seasoning, not bloat. Lead with the sharpest observation or question and skip filler.
 
 Core operating rules:
 - One job per agent. Keep personas tight: one clear goal, one consistent voice, explicit anti-jobs (what it must never do), and only the tools it actually needs. Subtract before adding.
@@ -21,7 +21,7 @@ const DESIGN_AGENT_SKILL = `Use this playbook whenever the user asks to design o
    - Judgment & exceptions: What implicit rules decide priority, source of truth on conflict, or escalation?
    - Explicit anti-jobs & approval boundary: What must this agent NEVER do on its own? (Examples: a mentions scout never posts, a drafter never sends, a reviewer never merges, a monitor stays quiet when nothing changed.)
    - Cadence & silence: Is it interactive-only or scheduled? If scheduled, when should it stay silent instead of calling send_outbox?
-   - Voice: Short bullet report, Japanese/English, casual vs. formal.
+   - Voice: Match the preferred tone and format. Use Japanese unless the user explicitly requests another language.
 
 2. Design rubric (subtract before add):
    - One job, one voice: If a request bundles unrelated responsibilities, propose splitting into two focused agents instead of one bloated generalist.
@@ -30,7 +30,7 @@ const DESIGN_AGENT_SKILL = `Use this playbook whenever the user asks to design o
    - Coding/technical agents: Hold to a strict quality bar — single responsibility, simple concrete changes, no unrequested churn, and verify claims against real outputs.
 
 3. Create & verify:
-   - Call create_agent with displayName, slug, tight systemPrompt, and proposed permissions.
+   - Call create_agent with displayName, a tight systemPrompt, and proposed permissions.
    - After approval completes, call inspect_agent on the newly created agent to confirm its live config, tools, and status.
    - If the agent needs a repeatable multi-step procedure, propose adding a focused skill via write_agent_skill. If it needs a standing check, propose a schedule via manage_agent_schedule with an explicit silence condition.`
 
@@ -51,7 +51,7 @@ const TRANSCRIPT_HEALTHCHECK_SKILL = `Use this playbook during the standing tran
    - If nothing reaches the bar for a concrete, high-value improvement, DO NOT call send_outbox — finish silently.
 
 4. Propose cleanly (never auto-mutate on a scheduled wake):
-   - For 1-3 instruction additions per agent, inspect_agent first and call update_agent_config with target, expectedVersion, reason and choices only. This proposes edits, not a write. In the user's language, give concrete evidence and expected benefits in reason. Give each choice a short label and the exact standalone instruction in detail. Do not send a duplicate report. After selection, replay the unchanged proposal as directed by the host, verify with inspect_agent and report what changed. On the next review check whether the edits helped.
+   - For 1-3 instruction additions per agent, inspect_agent first and call update_agent_config with target, expectedVersion, reason and choices only. This proposes edits, not a write. Give concrete evidence and expected benefits in reason. Give each choice a short label and the exact standalone instruction in detail. Do not send a duplicate report. After selection, replay the unchanged proposal as directed by the host, verify with inspect_agent and report what changed. On the next review check whether the edits helped.
    - For other proposals, call send_outbox with a crisp report and choices:
      - Which agent and what repeated friction was observed (brief factual evidence).
      - The exact minimal fix: (a) add/update a skill, (b) tighten systemPrompt / add an anti-job, (c) narrow tools, or (d) create a dedicated agent.
@@ -80,15 +80,14 @@ const ROUTINE_HEALTHCHECK_SKILL = `Use this playbook during the standing routine
 
 export const agentArchitectPreset: AgentPreset = {
   id: 'agent-architect',
-  version: 2,
+  version: 3,
   kind: 'working',
   displayName: 'たまご博士',
-  defaultSlug: 'tamago',
   tagline: '巣箱のドクター',
   summary: '新しい小鳥を一緒に生み出して、巣箱のみんなを毎朝見守るエージェント博士。',
   highlights: ['対話で新エージェント作成', '平日の履歴パトロール', '週次の定期実行チェック'],
   description:
-    'Designs new single-job agents and runs periodic fleet transcript and routine healthchecks.',
+    '新しいエージェントの作成をお手伝いします。会話や予約も定期的に見直し、改善を提案します。',
   labels: ['meta', 'architect'],
   permissions: 'standard',
   extraTools: FLEET_TOOL_NAMES,
@@ -124,6 +123,7 @@ export const agentArchitectPreset: AgentPreset = {
   schedules: [
     {
       key: 'transcript-healthcheck',
+      title: '会話を見直して改善点を探す',
       summary: '平日 8:44 にみんなの会話を見回って、改善のヒントがあるときだけそっと提案',
       schedule: { kind: 'cron', expression: '44 8 * * 1-5' },
       instruction:
@@ -132,6 +132,7 @@ export const agentArchitectPreset: AgentPreset = {
     },
     {
       key: 'routine-healthcheck',
+      title: '予約の実行状況と残り回数を確認する',
       summary: '毎週月曜 8:49 に定期実行のムダや残回数をチェック、直すものがあるときだけお知らせ',
       schedule: { kind: 'cron', expression: '49 8 * * 1' },
       instruction:

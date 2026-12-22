@@ -9,10 +9,9 @@ import {
 } from '../../../support/boot.ts'
 
 const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
-const SLUG = 'probe63'
 const DISPLAY_NAME = 'ProbeSixtyThree'
-const MESSAGE = '[e2e:create] ProbeSixtyThree | probe63'
-const HEADING = 'create_agent の実行に承認が必要です'
+const MESSAGE = `[e2e:create] ${DISPLAY_NAME}`
+const HEADING = 'エージェントの作成には承認が必要です'
 const TOKEN_K = 'SWITCH63K'
 const TOKEN_P = 'SWITCH63P'
 const COMPOSER_DRAFT = 'COMPOSERDRAFT63K'
@@ -51,7 +50,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const probeSidebarButton = sidebarNav.getByRole('link').filter({ hasText: DISPLAY_NAME })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
-    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
+    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: DISPLAY_NAME })
     const approveButton = card.getByRole('button', { name: '承認', exact: true })
     const denyButton = card.getByRole('button', { name: '拒否', exact: true })
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
@@ -61,8 +60,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    const probeRow = agentsTable.getByRole('row').filter({ hasText: SLUG })
-    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'assistant' })
+    const probeRow = agentsTable.getByRole('row').filter({ hasText: DISPLAY_NAME })
+    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'Kodama' })
     const kodamaLink = kodamaRow.getByRole('link', { name: 'Kodama', exact: true })
     const probeLink = probeRow.getByRole('link', { name: DISPLAY_NAME, exact: true })
     const deleteDialog = page
@@ -70,7 +69,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       .filter({ hasText: '7日後に設定・記憶・履歴・ファイルを削除します' })
     const deleteToast = settingsDialog.getByText(DISPLAY_NAME + ' は削除予定です').first()
     const nameTextbox = settingsDialog.getByRole('textbox', { name: '名前', exact: true })
-    const slugTextbox = settingsDialog.getByRole('textbox', { name: 'スラッグ', exact: true })
+    const oldAddressField = settingsDialog.getByRole('textbox', { name: 'スラッグ', exact: true })
     const backToListButton = settingsDialog.getByRole('button', {
       name: 'エージェントの一覧へ戻る',
     })
@@ -158,11 +157,11 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     }
 
     try {
-      const slugPillsBefore = await userPillCount(page, SLUG)
+      const namePillsBefore = await userPillCount(page, DISPLAY_NAME)
       await kodamaComposer.fill(MESSAGE)
       await kodamaComposer.press('Enter')
       await expect
-        .poll(async () => (await userPillCount(page, SLUG)) - slugPillsBefore, {
+        .poll(async () => (await userPillCount(page, DISPLAY_NAME)) - namePillsBefore, {
           timeout: 30_000,
           intervals: [250],
         })
@@ -171,7 +170,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(card.getByRole('heading', { name: HEADING })).toBeVisible()
       await expect(card.locator('pre')).toContainText('"displayName": "ProbeSixtyThree"')
-      await expect(card.locator('pre')).toContainText('"slug": "probe63"')
+      await expect(card.locator('pre')).not.toContainText('"slug"')
       await expect(approveButton).toBeEnabled()
       await expect(denyButton).toBeEnabled()
       await approveButton.click()
@@ -297,7 +296,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         settingsDialog.getByRole('heading', { name: DISPLAY_NAME, exact: true }),
       ).toBeVisible()
       await expect(nameTextbox).toHaveValue(DISPLAY_NAME)
-      await expect(slugTextbox).toHaveValue(SLUG)
+      await expect(oldAddressField).toHaveCount(0)
       await backToListButton.click()
       await expect(agentsRegion).toBeVisible()
       await kodamaLink.click()
@@ -305,7 +304,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         settingsDialog.getByRole('heading', { name: 'Kodama', exact: true }),
       ).toBeVisible()
       await expect(nameTextbox).toHaveValue(NAME_DRAFT)
-      await expect(slugTextbox).toHaveValue('assistant')
+      await expect(oldAddressField).toHaveCount(0)
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
     } finally {

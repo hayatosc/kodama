@@ -1,14 +1,13 @@
 import { expect, type Locator } from '@playwright/test'
 
 export async function setConfirmation(panel: Locator, permission: 'standard' | 'allow') {
-  const name = permission === 'standard' ? '重要な操作のみ確認する' : 'すべて許可する'
-  const choice = panel.getByRole('radio', { name })
+  const choice = panel.getByRole('combobox', { name: '実行時の確認' })
   await expect(choice).toBeEnabled()
-  if (await choice.isChecked()) return
+  if ((await choice.inputValue()) === permission) return
   const saved = panel
     .page()
     .waitForResponse((response) => new URL(response.url()).pathname.endsWith('/saveSettings'))
-  await choice.check()
+  await choice.selectOption(permission)
   expect((await saved).ok()).toBe(true)
-  await expect(choice).toBeChecked()
+  await expect(choice).toHaveValue(permission)
 }

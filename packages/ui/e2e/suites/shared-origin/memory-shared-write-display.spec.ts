@@ -14,10 +14,9 @@ const TOKEN = 'SHARED118TOKEN'
 const KODAMA_CONTENT = 'SHARED118TOKEN kodama fact'
 const PROBE_CONTENT = 'SHARED118TOKEN probe fact'
 const SHARED_CONTENT = 'SHARED118TOKEN shared fact'
-const SLUG = 'probeshared118'
 const DISPLAY_NAME = 'ProbeShared118'
-const CREATE_MESSAGE = '[e2e:create] ProbeShared118 | probeshared118'
-const HEADING = 'create_agent の実行に承認が必要です'
+const CREATE_MESSAGE = `[e2e:create] ${DISPLAY_NAME}`
+const HEADING = 'エージェントの作成には承認が必要です'
 const DELETE_BODY = '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
 const NO_MATCH_TEXT = '表示中の記憶に一致するものがありません'
 const CONSOLIDATE_PREFIX = 'Job: consolidate scope agent:'
@@ -66,7 +65,7 @@ test.describe
       .filter({ hasText: DISPLAY_NAME })
       .filter({ hasNotText: 'メイン' })
     const kodamaMainButton = page.locator('a[data-agent-id]').filter({ hasText: 'メイン' }).first()
-    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
+    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: DISPLAY_NAME })
     const cardHeading = card.getByRole('heading', { name: HEADING })
     const denyButton = card.getByRole('button', { name: '拒否', exact: true })
     const approveButton = card.getByRole('button', { name: '承認', exact: true })
@@ -77,8 +76,8 @@ test.describe
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    const probeRow = agentsTable.getByRole('row').filter({ hasText: SLUG })
-    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'assistant' })
+    const probeRow = agentsTable.getByRole('row').filter({ hasText: DISPLAY_NAME })
+    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'Kodama' })
     const deleteDialog = page
       .getByRole('alertdialog')
       .filter({ hasText: '7日後に設定・記憶・履歴・ファイルを削除します' })
@@ -107,11 +106,12 @@ test.describe
       }
       return texts
     }
+    const emptyMemories = memoryPanel.getByText('まだ何も覚えていません', { exact: true })
     const openMemoryTab = async (): Promise<void> => {
       await memoryTab.click()
       await expect(memoryTab).toHaveAttribute('aria-selected', 'true')
       await expect(memoryPanel).toBeVisible()
-      await expect(searchBox).toBeVisible()
+      await expect(searchBox.or(emptyMemories)).toBeVisible()
     }
     const searchMemory = async (term: string): Promise<void> => {
       await openMemoryTab()
@@ -321,27 +321,33 @@ test.describe
       expect(
         (await fakeState()).calls.filter((call) => call.lastUserText.includes('Job: consolidate')),
       ).toHaveLength(0)
-      await searchMemory(TOKEN)
-      await expect(memoryPanel.locator('li').filter({ hasText: TOKEN })).toHaveCount(0)
+      await openMemoryTab()
+      if (await emptyMemories.isVisible()) {
+        await expect(searchBox).toHaveCount(0)
+        await expect(memoryPanel.locator('li')).toHaveCount(0)
+      } else {
+        await searchMemory(TOKEN)
+        await expect(memoryPanel.locator('li').filter({ hasText: TOKEN })).toHaveCount(0)
+      }
 
       await seedRemember(kodamaComposer, KODAMA_CONTENT)
 
-      const slugPillsBefore = await userPillCount(page, SLUG)
+      const namePillsBefore = await userPillCount(page, DISPLAY_NAME)
       await kodamaComposer.fill(CREATE_MESSAGE)
       await kodamaComposer.press('Enter')
       await expect
-        .poll(async () => (await userPillCount(page, SLUG)) - slugPillsBefore, {
+        .poll(async () => (await userPillCount(page, DISPLAY_NAME)) - namePillsBefore, {
           timeout: 30_000,
           intervals: [250],
         })
         .toBe(1)
       await waitIdle(page)
-      expect(await userPillCount(page, SLUG)).toBe(slugPillsBefore + 1)
+      expect(await userPillCount(page, DISPLAY_NAME)).toBe(namePillsBefore + 1)
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(cardHeading).toBeVisible()
-      await expect(card).toContainText('New agent: model openai/gpt-6-luna')
+      await expect(card).toContainText('モデルは openai/gpt-6-luna')
       await expect(card.locator('pre')).toContainText('"displayName": "ProbeShared118"')
-      await expect(card.locator('pre')).toContainText('"slug": "probeshared118"')
+      await expect(card.locator('pre')).not.toContainText('"slug"')
       await expect
         .poll(
           async () => {

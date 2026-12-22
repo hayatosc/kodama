@@ -2,7 +2,9 @@ import { validate } from 'uuid'
 import { HISTORY_PAGE } from '#features/manage-agent/model/agent.js'
 import { formatFailureReason } from '#shared/api/failure.js'
 import type {
+  AgentSettings,
   AgentSummary,
+  ConfigVersion,
   AuditQuery,
   ConsistencyCheck,
   ConsistencyFacts,
@@ -25,6 +27,52 @@ export {
   type LifecycleMove,
 } from '#features/manage-agent/model/agent.js'
 export { changedName } from '#features/manage-agent/model/name.js'
+
+export function versionNote({ version, comment, settings, source }: ConfigVersion): string {
+  if (!comment) return ''
+  if (version === 1 && comment === 'create') return 'エージェントを作成'
+  if (version === 1 && source === 'system' && comment === 'seed') return '初期設定'
+  if (comment === 'UI: model and tools') return 'モデル・機能の設定を変更'
+  const rollback = /^rollback to version (\d+)$/u.exec(comment)
+  if (rollback) return `バージョン ${rollback[1]} の内容を復元`
+  const preset = settings.preset
+  if (preset && comment === `Apply preset ${preset.id}@v${preset.version}`)
+    return `プリセットのバージョン ${preset.version} を適用`
+  return comment
+}
+
+const settingLabels: readonly [keyof AgentSettings, string][] = [
+  ['model', 'モデル'],
+  ['systemPrompt', 'エージェントへの指示'],
+  ['thinkingLevel', '思考レベル'],
+  ['tools', '使える機能'],
+  ['toolPolicy', '実行時の確認'],
+  ['webSearchRoute', 'ウェブ検索'],
+  ['mcp', '外部連携'],
+  ['disabledMcpServerIds', '外部連携'],
+  ['sharedSpaces', '共有スペース'],
+  ['memoryPolicy', '記憶'],
+  ['preset', 'プリセット'],
+  ['description', '説明'],
+  ['labels', 'ラベル'],
+  ['schemaVersion', '設定の形式'],
+]
+
+function orderedSettings(value: unknown): string | undefined {
+  return JSON.stringify(value, (_, item: unknown) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)))
+      : item,
+  )
+}
+
+export function changedSettings(current: AgentSettings, target: AgentSettings): string[] {
+  const changed = new Set<string>()
+  for (const [field, label] of settingLabels) {
+    if (orderedSettings(current[field]) !== orderedSettings(target[field])) changed.add(label)
+  }
+  return [...changed]
+}
 
 const pad = (value: number) => String(value).padStart(2, '0')
 
@@ -148,8 +196,10 @@ export function usageFreshness(
   return worst && { ...worst, oldestCheckedAt: oldest }
 }
 
-function utcDate(now: Date, days: number): string {
-  return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10)
+const DAY_MS = 86_400_000
+
+function utcDate(time: number): string {
+  return new Date(time).toISOString().split('T')[0] ?? ''
 }
 
 export const USAGE_RANGE_PRESETS = [
@@ -158,12 +208,26 @@ export const USAGE_RANGE_PRESETS = [
   { id: '90d', label: '直近90日', days: 90 },
 ] as const
 
-export function usageRangeDays(now: Date, days: number): Pick<UsageQuery, 'from' | 'to'> {
-  return { from: utcDate(now, days - 1), to: utcDate(now, -1) }
+export function usageRangeDays(now: Date, days: number): { from: string; through: string } {
+  return { from: utcDate(now.getTime() - (days - 1) * DAY_MS), through: utcDate(now.getTime()) }
 }
 
-export function defaultUsageRange(now: Date): Pick<UsageQuery, 'from' | 'to'> {
+export function defaultUsageRange(now: Date) {
   return usageRangeDays(now, 30)
+}
+
+export function usageQueryRange(
+  from: string,
+  through: string,
+): Pick<UsageQuery, 'from' | 'to'> | undefined {
+  if (from.length !== 10 || through.length !== 10) return undefined
+  const start = Date.parse(from)
+  const end = Date.parse(through)
+  const days = (end - start) / DAY_MS + 1
+  if (!Number.isInteger(days) || days < 1 || days > 366) return undefined
+  if (utcDate(start) !== from || utcDate(end) !== through) return undefined
+  const to = utcDate(end + DAY_MS)
+  return to.length === 10 ? { from, to } : undefined
 }
 
 export function usageLabel(
@@ -306,6 +370,17 @@ export function providerName(providerId: string, providers?: ReadonlyMap<string,
   return providers?.get(providerId) ?? providerId
 }
 
+function agentGroup(agent: AgentSummary): number {
+  if (agent.status === 'deleted') return 4
+  if (agent.status === 'deleting') return 3
+  if (agent.status === 'archived') return 2
+  return agent.kind === 'dedicated' ? 1 : 0
+}
+
+export function orderedAgents(agents: readonly AgentSummary[]): AgentSummary[] {
+  return agents.toSorted((a, b) => agentGroup(a) - agentGroup(b))
+}
+
 export function namesOf(
   agents: readonly Pick<AgentSummary, 'agentId' | 'displayName'>[],
   credentials: readonly Pick<CredentialMetadata, 'credentialId' | 'provider' | 'createdAt'>[],
@@ -430,25 +505,12 @@ export function auditTarget(entry: { action: string; targetId: string }, name: N
   return TARGET_WORDS[entry.action.split('.')[0] ?? ''] ?? 'システム'
 }
 
-const HIDDEN_AUDIT_KEYS = new Set([
-  'fingerprint',
-  'requestId',
-  'expectedVersion',
-  'expectedRevision',
-  'transactionId',
-  'catalogDigest',
-  'shortId',
-  'digest',
-  'revision',
-])
-
 const AUDIT_DETAIL_KEYS: Record<string, string> = {
   version: 'バージョン',
   fromVersion: '復元元バージョン',
   comment: 'メモ',
   displayName: '名前',
   name: '名前',
-  slug: 'スラッグ',
   createdBy: '作成元',
   provider: '提供元',
   kind: '種別',
@@ -513,8 +575,9 @@ export function auditDetail(
   }
   return Object.entries(detail)
     .flatMap(([key, value]) => {
-      if (HIDDEN_AUDIT_KEYS.has(key) || value === undefined || value === null) return []
-      const label = AUDIT_DETAIL_KEYS[key] ?? key
+      if (value === undefined || value === null) return []
+      if (!Object.hasOwn(AUDIT_DETAIL_KEYS, key)) return []
+      const label = AUDIT_DETAIL_KEYS[key]
       const translateEnum = AUDIT_ENUM_KEYS.has(key)
       const text =
         key === 'provider' && typeof value === 'string'

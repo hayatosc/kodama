@@ -1,17 +1,17 @@
 import { describe, expect, test } from 'vite-plus/test'
-import { activityOf, formatActivityTime } from './activity.js'
+import { activityOf, formatActivityDay } from './activity.js'
 import type { NotificationItem } from '@kodama/agents/protocol'
 
 const now = new Date(2026, 10, 25, 9, 30)
 const at = (...parts: [number, number, number, number, number]) => new Date(...parts).toISOString()
 
-describe('formatActivityTime', () => {
-  test('shows the time today, 昨日 yesterday, and the date before that', () => {
-    expect(formatActivityTime(at(2026, 10, 25, 9, 0), now)).toBe('09:00')
-    expect(formatActivityTime(at(2026, 10, 25, 0, 5), now)).toBe('00:05')
-    expect(formatActivityTime(at(2026, 10, 24, 23, 59), now)).toBe('昨日')
-    expect(formatActivityTime(at(2026, 10, 23, 12, 0), now)).toBe('11/23')
-    expect(formatActivityTime(at(2025, 9, 28, 12, 0), now)).toBe('10/28')
+describe('formatActivityDay', () => {
+  test('groups local dates and disambiguates older years', () => {
+    expect(formatActivityDay(at(2026, 10, 25, 9, 0), now)).toBe('今日')
+    expect(formatActivityDay(at(2026, 10, 25, 0, 5), now)).toBe('今日')
+    expect(formatActivityDay(at(2026, 10, 24, 23, 59), now)).toBe('昨日')
+    expect(formatActivityDay(at(2026, 10, 23, 12, 0), now)).toBe('11/23')
+    expect(formatActivityDay(at(2025, 9, 28, 12, 0), now)).toBe('2025/10/28')
   })
 })
 
@@ -44,6 +44,35 @@ describe('activityOf', () => {
       '依頼先から返信が届きました',
     )
     expect(activityOf({ ...notice, source: 'outbox' }).summary).toBe(notice.summary)
+  })
+
+  test('does not repeat a long report title as its own detail or change the recorded outcome', () => {
+    const title = '調査報告'.repeat(35)
+    const report = activityOf({
+      ...notice,
+      source: 'outbox',
+      outcome: 'failed',
+      summary: title,
+      details: `# ${title}`,
+    })
+    expect(report.outcome).toBe('failed')
+    expect(report.summary.endsWith('…')).toBe(true)
+    expect(report).not.toHaveProperty('detail')
+  })
+
+  test('shows the original request and the task that failed on a scheduled run', () => {
+    expect(activityOf({ ...notice, details: '**先週**の最新情報を調べて' })).toMatchObject({
+      summary: '依頼先から返信が届きました',
+      detail: '先週の最新情報を調べて',
+    })
+    const task = activityOf({
+      ...notice,
+      source: 'schedule',
+      outcome: 'failed',
+      summary: 'Scheduled execution failed.',
+      details: '毎週の売上報告をまとめる',
+    })
+    expect(task.summary).toBe('毎週の売上報告をまとめる')
   })
 
   test('uses MCP display names on approval requests and hides internal tool names', () => {

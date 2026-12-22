@@ -4,7 +4,7 @@ import * as v from 'valibot'
 import { isServiceRefusal } from '#shared/api/failure.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { HISTORY_PAGE } from '../model/agent.js'
-import { DisplayName, Slug } from '../model/name.js'
+import { DisplayName } from '../model/name.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
 
 const AgentId = v.pipe(v.string(), v.uuid())
@@ -30,32 +30,23 @@ export const adminAgents = query(() => attempt(() => agentService().listAgents()
 export const agentPresets = query(() => attempt(() => agentService().listAgentPresets()))
 
 export const createAgent = command(
-  v.object({ requestId: RequestId, displayName: DisplayName, slug: v.optional(Slug) }),
-  ({ requestId, displayName, slug }) =>
-    attempt(() =>
-      agentService().createAgent({
-        requestId,
-        displayName,
-        ...(slug === undefined ? {} : { slug }),
-      }),
-    ),
+  v.strictObject({ requestId: RequestId, displayName: DisplayName }),
+  (input) => attempt(() => agentService().createAgent(input)),
 )
 
 export const createAgentFromPreset = command(
-  v.object({
+  v.strictObject({
     requestId: RequestId,
     presetId: PresetId,
     displayName: v.optional(DisplayName),
-    slug: v.optional(Slug),
     timezone: v.optional(Timezone),
   }),
-  ({ requestId, presetId, displayName, slug, timezone }) =>
+  ({ requestId, presetId, displayName, timezone }) =>
     attempt(() =>
       agentService().createAgentFromPreset({
         requestId,
         presetId,
         ...(displayName === undefined ? {} : { displayName }),
-        ...(slug === undefined ? {} : { slug }),
         ...(timezone === undefined ? {} : { timezone }),
       }),
     ),
@@ -94,19 +85,8 @@ export const agentConfig = query(AgentId, (agentId) =>
 )
 
 export const renameAgent = command(
-  v.object({
-    agentId: AgentId,
-    displayName: v.optional(DisplayName),
-    slug: v.optional(v.union([Slug, v.literal('')])),
-  }),
-  async ({ agentId, displayName, slug }) => {
-    return attempt(() =>
-      agentService().renameAgent(agentId, {
-        ...(displayName === undefined ? {} : { displayName }),
-        ...(slug === undefined ? {} : { slug: slug === '' ? null : slug }),
-      }),
-    )
-  },
+  v.strictObject({ agentId: AgentId, displayName: DisplayName }),
+  ({ agentId, displayName }) => attempt(() => agentService().renameAgent(agentId, { displayName })),
 )
 
 const LifecycleAction = v.picklist(['pause', 'resume', 'archive', 'restore', 'delete'])

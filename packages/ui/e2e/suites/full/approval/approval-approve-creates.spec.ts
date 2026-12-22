@@ -10,10 +10,9 @@ import {
 } from '../../../support/boot.ts'
 
 const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
-const SLUG = 'probe57'
 const DISPLAY_NAME = 'ProbeFiftySeven'
-const MESSAGE = '[e2e:create] ProbeFiftySeven | probe57'
-const HEADING = 'create_agent の実行に承認が必要です'
+const MESSAGE = `[e2e:create] ${DISPLAY_NAME}`
+const HEADING = 'エージェントの作成には承認が必要です'
 const DELETE_BODY = '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
 
 test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 08)', () => {
@@ -44,7 +43,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const probeSidebarButton = sidebarNav.getByRole('link').filter({ hasText: DISPLAY_NAME })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
-    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
+    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: DISPLAY_NAME })
     const cardHeading = card.getByRole('heading', { name: HEADING })
     const denyButton = card.getByRole('button', { name: '拒否', exact: true })
     const approveButton = card.getByRole('button', { name: '承認', exact: true })
@@ -55,8 +54,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    const probeRow = agentsTable.getByRole('row').filter({ hasText: SLUG })
-    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'assistant' })
+    const probeRow = agentsTable.getByRole('row').filter({ hasText: DISPLAY_NAME })
+    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'Kodama' })
     const deleteDialog = page
       .getByRole('alertdialog')
       .filter({ hasText: '7日後に設定・記憶・履歴・ファイルを削除します' })
@@ -99,15 +98,29 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await composer.fill(MESSAGE)
       await composer.press('Enter')
       await expect
-        .poll(async () => userPillCount(page, SLUG), { timeout: 30_000, intervals: [250] })
+        .poll(async () => userPillCount(page, DISPLAY_NAME), { timeout: 30_000, intervals: [250] })
         .toBe(1)
       await waitIdle(page)
-      expect(await userPillCount(page, SLUG)).toBe(1)
+      expect(await userPillCount(page, DISPLAY_NAME)).toBe(1)
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(cardHeading).toBeVisible()
-      await expect(card).toContainText('New agent: model openai/gpt-6-luna')
+      const feed = panel.locator('[data-slot=activity-feed]')
+      const pending = feed.getByRole('button').filter({ hasText: MESSAGE })
+      const mainAgent = page
+        .locator('[data-slot="sidebar"] [data-agent-id]')
+        .filter({ hasText: 'メイン' })
+      await expect(mainAgent).toContainText('確認待ち')
+      await expect(pending).toContainText('確認待ち')
+      await expect(pending).toContainText('エージェントの作成')
+      await pending.click()
+      await expect(page.locator('[data-entry-key]').filter({ has: card })).toBeFocused()
+      await expect(cardHeading).toBeInViewport()
+      await expect(card).toContainText('モデルは openai/gpt-6-luna')
+      await expect(card.locator('pre')).toBeHidden()
+      await card.getByText('作成内容の詳細').click()
+      await expect(card.locator('pre')).toBeVisible()
       await expect(card.locator('pre')).toContainText('"displayName": "ProbeFiftySeven"')
-      await expect(card.locator('pre')).toContainText('"slug": "probe57"')
+      await expect(card.locator('pre')).not.toContainText('"slug"')
       await expect
         .poll(
           async () => {
@@ -139,10 +152,12 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         await approveButton.click()
         await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
         const transcript = page.locator('[data-slot="transcript"]')
-        const status = transcript.getByText('create_agent · 承認しました', { exact: true }).last()
+        const status = transcript
+          .getByText('エージェントの作成 · 承認しました', { exact: true })
+          .last()
         await expect(status).toBeVisible()
         await expect(transcript).toHaveText(
-          /create_agent · 承認しました[\s\S]*A separate request while approval is pending/,
+          /エージェントの作成 · 承認しました[\s\S]*A separate request while approval is pending/,
         )
         await page.reload()
         await waitTranscriptLoaded(page)
@@ -170,7 +185,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await page.keyboard.press('Escape')
       await expect(settingsDialog).toBeHidden()
       await expectCreateAgentDecision(page, MESSAGE)
-      expect(await userPillCount(page, SLUG)).toBe(1)
+      expect(await userPillCount(page, DISPLAY_NAME)).toBe(1)
       await expect
         .poll(
           async () => {
@@ -183,15 +198,16 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
                   call.kind === 'tool' &&
                   call.status === 'completed' &&
                   call.lastUserText.includes('Operator approved deferred tool call') &&
-                  call.lastUserText.includes('"slug":"probe57"'),
+                  call.lastUserText.includes(`"displayName":"${DISPLAY_NAME}"`),
               ).length
           },
           { timeout: 60_000, intervals: [250] },
         )
         .toBe(1)
-      await expect(panel.getByText('create_agent の承認を依頼しました').first()).toBeVisible({
-        timeout: 30_000,
-      })
+      await expect(pending).toContainText('承認しました')
+      await expect(pending).not.toContainText('確認待ち')
+      await expect(mainAgent).not.toContainText('確認待ち')
+      await expect(feed.getByText(/の承認を依頼しました/)).toHaveCount(0)
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       await probeSidebarButton.click()
       await expect(page.getByRole('textbox', { name: `${DISPLAY_NAME}にメッセージ` })).toBeVisible()

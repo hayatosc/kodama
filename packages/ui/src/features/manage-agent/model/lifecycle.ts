@@ -71,7 +71,6 @@ export async function reportMove(
 export async function reportCreate(input: {
   requestId: string
   displayName: string
-  slug?: string
 }): Promise<AgentSummary | undefined> {
   try {
     const created = await createAgent(input)
@@ -90,7 +89,6 @@ export async function reportCreateFromPreset(input: {
   requestId: string
   presetId: string
   displayName?: string
-  slug?: string
   timezone?: string
 }): Promise<AgentSummary | undefined> {
   try {
@@ -135,22 +133,20 @@ export async function reportApplyPreset(
 
 export async function reportRename(
   agentId: string,
-  changes: Partial<{ displayName: string; slug: string }>,
+  changes: { displayName: string },
   changed: (id: string) => Promise<void>,
 ): Promise<boolean> {
   try {
     await renameAgent({ agentId, ...changes })
   } catch (failure) {
     await changed(agentId)
-    toast(
-      isRefused(failure)
-        ? '名前とスラッグを変更できませんでした'
-        : '名前とスラッグを変更できたか分かりません',
-      { description: formatFailureReason(failure), variant: 'destructive' },
-    )
+    toast(isRefused(failure) ? '名前を変更できませんでした' : '名前を変更できたか分かりません', {
+      description: formatFailureReason(failure),
+      variant: 'destructive',
+    })
     return false
   }
   await changed(agentId)
-  toast('名前とスラッグを変更しました', { variant: 'success', duration: 4000 })
+  toast('名前を変更しました', { variant: 'success', duration: 4000 })
   return true
 }

@@ -106,11 +106,11 @@ function eventStream(
   })
 }
 
-async function stoppedSubmission(
+async function interruptedSubmission(
   harness: Harness,
-  running: boolean,
+  snapshot: SnapshotEvent,
 ): Promise<SubmissionRecord | undefined> {
-  if (running) return undefined
+  if (snapshot.run) return undefined
   const storage = harnessStorage(harness)
   if (!storage) return undefined
   const page = await storage.scanSubmissions(
@@ -122,8 +122,10 @@ async function stoppedSubmission(
   for (const record of page.items) {
     if (record.type !== 'input' || record.status === 'queued' || record.status === 'placed')
       continue
-    if (record.status !== 'unanswered' || record.reason !== 'aborted') return undefined
-    if (record.entry === undefined) return undefined
+    if (record.status !== 'unanswered' || record.entry === undefined) return undefined
+    if (record.reason === 'model_error')
+      return snapshot.entries.some((entry) => entry.id === record.entry) ? record : undefined
+    if (record.reason !== 'aborted') return undefined
     const stored = await storage.entry(record.entry, context)
     return stored && operatorInput(stored.entry) ? record : undefined
   }
@@ -133,10 +135,10 @@ async function stoppedSubmission(
 export async function subscribeEvents(harness: Harness): Promise<ReadableStream<Uint8Array>> {
   const watch = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
   try {
-    const stopped = await stoppedSubmission(harness, watch.snapshot.run !== undefined)
+    const interrupted = await interruptedSubmission(harness, watch.snapshot)
     const initial: AgentSendEvent[] = [watch.snapshot]
-    if (stopped && !watch.hasQueuedSubmission(stopped.id))
-      initial.push({ type: 'submission', record: stopped })
+    if (interrupted && !watch.hasQueuedSubmission(interrupted.id))
+      initial.push({ type: 'submission', record: interrupted })
     return eventStream(harness, watch, { events: initial }, async (event) => ({
       events: [event],
     }))

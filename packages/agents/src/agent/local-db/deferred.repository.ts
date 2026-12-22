@@ -1,5 +1,5 @@
 import { parseEnum } from '../../lib/reylo.ts'
-import { uuidv7 } from '../../lib/uuid.ts'
+import { isUuid, uuidv7 } from '../../lib/uuid.ts'
 import type { AgentPermissions, DeferredCallView } from '../../protocol.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
@@ -212,8 +212,16 @@ export function pendingDeferredCalls(db: LocalDb, now: number) {
   return queries.listPendingDeferredCalls.runSync(db.sql, { now })
 }
 
+export function contactTargetId(row: DeferredCallRow): string | undefined {
+  return row.toolName === 'contact_agent' && row.toolDigest && isUuid(row.toolDigest)
+    ? row.toolDigest
+    : undefined
+}
+
 export function deferredCallView(row: DeferredCallRow): DeferredCallView {
+  const targetAgentId = contactTargetId(row)
   return {
+    ...(targetAgentId && { targetAgentId }),
     approvalId: row.approvalId,
     toolName: row.toolName,
     argumentsJson: row.argumentsJson,

@@ -57,7 +57,6 @@ const MOCK_PRESETS: AgentPresetSummary[] = [
     version: 1,
     kind: 'working',
     displayName: 'たまご博士',
-    defaultSlug: 'tamago',
     tagline: '巣箱のドクター',
     summary: '新しい小鳥を一緒に生み出して、巣箱のみんなを毎朝見守るエージェント博士。',
     highlights: ['対話で新エージェント作成', '平日の履歴パトロール', '週次の定期実行チェック'],
@@ -94,36 +93,31 @@ export const agentConfig = fn((agentId: string) =>
 export const configHistoryPage = (request: { agentId: string; before: number }) =>
   read('configHistoryPage', () => history.filter((version) => version.version < request.before))
 
-export const createAgent = fn(
-  ({ displayName, slug }: { displayName: string; slug?: string }): Promise<AgentSummary> => {
-    const template = scenario.agents[0]
-    if (!template) throw new Error('No mock agent template')
-    const created: AgentSummary = {
-      ...template,
-      agentId: crypto.randomUUID(),
-      displayName,
-      ...(slug === undefined ? {} : { slug }),
-      status: 'active',
-      desiredVersion: 1,
-      appliedVersion: 1,
-      pending: false,
-      createdAt: now.getTime(),
-      updatedAt: now.getTime(),
-    }
-    scenario.agents = [...scenario.agents, created]
-    return answer(created)
-  },
-)
+export const createAgent = fn(({ displayName }: { displayName: string }): Promise<AgentSummary> => {
+  const template = scenario.agents[0]
+  if (!template) throw new Error('No mock agent template')
+  const created: AgentSummary = {
+    ...template,
+    agentId: crypto.randomUUID(),
+    displayName,
+    status: 'active',
+    desiredVersion: 1,
+    appliedVersion: 1,
+    pending: false,
+    createdAt: now.getTime(),
+    updatedAt: now.getTime(),
+  }
+  scenario.agents = [...scenario.agents, created]
+  return answer(created)
+})
 
 export const createAgentFromPreset = fn(
   ({
     presetId,
     displayName,
-    slug,
   }: {
     presetId: string
     displayName?: string
-    slug?: string
     timezone?: string
   }): Promise<AgentSummary> => {
     const preset = MOCK_PRESETS.find((item) => item.id === presetId) ?? MOCK_PRESETS[0]
@@ -133,7 +127,6 @@ export const createAgentFromPreset = fn(
       ...template,
       agentId: crypto.randomUUID(),
       displayName: displayName ?? preset.displayName,
-      slug: slug ?? preset.defaultSlug,
       status: 'active',
       desiredVersion: 1,
       appliedVersion: 1,
@@ -168,9 +161,8 @@ export const applyAgentPreset = fn(
   },
 )
 
-export const renameAgent = fn(
-  ({ agentId, ...changes }: { agentId: string; displayName?: string; slug?: string }) =>
-    answer({ ...agentOf(agentId), ...changes }),
+export const renameAgent = fn(({ agentId, ...changes }: { agentId: string; displayName: string }) =>
+  answer({ ...agentOf(agentId), ...changes }),
 )
 
 export const moveAgent = fn(

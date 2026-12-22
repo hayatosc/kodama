@@ -3,7 +3,7 @@ import { formatFailureReason, isRefused, isServiceRefusal, reasonOf } from './fa
 
 describe('isServiceRefusal', () => {
   it('treats validation and coded refusals as decided', () => {
-    expect(isServiceRefusal(new TypeError('slug is taken: helper'))).toBe(true)
+    expect(isServiceRefusal(new TypeError('displayName cannot be blank'))).toBe(true)
     expect(isServiceRefusal(new Error('version_conflict: agent a is no longer at version 3'))).toBe(
       true,
     )
@@ -47,10 +47,19 @@ describe('reasonOf', () => {
 })
 
 describe('formatFailureReason', () => {
+  it('turns provider failures into guidance without showing the response body', () => {
+    expect(formatFailureReason('OpenAI API error (401): {"code":"invalid_api_key"}')).toBe(
+      'プロバイダーの認証に失敗しました。設定の「認証情報」を確認してください。',
+    )
+    expect(formatFailureReason('API error (403): forbidden')).toContain('権限')
+    expect(formatFailureReason('API error (429): backoff')).toContain('利用上限')
+    expect(formatFailureReason('API error (502): gateway')).toContain('応答できませんでした')
+  })
+
   it('translates known internal error codes and hides unknown raw codes', () => {
     expect(formatFailureReason(new Error('agent_not_found'))).toBe('エージェントが見つかりません。')
-    expect(formatFailureReason({ status: 400, body: { message: 'invalid_slug' } })).toBe(
-      'スラッグの形式が正しくありません。',
+    expect(formatFailureReason({ status: 400, body: { message: 'invalid_request' } })).toBe(
+      '入力内容を確認してやり直してください。',
     )
     expect(formatFailureReason(new Error('credential_unavailable: operation failed'))).toBe(
       '認証情報を利用できませんでした。',
@@ -61,8 +70,8 @@ describe('formatFailureReason', () => {
     expect(formatFailureReason(new Error('The agents Worker is not reachable'))).toBe(
       'サービスに接続できませんでした。時間をおいてやり直してください。',
     )
-    expect(formatFailureReason(new Error('slug is taken: writer'))).toBe(
-      'このスラッグはすでに使われています',
+    expect(formatFailureReason(new Error('Unknown server: writer'))).toBe(
+      'MCP サーバーが見つかりません。',
     )
     expect(
       formatFailureReason(new Error('Unknown agent: 019abf00-0000-7000-8000-000000000001')),

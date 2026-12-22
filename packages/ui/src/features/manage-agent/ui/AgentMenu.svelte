@@ -1,29 +1,26 @@
 <script lang="ts">
   import { Archive, Pause, Pencil, Play, RotateCcw, Settings, Trash2 } from '@lucide/svelte'
   import { tick } from 'svelte'
+  import { on } from 'svelte/events'
   import { watch } from '#shared/lib/effects/index.js'
+  import { placeByTrigger, placePopoverAt } from '#shared/lib/top-layer.js'
   import { cn } from '#shared/lib/utils.js'
   import { issueOf } from '#shared/lib/validation.js'
-  import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import {
-    MOVE_CONFIRMATION,
+    type MOVE_CONFIRMATION,
     MOVE_WORDS,
     confirms,
     movesOf,
     type LifecycleMove,
   } from '../model/agent.js'
   import { reportMove, reportRename } from '../model/lifecycle.js'
-  import {
-    DISPLAY_NAME_MAX_LENGTH,
-    DisplayName,
-    SLUG_MAX_LENGTH,
-    Slug,
-    changedName,
-  } from '../model/name.js'
+  import { DISPLAY_NAME_MAX_LENGTH, DisplayName, changedName } from '../model/name.js'
+  import AgentMoveDialog from './AgentMoveDialog.svelte'
+  import type { AgentMenuTarget } from './agent-menu.js'
   import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
 
@@ -33,14 +30,12 @@
     onclose,
     onchanged,
     onsettings,
-    triggerId,
   }: {
-    menu: { agentId: string; x: number; y: number } | null
+    menu: AgentMenuTarget | null
     agents: readonly AgentSummary[]
     onclose: () => void
     onchanged: (agentId: string) => Promise<void>
     onsettings?: (agentId: string) => void
-    triggerId?: string | undefined
   } = $props()
 
   const MOVE_ICONS: Record<LifecycleMove, Component> = {
@@ -57,29 +52,19 @@
   let renaming: AgentSummary | undefined = $state()
   let renameOpen = $state(false)
   let draftName = $state('')
-  let draftSlug = $state('')
   let savingSession: number | undefined = $state(undefined)
   let renameSession = $state(0)
   const saving = $derived(savingSession === renameSession)
-  let shownKey = ''
-  let returnTo = ''
+  let shown: AgentMenuTarget | null = null
+  let returnTo: HTMLElement | undefined
 
   const target = $derived(menu ? agents.find((agent) => agent.agentId === menu.agentId) : undefined)
   const actions = $derived.by((): LifecycleMove[] => {
     if (!target || target.kind !== 'working') return []
     return movesOf(target, agents)
   })
-  const renameBase = $derived(
-    renaming ? { displayName: renaming.displayName, slug: renaming.slug ?? '' } : undefined,
-  )
-  const renameFields = $derived(
-    renameBase ? changedName(renameBase, { displayName: draftName, slug: draftSlug }) : {},
-  )
   const displayNameError = $derived(issueOf(DisplayName, draftName))
-  const slugError = $derived(draftSlug.trim() === '' ? undefined : issueOf(Slug, draftSlug))
-  const canRename = $derived(
-    Object.keys(renameFields).length > 0 && !displayNameError && !slugError,
-  )
+  const nextName = $derived(changedName(renaming?.displayName, draftName))
 
   const item = cn(
     'flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm select-none',
@@ -98,34 +83,43 @@
       const element = panel
       if (!element) return
       if (!menu || !target) {
-        shownKey = ''
+        shown = null
         if (element.matches(':popover-open')) element.hidePopover()
         return
       }
-      element.style.left = `${menu.x}px`
-      element.style.top = `${menu.y}px`
       if (!element.matches(':popover-open')) element.showPopover()
-      const rect = element.getBoundingClientRect()
-      element.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - rect.width - 8))}px`
-      element.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - rect.height - 8))}px`
-      const key = `${menu.agentId}:${menu.x}:${menu.y}`
-      if (shownKey !== key) {
-        shownKey = key
+      const align = () => placeByTrigger(element, menu.trigger, 'below-start')
+      if (shown !== menu) {
+        if (menu.point) placePopoverAt(element, menu.point.x, menu.point.y)
+        else align()
+        shown = menu
         void tick().then(() => focusFirst(element))
+      }
+      const stopResize = on(window, 'resize', align)
+      const stopScroll = on(
+        document,
+        'scroll',
+        (event) => {
+          if (event.target instanceof Node && event.target.contains(menu.trigger)) onclose()
+        },
+        { capture: true },
+      )
+      return () => {
+        stopResize()
+        stopScroll()
       }
     },
   )
 
   function focusRemembered(): void {
-    const id = returnTo
-    returnTo = ''
-    if (!id) return
-    void tick().then(() => document.getElementById(id)?.focus({ preventScroll: true }))
+    const trigger = returnTo
+    returnTo = undefined
+    if (trigger) void tick().then(() => trigger.focus({ preventScroll: true }))
   }
 
   function closeMenu(returnFocus = false): void {
     if (returnFocus) {
-      returnTo = triggerId ?? ''
+      returnTo = menu?.trigger
       focusRemembered()
     }
     onclose()
@@ -139,8 +133,7 @@
   function startRename(agent: AgentSummary): void {
     renameSession += 1
     draftName = agent.displayName
-    draftSlug = agent.slug ?? ''
-    returnTo = triggerId ?? ''
+    returnTo = menu?.trigger
     renaming = agent
     renameOpen = true
     closeMenu()
@@ -148,7 +141,7 @@
 
   function choose(agent: AgentSummary, action: LifecycleMove): void {
     if (confirms(action)) {
-      returnTo = triggerId ?? ''
+      returnTo = menu?.trigger
       closeMenu()
       confirming = { agent, action }
       return
@@ -184,16 +177,17 @@
 
   async function submitRename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    if (!renaming || saving || !canRename) return
+    if (!renaming || saving || !nextName || displayNameError) return
     const target = renaming
     const session = renameSession
     savingSession = session
     try {
-      const changed = await reportRename(target.agentId, renameFields, onchanged)
+      const changed = await reportRename(target.agentId, { displayName: nextName }, onchanged)
       if (session !== renameSession) return
       if (changed) {
         renameOpen = false
         renaming = undefined
+        focusRemembered()
       }
     } finally {
       if (savingSession === session) savingSession = undefined
@@ -205,12 +199,12 @@
   bind:this={panel}
   popover="auto"
   data-slot="agent-menu"
-  class="fixed inset-auto m-0 min-w-48 rounded-xl border bg-popover p-1 text-foreground shadow-lg"
+  class="fixed inset-auto m-0 max-h-[calc(var(--safe-height)-1rem)] min-w-48 scrollbar-thin overflow-y-auto overscroll-contain rounded-xl border bg-popover p-1 text-foreground shadow-lg"
   style="left: 0; top: 0;"
   ontoggle={(event) => {
     const element = event.currentTarget
     if (element instanceof HTMLElement && !element.matches(':popover-open') && menu) {
-      shownKey = ''
+      shown = null
       onclose()
     }
   }}
@@ -256,36 +250,16 @@
   {/if}
 </div>
 
-<AlertDialog.Root
-  bind:open={
-    () => confirming !== undefined,
-    (next) => {
-      if (next) return
+{#if confirming}
+  <AgentMoveDialog
+    {...confirming}
+    {onchanged}
+    onclose={() => {
       confirming = undefined
       focusRemembered()
-    }
-  }
->
-  {#if confirming}
-    {@const action = confirming.action}
-    {@const agent = confirming.agent}
-    <AlertDialog.Content>
-      <AlertDialog.Header>
-        <AlertDialog.Title>{agent.displayName} を{MOVE_WORDS[action]}しますか？</AlertDialog.Title>
-        <AlertDialog.Description>{MOVE_CONFIRMATION[action]}</AlertDialog.Description>
-      </AlertDialog.Header>
-      <AlertDialog.Footer>
-        <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-        <AlertDialog.Action
-          variant={action === 'delete' ? 'destructive' : 'primary'}
-          onclick={() => void reportMove(agent, action, onchanged)}
-        >
-          {MOVE_WORDS[action]}
-        </AlertDialog.Action>
-      </AlertDialog.Footer>
-    </AlertDialog.Content>
-  {/if}
-</AlertDialog.Root>
+    }}
+  />
+{/if}
 
 <Dialog.Root
   bind:open={
@@ -302,15 +276,14 @@
     <Dialog.Content closeLabel="名前の変更を閉じる">
       <Dialog.Header>
         <Dialog.Title>名前を変更</Dialog.Title>
-        <Dialog.Description>
-          {renaming.displayName} の名前とスラッグを変更します。
-        </Dialog.Description>
       </Dialog.Header>
       <form class="flex flex-col gap-4" onsubmit={submitRename}>
         <Field.Root invalid={displayNameError !== undefined}>
           <Field.Label>名前</Field.Label>
           <Input
             name="displayName"
+            autocomplete="off"
+            autofocus
             bind:value={draftName}
             required
             maxlength={DISPLAY_NAME_MAX_LENGTH}
@@ -318,15 +291,9 @@
           />
           <Field.Error message={displayNameError} />
         </Field.Root>
-        <Field.Root invalid={slugError !== undefined}>
-          <Field.Label>スラッグ</Field.Label>
-          <Input name="slug" bind:value={draftSlug} maxlength={SLUG_MAX_LENGTH} readonly={saving} />
-          <Field.Description>空欄にするとスラッグを削除します</Field.Description>
-          <Field.Error message={slugError} />
-        </Field.Root>
         <Dialog.Footer>
           <Dialog.Close type="button">キャンセル</Dialog.Close>
-          <Button type="submit" disabled={saving || !canRename}>
+          <Button type="submit" disabled={saving || !nextName || !!displayNameError}>
             {saving ? '変更中' : '変更'}
           </Button>
         </Dialog.Footer>

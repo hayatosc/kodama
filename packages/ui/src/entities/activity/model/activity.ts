@@ -1,8 +1,9 @@
 import { calendarDaysBetween } from '#shared/lib/dates.js'
 import { formatToolDisplayName, mcpFailureWords, type McpToolDisplayMap } from '#shared/lib/mcp.js'
+import { preview } from '#shared/lib/preview.js'
 import type { AgentSummary, CompletionOutcome, NotificationItem } from '@kodama/agents/protocol'
 
-export type ActivitySource = NotificationItem['source'] | 'run'
+export type ActivitySource = NotificationItem['source'] | 'run' | 'peer' | 'task'
 
 export type ActivityItem = {
   id: string
@@ -11,7 +12,20 @@ export type ActivityItem = {
   outcome?: CompletionOutcome
   summary: string
   unread?: boolean
-  active?: boolean
+  detail?: string
+  status?: 'in_progress' | 'blocked' | 'completed' | 'waiting'
+  entryKey?: string
+}
+
+export const ACTIVITY_STATUS_WORDS = {
+  in_progress: '進行中',
+  blocked: '中断中',
+  waiting: '確認待ち',
+  completed: '完了',
+  failed: '失敗',
+  cancelled: '取り消し',
+  unanswered: '未回答',
+  succeeded: '',
 }
 
 export const ACTIVITY_SOURCE_WORDS: Record<ActivitySource, string> = {
@@ -20,7 +34,9 @@ export const ACTIVITY_SOURCE_WORDS: Record<ActivitySource, string> = {
   approval: '承認',
   outbox: '通知',
   mcp: 'MCP',
-  run: '実行中',
+  run: '会話',
+  peer: '受けた依頼',
+  task: 'タスク',
 }
 
 type ActivityLabels = {
@@ -44,7 +60,7 @@ function activitySummary(notification: NotificationItem, labels: ActivityLabels)
     if (tool) return `${formatToolDisplayName(tool, labels.mcpTools)} の承認を依頼しました`
   }
   if (source === 'schedule' && summary.startsWith('Scheduled execution '))
-    return '予約したタスクの実行'
+    return preview(notification.details ?? '') || '予約したタスクの実行'
   if (source === 'mcp') {
     if (outcome === 'succeeded')
       return 'MCP ツールの検出が完了しました。割り当てるツールを選んでください。'
@@ -60,26 +76,45 @@ function activitySummary(notification: NotificationItem, labels: ActivityLabels)
   return summary
 }
 
+export function reportActivity(
+  report: Pick<NotificationItem, 'seq' | 'summary' | 'createdAt' | 'details'> &
+    Partial<Pick<NotificationItem, 'readAt' | 'outcome'>>,
+): ActivityItem {
+  const summary = preview(report.summary, 120) || 'エージェントからの報告'
+  const detail = preview(report.details ?? '', 120)
+  return {
+    id: `n${report.seq}`,
+    at: new Date(report.createdAt).toISOString(),
+    source: 'outbox',
+    outcome: report.outcome ?? 'succeeded',
+    summary,
+    ...(detail && detail !== summary && { detail }),
+    unread: report.readAt === null,
+  }
+}
+
 export function activityOf(
   notification: NotificationItem,
   labels: ActivityLabels = {},
 ): ActivityItem {
+  if (notification.source === 'outbox') return reportActivity(notification)
   return {
     id: `n${notification.seq}`,
     at: new Date(notification.createdAt).toISOString(),
     source: notification.source,
     outcome: notification.outcome,
     summary: activitySummary(notification, labels),
+    ...(notification.source === 'contact' &&
+      notification.details && { detail: preview(notification.details) }),
     unread: notification.readAt === null,
   }
 }
 
-export function formatActivityTime(at: string, now: Date): string {
+export function formatActivityDay(at: string, now: Date): string {
   const time = new Date(at)
   const days = calendarDaysBetween(time, now)
-  if (days === 0) {
-    return `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`
-  }
+  if (days === 0) return '今日'
   if (days === 1) return '昨日'
-  return `${time.getMonth() + 1}/${time.getDate()}`
+  const year = time.getFullYear() === now.getFullYear() ? '' : `${time.getFullYear()}/`
+  return `${year}${time.getMonth() + 1}/${time.getDate()}`
 }

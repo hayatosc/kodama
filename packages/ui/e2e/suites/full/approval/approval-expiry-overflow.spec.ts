@@ -9,13 +9,12 @@ import {
 } from '../../../support/boot.ts'
 
 const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
-const HEADING = 'create_agent の実行に承認が必要です'
+const HEADING = 'エージェントの作成には承認が必要です'
 const OVERFLOW_NOTE =
   'ほかにも承認待ちの操作があります。表示中の操作に応答すると続きが表示されます。'
 const OVERFLOW_BOUND = 51
-const RACE_SLUG = 'probe60-race'
 const RACE_NAME = 'ProbeSixtyRace'
-const RACE_MESSAGE = '[e2e:create] ProbeSixtyRace | probe60-race'
+const RACE_MESSAGE = `[e2e:create] ${RACE_NAME}`
 const DELETE_BODY = '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
 const ALREADY_DECIDED_TOASTS = [
   'すでに承認されています',
@@ -50,7 +49,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const transcript = page.locator('[data-slot="transcript"]')
     const allProbe60Cards = page
       .locator('[data-slot="approval-request"]')
-      .filter({ hasText: 'probe60-' })
+      .filter({ hasText: 'ProbeSixty-' })
     const overflowNote = page.getByText(OVERFLOW_NOTE, { exact: true })
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsNav = page.getByRole('navigation', { name: '設定の項目' })
@@ -59,7 +58,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    const probe60Row = agentsTable.getByRole('row').filter({ hasText: 'probe60-' })
+    const probeRow = agentsTable.getByRole('row').filter({ hasText: 'ProbeSixty-' })
     let cleaned = false
 
     const openAgentsSection = async (): Promise<void> => {
@@ -109,16 +108,18 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     let overflowSeenAt: number | null = null
     try {
       for (let i = 1; i <= OVERFLOW_BOUND; i += 1) {
-        const slug = 'probe60-' + i
-        const message = '[e2e:create] ProbeSixty' + i + ' | ' + slug
-        const thisCard = page.locator('[data-slot="approval-request"]').filter({ hasText: slug })
+        const displayName = 'ProbeSixty-' + i
+        const message = `[e2e:create] ${displayName}`
+        const thisCard = page
+          .locator('[data-slot="approval-request"]')
+          .filter({ hasText: displayName })
         await composer.fill(message)
         await composer.press('Enter')
         await expect
-          .poll(async () => userPillCount(page, slug), { timeout: 30_000, intervals: [250] })
+          .poll(async () => userPillCount(page, displayName), { timeout: 30_000, intervals: [250] })
           .toBe(1)
         await waitIdle(page)
-        expect(await userPillCount(page, slug)).toBe(1)
+        expect(await userPillCount(page, displayName)).toBe(1)
         if (i === 1) {
           await expect
             .poll(async () => thisCard.count(), { timeout: 30_000, intervals: [250] })
@@ -178,10 +179,10 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       } else {
         await expect(overflowNote).toBeVisible()
         await expect(overflowNote).toHaveText(OVERFLOW_NOTE)
-        const lastSlug = 'probe60-' + overflowSeenAt
+        const lastName = 'ProbeSixty-' + overflowSeenAt
         const lastCard = page
           .locator('[data-slot="approval-request"]')
-          .filter({ hasText: lastSlug })
+          .filter({ hasText: lastName })
         const firstDeny = allProbe60Cards.first().getByRole('button', { name: '拒否', exact: true })
         await firstDeny.click()
         await expect
@@ -191,7 +192,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         await waitIdle(page)
       }
       await openAgentsSection()
-      await expect(probe60Row).toHaveCount(0)
+      await expect(probeRow).toHaveCount(0)
       await expect(transcript).toBeAttached()
       await page.keyboard.press('Escape')
       await expect(settingsDialog).toBeHidden()
@@ -217,7 +218,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
   test('Approval already-decided invariants (two pages, bounded exploratory)', async () => {
     test.setTimeout(600_000)
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
-    const cardA = page.locator('[data-slot="approval-request"]').filter({ hasText: RACE_SLUG })
+    const cardA = page.locator('[data-slot="approval-request"]').filter({ hasText: RACE_NAME })
     const approveA = cardA.getByRole('button', { name: '承認', exact: true })
     const denyA = cardA.getByRole('button', { name: '拒否', exact: true })
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
@@ -227,7 +228,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    const raceRow = agentsTable.getByRole('row').filter({ hasText: RACE_SLUG })
+    const raceRow = agentsTable.getByRole('row').filter({ hasText: RACE_NAME })
     const deleteDialog = page
       .getByRole('alertdialog')
       .filter({ hasText: '7日後に設定・記憶・履歴・ファイルを削除します' })
@@ -261,10 +262,10 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await composer.fill(RACE_MESSAGE)
       await composer.press('Enter')
       await expect
-        .poll(async () => userPillCount(page, RACE_SLUG), { timeout: 30_000, intervals: [250] })
+        .poll(async () => userPillCount(page, RACE_NAME), { timeout: 30_000, intervals: [250] })
         .toBe(1)
       await waitIdle(page)
-      expect(await userPillCount(page, RACE_SLUG)).toBe(1)
+      expect(await userPillCount(page, RACE_NAME)).toBe(1)
       await expect(cardA).toBeVisible({ timeout: 30_000 })
       await expect(cardA.getByRole('heading', { name: HEADING })).toBeVisible()
       await expect
@@ -290,7 +291,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await bPage.goto('/')
       await waitTranscriptLoaded(bPage)
       await waitIdle(bPage)
-      const cardB = bPage.locator('[data-slot="approval-request"]').filter({ hasText: RACE_SLUG })
+      const cardB = bPage.locator('[data-slot="approval-request"]').filter({ hasText: RACE_NAME })
       const denyB = cardB.getByRole('button', { name: '拒否', exact: true })
       await expect
         .poll(async () => cardB.count(), { timeout: 30_000, intervals: [250] })
@@ -327,7 +328,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expectCreateAgentDecision(page, RACE_MESSAGE)
       await expectCreateAgentDecision(bPage, RACE_MESSAGE)
       await expect(composer).toBeEnabled()
-      expect(await userPillCount(page, RACE_SLUG)).toBe(1)
+      expect(await userPillCount(page, RACE_NAME)).toBe(1)
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
       expect(pageBErrors).toEqual([])

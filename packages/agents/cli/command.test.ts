@@ -48,12 +48,12 @@ describe('toCommand', () => {
     expect(() => request('assign', '[]')).toThrow('MCP input must be a JSON object')
   })
   it('parses artifact commands and sends bytes as multipart rather than JSON strings', async () => {
-    const upload = command(['artifacts', 'upload', 'assistant', '/tmp/image.png'], {
+    const upload = command(['artifacts', 'upload', '019a303e', '/tmp/image.png'], {
       'media-type': 'image/png',
     })
     expect(upload).toEqual({
       action: 'artifact-upload',
-      agentRef: 'assistant',
+      agentRef: '019a303e',
       path: '/tmp/image.png',
       mediaType: 'image/png',
     })
@@ -62,56 +62,56 @@ describe('toCommand', () => {
       filename: 'image.png',
       bytes: new Uint8Array([0, 255, 128]),
     })
-    expect(request.url).toBe(`${LOCAL_WORKER_URL}/cli/artifact-upload/assistant`)
+    expect(request.url).toBe(`${LOCAL_WORKER_URL}/cli/artifact-upload/019a303e`)
     const form = request.init.body
     if (!(form instanceof FormData)) throw new Error('Expected multipart body')
     const file = form.get('file')
     if (!file || typeof file === 'string') throw new Error('Expected binary form file')
     expect(new Uint8Array(await file.arrayBuffer())).toEqual(new Uint8Array([0, 255, 128]))
-    expect(command(['artifacts', 'list', 'assistant'], { cursor: 'id', limit: '2' })).toEqual({
+    expect(command(['artifacts', 'list', '019a303e'], { cursor: 'id', limit: '2' })).toEqual({
       action: 'artifact-list',
-      agentRef: 'assistant',
+      agentRef: '019a303e',
       cursor: 'id',
       limit: 2,
     })
-    expect(command(['artifacts', 'download', 'assistant', 'id', 'new.zip'])).toEqual({
+    expect(command(['artifacts', 'download', '019a303e', 'id', 'new.zip'])).toEqual({
       action: 'artifact-download',
-      agentRef: 'assistant',
+      agentRef: '019a303e',
       artifactId: 'id',
       path: 'new.zip',
     })
-    expect(command(['artifacts', 'delete', 'assistant', 'id'])).toEqual({
+    expect(command(['artifacts', 'delete', '019a303e', 'id'])).toEqual({
       action: 'artifact-delete',
-      agentRef: 'assistant',
+      agentRef: '019a303e',
       artifactId: 'id',
     })
-    expect(() => command(['artifacts', 'list', 'assistant'], { limit: '101' })).toThrow()
-    expect(() => command(['artifacts', 'download', 'assistant', '../key', 'x'])).toThrow()
-    expect(() => command(['artifacts', 'download', 'assistant', 'id'])).toThrow()
+    expect(() => command(['artifacts', 'list', '019a303e'], { limit: '101' })).toThrow()
+    expect(() => command(['artifacts', 'download', '019a303e', '../key', 'x'])).toThrow()
+    expect(() => command(['artifacts', 'download', '019a303e', 'id'])).toThrow()
   })
   it('omits an absent artifact cursor but rejects an explicitly empty one', () => {
-    expect(command(['artifacts', 'list', 'assistant'])).toEqual({
+    expect(command(['artifacts', 'list', '019a303e'])).toEqual({
       action: 'artifact-list',
-      agentRef: 'assistant',
+      agentRef: '019a303e',
     })
-    expect(() => command(['artifacts', 'list', 'assistant'], { cursor: '' })).toThrow(TypeError)
+    expect(() => command(['artifacts', 'list', '019a303e'], { cursor: '' })).toThrow(TypeError)
   })
 
   it('sets the full optional tool selection, including an empty selection', () => {
-    expect(command(['tools', 'assistant', 'contact_agent'])).toEqual({
+    expect(command(['tools', '019a303e', 'contact_agent'])).toEqual({
       action: 'tools',
-      agentRef: 'assistant',
+      agentRef: '019a303e',
       tools: ['contact_agent'],
       requestId: 'generated',
     })
-    const disabled = command(['tools', 'assistant'])
+    const disabled = command(['tools', '019a303e'])
     if (disabled.action !== 'tools') throw new Error('Expected tools command')
     expect(commandRequest(disabled, 'local-token').init.body).toBe(
       JSON.stringify({ tools: [], requestId: 'generated' }),
     )
   })
   it('requires an explicit tools request ID and its original positive version together', () => {
-    const args = ['tools', 'assistant']
+    const args = ['tools', '019a303e']
     expect(() => command(args, { 'request-id': 'edit' })).toThrow('together')
     expect(() => command(args, { 'expected-version': '1' })).toThrow('together')
     for (const version of ['', '0', '-1', '1.5', 'bogus', '9007199254740993'])
@@ -121,7 +121,7 @@ describe('toCommand', () => {
   })
   it('accepts only a full agent UUID for retryable tools edits', () => {
     const flags = { 'request-id': 'edit', 'expected-version': '1' }
-    for (const ref of ['assistant', agentId.slice(0, 18)])
+    for (const ref of ['019a303e', agentId.slice(0, 18)])
       expect(() => command(['tools', ref], flags)).toThrow('UUID')
     expect(command(['tools', agentId], flags)).toMatchObject({
       agentRef: agentId,
@@ -130,9 +130,10 @@ describe('toCommand', () => {
   })
   it('parses agent visibility, creation and credential management commands', () => {
     expect(command(['list'])).toEqual({ action: 'list' })
-    expect(command(['create', 'second'], { name: 'Second agent' })).toEqual({
+    expect(() => command(['create', '  '])).toThrow('displayName')
+    expect(command(['create', 'Second agent'])).toEqual({
       action: 'create',
-      request: { requestId: 'generated', slug: 'second', displayName: 'Second agent' },
+      request: { requestId: 'generated', displayName: 'Second agent' },
     })
     expect(
       command(['credentials', 'add'], { provider: 'openai', 'key-from-env': 'OPENAI_API_KEY' }),
@@ -189,7 +190,7 @@ describe('toCommand', () => {
   })
   it('asks for help with no arguments or --help', () => {
     expect(command([])).toEqual({ action: 'help' })
-    expect(command(['send', 'assistant', 'Hi'], { help: true })).toEqual({ action: 'help' })
+    expect(command(['send', '019a303e', 'Hi'], { help: true })).toEqual({ action: 'help' })
   })
 
   it('accepts local credential bootstrap without putting keys in arguments or the URL', () => {
@@ -203,9 +204,9 @@ describe('toCommand', () => {
 
   it('reads seed, snapshot, and cancel', () => {
     expect(command(['seed'])).toEqual({ action: 'seed' })
-    expect(command(['snapshot', 'assistant'])).toEqual({
+    expect(command(['snapshot', '019a303e'])).toEqual({
       action: 'snapshot',
-      agentRef: 'assistant',
+      agentRef: '019a303e',
     })
     expect(command(['cancel', agentId])).toEqual({ action: 'cancel', agentRef: agentId })
   })
@@ -221,50 +222,48 @@ describe('toCommand', () => {
 
   it('reads the lifecycle moves and sends each to its own adapter path', () => {
     for (const action of ['pause', 'resume', 'archive', 'restore', 'delete'] as const) {
-      const parsed = command([action, 'assistant'])
-      expect(parsed).toEqual({ action, agentRef: 'assistant' })
+      const parsed = command([action, '019a303e'])
+      expect(parsed).toEqual({ action, agentRef: '019a303e' })
       if (parsed.action === 'help') throw new Error('Expected a command')
-      expect(commandRequest(parsed, 'token').url).toBe(
-        `${LOCAL_WORKER_URL}/cli/${action}/assistant`,
-      )
+      expect(commandRequest(parsed, 'token').url).toBe(`${LOCAL_WORKER_URL}/cli/${action}/019a303e`)
     }
     expect(() => command(['pause'])).toThrow()
-    expect(() => command(['pause', 'assistant', 'extra'])).toThrow()
+    expect(() => command(['pause', '019a303e', 'extra'])).toThrow()
   })
 
   it('lists notifications and acknowledges exact sequences with validated bounded arguments', () => {
-    const parsed = command(['notifications', 'assistant'], {
+    const parsed = command(['notifications', '019a303e'], {
       before: '42',
       limit: '2',
       unread: true,
     })
     expect(parsed).toEqual({
       action: 'notifications',
-      agentRef: 'assistant',
+      agentRef: '019a303e',
       query: { before: 42, limit: 2, unreadOnly: true },
     })
     if (parsed.action !== 'notifications') throw new Error('Unexpected command')
     expect(commandRequest(parsed, 'token')).toMatchObject({
-      url: `${LOCAL_WORKER_URL}/cli/notifications/assistant`,
+      url: `${LOCAL_WORKER_URL}/cli/notifications/019a303e`,
       init: { body: JSON.stringify(parsed.query) },
     })
-    const read = command(['notification-read', 'assistant', '41'])
+    const read = command(['notification-read', '019a303e', '41'])
     expect(read).toEqual({
       action: 'notification-read',
-      agentRef: 'assistant',
+      agentRef: '019a303e',
       request: { seq: 41 },
     })
     if (read.action !== 'notification-read') throw new Error('Unexpected command')
     expect(commandRequest(read, 'token')).toMatchObject({
-      url: `${LOCAL_WORKER_URL}/cli/notification-read/assistant`,
+      url: `${LOCAL_WORKER_URL}/cli/notification-read/019a303e`,
       init: { body: '{"seq":41}' },
     })
     for (const value of ['0', '-1', '1.5', 'abc', '9007199254740992']) {
-      expect(() => command(['notification-read', 'assistant', value])).toThrow()
-      expect(() => command(['notifications', 'assistant'], { before: value })).toThrow()
+      expect(() => command(['notification-read', '019a303e', value])).toThrow()
+      expect(() => command(['notifications', '019a303e'], { before: value })).toThrow()
     }
     for (const limit of ['0', '101', '1.5', 'abc'])
-      expect(() => command(['notifications', 'assistant'], { limit })).toThrow()
+      expect(() => command(['notifications', '019a303e'], { limit })).toThrow()
   })
 
   it('reads a message with its request ID, steering, and event output', () => {
@@ -276,16 +275,16 @@ describe('toCommand', () => {
       message: { requestId: 'r1', content: 'Hello', whenBusy: 'steer' },
       events: true,
     })
-    expect(command(['send', 'assistant', 'Hello'])).toEqual({
+    expect(command(['send', '019a303e', 'Hello'])).toEqual({
       action: 'send',
-      agentRef: 'assistant',
+      agentRef: '019a303e',
       message: { requestId: 'generated', content: 'Hello', whenBusy: 'followUp' },
       events: false,
     })
   })
 
   it('generates a canonical v7 request ID by default', () => {
-    const result = toCommand({ positionals: ['send', 'assistant', 'Hello'], values: {} })
+    const result = toCommand({ positionals: ['send', '019a303e', 'Hello'], values: {} })
     expect(result).toMatchObject({
       action: 'send',
       message: {
@@ -299,11 +298,11 @@ describe('toCommand', () => {
   it.each([
     [['deploy'], /Invalid command or arguments; see pnpm agent --help/],
     [['notifications'], /Invalid command or arguments; see pnpm agent --help/],
-    [['notification-read', 'assistant'], /Invalid command or arguments; see pnpm agent --help/],
-    [['seed', 'assistant'], /Unexpected arguments/],
-    [['send', 'assistant'], /Unexpected arguments/],
+    [['notification-read', '019a303e'], /Invalid command or arguments; see pnpm agent --help/],
+    [['seed', '019a303e'], /Unexpected arguments/],
+    [['send', '019a303e'], /Unexpected arguments/],
     [['snapshot', 'Not A Ref!'], TypeError],
-    [['send', 'assistant', ''], TypeError],
+    [['send', '019a303e', ''], TypeError],
   ])('refuses %j', (positionals, error) => {
     expect(() => command(positionals)).toThrow(error)
   })
@@ -314,7 +313,7 @@ describe('commandRequest', () => {
     const send = commandRequest(
       {
         action: 'send',
-        agentRef: 'assistant',
+        agentRef: '019a303e',
         message: { requestId: 'r1', content: 'Hello', whenBusy: 'followUp' },
         events: false,
       },
@@ -323,7 +322,7 @@ describe('commandRequest', () => {
     const seed = commandRequest({ action: 'seed' }, 'secret')
 
     expect(send).toEqual({
-      url: `${LOCAL_WORKER_URL}/cli/send/assistant`,
+      url: `${LOCAL_WORKER_URL}/cli/send/019a303e`,
       init: {
         method: 'POST',
         headers: { authorization: 'Bearer secret', 'content-type': 'application/json' },

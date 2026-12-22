@@ -280,12 +280,17 @@ export function taskWriteTool(
           maxLength: 64,
           description: 'Lowercase slug (a-z, 0-9, hyphens) identifying the task',
         }),
-        title: str({ minLength: 1, maxLength: 128 }),
+        title: str({
+          minLength: 1,
+          maxLength: 128,
+          description: 'Short user-facing title of the work',
+        }),
         status: oneOf(['in_progress', 'blocked', 'completed']),
         summary: str({
           minLength: 1,
           maxLength: 280,
-          description: 'One-line current state shown in the always-loaded task index',
+          description:
+            'One-line user-facing update with the latest result, next step or blocker. Keep internal notes in the body.',
         }),
         body: str({
           minLength: 1,

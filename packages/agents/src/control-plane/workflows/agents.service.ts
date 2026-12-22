@@ -1,3 +1,4 @@
+import { setMainAgentStatement } from '../settings.repository.ts'
 import type { Models } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
@@ -193,7 +194,6 @@ export async function createAgent(
         objectName: agentId,
         kind: 'working',
         displayName: request.displayName,
-        slug: request.slug ?? null,
         status: 'provisioning',
         currentVersion: 1,
         createdAt: call.now,
@@ -208,6 +208,7 @@ export async function createAgent(
         comment: 'create',
         createdAt: call.now,
       }),
+      ...(seed ? [setMainAgentStatement(call.db, agentId)] : []),
       auditStatement(call.db, {
         opId,
         at: call.now,
@@ -217,7 +218,6 @@ export async function createAgent(
         targetId: agentId,
         detail: {
           displayName: request.displayName,
-          slug: request.slug,
           ...(createdBy === undefined ? {} : { createdBy }),
           ...(approvedMcp?.length ? { approvedMcp } : {}),
         },
@@ -236,9 +236,6 @@ export async function createAgent(
         throw new Error(
           `agent_restricted: cannot create agents while ${createdBy} is ${creator.status}`,
         )
-    }
-    if (/agents\.slug/.test(errorText(error))) {
-      throw new TypeError(`slug is taken: ${request.slug}`)
     }
     throw error
   }
@@ -272,9 +269,7 @@ export async function renameAgent(
     await runBatch(call.db, [
       fence,
       renameAgentStatement(call.db, {
-        displayName: change.displayName ?? null,
-        updateSlug: change.slug === undefined ? 0 : 1,
-        slug: change.slug ?? null,
+        displayName: change.displayName,
         updatedAt: call.now,
         agentId,
       }),
@@ -290,9 +285,6 @@ export async function renameAgent(
       release,
     ])
   } catch (error) {
-    if (isConstraintError(error) && /agents\.slug/.test(errorText(error))) {
-      throw new TypeError(`slug is taken: ${change.slug}`)
-    }
     if (isConstraintError(error)) {
       const current = await agentRow(call.db, agentId)
       assertNotRemoved(current)

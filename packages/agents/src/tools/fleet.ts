@@ -113,7 +113,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'inspect_agent',
       description:
-        'Inspect another working agent by UUID, slug, or unique UUID prefix: returns its display name, slug, status, config version, systemPrompt, description, labels, tools, toolPolicy, active skills, and scheduled tasks. Never returns credentials or secrets.',
+        'Inspect another working agent by UUID or unique UUID prefix from discover_agents: returns its display name, status, config version, systemPrompt, description, labels, tools, toolPolicy, active skills, and scheduled tasks. Never returns credentials or secrets.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),

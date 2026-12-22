@@ -6,14 +6,17 @@
   import { Check, Copy } from '@lucide/svelte'
   import { on } from 'svelte/events'
   import { cn } from '#shared/lib/utils.js'
+  import Button from './Button.svelte'
 
   let {
     for: target,
     what,
+    compact = false,
     class: className,
   }: {
     for: string
     what: string
+    compact?: boolean
     class?: string
   } = $props()
 
@@ -71,17 +74,18 @@
   }
 </script>
 
-<span class={cn('inline-flex', className)}>
-  <button
-    type="button"
+<span class={cn('inline-flex shrink-0', className)}>
+  <Button
+    size="sm"
+    variant="ghost"
     command="--copy"
     commandfor={target}
     aria-label={`${what}を${label}`}
     data-state={status}
     class={cn(
-      'inline-flex h-6 min-w-6 items-center gap-1 rounded-sm px-1.5',
-      'text-xs text-muted-foreground transition-colors',
-      'hover:bg-accent hover:text-foreground data-[state=failed]:text-destructive',
+      'gap-1 data-[state=failed]:text-destructive',
+      compact &&
+        'h-6 min-w-6 rounded-sm px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground',
     )}
     {@attach listen}
   >
@@ -90,7 +94,7 @@
     {:else}
       <Copy class="size-3" aria-hidden="true" />
     {/if}
-    {label}
-  </button>
+    {#if !compact && status === 'idle'}{what}を{/if}{label}
+  </Button>
   <span role="status" class="sr-only">{announcement}</span>
 </span>

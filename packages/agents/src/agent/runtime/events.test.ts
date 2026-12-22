@@ -96,6 +96,49 @@ it('delivers an operator stop during attachment once, after its input, and repla
   })
 })
 
+it('replays a confirmed model failure on reconnect until a later input settles', async () => {
+  const id = await newAgentId()
+  await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+    const harness = await openHarness(state, createAgentOptions(env), async () => {})
+    try {
+      const commit = (reason: 'model_error' | 'aborted') =>
+        harness.commit(async (tx) => {
+          const entry = await tx.appendEntry(ROOT_CONVERSATION_ID, {
+            kind: 'kodama.scheduled-message',
+            data: { taskId: 'report', nominalAt: 123, hop: 0 },
+            model: [{ role: 'user', content: 'Scheduled report', timestamp: Date.now() }],
+          })
+          await tx.createSubmission({
+            conversationId: ROOT_CONVERSATION_ID,
+            type: 'input',
+            entry: entry.id,
+            status: 'unanswered',
+            reason,
+          })
+        }, BACKGROUND_CONTEXT)
+      const afterSnapshot = async () => {
+        const stream = readEvents(await subscribeEvents(harness))
+        try {
+          await appendBatch(harness, ['marker'], '')
+          expect((await stream.next()).type).toBe('snapshot')
+          return await stream.next()
+        } finally {
+          await stream.cancel()
+        }
+      }
+      await commit('model_error')
+      expect(await afterSnapshot()).toMatchObject({
+        type: 'submission',
+        data: { record: { status: 'unanswered', reason: 'model_error' } },
+      })
+      await commit('aborted')
+      expect((await afterSnapshot()).type).toBe('entry_appended')
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT)
+    }
+  })
+})
+
 it.each(['views first', 'commits first'])(
   'pairs successive conversation changes and viewless submissions during attachment (%s)',
   async (order) => {

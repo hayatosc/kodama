@@ -340,18 +340,17 @@ export function createContactCoordinator(deps: ContactCoordinatorDeps) {
     if (call.operation !== 'send') throw new Error('contact_operation_invalid')
     const row = await deps.serial(async () => {
       await checkContactAllowed()
-      const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), call.target)
       const approvedTarget = approvedBinding(api)
-      if (approvedTarget !== undefined && approvedTarget !== target.agentId)
-        throw new Error('contact_target_changed')
-      if (target.agentId === deps.agentId()) throw new TypeError('Cannot contact this agent itself')
-      await admitAgent(managementDb(deps.env.MANAGEMENT_DB), target.agentId, 'chat')
+      const db = managementDb(deps.env.MANAGEMENT_DB)
+      const targetId = approvedTarget ?? (await resolveAgentRef(db, call.target)).agentId
+      if (targetId === deps.agentId()) throw new TypeError('Cannot contact this agent itself')
+      await admitAgent(db, targetId, 'chat')
       await setAlarmNoLaterThan(deps.storage, 'contact', Date.now() + 60_000)
       const reserved = await reserveToolContact(
         local,
         await deps.harness(),
         deps.agentId(),
-        target.agentId,
+        targetId,
         call.target,
         call.message,
         api,

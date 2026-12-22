@@ -18,9 +18,14 @@ export function streamKeyOf(agents: readonly AgentSummary[]): string {
     .join(',')
 }
 
-export function mainAgentOf(agents: readonly AgentSummary[]): string | undefined {
+export function mainAgentOf(
+  agents: readonly AgentSummary[],
+  mainAgentId?: string,
+): string | undefined {
   const working = agents.filter((agent) => agent.kind === 'working' && isListed(agent))
-  return (working.find((agent) => agent.slug === 'assistant') ?? working[0])?.agentId
+  const preferred = working.find((agent) => agent.agentId === mainAgentId)
+  const byAge = working.toSorted((a, b) => a.createdAt - b.createdAt)
+  return (preferred ?? byAge.find((agent) => agent.status === 'active') ?? byAge[0])?.agentId
 }
 
 export function selectedAgentOf(
@@ -48,12 +53,13 @@ export function sidebarRows(
   agents: readonly AgentSummary[],
   unread: Readonly<Record<string, number | null>>,
   mainAgentId: string | undefined,
+  waiting: readonly string[] = [],
 ): SidebarAgent[] {
+  const awaiting = new Set(waiting)
   return agents.filter(isListed).map((agent) => ({
     agentId: agent.agentId,
     kind: agent.kind,
     displayName: agent.displayName,
-    ...(agent.slug === undefined ? {} : { slug: agent.slug }),
     status: runStateOf(agent.status),
     avatar: {
       color: agentColor(agent.agentId, {
@@ -64,6 +70,7 @@ export function sidebarRows(
     },
     latest: RESTING_LINE[agent.status] ?? '',
     latestAt: new Date(agent.updatedAt).toISOString(),
+    awaitingReply: awaiting.has(agent.agentId),
     unread: unread[agent.agentId] === null ? null : (unread[agent.agentId] ?? 0),
   }))
 }
@@ -141,7 +148,10 @@ export function toolRows(
 
 export function providerOptions(catalog: AgentCatalog, saved?: string): ComboboxOption[] {
   const providers = new Set(catalog.models.map((model) => model.provider))
-  const options: ComboboxOption[] = [...providers].map((value) => ({ value }))
+  const options: ComboboxOption[] = [...providers].map((value) => {
+    const label = catalog.providerNames?.[value]
+    return label ? { value, label } : { value }
+  })
   if (saved && !providers.has(saved)) options.unshift({ value: saved, disabled: true })
   return options
 }

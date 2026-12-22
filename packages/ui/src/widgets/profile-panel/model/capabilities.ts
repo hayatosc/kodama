@@ -40,9 +40,14 @@ export const CAPABILITIES = [
 ]
 
 export const CONFIRMATIONS = [
-  { value: 'standard', label: '重要な操作のみ確認する' },
-  { value: 'allow', label: 'すべて許可する' },
-  { value: 'ask', label: '毎回確認する' },
+  { value: 'standard', label: '重要な操作のみ' },
+  { value: 'allow', label: '最小限' },
+  { value: 'ask', label: '毎回' },
+] as const
+
+export const WRITE_CONFIRMATIONS = [
+  { value: 'auto', label: '重要な操作のみ' },
+  { value: 'ask', label: '毎回' },
 ] as const
 
 const grouped = new Set(CAPABILITIES.flatMap(({ names }) => names))
@@ -104,4 +109,25 @@ export function toggleCapability(
       policy: enabled && tool.policy === 'deny' ? policyFor(tool, policy) : tool.policy,
     }
   })
+}
+
+export function toggleTool(tools: AgentTool[], name: string, enabled: boolean): AgentTool[] {
+  return tools.map((item) =>
+    item.name === name
+      ? {
+          ...item,
+          enabled,
+          policy: enabled && item.policy === 'deny' ? 'allow' : item.policy,
+        }
+      : item,
+  )
+}
+
+export function setWriteConfirmation(tools: AgentTool[], name: string, value: string): AgentTool[] {
+  if (value !== 'auto' && value !== 'ask') return tools
+  return tools.map((tool) =>
+    tool.name === name && tool.external && tool.writeConfirmation
+      ? { ...tool, writeConfirmation: value }
+      : tool,
+  )
 }

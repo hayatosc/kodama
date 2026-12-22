@@ -15,7 +15,7 @@ export const cn = createCn<'position-area' | 'position-try'>({
     classGroups: {
       'position-area': [{ 'position-area': ['below-start', 'below', 'below-end', 'above'] }],
       'position-try': ['try-flip', 'try-flip-block'],
-      pb: ['pb-safe'],
+      pb: ['pb-safe', 'pb-composer'],
     },
   },
 })

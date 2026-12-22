@@ -31,6 +31,8 @@ pnpm agent --help                      # Local CLI for agents & credentials
 pnpm --filter @kodama/ui storybook     # Component Storybook
 ```
 
+Use `pnpm agent create "Research assistant"` to create an agent by display name. Run `pnpm agent list` to find its ID. Commands that accept `<agent>` take the full ID or a unique prefix of at least four characters.
+
 ## Checks & Tests
 
 ```sh
@@ -48,12 +50,14 @@ pnpm test:e2e                          # Playwright browser E2E tests
 
 ## Chat diagnostics
 
-- Open `/api/diagnostics` in the authenticated UI to list readable agents. Use `?agent=assistant` for the latest 20 submissions or add `&submission=8` for one. `failureSeqs` links failed steps to `events` even when the agent eventually answered.
+- Open `/api/diagnostics` in the authenticated UI to list readable agents. Use `?agent=<agentId>` for the latest 20 submissions or add `&submission=8` for one. `failureSeqs` links failed steps to `events` even when the agent eventually answered.
 - The API reads the latest 512 events. All recorded events are archived as verified gzip JSONL under `archive/<agentId>/diagnostics/v1/` in R2 until agent purge. Events include the Worker version, Git SHA when available, Pi Durable and config versions, but no chat text, tool arguments or credentials.
 - **Private message log:** Working agents archive chat payloads under `archive/<agentId>/messages/v1/` until agent purge. Match sequence numbers to diagnostics; payload batches have independent ranges. `context` holds the model input (system instructions, history, attachments and tool definitions), `assistant` holds text and tool calls, `tool` holds committed results, and `mcp` holds the remote tool name, arguments and decoded result before validation or clipping. User and peer speech is also recorded. Older batches may contain only speech clipped at 65,536 UTF-16 code units (`truncated: true`); there is no backfill. These verbatim records can contain sensitive data. Restrict bucket access accordingly. Transport headers and provider credentials are not recorded with requests. The diagnostic API and Workers log events do not include these bodies.
 - See the [Kodama logs skill](.agents/skills/kodama-logs/SKILL.md) for scoped, read-only investigation. `runtime_info` reports the live build and limits; `get_usage` counts recent model input/output tokens, not account spend. `list_approvals` and `approval_status` expose decision metadata, not execution results. `remember` is asynchronous: use `memory_job_status` with its `jobId` to check persistence. `memory_list` and `list_skills` show visible records and procedures.
 
 ## Deployment
+
+For existing installations, apply [management migration 0012](packages/agents/sql/management/migrations/0012_main_agent.sql) to `MANAGEMENT_DB` during the Worker upgrade. Pause traffic while migrating and switching versions. The previous Worker reads a column that this migration removes.
 
 - `packages/agents`: `pnpm run deploy --secrets-file /path/to/agents-secrets.env` (first deploy with `CREDENTIAL_KEK_V1`), then `pnpm run deploy`.
 - `packages/ui`: Configure `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `packages/ui/wrangler.jsonc`, then `pnpm --filter @kodama/ui run deploy`.

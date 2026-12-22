@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, fn, userEvent } from 'storybook/test'
+  import { expect, fn, userEvent, waitFor } from 'storybook/test'
   import { Message } from '#entities/message/index.js'
   import Composer from './Composer.svelte'
 
@@ -28,7 +28,7 @@
       docs: {
         description: {
           component:
-            "The pill-shaped input floating at the bottom of a conversation, centered in its 720px column. Enter sends and Shift+Enter breaks the line; the input grows with its lines. While the agent runs, stop remains available alongside send, which steers the run (`whenBusy: 'steer'`). Typing during a run opens a sheet above the input offering Tab to send the message to wait behind the run instead (`whenBusy: 'followUp'`); the sheet lists what the agent holds there, with the mode of each admitted input. A queued message cannot be taken back alone: stop (`cancel`) ends the run and withdraws them all. Phones have no Tab, so the sheet shows a 「キューに追加」 button.",
+            "The pill-shaped input floating at the bottom of a conversation, centered in its 720px column. On desktop Enter sends and Shift+Enter breaks the line. Touch keyboards insert a newline with Enter. Tap the arrow to send or use Ctrl+Enter or Command+Enter. The input grows with its lines. While the agent runs, stop remains available alongside send, which steers the run (`whenBusy: 'steer'`). Typing during a run opens a sheet above the input offering Tab to send the message to wait behind the run instead (`whenBusy: 'followUp'`); the sheet lists what the agent holds there, with the mode of each admitted input. A queued message cannot be taken back alone: stop (`cancel`) ends the run and withdraws them all. Touch devices and narrow layouts show a 「キューに追加」 button.",
         },
       },
     },
@@ -222,8 +222,8 @@
     <Composer
       agentName="assistant"
       failed={[
-        { requestId: 'a', text: 'Durable Objects のアラームについてまとめて', sending: false },
-        { requestId: 'b', text: '出典のURLも添えて', sending: true },
+        { id: 'a', text: 'Durable Objects のアラームについてまとめて', sending: false },
+        { id: 'b', text: '出典のURLも添えて', sending: true },
       ]}
       onretry={noop}
       ondiscard={noop}
@@ -250,9 +250,7 @@
     <Composer
       agentName="assistant"
       unavailable="一時停止中のため送信できません"
-      failed={[
-        { requestId: 'a', text: 'Durable Objects のアラームについてまとめて', sending: false },
-      ]}
+      failed={[{ id: 'a', text: 'Durable Objects のアラームについてまとめて', sending: false }]}
       onretry={noop}
       ondiscard={noop}
       onsend={noop}
@@ -265,6 +263,11 @@
 <Story
   asChild
   name="Unsent while drafting"
+  play={async ({ canvas }) => {
+    const message = canvas.getByText('Durable Objects のアラームについてまとめて')
+    await expect(message.clientWidth).toBeGreaterThan(140)
+    await expect(canvas.getByRole('button', { name: '入力欄に戻す' })).toBeDisabled()
+  }}
   parameters={{
     docs: {
       description: {
@@ -350,6 +353,38 @@
 </Story>
 
 <Story
+  name="Read a long queued message"
+  asChild
+  play={async ({ canvas }) => {
+    const item = canvas.getByText(/添付資料の最後/)
+    const read = await canvas.findByRole('button', { name: '全文を表示' })
+    await expect(item.scrollHeight).toBeGreaterThan(item.clientHeight)
+    await userEvent.click(read)
+    await expect(item.scrollHeight).toBe(item.clientHeight)
+    await userEvent.click(canvas.getByRole('button', { name: '本文を折りたたむ' }))
+    await expect(item.scrollHeight).toBeGreaterThan(item.clientHeight)
+  }}
+>
+  <div class="w-72 max-w-full">
+    <Composer
+      agentName="調査係"
+      running
+      mobile
+      queue={[
+        {
+          submissionId: 1,
+          mode: 'followUp',
+          text: '添付資料の最後にある表に、月ごとの売上と見通しを追加してください。',
+        },
+      ]}
+      onsend={noop}
+      onqueue={noop}
+      oncancel={noop}
+    />
+  </div>
+</Story>
+
+<Story
   name="Send and queue"
   args={{
     agentName: 'assistant',
@@ -374,9 +409,7 @@
   name="Failed sends retry and discard"
   args={{
     agentName: 'assistant',
-    failed: [
-      { requestId: 'a', text: 'Durable Objects のアラームについてまとめて', sending: false },
-    ],
+    failed: [{ id: 'a', text: 'Durable Objects のアラームについてまとめて', sending: false }],
     onretry: fn(),
     ondiscard: fn(),
     onsend: fn(),
@@ -390,3 +423,38 @@
     await expect(args.ondiscard).toHaveBeenCalledWith('a')
   }}
 />
+
+<Story
+  name="Long unsent message on a phone"
+  asChild
+  play={async ({ canvas }) => {
+    const message = canvas.getByText(/最初の下書き/)
+    const more = await canvas.findByRole('button', { name: '全文を表示' })
+    await expect(message.clientWidth).toBeGreaterThan(130)
+    await expect(message.scrollHeight).toBeGreaterThan(message.clientHeight)
+    await userEvent.click(more)
+    await waitFor(() => expect(message.scrollHeight).toBe(message.clientHeight))
+    await userEvent.click(canvas.getByRole('button', { name: '本文を折りたたむ' }))
+    await userEvent.click(canvas.getByRole('button', { name: '入力欄に戻す' }))
+    await expect(canvas.getByRole('textbox')).toHaveFocus()
+  }}
+>
+  <div class="w-72 max-w-full py-4">
+    <Composer
+      agentName="Kodama"
+      mobile
+      unsent={[
+        {
+          id: 'a',
+          text: '最初の下書きです。\n来週の発表に向けて、各チームの成果と課題をまとめてください。\n資料は明日までにお願いします。',
+        },
+      ]}
+      onsendunsent={noop}
+      onrestoreunsent={noop}
+      ondropunsent={noop}
+      onsend={noop}
+      onqueue={noop}
+      oncancel={noop}
+    />
+  </div>
+</Story>

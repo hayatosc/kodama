@@ -10,10 +10,9 @@ import {
 } from '../../support/boot.ts'
 
 const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
-const SLUG = 'probeclock116'
 const DISPLAY_NAME = 'ProbeClock116'
-const MESSAGE = '[e2e:create] ProbeClock116 | probeclock116'
-const HEADING = 'create_agent の実行に承認が必要です'
+const MESSAGE = `[e2e:create] ${DISPLAY_NAME}`
+const HEADING = 'エージェントの作成には承認が必要です'
 const EXPIRED_TOAST = '期限切れのため操作は反映されませんでした'
 const OFFSET_PLUS_25H_MS = 90_000_000
 
@@ -48,7 +47,7 @@ test.describe.serial('5. Conversation - approvals (server clock seam)', () => {
       .getByRole('link')
       .filter({ hasText: DISPLAY_NAME })
       .filter({ hasNotText: 'メイン' })
-    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
+    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: DISPLAY_NAME })
     const cardHeading = card.getByRole('heading', { name: HEADING })
     const denyButton = card.getByRole('button', { name: '拒否', exact: true })
     const approveButton = card.getByRole('button', { name: '承認', exact: true })
@@ -60,15 +59,15 @@ test.describe.serial('5. Conversation - approvals (server clock seam)', () => {
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    const probeRow = agentsTable.getByRole('row').filter({ hasText: SLUG })
+    const probeRow = agentsTable.getByRole('row').filter({ hasText: DISPLAY_NAME })
     const probeNameRow = agentsTable.getByRole('row').filter({ hasText: DISPLAY_NAME })
-    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'assistant' })
+    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'Kodama' })
     const bPageErrors: string[] = []
     let contextB: BrowserContext | undefined
     let pageB: Page | undefined
     let cleaned = false
     let needsRestore = false
-    const pillsBefore = await userPillCount(page, SLUG)
+    const pillsBefore = await userPillCount(page, DISPLAY_NAME)
     const callsBefore = (await fakeState()).calls.length
     let callsAfterBaseline = callsBefore
 
@@ -76,16 +75,16 @@ test.describe.serial('5. Conversation - approvals (server clock seam)', () => {
       await composer.fill(MESSAGE)
       await composer.press('Enter')
       await expect
-        .poll(async () => userPillCount(page, SLUG), { timeout: 30_000, intervals: [250] })
+        .poll(async () => userPillCount(page, DISPLAY_NAME), { timeout: 30_000, intervals: [250] })
         .toBe(pillsBefore + 1)
       await waitIdle(page)
-      expect(await userPillCount(page, SLUG)).toBe(pillsBefore + 1)
+      expect(await userPillCount(page, DISPLAY_NAME)).toBe(pillsBefore + 1)
       await expect(composer).toBeEnabled()
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(cardHeading).toBeVisible()
-      await expect(card).toContainText('New agent: model openai/gpt-6-luna')
+      await expect(card).toContainText('モデルは openai/gpt-6-luna')
       await expect(card.locator('pre')).toContainText('"displayName": "ProbeClock116"')
-      await expect(card.locator('pre')).toContainText('"slug": "probeclock116"')
+      await expect(card.locator('pre')).not.toContainText('"slug"')
       await expect
         .poll(
           async () => {
@@ -183,7 +182,9 @@ test.describe.serial('5. Conversation - approvals (server clock seam)', () => {
       freshPage.on('pageerror', (error) => {
         bPageErrors.push(String(error))
       })
-      const cardB = freshPage.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
+      const cardB = freshPage
+        .locator('[data-slot="approval-request"]')
+        .filter({ hasText: DISPLAY_NAME })
       const probeSidebarButtonB = freshPage
         .getByRole('navigation', { name: 'エージェント' })
         .getByRole('link')
@@ -212,7 +213,7 @@ test.describe.serial('5. Conversation - approvals (server clock seam)', () => {
       await waitTranscriptLoaded(page)
       await waitIdle(page)
       await expect.poll(async () => card.count(), { timeout: 60_000, intervals: [250] }).toBe(0)
-      expect(await userPillCount(page, SLUG)).toBe(pillsBefore + 1)
+      expect(await userPillCount(page, DISPLAY_NAME)).toBe(pillsBefore + 1)
       await expect(composer).toBeEnabled()
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       test.info().annotations.push({

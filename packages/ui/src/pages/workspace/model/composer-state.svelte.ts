@@ -151,7 +151,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     return mine
       .filter((send) => send.phase === 'failed' && !landed.has(send.requestId))
       .map((send) => ({
-        requestId: send.requestId,
+        id: send.requestId,
         text: send.text,
         sending: retrying.includes(send.requestId),
       }))

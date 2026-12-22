@@ -1,7 +1,6 @@
 import * as v from 'valibot'
-import { validate } from 'uuid'
 import { AGENT_KINDS, AGENT_STATUSES } from './control-plane/db.ts'
-import { UUID_PATTERN } from './lib/uuid.ts'
+import { AGENT_REF_PATTERN, UUID_PATTERN } from './lib/uuid.ts'
 import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 import type {
   ApplyAgentPresetRequest,
@@ -135,20 +134,12 @@ export const UsageQuerySchema = v.pipe(
   }, 'Usage range must contain 1–366 UTC days'),
 )
 
-const slugMessage = 'slug must contain 1–48 lowercase letters, digits, or hyphens'
-
-export const SlugSchema = v.pipe(
-  v.string(slugMessage),
-  v.regex(/^[a-z0-9-]{1,48}$/, slugMessage),
-  v.check((slug) => !validate(slug), 'slug cannot be a UUID'),
-)
-
-const refMessage = 'Expected an agent UUID, slug, or UUID prefix'
+const refMessage = 'Expected an agent UUID or a unique UUID prefix of at least 4 characters'
 
 const AgentRefSchema = v.pipe(
   v.string(refMessage),
   v.toLowerCase(),
-  v.regex(/^[a-z0-9-]{1,48}$/, refMessage),
+  v.regex(AGENT_REF_PATTERN, refMessage),
 )
 
 const displayNameMessage = 'displayName must contain 1–100 characters and cannot be blank'
@@ -159,19 +150,9 @@ export const DisplayNameSchema = v.pipe(
   v.maxLength(100, displayNameMessage),
 )
 
-export const RenameAgentSchema = v.pipe(
-  v.strictObject(
-    {
-      displayName: v.optional(DisplayNameSchema),
-      slug: v.optional(v.nullable(SlugSchema)),
-    },
-    'Expected displayName or slug',
-  ),
-  v.check(
-    (change) => change.displayName !== undefined || change.slug !== undefined,
-    'Expected displayName or slug',
-  ),
-) satisfies v.GenericSchema<unknown, RenameAgentRequest>
+export const RenameAgentSchema = v.strictObject({
+  displayName: DisplayNameSchema,
+}) satisfies v.GenericSchema<unknown, RenameAgentRequest>
 
 export const VersionSchema = v.pipe(
   v.number('version must be a positive integer'),
@@ -192,7 +173,6 @@ export const CreateAgentSchema = v.strictObject(
   {
     requestId: RequestIdSchema,
     displayName: DisplayNameSchema,
-    slug: v.optional(SlugSchema),
     settings: v.optional(v.unknown()),
   },
   'Expected requestId and displayName',
@@ -320,7 +300,6 @@ export const CreateAgentFromPresetSchema = v.strictObject({
   requestId: RequestIdSchema,
   presetId: PresetIdSchema,
   displayName: v.optional(DisplayNameSchema),
-  slug: v.optional(SlugSchema),
   timezone: v.optional(TimezoneSchema),
 }) satisfies v.GenericSchema<unknown, CreateAgentFromPresetRequest>
 

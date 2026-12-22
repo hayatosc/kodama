@@ -5,6 +5,9 @@ import Cell from './TableCell.svelte'
 import Footer from './TableFooter.svelte'
 import Head from './TableHead.svelte'
 import Header from './TableHeader.svelte'
+import Record from './TableRecord.svelte'
+import RecordCell from './TableRecordCell.svelte'
+import Records from './TableRecords.svelte'
 import Row from './TableRow.svelte'
 
-export { Root, Caption, Header, Body, Footer, Row, Head, Cell }
+export { Root, Caption, Header, Body, Footer, Row, Head, Cell, Records, Record, RecordCell }

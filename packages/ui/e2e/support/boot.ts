@@ -4,6 +4,31 @@ import { expect, type Page } from '@playwright/test'
 const DEBUG = !!process.env.KODAMA_E2E_DEBUG
 const FAKE_PORT = process.env.KODAMA_E2E_FAKE_PORT ?? '4010'
 
+export async function readableAgentId(page: Page, displayName: string): Promise<string> {
+  const response = await page.request.get('/api/diagnostics')
+  expect(response.ok()).toBe(true)
+  const agents: unknown = await response.json()
+  if (!Array.isArray(agents)) throw new Error('Invalid agent list')
+  const matches = agents.filter(
+    (row: unknown) =>
+      typeof row === 'object' &&
+      row !== null &&
+      'displayName' in row &&
+      row.displayName === displayName,
+  )
+  expect(matches).toHaveLength(1)
+  const agent: unknown = matches[0]
+  if (
+    typeof agent !== 'object' ||
+    !agent ||
+    !('agentId' in agent) ||
+    typeof agent.agentId !== 'string'
+  )
+    throw new Error('Expected a unique readable agent')
+  expect(agent).not.toHaveProperty('slug')
+  return agent.agentId
+}
+
 export function registryInfo(): string {
   const registryPath = process.env.MINIFLARE_REGISTRY_PATH ?? process.env.WRANGLER_REGISTRY_PATH
   if (!registryPath) return 'none'
@@ -49,13 +74,13 @@ export async function registerCredential(page: Page, secret: string): Promise<vo
   const openOpenaiDetail = async (): Promise<void> => {
     await page
       .getByRole('article', { name: 'OpenAI', exact: true })
-      .getByRole('button', { name: '設定' })
+      .getByRole('button', { name: 'OpenAI の設定', exact: true })
       .click()
     await expect(page.getByRole('heading', { name: 'API キー' })).toBeVisible()
   }
 
   await page.getByRole('button', { name: '認証情報を登録' }).click()
-  await expect(page.getByText('まだ登録されていません。')).toBeVisible()
+  await expect(page.getByText('まだ接続されていません')).toBeVisible()
   await openOpenaiDetail()
   const search = page.getByRole('button', { name: /検索用モデル/ })
   await expect(search).toBeVisible()
@@ -156,6 +181,7 @@ export async function userPillCount(page: Page, marker: string): Promise<number>
 
 export interface FakeCall {
   id: number
+  scheduledTaskId?: string
   lastUserText: string
   userTexts: string[]
   toolNames: string[]
@@ -282,6 +308,7 @@ export async function fakeState(): Promise<FakeState> {
   for (const call of rawCalls) {
     if (typeof call !== 'object' || call === null) throw new Error('fakeState: malformed call')
     const id = 'id' in call ? call.id : undefined
+    const scheduledTaskId = 'scheduledTaskId' in call ? call.scheduledTaskId : undefined
     const lastUserText = 'lastUserText' in call ? call.lastUserText : undefined
     const userTexts = 'userTexts' in call ? call.userTexts : undefined
     const toolNames = 'toolNames' in call ? call.toolNames : undefined
@@ -309,6 +336,7 @@ export async function fakeState(): Promise<FakeState> {
     }
     calls.push({
       id,
+      ...(typeof scheduledTaskId === 'string' && { scheduledTaskId }),
       lastUserText,
       userTexts,
       toolNames,
@@ -321,4 +349,12 @@ export async function fakeState(): Promise<FakeState> {
     })
   }
   return { delayMs, hold, failNext401, chunkDelayMs, calls }
+}
+
+export async function reservationId(message: string): Promise<string> {
+  const { calls } = await fakeState()
+  return (
+    calls.findLast((call) => call.lastUserText === message && call.scheduledTaskId)
+      ?.scheduledTaskId ?? ''
+  )
 }

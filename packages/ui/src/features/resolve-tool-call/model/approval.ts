@@ -1,3 +1,4 @@
+import * as v from 'valibot'
 import { isRecord } from '#shared/lib/record.js'
 import type { AgentPermissions, DeferredCallView } from '@kodama/agents/protocol'
 
@@ -7,13 +8,38 @@ export const PERMISSIONS = [
   { value: 'ask', label: '毎回確認', detail: '基本機能を除き、各機能の実行前に確認します。' },
 ] as const satisfies readonly { value: AgentPermissions; label: string; detail: string }[]
 
-export function proposedPermissions(argumentsJson: string): AgentPermissions {
+const CreationPreview = v.strictObject({
+  displayName: v.pipe(v.string(), v.nonEmpty()),
+  systemPrompt: v.optional(v.string()),
+  model: v.optional(v.strictObject({ provider: v.string(), modelId: v.string() })),
+  permissions: v.optional(v.picklist(['standard', 'web', 'ask'])),
+})
+
+export function creationProposal(argumentsJson: string): {
+  permissions: AgentPermissions
+  preview?: v.InferOutput<typeof CreationPreview>
+} {
+  let input: unknown
   try {
-    const input: unknown = JSON.parse(argumentsJson)
-    if (isRecord(input))
-      return PERMISSIONS.find(({ value }) => value === input.permissions)?.value ?? 'standard'
-  } catch {}
-  return 'standard'
+    input = JSON.parse(argumentsJson)
+  } catch {
+    return { permissions: 'standard' }
+  }
+  const parsed = v.safeParse(CreationPreview, input)
+  if (parsed.success)
+    return { permissions: parsed.output.permissions ?? 'standard', preview: parsed.output }
+  const proposed = isRecord(input) ? input.permissions : undefined
+  return { permissions: PERMISSIONS.find(({ value }) => value === proposed)?.value ?? 'standard' }
+}
+
+export function contactMessage(call: DeferredCallView): string | undefined {
+  if (call.toolName !== 'contact_agent') return undefined
+  try {
+    const input: unknown = JSON.parse(call.argumentsJson)
+    return isRecord(input) && typeof input.message === 'string' ? input.message : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export const APPROVAL_STATE_WORDS: Record<DeferredCallView['state'], string> = {

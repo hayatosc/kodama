@@ -118,7 +118,6 @@ export async function inspectAgentForFleet(env: FleetEnv, ref: string): Promise<
   return JSON.stringify({
     agentId: row.agentId,
     displayName: row.displayName,
-    ...(row.slug === null ? {} : { slug: row.slug }),
     status: row.status,
     version: config.version,
     preset: config.settings.preset ?? null,

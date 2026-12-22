@@ -18,7 +18,7 @@
   bind:ref
   data-slot="command-item"
   class={cn(
-    'flex min-h-9 items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none select-none',
+    'flex min-h-9 items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none select-none pointer-coarse:min-h-11',
     'hover:bg-accent data-selected:bg-accent',
     'data-disabled:pointer-events-none data-disabled:text-muted-foreground',
     className,

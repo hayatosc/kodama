@@ -1,6 +1,6 @@
 <script lang="ts">
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
-  import CopyButton from './CopyButton.svelte'
+  import { CopyButton } from '#shared/ui/button/index.js'
   import type { HTMLAttributes } from 'svelte/elements'
 
   let {
@@ -28,10 +28,10 @@
   {...restProps}
 >
   <figcaption
-    class="mono-xs flex h-8 items-center justify-between border-b ps-3 pe-1.5 text-muted-foreground"
+    class="mono-xs flex min-h-8 items-center justify-between gap-1 border-b ps-3 pe-1.5 text-muted-foreground pointer-coarse:min-h-11"
   >
-    {language}
-    <CopyButton for={copyTarget} what={`${language} のコード`} />
+    <span class="truncate" title={language}>{language}</span>
+    <CopyButton compact for={copyTarget} what={`${language} のコード`} />
   </figcaption>
   <pre id={copyTarget} class="mono-sm m-0 px-3 py-2.5 wrap-anywhere whitespace-pre-wrap"><code
       id={codeId}>{@render children?.()}</code

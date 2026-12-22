@@ -6,7 +6,6 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   credential_not_found: '認証情報が見つかりません。',
   credential_unavailable: '認証情報を利用できませんでした。',
   invalid_request: '入力内容を確認してやり直してください。',
-  invalid_slug: 'スラッグの形式が正しくありません。',
   forbidden: 'この操作を行う権限がありません。',
   unauthorized: '認証が必要です。ログインし直してください。',
   rate_limited: 'リクエストが集中しています。しばらく待ってからやり直してください。',
@@ -24,7 +23,19 @@ const JAPANESE_CHAR_PATTERN = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=
 const FALLBACK_FAILURE_MESSAGE = '時間をおいてもう一度お試しください。'
 
 const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^slug is taken(?::|$)/i, 'このスラッグはすでに使われています'],
+  [
+    /(?:API error\s*\(401\)|\binvalid_api_key\b|Incorrect API key provided)/i,
+    'プロバイダーの認証に失敗しました。設定の「認証情報」を確認してください。',
+  ],
+  [
+    /API error\s*\(403\)/i,
+    'このモデルを利用する権限がありません。モデルと認証情報を確認してください。',
+  ],
+  [/API error\s*\(429\)/i, 'プロバイダーの利用上限に達しました。時間をおいてやり直してください。'],
+  [
+    /API error\s*\(5\d\d\)/i,
+    'プロバイダーが応答できませんでした。時間をおいてやり直してください。',
+  ],
   [/^Unknown agent(?::|$)/i, 'エージェントが見つかりません。'],
   [/^Unknown credential(?::|$)/i, '認証情報が見つかりません。'],
   [/^Unknown server(?::|$)/i, 'MCP サーバーが見つかりません。'],
@@ -44,7 +55,8 @@ export function formatFailureReason(failure: unknown): string {
     if (pattern.test(raw)) return message
   }
   const code = /^([a-z][a-z0-9_]*)(?::|$)/.exec(raw)?.[1]
-  if (code && FAILURE_CODE_WORDS[code]) return FAILURE_CODE_WORDS[code]
+  if (code && Object.hasOwn(FAILURE_CODE_WORDS, code) && FAILURE_CODE_WORDS[code])
+    return FAILURE_CODE_WORDS[code]
   if (/agents Worker/i.test(raw)) {
     return FAILURE_CODE_WORDS['service_unavailable'] ?? FALLBACK_FAILURE_MESSAGE
   }

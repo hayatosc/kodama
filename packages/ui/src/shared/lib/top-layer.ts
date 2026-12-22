@@ -97,6 +97,27 @@ export function containTab(element: HTMLElement, event: KeyboardEvent): void {
 
 type Placement = 'below-start' | 'below-center' | 'below-end' | 'above-center'
 
+function popoverLimits(popover: HTMLElement) {
+  const style = getComputedStyle(document.documentElement)
+  const spacing = (side: string) => (parseFloat(style.getPropertyValue(`--safe-${side}`)) || 0) + 8
+  return {
+    left: spacing('left'),
+    top: spacing('top'),
+    right: innerWidth - spacing('right') - popover.offsetWidth,
+    bottom: innerHeight - spacing('bottom') - popover.offsetHeight,
+  }
+}
+
+export function placePopoverAt(
+  popover: HTMLElement,
+  x: number,
+  y: number,
+  limits = popoverLimits(popover),
+): void {
+  popover.style.left = `${Math.max(limits.left, Math.min(x, limits.right))}px`
+  popover.style.top = `${Math.max(limits.top, Math.min(y, limits.bottom))}px`
+}
+
 export function placeWithoutAnchor(
   popover: HTMLElement,
   trigger: Element | null,
@@ -104,13 +125,29 @@ export function placeWithoutAnchor(
   gap = 4,
 ): void {
   if (CSS.supports('position-area', 'block-end') || !trigger) return
+  placeByTrigger(popover, trigger, placement, gap)
+}
+
+export function placeByTrigger(
+  popover: HTMLElement,
+  trigger: Element,
+  placement: Placement,
+  gap = 4,
+): void {
   const anchor = trigger.getBoundingClientRect()
-  const box = popover.getBoundingClientRect()
-  const margin = 8
+  const limits = popoverLimits(popover)
   const below = anchor.bottom + gap
-  const above = anchor.top - gap - box.height
-  const fitsBelow = below + box.height <= innerHeight - margin
-  const fitsAbove = above >= margin
+  const above = anchor.top - gap - popover.offsetHeight
+  const fitsBelow = below <= limits.bottom
+  const fitsAbove = above >= limits.top
+  if (!fitsBelow && !fitsAbove) {
+    const before = anchor.left - gap - popover.offsetWidth
+    const after = anchor.right + gap
+    if (before >= limits.left || after <= limits.right) {
+      placePopoverAt(popover, before >= limits.left ? before : after, anchor.top, limits)
+      return
+    }
+  }
   const top =
     placement === 'above-center'
       ? fitsAbove || !fitsBelow
@@ -123,8 +160,7 @@ export function placeWithoutAnchor(
     placement === 'below-start'
       ? anchor.left
       : placement === 'below-end'
-        ? anchor.right - box.width
-        : anchor.left + (anchor.width - box.width) / 2
-  popover.style.left = `${Math.min(Math.max(left, margin), innerWidth - box.width - margin)}px`
-  popover.style.top = `${Math.min(Math.max(top, margin), innerHeight - box.height - margin)}px`
+        ? anchor.right - popover.offsetWidth
+        : anchor.left + (anchor.width - popover.offsetWidth) / 2
+  placePopoverAt(popover, left, top, limits)
 }

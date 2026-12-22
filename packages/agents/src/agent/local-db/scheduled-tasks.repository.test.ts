@@ -207,6 +207,7 @@ describe('reservation store', () => {
         expect(listNotifications(local, {}, 2001).notifications[0]).toMatchObject({
           outcome: expected,
           sourceId: occurrence.id,
+          details: 'Work',
         })
         expect(listReservations(local).tasks[0]?.state).toBe(failed ? 'failed' : 'active')
       })

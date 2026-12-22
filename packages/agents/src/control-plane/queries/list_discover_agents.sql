@@ -4,7 +4,6 @@ WITH input AS (
 SELECT
   a.agent_id AS agentId,
   a.display_name AS displayName,
-  a.slug,
   v.settings_json AS settingsJson
 FROM agents a
 INNER JOIN agent_config_versions v

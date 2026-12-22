@@ -3,7 +3,6 @@ SELECT
   object_name AS objectName,
   kind,
   display_name AS displayName,
-  slug,
   status,
   purge_state AS purgeState,
   purge_after AS purgeAfter,

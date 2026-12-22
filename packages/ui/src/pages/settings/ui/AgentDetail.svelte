@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { Clock, Sparkles } from '@lucide/svelte'
+  import { Sparkles } from '@lucide/svelte'
   import { untrack } from 'svelte'
-  import { AgentAvatar } from '#entities/agent/index.js'
+  import * as v from 'valibot'
   import {
     adminAgents,
     agentConfig,
     agentPresets,
     renameAgent,
   } from '#features/manage-agent/api/agent-management.remote.js'
-  import { presetLook, reportApplyPreset, reportMove } from '#features/manage-agent/index.js'
+  import { AgentActions, AgentPresetCard, reportApplyPreset } from '#features/manage-agent/index.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { issueOf } from '#shared/lib/validation.js'
@@ -24,12 +24,10 @@
   import { configHistoryPage, rollbackConfig, writeConfig } from '../api/settings.remote.js'
   import {
     LIFECYCLE_WORDS,
-    MOVE_CONFIRMATION,
-    MOVE_WORDS,
     changedName,
-    confirms,
+    changedSettings,
+    versionNote,
     formatTime,
-    movesOf,
     newestAgent,
     olderHistoryBefore,
     olderHistoryCursors,
@@ -41,8 +39,7 @@
     DISPLAY_NAME_MAX_LENGTH,
     DisplayName,
     SettingsJson,
-    SLUG_MAX_LENGTH,
-    Slug,
+    SYSTEM_PROMPT_MAX_LENGTH,
   } from '../model/inputs.js'
   import { configReads, readChangedAgent } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
@@ -63,10 +60,9 @@
 
   const loaded = $derived(agentConfig(agentId))
   const agents = adminAgents()
-  const presetQuery = agentPresets()
-  const presets = $derived(presetQuery.error ? [] : (presetQuery.current ?? []))
+  const presetQuery = $derived(loaded.current?.config?.settings.preset ? agentPresets() : undefined)
+  const presets = $derived(presetQuery?.current ?? [])
   let applyingPreset = $state<string | undefined>()
-  let hoveredPresetId = $state<string | undefined>()
   const registryRows = $derived(agents.error ? undefined : agents.current)
   const agent = $derived(
     newestAgent(
@@ -78,6 +74,7 @@
   const config = $derived(loaded.error ? undefined : loaded.current?.config)
   let opened: Record<string, number> = $state({})
   let confirmReload = $state(false)
+  let restore = $state<{ from: number; to: number; changes: string[] }>()
   const olderPages = $derived(
     olderHistoryCursors(
       loaded.current?.history ?? [],
@@ -96,24 +93,20 @@
     return last.current === undefined ? undefined : olderHistoryBefore(last.current)
   })
 
-  const renameFields = $derived(name.base ? changedName(name.base, name) : {})
-  const displayNameError = $derived(issueOf(DisplayName, name.displayName))
-  const slugError = $derived(name.slug.trim() === '' ? undefined : issueOf(Slug, name.slug))
-  const canRename = $derived(
-    Object.keys(renameFields).length > 0 && !displayNameError && !slugError,
+  const nextName = $derived(changedName(name.base, name.displayName))
+  const displayNameError = $derived(
+    name.base === undefined ? undefined : issueOf(DisplayName, name.displayName),
   )
 
-  function loadName(next: { displayName: string; slug: string }, force: boolean): void {
-    const changes = renameFields
-    if (force || changes.displayName === undefined) name.displayName = next.displayName
-    if (force || changes.slug === undefined) name.slug = next.slug
+  function loadName(next: string, force: boolean): void {
+    if (force || nextName === undefined) name.displayName = next
     name.base = next
   }
 
   watch(
-    () => (agent ? { displayName: agent.displayName, slug: agent.slug ?? '' } : undefined),
+    () => agent?.displayName,
     (next) => {
-      if (next) loadName(next, false)
+      if (next !== undefined) loadName(next, false)
     },
   )
 
@@ -134,9 +127,22 @@
 
   const dirty = $derived(draft.base !== undefined && draft.json !== draft.base.json)
   const memoDirty = $derived(draft.base !== undefined && draft.comment !== '')
-  const jsonError = $derived(
-    draft.base === undefined ? undefined : issueOf(SettingsJson, draft.json),
-  )
+  const parsed = $derived(v.safeParse(SettingsJson, draft.json))
+  const settings = $derived(parsed.success ? parsed.output : undefined)
+  const jsonError = $derived.by(() => {
+    if (!draft.base) return undefined
+    if (!parsed.success) return parsed.issues[0].message
+    const prompt = parsed.output.systemPrompt
+    if (typeof prompt !== 'string') return 'systemPrompt に指示文を入力してください。'
+    if (prompt.length > SYSTEM_PROMPT_MAX_LENGTH)
+      return `指示は${SYSTEM_PROMPT_MAX_LENGTH.toLocaleString('ja-JP')}文字以内にしてください。`
+    return undefined
+  })
+
+  function changePrompt(systemPrompt: string): void {
+    if (!settings || settings.systemPrompt === systemPrompt) return
+    draft.json = JSON.stringify({ ...settings, systemPrompt }, null, 2)
+  }
   const commentError = $derived(issueOf(ConfigComment, draft.comment))
   const stale = $derived(
     draft.base !== undefined && config !== undefined && draft.base.version !== config.version,
@@ -144,25 +150,22 @@
 
   async function rename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    if (name.saving || !canRename) return
+    const displayName = nextName
+    if (name.saving || !displayName || displayNameError) return
     const target = agentId
     name.saving = true
     try {
       const receipt = await report(
         {
-          done: '名前とスラッグを変更しました',
-          refused: '名前とスラッグを変更できませんでした',
-          unknown: '名前とスラッグを変更できたか分かりません',
+          done: '名前を変更しました',
+          refused: '名前を変更できませんでした',
+          unknown: '名前を変更できたか分かりません',
         },
-        () => renameAgent({ agentId: target, ...renameFields }),
+        () => renameAgent({ agentId: target, displayName }),
       )
       await onchanged(target)
       const current = newestAgent(agent, receipt)
-      if (current)
-        loadName(
-          { displayName: current.displayName, slug: current.slug ?? '' },
-          receipt !== undefined,
-        )
+      if (current) loadName(current.displayName, receipt !== undefined)
     } finally {
       name.saving = false
     }
@@ -269,41 +272,35 @@
     {/if}
 
     <div class="flex flex-wrap gap-2">
-      {#each movesOf(agent, registryRows) as action (action)}
-        {#if confirms(action)}
-          <AlertDialog.Root>
-            <AlertDialog.Trigger>{MOVE_WORDS[action]}</AlertDialog.Trigger>
-            <AlertDialog.Content>
-              <AlertDialog.Header>
-                <AlertDialog.Title>
-                  {agent.displayName} を{MOVE_WORDS[action]}しますか？
-                </AlertDialog.Title>
-                <AlertDialog.Description>
-                  {MOVE_CONFIRMATION[action]}
-                </AlertDialog.Description>
-              </AlertDialog.Header>
-              <AlertDialog.Footer>
-                <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-                <AlertDialog.Action
-                  onclick={() => agent && void reportMove(agent, action, onchanged)}
-                >
-                  {MOVE_WORDS[action]}
-                </AlertDialog.Action>
-              </AlertDialog.Footer>
-            </AlertDialog.Content>
-          </AlertDialog.Root>
-        {:else}
-          <Button
-            variant="secondary"
-            onclick={() => agent && void reportMove(agent, action, onchanged)}
-          >
-            {MOVE_WORDS[action]}
-          </Button>
-        {/if}
-      {/each}
+      <AgentActions {agent} agents={registryRows} {onchanged} />
     </div>
 
     {#if config && agent.status !== 'deleting' && agent.status !== 'deleted'}
+      <form onsubmit={rename}>
+        <Field.Root invalid={displayNameError !== undefined}>
+          <Field.Label>名前</Field.Label>
+          <div class="flex items-center gap-2">
+            <Input
+              name="displayName"
+              bind:value={name.displayName}
+              required
+              autocomplete="off"
+              maxlength={DISPLAY_NAME_MAX_LENGTH}
+              readonly={name.saving}
+            />
+            <Button
+              class="pointer-coarse:h-12"
+              type="submit"
+              variant="secondary"
+              disabled={name.saving || !nextName || !!displayNameError}
+            >
+              {name.saving ? '変更中' : '変更'}
+            </Button>
+          </div>
+          <Field.Error message={displayNameError} />
+        </Field.Root>
+      </form>
+
       {@const appliedPreset = config.settings.preset}
       {@const currentPreset = appliedPreset
         ? presets.find((item) => item.id === appliedPreset.id)
@@ -311,135 +308,43 @@
       {#if currentPreset}
         {@const preset = currentPreset}
         {@const hasUpdate = (appliedPreset?.version ?? 0) < preset.version}
-        {@const look = presetLook(preset.id)}
-        {@const excited = hoveredPresetId === preset.id || applyingPreset === preset.id}
-        <Card.Root>
-          <Card.Header>
-            <Card.Title class="flex items-center gap-2">
-              <Sparkles class="size-4" aria-hidden="true" strokeWidth={1.75} />
-              プリセット
-            </Card.Title>
-            <Card.Description>
-              このプリセットの最新の指示文・スキル・定期実行を反映できます。モデルと会話履歴は維持されます。設定履歴から戻せるのは指示文やツール設定のみで、上書きされたスキルや追加された定期実行は戻せません。
-            </Card.Description>
-          </Card.Header>
-          <Card.Content>
-            <ul class="flex flex-col gap-2.5">
-              <li
-                class="flex flex-col gap-3 rounded-2xl border p-3.5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-sm"
-                onmouseenter={() => (hoveredPresetId = preset.id)}
-                onmouseleave={() => {
-                  if (hoveredPresetId === preset.id) hoveredPresetId = undefined
-                }}
-                onfocusin={() => (hoveredPresetId = preset.id)}
-                onfocusout={() => {
-                  if (hoveredPresetId === preset.id) hoveredPresetId = undefined
-                }}
+        <section class="flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <Sparkles class="size-4" aria-hidden="true" strokeWidth={1.75} />
+            <h4 class="font-semibold">プリセット</h4>
+            <Badge variant={hasUpdate ? 'live' : 'neutral'}>
+              {hasUpdate ? '更新あり' : '最新'}
+            </Badge>
+          </div>
+          <AgentPresetCard {preset} heading="h5" pending={applyingPreset === preset.id}>
+            <AlertDialog.Root>
+              <AlertDialog.Trigger
+                variant={hasUpdate ? 'primary' : 'secondary'}
+                class="rounded-full px-4"
+                disabled={applyingPreset !== undefined || draft.saving || draft.reloading}
               >
-                <div class="flex items-start gap-3">
-                  <AgentAvatar
-                    color={look.color}
-                    pose={excited ? look.hoverPose : look.idlePose}
-                    prop={excited ? null : look.prop}
-                    size={40}
-                    badge={false}
-                  />
-                  <div class="flex min-w-0 flex-1 flex-col gap-1">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="text-sm font-semibold">{preset.displayName}</span>
-                      <Badge variant="neutral">{preset.tagline}</Badge>
-                      {#if hasUpdate}
-                        <Badge variant="live">更新あり</Badge>
-                      {:else}
-                        <Badge variant="neutral">最新</Badge>
-                      {/if}
-                    </div>
-                    <p class="text-xs/relaxed text-muted-foreground">{preset.summary}</p>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={hasUpdate ? 'primary' : 'secondary'}
-                    class="shrink-0 rounded-full px-3"
-                    disabled={applyingPreset !== undefined}
-                    onclick={() => void applyPreset(preset.id)}
-                  >
-                    {#if applyingPreset === preset.id}
-                      適用中
-                    {:else if hasUpdate}
-                      最新に更新
-                    {:else}
-                      再同期
-                    {/if}
-                  </Button>
-                </div>
-                {#if preset.highlights.length > 0}
-                  <ul class="flex flex-wrap gap-1.5">
-                    {#each preset.highlights as highlight (highlight)}
-                      <li
-                        class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-foreground/80"
-                      >
-                        {highlight}
-                      </li>
-                    {/each}
-                  </ul>
-                {/if}
-                {#if preset.scheduleSummaries.length > 0}
-                  <ul class="flex flex-col gap-1 border-t pt-2">
-                    {#each preset.scheduleSummaries as scheduleSummary (scheduleSummary)}
-                      <li class="flex items-start gap-1.5 text-xs text-muted-foreground">
-                        <Clock
-                          class="mt-0.5 size-3 shrink-0"
-                          aria-hidden="true"
-                          strokeWidth={1.75}
-                        />
-                        <span>{scheduleSummary}</span>
-                      </li>
-                    {/each}
-                  </ul>
-                {/if}
-              </li>
-            </ul>
-          </Card.Content>
-        </Card.Root>
+                {applyingPreset ? '適用中' : hasUpdate ? '最新に更新' : '再同期'}
+              </AlertDialog.Trigger>
+              <AlertDialog.Content>
+                <AlertDialog.Header>
+                  <AlertDialog.Title>
+                    「{preset.displayName}」を{hasUpdate ? '更新' : '再同期'}しますか？
+                  </AlertDialog.Title>
+                  <AlertDialog.Description>
+                    最新の指示とスキル、予約を反映します。モデルと会話履歴は残ります。上書きしたスキルと追加した予約は設定履歴からは戻せません。
+                  </AlertDialog.Description>
+                </AlertDialog.Header>
+                <AlertDialog.Footer>
+                  <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
+                  <AlertDialog.Action onclick={() => void applyPreset(preset.id)}>
+                    {hasUpdate ? '更新する' : '再同期する'}
+                  </AlertDialog.Action>
+                </AlertDialog.Footer>
+              </AlertDialog.Content>
+            </AlertDialog.Root>
+          </AgentPresetCard>
+        </section>
       {/if}
-
-      <Card.Root>
-        <Card.Header>
-          <Card.Title>名前とスラッグ</Card.Title>
-        </Card.Header>
-        <Card.Content>
-          <form class="grid gap-4 sm:grid-cols-2" onsubmit={rename}>
-            <Field.Root invalid={displayNameError !== undefined}>
-              <Field.Label>名前</Field.Label>
-              <Input
-                name="displayName"
-                bind:value={name.displayName}
-                required
-                maxlength={DISPLAY_NAME_MAX_LENGTH}
-                readonly={name.saving}
-              />
-              <Field.Error message={displayNameError} />
-            </Field.Root>
-            <Field.Root invalid={slugError !== undefined}>
-              <Field.Label>スラッグ</Field.Label>
-              <Input
-                name="slug"
-                bind:value={name.slug}
-                maxlength={SLUG_MAX_LENGTH}
-                readonly={name.saving}
-              />
-              <Field.Description>空欄にするとスラッグを削除します</Field.Description>
-              <Field.Error message={slugError} />
-            </Field.Root>
-            <div class="sm:col-span-2">
-              <Button type="submit" variant="secondary" disabled={name.saving || !canRename}>
-                変更
-              </Button>
-            </div>
-          </form>
-        </Card.Content>
-      </Card.Root>
 
       <Card.Root>
         <Card.Header>
@@ -457,28 +362,54 @@
               </Callout.Description>
             </Callout.Root>
           {/if}
-          <Field.Root invalid={jsonError !== undefined}>
-            <Field.Label>設定（JSON）</Field.Label>
-            <Textarea
-              class="mono-sm min-h-96"
-              bind:value={draft.json}
-              spellcheck={false}
-              readonly={draft.saving || draft.reloading}
-            />
-            <Field.Error message={jsonError} />
-          </Field.Root>
+          {#if draft.base}
+            {@const advanced = draft.advanced || !settings}
+            <Field.Root invalid={jsonError !== undefined}>
+              <div class="flex flex-wrap items-center justify-between gap-1">
+                <Field.Label>{advanced ? '設定（JSON）' : 'エージェントへの指示'}</Field.Label>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="text-muted-foreground"
+                  disabled={draft.saving || draft.reloading || (advanced && !!jsonError)}
+                  onclick={() => (draft.advanced = !advanced)}
+                >
+                  {advanced ? '指示の編集に戻る' : 'JSONで編集'}
+                </Button>
+              </div>
+              {#if advanced}
+                <Textarea
+                  class="mono-sm max-h-[60dvh] min-h-48 scrollbar-thin"
+                  bind:value={draft.json}
+                  spellcheck={false}
+                  readonly={draft.saving || draft.reloading}
+                />
+              {:else}
+                <Textarea
+                  class="min-h-28 scrollbar-thin"
+                  placeholder="役割や、回答するときに守ってほしいことを入力"
+                  maxlength={SYSTEM_PROMPT_MAX_LENGTH}
+                  bind:value={() => settings?.systemPrompt ?? '', changePrompt}
+                  readonly={draft.saving || draft.reloading}
+                />
+              {/if}
+              <Field.Error message={jsonError} />
+            </Field.Root>
+          {/if}
           <Field.Root invalid={commentError !== undefined}>
             <Field.Label>メモ</Field.Label>
             <Input
               name="comment"
+              placeholder="変更した理由など（任意）"
               bind:value={draft.comment}
               maxlength={CONFIG_COMMENT_MAX_LENGTH}
               readonly={draft.saving || draft.reloading}
             />
             <Field.Error message={commentError} />
           </Field.Root>
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <Button
+              class="max-sm:whitespace-normal"
               disabled={!dirty ||
                 jsonError !== undefined ||
                 commentError !== undefined ||
@@ -499,7 +430,7 @@
                       編集中の内容を破棄して読み込み直しますか？
                     </AlertDialog.Title>
                     <AlertDialog.Description>
-                      保存していないJSONの編集とメモは破棄され、最新の設定に置き換わります。破棄した内容は元に戻りません。
+                      保存していない設定の変更とメモは破棄され、最新の設定に置き換わります。破棄した内容は元に戻りません。
                     </AlertDialog.Description>
                   </AlertDialog.Header>
                   <AlertDialog.Footer>
@@ -548,61 +479,87 @@
           </div>
         </Callout.Root>
       {/if}
-      <Table.Root label="バージョン履歴" class="@max-sm:block">
-        <Table.Header class="@max-sm:hidden">
-          <Table.Row>
-            <Table.Head class="text-end">バージョン</Table.Head>
-            <Table.Head>日時</Table.Head>
-            <Table.Head>変更元</Table.Head>
-            <Table.Head>メモ</Table.Head>
-            <Table.Head class="text-end">戻す</Table.Head>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-3">
-          {#each versions as version (version.version)}
-            <Table.Row class="@max-sm:block @max-sm:rounded-xl @max-sm:border @max-sm:p-4">
-              <Table.Cell
-                class="text-end tabular-nums @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:text-start"
-              >
-                <span class="hidden text-xs text-muted-foreground @max-sm:block">バージョン</span>
-                {version.version}
-              </Table.Cell>
-              <Table.Cell
-                class="whitespace-nowrap tabular-nums @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
-              >
-                <span class="hidden text-xs text-muted-foreground @max-sm:block">日時</span>
-                {formatTime(version.createdAt)}
-              </Table.Cell>
-              <Table.Cell
-                class="whitespace-nowrap @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
-              >
-                <span class="hidden text-xs text-muted-foreground @max-sm:block">変更元</span>
-                {version.source === 'operator' ? '手動' : 'システム'}
-              </Table.Cell>
-              <Table.Cell
-                class="min-w-48 @max-sm:block @max-sm:min-w-0 @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
-              >
-                <span class="hidden text-xs text-muted-foreground @max-sm:block">メモ</span>
-                {version.comment ?? ''}
-              </Table.Cell>
-              <Table.Cell
-                class="text-end @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-2 @max-sm:text-start"
-              >
-                {#if version.version !== config.version}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={draft.saving || draft.reloading || Boolean(draft.rollback)}
-                    onclick={() => void rollback(version.version)}
-                  >
-                    この内容に戻す
-                  </Button>
+      <Table.Records
+        label="バージョン履歴"
+        columns={[
+          { label: 'バージョン', class: 'w-24 text-end' },
+          { label: '日時', class: 'w-40' },
+          { label: '変更元', class: 'w-20' },
+          'メモ',
+          { label: '戻す', class: 'w-36 text-end' },
+        ]}
+      >
+        {#each versions as version (version.version)}
+          <Table.Record>
+            <Table.RecordCell label="バージョン" class="text-end tabular-nums">
+              {version.version}
+            </Table.RecordCell>
+            <Table.RecordCell label="日時" class="tabular-nums">
+              {formatTime(version.createdAt)}
+            </Table.RecordCell>
+            <Table.RecordCell label="変更元">
+              {version.source === 'operator' ? '手動' : 'システム'}
+            </Table.RecordCell>
+            <Table.RecordCell label="メモ">{versionNote(version)}</Table.RecordCell>
+            <Table.RecordCell kind="actions">
+              {#if version.version !== config.version}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={draft.saving || draft.reloading || Boolean(draft.rollback)}
+                  aria-haspopup="dialog"
+                  onclick={() => {
+                    if (!config) return
+                    restore = {
+                      from: config.version,
+                      to: version.version,
+                      changes: changedSettings(config.settings, version.settings),
+                    }
+                  }}
+                >
+                  この内容に戻す
+                </Button>
+              {/if}
+            </Table.RecordCell>
+          </Table.Record>
+        {/each}
+      </Table.Records>
+      <AlertDialog.Root
+        bind:open={
+          () => restore !== undefined,
+          (open) => {
+            if (!open) restore = undefined
+          }
+        }
+      >
+        {#if restore}
+          {@const { from, to, changes } = restore}
+          <AlertDialog.Content>
+            <AlertDialog.Header>
+              <AlertDialog.Title>バージョン {to} の設定に戻しますか？</AlertDialog.Title>
+              <AlertDialog.Description>
+                {#if config.version !== from}
+                  確認中に設定が更新されました。履歴を確認してからもう一度お試しください。
+                {:else}
+                  {changes.length
+                    ? `変更する項目は${changes.join('、')}です。`
+                    : '現在の設定と同じ内容です。'}
+                  新しいバージョンとして保存します。会話や記憶はそのまま残ります。
                 {/if}
-              </Table.Cell>
-            </Table.Row>
-          {/each}
-        </Table.Body>
-      </Table.Root>
+              </AlertDialog.Description>
+            </AlertDialog.Header>
+            <AlertDialog.Footer>
+              <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
+              <AlertDialog.Action
+                disabled={config.version !== from}
+                onclick={() => void rollback(to)}
+              >
+                設定を戻す
+              </AlertDialog.Action>
+            </AlertDialog.Footer>
+          </AlertDialog.Content>
+        {/if}
+      </AlertDialog.Root>
       {#if olderFailed}
         <ReadFailed
           title="古いバージョンを読み込めませんでした"

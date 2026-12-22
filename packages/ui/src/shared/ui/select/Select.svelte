@@ -17,7 +17,7 @@
     children,
     ...restProps
   }: WithElementRef<Omit<HTMLSelectAttributes, 'size' | 'multiple'>, HTMLSelectElement> & {
-    size?: 'default' | 'sm'
+    size?: 'default' | 'sm' | 'inline'
   } = $props()
 
   const field = getFieldState()
@@ -31,7 +31,7 @@
   const controlled = $derived(attributes['aria-invalid'] !== undefined)
 
   const picker = cn(
-    'picker:my-1 picker:max-h-64 picker:rounded-xl picker:border picker:bg-popover picker:p-1 picker:shadow-lg',
+    'picker:my-1 picker:max-h-64 picker:popover-surface picker:p-1',
     'picker:opacity-0 picker:transition-[opacity,display,overlay] picker:transition-discrete picker:duration-150',
     'open:picker:opacity-100 starting:open:picker:opacity-0',
   )
@@ -48,6 +48,8 @@
       size: {
         default: 'h-9 min-w-[min(100%,14rem)] rounded-lg px-2.5 base-select:pe-9',
         sm: 'h-7 min-w-max rounded-md px-2 hover:bg-accent base-select:pe-8',
+        inline:
+          'h-8 min-w-0 justify-end rounded-md border-transparent bg-transparent px-2 text-end text-sm hover:bg-accent pointer-coarse:h-11 base-select:pe-7',
       },
     },
     defaultVariants: {
@@ -64,6 +66,7 @@
       size: {
         default: 'me-2.5',
         sm: 'me-2',
+        inline: 'me-1.5',
       },
     },
     defaultVariants: {
