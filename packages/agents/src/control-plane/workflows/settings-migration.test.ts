@@ -6,6 +6,7 @@ import { uuidv7 } from '../../lib/uuid.ts'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
 import { credentialCall } from '../../testing/credentials.ts'
 import { management, newAgentId, seedOnce } from '../../testing/management.ts'
+import { retireModel } from '../../testing/model.ts'
 import { updateAgentStatus } from '../../testing/test-db.repository.ts'
 import { defaultAgentSettings } from '../config.ts'
 import { findAgentById } from '../registry.repository.ts'
@@ -51,6 +52,27 @@ it('migrates legacy settings during deployment without a config read and only on
   expect(migrated.settings.preset?.id).toBe('memory-agent')
   await deploySettings()
   expect(await getConfig(call, MEMORY_AGENT_ID)).toEqual(migrated)
+})
+
+it('retains retired models without blocking metadata writes or retrying invalid pushes', async () => {
+  const call = { ...credentialCall(), source: 'system' as const }
+  const { version, settings } = await getConfig(call, MEMORY_AGENT_ID)
+  retireModel(call.models, settings.model.provider, settings.model.modelId)
+  await management
+    .prepare(
+      "UPDATE agent_config_versions SET settings_json = json_remove(settings_json, '$.preset') WHERE agent_id = ? AND version = ?",
+    )
+    .bind(MEMORY_AGENT_ID, version)
+    .run()
+  const apply = vi.spyOn(Agent.prototype, 'applyConfig')
+  const warn = vi.spyOn(console, 'warn')
+  await migrateSettingsPage(call, '')
+  await migrateSettingsPage(call, '')
+  expect(apply).not.toHaveBeenCalled()
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('replacement model'))
+  expect(await getConfig(call, MEMORY_AGENT_ID)).toMatchObject({ version: version + 1, settings })
+  await deploySettings()
+  expect((await findAgentById(management, MEMORY_AGENT_ID))?.appliedVersion).toBe(version + 1)
 })
 
 it('continues past a full page of explicit asks without rewriting them', async () => {

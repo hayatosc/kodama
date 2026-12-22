@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vite-plus/test'
-import { SETTINGS_MIGRATION_WORKFLOW } from '../src/contracts.ts'
+import { SETTINGS_MIGRATION_WORKFLOW } from './deployment.ts'
 import { deploy } from './deploy.ts'
 
 it('runs the migration on the deployment target and waits for completion', async () => {
@@ -9,11 +9,14 @@ it('runs the migration on the deployment target and waits for completion', async
     .mockReturnValueOnce('')
     .mockReturnValueOnce('{}')
     .mockReturnValueOnce('{"status":"running"}')
+    .mockReturnValueOnce('{"status":"waitingForPause"}')
+    .mockReturnValueOnce('{"status":"paused"}')
+    .mockReturnValueOnce('{"status":"rollingBack"}')
     .mockReturnValueOnce('{"status":"complete"}')
   vi.useFakeTimers()
   try {
     const result = deploy(args, run)
-    await vi.advanceTimersByTimeAsync(2_000)
+    await vi.advanceTimersByTimeAsync(8_000)
     await result
   } finally {
     vi.useRealTimers()
@@ -31,7 +34,7 @@ it('runs the migration on the deployment target and waits for completion', async
     id,
     ...target,
   ])
-  expect(run).toHaveBeenNthCalledWith(4, [
+  expect(run).toHaveBeenNthCalledWith(7, [
     'workflows',
     'instances',
     'get',
@@ -50,6 +53,15 @@ it.each(['--dry-run', '--dryRun', '--help', '-v', '--local'])(
     const run = vi.fn(() => '')
     await deploy([flag], run)
     expect(run).toHaveBeenCalledExactlyOnceWith(['deploy', flag])
+  },
+)
+
+it.each(['--dry-run=false', '--dryRun=false', '--local=false'])(
+  'migrates after a real deployment with %s',
+  async (flag) => {
+    const run = vi.fn(() => '{"status":"complete"}')
+    await deploy([flag], run)
+    expect(run).toHaveBeenCalledTimes(3)
   },
 )
 

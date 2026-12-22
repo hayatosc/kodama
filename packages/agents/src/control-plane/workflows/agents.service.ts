@@ -337,6 +337,11 @@ async function writeVersion(
       return { version, apply: { state: 'failed', appliedVersion: row.appliedVersion } }
     if (row.currentVersion !== version)
       return { version, apply: { state: 'stale', appliedVersion: row.appliedVersion } }
+    if (
+      write.validateModel === false &&
+      !call.models.getModel(settings.model.provider, settings.model.modelId)
+    )
+      return { version, apply: { state: 'failed', appliedVersion: row.appliedVersion } }
     return { version, apply: await pushVersion(call.env, call.db, row, version, settings) }
   }
   const replayed = async (): Promise<ConfigWriteResult | undefined> => {

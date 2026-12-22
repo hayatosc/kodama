@@ -66,6 +66,7 @@ import type {
   ProviderSearchSetting,
 } from './protocol.ts'
 import { reconcileAgents } from './control-plane/workflows/reconcile.service.ts'
+import { migrateAgentSettings } from './control-plane/workflows/settings-migration.ts'
 import { aggregateUsage } from './control-plane/workflows/usage-sync.service.ts'
 import { readUsage } from './control-plane/usage.service.ts'
 import { UsageQuerySchema, AuditQuerySchema } from './validation.ts'
@@ -479,11 +480,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const call = this.#call()
     const id = parseAgentId(agentId)
     const restored = await lifecycle.restoreAgent(call, id)
-    if (restored.status === 'active') {
-      const synced = await syncSyncedMcpServersToAgent(call, this.env.CREDENTIAL_KEK_V1, id)
-      if (synced) return flows.getAgent(call, id)
-    }
-    return restored
+    if (restored.status !== 'active') return restored
+    await migrateAgentSettings({ ...call, source: 'system' }, id)
+    await syncSyncedMcpServersToAgent(call, this.env.CREDENTIAL_KEK_V1, id)
+    return flows.getAgent(call, id)
   }
 
   async deleteAgent(agentId: string): Promise<AgentSummary> {

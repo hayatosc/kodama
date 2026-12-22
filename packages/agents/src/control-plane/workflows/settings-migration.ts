@@ -15,7 +15,11 @@ import { reconcileMemoryPreset } from './seed.service.ts'
 
 const PAGE_SIZE = 20
 
-async function migrateAgent(call: ManagementCall, agentId: string, retryVersion: number) {
+export async function migrateAgentSettings(
+  call: ManagementCall,
+  agentId: string,
+  retryVersion?: number,
+) {
   const { row, config } = await currentConfig(call, agentId)
   if (row.status !== 'active' && row.status !== 'paused') return
   if (agentId !== MEMORY_AGENT_ID && row.kind !== 'working') return
@@ -23,10 +27,15 @@ async function migrateAgent(call: ManagementCall, agentId: string, retryVersion:
     agentId === MEMORY_AGENT_ID
       ? await reconcileMemoryPreset(call, row.displayName, config)
       : await migrateReadAsks(call, agentId, config)
+  if (!write && retryVersion !== config.version) return
+  const { model } = config.settings
+  if (!call.models.getModel(model.provider, model.modelId)) {
+    console.warn(`Settings migrated for ${agentId}; live application requires a replacement model`)
+    return
+  }
   // A previous attempt may have committed the version before the object received it.
-  const apply =
-    write?.apply ?? (retryVersion === config.version ? await pushDesired(call, agentId) : undefined)
-  if (apply?.state === 'failed') throw new Error(`Failed to apply settings for ${agentId}`)
+  const apply = write?.apply ?? (await pushDesired(call, agentId))
+  if (apply.state === 'failed') throw new Error(`Failed to apply settings for ${agentId}`)
 }
 
 async function migrateReadAsks(
@@ -53,7 +62,7 @@ export async function migrateSettingsPage(call: ManagementCall, cursor: string) 
     memoryAgentId: MEMORY_AGENT_ID,
   })
   for (const row of rows.slice(0, PAGE_SIZE))
-    await migrateAgent(call, row.agentId, row.retryVersion)
+    await migrateAgentSettings(call, row.agentId, row.retryVersion)
   return rows.length > PAGE_SIZE ? rows[PAGE_SIZE - 1]?.agentId : undefined
 }
 

@@ -1,7 +1,7 @@
 import { bindings, defineConfig, defineWorker, exports, triggers } from 'cf/config'
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
 import * as cliEntrypoint from './cli/worker.ts' with { type: 'cf-worker' }
-import { DAILY_MAINTENANCE_CRON, SETTINGS_MIGRATION_WORKFLOW } from './src/contracts.ts'
+import { SETTINGS_MIGRATION_WORKFLOW } from './cli/deployment.ts'
 import { createLocalToken } from './cli/token.ts'
 
 const agentWorker = defineWorker({
@@ -16,7 +16,7 @@ const agentWorker = defineWorker({
   },
   // cf deploy forwards this deployment field via metadata; active objects otherwise lag by up to five minutes.
   unsafe: { metadata: { code_update_strategy: { mode: 'immediate' } } },
-  triggers: [triggers.scheduled({ schedule: DAILY_MAINTENANCE_CRON })],
+  triggers: [triggers.scheduled({ schedule: '17 3 * * *' })],
   workersDev: false,
   observability: { enabled: true },
 })

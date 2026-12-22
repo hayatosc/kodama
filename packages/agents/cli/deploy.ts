@@ -1,8 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import * as v from 'valibot'
-import { SETTINGS_MIGRATION_WORKFLOW } from '../src/contracts.ts'
+import { SETTINGS_MIGRATION_WORKFLOW } from './deployment.ts'
 
 function cf(args: string[]) {
   return execFileSync('cf', args, {
@@ -13,18 +12,31 @@ function cf(args: string[]) {
 
 export async function deploy(args: string[], run = cf) {
   const { values } = parseArgs({
-    args,
+    args: args.map((arg, index) => {
+      const flag = /^--(no-)?(dry-run|dryRun|local|help|version)(?:=(.*))?$/u.exec(arg)
+      if (!flag) return arg
+      const enabled =
+        !flag[1] && (flag[3] === undefined ? args[index + 1] !== 'false' : flag[3] === 'true')
+      return `--${flag[2] === 'dryRun' ? 'dry-run' : flag[2]}=${enabled}`
+    }),
     strict: false,
     options: {
       profile: { type: 'string' },
       mode: { type: 'string', short: 'm' },
-      'dry-run': { type: 'boolean' },
-      help: { type: 'boolean', short: 'h' },
-      version: { type: 'boolean', short: 'v' },
+      'dry-run': { type: 'string' },
+      local: { type: 'string' },
+      help: { type: 'string' },
+      version: { type: 'string' },
+      h: { type: 'boolean' },
+      v: { type: 'boolean' },
     },
   })
   run(['deploy', ...args])
-  if ('dry-run' in values || 'dryRun' in values || values.help || values.version || values.local)
+  if (
+    values.h ||
+    values.v ||
+    ['help', 'version', 'dry-run', 'local'].some((key) => values[key] === 'true')
+  )
     return
 
   const target: string[] = []
@@ -52,9 +64,11 @@ export async function deploy(args: string[], run = cf) {
       console.log('Settings migration complete')
       return
     }
-    if (!['queued', 'running', 'waiting'].includes(status))
+    if (
+      !['queued', 'running', 'waiting', 'paused', 'waitingForPause', 'rollingBack'].includes(status)
+    )
       throw new Error(`Worker deployed, but settings migration ${id} is ${status}`)
-    await delay(2_000)
+    await new Promise((resolve) => setTimeout(resolve, 2_000))
   }
   throw new Error(`Worker deployed, but timed out waiting for settings migration ${id}`)
 }
