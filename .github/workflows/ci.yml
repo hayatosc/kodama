@@ -191,7 +191,7 @@ jobs:
           retention-days: 7
 
   test:
-    name: Test agents (${{ matrix.project }}${{ matrix.shard && format(' {0}', matrix.shard) }})
+    name: Test agents (${{ matrix.name }})
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -199,11 +199,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { project: node }
-          - { project: workerd, shard: 1/4 }
-          - { project: workerd, shard: 2/4 }
-          - { project: workerd, shard: 3/4 }
-          - { project: workerd, shard: 4/4 }
+          - { name: node, args: --project node --exclude src/testing/itf-traces.test.ts }
+          - { name: Quint traces, args: --project node src/testing/itf-traces.test.ts }
+          - { name: workerd 1/4, args: --project workerd --shard=1/4 }
+          - { name: workerd 2/4, args: --project workerd --shard=2/4 }
+          - { name: workerd 3/4, args: --project workerd --shard=3/4 }
+          - { name: workerd 4/4, args: --project workerd --shard=4/4 }
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -216,10 +217,7 @@ jobs:
           policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
       - name: Test
         working-directory: packages/agents
-        env:
-          PROJECT: ${{ matrix.project }}
-          SHARD: ${{ matrix.shard }}
-        run: pnpm test --project "$PROJECT" ${SHARD:+--shard="$SHARD"}
+        run: pnpm test ${{ matrix.args }}
 
   # Each spec is its own job, so adding a spec does not lengthen the Quint wait.
   # Push and the nightly schedule run every spec. A pull request runs the specs
