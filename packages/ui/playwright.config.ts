@@ -53,12 +53,12 @@ const suites = {
     stateSuffix: '.stack-state-shared',
     testMatch: 'shared-origin/**/*.spec.ts',
   },
-  'slug-rename': {
+  'agent-rename': {
     uiPort: 5179,
     agentsPort: 5192,
     fakePort: 4015,
-    stateSuffix: '.stack-state-slugrename',
-    testMatch: 'slug-rename/**/*.spec.ts',
+    stateSuffix: '.stack-state-agentrename',
+    testMatch: 'agent-rename/**/*.spec.ts',
   },
 } satisfies Record<string, StackPorts>
 

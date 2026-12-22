@@ -21,7 +21,7 @@
     "typecheck:compat": "pnpm run typecheck",
     "test": "vitest run --project unit",
     "test:e2e": "node --experimental-strip-types e2e/support/run-suites.ts smoke",
-    "test:e2e:full": "node --experimental-strip-types e2e/support/run-suites.ts full connection-error clock extract-origin shared-origin slug-rename random",
+    "test:e2e:full": "node --experimental-strip-types e2e/support/run-suites.ts full connection-error clock extract-origin shared-origin agent-rename random",
     "test:storybook": "vitest run --project storybook",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"
