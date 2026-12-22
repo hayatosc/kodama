@@ -4,7 +4,8 @@ import path from 'node:path'
 import { optimize } from 'svgo'
 import type { Plugin } from 'vite-plus'
 
-const PATH_DATA = /(["'])(M-?[\d.][\d.,\s-]*[LHVCSQTAlhvcsqta][\dMLHVCSQTAZmlhvcsqtaz.,\s-]*)\1/g
+const PATH_DATA =
+  /(["'`])(\s*M\s*-?[\d.][\d.,\s-]*[LHVCSQTAlhvcsqta][\dMLHVCSQTAZmlhvcsqtaz.,\s-]*)\1/g
 
 function optimizeSvg(svg: string): string {
   return optimize(svg, { multipass: true }).data

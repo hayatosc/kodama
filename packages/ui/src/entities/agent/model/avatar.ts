@@ -98,13 +98,10 @@ export function scaleOf(pose: AgentPose): number {
   return 0.93
 }
 
+const HATS: readonly AgentAccessory[] = ['leaf', 'mortarboard', 'beret', 'strawHat']
+
 export function wearsHat(accessory: AgentAccessory): boolean {
-  return (
-    accessory === 'leaf' ||
-    accessory === 'mortarboard' ||
-    accessory === 'beret' ||
-    accessory === 'strawHat'
-  )
+  return HATS.includes(accessory)
 }
 
 export function badgeOf(pose: AgentPose): 'live' | 'error' | undefined {
@@ -129,13 +126,21 @@ export function agentIdentity(
 ): AgentIdentity {
   if (role.kind === 'dedicated') return DEDICATED_IDENTITY
   if (role.main === true) return MAIN_IDENTITY
-  let hash = 0
-  for (const char of agentId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
-  const perColor = Math.floor(hash / WORKING_COLORS.length)
-  const perPlumage = Math.floor(perColor / PLUMAGES.length)
-  return {
-    color: WORKING_COLORS[hash % WORKING_COLORS.length] ?? 'blue',
-    plumage: PLUMAGES[perColor % PLUMAGES.length] ?? 'capped',
-    accessory: ACCESSORIES[perPlumage % ACCESSORIES.length] ?? 'none',
+  let remaining = hashOf(agentId)
+  const pick = <T>(options: readonly [T, ...T[]]): T => {
+    const picked = options[remaining % options.length] ?? options[0]
+    remaining = Math.floor(remaining / options.length)
+    return picked
   }
+  return {
+    color: pick(WORKING_COLORS),
+    plumage: pick(PLUMAGES),
+    accessory: pick(ACCESSORIES),
+  }
+}
+
+function hashOf(text: string): number {
+  let hash = 0
+  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+  return hash
 }
