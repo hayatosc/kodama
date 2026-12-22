@@ -26,6 +26,11 @@ test('retrying a stopped message asks for its expired attachment again', async (
     await field.fill('期限切れの添付')
     await page.locator('[data-slot="composer"] input[type="file"]').setInputFiles(file)
     await field.press('Enter')
+    await expect
+      .poll(async () =>
+        (await fakeState()).calls.some((call) => call.lastUserText.includes('期限切れの添付')),
+      )
+      .toBe(true)
     await page.getByRole('button', { name: '停止', exact: true }).click()
   } finally {
     await fakeControl({ delayMs: 0 })
