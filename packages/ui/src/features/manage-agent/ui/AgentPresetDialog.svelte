@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Clock } from '@lucide/svelte'
+  import Clock from '@lucide/svelte/icons/clock'
   import { AgentAvatar } from '#entities/agent/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { watch } from '#shared/lib/effects/index.js'

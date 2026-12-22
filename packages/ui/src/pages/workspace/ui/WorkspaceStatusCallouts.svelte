@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Unplug } from '@lucide/svelte'
+  import Unplug from '@lucide/svelte/icons/unplug'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'

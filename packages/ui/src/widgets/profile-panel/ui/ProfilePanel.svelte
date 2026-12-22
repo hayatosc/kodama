@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { Check, Pencil, Search, X } from '@lucide/svelte'
+  import Check from '@lucide/svelte/icons/check'
+  import Pencil from '@lucide/svelte/icons/pencil'
+  import Search from '@lucide/svelte/icons/search'
+  import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { ActivityFeed, type ActivityItem } from '#entities/activity/index.js'
   import { AgentAvatar, StatusBadge } from '#entities/agent/index.js'
