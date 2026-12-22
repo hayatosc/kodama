@@ -113,6 +113,7 @@
   play={async ({ canvas, args }) => {
     await expect(canvas.getByRole('radio', { name: /ウェブのみ/ })).toBeChecked()
     await userEvent.click(canvas.getByRole('radio', { name: /標準/ }))
+    await userEvent.click(canvas.getByRole('button', { name: '変更' }))
     await expect(canvas.getByRole('radio', { name: '博士帽' })).toBeChecked()
     await userEvent.click(canvas.getByRole('radio', { name: 'ひよこ' }))
     await userEvent.click(canvas.getByRole('button', { name: '承認' }))
