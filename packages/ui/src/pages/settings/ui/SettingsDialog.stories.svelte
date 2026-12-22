@@ -1871,6 +1871,11 @@
       avatar: { accessory: 'mortarboard' },
     })
     await canvas.findByText('アバターを変更しました')
+    await expect(save).toBeDisabled()
+    await expect(canvas.getByRole('radio', { name: '博士帽' })).toBeChecked()
+    await userEvent.click(canvas.getByRole('button', { name: '初期の姿に戻す' }))
+    await expect(setAgentAvatar).toHaveBeenLastCalledWith({ agentId: ids.kodama, avatar: null })
+    await waitFor(() => expect(canvas.getByRole('radio', { name: 'なし' })).toBeChecked())
   }}
 >
   {@render screen()}

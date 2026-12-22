@@ -1,4 +1,5 @@
 import { validate } from 'uuid'
+import { ACCESSORY_WORDS, COLOR_WORDS, PLUMAGE_WORDS } from '#entities/agent/model/avatar.js'
 import { HISTORY_PAGE } from '#features/manage-agent/model/agent.js'
 import { formatFailureReason } from '#shared/api/failure.js'
 import type {
@@ -467,6 +468,15 @@ const AUDIT_DETAIL_KEYS: Record<string, string> = {
   tools: 'ツール',
   status: '状態',
   reason: '理由',
+  color: '色',
+  plumage: '鳥の種類',
+  accessory: 'アクセサリー',
+}
+
+const AVATAR_VALUE_WORDS: Record<string, Record<string, string>> = {
+  color: COLOR_WORDS,
+  plumage: PLUMAGE_WORDS,
+  accessory: ACCESSORY_WORDS,
 }
 
 const AUDIT_VALUE_WORDS: Record<string, string> = {
@@ -520,11 +530,13 @@ export function auditDetail(
       const text =
         key === 'provider' && typeof value === 'string'
           ? providerName(value, providers)
-          : Array.isArray(value)
-            ? value.flatMap((item) => named(item, translateEnum) ?? []).join('、')
-            : typeof value === 'number' && TIME_KEY.test(key)
-              ? formatTime(value)
-              : named(value, translateEnum)
+          : typeof value === 'string' && AVATAR_VALUE_WORDS[key]?.[value]
+            ? AVATAR_VALUE_WORDS[key][value]
+            : Array.isArray(value)
+              ? value.flatMap((item) => named(item, translateEnum) ?? []).join('、')
+              : typeof value === 'number' && TIME_KEY.test(key)
+                ? formatTime(value)
+                : named(value, translateEnum)
       return text === undefined || text === '' ? [] : [`${label}: ${text}`]
     })
     .join(' / ')

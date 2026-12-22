@@ -433,8 +433,8 @@
     agentAvatar,
   }: ResolveDeferredCallRequest): Promise<void> {
     if (!currentAgentId || selected?.status !== 'active') return
+    const page = approvals
     try {
-      const page = approvals
       const result = await resolveApproval({
         agentId: currentAgentId,
         approvalId,
@@ -450,6 +450,7 @@
       else if (result.state !== (decision === 'approve' ? 'approved' : 'denied'))
         toast(result.state === 'approved' ? 'すでに承認されています' : 'すでに拒否されています')
     } catch (error) {
+      if (page) void readAgain(page)
       toast('承認・拒否を反映できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',

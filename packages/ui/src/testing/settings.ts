@@ -1,3 +1,4 @@
+import { SvelteMap } from 'svelte/reactivity'
 import { ids, now } from './workspace.js'
 import type {
   McpAgentAssignmentSummary,
@@ -565,7 +566,10 @@ const initial: SettingsScenario = {
 
 export const scenario: SettingsScenario = { ...initial }
 
+export const savedAgents = new SvelteMap<string, AgentSummary>()
+
 export function useSettings(change: Partial<SettingsScenario> = {}): void {
+  savedAgents.clear()
   Object.assign(scenario, initial, change)
 }
 
