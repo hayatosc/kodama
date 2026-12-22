@@ -57,7 +57,14 @@ export interface PermissionDeps {
     args: unknown,
     api: ToolExecutionApi,
   ) => Promise<
-    { detail: string; binding: string; committed?: boolean; elevation?: boolean } | undefined
+    | {
+        detail: string
+        binding: string
+        committed?: boolean
+        elevation?: boolean
+        targetId?: string
+      }
+    | undefined
   >
 }
 
@@ -200,9 +207,9 @@ export function assertExecutionPermission(
     throw new Error('approval_required')
 }
 
-function approvalReason(base: string, detail: string | undefined, prompt: boolean) {
+function approvalReason(base: string, detail: string | undefined, detailOnly: boolean) {
   if (!detail) return base
-  return prompt ? detail : `${base}. ${detail}`
+  return detailOnly ? detail : `${base}. ${detail}`
 }
 
 function peerAccess(entries: readonly EntryRecord[], tool: string): 'normal' | 'proposal' {
@@ -236,6 +243,37 @@ function peerAccess(entries: readonly EntryRecord[], tool: string): 'normal' | '
   )
     return 'proposal'
   throw new Error(scheduleMutation(tool) ? 'schedule_owner_required' : 'peer_tool_restricted')
+}
+
+const peerReviewPrefix = `${peerApprovalPrefix}review:`
+const reviewLink = ':recheck:'
+
+function peerDigest(
+  tool: string,
+  check: { binding: string; targetId?: string },
+  resumed: ReturnType<typeof getDeferredCall>,
+  local: LocalDb | undefined,
+  now: number,
+) {
+  const base = `${peerApprovalPrefix}${check.binding}`
+  if (tool === 'inspect_agent') {
+    if (resumed?.toolName === tool && resumed.toolDigest === base) return base
+    return `${peerReviewPrefix}${check.binding}`
+  }
+  if (!resumed || !local || !check.targetId) return base
+  if (resumed.toolName === tool && resumed.toolDigest?.startsWith(`${base}${reviewLink}`))
+    return resumed.toolDigest
+  if (resumed.state !== 'consumed' || resumed.expiresAt <= now) return base
+  const id =
+    resumed.toolName === 'inspect_agent'
+      ? resumed.approvalId
+      : resumed.toolDigest?.split(reviewLink)[1]
+  const review = id && getDeferredCall(local, id, now)
+  return review &&
+    review.toolName === 'inspect_agent' &&
+    review.toolDigest === `${peerReviewPrefix}${check.targetId}`
+    ? `${base}${reviewLink}${review.approvalId}`
+    : base
 }
 
 export function wrapToolWithPermissions(
@@ -304,11 +342,11 @@ export function wrapToolWithPermissions(
         !prompt &&
         resumed?.toolName !== tool.name &&
         !needsApproval(applied, tool.name, automaticMcpWrite)
-      const mandatoryApproval =
-        tool.name === 'create_agent' ||
+      const fleetMutation =
         tool.name === 'update_agent_config' ||
         tool.name === 'write_agent_skill' ||
         tool.name === 'manage_agent_schedule'
+      const mandatoryApproval = tool.name === 'create_agent' || fleetMutation
       if (automatic && !mandatoryApproval) return run(false)
       const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
       if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {
@@ -345,12 +383,12 @@ export function wrapToolWithPermissions(
       if (peerFleet && !check?.binding) throw new Error('peer_tool_restricted')
       const reason =
         check && peerFleet
-          ? `エージェントからの依頼：${check.detail}`
-          : approvalReason(base, check?.detail, !!prompt)
+          ? `エージェントからの依頼：${check.detail}${tool.name === 'inspect_agent' && policy === 'allow' ? '（同じ依頼での再確認を含む）' : ''}`
+          : approvalReason(base, check?.detail, !!prompt || fleetMutation)
       const argumentsJson = stableArgsJson(args)
       const digest =
         peerFleet && check
-          ? `${peerApprovalPrefix}${check.binding}`
+          ? peerDigest(tool.name, check, resumed, localDb, deps.now?.() ?? Date.now())
           : [deps.toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const owner =
@@ -369,6 +407,12 @@ export function wrapToolWithPermissions(
       const version = deps.configVersion?.()
       const outcome = await deps.serialize(async () => {
         const local = await deps.local()
+        const mayRecheck =
+          peerFleet &&
+          tool.name === 'inspect_agent' &&
+          policy === 'allow' &&
+          ((await deps.settings())?.toolPolicy?.[tool.name] ?? defaultToolPolicy(tool.name)) ===
+            'allow'
         signal?.throwIfAborted()
         const now = deps.now?.() ?? Date.now()
         // Identical calls can be pending on different turns. A steered retry
@@ -413,6 +457,27 @@ export function wrapToolWithPermissions(
           return candidate && getDeferredCall(local, candidate.approvalId, now)
         }
         const match = lookup()
+        if (
+          mayRecheck &&
+          match?.state === 'consumed' &&
+          (match.toolName === 'update_agent_config' || match.toolName === 'write_agent_skill') &&
+          match.decisionVersion === version &&
+          version === deps.configVersion?.() &&
+          match.expiresAt > now &&
+          !notice?.ids
+        ) {
+          const reviewId = match.toolDigest?.split(reviewLink)[1]
+          const review = reviewId && getDeferredCall(local, reviewId, now)
+          if (
+            review &&
+            review.toolName === 'inspect_agent' &&
+            review.toolDigest === digest &&
+            review.state === 'consumed' &&
+            review.decisionVersion === version &&
+            review.expiresAt > now
+          )
+            return { kind: 'recheck' as const }
+        }
         if (settled && !exact(match)) return { kind: 'settled' as const, state: settled }
         if (
           (prompt || peerFleet) &&
@@ -514,6 +579,10 @@ export function wrapToolWithPermissions(
             },
           ],
         }
+      }
+      if (outcome.kind === 'recheck') {
+        if (check) approvedBindings.set(api, check.binding)
+        return run(false)
       }
       if (outcome.kind === 'approved') {
         if (check) approvedBindings.set(api, check.binding)

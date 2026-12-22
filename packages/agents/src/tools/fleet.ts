@@ -34,6 +34,7 @@ export interface UpdateAgentConfigInput {
   target: string
   expectedVersion: number
   reason: string
+  displayName?: string
   choices?: { label: string; detail: string }[]
   systemPrompt?: string
   description?: string
@@ -113,7 +114,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'inspect_agent',
       description:
-        'Inspect another working agent by UUID, slug, or unique UUID prefix: returns its display name, slug, status, config version, systemPrompt, description, labels, tools, toolPolicy, active skills, and scheduled tasks. Never returns credentials or secrets. For a direct peer change request, start here. The operator must approve inspection and each subsequent update_agent_config or write_agent_skill separately. Peer requests cannot read transcripts or use private tools.',
+        'Inspect another working agent by UUID, slug, or unique UUID prefix: returns its display name, slug, status, config version, systemPrompt, description, labels, tools, toolPolicy, active skills, and scheduled tasks. Never returns credentials or secrets. For a direct peer change request, start here. The operator must approve the initial inspection and each subsequent update_agent_config or write_agent_skill separately. Combine all requested config fields into one update. Recheck the same target after approved changes only when needed. Peer requests cannot read transcripts or use private tools.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),
@@ -139,7 +140,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'update_agent_config',
       description:
-        'Propose a targeted update to another working agent’s systemPrompt, description, labels, tools, or toolPolicy. For proposed additions to the instructions, pass choices alone with target, expectedVersion and an evidence-based reason. Each label is a short title and detail is the EXACT instruction to append. The host asks which to apply; only checked instructions are appended. On approval replay the original call unchanged, then report the verified result. Always requires operator approval and expectedVersion from inspect_agent. Cannot modify yourself, models, MCP assignments, or grant fleet-management tools. The host displays pending approvals; do not announce them in chat.',
+        'Propose a targeted update to another working agent’s displayName (not slug), systemPrompt, description, labels, tools, or toolPolicy. Include displayName for a rename; a name in reason or systemPrompt does not rename the agent. Write approval reasons and labels in the operator’s language (default Japanese). For proposed instruction additions use this tool, never send_outbox: pass choices alone with target, expectedVersion and an evidence-based reason. Each label is a short title and detail is the EXACT instruction to append. The host asks which to apply; only checked instructions are appended. On approval replay the original call unchanged, then report the verified result. Always requires operator approval and expectedVersion from inspect_agent. Cannot modify yourself, models, MCP assignments, or grant fleet-management tools. The host displays pending approvals; do not announce them in chat.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),
@@ -154,6 +155,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
             { minItems: 1, maxItems: 8 },
           ),
         ),
+        displayName: opt(str({ minLength: 1, maxLength: 100 })),
         systemPrompt: opt(str({ minLength: 1, maxLength: 64000 })),
         description: opt(str({ maxLength: 1000 })),
         labels: opt(arr(str({ pattern: '^[a-z0-9-]{1,32}$' }), { maxItems: 16 })),

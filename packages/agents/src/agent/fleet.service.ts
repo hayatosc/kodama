@@ -23,7 +23,7 @@ import {
   type UpdateAgentConfigInput,
 } from '../tools/fleet.ts'
 import { isRegisteredTool } from '../tools/index.ts'
-import { parseInput } from '../validation.ts'
+import { DisplayNameSchema, parseInput } from '../validation.ts'
 import { ChoicesSchema } from './choices.ts'
 import { ScheduleSchema } from './scheduling/schedule-spec.ts'
 
@@ -36,6 +36,7 @@ const TRANSCRIPT_CHAR_BUDGET = 16_000
 
 const UpdateConfigToolSchema = v.strictObject({
   choices: v.optional(ChoicesSchema),
+  displayName: v.optional(DisplayNameSchema),
   target: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
   expectedVersion: v.pipe(v.number(), v.integer(), v.minValue(1)),
   reason: v.pipe(v.string(), v.minLength(1), v.maxLength(500)),
@@ -204,6 +205,7 @@ function buildUpdatedSettings(
     ...current,
     ...(current.toolPolicy ? { toolPolicy: { ...current.toolPolicy } } : {}),
   }
+  if (input.displayName !== undefined) changedFields.push(`表示名 → ${input.displayName}`)
   if (input.systemPrompt !== undefined) {
     next.systemPrompt = input.systemPrompt
     changedFields.push('指示文')
@@ -240,7 +242,7 @@ function buildUpdatedSettings(
   }
   if (changedFields.length === 0) {
     throw new TypeError(
-      'update_agent_config requires at least one change (systemPrompt, description, labels, tools, or toolPolicy)',
+      'update_agent_config requires at least one change (displayName, systemPrompt, description, labels, tools, or toolPolicy)',
     )
   }
   return { next, changedFields }
@@ -268,9 +270,17 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     )
   }
   const { next, changedFields } = buildUpdatedSettings(current.settings, input)
+  const rename =
+    input.displayName === undefined
+      ? undefined
+      : {
+          expectedDisplayName: row.displayName,
+          displayName: input.displayName,
+        }
   const binding = await sha256Hex(
     stableArgsJson({
       op: 'update_agent_config',
+      ...(rename && { rename }),
       targetId: row.agentId,
       expectedVersion: current.version,
       ...(input.choices && { choices: input.choices, displayName: row.displayName }),
@@ -282,6 +292,7 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     requestId,
     row,
     next,
+    rename,
     expectedVersion: current.version,
     reason: input.reason,
     choices: input.choices,
@@ -387,20 +398,38 @@ export async function checkFleetMutation(
   toolName: string,
   args: unknown,
   taskId: string,
-): Promise<{ detail: string; binding: string; committed: boolean; elevation?: boolean }> {
+): Promise<{
+  detail: string
+  binding: string
+  committed: boolean
+  elevation?: boolean
+  targetId?: string
+}> {
   if (toolName === 'update_agent_config') {
     const plan = await planUpdateConfig(env, callerId, args, taskId)
     if (plan.committed) {
       return { detail: 'This config update was already applied.', binding: '', committed: true }
     }
-    return { detail: plan.detail, binding: plan.binding, committed: false, elevation: true }
+    return {
+      detail: plan.detail,
+      binding: plan.binding,
+      targetId: plan.row.agentId,
+      committed: false,
+      elevation: true,
+    }
   }
   if (toolName === 'write_agent_skill') {
     const plan = await planWriteSkill(env, callerId, args, taskId)
     if (plan.committed) {
       return { detail: 'This skill update was already applied.', binding: '', committed: true }
     }
-    return { detail: plan.detail, binding: plan.binding, committed: false, elevation: true }
+    return {
+      detail: plan.detail,
+      binding: plan.binding,
+      targetId: plan.row.agentId,
+      committed: false,
+      elevation: true,
+    }
   }
   if (toolName === 'manage_agent_schedule') {
     const plan = await planManageSchedule(env, callerId, args, taskId)
@@ -448,6 +477,7 @@ export async function executeFleetTool(
     const result = await updateConfig(managementCall(env), plan.row.agentId, {
       requestId: plan.requestId,
       settings: plan.next,
+      ...(plan.rename && { rename: plan.rename }),
       expectedVersion: plan.expectedVersion,
       comment: `Fleet update: ${plan.reason}`,
     })
@@ -471,7 +501,7 @@ export async function executeFleetTool(
     }
     return JSON.stringify({
       agentId: plan.row.agentId,
-      displayName: plan.row.displayName,
+      displayName: plan.rename?.displayName ?? plan.row.displayName,
       version: result.version,
       apply: result.apply,
     })

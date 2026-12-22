@@ -8,6 +8,7 @@ import { parseInput } from '../validation.ts'
 import { agentSettingsSchema, defaultAgentSettings, parseSettings } from './config.ts'
 import { createAgentModels } from './models.ts'
 import { listConfigVersionRows } from './versions.repository.ts'
+import { updateConfig } from './workflows/agents.service.ts'
 
 const schema = agentSettingsSchema(createAgentModels())
 const valid = defaultAgentSettings({
@@ -85,6 +86,27 @@ function requestBody(index: number): string {
 }
 
 describe('agent configuration', () => {
+  it('rejects a stale approved name without committing the bundled settings', async () => {
+    const id = await newAgentId()
+    const before = await exports.default.getConfig(id)
+    const { displayName } = await exports.default.getAgent(id)
+    await exports.default.renameAgent(id, { displayName: 'New name' })
+    await expect(
+      updateConfig(
+        { env, db: management, models: createAgentModels(), source: 'system', now: Date.now() },
+        id,
+        {
+          requestId: uuidv7(),
+          expectedVersion: before.version,
+          settings: { ...before.settings, systemPrompt: 'Short replies.' },
+          rename: { expectedDisplayName: displayName, displayName: 'Stale rename' },
+        },
+      ),
+    ).rejects.toThrow('fleet_mutation_changed: target display name changed')
+    expect((await exports.default.getAgent(id)).displayName).toBe('New name')
+    expect(await exports.default.getConfig(id)).toEqual(before)
+  })
+
   it('applies a new version to the next model request and keeps it after eviction', async () => {
     const agentId = await newAgentId()
     const original = await desiredSettings(agentId)
