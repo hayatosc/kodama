@@ -1,6 +1,8 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { setAlarm } from './runtime/alarms.ts'
+import * as config from './runtime/config-apply.ts'
+import * as registry from '../control-plane/registry.service.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { memoryDb } from '../memory/store/db.ts'
 import { readSkill } from '../memory/store/skills.service.ts'
@@ -182,87 +184,112 @@ describe('fleet tools', () => {
     expect(await exports.default.deferredCalls(agentId)).toMatchObject([{ state: 'consumed' }])
   })
 
-  it('requires separate delegated read and write approvals but rechecks only the approved target', async () => {
-    const sender = await newAgentId()
-    const target = await newAgentId()
-    const { agentId } = await exports.default.createAgentFromPreset({
-      requestId: crypto.randomUUID(),
-      presetId: 'agent-architect',
-      timezone: 'UTC',
-    })
-    const before = await exports.default.getConfig(target)
-    const inspect = { name: 'inspect_agent', arguments: { target } }
-    const edit = {
-      name: 'update_agent_config',
-      arguments: {
-        target,
-        expectedVersion: before.version,
-        reason: 'Shorter replies',
-        systemPrompt: 'Answer in two bullets.',
-      },
-    }
-    const transcript = { name: 'read_agent_transcript', arguments: { target } }
-    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(inspect))
-    await env.AGENTS.getByName(sender).sendTo(agentId, {
-      requestId: 'review',
-      content: 'Request shorter replies.',
-    })
-    await waitForAnswer(agentId, 'review')
-    expect(fetch).toHaveBeenCalledTimes(1)
-    const [read] = (await exports.default.pendingApprovals(agentId)).calls
-    if (!read) throw new Error('Missing inspection approval')
-    expect(read.toolName).toBe('inspect_agent')
-    expect(read.grantTarget).toBeUndefined()
-    expect(read.reason).toContain('同じ依頼での再確認')
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () => toolCallResponse(inspect))
-      .mockImplementationOnce(async () => toolCallResponse(transcript))
-      .mockImplementationOnce(async () => toolCallResponse({ name: 'current_time', arguments: {} }))
-      .mockImplementationOnce(async () =>
-        toolCallResponse({ name: 'discover_agents', arguments: {} }),
-      )
-      .mockImplementationOnce(async () => toolCallResponse(edit))
-    await exports.default.resolveDeferredCall(agentId, {
-      approvalId: read.approvalId,
-      decision: 'approve',
-    })
-    await wakeInbox(agentId)
-    await expect
-      .poll(async () => (await exports.default.pendingApprovals(agentId)).calls[0]?.toolName)
-      .toBe(edit.name)
-    const calls = vi.mocked(fetch).mock.calls
-    expect(toolOutputs(requestBody(calls[2]?.[1])).at(-1)).toContain('systemPrompt')
-    expect(toolOutputs(requestBody(calls[3]?.[1])).at(-1)).toContain('peer_tool_restricted')
-    expect(toolOutputs(requestBody(calls[4]?.[1])).at(-1)).toMatch(/\d{4}-\d{2}-\d{2}T/u)
-    expect(toolOutputs(requestBody(calls[5]?.[1])).at(-1)).toContain(target)
-    expect((await exports.default.getConfig(target)).version).toBe(before.version)
-    const [write] = (await exports.default.pendingApprovals(agentId)).calls
-    if (!write) throw new Error('Missing edit approval')
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () => toolCallResponse(edit))
-      .mockImplementationOnce(async () => toolCallResponse(inspect))
-      .mockImplementationOnce(async (_url, init) => {
-        expect(toolOutputs(requestBody(init)).at(-1)).toContain(edit.arguments.systemPrompt)
-        return toolCallResponse({ name: 'inspect_agent', arguments: { target: sender } })
+  it.each(['different target', 'policy tightened during preflight'])(
+    'requires fresh approval after a delegated recheck: %s',
+    async (scenario) => {
+      const sender = await newAgentId()
+      const target = await newAgentId()
+      const { agentId } = await exports.default.createAgentFromPreset({
+        requestId: crypto.randomUUID(),
+        presetId: 'agent-architect',
+        timezone: 'UTC',
       })
-    await exports.default.resolveDeferredCall(agentId, {
-      approvalId: write.approvalId,
-      decision: 'approve',
-    })
-    await wakeInbox(agentId)
-    await expect
-      .poll(async () => (await exports.default.pendingApprovals(agentId)).calls[0]?.argumentsJson)
-      .toContain(sender)
-    expect(fetch).toHaveBeenCalledTimes(9)
-    const after = await exports.default.getConfig(target)
-    expect(after.version).toBe(before.version + 1)
-    expect(after.settings.systemPrompt).toBe(edit.arguments.systemPrompt)
-    expect((await exports.default.deferredCalls(agentId)).map((row) => row.state)).toEqual([
-      'pending',
-      'consumed',
-      'consumed',
-    ])
-  })
+      const before = await exports.default.getConfig(target)
+      const inspect = { name: 'inspect_agent', arguments: { target } }
+      const edit = {
+        name: 'update_agent_config',
+        arguments: {
+          target,
+          expectedVersion: before.version,
+          reason: 'Shorter replies',
+          systemPrompt: 'Answer in two bullets.',
+        },
+      }
+      const transcript = { name: 'read_agent_transcript', arguments: { target } }
+      vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(inspect))
+      await env.AGENTS.getByName(sender).sendTo(agentId, {
+        requestId: 'review',
+        content: 'Request shorter replies.',
+      })
+      await waitForAnswer(agentId, 'review')
+      expect(fetch).toHaveBeenCalledTimes(1)
+      const [read] = (await exports.default.pendingApprovals(agentId)).calls
+      if (!read) throw new Error('Missing inspection approval')
+      expect(read.toolName).toBe('inspect_agent')
+      expect(read.grantTarget).toBeUndefined()
+      expect(read.reason).toContain('同じ依頼での再確認')
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () => toolCallResponse(inspect))
+        .mockImplementationOnce(async () => toolCallResponse(transcript))
+        .mockImplementationOnce(async () =>
+          toolCallResponse({ name: 'current_time', arguments: {} }),
+        )
+        .mockImplementationOnce(async () =>
+          toolCallResponse({ name: 'discover_agents', arguments: {} }),
+        )
+        .mockImplementationOnce(async () => toolCallResponse(edit))
+      await exports.default.resolveDeferredCall(agentId, {
+        approvalId: read.approvalId,
+        decision: 'approve',
+      })
+      await wakeInbox(agentId)
+      await expect
+        .poll(async () => (await exports.default.pendingApprovals(agentId)).calls[0]?.toolName)
+        .toBe(edit.name)
+      const calls = vi.mocked(fetch).mock.calls
+      expect(toolOutputs(requestBody(calls[2]?.[1])).at(-1)).toContain('systemPrompt')
+      expect(toolOutputs(requestBody(calls[3]?.[1])).at(-1)).toContain('peer_tool_restricted')
+      expect(toolOutputs(requestBody(calls[4]?.[1])).at(-1)).toMatch(/\d{4}-\d{2}-\d{2}T/u)
+      expect(toolOutputs(requestBody(calls[5]?.[1])).at(-1)).toContain(target)
+      expect((await exports.default.getConfig(target)).version).toBe(before.version)
+      const [write] = (await exports.default.pendingApprovals(agentId)).calls
+      if (!write) throw new Error('Missing edit approval')
+      const nextTarget = scenario === 'different target' ? sender : target
+      const resolve = registry.resolveAgentRef
+      const settings = config.toolSettings
+      using lookup = vi.spyOn(registry, 'resolveAgentRef')
+      using policy = vi.spyOn(config, 'toolSettings')
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () => toolCallResponse(edit))
+        .mockImplementationOnce(async () => toolCallResponse(inspect))
+        .mockImplementationOnce(async (_url, init) => {
+          expect(toolOutputs(requestBody(init)).at(-1)).toContain(edit.arguments.systemPrompt)
+          if (scenario === 'policy tightened during preflight') {
+            lookup.mockImplementationOnce(async (db, ref) => {
+              const row = await resolve(db, ref)
+              policy.mockImplementation((storage) => {
+                const current = settings(storage)
+                return (
+                  current && {
+                    ...current,
+                    toolPolicy: { ...current.toolPolicy, inspect_agent: 'ask' },
+                  }
+                )
+              })
+              return row
+            })
+          }
+          return toolCallResponse({ name: 'inspect_agent', arguments: { target: nextTarget } })
+        })
+      await exports.default.resolveDeferredCall(agentId, {
+        approvalId: write.approvalId,
+        decision: 'approve',
+      })
+      await wakeInbox(agentId)
+      await expect
+        .poll(async () => (await exports.default.pendingApprovals(agentId)).calls[0]?.argumentsJson)
+        .toContain(nextTarget)
+      expect(fetch).toHaveBeenCalledTimes(9)
+      const after = await exports.default.getConfig(target)
+      expect(after.version).toBe(before.version + 1)
+      expect(after.settings.systemPrompt).toBe(edit.arguments.systemPrompt)
+      expect((await exports.default.deferredCalls(agentId)).map((row) => row.state)).toEqual([
+        'pending',
+        'consumed',
+        'consumed',
+      ])
+    },
+  )
 
   it('does not accept fleet proposals forwarded across multiple hops', async () => {
     const senderAgentId = await newAgentId()
