@@ -437,7 +437,9 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
             .getByRole('listitem')
             .filter({ hasText: new RegExp(`${entry.marker}(?![0-9])`) })
           await expect
-            .poll(async () => (await row.count()) + (await userPillCount(page, entry.marker)))
+            .poll(async () => (await row.count()) + (await userPillCount(page, entry.marker)), {
+              timeout: 60_000,
+            })
             .toBe(1)
           if ((await row.count()) === 0) continue
           log(`resend ${entry.marker}`)

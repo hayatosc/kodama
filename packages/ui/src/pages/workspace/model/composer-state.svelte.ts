@@ -60,6 +60,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const agentId = deps.getCurrentAgentId()
     return agentId ? deps.live.queue(agentId) : []
   })
+  const loaded = $derived.by(() => {
+    const agentId = deps.getCurrentAgentId()
+    return agentId !== undefined && deps.live.live(agentId).loaded
+  })
   const running = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
     return agentId !== undefined && deps.live.live(agentId).running
@@ -138,6 +142,12 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   const outbox = createOutbox(
     deps.beforeSend,
     async ({ attachments = [], ...message }) => {
+      // The agent answers a known request ID with its first submission, even one that was withdrawn.
+      if (
+        retrying.includes(message.requestId) &&
+        (await wasWithdrawn({ agentId: message.agentId, requestId: message.requestId }))
+      )
+        message.requestId = renew(message.requestId)
       const attachmentIds = attachments.map((item) => item.artifactId)
       const label =
         unknownLabels.get(message.requestId) ??
@@ -178,6 +188,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   )
 
   let retrying: string[] = $state.raw<string[]>([])
+  const renewals = new Map<string, string>()
   let storageReady = $state(false)
   const reconciled = new SvelteSet<string>()
 
@@ -199,10 +210,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     },
   )
 
-  watch(() => `${echoed}\0${queueSig}\0${running}`, caughtUp)
+  watch(() => `${echoed}\0${queueSig}\0${running}\0${loaded}`, caughtUp)
 
   function caughtUp(): void {
-    outgoing.settle(deps.getCurrentAgentId(), userItems, serverQueue, running)
+    if (loaded) outgoing.settle(deps.getCurrentAgentId(), userItems, serverQueue, running)
   }
 
   const failedNow = $derived.by(() => {
@@ -334,17 +345,11 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     outgoing.patch(requestId, { attachments })
   }
 
-  function retryFailed(error: unknown): void {
-    toast('再送に失敗しました', {
-      description: formatFailureReason(error),
-      variant: 'destructive',
-    })
-  }
-
   function renew(requestId: string): string {
     const next = crypto.randomUUID()
     unknownLabels.delete(requestId)
     outgoing.patch(requestId, { requestId: next })
+    renewals.set(requestId, next)
     retrying = retrying.map((each) => (each === requestId ? next : each))
     return next
   }
@@ -358,14 +363,6 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     )
       return
     retrying = [...retrying, requestId]
-    // The agent answers a known request ID with its first submission, even one that was withdrawn.
-    try {
-      if (await wasWithdrawn({ agentId: message.agentId, requestId })) requestId = renew(requestId)
-    } catch (error) {
-      retrying = retrying.filter((each) => each !== requestId)
-      retryFailed(error)
-      return
-    }
     const outcome = await outbox.retry({
       agentId: message.agentId,
       content: message.text,
@@ -373,6 +370,9 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       whenBusy: message.whenBusy,
       requestId,
     })
+    const renewed = renewals.get(requestId)
+    renewals.delete(requestId)
+    requestId = renewed ?? requestId
     retrying = retrying.filter((each) => each !== requestId)
     if (outcome.status === 'accepted') {
       outgoing.patch(requestId, {
@@ -383,7 +383,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       caughtUp()
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
     } else if (outcome.status === 'failed') {
-      retryFailed(outcome.error)
+      toast('再送に失敗しました', {
+        description: formatFailureReason(outcome.error),
+        variant: 'destructive',
+      })
     } else if (outcome.status !== 'sending' && outcome.status !== 'stopped')
       stopped(message.agentId, outcome.status)
   }

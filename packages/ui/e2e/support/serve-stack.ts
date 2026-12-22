@@ -142,6 +142,9 @@ function tailLog(logPath: string, lines = 40): string {
 }
 
 async function main(): Promise<void> {
+  for (const port of [...(realKey ? [] : [Number(FAKE_PORT)]), AGENTS_PORT, UI_PORT]) {
+    if (await httpResponds(port)) throw new Error(`Port ${port} is already in use`)
+  }
   rmSync(stateRoot, { recursive: true, force: true })
   mkdirSync(registryPath, { recursive: true })
   mkdirSync(persistV3, { recursive: true })
