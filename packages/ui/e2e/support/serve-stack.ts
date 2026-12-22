@@ -241,7 +241,7 @@ async function main(): Promise<void> {
     }, 'agents worker registration')
   }
 
-  if (!agentsDown) await spawnAgents()
+  const agentsReady = agentsDown ? undefined : spawnAgents()
 
   spawnServer(
     'ui',
@@ -249,7 +249,7 @@ async function main(): Promise<void> {
     ['exec', 'vp', 'dev', '--port', String(UI_PORT), '--host', '127.0.0.1'],
     { cwd: uiDir, env: baseEnv },
   )
-  await waitFor(async () => {
+  const uiReady = waitFor(async () => {
     try {
       return (await fetch(`http://127.0.0.1:${UI_PORT}/`, { signal: AbortSignal.timeout(5_000) }))
         .ok
@@ -257,6 +257,7 @@ async function main(): Promise<void> {
       return false
     }
   }, 'UI dev server')
+  await Promise.all([agentsReady, uiReady])
   console.log('E2E_STACK_READY')
 
   if (agentsDown) {
