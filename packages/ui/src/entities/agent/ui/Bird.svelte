@@ -9,7 +9,6 @@
   const WHITEHEAD_BREAST = 'M-20-3C-12-2-9 8.2 3.4 8.8C11.6 9 15 4.4 20-3V20H-20Z'
   const BARN_OWL_FACE =
     'M4.2-7.4C1.6-11.6-8.8-11.4-8.8-3.6C-8.8 2 .4 6.4 4.2 7.4C8 6.4 16.4 2 16.4-3.6C16.4-11.4 6.8-11.6 4.2-7.4Z'
-  const TUFT = 'M1.8-14.2C.8-16.4 1.8-18 3.6-18.7M2.6-14.2C3.4-15.8 5-16.6 6.8-16.6'
   const TAIL =
     'M-11.9 7.9C-14.7 7.1-18.3 6.8-19.9 7.6-22.2 8.9-19.9 10.9-18 10.7L-10.3 10.7ZM-11.6 10.5C-14.2 10.4-17.4 10.8-18.5 12-20 13.7-17.8 14.5-16 13.8L-9.8 12.2Z'
   const FEET =
@@ -27,23 +26,25 @@
   import {
     eyesOf,
     liftsWings,
+    type AgentAccessory,
     type AgentColor,
     type AgentPlumage,
     type AgentPose,
     type AgentProp,
   } from '../model/avatar.js'
+  import Accessory from './Accessory.svelte'
 
   let {
     color,
     plumage,
-    tuft,
+    accessory,
     pose = 'idle',
     prop,
     tiny = false,
   }: {
     color: AgentColor
     plumage: AgentPlumage
-    tuft: boolean
+    accessory: AgentAccessory
     pose?: AgentPose
     prop?: AgentProp
     tiny?: boolean
@@ -65,6 +66,7 @@
   )
   const lifted = $derived(liftsWings(pose))
   const wing = $derived(pose === 'stretch' ? WING_STRETCHED : lifted ? WING_RAISED : WING_FOLDED)
+  const grip = $derived(accessory === 'bowTie' ? 'translate(0,3.4)' : undefined)
   const eyes = $derived(eyesOf(pose))
 </script>
 
@@ -89,6 +91,7 @@
 
 <g
   class={['bird', `p-${pose}`, `plumage-${plumage}`, tiny && 'tiny']}
+  style:--hue={cap}
   style:--hue-dark={dark}
   style:--hue-edge={edge}
 >
@@ -120,9 +123,7 @@
           <path class="facewhite" d={BARN_OWL_FACE} />
         {/if}
       </g>
-      {#if tuft}
-        <path class="tuft" d={TUFT} stroke={cap} />
-      {/if}
+      <Accessory {accessory} {tiny} />
       <g class="wing">
         <path d={wing} fill={cap} />
         <path d={wing} fill={dark} opacity=".3" />
@@ -131,7 +132,7 @@
         {/if}
       </g>
       {#if prop === 'pen'}
-        <g>
+        <g transform={grip}>
           <rect x=".5" y="3.8" width="10" height="8" rx="1.3" class="paper" />
           <path class="ink" d="M2.2 6.5H8" />
           <path class="ink ink-2" d="M2.2 9h4" />
@@ -150,9 +151,11 @@
           <path class="bill-line" d="M1.6-2.2 5.2-1.1 8.1-2" />
         </g>
         {#if prop === 'letter'}
-          <g transform="translate(1.5,3.5) rotate(-8)">
-            <rect width="12" height="8.4" rx="1.6" class="paper" />
-            <path d="M1 1.2l5 3.4 5-3.4" class="fold" />
+          <g transform={grip}>
+            <g transform="translate(1.5,3.5) rotate(-8)">
+              <rect width="12" height="8.4" rx="1.6" class="paper" />
+              <path d="M1 1.2l5 3.4 5-3.4" class="fold" />
+            </g>
           </g>
         {:else if prop === 'lens'}
           <g transform="translate(-.6,.3)">
@@ -160,9 +163,11 @@
             <circle cx="-1.6" cy="-4.1" r="4.4" class="glass" />
           </g>
         {:else if prop === 'pen'}
-          <g class="pen">
-            <path class="pen-body" d="M12.4 1.4L7.6 7.6" />
-            <path class="pen-tip" d="M7.6 7.6l-.9 1.5 1.6-.6z" />
+          <g transform={grip}>
+            <g class="pen">
+              <path class="pen-body" d="M12.4 1.4L7.6 7.6" />
+              <path class="pen-tip" d="M7.6 7.6l-.9 1.5 1.6-.6z" />
+            </g>
           </g>
         {/if}
       </g>
@@ -190,11 +195,6 @@
   }
   .plumage-chick .blush {
     opacity: 0.85;
-  }
-  .tuft {
-    fill: none;
-    stroke-width: 1.8;
-    stroke-linecap: round;
   }
   .beak {
     fill: var(--bird-beak);
@@ -271,9 +271,6 @@
   .tiny .bill-line,
   .tiny .blush {
     display: none;
-  }
-  .tiny .tuft {
-    stroke-width: 2.2;
   }
   .tiny .feet {
     stroke-width: 1.8;

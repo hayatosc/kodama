@@ -275,7 +275,7 @@
             <AgentAvatar
               color={current.avatar.color}
               plumage={current.avatar.plumage}
-              tuft={current.avatar.tuft}
+              accessory={current.avatar.accessory}
               pose="listen"
               size={36}
               badge={false}

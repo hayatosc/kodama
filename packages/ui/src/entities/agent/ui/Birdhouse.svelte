@@ -1,32 +1,55 @@
 <svelte:options namespace="svg" />
 
+<script lang="ts" module>
+  const PLACEMENTS: Record<AgentAccessory, string | undefined> = {
+    none: undefined,
+    tuft: 'translate(-.6,1.2)',
+    leaf: 'translate(-1,1)',
+    flower: 'translate(-1.2,3.6)',
+    ribbon: 'translate(-1.4,3.8)',
+    bowTie: 'translate(-3.4,5.6)',
+    mortarboard: 'translate(-.9,-1.6) scale(.82)',
+    beret: 'translate(0,-1.8) scale(.8)',
+    strawHat: 'translate(-.8,-1.8) scale(.8)',
+    headphones: 'translate(-1.4,2.4) scale(1.02)',
+  }
+</script>
+
 <script lang="ts">
-  import type { AgentColor, AgentPlumage } from '../model/avatar.js'
+  import Accessory from './Accessory.svelte'
+  import type { AgentAccessory, AgentColor, AgentPlumage } from '../model/avatar.js'
   import type { Snippet } from 'svelte'
 
   let {
     color,
     plumage = 'capped',
-    tuft = false,
+    accessory = 'none',
     tint = false,
     inside,
   }: {
     color: AgentColor
     plumage?: AgentPlumage
-    tuft?: boolean
+    accessory?: AgentAccessory
     tint?: boolean
     inside?: Snippet
   } = $props()
+
+  const growsFromRoof = $derived(accessory === 'tuft' || accessory === 'leaf')
 </script>
+
+{#snippet worn()}
+  <g transform="translate(55.6,59) scale(2)">
+    <g transform={PLACEMENTS[accessory]}>
+      <Accessory {accessory} />
+    </g>
+  </g>
+{/snippet}
 
 <g class={['house', tint && ['tint', plumage]]} style:--hue={`var(--agent-${color})`}>
   <ellipse cx="56" cy="119.5" rx="15" ry="2" class="ground" />
   <rect x="52" y="96" width="9" height="24" rx="3" class="post" />
-  {#if tint && tuft}
-    <path
-      d="M57.6 33.8C56 28.2 58 24.6 61.6 23.2M58.8 33.8C60.4 29.4 63.6 27.4 67.2 27.4"
-      class="tuft"
-    />
+  {#if tint && growsFromRoof}
+    {@render worn()}
   {/if}
   <path d="M38 52L26 45v48c0 2 1 3.4 3 4l9 3.6z" class="wood-side" />
   <path
@@ -55,7 +78,12 @@
     <path d="M50.2 62a7.8 7.8 0 0 1 15.6 0" class="hole-rim" />
   {/if}
   {@render inside?.()}
-  <path d="M57 77.5h10.5a2.2 2.2 0 0 1 0 4.4H57z" class="post" />
+  {#if !tint || accessory !== 'bowTie'}
+    <path d="M57 77.5h10.5a2.2 2.2 0 0 1 0 4.4H57z" class="post" />
+  {/if}
+  {#if tint && !growsFromRoof}
+    {@render worn()}
+  {/if}
 </g>
 
 <style>
@@ -120,12 +148,6 @@
   }
   .tint .hole {
     fill: oklch(from var(--hue) 0.26 calc(c * 0.3) h);
-  }
-  .tuft {
-    fill: none;
-    stroke: var(--hue);
-    stroke-width: 3.6;
-    stroke-linecap: round;
   }
   .longTailedTit .wood,
   .whitehead .wood {

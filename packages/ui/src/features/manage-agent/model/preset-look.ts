@@ -15,7 +15,7 @@ export type PresetLook = {
 
 const PRESET_LOOKS: Readonly<Record<string, PresetLook>> = {
   'agent-architect': {
-    identity: { color: 'yellow', plumage: 'capped', tuft: false },
+    identity: { color: 'yellow', plumage: 'capped', accessory: 'none' },
     idlePose: 'work',
     hoverPose: 'happy',
     prop: 'lens',

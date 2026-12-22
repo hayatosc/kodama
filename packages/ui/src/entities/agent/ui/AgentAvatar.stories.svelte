@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import {
+    ACCESSORIES,
     DEDICATED_IDENTITY,
     MAIN_IDENTITY,
     PLUMAGES,
@@ -13,7 +14,7 @@
   } from '../model/avatar.js'
   import AgentAvatar from './AgentAvatar.svelte'
 
-  const research: AgentIdentity = { color: 'violet', plumage: 'capped', tuft: false }
+  const research: AgentIdentity = { color: 'violet', plumage: 'capped', accessory: 'none' }
 
   const identities: AgentIdentity[] = [
     ...WORKING_COLORS.map((color) => ({ ...research, color })),
@@ -55,7 +56,7 @@
     argTypes: {
       color: { control: 'select', options: [...WORKING_COLORS, 'ink', 'system'] },
       plumage: { control: 'select', options: PLUMAGES },
-      tuft: { control: 'boolean' },
+      accessory: { control: 'select', options: ACCESSORIES },
       pose: { control: 'select', options: POSES },
       prop: { control: 'select', options: [undefined, null, 'lens', 'pen', 'letter'] },
       mark: { control: 'inline-radio', options: [undefined, '?', '!'] },
@@ -66,7 +67,7 @@
       docs: {
         description: {
           component:
-            'The agent’s face: a small bird in a circle tinted with its color. Color, plumage, and tuft say who; pose and motion say what it is doing now, and each motion matches a real event. While it waits for an alarm or is paused, the circle shows its birdhouse instead. The avatar looks exactly the same in light and dark. Under reduced motion it holds still and the pose alone carries the state.',
+            'The agent’s face: a small bird in a circle tinted with its color. Color, plumage, and accessory say who; pose and motion say what it is doing now, and each motion matches a real event. While it waits for an alarm or is paused, the circle shows its birdhouse instead. The avatar looks exactly the same in light and dark. Under reduced motion it holds still and the pose alone carries the state.',
         },
       },
     },
@@ -143,30 +144,27 @@
     docs: {
       description: {
         story:
-          'Five plumages, each with and without a tuft, on the 11 working colors: 110 looks. The birdhouse wears the same plumage, so an agent stays recognizable while it sleeps.',
+          'Five plumages, on any working color. The birdhouse wears the same plumage, so an agent stays recognizable while it sleeps.',
       },
     },
   }}
 >
   <ul class="flex flex-wrap gap-6">
     {#each PLUMAGES as plumage, index (plumage)}
+      {@const color = WORKING_COLORS[index * 2] ?? 'blue'}
       <li class="flex w-40 flex-col items-center gap-2 text-center">
-        {#each [false, true] as tuft (tuft)}
-          {@const color = WORKING_COLORS[index * 2 + Number(tuft)] ?? 'blue'}
-          {@const label = tuft ? `${plumage} with a tuft` : plumage}
-          <div class="flex items-center gap-2">
-            <AgentAvatar {color} {plumage} {tuft} size={72} {label} />
-            <AgentAvatar
-              {color}
-              {plumage}
-              {tuft}
-              pose="sleep"
-              size={36}
-              label={`${label} asleep`}
-            />
-            <AgentAvatar {color} {plumage} {tuft} size={20} label={`${label} at 20px`} />
-          </div>
-        {/each}
+        <div class="flex items-center gap-2">
+          <AgentAvatar {...research} {color} {plumage} size={72} label={plumage} />
+          <AgentAvatar
+            {...research}
+            {color}
+            {plumage}
+            pose="sleep"
+            size={36}
+            label={`${plumage} asleep`}
+          />
+          <AgentAvatar {...research} {color} {plumage} size={20} label={`${plumage} at 20px`} />
+        </div>
         <code class="mono-xs">{plumage}</code>
         <span class="text-xs text-muted-foreground">{plumageLabels[plumage]}</span>
       </li>
@@ -175,9 +173,44 @@
 </Story>
 
 <Story
-  name="Plumage poses"
+  name="Accessories"
   asChild
-  parameters={{ docs: { description: { story: 'Every plumage in every pose.' } } }}
+  parameters={{
+    docs: {
+      description: {
+        story:
+          'One accessory per agent, or none. With 11 colors and five plumages they make 550 looks. The birdhouse wears the accessory too.',
+      },
+    },
+  }}
+>
+  <ul class="flex flex-wrap gap-6">
+    {#each ACCESSORIES as accessory, index (accessory)}
+      {@const color = WORKING_COLORS[index] ?? 'blue'}
+      {@const plumage = PLUMAGES[index % PLUMAGES.length] ?? 'capped'}
+      <li class="flex w-40 flex-col items-center gap-2 text-center">
+        <div class="flex items-center gap-2">
+          <AgentAvatar {color} {plumage} {accessory} size={72} label={accessory} />
+          <AgentAvatar
+            {color}
+            {plumage}
+            {accessory}
+            pose="sleep"
+            size={36}
+            label={`${accessory} asleep`}
+          />
+          <AgentAvatar {color} {plumage} {accessory} size={20} label={`${accessory} at 20px`} />
+        </div>
+        <code class="mono-xs">{accessory}</code>
+      </li>
+    {/each}
+  </ul>
+</Story>
+
+<Story
+  name="Looks in every pose"
+  asChild
+  parameters={{ docs: { description: { story: 'Every plumage and accessory in every pose.' } } }}
 >
   <div class="overflow-x-auto">
     <table class="border-separate border-spacing-2">
@@ -185,20 +218,18 @@
         {#each POSES as pose (pose)}
           <tr>
             <td class="whitespace-nowrap"><code class="mono-xs">{pose}</code></td>
-            {#each PLUMAGES as plumage, index (plumage)}
-              {#each [false, true] as tuft (tuft)}
-                <td>
-                  <AgentAvatar
-                    color={WORKING_COLORS[index * 2 + Number(tuft)] ?? 'blue'}
-                    {plumage}
-                    {tuft}
-                    {pose}
-                    mark={poseMarks[pose]}
-                    size={72}
-                    label={`${plumage}${tuft ? ' with a tuft' : ''}: ${pose}`}
-                  />
-                </td>
-              {/each}
+            {#each ACCESSORIES as accessory, index (accessory)}
+              <td>
+                <AgentAvatar
+                  color={WORKING_COLORS[index] ?? 'blue'}
+                  plumage={PLUMAGES[index % PLUMAGES.length] ?? 'capped'}
+                  {accessory}
+                  {pose}
+                  mark={poseMarks[pose]}
+                  size={72}
+                  label={`${accessory}: ${pose}`}
+                />
+              </td>
             {/each}
           </tr>
         {/each}

@@ -18,15 +18,34 @@ export const PLUMAGES = ['capped', 'longTailedTit', 'chick', 'whitehead', 'barnO
 
 export type AgentPlumage = (typeof PLUMAGES)[number]
 
+export const ACCESSORIES = [
+  'none',
+  'tuft',
+  'leaf',
+  'flower',
+  'ribbon',
+  'bowTie',
+  'mortarboard',
+  'beret',
+  'strawHat',
+  'headphones',
+] as const
+
+export type AgentAccessory = (typeof ACCESSORIES)[number]
+
 export type AgentIdentity = {
   color: AgentColor
   plumage: AgentPlumage
-  tuft: boolean
+  accessory: AgentAccessory
 }
 
-export const MAIN_IDENTITY: AgentIdentity = { color: 'ink', plumage: 'capped', tuft: false }
+export const MAIN_IDENTITY: AgentIdentity = { color: 'ink', plumage: 'capped', accessory: 'none' }
 
-export const DEDICATED_IDENTITY: AgentIdentity = { color: 'system', plumage: 'capped', tuft: false }
+export const DEDICATED_IDENTITY: AgentIdentity = {
+  color: 'system',
+  plumage: 'capped',
+  accessory: 'none',
+}
 
 export const POSES = [
   'idle',
@@ -79,6 +98,15 @@ export function scaleOf(pose: AgentPose): number {
   return 0.93
 }
 
+export function wearsHat(accessory: AgentAccessory): boolean {
+  return (
+    accessory === 'leaf' ||
+    accessory === 'mortarboard' ||
+    accessory === 'beret' ||
+    accessory === 'strawHat'
+  )
+}
+
 export function badgeOf(pose: AgentPose): 'live' | 'error' | undefined {
   if (pose === 'live') return 'live'
   if (pose === 'error' || pose === 'worried') return 'error'
@@ -108,6 +136,6 @@ export function agentIdentity(
   return {
     color: WORKING_COLORS[hash % WORKING_COLORS.length] ?? 'blue',
     plumage: PLUMAGES[perColor % PLUMAGES.length] ?? 'capped',
-    tuft: perPlumage % 2 === 1,
+    accessory: ACCESSORIES[perPlumage % ACCESSORIES.length] ?? 'none',
   }
 }

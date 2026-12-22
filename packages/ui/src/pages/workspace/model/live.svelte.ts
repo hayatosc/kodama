@@ -162,7 +162,7 @@ export function createLiveWorkspace(
       avatar: {
         color: row.avatar.color,
         plumage: row.avatar.plumage,
-        tuft: row.avatar.tuft,
+        accessory: row.avatar.accessory,
         ...lookOf(live, now, rest),
       },
       latest:

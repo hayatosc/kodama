@@ -8,7 +8,7 @@
     name: 'research',
     color: 'violet',
     plumage: 'longTailedTit',
-    tuft: true,
+    accessory: 'mortarboard',
     pose: 'live',
   }
 

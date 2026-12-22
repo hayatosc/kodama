@@ -89,7 +89,7 @@
       <AgentAvatar
         color={props.from.color}
         plumage={props.from.plumage}
-        tuft={props.from.tuft}
+        accessory={props.from.accessory}
         pose={props.from.pose}
         size={20}
         badge={false}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { PLUMAGES, WORKING_COLORS, agentIdentity } from './avatar.js'
+import { ACCESSORIES, PLUMAGES, WORKING_COLORS, agentIdentity } from './avatar.js'
 
 const working = { kind: 'working' } as const
 
@@ -19,13 +19,13 @@ describe('agentIdentity', () => {
     )
   })
 
-  it('spreads working agents over every combination of color, plumage, and tuft', () => {
+  it('spreads working agents over every combination of color, plumage, and accessory', () => {
     const looks = new Set(
-      Array.from({ length: 5000 }, (_, index) => {
-        const { color, plumage, tuft } = agentIdentity(`agent-${index}`, working)
-        return `${color} ${plumage} ${tuft}`
+      Array.from({ length: 10_000 }, (_, index) => {
+        const { color, plumage, accessory } = agentIdentity(`agent-${index}`, working)
+        return `${color} ${plumage} ${accessory}`
       }),
     )
-    expect(looks.size).toBe(WORKING_COLORS.length * PLUMAGES.length * 2)
+    expect(looks.size).toBe(WORKING_COLORS.length * PLUMAGES.length * ACCESSORIES.length)
   })
 })

@@ -1,3 +1,14 @@
+<script lang="ts" module>
+  const HOUSE_DROP: Partial<Record<AgentAccessory, number>> = {
+    tuft: 3.4,
+    leaf: 4,
+    mortarboard: 4.6,
+    beret: 4.6,
+    strawHat: 4.6,
+    headphones: 3.2,
+  }
+</script>
+
 <script lang="ts">
   import { cn } from '#shared/lib/utils.js'
   import {
@@ -5,6 +16,8 @@
     defaultProp,
     isHome,
     scaleOf,
+    wearsHat,
+    type AgentAccessory,
     type AgentIdentity,
     type AgentMark,
     type AgentPose,
@@ -16,7 +29,7 @@
   let {
     color,
     plumage,
-    tuft,
+    accessory,
     pose = 'idle',
     prop,
     mark,
@@ -37,6 +50,11 @@
   const discClip = $props.id()
 
   const home = $derived(isHome(pose))
+  const stance = $derived(
+    wearsHat(accessory)
+      ? `translate(2,1.6) scale(${scaleOf(pose) * 0.95})`
+      : `translate(2.2,.2) scale(${scaleOf(pose)})`,
+  )
   const tiny = $derived(size <= 20)
   const held = $derived(
     size <= 20 ? undefined : prop === undefined ? defaultProp(pose) : (prop ?? undefined),
@@ -61,9 +79,9 @@
     <circle r="20" class="fill" />
     <g clip-path={`url(#${discClip})`}>
       {#if home}
-        <g transform={tuft ? 'translate(0,3.4)' : undefined}>
+        <g transform={`translate(0,${HOUSE_DROP[accessory] ?? 0})`}>
           <g transform="translate(-27.8,-29.5) scale(.5)">
-            <Birdhouse {color} {plumage} {tuft} tint />
+            <Birdhouse {color} {plumage} {accessory} tint />
           </g>
           {#if pose === 'sleep' && size > 20}
             <g class="z">
@@ -74,8 +92,8 @@
           {/if}
         </g>
       {:else}
-        <g transform={`translate(2.2,.2) scale(${scaleOf(pose)})`}>
-          <Bird {color} {plumage} {tuft} {pose} prop={held} {tiny} />
+        <g transform={stance}>
+          <Bird {color} {plumage} {accessory} {pose} prop={held} {tiny} />
         </g>
       {/if}
     </g>

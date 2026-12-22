@@ -118,12 +118,12 @@
 
   function senderOf(item: Extract<TurnItem, { kind: 'peer' }>): PeerSender {
     const row = agents.find((agent) => agent.agentId === item.senderAgentId)
-    const { color, plumage, tuft } = row?.avatar ?? DEDICATED_IDENTITY
+    const { color, plumage, accessory } = row?.avatar ?? DEDICATED_IDENTITY
     return {
       name: row?.displayName ?? '不明なエージェント',
       color,
       plumage,
-      tuft,
+      accessory,
       pose: 'idle',
     }
   }
