@@ -216,7 +216,11 @@ function peerAccess(entries: readonly EntryRecord[], tool: string): 'normal' | '
         'source' in data &&
         data.source === 'peer'),
   )
-  if (!resume && (!peer || ['current_time', 'discover_agents', 'contact_agent'].includes(tool)))
+  if (
+    tool === 'current_time' ||
+    tool === 'discover_agents' ||
+    (!resume && (!peer || tool === 'contact_agent'))
+  )
     return 'normal'
   const first = entries[0]
   const direct =

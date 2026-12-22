@@ -229,7 +229,16 @@ describe('agent RPC', () => {
         mediaType: 'text/plain',
         bytes: new TextEncoder().encode('PRIVATE_FILE_BODY'),
       })
-      const bodies = mockModel({ usage: COMPACT_AFTER_TURN_7 })
+      let attempts = 0
+      const bodies = mockModel({
+        usage: (n) => COMPACT_AFTER_TURN_7(n % 8),
+        summary: () => {
+          attempts++
+          if (!peer && attempts === 1)
+            return Response.json({ error: { message: 'Overloaded' } }, { status: 503 })
+          return undefined
+        },
+      })
       await exports.default.sendMessage(id, {
         requestId: 'files',
         content: '',
@@ -245,11 +254,14 @@ describe('agent RPC', () => {
       }
       for (let n = peer ? 2 : 1; n <= 7; n++) await say(id, `t${n}`, `Long turn ${n}.${FILLER}`)
       await say(id, 'compact', 'Continue.')
-      const prompt = vi
+      for (let n = 9; n <= 15; n++) await say(id, `t${n}`, `More turns ${n}.${FILLER}`)
+      await say(id, 'compact-again', 'Continue again.')
+      const prompts = vi
         .mocked(fetch)
         .mock.calls.map(([, init]) => requestBody(init))
-        .find(isSummaryRequest)
-      for (const body of [prompt, bodies.at(-1)]) {
+        .filter(isSummaryRequest)
+      expect(prompts).toHaveLength(peer ? 2 : 3)
+      for (const body of [prompts[0], bodies[8], bodies.at(-1)]) {
         expect(body).toContain('brief.txt')
         expect(body).toContain(file.artifactId)
         expect(body).not.toContain('PRIVATE_FILE_BODY')

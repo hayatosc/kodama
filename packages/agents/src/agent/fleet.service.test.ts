@@ -216,6 +216,10 @@ describe('fleet tools', () => {
     vi.mocked(fetch)
       .mockImplementationOnce(async () => toolCallResponse(inspect))
       .mockImplementationOnce(async () => toolCallResponse(transcript))
+      .mockImplementationOnce(async () => toolCallResponse({ name: 'current_time', arguments: {} }))
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'discover_agents', arguments: {} }),
+      )
       .mockImplementationOnce(async () => toolCallResponse(edit))
     await exports.default.resolveDeferredCall(agentId, {
       approvalId: read.approvalId,
@@ -228,6 +232,8 @@ describe('fleet tools', () => {
     const calls = vi.mocked(fetch).mock.calls
     expect(toolOutputs(requestBody(calls[2]?.[1])).at(-1)).toContain('systemPrompt')
     expect(toolOutputs(requestBody(calls[3]?.[1])).at(-1)).toContain('peer_tool_restricted')
+    expect(toolOutputs(requestBody(calls[4]?.[1])).at(-1)).toMatch(/\d{4}-\d{2}-\d{2}T/u)
+    expect(toolOutputs(requestBody(calls[5]?.[1])).at(-1)).toContain(target)
     expect((await exports.default.getConfig(target)).version).toBe(before.version)
     const [write] = (await exports.default.pendingApprovals(agentId)).calls
     if (!write) throw new Error('Missing edit approval')
