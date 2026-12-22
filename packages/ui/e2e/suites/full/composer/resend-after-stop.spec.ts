@@ -73,6 +73,7 @@ for (const [kind, key] of [
       await composer.fill(marker)
       await composer.press(key)
       await accepted
+      await expect(page.locator('[aria-label="送信前のメッセージ"]')).toContainText(marker)
       await page.getByRole('button', { name: '停止' }).click()
       await waitIdle(page)
       await fakeControl({ hold: false })
@@ -92,6 +93,42 @@ for (const [kind, key] of [
     }
   })
 
+test('a withdrawn message stays resendable when the withdrawal lookup fails', async ({ page }) => {
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await waitIdle(page)
+  const composer = page.getByLabel(/にメッセージ/)
+  await fakeControl({ hold: true })
+  try {
+    await composer.fill('BEFORE_FAILED_LOOKUP')
+    await composer.press('Enter')
+    await expect.poll(() => isRunning(page)).toBe(true)
+    const accepted = page.waitForResponse('**/sendInput')
+    await composer.fill('FAILED_LOOKUP')
+    await composer.press('Enter')
+    await accepted
+    await page.route('**/wasWithdrawn', (route) => route.abort())
+    await page.getByRole('button', { name: '停止' }).click()
+    await waitIdle(page)
+    await fakeControl({ hold: false })
+
+    const row = page
+      .getByRole('region', { name: '送信に失敗したメッセージ' })
+      .getByRole('listitem')
+      .filter({ hasText: 'FAILED_LOOKUP' })
+    await expect(row).toBeVisible()
+    await page.unroute('**/wasWithdrawn')
+    await row.getByRole('button', { name: '再送' }).click()
+    await expect.poll(() => userPillCount(page, 'FAILED_LOOKUP')).toBe(1)
+    await expect(row).toHaveCount(0)
+    await waitIdle(page)
+    const { calls } = await fakeState()
+    expect(calls.filter((call) => call.lastUserText === 'FAILED_LOOKUP')).toHaveLength(1)
+  } finally {
+    await fakeControl({ hold: false })
+  }
+})
+
 test('Stop during a resend withdraws it instead of letting it run afterwards', async ({ page }) => {
   await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
   await waitTranscriptLoaded(page)
@@ -110,6 +147,11 @@ test('Stop during a resend withdraws it instead of letting it run afterwards', a
     await accepted
     await stop.click()
     await waitIdle(page)
+    const row = page
+      .getByRole('region', { name: '送信に失敗したメッセージ' })
+      .getByRole('listitem')
+      .filter({ hasText: 'STOPPED_RESEND' })
+    await expect(row).toBeVisible()
 
     await composer.fill('SECOND_RUN')
     await composer.press('Enter')
@@ -118,10 +160,6 @@ test('Stop during a resend withdraws it instead of letting it run afterwards', a
       await lookup.promise
       await route.continue()
     })
-    const row = page
-      .getByRole('region', { name: '送信に失敗したメッセージ' })
-      .getByRole('listitem')
-      .filter({ hasText: 'STOPPED_RESEND' })
     const looking = page.waitForRequest('**/wasWithdrawn')
     await row.getByRole('button', { name: '再送' }).click()
     await looking

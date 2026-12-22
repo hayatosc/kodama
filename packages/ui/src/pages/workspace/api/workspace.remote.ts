@@ -151,7 +151,11 @@ export const wasWithdrawn = command(
   v.object({ agentId: AgentId, requestId: v.pipe(v.string(), v.uuid()) }),
   async ({ agentId, requestId }) => {
     const submission = (await service().submission(agentId, requestId))?.submission
-    return submission?.status === 'unanswered' && submission.reason === 'aborted'
+    return (
+      submission?.status === 'unanswered' &&
+      submission.reason === 'aborted' &&
+      submission.entryId === undefined
+    )
   },
 )
 
