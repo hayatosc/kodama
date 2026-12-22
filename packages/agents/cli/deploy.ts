@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { parseArgs } from 'node:util'
 import * as v from 'valibot'
+import parseArgs from 'yargs-parser'
 import { SETTINGS_MIGRATION_WORKFLOW } from './deployment.ts'
 
 function cf(args: string[]) {
@@ -16,27 +16,20 @@ export async function deploy(args: string[], run = cf) {
   const end = args.indexOf('--')
   const options = end === -1 ? args : args.slice(0, end)
   if (options.includes('--version') || options.includes('-v')) return
-  const { values } = parseArgs({
-    args: options.map((arg, index) => {
-      const flag = /^--(no-)?(dry-run|dryRun|local|help|version)(?:=(.*))?$/u.exec(arg)
-      if (!flag) return arg
-      const enabled =
-        !flag[1] && (flag[3] === undefined ? options[index + 1] !== 'false' : flag[3] === 'true')
-      return `--${flag[2] === 'dryRun' ? 'dry-run' : flag[2]}=${enabled}`
-    }),
-    strict: false,
-    options: {
-      profile: { type: 'string' },
-      mode: { type: 'string', short: 'm' },
-      'dry-run': { type: 'string' },
-      local: { type: 'string' },
-      help: { type: 'string' },
-      version: { type: 'string' },
-      h: { type: 'boolean' },
+  const values: Record<string, unknown> = parseArgs(options, {
+    boolean: ['dry-run', 'local', 'help', 'version', 'quiet', 'force'],
+    string: ['mode', 'profile', 'zone'],
+    alias: {
+      'dry-run': 'dryRun',
+      help: 'h',
+      version: 'v',
+      mode: 'm',
+      quiet: 'q',
+      force: 'f',
+      zone: 'z',
     },
   })
-  if (values.h || ['help', 'version', 'dry-run', 'local'].some((key) => values[key] === 'true'))
-    return
+  if (values.help || values.version || values.dryRun || values.local) return
 
   const target: string[] = []
   if (typeof values.profile === 'string') target.push('--profile', values.profile)

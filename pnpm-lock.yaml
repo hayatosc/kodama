@@ -170,6 +170,9 @@ catalogs:
     '@modelcontextprotocol/client':
       specifier: 2.6.0
       version: 2.6.0
+    '@types/yargs-parser':
+      specifier: '21'
+      version: 21.0.3
     '@vitest/coverage-istanbul':
       specifier: 5.1.2
       version: 5.1.2
@@ -185,6 +188,9 @@ catalogs:
     vitest:
       specifier: 5.1.2
       version: 5.1.2
+    yargs-parser:
+      specifier: '22'
+      version: 22.0.1
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@8.4.4001
@@ -256,6 +262,9 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
+      '@types/yargs-parser':
+        specifier: 'catalog:'
+        version: 21.0.3
       '@vitest/coverage-istanbul':
         specifier: 'catalog:'
         version: 5.1.2(vitest@5.1.2)
@@ -274,6 +283,9 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/coverage-istanbul@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)
+      yargs-parser:
+        specifier: 'catalog:'
+        version: 22.0.1
 
   packages/ui:
     dependencies:
@@ -4184,6 +4196,10 @@ packages:
   yargs-parser@21.1.1:
     resolution: {integrity: sha512-tVpsJW7DdjecAiFpbIB1e3qxIQsE6NoPc5/eTdrbbIC4h0LVsWhnoa3g+m2HclBIujHzsxZ4VJVA+GUuc2/LBw==}
     engines: {node: '>=12'}
+
+  yargs-parser@22.0.1:
+    resolution: {integrity: sha512-gkUDz4TQOR0uDZku22nSnyeaCEpfoKlTKLGH1T5dpNU25rDX185GjC0y2xupfLAX0V+cxwjAoqREmh9XWqv5vQ==}
+    engines: {node: ^20.19.0 || ^22.12.0 || >=23}
 
   yargs@17.7.3:
     resolution: {integrity: sha512-GZtjxm/J/4TSxuL3FNYjCmLktBTnIw/rVmKSIyKeYAZpmJB2ig9VauCC5xsa82GNKVKDAqpOn3KVzNt0zmrU0g==}
@@ -8643,6 +8659,8 @@ snapshots:
   yallist@5.0.0: {}
 
   yargs-parser@21.1.1: {}
+
+  yargs-parser@22.0.1: {}
 
   yargs@17.7.3:
     dependencies:

@@ -56,20 +56,27 @@ it.each(['--dry-run', '--dryRun', '--help', '-v', '--local'])(
   },
 )
 
-it('does not migrate when cf intercepts a bare version token before false', async () => {
-  const run = vi.fn(() => '1.2.0')
-  await deploy(['--version', 'false'], run)
-  expect(run).toHaveBeenCalledExactlyOnceWith(['deploy', '--version', 'false'])
-})
-
-it.each(['--dry-run=false', '--dryRun=false', '--local=false', '--version=false'])(
-  'migrates after a real deployment with %s',
-  async (flag) => {
-    const run = vi.fn(() => '{"status":"complete"}')
-    await deploy([flag], run)
-    expect(run).toHaveBeenCalledTimes(3)
+it.each([['--version', 'false'], ['-vm', 'staging'], ['-v=true'], ['-qv']])(
+  'does not migrate when cf prints its version for %s',
+  async (...args) => {
+    const run = vi.fn(() => '1.2.0')
+    await deploy(args, run)
+    expect(run).toHaveBeenCalledExactlyOnceWith(['deploy', ...args])
   },
 )
+
+it.each([
+  '--dry-run=false',
+  '--dryRun=false',
+  '--local=false',
+  '--version=false',
+  '-v=false',
+  '-qv=false',
+])('migrates after a real deployment with %s', async (flag) => {
+  const run = vi.fn(() => '{"status":"complete"}')
+  await deploy([flag], run)
+  expect(run).toHaveBeenCalledTimes(3)
+})
 
 it('does not start a migration after a failed deployment', async () => {
   const run = vi.fn(() => {
