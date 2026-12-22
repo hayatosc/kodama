@@ -35,7 +35,7 @@ export async function migrateAgentSettings(
   }
   // A previous attempt may have committed the version before the object received it.
   const apply = write?.apply ?? (await pushDesired(call, agentId))
-  if (apply.state === 'failed') throw new Error(`Failed to apply settings for ${agentId}`)
+  return apply.state
 }
 
 async function migrateReadAsks(
@@ -55,39 +55,62 @@ async function migrateReadAsks(
   })
 }
 
-export async function migrateSettingsPage(call: ManagementCall, cursor: string) {
+export async function migrateSettingsPage(
+  call: ManagementCall,
+  cursor: string,
+  onlyAgent: string | null = null,
+) {
   const rows = await listSettingsMigrationCandidates(call.db, {
     cursor,
     limit: PAGE_SIZE + 1,
     memoryAgentId: MEMORY_AGENT_ID,
+    onlyAgent,
   })
-  for (const row of rows.slice(0, PAGE_SIZE))
-    await migrateAgentSettings(call, row.agentId, row.retryVersion)
-  return rows.length > PAGE_SIZE ? rows[PAGE_SIZE - 1]?.agentId : undefined
+  const failed: string[] = []
+  for (const { agentId, retryVersion } of rows.slice(0, PAGE_SIZE)) {
+    try {
+      const state = await migrateAgentSettings(call, agentId, retryVersion)
+      if (state === 'failed') throw new Error(`Failed to apply settings for ${agentId}`)
+    } catch (error) {
+      if (onlyAgent) throw error
+      console.warn(`Settings migration failed for ${agentId}`, error)
+      failed.push(agentId)
+    }
+  }
+  const next = rows.length > PAGE_SIZE ? rows[PAGE_SIZE - 1]?.agentId : undefined
+  return { next, failed }
 }
 
 export class SettingsMigration extends WorkflowEntrypoint<AgentEnv> {
   override async run(_event: WorkflowEvent<unknown>, step: WorkflowStep) {
+    const call = (): ManagementCall => ({
+      env: this.env,
+      db: managementDb(this.env.MANAGEMENT_DB),
+      models: createAgentModels(),
+      source: 'system',
+      now: Date.now(),
+    })
+    const retries = { limit: 3, delay: '2 seconds', backoff: 'exponential' } as const
+    const failed: string[] = []
     let cursor: string | undefined = ''
     for (let page = 1; cursor !== undefined; page++) {
       const after: string = cursor
-      cursor = await step.do(
-        `Migrate settings page ${page}`,
-        {
-          retries: { limit: 3, delay: '2 seconds', backoff: 'exponential' },
-        },
-        () =>
-          migrateSettingsPage(
-            {
-              env: this.env,
-              db: managementDb(this.env.MANAGEMENT_DB),
-              models: createAgentModels(),
-              source: 'system',
-              now: Date.now(),
-            },
-            after,
-          ),
+      const result = await step.do(`Migrate settings page ${page}`, { retries }, () =>
+        migrateSettingsPage(call(), after),
       )
+      failed.push(...result.failed)
+      cursor = result.next
     }
+    let outstanding = 0
+    for (const agentId of failed) {
+      try {
+        await step.do(`Retry settings for ${agentId}`, { retries }, () =>
+          migrateSettingsPage(call(), '', agentId),
+        )
+      } catch {
+        outstanding++
+      }
+    }
+    if (outstanding) throw new Error(`Settings migration failed for ${outstanding} agents`)
   }
 }

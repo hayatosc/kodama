@@ -32,7 +32,7 @@ export async function findConfigVersion(
 
 export async function listSettingsMigrationCandidates(
   db: ManagementDb,
-  page: { cursor: string; limit: number; memoryAgentId: string },
+  page: { cursor: string; limit: number; memoryAgentId: string; onlyAgent: string | null },
 ) {
   return queries.listSettingsMigrationCandidates.run(db, page)
 }

@@ -189,7 +189,7 @@ describe('agent RPC', () => {
     await expect(Promise.resolve(exports.default.sendMessage(otherId, message))).rejects.toThrow(
       'artifact_unavailable',
     )
-    const receipt = await exports.default.sendMessage(agentId, message)
+    const receipt = await exports.default.sendAttachedMessage(agentId, message)
     await waitForAnswer(agentId, message.requestId)
     const body = requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])
     expect(body).toContain(png)

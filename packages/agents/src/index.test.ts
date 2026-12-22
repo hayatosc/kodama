@@ -126,6 +126,7 @@ describe('AgentService', () => {
       'rollbackConfig',
       'configHistory',
       'sendMessage',
+      'sendAttachedMessage',
       'notifications',
       'readNotification',
       'snapshot',

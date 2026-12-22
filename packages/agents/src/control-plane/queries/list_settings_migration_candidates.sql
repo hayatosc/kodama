@@ -6,6 +6,7 @@ LEFT JOIN audit_log migration ON a.applied_version < c.version AND c.source = 's
     CASE WHEN a.agent_id = :memoryAgentId THEN ':seed:memory-agent-preset:v'
       ELSE ':migrate:inherited-read-asks:v' END || (c.version - 1)
 WHERE a.agent_id > :cursor AND a.status IN ('active', 'paused')
+  AND a.agent_id = COALESCE(:onlyAgent::nullable(text), a.agent_id)
   AND (a.purge_state IS NULL OR a.purge_state NOT IN ('object', 'done'))
   AND (
     migration.seq IS NOT NULL

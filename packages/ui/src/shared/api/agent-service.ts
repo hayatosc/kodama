@@ -54,6 +54,10 @@ export interface AgentServiceRpc {
   subscribe(agentId: string): Promise<ReadableStream<Uint8Array>>
   uploadArtifact(agentId: string, file: ArtifactUpload): Promise<ArtifactMetadata>
   sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse>
+  sendAttachedMessage(
+    agentId: string,
+    message: SendMessageRequest & { attachmentIds: string[] },
+  ): Promise<SendMessageResponse>
   cancel(agentId: string): Promise<void>
   notifications(agentId: string, query?: NotificationQuery): Promise<NotificationPage>
   unreadNotificationCount(agentId: string): Promise<number>

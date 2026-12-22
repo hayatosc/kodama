@@ -27,7 +27,7 @@ it('checks the fleet with one query when there are no candidates', async () => {
   await newAgentId()
   const call = credentialCall()
   const prepare = vi.spyOn(call.db, 'prepare')
-  expect(await migrateSettingsPage(call, '')).toBeUndefined()
+  expect(await migrateSettingsPage(call, '')).toEqual({ next: undefined, failed: [] })
   expect(prepare).toHaveBeenCalledTimes(1)
 })
 
@@ -106,8 +106,36 @@ it('continues past a full page of explicit asks without rewriting them', async (
   await using instance = await introspectWorkflowInstance(env.TEST_SETTINGS_MIGRATION, id)
   await env.TEST_SETTINGS_MIGRATION.create({ id })
   await instance.waitForStatus('complete')
-  expect(await instance.waitForStepResult({ name: 'Migrate settings page 1' })).toBe(ids[19])
-  expect(await instance.waitForStepResult({ name: 'Migrate settings page 2' })).toBeUndefined()
+  expect(await instance.waitForStepResult({ name: 'Migrate settings page 1' })).toMatchObject({
+    next: ids[19],
+    failed: [],
+  })
+  expect(await instance.waitForStepResult({ name: 'Migrate settings page 2' })).toMatchObject({
+    failed: [],
+  })
   for (const agentId of ids)
     expect((await findAgentById(management, agentId))?.currentVersion).toBe(2)
+
+  const { version } = await getConfig(credentialCall(), MEMORY_AGENT_ID)
+  await management
+    .prepare(
+      "UPDATE agent_config_versions SET settings_json = json_remove(settings_json, '$.preset') WHERE agent_id = ? AND version = ?",
+    )
+    .bind(MEMORY_AGENT_ID, version)
+    .run()
+  const push = vi.spyOn(Agent.prototype, 'applyConfig').mockRejectedValue(new Error('offline'))
+  const retryId = crypto.randomUUID()
+  await using failed = await introspectWorkflowInstance(env.TEST_SETTINGS_MIGRATION, retryId)
+  await failed.modify((m) => m.disableRetryDelays())
+  await env.TEST_SETTINGS_MIGRATION.create({ id: retryId })
+  await failed.waitForStatus('errored')
+  expect(await failed.waitForStepResult({ name: 'Migrate settings page 1' })).toMatchObject({
+    next: ids[18],
+    failed: [MEMORY_AGENT_ID],
+  })
+  expect(await failed.waitForStepResult({ name: 'Migrate settings page 2' })).toMatchObject({
+    failed: [],
+  })
+  expect(push.mock.calls.length).toBeGreaterThan(1)
+  expect((await getConfig(credentialCall(), MEMORY_AGENT_ID)).version).toBe(version + 1)
 })

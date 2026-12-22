@@ -129,6 +129,12 @@ export const sendInput = command(
   ),
   async ({ agentId, ...message }) => {
     try {
+      // Older Workers silently discard unknown fields on sendMessage.
+      if (message.attachmentIds)
+        return await service().sendAttachedMessage(agentId, {
+          ...message,
+          attachmentIds: message.attachmentIds,
+        })
       return await service().sendMessage(agentId, message)
     } catch (error) {
       if (error instanceof Error && error.message === 'stale_message_settings')

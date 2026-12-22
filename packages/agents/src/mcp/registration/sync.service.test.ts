@@ -2,6 +2,7 @@
 import { env } from 'cloudflare:workers'
 import * as v from 'valibot'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { Agent } from '../../agent/agent.ts'
 import { checkAgentFromChat, createAgentFromChat } from '../../agent/create-agent.service.ts'
 import * as workflows from '../../control-plane/workflows/agents.service.ts'
 import { defaultAgentSettings } from '../../control-plane/config.ts'
@@ -145,7 +146,7 @@ describe('durable MCP sync policy', () => {
     },
   )
 
-  it.each(['deploy', 'restore'])(
+  it.each(['deploy', 'restore', 'restore with a failed push'])(
     'migrates only inherited read asks once on %s',
     async (trigger) => {
       const inputSchema = { type: 'object' as const }
@@ -223,14 +224,23 @@ describe('durable MCP sync policy', () => {
         source: 'system' as const,
         now: Date.now(),
       }
-      if (trigger === 'restore') await svc.archiveAgent(agentId)
+      if (trigger !== 'deploy') await svc.archiveAgent(agentId)
       await migrateSettingsPage(call, '')
-      if (trigger === 'restore') {
+      if (trigger !== 'deploy') {
         expect((await svc.getAgent(agentId)).desiredVersion).toBe(version + 1)
-        expect((await svc.restoreAgent(agentId)).desiredVersion).toBe(version + 2)
+        using sync = vi.spyOn(fleet, 'syncSyncedMcpServersToAgent')
+        using push = vi.spyOn(Agent.prototype, 'applyConfig')
+        if (trigger !== 'restore') push.mockRejectedValueOnce(new Error('push lost'))
+        expect(await svc.restoreAgent(agentId)).toMatchObject({
+          status: 'active',
+          desiredVersion: version + 2,
+          pending: trigger !== 'restore',
+        })
+        expect(sync).toHaveBeenCalledOnce()
       }
       const migrated = await svc.getConfig(agentId)
       await migrateSettingsPage(call, '')
+      expect((await svc.getAgent(agentId)).appliedVersion).toBe(version + 2)
       expect(await svc.getConfig(agentId)).toEqual(migrated)
       expect(migrated.version).toBe(version + 2)
       expect(migrated.settings.toolPolicy?.[inherited.modelName]).toBeUndefined()
