@@ -12,6 +12,7 @@ export const PERMISSIONS = [
 const CreationPreview = v.strictObject({
   displayName: v.pipe(v.string(), v.nonEmpty()),
   systemPrompt: v.optional(v.string()),
+  avatar: v.optional(AvatarChoiceSchema),
   model: v.optional(v.strictObject({ provider: v.string(), modelId: v.string() })),
   permissions: v.optional(v.picklist(['standard', 'web', 'ask'])),
 })

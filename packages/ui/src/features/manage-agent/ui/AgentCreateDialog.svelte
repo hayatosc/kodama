@@ -2,6 +2,7 @@
   import Shuffle from '@lucide/svelte/icons/shuffle'
   import { tick } from 'svelte'
   import { AvatarPicker, avatarFrom } from '#entities/agent/index.js'
+  import { cn } from '#shared/lib/utils.js'
   import { issueOf } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -27,6 +28,7 @@
     (agent, action) => oncreated?.(agent, action),
   )
   const saving = $derived(creation.pending !== undefined)
+  let pickingAvatar = $state(false)
   let avatar = $state.raw(avatarFrom(crypto.randomUUID()))
 
   const displayNameError = $derived(draftName === '' ? undefined : issueOf(DisplayName, draftName))
@@ -34,6 +36,7 @@
 
   async function resetForm(): Promise<void> {
     draftName = ''
+    pickingAvatar = false
     shuffleAvatar()
     await tick()
     form?.reset()
@@ -78,25 +81,32 @@
         />
         <Field.Error message={displayNameError} />
       </Field.Root>
-      <div class="flex flex-col gap-2">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-sm font-semibold">アバター</span>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={Boolean(creation.pending)}
-            onclick={shuffleAvatar}
-          >
-            <Shuffle aria-hidden="true" strokeWidth={1.75} />
-            シャッフル
-          </Button>
-        </div>
+      <div
+        class={cn(
+          'flex flex-col gap-2',
+          !pickingAvatar && 'sm:flex-row-reverse sm:items-center sm:justify-end sm:gap-4',
+        )}
+      >
         <AvatarPicker
+          label="アバター"
+          bind:expanded={pickingAvatar}
           identity={avatar}
-          disabled={Boolean(creation.pending)}
+          disabled={saving}
           onpick={(choice) => (avatar = { ...avatar, ...choice })}
-        />
+        >
+          {#snippet actions()}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={saving}
+              onclick={shuffleAvatar}
+            >
+              <Shuffle aria-hidden="true" strokeWidth={1.75} />
+              シャッフル
+            </Button>
+          {/snippet}
+        </AvatarPicker>
       </div>
       <Dialog.Footer>
         <Dialog.Close type="button">{saving ? '閉じる' : 'キャンセル'}</Dialog.Close>

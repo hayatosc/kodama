@@ -10,7 +10,12 @@ test('uses only a recognized creation preset, defaulting legacy proposals to sta
 })
 
 test('only summarizes creation requests whose fields the approval card understands', () => {
-  const proposal = { displayName: '調査係', systemPrompt: '資料を集める', permissions: 'ask' }
+  const proposal = {
+    displayName: '調査係',
+    systemPrompt: '資料を集める',
+    avatar: { accessory: 'beret' },
+    permissions: 'ask',
+  }
   expect(creationProposal(JSON.stringify(proposal))).toEqual({
     preview: proposal,
     permissions: 'ask',
@@ -18,6 +23,7 @@ test('only summarizes creation requests whose fields the approval card understan
   for (const fields of [
     { extraTools: ['contact_agent'] },
     { model: { id: 42 } },
+    { avatar: { accessory: 'crown' } },
     { newSetting: true },
   ]) {
     expect(creationProposal(JSON.stringify({ ...proposal, ...fields }))).toEqual({

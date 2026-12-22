@@ -1,7 +1,7 @@
 <script lang="ts">
   import Shield from '@lucide/svelte/icons/shield'
   import ShieldQuestionMark from '@lucide/svelte/icons/shield-question-mark'
-  import { AgentAvatar, AvatarPicker, avatarFrom } from '#entities/agent/index.js'
+  import { AvatarPicker, avatarFrom } from '#entities/agent/index.js'
   import { formatToolDisplayName } from '#shared/lib/mcp.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
@@ -135,27 +135,13 @@
   {/if}
   {#if call.state === 'pending'}
     {#if creating}
-      <div class="flex items-center justify-between gap-2">
-        <h4 class="text-sm font-semibold">新しいエージェントのアバター</h4>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={readOnly}
-          aria-expanded={pickingAvatar}
-          onclick={() => (pickingAvatar = !pickingAvatar)}
-        >
-          {pickingAvatar ? '閉じる' : '変更'}
-        </Button>
-      </div>
-      {#if pickingAvatar}
-        <AvatarPicker
-          identity={agentAvatar}
-          disabled={readOnly}
-          onpick={(choice) => (pickedAvatar = { ...pickedAvatar, ...choice })}
-        />
-      {:else}
-        <AgentAvatar {...agentAvatar} size={72} />
-      {/if}
+      <AvatarPicker
+        label="新しいエージェントのアバター"
+        bind:expanded={pickingAvatar}
+        identity={agentAvatar}
+        disabled={readOnly}
+        onpick={(choice) => (pickedAvatar = { ...pickedAvatar, ...choice })}
+      />
       <h4 class="text-sm font-semibold" id={`${id}-permissions`}>新しいエージェントの権限</h4>
       <RadioGroup.Root
         aria-labelledby={`${id}-permissions`}
