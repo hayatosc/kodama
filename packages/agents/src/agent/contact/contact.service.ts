@@ -334,10 +334,13 @@ export async function reconcileContactReceipts(
         ) &&
         hasDeferredInput(local, input)
       ) {
-        result = boundedContactResult(
-          'succeeded',
-          'The receiving agent requested operator approval. Ask the operator to check that agent’s chat. This receipt does not confirm execution.',
-        )
+        result = {
+          ...boundedContactResult(
+            'succeeded',
+            'The receiving agent requested operator approval. Ask the operator to check that agent’s chat. This receipt does not confirm execution.',
+          ),
+          approvalRequested: true,
+        }
       } else if (!entry || entry.kind !== 'pi.assistant' || !entry.model)
         result = boundedContactResult('unanswered', 'answer_unavailable')
       else {

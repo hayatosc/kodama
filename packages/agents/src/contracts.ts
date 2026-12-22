@@ -39,6 +39,7 @@ export interface ArtifactUpload {
 
 export interface ContactResult {
   outcome: CompletionOutcome
+  approvalRequested?: boolean
   text: string
   truncated: boolean
   artifactIds: string[]

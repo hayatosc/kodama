@@ -645,6 +645,8 @@ function contactStatusText(receipt: Record<string, unknown>): string | undefined
   switch (receipt.status) {
     case 'deferred':
       return '承認待ち'
+    case 'approval_requested':
+      return '依頼先のチャットで承認を確認してください'
     case 'answered':
       return '返信あり'
     case 'pending':

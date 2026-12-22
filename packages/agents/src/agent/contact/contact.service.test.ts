@@ -167,6 +167,19 @@ describe('model contacts', () => {
     await say(sender, 'review', 'Request a review.')
     const output = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
     expect(output).toContain('requested operator approval')
+    const row = await runInDurableObject(
+      env.AGENTS.getByName(sender),
+      (_, state) => listAllContactRequests(state.storage.sql)[0],
+    )
+    if (!row) throw new Error('Missing contact')
+    for (const result of [
+      output,
+      await invokeTool(sender, 'contact_status', { contact_id: row.id }),
+      await invokeTool(sender, 'contact_result', { contact_id: row.id }),
+      await invokeTool(sender, 'list_contacts', {}),
+    ]) {
+      expect(result).toContain('"status":"approval_requested"')
+    }
     expect(output).not.toContain((await exports.default.getConfig(target)).settings.systemPrompt)
     expect((await exports.default.pendingApprovals(receiver.agentId)).calls).toMatchObject([
       { toolName: 'inspect_agent' },

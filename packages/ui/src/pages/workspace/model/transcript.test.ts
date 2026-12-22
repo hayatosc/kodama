@@ -241,6 +241,9 @@ test('shows only actual changes in the memory chat', () => {
 describe('contactOutcome', () => {
   test('uses the persisted peer outcome, not merely a nonempty result', () => {
     expect(contactOutcome('{"status":"answered","answer":"yes"}')).toBe('返信あり')
+    expect(contactOutcome('{"status":"approval_requested"}')).toBe(
+      '依頼先のチャットで承認を確認してください',
+    )
     expect(contactOutcome('{"status":"pending"}')).toBe('返信待ち')
     expect(contactOutcome('{"status":"failed"}')).toBe('連絡失敗')
     expect(contactOutcome('{"status":"unanswered"}')).toBe('返信なし')
