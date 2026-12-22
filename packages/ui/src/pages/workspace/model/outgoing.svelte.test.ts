@@ -89,14 +89,14 @@ describe('outgoing store', () => {
     expect(restored.all[0]?.phase).toBe('failed')
   })
 
-  test('forgets a follow-up once it was queued and then drained, and keeps that out of storage', () => {
+  test('forgets a follow-up once it was queued and its entry landed, and keeps that out of storage', () => {
     sessionStorage.clear()
     const outgoing = createOutgoing()
     outgoing.add(follow('a'))
     outgoing.patch('a', { submissionId: 4 })
     outgoing.settle('agent', [], [{ submissionId: 4 }])
     expect(outgoing.all.map((send) => send.seenQueued)).toEqual([true])
-    outgoing.settle('agent', [], [])
+    outgoing.settle('agent', [{ kind: 'user', key: 'e2', text: 'later' }], [])
     expect(outgoing.all).toEqual([])
     expect(JSON.parse(sessionStorage.getItem('kodama.outgoing') ?? '[]')).toEqual([])
   })

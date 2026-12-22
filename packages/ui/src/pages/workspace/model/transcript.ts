@@ -1005,12 +1005,9 @@ export function settleSends(
     const keys = used.get(send.text)?.filter((key) => !send.seenKeys.includes(key))
     if (keys?.length) send = { ...send, seenKeys: [...send.seenKeys, ...keys] }
     if (send.phase === 'failed') return [send]
-    if (send.whenBusy === 'followUp' && send.submissionId !== undefined) {
-      const inQueue = queued.has(send.submissionId)
-      if (inQueue) return [send.seenQueued ? send : { ...send, seenQueued: true }]
-      if (send.seenQueued) return []
-    }
-    return [send]
+    if (send.seenQueued || send.submissionId === undefined || !queued.has(send.submissionId))
+      return [send]
+    return [{ ...send, seenQueued: true }]
   })
 }
 

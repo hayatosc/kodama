@@ -883,7 +883,7 @@ describe('follow-up lifecycle', () => {
     { kind: 'user', key: 'e2', text: 'later' },
   ]
 
-  test('a queued follow-up is marked, then dropped once the inbox lets it go', () => {
+  test('a queued follow-up is marked, then hidden once the inbox lets it go until its entry lands', () => {
     const queued = settleSends(
       [follow('a', { submissionId: 4 })],
       'agent',
@@ -892,7 +892,8 @@ describe('follow-up lifecycle', () => {
     )
     expect(queued).toEqual([follow('a', { submissionId: 4, seenQueued: true })])
     expect(pendingFollowUps([{ submissionId: 4 }], queued, [])).toEqual([])
-    expect(settleSends(queued, 'agent', [], [])).toEqual([])
+    expect(settleSends(queued, 'agent', [], [])).toEqual(queued)
+    expect(settleSends(queued, 'agent', hello, [])).toEqual([])
     expect(pendingFollowUps([], queued, [])).toEqual([])
   })
 

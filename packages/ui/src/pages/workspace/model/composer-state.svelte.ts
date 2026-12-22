@@ -394,6 +394,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       outgoing.patch(requestId, {
         phase: 'sending',
         submissionId: outcome.submissionId,
+        seenQueued: false,
       })
       caughtUp()
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')

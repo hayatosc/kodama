@@ -54,38 +54,43 @@ test('resending a message that Stop withdrew after a reload delivers it once', a
   }
 })
 
-test('a steer that Stop withdraws from the queue can be resent', async ({ page }) => {
-  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
-  await waitTranscriptLoaded(page)
-  await waitIdle(page)
-  const composer = page.getByLabel(/にメッセージ/)
-  await fakeControl({ hold: true })
-  try {
-    await composer.fill('BEFORE_STEER')
-    await composer.press('Enter')
-    await expect.poll(() => isRunning(page)).toBe(true)
-    const accepted = page.waitForResponse('**/sendInput')
-    await composer.fill('STEERED')
-    await composer.press('Enter')
-    await accepted
-    await page.getByRole('button', { name: '停止' }).click()
+for (const [kind, key] of [
+  ['steer', 'Enter'],
+  ['follow-up', 'Tab'],
+] as const)
+  test(`a ${kind} that Stop withdraws from the queue can be resent`, async ({ page }) => {
+    await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+    await waitTranscriptLoaded(page)
     await waitIdle(page)
-    await fakeControl({ hold: false })
+    const marker = `QUEUED_${key}`
+    const composer = page.getByLabel(/にメッセージ/)
+    await fakeControl({ hold: true })
+    try {
+      await composer.fill('BEFORE_STEER')
+      await composer.press('Enter')
+      await expect.poll(() => isRunning(page)).toBe(true)
+      const accepted = page.waitForResponse('**/sendInput')
+      await composer.fill(marker)
+      await composer.press(key)
+      await accepted
+      await page.getByRole('button', { name: '停止' }).click()
+      await waitIdle(page)
+      await fakeControl({ hold: false })
 
-    const row = page
-      .getByRole('region', { name: '送信に失敗したメッセージ' })
-      .getByRole('listitem')
-      .filter({ hasText: 'STEERED' })
-    await row.getByRole('button', { name: '再送' }).click()
-    await expect.poll(() => userPillCount(page, 'STEERED')).toBe(1)
-    await expect(row).toHaveCount(0)
-    await waitIdle(page)
-    const { calls } = await fakeState()
-    expect(calls.filter((call) => call.lastUserText === 'STEERED')).toHaveLength(1)
-  } finally {
-    await fakeControl({ hold: false })
-  }
-})
+      const row = page
+        .getByRole('region', { name: '送信に失敗したメッセージ' })
+        .getByRole('listitem')
+        .filter({ hasText: marker })
+      await row.getByRole('button', { name: '再送' }).click()
+      await expect.poll(() => userPillCount(page, marker)).toBe(1)
+      await expect(row).toHaveCount(0)
+      await waitIdle(page)
+      const { calls } = await fakeState()
+      expect(calls.filter((call) => call.lastUserText === marker)).toHaveLength(1)
+    } finally {
+      await fakeControl({ hold: false })
+    }
+  })
 
 test('Stop during a resend withdraws it instead of letting it run afterwards', async ({ page }) => {
   await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
