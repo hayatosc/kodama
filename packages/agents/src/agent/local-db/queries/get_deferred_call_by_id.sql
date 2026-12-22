@@ -6,6 +6,7 @@ SELECT
   input_entries AS inputEntries,
   decision_version AS decisionVersion,
   agent_permissions AS agentPermissions,
+  agent_avatar_json AS agentAvatarJson,
   reason,
   source_task AS sourceTask,
   state,

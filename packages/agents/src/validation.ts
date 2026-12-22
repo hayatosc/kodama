@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import { validate } from 'uuid'
 import { AGENT_KINDS, AGENT_STATUSES } from './control-plane/db.ts'
+import { AvatarChoiceSchema } from './avatar.ts'
 import { UUID_PATTERN } from './lib/uuid.ts'
 import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 import type {
@@ -173,6 +174,8 @@ export const RenameAgentSchema = v.pipe(
   ),
 ) satisfies v.GenericSchema<unknown, RenameAgentRequest>
 
+export const SetAgentAvatarSchema = v.nullable(AvatarChoiceSchema)
+
 export const VersionSchema = v.pipe(
   v.number('version must be a positive integer'),
   v.integer('version must be a positive integer'),
@@ -193,6 +196,7 @@ export const CreateAgentSchema = v.strictObject(
     requestId: RequestIdSchema,
     displayName: DisplayNameSchema,
     slug: v.optional(SlugSchema),
+    avatar: v.optional(AvatarChoiceSchema),
     settings: v.optional(v.unknown()),
   },
   'Expected requestId and displayName',
@@ -281,6 +285,7 @@ const ResolveDeferredCallSchema = v.strictObject({
   decision: v.picklist(['approve', 'deny']),
   scope: v.optional(v.picklist(['once', 'session', 'always'])),
   agentPermissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
+  agentAvatar: v.optional(AvatarChoiceSchema),
   note: v.optional(v.pipe(v.string(), v.maxLength(1_000))),
 }) satisfies v.GenericSchema<unknown, ResolveDeferredCallRequest>
 

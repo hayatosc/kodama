@@ -52,6 +52,7 @@ import type {
   ConfigVersion,
   ConfigWriteResult,
   AgentPresetSummary,
+  AvatarChoice,
   ApplyAgentPresetRequest,
   ApplyAgentPresetResult,
   CreateAgentFromPresetRequest,
@@ -106,6 +107,7 @@ import {
   ListFilterSchema,
   HistoryPageSchema,
   RenameAgentSchema,
+  SetAgentAvatarSchema,
   NotificationQuerySchema,
   NotificationReadSchema,
   MemoryQuerySchema,
@@ -397,6 +399,7 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       requestId: input.requestId,
       displayName: input.displayName,
       ...(input.slug === undefined ? {} : { slug: input.slug }),
+      ...(input.avatar === undefined ? {} : { avatar: input.avatar }),
       ...(input.settings === undefined ? {} : { settings: input.settings }),
     })
     if (created.status === 'active') {
@@ -458,6 +461,14 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       this.#call(),
       parseAgentId(agentId),
       parseInput(RenameAgentSchema, change),
+    )
+  }
+
+  async setAgentAvatar(agentId: string, avatar: AvatarChoice | null): Promise<AgentSummary> {
+    return flows.setAgentAvatar(
+      this.#call(),
+      parseAgentId(agentId),
+      parseInput(SetAgentAvatarSchema, avatar),
     )
   }
 
