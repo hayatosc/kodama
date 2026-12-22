@@ -56,7 +56,13 @@ it.each(['--dry-run', '--dryRun', '--help', '-v', '--local'])(
   },
 )
 
-it.each(['--dry-run=false', '--dryRun=false', '--local=false'])(
+it('does not migrate when cf intercepts a bare version token before false', async () => {
+  const run = vi.fn(() => '1.2.0')
+  await deploy(['--version', 'false'], run)
+  expect(run).toHaveBeenCalledExactlyOnceWith(['deploy', '--version', 'false'])
+})
+
+it.each(['--dry-run=false', '--dryRun=false', '--local=false', '--version=false'])(
   'migrates after a real deployment with %s',
   async (flag) => {
     const run = vi.fn(() => '{"status":"complete"}')

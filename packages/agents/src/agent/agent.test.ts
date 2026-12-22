@@ -3,6 +3,7 @@ import { isKnownUrl } from './local-db/external-data.repository.ts'
 import { openLocalDb } from './local-db/local.ts'
 import { insertReservation } from './local-db/scheduled-tasks.repository.ts'
 import { setAlarm } from './runtime/alarms.ts'
+import { attachmentListing } from './runtime/attachments.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
@@ -236,6 +237,11 @@ describe('agent RPC', () => {
           attempts++
           if (!peer && attempts === 1)
             return Response.json({ error: { message: 'Overloaded' } }, { status: 503 })
+          if (peer && attempts === 2) {
+            const { artifactId, filename, size } = file
+            const listing = attachmentListing([{ artifactId, filename, size }])
+            return textResponse(`Summary with echoed files.\n\n${listing}`)
+          }
           return undefined
         },
       })
@@ -261,6 +267,7 @@ describe('agent RPC', () => {
         .mock.calls.map(([, init]) => requestBody(init))
         .filter(isSummaryRequest)
       expect(prompts).toHaveLength(peer ? 2 : 3)
+      expect(bodies.at(-1)?.split(file.artifactId)).toHaveLength(2)
       for (const body of [prompts[0], bodies[8], bodies.at(-1)]) {
         expect(body).toContain('brief.txt')
         expect(body).toContain(file.artifactId)

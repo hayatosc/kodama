@@ -428,11 +428,9 @@ export function backgroundContextExtension(
           const previous = await latestCompaction(api, context)
           const stored = previous && backgroundRetained(db, conversationId, previous.head)
           const source = requestContext(compaction.messages, undefined)
-          const files = new Map(
-            (stored && stored.summary === previous?.summary ? stored.attachments : []).map(
-              (file) => [file.artifactId, file],
-            ),
-          )
+          const priorFiles =
+            stored && stored.summary === previous?.summary ? stored.attachments : []
+          const files = new Map(priorFiles.map((file) => [file.artifactId, file]))
           for (const message of source) {
             if (message.role !== 'user') continue
             for (const file of attachedInput(message.content)?.attachments ?? [])
@@ -457,7 +455,12 @@ export function backgroundContextExtension(
             context,
           )
           const attachments = [...files.values()]
-          const summary = attachments.length ? `${text}\n\n${attachmentListing(attachments)}` : text
+          let summary = text
+          if (attachments.length) {
+            const listing = attachmentListing(attachments)
+            if (priorFiles.length) summary = summary.replaceAll(attachmentListing(priorFiles), '')
+            summary = [summary.replaceAll(listing, '').trim(), listing].filter(Boolean).join('\n\n')
+          }
           deleteBackgroundRetainedBefore(db, conversationId, previous?.head ?? 0)
           saveBackgroundRetained(
             db,

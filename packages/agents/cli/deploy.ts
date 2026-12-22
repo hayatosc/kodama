@@ -11,12 +11,17 @@ function cf(args: string[]) {
 }
 
 export async function deploy(args: string[], run = cf) {
+  run(['deploy', ...args])
+  // cf intercepts exact version tokens before parsing boolean option values.
+  const end = args.indexOf('--')
+  const options = end === -1 ? args : args.slice(0, end)
+  if (options.includes('--version') || options.includes('-v')) return
   const { values } = parseArgs({
-    args: args.map((arg, index) => {
+    args: options.map((arg, index) => {
       const flag = /^--(no-)?(dry-run|dryRun|local|help|version)(?:=(.*))?$/u.exec(arg)
       if (!flag) return arg
       const enabled =
-        !flag[1] && (flag[3] === undefined ? args[index + 1] !== 'false' : flag[3] === 'true')
+        !flag[1] && (flag[3] === undefined ? options[index + 1] !== 'false' : flag[3] === 'true')
       return `--${flag[2] === 'dryRun' ? 'dry-run' : flag[2]}=${enabled}`
     }),
     strict: false,
@@ -28,15 +33,9 @@ export async function deploy(args: string[], run = cf) {
       help: { type: 'string' },
       version: { type: 'string' },
       h: { type: 'boolean' },
-      v: { type: 'boolean' },
     },
   })
-  run(['deploy', ...args])
-  if (
-    values.h ||
-    values.v ||
-    ['help', 'version', 'dry-run', 'local'].some((key) => values[key] === 'true')
-  )
+  if (values.h || ['help', 'version', 'dry-run', 'local'].some((key) => values[key] === 'true'))
     return
 
   const target: string[] = []
