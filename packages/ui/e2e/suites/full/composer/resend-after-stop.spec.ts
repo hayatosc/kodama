@@ -134,3 +134,55 @@ test('Stop during a resend withdraws it instead of letting it run afterwards', a
     await fakeControl({ hold: false })
   }
 })
+
+test('a steer withdrawn while the event stream is cut can be resent after it reconnects', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const NativeSource = window.EventSource
+    let cut = false
+    window.addEventListener('cut-events', () => (cut = true))
+    window.EventSource = class extends NativeSource {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init)
+        cut = false
+        this.addEventListener('agent', (event) => {
+          if (cut) event.stopImmediatePropagation()
+        })
+      }
+    }
+  })
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await waitIdle(page)
+  const composer = page.getByLabel(/にメッセージ/)
+  await fakeControl({ hold: true })
+  try {
+    await composer.fill('BEFORE_CUT')
+    await composer.press('Enter')
+    await expect.poll(() => isRunning(page)).toBe(true)
+    await page.evaluate(() => window.dispatchEvent(new Event('cut-events')))
+    const accepted = page.waitForResponse('**/sendInput')
+    await composer.fill('CUT_STEER')
+    await composer.press('Enter')
+    await accepted
+    const reconnected = page.waitForRequest((request) => request.url().endsWith('/api/events'))
+    await page.getByRole('button', { name: '停止' }).click()
+    await reconnected
+    await waitIdle(page)
+    await fakeControl({ hold: false })
+
+    const row = page
+      .getByRole('region', { name: '送信に失敗したメッセージ' })
+      .getByRole('listitem')
+      .filter({ hasText: 'CUT_STEER' })
+    await row.getByRole('button', { name: '再送' }).click()
+    await expect.poll(() => userPillCount(page, 'CUT_STEER')).toBe(1)
+    await expect(row).toHaveCount(0)
+    await waitIdle(page)
+    const { calls } = await fakeState()
+    expect(calls.filter((call) => call.lastUserText === 'CUT_STEER')).toHaveLength(1)
+  } finally {
+    await fakeControl({ hold: false })
+  }
+})

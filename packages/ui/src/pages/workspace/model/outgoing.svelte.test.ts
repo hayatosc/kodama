@@ -62,7 +62,7 @@ describe('outgoing store', () => {
     outgoing.patch('files', { attachments: [ref], phase: 'failed' })
     const restored = createOutgoing()
     restored.load()
-    restored.reconcile('agent', [], [], false)
+    restored.reconcile('agent', [], [])
     expect(restored.all).toMatchObject([
       { requestId: 'files', text: '', attachments: [ref], phase: 'failed' },
     ])
@@ -80,7 +80,7 @@ describe('outgoing store', () => {
     })
     const restored = createOutgoing()
     restored.load()
-    restored.reconcile('agent', [], [], false)
+    restored.reconcile('agent', [], [])
     expect(restored.all[0]?.text).toBe('keep this')
     expect(restored.all[0]?.attachments).toEqual([
       ref,
@@ -94,9 +94,9 @@ describe('outgoing store', () => {
     const outgoing = createOutgoing()
     outgoing.add(follow('a'))
     outgoing.patch('a', { submissionId: 4 })
-    outgoing.settle('agent', [], [{ submissionId: 4 }], false)
+    outgoing.settle('agent', [], [{ submissionId: 4 }])
     expect(outgoing.all.map((send) => send.seenQueued)).toEqual([true])
-    outgoing.settle('agent', [], [], false)
+    outgoing.settle('agent', [], [])
     expect(outgoing.all).toEqual([])
     expect(JSON.parse(sessionStorage.getItem('kodama.outgoing') ?? '[]')).toEqual([])
   })
@@ -114,7 +114,6 @@ describe('outgoing store', () => {
         { kind: 'user', key: 'e2', text: 'later' },
       ],
       [],
-      false,
     )
     expect(outgoing.all.map((send) => [send.requestId, send.phase])).toEqual([
       ['steer', 'failed'],
