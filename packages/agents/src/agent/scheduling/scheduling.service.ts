@@ -318,14 +318,21 @@ export async function rearmScheduling(
 }
 
 function scheduledDraft(task: ScheduledTask, occurrence: ScheduledOccurrence): SubmissionDraft {
-  const proposalGuide = task.instruction.includes('transcript-healthcheck')
-    ? '\nFor transcript-healthcheck proposals, instead of a plain outbox report, use update_agent_config with choices only for instruction additions after inspect_agent. This is an interactive proposal, not a mutation. Give evidence in reason and exact proposed lines in detail. Use send_outbox with choices for other questions. Never apply changes on this wake.'
+  const transcriptReview = task.instruction.includes('transcript-healthcheck')
+  const instruction = transcriptReview
+    ? task.instruction.replace(
+        'Propose concrete improvements via send_outbox only if',
+        'Propose concrete improvements only if',
+      )
+    : task.instruction
+  const proposalGuide = transcriptReview
+    ? '\nFor transcript-healthcheck, write operator-facing replies, reasons, labels and questions in Japanese unless the operator requested another language. For instruction additions, inspect_agent then call update_agent_config with target, expectedVersion, reason and choices ONLY. Give evidence in reason and the exact instruction in each detail. This requests approval without writing. Never use send_outbox for instruction additions: its answers cannot apply edits. Reserve send_outbox for other proposals. Never apply changes on this wake.'
     : ''
   return {
     type: 'input',
     requestId: occurrence.id,
     whenBusy: 'followUp',
-    content: `[Scheduled ${task.category} ${task.id}; nominal time ${new Date(occurrence.nominalAt).toISOString()}; follow-up hop ${task.followupHop}/${MAX_FOLLOWUP_HOPS}. This is scheduled work, not a new owner message. Call send_outbox only if there is an actionable alert or result for the operator; otherwise finish silently without notifying. You may schedule a one-time follow-up (kind: 'once') within the hop limit, but do not create recurring schedules without owner instruction.]\n${task.instruction}${proposalGuide}`,
+    content: `[Scheduled ${task.category} ${task.id}; nominal time ${new Date(occurrence.nominalAt).toISOString()}; follow-up hop ${task.followupHop}/${MAX_FOLLOWUP_HOPS}. This is scheduled work, not a new owner message. Call send_outbox only if there is an actionable alert or result for the operator; otherwise finish silently without notifying. You may schedule a one-time follow-up (kind: 'once') within the hop limit, but do not create recurring schedules without owner instruction.]\n${instruction}${proposalGuide}`,
     entry: {
       kind: 'kodama.scheduled-message',
       data: { taskId: task.id, nominalAt: occurrence.nominalAt, hop: task.followupHop },
