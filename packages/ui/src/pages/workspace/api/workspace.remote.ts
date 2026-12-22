@@ -1,6 +1,6 @@
 import { command, getRequestEvent, query } from '$app/server'
 import * as v from 'valibot'
-import { isReadable } from '#entities/agent/index.js'
+import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
 import { MessageContent } from '#shared/config/message-limit.js'
 import { McpServerSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
@@ -129,6 +129,7 @@ export const resolveApproval = command(
     selected: v.optional(v.array(v.number())),
     scope: v.optional(v.picklist(['once', 'session', 'always'])),
     agentPermissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
+    agentAvatar: v.optional(AvatarChoiceSchema),
   }),
   async ({ agentId, ...request }) => {
     try {

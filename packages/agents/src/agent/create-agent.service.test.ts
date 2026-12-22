@@ -9,6 +9,7 @@ import {
   waitForAssistantText,
   waitForAnswer,
 } from '../testing/rpc.ts'
+import type { AvatarChoice } from '../protocol.ts'
 import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
 import * as audit from '../control-plane/audit.service.ts'
 import { classifyToolRisk } from './permissions.service.ts'
@@ -25,6 +26,57 @@ async function wakeInbox(id: string) {
 }
 
 describe('create_agent', () => {
+  it.each<{ proposal?: AvatarChoice; override?: AvatarChoice; expected?: AvatarChoice }>([
+    {},
+    { proposal: { accessory: 'mortarboard' }, expected: { accessory: 'mortarboard' } },
+    {
+      proposal: { color: 'red', accessory: 'mortarboard' },
+      override: { color: 'sky', plumage: 'chick', accessory: 'beret' },
+      expected: { color: 'sky', plumage: 'chick', accessory: 'beret' },
+    },
+  ])(
+    'dresses the approved agent in $expected ($proposal → $override)',
+    async ({ proposal, override, expected }) => {
+      const id = await newAgentId()
+      const slug = `dressed-${id.slice(-12)}`
+      const args = { displayName: 'Dressed', slug, ...(proposal && { avatar: proposal }) }
+      vi.mocked(fetch).mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'create_agent', arguments: args }),
+      )
+      await exports.default.sendMessage(id, { requestId: 'req-dress', content: 'Make one.' })
+      await waitForAnswer(id, 'req-dress')
+      const [pending] = await exports.default.deferredCalls(id)
+      if (!pending) throw new Error('Expected a pending approval')
+
+      await exports.default.resolveDeferredCall(id, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+        ...(override && { agentAvatar: override }),
+      })
+      if (override)
+        expect(
+          await rejectionInObject(env.AGENTS.getByName(id), (agent) =>
+            agent.resolveDeferredCall({
+              approvalId: pending.approvalId,
+              decision: 'approve',
+              agentAvatar: { accessory: 'leaf' },
+            }),
+          ),
+        ).toContain('approval_avatar_conflict')
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () =>
+          toolCallResponse({ name: 'create_agent', arguments: args }),
+        )
+        .mockImplementationOnce(async () => textResponse('Dressed it.'))
+      await wakeInbox(id)
+      await waitForAssistantText(id, 'Dressed it.')
+
+      const agent = (await exports.default.listAgents()).find((row) => row.slug === slug)
+      expect(agent?.status).toBe('active')
+      expect(agent?.avatar).toEqual(expected)
+    },
+  )
+
   it('asks for approval unless the policy says otherwise', () => {
     expect(defaultToolPolicy('create_agent')).toBe('ask')
     expect(defaultToolPolicy('web_search')).toBe('allow')

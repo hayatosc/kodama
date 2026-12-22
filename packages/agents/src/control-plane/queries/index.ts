@@ -70,6 +70,7 @@ import updatePurgeLeaseClaim from './update_purge_lease_claim.sql'
 import updatePurgeLeaseRelease from './update_purge_lease_release.sql'
 import updatePurgeLeaseRenew from './update_purge_lease_renew.sql'
 import updatePurgeStep from './update_purge_step.sql'
+import updateAgentAvatar from './update_agent_avatar.sql'
 import updateRenameAgent from './update_rename_agent.sql'
 import updateReportAppliedVersion from './update_report_applied_version.sql'
 import updateStopAttempted from './update_stop_attempted.sql'
@@ -148,6 +149,7 @@ export const queries = {
   updatePurgeLeaseRelease,
   updatePurgeLeaseRenew,
   updatePurgeStep,
+  updateAgentAvatar,
   updateRenameAgent,
   updateReportAppliedVersion,
   updateStopAttempted,

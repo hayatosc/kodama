@@ -89,7 +89,7 @@
     {:else}
       <ul class="flex flex-col gap-3">
         {#each presets as preset (preset.id)}
-          {@const look = presetLook(preset.id)}
+          {@const look = presetLook(preset)}
           {@const excited = hoveredPresetId === preset.id || pending?.presetId === preset.id}
           <li
             class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-5 rounded-2xl border bg-card p-5 shadow-sm transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-lg max-sm:grid-cols-[auto_minmax(0,1fr)]"
@@ -103,7 +103,7 @@
             }}
           >
             <AgentAvatar
-              color={look.color}
+              {...look.identity}
               pose={excited ? look.hoverPose : look.idlePose}
               prop={excited ? null : look.prop}
               size={72}

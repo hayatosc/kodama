@@ -60,6 +60,7 @@ export function selectionNote(prompt: ChoicePrompt | undefined, input: ResolveDe
     !selected?.length ||
     input.note !== undefined ||
     input.agentPermissions ||
+    input.agentAvatar ||
     (input.scope && input.scope !== 'once') ||
     new Set(selected).size !== selected.length ||
     selected.some((index) => !prompt.choices[index])

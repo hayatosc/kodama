@@ -30,7 +30,7 @@ const DESIGN_AGENT_SKILL = `Use this playbook whenever the user asks to design o
    - Coding/technical agents: Hold to a strict quality bar — single responsibility, simple concrete changes, no unrequested churn, and verify claims against real outputs.
 
 3. Create & verify:
-   - Call create_agent with displayName, slug, tight systemPrompt, and proposed permissions.
+   - Call create_agent with displayName, slug, tight systemPrompt, proposed permissions, and an avatar that suits its job and voice.
    - After approval completes, call inspect_agent on the newly created agent to confirm its live config, tools, and status.
    - If the agent needs a repeatable multi-step procedure, propose adding a focused skill via write_agent_skill. If it needs a standing check, propose a schedule via manage_agent_schedule with an explicit silence condition.`
 
@@ -80,10 +80,11 @@ const ROUTINE_HEALTHCHECK_SKILL = `Use this playbook during the standing routine
 
 export const agentArchitectPreset: AgentPreset = {
   id: 'agent-architect',
-  version: 2,
+  version: 3,
   kind: 'working',
   displayName: 'たまご博士',
   defaultSlug: 'tamago',
+  avatar: { color: 'yellow', plumage: 'capped', accessory: 'mortarboard' },
   tagline: '巣箱のドクター',
   summary: '新しい小鳥を一緒に生み出して、巣箱のみんなを毎朝見守るエージェント博士。',
   highlights: ['対話で新エージェント作成', '平日の履歴パトロール', '週次の定期実行チェック'],

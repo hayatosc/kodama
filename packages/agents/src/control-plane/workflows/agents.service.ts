@@ -12,6 +12,7 @@ import type {
   AgentStatus,
   AgentSummary,
   ApplyResult,
+  AvatarChoice,
   ConfigVersion,
   ConfigWriteResult,
   CreateAgentRequest,
@@ -37,6 +38,7 @@ import {
   lifecycleAuditStatement,
   providerWriteFence,
   renameAgentStatement,
+  updateAvatarStatement,
 } from '../registry.repository.ts'
 import { agentRow, listAgentRows, resolveAgentRef, summaryOf } from '../registry.service.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
@@ -194,6 +196,7 @@ export async function createAgent(
         kind: 'working',
         displayName: request.displayName,
         slug: request.slug ?? null,
+        ...(request.avatar && { avatarJson: JSON.stringify(request.avatar) }),
         status: 'provisioning',
         currentVersion: 1,
         createdAt: call.now,
@@ -299,6 +302,39 @@ export async function renameAgent(
       if (expectedDisplayName !== undefined && current.displayName !== expectedDisplayName)
         return getAgent(call, agentId)
     }
+    throw error
+  }
+  return getAgent(call, agentId)
+}
+
+export async function setAgentAvatar(
+  call: ManagementCall,
+  agentId: string,
+  avatar: AvatarChoice | null,
+): Promise<AgentSummary> {
+  assertNotRemoved(await agentRow(call.db, agentId))
+  const [fence, release] = agentWriteFence(call.db, agentId)
+  try {
+    await runBatch(call.db, [
+      fence,
+      updateAvatarStatement(call.db, {
+        agentId,
+        avatarJson: avatar && JSON.stringify(avatar),
+        updatedAt: call.now,
+      }),
+      auditStatement(call.db, {
+        opId: `agent.avatar:${agentId}:${uuidv7(call.now)}`,
+        at: call.now,
+        source: call.source,
+        action: 'agent.avatar',
+        targetKind: 'agent',
+        targetId: agentId,
+        detail: { ...avatar },
+      }),
+      release,
+    ])
+  } catch (error) {
+    if (isConstraintError(error)) assertNotRemoved(await agentRow(call.db, agentId))
     throw error
   }
   return getAgent(call, agentId)

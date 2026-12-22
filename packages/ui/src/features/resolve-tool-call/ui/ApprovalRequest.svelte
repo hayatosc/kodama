@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ShieldQuestionMark } from '@lucide/svelte'
+  import { AgentAvatar, AvatarPicker, avatarFrom } from '#entities/agent/index.js'
   import { formatToolDisplayName } from '#shared/lib/mcp.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
@@ -10,10 +11,12 @@
     formatArguments,
     formatDeadline,
     PERMISSIONS,
+    proposedAvatar,
     proposedPermissions,
   } from '../model/approval.js'
   import type {
     AgentPermissions,
+    AvatarChoice,
     DeferredCallView,
     ResolveDeferredCallRequest,
   } from '@kodama/agents/protocol'
@@ -30,8 +33,7 @@
     readOnly?: boolean
     onresolve: (
       decision: ResolveDeferredCallRequest['decision'],
-      agentPermissions?: AgentPermissions,
-      scope?: ResolveDeferredCallRequest['scope'],
+      options?: Pick<ResolveDeferredCallRequest, 'agentPermissions' | 'agentAvatar' | 'scope'>,
     ) => void
     class?: string
   } = $props()
@@ -46,6 +48,13 @@
   ] as const
   let selectedPermissions = $state<AgentPermissions>()
   const permissions = $derived(selectedPermissions ?? proposedPermissions(call.argumentsJson))
+  let pickingAvatar = $state(false)
+  let pickedAvatar = $state.raw<AvatarChoice>({})
+  const agentAvatar = $derived({
+    ...avatarFrom(call.approvalId),
+    ...proposedAvatar(call.argumentsJson),
+    ...pickedAvatar,
+  })
 </script>
 
 <section
@@ -73,6 +82,27 @@
     )}</pre>
   {#if call.state === 'pending'}
     {#if creating}
+      <div class="flex items-center justify-between gap-2">
+        <h4 class="text-sm font-semibold">新しいエージェントのアバター</h4>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={readOnly}
+          aria-expanded={pickingAvatar}
+          onclick={() => (pickingAvatar = !pickingAvatar)}
+        >
+          {pickingAvatar ? '閉じる' : '変更'}
+        </Button>
+      </div>
+      {#if pickingAvatar}
+        <AvatarPicker
+          identity={agentAvatar}
+          disabled={readOnly}
+          onpick={(choice) => (pickedAvatar = { ...pickedAvatar, ...choice })}
+        />
+      {:else}
+        <AgentAvatar {...agentAvatar} size={72} />
+      {/if}
       <h4 class="text-sm font-semibold" id={`${id}-permissions`}>新しいエージェントの権限</h4>
       <RadioGroup.Root
         aria-labelledby={`${id}-permissions`}
@@ -124,11 +154,10 @@
         size="sm"
         disabled={readOnly}
         onclick={() =>
-          onresolve(
-            'approve',
-            creating ? permissions : undefined,
-            call.grantTarget ? scope : undefined,
-          )}
+          onresolve('approve', {
+            ...(creating && { agentPermissions: permissions, agentAvatar }),
+            ...(call.grantTarget && { scope }),
+          })}
       >
         承認
       </Button>

@@ -32,6 +32,7 @@
     renameAgent,
     rollbackConfig,
     runConsistency,
+    setAgentAvatar,
     setProviderSearchModel,
     syncMcpServer,
     usage,
@@ -1847,6 +1848,34 @@
     )
     await canvas.findByText('以前に登録しましたが、すでに置き換えられたか失効しています')
     await expect(canvas.queryByText('ChatGPT でログインしました')).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Change the avatar"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    setAgentAvatar.mockClear()
+  }}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const save = await canvas.findByRole('button', { name: 'アバターを変更' })
+    await expect(save).toBeDisabled()
+    await userEvent.click(canvas.getByRole('radio', { name: '博士帽' }))
+    await userEvent.click(save)
+    await expect(setAgentAvatar).toHaveBeenCalledWith({
+      agentId: ids.kodama,
+      avatar: { accessory: 'mortarboard' },
+    })
+    await canvas.findByText('アバターを変更しました')
+    await expect(save).toBeDisabled()
+    await expect(canvas.getByRole('radio', { name: '博士帽' })).toBeChecked()
+    await userEvent.click(canvas.getByRole('button', { name: '初期の姿に戻す' }))
+    await expect(setAgentAvatar).toHaveBeenLastCalledWith({ agentId: ids.kodama, avatar: null })
+    await waitFor(() => expect(canvas.getByRole('radio', { name: 'なし' })).toBeChecked())
   }}
 >
   {@render screen()}

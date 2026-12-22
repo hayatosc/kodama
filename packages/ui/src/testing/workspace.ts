@@ -1,4 +1,5 @@
 import { activityOf, type ActivityItem } from '#entities/activity/index.js'
+import { DEDICATED_IDENTITY, MAIN_IDENTITY } from '#entities/agent/index.js'
 import type { ComboboxOption } from '#shared/ui/combobox/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
 import type { AgentTool, ProfileAgent } from '#widgets/profile-panel/index.js'
@@ -33,7 +34,7 @@ export const agents: SidebarAgent[] = [
     displayName: 'Kodama',
     slug: 'assistant',
     status: 'running',
-    avatar: { color: 'ink', pose: 'work' },
+    avatar: { ...MAIN_IDENTITY, pose: 'work' },
     latest: 'research と調査中',
     latestAt: iso(minutesAgo(1)),
     unread: 0,
@@ -44,7 +45,7 @@ export const agents: SidebarAgent[] = [
     displayName: 'research',
     slug: 'research',
     status: 'live',
-    avatar: { color: 'violet', pose: 'live' },
+    avatar: { color: 'violet', plumage: 'longTailedTit', accessory: 'mortarboard', pose: 'live' },
     latest: '論文3件の要約を返しました',
     latestAt: iso(minutesAgo(8)),
     unread: 2,
@@ -55,7 +56,7 @@ export const agents: SidebarAgent[] = [
     displayName: 'scheduler',
     slug: 'scheduler',
     status: 'queued',
-    avatar: { color: 'teal', pose: 'sleep' },
+    avatar: { color: 'teal', plumage: 'whitehead', accessory: 'none', pose: 'sleep' },
     latest: '次は 03:00 に起きます',
     latestAt: iso(minutesAgo(25)),
     unread: 0,
@@ -66,7 +67,7 @@ export const agents: SidebarAgent[] = [
     displayName: 'mailer',
     slug: 'mailer',
     status: 'error',
-    avatar: { color: 'red', pose: 'worried' },
+    avatar: { color: 'red', plumage: 'barnOwl', accessory: 'ribbon', pose: 'worried' },
     latest: '認証情報が見つかりません',
     latestAt: iso(minutesAgo(65)),
     unread: 0,
@@ -77,7 +78,7 @@ export const agents: SidebarAgent[] = [
     displayName: 'clipper',
     slug: 'clipper',
     status: 'live',
-    avatar: { color: 'orange', pose: 'idle' },
+    avatar: { color: 'orange', plumage: 'chick', accessory: 'headphones', pose: 'idle' },
     latest: '記事を5件保存しました',
     latestAt: iso(new Date(2026, 10, 24, 20, 0).getTime()),
     unread: 0,
@@ -88,7 +89,7 @@ export const agents: SidebarAgent[] = [
     displayName: 'writer',
     slug: 'writer',
     status: 'paused',
-    avatar: { color: 'pink', pose: 'paused' },
+    avatar: { color: 'pink', plumage: 'capped', accessory: 'beret', pose: 'paused' },
     latest: '一時停止中',
     latestAt: iso(new Date(2026, 10, 22, 12, 0).getTime()),
     unread: 0,
@@ -98,7 +99,7 @@ export const agents: SidebarAgent[] = [
     kind: 'dedicated',
     displayName: 'メモ鳥',
     status: 'live',
-    avatar: { color: 'system', pose: 'idle' },
+    avatar: { ...DEDICATED_IDENTITY, pose: 'idle' },
     latest: '会話から覚えることを整理します',
     latestAt: iso(minutesAgo(180)),
     unread: 0,
