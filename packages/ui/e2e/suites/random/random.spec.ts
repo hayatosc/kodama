@@ -51,6 +51,7 @@ interface Sent {
   placed: boolean
   answered: boolean
   interrupted: boolean
+  reloadedInFlight?: boolean
 }
 
 const runningOps = {
@@ -372,6 +373,11 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
         }
       }
 
+      const closeSettings = async (): Promise<void> => {
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('navigation', { name: '設定の項目' })).toBeHidden()
+      }
+
       const togglePause = async (): Promise<void> => {
         await page.getByRole('button', { name: '設定' }).first().click()
         if (!paused) {
@@ -389,7 +395,7 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           await expect(page.getByText(/を再開しました/)).toBeVisible()
           paused = false
         }
-        await page.keyboard.press('Escape')
+        await closeSettings()
       }
 
       const settingsTour = async (): Promise<void> => {
@@ -401,7 +407,7 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           await nav.click()
           await expect(nav).toHaveAttribute('aria-current', 'true')
         }
-        await page.keyboard.press('Escape')
+        await closeSettings()
       }
 
       const profileTabs = async (): Promise<void> => {
@@ -415,6 +421,9 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
 
       const reload = async (): Promise<void> => {
         log('reload')
+        for (const entry of sent) {
+          if ((await userPillCount(page, entry.marker)) === 0) entry.reloadedInFlight = true
+        }
         await page.reload()
         await waitTranscriptLoaded(page)
         if (paused) {
@@ -425,6 +434,20 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           await expect
             .poll(async () => namedComposerVisible(page), { timeout: 60_000, intervals: [500] })
             .toBe(true)
+        }
+      }
+
+      const resendUndelivered = async (): Promise<void> => {
+        const undelivered = page.getByRole('region', { name: '送信に失敗したメッセージ' })
+        for (const entry of sent) {
+          if (!entry.reloadedInFlight) continue
+          const row = undelivered
+            .getByRole('listitem')
+            .filter({ hasText: new RegExp(`${entry.marker}(?![0-9])`) })
+          if ((await row.count()) === 0) continue
+          log(`resend ${entry.marker}`)
+          await row.getByRole('button', { name: '再送' }).click()
+          await expect(row).toHaveCount(0)
         }
       }
 
@@ -483,6 +506,7 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
 
       if (!stoppedEarly) {
         if (paused) await togglePause()
+        await resendUndelivered()
         await settle('final', 120_000)
 
         for (const entry of sent) {
