@@ -472,9 +472,14 @@ async function writeVersion(
     ])
   } catch (error) {
     if (!isConstraintError(error)) throw error
-    assertNotRemoved(await agentRow(call.db, agentId))
+    const current = await agentRow(call.db, agentId)
+    assertNotRemoved(current)
     const replay = await replayed()
     if (replay !== undefined) return replay
+    if (write.rename && current.displayName !== write.rename.expectedDisplayName)
+      throw new TypeError(
+        'fleet_mutation_changed: target display name changed after approval; inspect_agent and propose again',
+      )
     if (/mcp_commit_authorized/u.test(errorText(error)))
       throw new Error('mcp_assignment_invalid: remove or reassign the unavailable MCP selection')
     if (changesProvider) await requireProviderCredential(call.db, settings.model.provider)
