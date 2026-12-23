@@ -631,7 +631,10 @@ const MCP_MODEL_NAME = /^mcp_[a-f0-9]{20}_[a-f0-9]{20}$/u
 export type McpToolDisplayMap = Readonly<Record<string, { serverName: string; remoteName: string }>>
 
 function singleLine(text: string): string {
-  return text.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()
+  return text
+    .normalize('NFKC')
+    .replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\s]+/gu, ' ')
+    .trim()
 }
 
 export function formatToolDisplayName(name: string, mcpTools?: McpToolDisplayMap): string {

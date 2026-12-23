@@ -224,6 +224,17 @@ describe('formatToolDisplayName', () => {
     ).toBe('Linear / search_issues')
   })
 
+  it.each([
+    'search\u3164issues',
+    'search\u200bissues',
+    'ｓｅａｒｃｈ　ｉｓｓｕｅｓ',
+    'search\nissues',
+  ])('shows the look-alike name %j in one plain form', (remoteName) => {
+    expect(
+      formatToolDisplayName(hashName, { [hashName]: { serverName: 'Linear', remoteName } }),
+    ).toBe('Linear / search issues')
+  })
+
   it('hides unknown hashed MCP model names behind a generic label', () => {
     expect(formatToolDisplayName(hashName)).toBe('MCP ツール')
     expect(formatToolDisplayName(hashName, {})).toBe('MCP ツール')
