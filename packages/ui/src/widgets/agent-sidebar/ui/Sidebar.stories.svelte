@@ -106,8 +106,8 @@
     const canvas = within(canvasElement)
     onchanged.mockClear()
     onselect.mockClear()
-    await userEvent.click(canvas.getByRole('button', { name: 'エージェントを検索' }))
-    const search = await canvas.findByRole('searchbox', { name: 'エージェントを検索' })
+    await userEvent.click(canvas.getByRole('button', { name: '検索' }))
+    const search = await canvas.findByRole('searchbox', { name: '検索' })
     await userEvent.type(search, 'research')
     await waitFor(() => expect(canvas.queryAllByText('research').length).toBeGreaterThan(0))
     expect(canvas.queryByText('Kodama')).toBeNull()
@@ -179,14 +179,12 @@
   asChild
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await userEvent.click(canvas.getByRole('button', { name: 'エージェントを検索' }))
-    const search = await canvas.findByRole('searchbox', { name: 'エージェントを検索' })
+    await userEvent.click(canvas.getByRole('button', { name: '検索' }))
+    const search = await canvas.findByRole('searchbox', { name: '検索' })
     await userEvent.type(search, 'メモ鳥')
     await waitFor(() => expect(canvas.queryByText('Kodama')).toBeNull())
     await userEvent.keyboard('{Escape}')
-    await waitFor(() =>
-      expect(canvas.queryByRole('searchbox', { name: 'エージェントを検索' })).toBeNull(),
-    )
+    await waitFor(() => expect(canvas.queryByRole('searchbox', { name: '検索' })).toBeNull())
     await expect(canvas.getByRole('button', { name: /^メイン Kodama/ })).toBeVisible()
   }}
 >

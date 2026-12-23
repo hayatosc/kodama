@@ -75,8 +75,8 @@
   let editName = $state('')
   let editInstructions = $state('')
   let saving = $state(false)
-  let scrollBox: HTMLDivElement | undefined = $state()
-  let composerBox: HTMLTextAreaElement | undefined = $state()
+  let scrollBox: HTMLDivElement | null = $state(null)
+  let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
   let followingLatest = $state(true)
   let pageVisible = $state(
