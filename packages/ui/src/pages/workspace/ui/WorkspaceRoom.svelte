@@ -29,6 +29,7 @@
     restoreWorkspace,
     retryWorkspaceTurn,
     sendWorkspaceMessage,
+    setWorkspaceMemberParticipation,
     stopWorkspace,
     updateWorkspace,
   } from '../api/workspace.remote.js'
@@ -70,6 +71,7 @@
   const draft = $derived(room.draft(workspaceId))
   let sending = $state(false)
   let pickerOpen = $state(false)
+  let everyone = $state(false)
   let detailsOpen = $state(false)
   let editOpen = $state(false)
   let editName = $state('')
@@ -87,6 +89,7 @@
         requestId: string
         content: string
         mentions: string[]
+        everyone: boolean
         replyToMessageId?: string
       }
     | undefined
@@ -229,10 +232,12 @@
     content: string,
     mentions: string[],
     replyToMessageId: string | undefined,
+    everyone: boolean,
   ): string {
     if (
       pendingSend !== undefined &&
       pendingSend.content === content &&
+      pendingSend.everyone === everyone &&
       pendingSend.replyToMessageId === replyToMessageId &&
       pendingSend.mentions.length === mentions.length &&
       pendingSend.mentions.every((id, index) => id === mentions[index])
@@ -244,6 +249,7 @@
       requestId,
       content,
       mentions,
+      everyone,
       ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
     }
     return requestId
@@ -254,20 +260,27 @@
     if (sending || archived || room.workspaceId !== id) return
     const content = draft.trim()
     if (content.length === 0) return
-    const mentions = forcedMention === undefined ? room.mentions(id) : [forcedMention]
-    const replyTarget = room.replyTarget(id)
+    const mentions = everyone
+      ? []
+      : forcedMention === undefined
+        ? room.mentions(id)
+        : [forcedMention]
+    const replyTarget = everyone ? undefined : room.replyTarget(id)
     const replyToAgent = replyTarget?.actor.kind === 'agent'
+    const eligibleMembers = activeMembers.filter((member) => member.participation !== 'mentioned')
     if (
+      !everyone &&
       forcedMention === undefined &&
       mentions.length === 0 &&
       !replyToAgent &&
-      activeMembers.length > 1
+      activeMembers.length > 0 &&
+      eligibleMembers.length === 0
     ) {
       pickerOpen = true
       return
     }
     const replyToMessageId = replyTarget?.messageId
-    const requestId = requestIdFor(content, mentions, replyToMessageId)
+    const requestId = requestIdFor(content, mentions, replyToMessageId, everyone)
     sending = true
     pickerOpen = false
     try {
@@ -276,12 +289,21 @@
         requestId,
         content,
         ...(mentions.length > 0 ? { mentions } : {}),
+        ...(everyone ? { everyone: true } : {}),
         ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
       })
       if (pendingSend?.requestId === requestId) pendingSend = undefined
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
+      for (const turn of result.cancelledTurns ?? []) {
+        room.applyEvent({ type: 'turn', workspaceId: id, turn })
+      }
+      if (result.needsMemberSelection) {
+        pickerOpen = true
+        return
+      }
       room.setDraft(id, '')
+      everyone = false
       room.setMentions(id, [])
       room.setReplyTarget(id, undefined)
     } catch (error) {
@@ -423,6 +445,32 @@
     }
   }
 
+  async function saveParticipation(
+    agentId: string,
+    participation: 'proactive' | 'normal' | 'quiet' | 'mentioned',
+  ): Promise<void> {
+    const id = workspaceId
+    if (workspace === undefined || saving) return
+    saving = true
+    try {
+      const updated = await setWorkspaceMemberParticipation({
+        workspaceId: id,
+        requestId: crypto.randomUUID(),
+        agentId,
+        participation,
+      })
+      room.setWorkspace(updated)
+      onupdated?.()
+    } catch (error) {
+      toast('参加スタイルを変更できませんでした', {
+        description: formatFailureReason(error),
+        variant: 'destructive',
+      })
+    } finally {
+      saving = false
+    }
+  }
+
   function removeMember(agentId: string): void {
     if (workspace === undefined) return
     const next = workspace.members.map((member) => member.agentId).filter((id) => id !== agentId)
@@ -494,6 +542,9 @@
 
       <section class="flex flex-col gap-2">
         <h2 class="text-xs font-normal text-muted-foreground">メンバー</h2>
+        <p class="px-1 text-xs/5 text-muted-foreground">
+          積極的は自発的に参加、通常は標準、控えめは明確に関連する時のみ、指名時のみは指名された時だけ返信します。
+        </p>
         <ul class="flex flex-col gap-1">
           {#each workspace.members as member (member.agentId)}
             {const info = $derived(agentLook(member.agentId))}
@@ -509,6 +560,23 @@
                       : '利用不可'}
                 </span>
               </span>
+              <select
+                class="h-8 max-w-24 rounded-lg border bg-background px-2 text-xs text-muted-foreground disabled:opacity-50"
+                aria-label={`${member.displayName} の参加スタイル`}
+                value={member.participation}
+                disabled={saving || archived}
+                onchange={(event) =>
+                  void saveParticipation(
+                    member.agentId,
+                    event.currentTarget.value as 'proactive' | 'normal' | 'quiet' | 'mentioned',
+                  )
+                }
+              >
+                <option value="proactive">積極的</option>
+                <option value="normal">通常</option>
+                <option value="quiet">控えめ</option>
+                <option value="mentioned">指名時のみ</option>
+              </select>
               {#if workspace.members.length > 1 && !archived}
                 <Button
                   variant="ghost"
@@ -642,7 +710,9 @@
                         </p>
                       {/if}
                       {#if message.actor.kind === 'operator'}
-                        {#if message.mentions.length > 0}
+                        {#if message.everyone}
+                          <p class="max-w-3/4 truncate text-xs text-muted-foreground">宛先: 全員</p>
+                        {:else if message.mentions.length > 0}
                           <p class="max-w-3/4 truncate text-xs text-muted-foreground">
                             宛先: {mentionNames(message.mentions)}
                           </p>
@@ -699,7 +769,9 @@
                             </Message>
                           {:else if turn.state === 'running'}
                             <Message role="thinking" typing>
-                              {info.member.displayName} が返信中…
+                              {turn.optional
+                                ? `${info.member.displayName} が補足を検討中…`
+                                : `${info.member.displayName} が返信中…`}
                             </Message>
                           {/if}
                           {#if turn.state === 'running'}
@@ -714,6 +786,10 @@
                             </Button>
                           {/if}
                         </div>
+                      {:else if turn.declined}
+                        <p class="text-xs text-muted-foreground">
+                          {info.member.displayName} は追加の補足を辞退しました。
+                        </p>
                       {:else if turn.state === 'failed'}
                         <div
                           class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
@@ -800,24 +876,46 @@
           {/if}
           {#if workspace !== undefined && workspace.members.length > 1 && !pickerOpen}
             <div class="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {#each workspace.members as member (member.agentId)}
-                {const info = $derived(agentLook(member.agentId))}
-                <button
-                  type="button"
-                  aria-pressed={mentions.includes(member.agentId)}
-                  class={cn(
-                    'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
-                    mentions.includes(member.agentId)
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
-                  )}
-                  disabled={member.status !== 'active'}
-                  onclick={() => toggleMention(member.agentId)}
-                >
-                  <AgentAvatar {...info.look} size={20} badge={false} />
-                  <span class="truncate">{member.displayName}</span>
-                </button>
-              {/each}
+              <button
+                type="button"
+                aria-pressed={everyone}
+                class={cn(
+                  'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
+                  everyone
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                )}
+                onclick={() => {
+                  everyone = !everyone
+                  if (everyone) {
+                    room.setMentions(workspaceId, [])
+                    room.setReplyTarget(workspaceId, undefined)
+                  }
+                }}
+              >
+                <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                全員
+              </button>
+              {#if !everyone}
+                {#each workspace.members as member (member.agentId)}
+                  {const info = $derived(agentLook(member.agentId))}
+                  <button
+                    type="button"
+                    aria-pressed={mentions.includes(member.agentId)}
+                    class={cn(
+                      'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
+                      mentions.includes(member.agentId)
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                    )}
+                    disabled={member.status !== 'active'}
+                    onclick={() => toggleMention(member.agentId)}
+                  >
+                    <AgentAvatar {...info.look} size={20} badge={false} />
+                    <span class="truncate">{member.displayName}</span>
+                  </button>
+                {/each}
+              {/if}
             </div>
           {/if}
           {#if pickerOpen}

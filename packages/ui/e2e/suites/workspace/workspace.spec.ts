@@ -1,5 +1,11 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { ensureWorkspace, fakeControl, waitIdle, waitTranscriptLoaded } from '../../support/boot.ts'
+import {
+  ensureWorkspace,
+  fakeControl,
+  fakeState,
+  waitIdle,
+  waitTranscriptLoaded,
+} from '../../support/boot.ts'
 
 const FAKE_KEY = 'sk-fake-e2e-key-0123456789'
 
@@ -117,6 +123,111 @@ test.describe.serial('Workspace acceptance', () => {
     await waitIdle(page)
     await expect(page.getByText('研究メンバー', { exact: true }).first()).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('practical-desktop.png') })
+    await phone
+      .getByRole('link', { name: new RegExp(workspaceName) })
+      .first()
+      .click()
+    await expect(phone.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+      timeout: 60_000,
+    })
+    await expect(phone.getByText(/レビュー担当です。/).first()).toBeVisible({ timeout: 60_000 })
+    const latestPhone = phone.getByRole('button', { name: '最新へ' })
+    if (await latestPhone.isVisible().catch(() => false)) await latestPhone.click()
+    await phone.screenshot({ path: test.info().outputPath('practical-phone.png') })
+    await phone.getByRole('button', { name: 'メンバーと詳細' }).click()
+    const drawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
+    await expect(drawer).toBeVisible()
+    await phone.screenshot({ path: test.info().outputPath('members-phone.png') })
+    await phone.getByRole('button', { name: '閉じる' }).click()
+  })
+
+  test('supports participation styles, selector routing, multi-mention and everyone', async () => {
+    test.setTimeout(300_000)
+    const membersPanel = page.getByRole('complementary')
+    const researchStyle = membersPanel.getByLabel('research の参加スタイル')
+    const reviewerStyle = membersPanel.getByLabel('reviewer の参加スタイル')
+    await researchStyle.selectOption('proactive')
+    await expect(researchStyle).toHaveValue('proactive')
+    await reviewerStyle.selectOption('quiet')
+    await expect(reviewerStyle).toHaveValue('quiet')
+
+    await fakeControl({
+      reset: true,
+      selectorPrimary: 'research',
+      selectorOptional: 'reviewer',
+      optionalDecline: true,
+    })
+    try {
+      await sendMessage(page, '次に確認すべき点は何ですか？')
+      await expect(
+        page.getByText(/調査担当です。次に確認すべき点は何ですか？/).first(),
+      ).toBeVisible({ timeout: 60_000 })
+      await expect(page.getByText('reviewer は追加の補足を辞退しました。')).toBeVisible({
+        timeout: 60_000,
+      })
+      await waitIdle(page)
+      const routed = await fakeState()
+      expect(routed.calls.filter((call) => call.kind === 'selector')).toHaveLength(1)
+
+      const researchChip = page.getByRole('button', { name: 'research', exact: true })
+      const reviewerChip = page.getByRole('button', { name: 'reviewer', exact: true })
+      await researchChip.click()
+      await reviewerChip.click()
+      await sendMessage(page, 'この計画の弱点とレビュー観点をまとめて挙げてください。')
+      await expect(page.getByText('宛先: @research @reviewer')).toBeVisible({ timeout: 60_000 })
+      await expect(
+        page
+          .getByText(/調査担当です。この計画の弱点とレビュー観点をまとめて挙げてください。/)
+          .first(),
+      ).toBeVisible({ timeout: 60_000 })
+      await expect(
+        page
+          .getByText(/レビュー担当です。この計画の弱点とレビュー観点をまとめて挙げてください。/)
+          .first(),
+      ).toBeVisible({ timeout: 60_000 })
+      await waitIdle(page)
+
+      await page.getByRole('button', { name: '全員', exact: true }).click()
+      await sendMessage(page, '全員で次の手順を確認してください。')
+      await expect(page.getByText('宛先: 全員').first()).toBeVisible({ timeout: 60_000 })
+      await expect(
+        page.getByText(/調査担当です。全員で次の手順を確認してください。/).first(),
+      ).toBeVisible({ timeout: 60_000 })
+      await expect(
+        page.getByText(/レビュー担当です。全員で次の手順を確認してください。/).first(),
+      ).toBeVisible({ timeout: 60_000 })
+      await waitIdle(page)
+      const latestDesktop = page.getByRole('button', { name: '最新へ' })
+      if (await latestDesktop.isVisible().catch(() => false)) await latestDesktop.click()
+      await page.screenshot({ path: test.info().outputPath('participation-desktop.png') })
+      await expect(phone.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+        timeout: 60_000,
+      })
+      await expect(phone.getByText('宛先: 全員').first()).toBeVisible({ timeout: 60_000 })
+      const latestPhone = phone.getByRole('button', { name: '最新へ' })
+      if (await latestPhone.isVisible().catch(() => false)) await latestPhone.click()
+      await phone.screenshot({ path: test.info().outputPath('participation-phone.png') })
+    } finally {
+      await fakeControl({ reset: true }).catch(() => {})
+    }
+  })
+
+  test('shows composing state and stops a running reply', async () => {
+    test.setTimeout(300_000)
+    await fakeControl({ reset: true, hold: true })
+    try {
+      await sendMessage(page, '停止テストです。', 'research')
+      await expect(page.getByText('research が返信中…')).toBeVisible({ timeout: 60_000 })
+      await page.getByRole('button', { name: 'research の返信を停止' }).click()
+      await expect(page.getByText('research の返信を停止しました。')).toBeVisible({
+        timeout: 60_000,
+      })
+      await fakeControl({ hold: false })
+      await waitIdle(page)
+      await expect(page.getByText(/調査担当です。停止テストです。/)).toHaveCount(0)
+    } finally {
+      await fakeControl({ reset: true }).catch(() => {})
+    }
   })
 
   test('reloads history and keeps rooms isolated while streaming and reconnecting', async () => {
@@ -228,7 +339,12 @@ test.describe.serial('Workspace acceptance', () => {
       .click()
     await phone.getByRole('button', { name: 'メンバーと詳細' }).click()
     await expect(phone.getByRole('dialog', { name: 'メンバーと詳細' })).toBeVisible()
-    await expect(phone.getByText('reviewer', { exact: true }).first()).toBeVisible()
+    const drawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
+    await expect(drawer.getByText('reviewer', { exact: true }).first()).toBeVisible()
+    await drawer.getByLabel('reviewer の参加スタイル').selectOption('mentioned')
+    await expect(drawer.getByLabel('reviewer の参加スタイル')).toHaveValue('mentioned')
+    await drawer.getByLabel('reviewer の参加スタイル').selectOption('quiet')
+    await expect(drawer.getByLabel('reviewer の参加スタイル')).toHaveValue('quiet')
     await phone.getByRole('button', { name: '閉じる' }).click()
     await sendMessage(phone, 'スマホからの確認です。', 'research')
     await expect

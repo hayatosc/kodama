@@ -21,6 +21,9 @@ interface ProviderState {
   hold: boolean
   failNext401: number
   chunkDelayMs: number
+  selectorPrimary?: string
+  selectorOptional?: string | null
+  optionalDecline: boolean
   nextId: number
   calls: CallRecord[]
 }
@@ -30,6 +33,7 @@ const state: ProviderState = {
   hold: false,
   failNext401: 0,
   chunkDelayMs: 0,
+  optionalDecline: false,
   nextId: 1,
   calls: [],
 }
@@ -850,6 +854,9 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       releaseHold()
       state.failNext401 = 0
       state.chunkDelayMs = 0
+      state.selectorPrimary = undefined
+      state.selectorOptional = undefined
+      state.optionalDecline = false
       state.calls.length = 0
       sharedCaptures.clear()
     }
@@ -866,11 +873,25 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     if ('chunkDelayMs' in control && typeof control.chunkDelayMs === 'number') {
       state.chunkDelayMs = Math.min(30_000, Math.max(0, control.chunkDelayMs))
     }
+    if ('selectorPrimary' in control) {
+      state.selectorPrimary =
+        typeof control.selectorPrimary === 'string' ? control.selectorPrimary : undefined
+    }
+    if ('selectorOptional' in control) {
+      state.selectorOptional =
+        typeof control.selectorOptional === 'string' ? control.selectorOptional : null
+    }
+    if ('optionalDecline' in control && typeof control.optionalDecline === 'boolean') {
+      state.optionalDecline = control.optionalDecline
+    }
     sendJson(res, 200, {
       delayMs: state.delayMs,
       hold: state.hold,
       failNext401: state.failNext401,
       chunkDelayMs: state.chunkDelayMs,
+      selectorPrimary: state.selectorPrimary ?? null,
+      selectorOptional: state.selectorOptional === undefined ? 'auto' : state.selectorOptional,
+      optionalDecline: state.optionalDecline,
       calls: state.calls.length,
     })
     return
@@ -881,6 +902,9 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       hold: state.hold,
       failNext401: state.failNext401,
       chunkDelayMs: state.chunkDelayMs,
+      selectorPrimary: state.selectorPrimary ?? null,
+      selectorOptional: state.selectorOptional === undefined ? 'auto' : state.selectorOptional,
+      optionalDecline: state.optionalDecline,
       calls: state.calls,
     })
     return
@@ -963,6 +987,68 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       return
     }
     record.status = 'completed'
+    const decodedText = allDecodedStrings(parsed).join('\n')
+    if (decodedText.includes('You are a routing selector for a group Workspace conversation.')) {
+      record.kind = 'selector'
+      let candidates: Array<{ agentId: string; displayName: string; participation?: string }> = []
+      try {
+        const payload: unknown = JSON.parse(record.lastUserText)
+        if (
+          typeof payload === 'object' &&
+          payload !== null &&
+          'candidates' in payload &&
+          Array.isArray(payload.candidates)
+        ) {
+          candidates = payload.candidates.filter(
+            (
+              candidate,
+            ): candidate is { agentId: string; displayName: string; participation?: string } =>
+              typeof candidate === 'object' &&
+              candidate !== null &&
+              'agentId' in candidate &&
+              typeof candidate.agentId === 'string' &&
+              'displayName' in candidate &&
+              typeof candidate.displayName === 'string',
+          )
+        }
+      } catch {}
+      const matchCandidate = (value: string | undefined) =>
+        value === undefined
+          ? undefined
+          : candidates.find(
+              (candidate) =>
+                candidate.agentId === value ||
+                candidate.displayName.toLowerCase() === value.toLowerCase(),
+            )
+      const primary =
+        matchCandidate(state.selectorPrimary) ??
+        candidates.find((candidate) => candidate.participation === 'proactive') ??
+        candidates[0]
+      const optional =
+        state.selectorOptional === null
+          ? undefined
+          : (matchCandidate(state.selectorOptional ?? undefined) ??
+            candidates.find(
+              (candidate) =>
+                candidate.agentId !== primary?.agentId && candidate.participation !== 'mentioned',
+            ))
+      if (primary === undefined) {
+        sse(res, 'not json', record.id)
+        return
+      }
+      sse(
+        res,
+        JSON.stringify({
+          primaryAgentId: primary.agentId,
+          optionalAgentId:
+            optional === undefined || optional.agentId === primary.agentId
+              ? null
+              : optional.agentId,
+        }),
+        record.id,
+      )
+      return
+    }
     let emission =
       step === 0
         ? (curatedEmissionFor(toolNames, record.lastUserText) ??
@@ -1010,11 +1096,25 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       return
     }
     if (step === 0) {
-      const decoded = allDecodedStrings(parsed).join('\n')
-      const name = /Your current name is "([^"]+)"/.exec(decoded)?.[1]
-      const owner = /^Operator message \(owner\):\n([\s\S]*)$/
-        .exec(record.lastUserText)?.[1]
-        ?.trim()
+      const name = /Your current name is "([^"]+)"/.exec(decodedText)?.[1]
+      const optional = decodedText.includes(
+        'You are an optional contributor writing after another member answered.',
+      )
+      const ownerText =
+        /^Operator message \(owner\):\n([\s\S]*)$/.exec(record.lastUserText)?.[1] ??
+        record.userTexts
+          .map((text) => /^Operator message \(owner\):\n([\s\S]*)$/.exec(text)?.[1])
+          .findLast((text) => text !== undefined)
+      const owner = ownerText?.trim()
+      if (name !== undefined && optional) {
+        record.kind = 'text'
+        const excerpt = (owner ?? record.lastUserText).replace(/\s+/g, ' ').slice(0, 80)
+        const reply = state.optionalDecline
+          ? '[[no_add]]'
+          : `補足担当です。${excerpt} について、別の観点から確認しました。`
+        sse(res, reply, record.id)
+        return
+      }
       if (name !== undefined && owner !== undefined && owner.length > 0) {
         record.kind = 'text'
         const excerpt = owner.replace(/\s+/g, ' ').slice(0, 80)

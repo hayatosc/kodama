@@ -85,8 +85,283 @@
     return room
   }
 
+  function participationRoom() {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '研究メンバー',
+        status: 'active',
+        members: [
+          {
+            agentId: researchId,
+            displayName: 'research',
+            status: 'active',
+            participation: 'proactive',
+          },
+          {
+            agentId: reviewerId,
+            displayName: 'reviewer',
+            status: 'active',
+            participation: 'quiet',
+          },
+        ],
+        revision: 4,
+        lastMessageSeq: 4,
+        unreadCount: 0,
+        working: false,
+        createdAt: 1,
+        updatedAt: 2,
+        instructions: '根拠を添えて簡潔に返す。',
+      },
+      messages: [
+        {
+          seq: 1,
+          messageId: 'm1',
+          requestId: 'r1',
+          actor: { kind: 'operator' },
+          content: 'この計画の弱点とレビュー観点を挙げてください。',
+          mentions: [researchId, reviewerId],
+          createdAt: 1,
+        },
+        {
+          seq: 2,
+          messageId: 'm2',
+          requestId: 'r2',
+          actor: { kind: 'agent', agentId: researchId, displayName: 'research' },
+          content: '計測の前提が未定義です。まず評価指標を決める必要があります。',
+          mentions: [],
+          replyToMessageId: 'm1',
+          createdAt: 2,
+        },
+        {
+          seq: 3,
+          messageId: 'm3',
+          requestId: 'r3',
+          actor: { kind: 'operator' },
+          content: '全員で方針を確認してください。',
+          mentions: [],
+          everyone: true,
+          createdAt: 3,
+        },
+        {
+          seq: 4,
+          messageId: 'm4',
+          requestId: 'r4',
+          actor: { kind: 'agent', agentId: reviewerId, displayName: 'reviewer' },
+          content: '評価指標は先に固定し、再現手順も併記しましょう。',
+          mentions: [],
+          replyToMessageId: 'm3',
+          createdAt: 4,
+        },
+      ],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId: researchId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+          resultMessageId: 'm2',
+        },
+        {
+          turnId: 't2',
+          messageId: 'm1',
+          agentId: reviewerId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+        },
+        {
+          turnId: 't3',
+          messageId: 'm3',
+          agentId: reviewerId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 3,
+          resultMessageId: 'm4',
+        },
+      ],
+      readPosition: 4,
+    })
+    return room
+  }
+
+  function composingRoom() {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '研究メンバー',
+        status: 'active',
+        members: [
+          {
+            agentId: researchId,
+            displayName: 'research',
+            status: 'active',
+            participation: 'normal',
+          },
+          {
+            agentId: reviewerId,
+            displayName: 'reviewer',
+            status: 'active',
+            participation: 'normal',
+          },
+        ],
+        revision: 5,
+        lastMessageSeq: 1,
+        unreadCount: 0,
+        working: true,
+        createdAt: 1,
+        updatedAt: 2,
+        instructions: '根拠を添えて簡潔に返す。',
+      },
+      messages: [
+        {
+          seq: 1,
+          messageId: 'm1',
+          requestId: 'r1',
+          actor: { kind: 'operator' },
+          content: 'この計画の弱点を挙げてください。',
+          mentions: [],
+          createdAt: 1,
+        },
+      ],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId: researchId,
+          state: 'running',
+          attempt: 1,
+          createdAt: 1,
+          startedAt: 2,
+        },
+        {
+          turnId: 't2',
+          messageId: 'm1',
+          agentId: reviewerId,
+          state: 'running',
+          attempt: 1,
+          createdAt: 1,
+          startedAt: 2,
+          optional: true,
+        },
+      ],
+      readPosition: 1,
+    })
+    return room
+  }
+
+  function declinedRoom() {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '研究メンバー',
+        status: 'active',
+        members: [
+          {
+            agentId: researchId,
+            displayName: 'research',
+            status: 'active',
+            participation: 'normal',
+          },
+          {
+            agentId: reviewerId,
+            displayName: 'reviewer',
+            status: 'active',
+            participation: 'normal',
+          },
+        ],
+        revision: 7,
+        lastMessageSeq: 3,
+        unreadCount: 0,
+        working: false,
+        createdAt: 1,
+        updatedAt: 2,
+        instructions: '根拠を添えて簡潔に返す。',
+      },
+      messages: [
+        {
+          seq: 1,
+          messageId: 'm1',
+          requestId: 'r1',
+          actor: { kind: 'operator' },
+          content: '全員で方針を確認してください。',
+          mentions: [],
+          everyone: true,
+          createdAt: 1,
+        },
+        {
+          seq: 2,
+          messageId: 'm2',
+          requestId: 'r2',
+          actor: { kind: 'agent', agentId: researchId, displayName: 'research' },
+          content: 'まず評価指標を固定する方針で進めましょう。',
+          mentions: [],
+          replyToMessageId: 'm1',
+          createdAt: 2,
+        },
+        {
+          seq: 3,
+          messageId: 'm3',
+          requestId: 'r3',
+          actor: { kind: 'operator' },
+          content: '追加の調査をお願いします。',
+          mentions: [researchId],
+          createdAt: 3,
+        },
+      ],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId: researchId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+          resultMessageId: 'm2',
+        },
+        {
+          turnId: 't2',
+          messageId: 'm1',
+          agentId: reviewerId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+          optional: true,
+          declined: true,
+        },
+        {
+          turnId: 't3',
+          messageId: 'm3',
+          agentId: researchId,
+          state: 'cancelled',
+          attempt: 1,
+          createdAt: 3,
+        },
+      ],
+      readPosition: 3,
+    })
+    return room
+  }
+
   const activeRoom = roomFor('active')
   const archivedRoom = roomFor('archived')
+  const participation = participationRoom()
+  const composing = composingRoom()
+  const declined = declinedRoom()
 </script>
 
 <Story name="Default" asChild>
@@ -98,5 +373,23 @@
 <Story name="Archived" asChild>
   <div class="h-dvh">
     <WorkspaceRoom {workspaceId} room={archivedRoom} agents={[]} />
+  </div>
+</Story>
+
+<Story name="ParticipationAndMentions" asChild>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={participation} agents={[]} />
+  </div>
+</Story>
+
+<Story name="ComposingAndStop" asChild>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={composing} agents={[]} />
+  </div>
+</Story>
+
+<Story name="DeclinedAndStopped" asChild>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={declined} agents={[]} />
   </div>
 </Story>

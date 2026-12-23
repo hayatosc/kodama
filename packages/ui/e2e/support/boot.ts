@@ -172,6 +172,9 @@ export interface FakeState {
   hold: boolean
   failNext401: number
   chunkDelayMs: number
+  selectorPrimary: string | null
+  selectorOptional: string | null
+  optionalDecline: boolean
   calls: FakeCall[]
 }
 
@@ -180,6 +183,9 @@ export async function fakeControl(control: {
   hold?: boolean
   failNext401?: number
   chunkDelayMs?: number
+  selectorPrimary?: string | null
+  selectorOptional?: string | null
+  optionalDecline?: boolean
   reset?: boolean
 }): Promise<void> {
   const res = await fetch(`http://127.0.0.1:${FAKE_PORT}/__control`, {
@@ -268,6 +274,12 @@ export async function fakeState(): Promise<FakeState> {
   const failNext401 = 'failNext401' in parsed ? parsed.failNext401 : undefined
   const chunkDelayMsRaw = 'chunkDelayMs' in parsed ? parsed.chunkDelayMs : undefined
   const chunkDelayMs = chunkDelayMsRaw === undefined ? 0 : chunkDelayMsRaw
+  const selectorPrimaryRaw = 'selectorPrimary' in parsed ? parsed.selectorPrimary : undefined
+  const selectorPrimary = typeof selectorPrimaryRaw === 'string' ? selectorPrimaryRaw : null
+  const selectorOptionalRaw = 'selectorOptional' in parsed ? parsed.selectorOptional : undefined
+  const selectorOptional = typeof selectorOptionalRaw === 'string' ? selectorOptionalRaw : null
+  const optionalDeclineRaw = 'optionalDecline' in parsed ? parsed.optionalDecline : undefined
+  const optionalDecline = optionalDeclineRaw === true
   const rawCalls = 'calls' in parsed ? parsed.calls : undefined
   if (
     typeof delayMs !== 'number' ||
@@ -320,5 +332,14 @@ export async function fakeState(): Promise<FakeState> {
       endedAt,
     })
   }
-  return { delayMs, hold, failNext401, chunkDelayMs, calls }
+  return {
+    delayMs,
+    hold,
+    failNext401,
+    chunkDelayMs,
+    selectorPrimary,
+    selectorOptional,
+    optionalDecline,
+    calls,
+  }
 }
