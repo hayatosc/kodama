@@ -110,6 +110,26 @@ const uiBaseImportPatterns = [
   },
 ]
 
+const uiLegacyImports = [
+  {
+    name: 'svelte',
+    importNames: ['getContext', 'setContext', 'hasContext', 'getAllContexts'],
+    message: 'Use `createContext` from `svelte`.',
+  },
+  {
+    name: 'svelte/store',
+    message: 'Use $state in a `.svelte.ts` module.',
+  },
+  {
+    name: 'svelte/legacy',
+    message: 'Use runes.',
+  },
+  {
+    name: '$app/stores',
+    message: 'Use `$app/state`.',
+  },
+]
+
 export default defineConfig({
   fmt: {
     semi: false,
@@ -176,6 +196,7 @@ export default defineConfig({
       'typescript/no-unsafe-type-assertion': 'error',
       'typescript/no-unnecessary-type-assertion': 'error',
       'typescript/consistent-type-imports': 'error',
+      'typescript/no-deprecated': 'error',
       'typescript/no-floating-promises': 'error',
       'typescript/no-non-null-assertion': 'error',
       'vite-plus/prefer-vite-plus-imports': 'error',
@@ -189,6 +210,10 @@ export default defineConfig({
       {
         name: 'better-tailwindcss',
         specifier: './packages/ui/tools/oxlint-tailwindcss-svelte.js',
+      },
+      {
+        name: 'kodama-svelte',
+        specifier: './packages/ui/tools/oxlint-svelte.js',
       },
       {
         name: 'vite-plus',
@@ -232,6 +257,7 @@ export default defineConfig({
                   importNames: ['onMount', 'onDestroy'],
                   message: 'Use {@attach} or #shared/lib/effects/ (useMount, watch).',
                 },
+                ...uiLegacyImports,
               ],
               patterns: [...uiBaseImportPatterns, testingImportPattern],
             },
@@ -247,6 +273,11 @@ export default defineConfig({
               message: 'Use the cleanup function returned by `on` from `svelte/events`.',
             },
           ],
+          'kodama-svelte/no-state-write-in-effect': 'error',
+          'kodama-svelte/no-const-tag': 'error',
+          'kodama-svelte/no-class-directive': 'error',
+          'kodama-svelte/no-use-directive': 'error',
+          'kodama-svelte/no-interpolated-style': 'error',
           'better-tailwindcss/no-duplicate-classes': ['error', tailwindLintOptions],
           'better-tailwindcss/no-conflicting-classes': ['error', tailwindLintOptions],
           'better-tailwindcss/no-deprecated-classes': ['error', tailwindLintOptions],
@@ -334,6 +365,7 @@ export default defineConfig({
           'no-restricted-imports': [
             'error',
             {
+              paths: uiLegacyImports,
               patterns: uiBaseImportPatterns,
             },
           ],
