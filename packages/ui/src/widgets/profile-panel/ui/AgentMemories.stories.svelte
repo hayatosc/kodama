@@ -7,6 +7,7 @@
   const forget = fn(async () => {})
   const more = fn()
   const revise = fn(async () => true)
+  let current = $state.raw(memories)
   const { Story } = defineMeta({
     title: 'Kodama/AgentMemories',
     component: AgentMemories,
@@ -98,6 +99,39 @@
     await waitFor(() => expect(canvas.queryByRole('textbox', { name: '記憶の内容' })).toBeNull())
   }}
 />
+<Story
+  name="Correct a memory that changed meanwhile"
+  beforeEach={() => {
+    current = memories
+    revise.mockClear()
+  }}
+  asChild
+  play={async ({ canvas }) => {
+    const [pencil] = canvas.getAllByRole('button', { name: 'この記憶を編集' })
+    if (!pencil) throw new Error('Missing edit button')
+    await userEvent.click(pencil)
+    const field = await canvas.findByRole('textbox', { name: '記憶の内容' })
+    await userEvent.clear(field)
+    await userEvent.type(field, '発表は 11/8 に変更')
+    await expect(canvas.queryByRole('button', { name: '上書き保存' })).toBeNull()
+    current = memories.map((memory, index) =>
+      index === 0 ? { ...memory, content: '発表は 11/9 に変更' } : memory,
+    )
+    const overwrite = await canvas.findByRole('button', { name: '上書き保存' })
+    await expect(canvas.getByText('発表は 11/9 に変更')).toBeVisible()
+    await expect(field).toHaveValue('発表は 11/8 に変更')
+    await userEvent.click(overwrite)
+    await waitFor(() =>
+      expect(revise).toHaveBeenCalledWith({
+        memoryId: memories[0]?.memoryId,
+        content: '発表は 11/8 に変更',
+        expected: '発表は 11/9 に変更',
+      }),
+    )
+  }}
+>
+  <AgentMemories memories={current} onrevise={revise} />
+</Story>
 <Story
   name="Empty"
   args={{ memories: [] }}

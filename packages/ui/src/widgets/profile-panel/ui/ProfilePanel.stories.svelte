@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, fn, userEvent, waitFor } from 'storybook/test'
+  import { expect, fn, screen, userEvent, waitFor } from 'storybook/test'
   import {
     activity,
     agents,
@@ -23,7 +23,10 @@
   const retryMemory = fn()
   const stopMemory = fn()
   const viewMemory = fn(() => stopMemory)
+  const revise = fn(async () => true)
   let shown = $state.raw(agent)
+  let memoryState = $state<'ready' | 'error'>('ready')
+  let sheetOpen = $state(true)
 
   const { Story } = defineMeta({
     title: 'Kodama/ProfilePanel',
@@ -67,7 +70,7 @@
 
 <Story
   name="Memory unavailable"
-  args={{ memoryState: 'error', retryMemory, onmemoryopen: viewMemory }}
+  args={{ memories: [], memoryState: 'error', retryMemory, onmemoryopen: viewMemory }}
   beforeEach={() => {
     retryMemory.mockClear()
     stopMemory.mockClear()
@@ -159,6 +162,100 @@
     },
   }}
 />
+
+<Story
+  name="Keep a correction when refreshing fails"
+  beforeEach={() => {
+    memoryState = 'ready'
+  }}
+  asChild
+  play={async ({ canvas }) => {
+    const [pencil] = canvas.getAllByRole('button', { name: 'この記憶を編集' })
+    if (!pencil) throw new Error('Missing edit button')
+    await userEvent.click(pencil)
+    const field = await canvas.findByRole('textbox', { name: '記憶の内容' })
+    await waitFor(() => expect(field).toHaveFocus())
+    await userEvent.type(field, ' 書きかけ')
+    memoryState = 'error'
+    await expect(await canvas.findByText('記憶を読み込めませんでした')).toBeVisible()
+    await userEvent.keyboard('の続き')
+    await expect(canvas.getByRole('textbox', { name: '記憶の内容' })).toHaveValue(
+      `${memories[0]?.content} 書きかけの続き`,
+    )
+  }}
+>
+  <div class="flex h-dvh justify-end">
+    {#if agent}
+      <ProfilePanel
+        {agent}
+        {providers}
+        {models}
+        {tools}
+        tasks={[]}
+        activity={[]}
+        {memories}
+        {memoryState}
+        tab="memory"
+        onrevise={revise}
+      />
+    {/if}
+  </div>
+</Story>
+
+<Story
+  name="Keep corrections when the sheet closes"
+  beforeEach={() => {
+    sheetOpen = true
+    revise.mockClear()
+  }}
+  asChild
+  play={async () => {
+    const pencils = await screen.findAllByRole('button', { name: 'この記憶を編集' })
+    const [first, second] = pencils
+    if (!first || !second) throw new Error('Missing edit button')
+    await userEvent.click(first)
+    await userEvent.type(await screen.findByRole('textbox', { name: '記憶の内容' }), ' 一つ目')
+    await userEvent.click(second)
+    await waitFor(() =>
+      expect(screen.getAllByRole('textbox', { name: '記憶の内容' })).toHaveLength(2),
+    )
+    sheetOpen = false
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    sheetOpen = true
+    const fields = await screen.findAllByRole('textbox', { name: '記憶の内容' })
+    await expect(fields).toHaveLength(2)
+    await expect(fields[0]).toHaveValue(`${memories[0]?.content} 一つ目`)
+    const [save] = screen.getAllByRole('button', { name: '保存' })
+    if (!save) throw new Error('Missing save button')
+    await userEvent.click(save)
+    await waitFor(() =>
+      expect(revise).toHaveBeenCalledWith({
+        memoryId: memories[0]?.memoryId,
+        content: `${memories[0]?.content} 一つ目`,
+        expected: memories[0]?.content,
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.getAllByRole('textbox', { name: '記憶の内容' })).toHaveLength(1),
+    )
+  }}
+>
+  {#if agent}
+    <ProfilePanel
+      {agent}
+      {providers}
+      {models}
+      {tools}
+      tasks={[]}
+      activity={[]}
+      {memories}
+      tab="memory"
+      presentation="sheet"
+      onrevise={revise}
+      bind:open={sheetOpen}
+    />
+  {/if}
+</Story>
 
 <Story
   name="Tools"

@@ -61,6 +61,9 @@ export function formatMemoryDate(at: number): string {
 }
 
 export type MemoryRevision = { memoryId: string; content: string; expected: string }
+export type MemoryDrafts = Readonly<
+  Record<string, { content: string; expected: string; saving: boolean }>
+>
 
 export function filterMemories(memories: readonly MemoryView[], query: string): MemoryView[] {
   const needle = searchKey(query)

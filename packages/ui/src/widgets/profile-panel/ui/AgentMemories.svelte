@@ -3,6 +3,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import { tick } from 'svelte'
   import { MEMORY_KIND_WORDS } from '#shared/lib/memory.js'
+  import { cn } from '#shared/lib/utils.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -12,6 +13,7 @@
     MEMORY_ORIGIN_WORDS,
     filterMemories,
     formatMemoryDate,
+    type MemoryDrafts,
     type MemoryRevision,
   } from '../model/profile.js'
   import type { MemoryView } from '@kodama/agents/protocol'
@@ -23,6 +25,7 @@
     onrevise,
     onforget,
     query = $bindable(''),
+    drafts = $bindable({}),
     searchInput = $bindable(null),
   }: {
     memories: readonly MemoryView[]
@@ -31,6 +34,7 @@
     onrevise?: ((revision: MemoryRevision) => Promise<boolean>) | undefined
     onforget?: ((memoryId: string) => Promise<void>) | undefined
     query?: string
+    drafts?: MemoryDrafts
     searchInput?: HTMLInputElement | null
   } = $props()
   const shownMemories = $derived(filterMemories(memories, query))
@@ -39,34 +43,39 @@
   let confirming = $state(false)
   let busy = $state(false)
 
-  let editing = $state<MemoryRevision>()
-  let saving = $state(false)
+  function redraft(memoryId: string, change: Partial<MemoryDrafts[string]>): void {
+    const draft = drafts[memoryId]
+    if (draft) drafts = { ...drafts, [memoryId]: { ...draft, ...change } }
+  }
 
   async function edit(memory: MemoryView): Promise<void> {
-    editing = { memoryId: memory.memoryId, content: memory.content, expected: memory.content }
+    drafts = {
+      ...drafts,
+      [memory.memoryId]: { content: memory.content, expected: memory.content, saving: false },
+    }
     await tick()
     document.querySelector<HTMLTextAreaElement>(`#memory-${memory.memoryId}`)?.focus()
   }
 
   async function stopEditing(memoryId: string): Promise<void> {
-    editing = undefined
+    const { [memoryId]: _, ...rest } = drafts
+    drafts = rest
     await tick()
     const pencil = document.querySelector<HTMLButtonElement>(`#edit-${memoryId}`)
     ;(pencil ?? searchInput)?.focus({ preventScroll: true })
   }
 
-  async function revise(event: SubmitEvent): Promise<void> {
-    event.preventDefault()
-    const draft = editing
-    if (!draft || !onrevise || saving) return
+  async function revise({ memoryId, content: expected }: MemoryView): Promise<void> {
+    const draft = drafts[memoryId]
+    if (!draft || !onrevise || draft.saving) return
     const content = draft.content.trim()
     if (!content) return
-    if (content === draft.expected) return stopEditing(draft.memoryId)
-    saving = true
+    if (content === expected) return stopEditing(memoryId)
+    redraft(memoryId, { saving: true })
     try {
-      if (await onrevise({ ...draft, content })) await stopEditing(draft.memoryId)
+      if (await onrevise({ memoryId, content, expected })) await stopEditing(memoryId)
     } finally {
-      saving = false
+      redraft(memoryId, { saving: false })
     }
   }
 
@@ -89,6 +98,13 @@
 {#if shownMemories.length > 0}
   <ul class="flex flex-col divide-y">
     {#each shownMemories as memory (memory.memoryId)}
+      {const draft = $derived(drafts[memory.memoryId])}
+      {const changed = $derived(
+        draft !== undefined &&
+          !draft.saving &&
+          memory.content !== draft.expected &&
+          memory.content !== draft.content.trim(),
+      )}
       <li class="flex min-w-0 items-start gap-2 px-1 py-3">
         <div class="flex min-w-0 flex-1 flex-col gap-1.5 wrap-anywhere">
           <span class="type-xs flex items-center gap-2 text-muted-foreground">
@@ -100,18 +116,27 @@
               </time>
             </span>
           </span>
-          {#if editing?.memoryId === memory.memoryId}
-            <form class="flex flex-col gap-2" onsubmit={revise}>
+          {#if draft}
+            <form
+              class="flex flex-col gap-2"
+              onsubmit={(event) => {
+                event.preventDefault()
+                void revise(memory)
+              }}
+            >
               <Textarea
                 id={`memory-${memory.memoryId}`}
                 aria-label="記憶の内容"
                 maxlength={2000}
                 required
-                readonly={saving}
-                bind:value={editing.content}
+                readonly={draft.saving}
+                bind:value={
+                  () => drafts[memory.memoryId]?.content ?? '',
+                  (content) => redraft(memory.memoryId, { content })
+                }
                 onkeydown={(event) => {
                   if (event.isComposing) return
-                  if (event.key === 'Escape' && !saving) {
+                  if (event.key === 'Escape' && !draft.saving) {
                     event.preventDefault()
                     event.stopPropagation()
                     void stopEditing(memory.memoryId)
@@ -120,6 +145,12 @@
                     event.currentTarget.form?.requestSubmit()
                 }}
               />
+              <div role="status" class={cn('text-xs text-muted-foreground', !changed && 'sr-only')}>
+                {#if changed}
+                  <p>編集中に、この記憶が別の場所で変わりました。現在の内容：</p>
+                  <p class="mt-1 whitespace-pre-wrap text-foreground">{memory.content}</p>
+                {/if}
+              </div>
               {#if memory.origin === 'shared'}
                 <p class="text-xs text-muted-foreground">ほかのエージェントとも共有しています</p>
               {/if}
@@ -127,13 +158,13 @@
                 <Button
                   size="sm"
                   variant="secondary"
-                  disabled={saving}
+                  disabled={draft.saving}
                   onclick={() => void stopEditing(memory.memoryId)}
                 >
                   キャンセル
                 </Button>
-                <Button size="sm" type="submit" disabled={saving || !editing.content.trim()}>
-                  保存
+                <Button size="sm" type="submit" disabled={draft.saving || !draft.content.trim()}>
+                  {changed ? '上書き保存' : '保存'}
                 </Button>
               </div>
             </form>
@@ -143,7 +174,7 @@
             </span>
           {/if}
         </div>
-        {#if onrevise && editing?.memoryId !== memory.memoryId}
+        {#if onrevise && !draft}
           <Button
             id={`edit-${memory.memoryId}`}
             variant="ghost"
@@ -152,13 +183,12 @@
             aria-label="この記憶を編集"
             aria-describedby={`memory-${memory.memoryId}`}
             title="この記憶を編集"
-            disabled={saving}
             onclick={() => void edit(memory)}
           >
             <Pencil class="size-4" aria-hidden="true" strokeWidth={1.75} />
           </Button>
         {/if}
-        {#if onforget && editing?.memoryId !== memory.memoryId}
+        {#if onforget && !draft}
           <Button
             variant="ghost"
             size="icon-sm"

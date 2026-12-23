@@ -19,6 +19,7 @@
   import { toggleTool } from '../model/capabilities.js'
   import {
     type AgentTool,
+    type MemoryDrafts,
     type MemoryRevision,
     type ProfileAgent,
     type ReservationMove,
@@ -113,6 +114,7 @@
     void agentId
     return ''
   })
+  let memoryDrafts = $state.raw<MemoryDrafts>({})
   let memorySearch: HTMLInputElement | null = $state(null)
   let renameInput: HTMLInputElement | null = $state(null)
   let renameButton: HTMLButtonElement | null = $state(null)
@@ -397,7 +399,7 @@
                 />
               </SettingsList.Root>
             {/if}
-            {#if memoryState === 'ready'}
+            {#if memoryState === 'ready' || memories.length}
               <AgentMemories
                 {memories}
                 {moreMemories}
@@ -405,6 +407,7 @@
                 {onrevise}
                 {onforget}
                 bind:query
+                bind:drafts={memoryDrafts}
                 bind:searchInput={memorySearch}
               />
             {/if}
