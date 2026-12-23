@@ -24,6 +24,7 @@ const LOGIN_TTL_MS = 15 * 60_000
 const SEAL_KIND = 'pi'
 const RADIUS_DEFAULT_GATEWAY = 'https://radius.pi.dev'
 export const LOGIN_OBJECT_PREFIX = 'login:'
+const DEVICE_POLL = 'device'
 
 interface LoginRuntime {
   env: AgentEnv
@@ -176,6 +177,7 @@ export class LoginHost {
   #keepalive: ReturnType<typeof setInterval> | undefined
   #expected: string | null = null
   #requestId = ''
+  #answering = false
   readonly #runtime: LoginRuntime
   #view: SessionView = {
     provider: '',
@@ -208,15 +210,23 @@ export class LoginHost {
     if (!this.#requestId) throw new Error('credential_login: invalid_login')
     if (this.#view.credential) return this.#view
     if (this.#view.error) throw new Error(`credential_login: ${this.#view.error}`)
-    const before = this.#version
-    if (this.#pending && answer !== '' && answer !== 'device') {
+    if (answer === DEVICE_POLL) {
+      const view = await this.#wait(this.#version, 400)
+      if (view.error) throw new Error(`credential_login: ${view.error}`)
+      if (!view.credential && !view.prompt) throw new Error('credential_login: pending')
+      return view
+    }
+    if (this.#pending) {
       const pending = this.#pending
       this.#pending = undefined
       this.#view = { ...this.#view, prompt: undefined }
+      this.#answering = true
       pending.resolve(answer)
     }
-    const view = await this.#wait(before, answer === '' || answer === 'device' ? 400 : 20_000)
+    if (this.#answering) await this.#wait(this.#version, 20_000)
+    const view = this.#view
     if (view.error) throw new Error(`credential_login: ${view.error}`)
+    if (this.#answering) throw new Error('credential_login: in_progress')
     return view
   }
 
@@ -334,6 +344,7 @@ export class LoginHost {
   }
 
   #bump(): void {
+    this.#answering = false
     this.#version += 1
   }
 
@@ -411,7 +422,6 @@ export async function advancePiSubscriptionLogin(
 ): Promise<CredentialMetadata | SubscriptionLoginStart> {
   const view = await session(env, loginId).submitLogin(answer)
   if (view.credential) return view.credential
-  if (view.mode === 'device' && !view.prompt) throw new Error('credential_login: pending')
   const login = await seal(
     JSON.stringify({ kind: SEAL_KIND, loginId }),
     SEAL_INFO,

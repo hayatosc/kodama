@@ -2117,6 +2117,47 @@
 </Story>
 
 <Story
+  name="GitHub Copilot sign-in shows its code after a blank domain"
+  asChild
+  beforeEach={() => {
+    useSettings({ credentials: [] })
+    finishSubscriptionLogin.mockClear()
+    return () => finishSubscriptionLogin.mockReset()
+  }}
+  parameters={at({ section: 'credentials', provider: 'github-copilot' })}
+  play={async ({ canvas }) => {
+    finishSubscriptionLogin
+      .mockResolvedValueOnce({
+        provider: 'github-copilot',
+        mode: 'device',
+        authorizationUrl: 'https://github.com/login/device',
+        userCode: 'GHUB-1234',
+        login: 'sealed-device-login',
+        expiresAt: Date.now() + 15 * 60_000,
+      })
+      .mockRejectedValue(refusal('credential_login: pending'))
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await canvas.findByRole('textbox', { name: 'Enterprise ドメイン' })
+    await userEvent.click(canvas.getByRole('button', { name: '次へ' }))
+    await expect(canvas.findByText('GHUB-1234')).resolves.toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'サインイン画面を開く' })).toHaveAttribute(
+      'href',
+      'https://github.com/login/device',
+    )
+    await waitFor(
+      () =>
+        expect(finishSubscriptionLogin.mock.calls.map(([request]) => request.callbackUrl)).toEqual([
+          '',
+          'device',
+        ]),
+      { timeout: 5000 },
+    )
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Device sign-in stops checking once it expires"
   asChild
   beforeEach={() => {

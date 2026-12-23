@@ -19,6 +19,7 @@ import type {
   AvatarChoice,
   ConfigWriteResult,
   CredentialMetadata,
+  SubscriptionLoginStart,
   ProviderCatalog,
   ReviewedCredentialRevocation,
   RollbackConfigRequest,
@@ -251,6 +252,18 @@ const providerCatalogValue: ProviderCatalog = {
     },
     { id: 'google', name: 'Google', modelCount: 2, apiKey: true },
     {
+      id: 'github-copilot',
+      name: 'GitHub Copilot',
+      modelCount: 2,
+      apiKey: false,
+      oauth: {
+        name: 'GitHub Copilot',
+        subscription: true,
+        label: 'Sign in with GitHub',
+        flow: 'device',
+      },
+    },
+    {
       id: 'openai',
       name: 'OpenAI',
       modelCount: 4,
@@ -338,7 +351,16 @@ export const startSubscriptionLogin = (request: { provider: string }) => {
       expiresAt,
       prompt: { type: 'manual_code' as const, message: '' },
     })
-  if (request.provider === 'xai' || request.provider === 'github-copilot')
+  if (request.provider === 'github-copilot')
+    return answer({
+      provider: request.provider,
+      mode: 'prompt' as const,
+      authorizationUrl: '',
+      login: 'sealed-login',
+      expiresAt,
+      prompt: { type: 'text' as const, message: '' },
+    })
+  if (request.provider === 'xai')
     return answer({
       provider: request.provider,
       mode: 'device' as const,
@@ -362,7 +384,7 @@ export const finishSubscriptionLogin = fn(
     login: string
     callbackUrl: string
     expectedCredentialId: string | null
-  }): Promise<CredentialMetadata> => {
+  }): Promise<CredentialMetadata | SubscriptionLoginStart> => {
     const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
     if (!template) throw new Error('No mock subscription')
     return answer({ ...template, credentialId: crypto.randomUUID(), createdAt: now.getTime() })

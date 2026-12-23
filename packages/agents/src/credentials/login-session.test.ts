@@ -133,6 +133,54 @@ it('keeps an xAI device login pending in the browser until Pi receives tokens', 
   }
 })
 
+it('shows the GitHub device code after a blank domain, and finishes once GitHub approves', async () => {
+  await clear('github-copilot')
+  let approved = false
+  const original = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (url === 'https://github.com/login/device/code') {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      return Response.json({
+        device_code: 'github-device-code',
+        user_code: 'GHUB-1234',
+        verification_uri: 'https://github.com/login/device',
+        expires_in: 60,
+        interval: 1,
+      })
+    }
+    if (url === 'https://github.com/login/oauth/access_token')
+      return Response.json(
+        approved ? { access_token: 'github-access-token' } : { error: 'authorization_pending' },
+      )
+    if (url.endsWith('/copilot_internal/v2/token'))
+      return Response.json({
+        token: 'copilot-access-token',
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+      })
+    return Response.json({ data: [] })
+  }
+  try {
+    const start = await startSubscriptionLogin(call(), env, 'github-copilot')
+    expect(start.prompt?.type).toBe('text')
+    const step = await finishSubscriptionLogin(call(), env, {
+      login: start.login,
+      callbackUrl: '',
+    })
+    if (!isLogin(step)) throw new Error('GitHub login skipped the device code')
+    expect(step).toMatchObject({ mode: 'device', userCode: 'GHUB-1234' })
+    const poll = () =>
+      finishSubscriptionLogin(call(), env, { login: step.login, callbackUrl: 'device' })
+    await expect(poll()).rejects.toThrow('credential_login: pending')
+    approved = true
+    await expect
+      .poll(() => poll().catch(() => undefined), { timeout: 20_000 })
+      .toMatchObject({ provider: 'github-copilot', kind: 'oauth_subscription' })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 it('refuses a provider that has no Pi subscription login', async () => {
   await expect(startSubscriptionLogin(call(), env, 'groq')).rejects.toThrow(
     'credential_login: unsupported_provider',

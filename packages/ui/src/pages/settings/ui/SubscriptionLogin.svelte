@@ -71,7 +71,9 @@
         : 'ログインを確認'
       : current
         ? 'ログインして置き換える'
-        : 'ログインを完了',
+        : choosing
+          ? '次へ'
+          : 'ログインを完了',
   )
 
   export async function begin(): Promise<void> {
