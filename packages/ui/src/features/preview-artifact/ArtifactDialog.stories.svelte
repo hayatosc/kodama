@@ -53,13 +53,12 @@
     await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
     const dialog = within(await canvas.findByRole('dialog'))
     const image = await dialog.findByRole('img')
-    await waitFor(
-      () => {
-        expect(image.complete).toBe(true)
-        expect(image).toHaveProperty('naturalWidth', 80)
-      },
-      { timeout: 5_000 },
+    if (!(image instanceof HTMLImageElement)) throw new Error('Expected an image element')
+    await waitFor(() =>
+      expect(image.getAttribute('src')).toMatch(/^(?:blob:|data:image\/svg\+xml)/u),
     )
+    await image.decode()
+    expect(image.naturalWidth).toBe(80)
   }}
 />
 <Story name="Unavailable" args={{ agentId, file, load: async () => null }} />
