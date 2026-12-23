@@ -217,7 +217,7 @@
       {onclose}
       class={cn(
         sheet
-          ? 'overflow-hidden rounded-t-3xl pt-3 pr-(--safe-right) pl-(--safe-left) open:gap-2'
+          ? 'gap-2 overflow-hidden rounded-t-3xl pt-3 pr-(--safe-right) pl-(--safe-left)'
           : 'w-panel overflow-hidden p-0',
         sheet && operationsState !== 'unsupported' && 'h-full',
       )}

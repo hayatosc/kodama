@@ -42,7 +42,7 @@
   const dialogVariants = variants({
     base: [
       'group/dialog scrollbar-thin overflow-y-auto bg-popover p-6 text-start shadow-lg',
-      'open:flex open:flex-col open:gap-6',
+      'flex-col gap-6 open:flex',
       scrim,
     ],
     variants: {
@@ -52,7 +52,7 @@
           topLayerFadeScale,
         ],
         large: [
-          'safe-inset m-0 size-full max-h-(--safe-height) max-w-(--safe-width) overflow-hidden p-0 open:gap-0',
+          'safe-inset m-0 size-full max-h-(--safe-height) max-w-(--safe-width) gap-0 overflow-hidden p-0',
           'md:m-auto md:h-180 md:max-h-[calc(var(--safe-height)-4rem)] md:w-6xl md:max-w-[calc(var(--safe-width)-4rem)] md:rounded-xl md:border',
           topLayerFadeScale,
         ],

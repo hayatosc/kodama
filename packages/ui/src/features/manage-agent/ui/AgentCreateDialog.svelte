@@ -60,7 +60,7 @@
   <Dialog.Content
     onclose={resetForm}
     closeLabel="新しいエージェントを閉じる"
-    class="max-sm:p-4 max-sm:open:gap-4"
+    class="max-sm:gap-4 max-sm:p-4"
   >
     <Dialog.Header>
       <Dialog.Title>新しいエージェントを作成</Dialog.Title>

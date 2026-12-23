@@ -36,10 +36,7 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content
-    closeLabel="プリセットから作成を閉じる"
-    class="w-3xl max-sm:p-4 max-sm:open:gap-4"
-  >
+  <Dialog.Content closeLabel="プリセットから作成を閉じる" class="w-3xl max-sm:gap-4 max-sm:p-4">
     <Dialog.Header>
       <Dialog.Title tabindex={-1} autofocus>プリセットから作成</Dialog.Title>
       <Dialog.Description>役割と実行予定を確認して、小鳥を選んでください。</Dialog.Description>
