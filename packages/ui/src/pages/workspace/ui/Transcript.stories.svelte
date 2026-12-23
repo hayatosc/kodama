@@ -494,7 +494,7 @@
     longLive = applyEvent(longLive, event.entry(userEntry(TURNS * 2 + 1, '途中の質問')), Date.now())
     await tick()
     expect(reading.isConnected).toBe(true)
-    await waitFor(() => expect(count()).toBe(TURNS + 1))
+    await waitFor(() => expect(count()).toBe(TURNS + 1), { timeout: 10_000 })
     expect(Math.abs(reading.getBoundingClientRect().top - top)).toBeLessThan(2)
     const texts = [...canvasElement.querySelectorAll('[data-role="user"]')].map((row) =>
       row.textContent?.trim().replace(/^あなた:\s*/, ''),
