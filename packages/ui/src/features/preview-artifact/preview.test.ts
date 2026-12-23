@@ -1,5 +1,14 @@
 import { expect, it } from 'vite-plus/test'
+import { parseCsv } from './csv.js'
 import { previewDocument } from './preview.js'
+
+it('bounds CSV cells and preserves quoted fields as text', () => {
+  expect(parseCsv('\uFEFF"a,b","line\nbreak",=42').rows).toEqual([['a,b', 'line\nbreak', '=42']])
+  const data = parseCsv(('x,'.repeat(60) + '\n').repeat(210))
+  expect(data.truncated).toBe(true)
+  expect(data.rows).toHaveLength(200)
+  expect(data.rows[0]).toHaveLength(50)
+})
 
 it('puts a restrictive policy ahead of styles and preserves static charts and embedded images', () => {
   const doc = previewDocument(

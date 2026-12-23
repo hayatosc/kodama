@@ -1,4 +1,4 @@
-import { attachedInput, type AttachmentRef } from '@kodama/agents/events'
+import { attachedInput, outputArtifacts, type AttachmentRef } from '@kodama/agents/events'
 import { formatToolDisplayName } from '#shared/lib/mcp.js'
 import { isRecord } from '#shared/lib/record.js'
 import type { AgentIdentity, AgentLook, AgentPose } from '#entities/agent/index.js'
@@ -30,6 +30,7 @@ type ToolProgress = {
   startedAt?: number
   toolName?: string
   resultEntryId?: number
+  artifacts?: ReturnType<typeof outputArtifacts>
   durationMs: number
 }
 
@@ -270,10 +271,14 @@ function argsOf(value: Record<string, unknown>): ToolArgs {
   return args
 }
 
-function toolResultOf(
-  entry: EntryRecord,
-):
-  | { toolCallId: string; result: string; error: boolean; durationMs: number | undefined }
+function toolResultOf(entry: EntryRecord):
+  | {
+      toolCallId: string
+      result: string
+      error: boolean
+      durationMs: number | undefined
+      artifacts: ReturnType<typeof outputArtifacts>
+    }
   | undefined {
   const message = firstMessage(entry)
   if (entry.kind !== 'pi.tool-result' || typeof message?.['toolCallId'] !== 'string') return
@@ -281,6 +286,7 @@ function toolResultOf(
   return {
     toolCallId: message['toolCallId'],
     result: textOf(message['content']),
+    artifacts: outputArtifacts(message),
     error: message['isError'] === true,
     durationMs: typeof durationMs === 'number' ? durationMs : undefined,
   }
@@ -340,6 +346,7 @@ function append(
         [key]: {
           state: result.error ? 'error' : 'done',
           resultEntryId: entry.id,
+          artifacts: result.artifacts,
           result: result.result,
           durationMs:
             result.durationMs ??

@@ -4,6 +4,7 @@
   import FileCode from '@lucide/svelte/icons/file-code'
   import FileText from '@lucide/svelte/icons/file-text'
   import { Button } from '#shared/ui/button/index.js'
+  import type { ArtifactFormat } from '../index.js'
   import type { ArtifactMetadata } from '@kodama/agents/protocol'
 
   let {
@@ -13,15 +14,23 @@
     ondownload,
     downloading,
     notice,
+    thumbnail,
   }: {
     file: ArtifactMetadata
-    format: 'HTML' | 'Markdown' | undefined
+    format: ArtifactFormat | undefined
+    thumbnail?: string
     onpreview: (() => void) | undefined
     ondownload: (() => void) | undefined
     downloading: boolean
     notice: string
   } = $props()
-  const Icon = $derived(format === 'HTML' ? FileCode : format === 'Markdown' ? FileText : File)
+  const Icon = $derived(
+    format === 'HTML'
+      ? FileCode
+      : format === 'Markdown' || format === 'PDF' || format === 'CSV'
+        ? FileText
+        : File,
+  )
   const size = $derived(
     file.size < 1024
       ? `${file.size} B`
@@ -31,27 +40,40 @@
   )
 </script>
 
-<div class="flex w-full max-w-sm items-center gap-1 rounded-xl border bg-card pe-2">
+<div class="relative w-full max-w-sm overflow-hidden rounded-xl border bg-card">
   <button
     type="button"
     disabled={!onpreview}
     onclick={onpreview}
-    class="flex min-w-0 flex-1 items-center gap-3 rounded-lg p-3 text-start enabled:hover:bg-accent"
+    class="block w-full text-start enabled:hover:bg-accent"
   >
-    <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-muted">
-      <Icon class="size-5" strokeWidth={1.75} aria-hidden="true" />
-    </span>
-    <span class="min-w-0">
-      {#if onpreview}<span class="sr-only">プレビュー：</span>{/if}
-      <bdi class="block truncate text-sm font-semibold" title={file.filename}>{file.filename}</bdi>
-      <span class="text-xs text-muted-foreground">{format ?? 'ファイル'} · {size}</span>
-      {#if notice}<span role="status" class="block text-xs text-muted-foreground">
-          {notice}
-        </span>{/if}
+    {#if thumbnail}
+      <img
+        src={thumbnail}
+        alt=""
+        class="h-44 w-full border-b bg-muted object-contain"
+        onerror={(event) => event.currentTarget.setAttribute('hidden', '')}
+      />
+    {/if}
+    <span class="flex items-center gap-3 p-3 pe-14">
+      <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-muted">
+        <Icon class="size-5" strokeWidth={1.75} aria-hidden="true" />
+      </span>
+      <span class="min-w-0">
+        {#if onpreview}<span class="sr-only">プレビュー：</span>{/if}
+        <bdi class="block truncate text-sm font-semibold" title={file.filename}>
+          {file.filename}
+        </bdi>
+        <span class="text-xs text-muted-foreground">{format ?? 'ファイル'} · {size}</span>
+        {#if notice}<span role="status" class="block text-xs text-muted-foreground">
+            {notice}
+          </span>{/if}
+      </span>
     </span>
   </button>
   {#if ondownload}
     <Button
+      class="absolute inset-e-2 bottom-4"
       variant="ghost"
       size="icon-sm"
       aria-label={`${file.filename}をダウンロード`}

@@ -21,7 +21,7 @@
 <Story
   name="Download only"
   args={{
-    file: { ...file, filename: '集計データ.csv', mediaType: 'text/csv' },
+    file: { ...file, filename: '集計データ.zip', mediaType: 'application/zip' },
     format: undefined,
     ondownload: fn(),
     onpreview: undefined,

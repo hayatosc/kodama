@@ -1,36 +1,41 @@
-import { AttachmentFilename } from '@kodama/agents/events'
-import * as v from 'valibot'
 import type { ArtifactMetadata } from '@kodama/agents/protocol'
 
 export { default as ArtifactCard } from './ui/ArtifactCard.svelte'
 
-const metadata = v.object({
-  artifactId: v.pipe(v.string(), v.uuid()),
-  filename: AttachmentFilename,
-  mediaType: v.string(),
-  size: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
-  createdAt: v.number(),
-  expiresAt: v.number(),
-})
+export const imageTypes = {
+  PNG: 'image/png',
+  JPEG: 'image/jpeg',
+  GIF: 'image/gif',
+  WebP: 'image/webp',
+  SVG: 'image/svg+xml',
+}
+export type ImageFormat = keyof typeof imageTypes
 
-export function createdArtifact(name: string, result: string): ArtifactMetadata | undefined {
-  if (name !== 'create_artifact') return
-  try {
-    const parsed = v.safeParse(metadata, JSON.parse(result))
-    return parsed.success ? parsed.output : undefined
-  } catch {
-    return undefined
-  }
+const formats = [
+  ['HTML', 'text/html', /\.html?$/i],
+  ['Markdown', 'text/markdown', /\.(md|markdown)$/i],
+  ['CSV', 'text/csv', /\.csv$/i],
+  ['PDF', 'application/pdf', /\.pdf$/i],
+  ['PNG', imageTypes.PNG, /\.png$/i],
+  ['JPEG', imageTypes.JPEG, /\.jpe?g$/i],
+  ['GIF', imageTypes.GIF, /\.gif$/i],
+  ['WebP', imageTypes.WebP, /\.webp$/i],
+  ['SVG', imageTypes.SVG, /\.svg$/i],
+] as const
+export type ArtifactFormat = (typeof formats)[number][0]
+
+export function isImage(format: ArtifactFormat | undefined): format is ImageFormat {
+  return format !== undefined && Object.hasOwn(imageTypes, format)
 }
 
-export function artifactFormat(file: ArtifactMetadata): 'HTML' | 'Markdown' | undefined {
+export function artifactFormat(file: ArtifactMetadata): ArtifactFormat | undefined {
   const type = file.mediaType.split(';')[0]?.trim().toLowerCase()
-  if (type === 'text/html') return 'HTML'
-  if (type === 'text/markdown') return 'Markdown'
-  if (type !== 'text/plain') return
-  if (/\.html?$/i.test(file.filename)) return 'HTML'
-  if (/\.(md|markdown)$/i.test(file.filename)) return 'Markdown'
-  return
+  const generic = type === 'application/octet-stream' || type === 'text/plain'
+  return formats.find(([, mediaType, extension]) =>
+    generic ? extension.test(file.filename) : type === mediaType,
+  )?.[0]
 }
 
-export const previewLimit = 512 * 1024
+export function previewLimit(format: ArtifactFormat | undefined) {
+  return format === 'PDF' || isImage(format) ? 10 * 1024 * 1024 : 512 * 1024
+}

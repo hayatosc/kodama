@@ -53,5 +53,43 @@ test('created files survive reload and preview without executing or fetching unt
   await expect(doc).toHaveCSS('width', '390px')
   await doc.getByRole('button', { name: '閉じる' }).click()
   await expect(markdown).toBeFocused()
+  await field.fill('[e2e:files]')
+  await field.press('Enter')
+  const pdf = page.getByRole('button', { name: /プレビュー：\s*report\.pdf/ })
+  await expect(pdf).toBeVisible({ timeout: 30000 })
+  await waitIdle(page)
+  await expect(page.getByRole('button', { name: 'raw.binをダウンロード' })).toBeVisible()
+  const svg = page.getByRole('button', { name: /プレビュー：\s*chart\.svg/ })
+  await svg.scrollIntoViewIfNeeded()
+  await expect(svg.locator('img')).toHaveJSProperty('naturalWidth', 80)
+  await svg.click()
+  await expect(page.getByRole('dialog').getByRole('img')).toHaveJSProperty('naturalWidth', 80)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /プレビュー：\s*data\.csv/ }).click()
+  await expect(page.getByRole('cell', { name: 'A,B' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await waitTranscriptLoaded(page)
+  await pdf.click()
+  const pages = page.getByRole('region', { name: 'PDF' })
+  const first = pages.getByRole('img', { name: '1 / 4 ページ' })
+  const last = pages.getByRole('img', { name: '4 / 4 ページ' })
+  await expect(first.locator('canvas')).toBeVisible()
+  await expect(last.locator('canvas')).toHaveCount(0)
+  await last.scrollIntoViewIfNeeded()
+  await expect
+    .poll(() =>
+      last
+        .locator('canvas')
+        .evaluate(
+          (canvas: HTMLCanvasElement) =>
+            canvas.getContext('2d')?.getImageData(10, 10, 1, 1).data[1],
+        ),
+    )
+    .toBeGreaterThan(100)
+  await expect(first.locator('canvas')).toHaveCount(0)
+  await page.getByRole('button', { name: '拡大', exact: true }).click()
+  await expect(pages).toBeVisible()
+  await page.keyboard.press('Escape')
   expect(requests).toEqual([])
 })

@@ -3,7 +3,14 @@
   import Download from '@lucide/svelte/icons/download'
   import Maximize from '@lucide/svelte/icons/maximize'
   import Minimize from '@lucide/svelte/icons/minimize'
-  import { ArtifactCard, artifactFormat, previewLimit } from '#entities/artifact/index.js'
+  import { untrack } from 'svelte'
+  import {
+    ArtifactCard,
+    artifactFormat,
+    previewLimit,
+    imageTypes,
+    isImage,
+  } from '#entities/artifact/index.js'
   import { loadStreamdown, Prose } from '#entities/message/index.js'
   import { useTimeout } from '#shared/lib/effects/index.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
@@ -25,7 +32,44 @@
   let unavailable = $state(false)
   let request = $state.raw<Promise<Uint8Array | null>>()
   const format = $derived(artifactFormat(file))
-  const oversized = $derived(file.size > previewLimit)
+  const limit = $derived(previewLimit(format))
+  const oversized = $derived(file.size > limit)
+  let thumbnail = $state<string>()
+  let visible = $state(false)
+  let imageRequest = $state.raw<Promise<Uint8Array | null>>()
+  let zoom = $state(1)
+
+  function observe(node: Element) {
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry?.isIntersecting ?? false
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }
+
+  function loadThumbnail() {
+    if (!visible || expired || unavailable || oversized || !isImage(format)) return
+    const type = imageTypes[format]
+    let disposed = false
+    let url: string | undefined
+    const pending = untrack(read)
+    imageRequest = pending
+    void pending
+      .then((bytes) => {
+        if (disposed || !bytes || bytes.length > limit) return
+        url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }))
+        thumbnail = url
+      })
+      .catch(() => {
+        if (!disposed) imageRequest = undefined
+      })
+    return () => {
+      disposed = true
+      if (url) URL.revokeObjectURL(url)
+      thumbnail = undefined
+      imageRequest = undefined
+    }
+  }
   let checkedAt = $state(Date.now())
   const expired = $derived(file.expiresAt <= checkedAt)
   const maxTimerDelay = 2_147_483_647
@@ -52,7 +96,8 @@
     expanded = false
     feedback = ''
     error = ''
-    request = read()
+    zoom = 1
+    request = imageRequest ?? read()
     open = true
   }
 
@@ -71,7 +116,7 @@
     downloading = true
     error = ''
     try {
-      const bytes = await read()
+      const bytes = await (imageRequest ?? read())
       if (bytes) save(bytes)
     } catch {
       error = 'ダウンロードできませんでした'
@@ -90,14 +135,21 @@
   }
 </script>
 
-<ArtifactCard
-  {file}
-  {format}
-  {notice}
-  {downloading}
-  onpreview={format && !expired && !unavailable && !oversized ? preview : undefined}
-  ondownload={expired || unavailable ? undefined : download}
-/>
+<div
+  class="w-full max-w-sm"
+  {@attach isImage(format) ? observe : undefined}
+  {@attach loadThumbnail}
+>
+  <ArtifactCard
+    {thumbnail}
+    {file}
+    {format}
+    {notice}
+    {downloading}
+    onpreview={format && !expired && !unavailable && !oversized ? preview : undefined}
+    ondownload={expired || unavailable ? undefined : download}
+  />
+</div>
 
 <Dialog.Root bind:open>
   <Dialog.Content
@@ -118,18 +170,77 @@
         <Skeleton class="m-6 flex-1" />
       {:then bytes}
         {@const text =
-          bytes && bytes.length <= previewLimit ? new TextDecoder().decode(bytes) : undefined}
+          bytes && bytes.length <= limit && !isImage(format) && format !== 'PDF'
+            ? new TextDecoder().decode(bytes)
+            : undefined}
         {@render header(bytes, text)}
         {#if !bytes}
           <p role="status" class="m-auto">{notice}</p>
-        {:else if !text}
+        {:else if bytes.length > limit || bytes.length === 0}
           <p role="status" class="m-auto">
-            {text === '' ? 'ファイルの内容がありません' : 'プレビューの上限を超えています'}
+            {bytes.length === 0 ? 'ファイルの内容がありません' : 'プレビューの上限を超えています'}
           </p>
+        {:else if format === 'PDF'}
+          {#await import('./PdfPreview.svelte')}
+            <Skeleton class="m-6 flex-1" />
+          {:then pdf}
+            <pdf.default {bytes} {zoom} />
+          {:catch}
+            <p role="alert" class="m-auto">PDFを表示できませんでした</p>
+          {/await}
+        {:else if isImage(format)}
+          {@const imageType = imageTypes[format]}
+          <div class="min-h-0 flex-1 overflow-auto bg-muted" {@attach focusableWhileScrolling}>
+            <img
+              class="max-w-none object-contain"
+              style:width={`${zoom * 100}%`}
+              style:height={`${zoom * 100}%`}
+              alt={file.filename}
+              {@attach (node) => {
+                const url = URL.createObjectURL(
+                  new Blob([new Uint8Array(bytes)], { type: imageType }),
+                )
+                node.src = url
+                return () => URL.revokeObjectURL(url)
+              }}
+              onerror={() => (error = '画像を表示できませんでした')}
+            />
+          </div>
+          {#if error}<p role="alert" class="p-3 text-center">{error}</p>{/if}
+        {:else if !text}
+          <p role="status" class="m-auto">ファイルの内容がありません</p>
         {:else if code}
           <pre {@attach focusableWhileScrolling} class="mono-sm m-0 flex-1 overflow-auto p-5"><code
               >{text}</code
             ></pre>
+        {:else if format === 'CSV'}
+          {#await import('./csv.js').then(({ parseCsv }) => parseCsv(text)) then data}
+            <div {@attach focusableWhileScrolling} class="min-h-0 flex-1 overflow-auto">
+              {#if data.truncated}<p class="p-3 text-sm">
+                  先頭の{data.rows.length}行・最大50列を表示しています
+                </p>{/if}
+              <table
+                class="w-full border-collapse text-start text-sm tabular-nums"
+                aria-label={file.filename}
+              >
+                <tbody>
+                  {#each data.rows as row, i (i)}
+                    <tr class="even:bg-muted/40">
+                      {#each row as cell, j (j)}
+                        <td
+                          class="max-w-96 min-w-24 border px-3 py-2 wrap-anywhere whitespace-pre-wrap"
+                        >
+                          {cell}
+                        </td>
+                      {/each}
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          {:catch}
+            <p role="alert" class="m-auto">CSVを表示できませんでした</p>
+          {/await}
         {:else if format === 'HTML'}
           {#await import('./preview.js') then renderer}
             <iframe
@@ -167,6 +278,29 @@
 {#snippet header(bytes?: Uint8Array | null, text?: string)}
   <header class="flex shrink-0 flex-wrap items-center gap-1 border-b py-2 ps-4 pe-12 md:gap-2">
     <Dialog.Title class="min-w-0 flex-1 truncate text-sm">{file.filename}</Dialog.Title>
+    {#if bytes && (format === 'PDF' || isImage(format))}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label="縮小"
+        disabled={zoom <= 0.5}
+        onclick={() => (zoom -= 0.25)}
+      >
+        −
+      </Button>
+      <Button variant="ghost" size="sm" aria-label="表示倍率をリセット" onclick={() => (zoom = 1)}>
+        {zoom * 100}%
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label="拡大"
+        disabled={zoom >= 3}
+        onclick={() => (zoom += 0.25)}
+      >
+        ＋
+      </Button>
+    {/if}
     {#if text}
       <div class="order-last flex rounded-lg bg-muted p-0.5 max-md:w-full md:order-0">
         {#each [false, true] as source (source)}

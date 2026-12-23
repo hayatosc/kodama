@@ -7,7 +7,6 @@
   import Square from '@lucide/svelte/icons/square'
   import { validate } from 'uuid'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
-  import { createdArtifact } from '#entities/artifact/index.js'
   import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ArtifactDialog, type LoadArtifact } from '#features/preview-artifact/index.js'
   import { ApprovalRequest, ChoiceRequest } from '#features/resolve-tool-call/index.js'
@@ -292,11 +291,10 @@
       {:else if slot}
         {@render request(slot)}
       {:else if progress?.state === 'done'}
-        {@const file = createdArtifact(item.name, progress.result)}
-        {#if file && loadArtifact}
-          {#key file.artifactId}
+        {#if progress.artifacts?.length && loadArtifact}
+          {#each progress.artifacts as file (file.artifactId)}
             <ArtifactDialog {file} {agentId} load={loadArtifact} />
-          {/key}
+          {/each}
         {:else}
           {@const result = toolResultText(item.name, progress.result)}
           <ToolCall

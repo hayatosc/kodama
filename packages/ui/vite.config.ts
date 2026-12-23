@@ -5,7 +5,7 @@ import { defineConfig } from 'vite-plus'
 import { svgo } from './tools/svgo.ts'
 
 export default defineConfig({
-  optimizeDeps: { include: ['parse5'] },
+  optimizeDeps: { include: ['parse5', 'pdfjs-dist', 'csv-parse/browser/esm/sync'] },
   environments: {
     ssr: {
       optimizeDeps: {
