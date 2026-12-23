@@ -130,12 +130,14 @@
           >
             <a
               class="font-semibold underline-offset-4 hover:underline"
-              href={page.route.id === '/(workspace)/agents/[id]' && page.params.id
-                ? resolve(
-                    `/(workspace)/agents/[id]${settingsHash({ section: 'agents', agentId: agent.agentId })}`,
-                    { id: page.params.id },
-                  )
-                : resolve(settingsHash({ section: 'agents', agentId: agent.agentId }))}
+              href={
+                page.route.id === '/(workspace)/agents/[id]' && page.params.id
+                  ? resolve(
+                      `/(workspace)/agents/[id]${settingsHash({ section: 'agents', agentId: agent.agentId })}`,
+                      { id: page.params.id },
+                    )
+                  : resolve(settingsHash({ section: 'agents', agentId: agent.agentId }))
+              }
               onclick={(event) => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
                 event.preventDefault()
@@ -159,7 +161,7 @@
           <Table.Cell
             class="text-end whitespace-nowrap @max-sm:col-span-2 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start"
           >
-            <span class="hidden text-muted-foreground @max-sm:inline">設定 </span>
+            <span class="hidden text-muted-foreground @max-sm:inline">設定</span>
             <Badge variant={agent.pending ? 'running' : 'neutral'}>
               {agent.pending ? '適用待ち' : '適用済み'}
             </Badge>
@@ -167,7 +169,7 @@
           <Table.Cell
             class="whitespace-nowrap text-muted-foreground tabular-nums @max-sm:col-span-2 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start"
           >
-            <span class="hidden @max-sm:inline">更新 </span>{formatTime(agent.updatedAt)}
+            <span class="hidden @max-sm:inline">更新</span>{formatTime(agent.updatedAt)}
           </Table.Cell>
           <Table.Cell class="@max-sm:col-span-2 @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1">
             <div class="flex justify-end gap-2 @max-sm:flex-wrap @max-sm:justify-start">

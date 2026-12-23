@@ -57,7 +57,8 @@
   <p class="text-sm">
     <KeyboardKey.Group>
       <KeyboardKey.Root>⌘</KeyboardKey.Root><KeyboardKey.Root>K</KeyboardKey.Root>
-    </KeyboardKey.Group> でコマンドパレットを開きます。
+    </KeyboardKey.Group>
+    でコマンドパレットを開きます。
   </p>
 </Story>
 

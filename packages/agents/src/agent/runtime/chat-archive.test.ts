@@ -276,7 +276,7 @@ it('archives via the alarm after eviction, using each event’s original version
         version: {
           workerVersion: env.WORKER_VERSION.id,
           commit: '1234567890abcdef1234567890abcdef12345678',
-          piDurable: '1.10.0',
+          piDurable: '1.11.0',
           configVersion: version,
         },
       }),

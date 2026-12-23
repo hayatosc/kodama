@@ -7,7 +7,6 @@
   import { ActivityFeed, type ActivityItem } from '#entities/activity/index.js'
   import { AgentAvatar, StatusBadge } from '#entities/agent/index.js'
   import { DISPLAY_NAME_MAX_LENGTH } from '#features/manage-agent/index.js'
-  import { watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -95,56 +94,48 @@
   const id = $props.id()
 
   let query = $state('')
-  let renaming = $state(false)
-  let renameDraft = $state('')
-  let renameSaving = $state(false)
   let renameInput: HTMLInputElement | null = $state(null)
-  let renameSession = 0
 
   const agentDisplayName = $derived(agent.displayName)
   const agentIdentityKey = $derived(`${agent.slug ?? ''}\u0000${agent.displayName}`)
 
-  watch(
-    () => agentIdentityKey,
-    () => {
-      renameSession += 1
-      renaming = false
-      renameSaving = false
-    },
-  )
+  function startedRename(displayName: string) {
+    const started = $state({ displayName, saving: false })
+    return started
+  }
+
+  let rename = $derived.by((): ReturnType<typeof startedRename> | undefined => {
+    void agentIdentityKey
+    return undefined
+  })
 
   async function startRename(): Promise<void> {
     if (!onrename) return
-    renameSession += 1
-    renameSaving = false
-    renameDraft = agentDisplayName
-    renaming = true
+    rename = startedRename(agentDisplayName)
     await tick()
     renameInput?.focus()
     renameInput?.select()
   }
 
   function cancelRename(): void {
-    renameSession += 1
-    renaming = false
-    renameSaving = false
+    rename = undefined
   }
 
   async function submitRename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    if (!onrename || renameSaving) return
-    const trimmed = renameDraft.trim()
+    const current = rename
+    if (!onrename || !current || current.saving) return
+    const trimmed = current.displayName.trim()
     if (!trimmed || trimmed === agentDisplayName) {
-      renaming = false
+      rename = undefined
       return
     }
-    const currentSession = renameSession
-    renameSaving = true
+    current.saving = true
     try {
       const ok = await onrename(trimmed)
-      if (ok && renameSession === currentSession) renaming = false
+      if (ok && rename === current) rename = undefined
     } finally {
-      if (renameSession === currentSession) renameSaving = false
+      current.saving = false
     }
   }
 
@@ -171,18 +162,18 @@
   )}
 >
   {#snippet nameDisplay(centered: boolean)}
-    {#if renaming}
+    {#if rename}
       <form
         class={cn('flex items-center gap-1', centered ? 'w-full justify-center px-2' : 'w-full')}
         onsubmit={submitRename}
       >
         <Input
           bind:ref={renameInput}
-          bind:value={renameDraft}
+          bind:value={rename.displayName}
           aria-label="エージェント名"
           class="h-8 min-w-0 flex-1 text-sm"
           maxlength={DISPLAY_NAME_MAX_LENGTH}
-          readonly={renameSaving}
+          readonly={rename.saving}
           onkeydown={(event) => {
             if (event.key === 'Escape') cancelRename()
           }}
@@ -193,7 +184,7 @@
           size="icon-sm"
           class="shrink-0 rounded-full"
           aria-label="名前を保存"
-          disabled={renameSaving || renameDraft.trim() === ''}
+          disabled={rename.saving || rename.displayName.trim() === ''}
         >
           <Check class="size-4" aria-hidden="true" strokeWidth={1.75} />
         </Button>
@@ -203,7 +194,7 @@
           size="icon-sm"
           class="shrink-0 rounded-full"
           aria-label="キャンセル"
-          disabled={renameSaving}
+          disabled={rename.saving}
           onclick={cancelRename}
         >
           <X class="size-4" aria-hidden="true" strokeWidth={1.75} />
@@ -405,9 +396,11 @@
         </ul>
         <section class="flex flex-col gap-1 px-1">
           <h3 class="text-xs text-muted-foreground" id={`${id}-confirm`}>実行時の確認</h3>
-          {#if !policy}<p class="text-xs text-muted-foreground">
+          {#if !policy}
+            <p class="text-xs text-muted-foreground">
               個別設定を使用中です。選ぶと上の機能に一括で適用します。
-            </p>{/if}
+            </p>
+          {/if}
           <RadioGroup.Root
             aria-labelledby={`${id}-confirm`}
             disabled={blocked}
@@ -493,9 +486,9 @@
     {#each shownTasks as task (task.taskId)}
       <SettingsList.Value
         label={taskLabel(task)}
-        value={task.state === 'paused'
-          ? `${formatRule(task.rule)} · 停止中`
-          : formatRule(task.rule)}
+        value={
+          task.state === 'paused' ? `${formatRule(task.rule)} · 停止中` : formatRule(task.rule)
+        }
         valueClass="text-xs"
       />
     {:else}

@@ -102,9 +102,11 @@
       onretry={() => mcpCatalogReads.refresh()}
     />
   {:else if detail?.current}
-    {@const data = detail.current}
-    {@const server = data.server}
-    {@const activeCredentials = data.credentials.filter((item) => item.status === 'active')}
+    {const data = $derived(detail.current)}
+    {const server = $derived(data.server)}
+    {const activeCredentials = $derived(
+      data.credentials.filter((item) => item.status === 'active'),
+    )}
 
     <section
       class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5"
@@ -158,7 +160,7 @@
     {/if}
 
     {#if requestId && activeCredentials.length > 0}
-      {@const primaryCredential = activeCredentials[0]}
+      {const primaryCredential = $derived(activeCredentials[0])}
       {#if primaryCredential}
         <Card.Root>
           <Card.Header>
@@ -169,9 +171,9 @@
           </Card.Header>
           <Card.Content class="flex flex-wrap items-center justify-between gap-3">
             <span class="text-sm text-muted-foreground">
-              {MCP_CREDENTIAL_KIND_WORDS[primaryCredential.kind]}・{CREDENTIAL_STATUS_WORDS[
-                primaryCredential.status
-              ]}
+              {MCP_CREDENTIAL_KIND_WORDS[primaryCredential.kind]}・{
+                CREDENTIAL_STATUS_WORDS[primaryCredential.status]
+              }
             </span>
             <Button
               type="button"

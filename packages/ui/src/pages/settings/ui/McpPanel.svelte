@@ -127,14 +127,16 @@
       onretry={() => mcpCatalogReads.refresh()}
     />
   {:else if catalog.current}
-    {@const servers = catalog.current.servers}
-    {@const summaries = catalog.current.summaries}
+    {const servers = $derived(catalog.current.servers)}
+    {const summaries = $derived(catalog.current.summaries)}
     <section aria-label="コネクター" class="@container flex flex-col gap-2">
       <h3 class="text-sm font-semibold">コネクター</h3>
       <ul class="grid gap-2 @3xl:grid-cols-2">
         {#each MCP_PRESETS as preset (preset.id)}
-          {@const server = servers.find((item) => findMcpPreset(item.endpoint)?.id === preset.id)}
-          {@const status = server && summaries[server.serverId]?.authStatus}
+          {const server = $derived(
+            servers.find((item) => findMcpPreset(item.endpoint)?.id === preset.id),
+          )}
+          {const status = $derived(server && summaries[server.serverId]?.authStatus)}
           <li
             aria-label={preset.name}
             class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border p-3 @max-2xs:grid-cols-[auto_1fr]"
@@ -162,7 +164,8 @@
                   aria-label={`${preset.name} に${status === 'needs_reauth' ? '再接続' : '接続'}`}
                   disabled={catalog.current.clientMetadata === null || !!registeringId}
                   onclick={() =>
-                    server ? openServerConnect(server) : void registerConnector(preset)}
+                    server ? openServerConnect(server) : void registerConnector(preset)
+                  }
                 >
                   {registeringId === preset.id
                     ? '登録中…'
@@ -204,7 +207,7 @@
         </Table.Header>
         <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-3">
           {#each servers as server (server.serverId)}
-            {@const summary = summaries[server.serverId]}
+            {const summary = $derived(summaries[server.serverId])}
             <Table.Row class="@max-sm:block @max-sm:rounded-xl @max-sm:border @max-sm:p-4">
               <Table.Cell class="@max-sm:block @max-sm:border-0 @max-sm:p-0">
                 <div class="flex min-w-0 items-center gap-3">

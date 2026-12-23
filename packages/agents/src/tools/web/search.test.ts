@@ -895,10 +895,10 @@ function catalogModel(provider: string, id: string) {
 }
 
 it('lowers OpenAI and xAI search effort only when the catalog offers low', () => {
-  const reasoning = catalogModel('openai', 'gpt-5')
+  const reasoning = catalogModel('openai', 'gpt-5.1')
   const plain = catalogModel('openai', 'gpt-4.1')
   const mini = catalogModel('openai', 'gpt-4o-mini')
-  const pro = catalogModel('openai', 'gpt-5-pro')
+  const pro = catalogModel('openai', 'gpt-5.2-pro')
   const unmapped = catalogModel('openai', 'chat-latest')
   const grok = catalogModel('xai', 'grok-4.5')
   expect(reasoning.thinkingLevelMap?.low).not.toBeNull()

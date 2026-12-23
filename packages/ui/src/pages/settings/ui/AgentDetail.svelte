@@ -12,7 +12,7 @@
   } from '#features/manage-agent/api/agent-management.remote.js'
   import { presetLook, reportApplyPreset, reportMove } from '#features/manage-agent/index.js'
   import { readAgain } from '#shared/api/read-again.js'
-  import { watch } from '#shared/lib/effects/index.js'
+  import { reconciled } from '#shared/lib/reconciled.svelte.js'
   import { issueOf } from '#shared/lib/validation.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -36,6 +36,7 @@
     olderHistoryBefore,
     olderHistoryCursors,
   } from '../model/admin.js'
+  import { editedConfig, reconcileName } from '../model/config-drafts.svelte.js'
   import { report, reportConfigWrite } from '../model/feedback.js'
   import {
     CONFIG_COMMENT_MAX_LENGTH,
@@ -62,7 +63,7 @@
     configDraft: ReturnType<typeof createConfigDrafts>
     onchanged: (id: string) => Promise<void>
   } = $props()
-  const { draft, name, avatar, writes } = untrack(() => configDraft(agentId))
+  const { draft, name, nameEdit, avatar, writes } = untrack(() => configDraft(agentId))
 
   const loaded = $derived(agentConfig(agentId))
   const agents = adminAgents()
@@ -99,51 +100,37 @@
     return last.current === undefined ? undefined : olderHistoryBefore(last.current)
   })
 
-  const renameFields = $derived(name.base ? changedName(name.base, name) : {})
-  const displayNameError = $derived(issueOf(DisplayName, name.displayName))
-  const slugError = $derived(name.slug.trim() === '' ? undefined : issueOf(Slug, name.slug))
+  const savedName = $derived.by(() => {
+    const newest = agent && newestAgent(agent, name.renamed)
+    return newest && { displayName: newest.displayName, slug: newest.slug ?? '' }
+  })
+  const names = reconciled(() => savedName, reconcileName, nameEdit)
+  const displayName = $derived(names.current?.displayName.value ?? '')
+  const slug = $derived(names.current?.slug.value ?? '')
+  const renameFields = $derived(savedName ? changedName(savedName, { displayName, slug }) : {})
+  const displayNameError = $derived(issueOf(DisplayName, displayName))
+  const slugError = $derived(slug.trim() === '' ? undefined : issueOf(Slug, slug))
   const canRename = $derived(
     Object.keys(renameFields).length > 0 && !displayNameError && !slugError,
   )
 
-  function loadName(next: { displayName: string; slug: string }, force: boolean): void {
-    const changes = renameFields
-    if (force || changes.displayName === undefined) name.displayName = next.displayName
-    if (force || changes.slug === undefined) name.slug = next.slug
-    name.base = next
+  const edit = $derived(editedConfig(draft.edit, config))
+  const dirty = $derived(edit !== undefined && edit.json !== edit.base.json)
+  const memoDirty = $derived(edit !== undefined && edit.comment !== '')
+  const jsonError = $derived(edit && issueOf(SettingsJson, edit.json))
+  const commentError = $derived(edit && issueOf(ConfigComment, edit.comment))
+  const stale = $derived(
+    edit !== undefined && config !== undefined && edit.base.version !== config.version,
+  )
+
+  function editName(field: 'displayName' | 'slug', value: string): void {
+    const edits = names.current
+    if (edits) names.current = { ...edits, [field]: { ...edits[field], value } }
   }
 
-  watch(
-    () => (agent ? { displayName: agent.displayName, slug: agent.slug ?? '' } : undefined),
-    (next) => {
-      if (next) loadName(next, false)
-    },
-  )
-
-  watch(
-    () => ({
-      config,
-      baseVersion: draft.base?.version,
-      hasEdits:
-        draft.base !== undefined && (draft.json !== draft.base.json || Boolean(draft.comment)),
-    }),
-    ({ config: current, baseVersion, hasEdits }) => {
-      if (!current || baseVersion === current.version || hasEdits) return
-      const json = JSON.stringify(current.settings, null, 2)
-      draft.json = json
-      draft.base = { version: current.version, json }
-    },
-  )
-
-  const dirty = $derived(draft.base !== undefined && draft.json !== draft.base.json)
-  const memoDirty = $derived(draft.base !== undefined && draft.comment !== '')
-  const jsonError = $derived(
-    draft.base === undefined ? undefined : issueOf(SettingsJson, draft.json),
-  )
-  const commentError = $derived(issueOf(ConfigComment, draft.comment))
-  const stale = $derived(
-    draft.base !== undefined && config !== undefined && draft.base.version !== config.version,
-  )
+  function editConfig(change: { json: string } | { comment: string }): void {
+    if (edit) draft.edit = { ...edit, ...change }
+  }
 
   function identityOf({ kind, avatar: saved }: AgentSummary, choice?: AvatarChoice) {
     const main = mainAgentOf(registryRows ?? []) === agentId
@@ -185,12 +172,13 @@
         () => renameAgent({ agentId: target, ...renameFields }),
       )
       await onchanged(target)
-      const current = newestAgent(agent, receipt)
-      if (current)
-        loadName(
-          { displayName: current.displayName, slug: current.slug ?? '' },
-          receipt !== undefined,
+      if (receipt) {
+        names.current = reconcileName(
+          { displayName: receipt.displayName, slug: receipt.slug ?? '' },
+          undefined,
         )
+        name.renamed = receipt
+      }
     } finally {
       name.saving = false
     }
@@ -202,8 +190,7 @@
       await configReads.refresh(agentId)
       if (!loaded.error) {
         writes.discard()
-        draft.base = undefined
-        draft.comment = ''
+        draft.edit = undefined
       }
     } finally {
       draft.reloading = false
@@ -211,14 +198,14 @@
   }
 
   async function save(): Promise<void> {
-    if (!draft.base || jsonError || commentError) return
+    if (!edit || jsonError || commentError) return
     draft.saving = true
     try {
       const inputs = {
         agentId,
-        expectedVersion: draft.base.version,
-        settingsJson: draft.json,
-        ...(draft.comment.trim() ? { comment: draft.comment.trim() } : {}),
+        expectedVersion: edit.base.version,
+        settingsJson: edit.json,
+        ...(edit.comment.trim() ? { comment: edit.comment.trim() } : {}),
       }
       const outcome = await reportConfigWrite(
         () => writeConfig({ requestId: writes.for(inputs), ...inputs }),
@@ -226,8 +213,7 @@
       )
       if (outcome !== 'unknown') writes.done(inputs)
       if (outcome === 'done') {
-        draft.base = undefined
-        draft.comment = ''
+        draft.edit = undefined
       }
     } finally {
       draft.saving = false
@@ -332,15 +318,15 @@
     </div>
 
     {#if config && agent.status !== 'deleting' && agent.status !== 'deleted'}
-      {@const appliedPreset = config.settings.preset}
-      {@const currentPreset = appliedPreset
-        ? presets.find((item) => item.id === appliedPreset.id)
-        : undefined}
+      {const appliedPreset = $derived(config.settings.preset)}
+      {const currentPreset = $derived(
+        appliedPreset ? presets.find((item) => item.id === appliedPreset.id) : undefined,
+      )}
       {#if currentPreset}
-        {@const preset = currentPreset}
-        {@const hasUpdate = (appliedPreset?.version ?? 0) < preset.version}
-        {@const look = presetLook(preset)}
-        {@const excited = hoveredPresetId === preset.id || applyingPreset === preset.id}
+        {const preset = $derived(currentPreset)}
+        {const hasUpdate = $derived((appliedPreset?.version ?? 0) < preset.version)}
+        {const look = $derived(presetLook(preset))}
+        {const excited = $derived(hoveredPresetId === preset.id || applyingPreset === preset.id)}
         <Card.Root>
           <Card.Header>
             <Card.Title class="flex items-center gap-2">
@@ -442,7 +428,7 @@
               <Field.Label>名前</Field.Label>
               <Input
                 name="displayName"
-                bind:value={name.displayName}
+                bind:value={() => displayName, (value) => editName('displayName', value)}
                 required
                 maxlength={DISPLAY_NAME_MAX_LENGTH}
                 readonly={name.saving}
@@ -453,7 +439,7 @@
               <Field.Label>スラッグ</Field.Label>
               <Input
                 name="slug"
-                bind:value={name.slug}
+                bind:value={() => slug, (value) => editName('slug', value)}
                 maxlength={SLUG_MAX_LENGTH}
                 readonly={name.saving}
               />
@@ -470,12 +456,13 @@
       </Card.Root>
 
       {#if agent.kind === 'working' && registryRows}
-        {@const saved = identityOf(agent)}
-        {@const identity = identityOf(agent, avatar.choice)}
-        {@const changed =
+        {const saved = $derived(identityOf(agent))}
+        {const identity = $derived(identityOf(agent, avatar.choice))}
+        {const changed = $derived(
           identity.color !== saved.color ||
-          identity.plumage !== saved.plumage ||
-          identity.accessory !== saved.accessory}
+            identity.plumage !== saved.plumage ||
+            identity.accessory !== saved.accessory,
+        )}
         <Card.Root>
           <Card.Header>
             <Card.Title>アバター</Card.Title>
@@ -510,7 +497,7 @@
 
       <Card.Root>
         <Card.Header>
-          <Card.Title>設定（バージョン {draft.base?.version ?? config.version}）</Card.Title>
+          <Card.Title>設定（バージョン {edit?.base.version ?? config.version}）</Card.Title>
           <Card.Description>
             適用済み {agent.appliedVersion} / 最新 {agent.desiredVersion}
           </Card.Description>
@@ -520,7 +507,8 @@
             <Callout.Root>
               <Callout.Title>設定がバージョン {config.version} に更新されています</Callout.Title>
               <Callout.Description>
-                編集中の内容はバージョン {draft.base?.version} をもとにしています。読み込み直すと最新の設定に置き換わります。
+                編集中の内容はバージョン
+                {edit?.base.version} をもとにしています。読み込み直すと最新の設定に置き換わります。
               </Callout.Description>
             </Callout.Root>
           {/if}
@@ -528,7 +516,7 @@
             <Field.Label>設定（JSON）</Field.Label>
             <Textarea
               class="mono-sm min-h-96"
-              bind:value={draft.json}
+              bind:value={() => edit?.json ?? '', (json) => editConfig({ json })}
               spellcheck={false}
               readonly={draft.saving || draft.reloading}
             />
@@ -538,7 +526,7 @@
             <Field.Label>メモ</Field.Label>
             <Input
               name="comment"
-              bind:value={draft.comment}
+              bind:value={() => edit?.comment ?? '', (comment) => editConfig({ comment })}
               maxlength={CONFIG_COMMENT_MAX_LENGTH}
               readonly={draft.saving || draft.reloading}
             />
@@ -546,11 +534,13 @@
           </Field.Root>
           <div class="flex gap-2">
             <Button
-              disabled={!dirty ||
+              disabled={
+                !dirty ||
                 jsonError !== undefined ||
                 commentError !== undefined ||
                 draft.saving ||
-                draft.reloading}
+                draft.reloading
+              }
               onclick={() => void save()}
             >
               新しいバージョンとして保存
@@ -591,7 +581,7 @@
       </Card.Root>
 
       {#if draft.rollback}
-        {@const retry = draft.rollback}
+        {const retry = $derived(draft.rollback)}
         <Callout.Root variant="destructive">
           <Callout.Title>バージョン {retry.toVersion} の内容に戻せたか分かりません</Callout.Title>
           <Callout.Description>通信が途切れ、結果を受け取れませんでした。</Callout.Description>

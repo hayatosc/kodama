@@ -190,7 +190,9 @@
         <ul class="flex flex-wrap gap-1.5" aria-label="添付ファイル">
           {#each attachments as item (item)}
             <li class="flex min-w-0 items-center gap-1.5 rounded-xl bg-muted ps-2 text-sm">
-              {#if 'file' in item && ['image/png', 'image/jpeg', 'image/webp'].includes(item.file.type)}
+              {#if
+                'file' in item && ['image/png', 'image/jpeg', 'image/webp'].includes(item.file.type)
+              }
                 <img {@attach preview(item.file)} alt="" class="size-8 rounded-md object-cover" />
               {:else}
                 <FileText class="size-4 shrink-0" aria-hidden="true" />
@@ -243,9 +245,11 @@
               <li class="flex min-h-8 items-center gap-2 rounded-md px-2 text-sm">
                 <span class="min-w-0 flex-1 truncate">
                   {item.text}
-                  {#if item.missing}<span class="block truncate text-xs text-muted-foreground">
+                  {#if item.missing}
+                    <span class="block truncate text-xs text-muted-foreground">
                       {item.missing}を再選択してください
-                    </span>{/if}
+                    </span>
+                  {/if}
                 </span>
                 <Button
                   variant="secondary"
@@ -397,7 +401,8 @@
       aria-describedby={tooLong ? `${id}-length` : canQueue && !mobile ? hintId : undefined}
       disabled={unavailable !== undefined}
       class={promptInput}
-      {onkeydown}></textarea>
+      {onkeydown}
+    ></textarea>
     {#if !running || hasContent}
       <Button
         type="submit"

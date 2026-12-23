@@ -1,12 +1,12 @@
 <script lang="ts">
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
-  import { watch } from '#shared/lib/effects/index.js'
   import {
     formatMcpRejection,
     MCP_AUTH_STATE_WORDS,
     MCP_CREDENTIAL_KIND_WORDS,
     type McpServerCredential,
   } from '#shared/lib/mcp.js'
+  import { reconciled } from '#shared/lib/reconciled.svelte.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -28,6 +28,12 @@
   } from '../api/settings.remote.js'
   import { CREDENTIAL_STATUS_WORDS, formatTime } from '../model/admin.js'
   import { toastMcpFailure } from '../model/feedback.js'
+  import {
+    reconcileServerEdits,
+    selectableTools,
+    type ServerMeta,
+    type ToolSelection,
+  } from '../model/mcp-server-edits.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpConnectDialog from './McpConnectDialog.svelte'
   import McpServerIcon from './McpServerIcon.svelte'
@@ -46,78 +52,40 @@
   const detail = $derived(mcpServerDetail(serverId))
   const catalog = mcpCatalog()
 
-  let editName = $state('')
-  let editEndpoint = $state('')
-  let selectedToolIds: string[] = $state([])
-  let allowWrite = $state(false)
-  let syncedSignature = ''
+  const saved = $derived(detail.current)
+  const edits = reconciled(() => saved, reconcileServerEdits)
+  const editsKey = $derived(edits.current?.key)
+  let connectOpen = $derived.by(() => {
+    void editsKey
+    return false
+  })
+  let confirmMove = $derived.by(() => {
+    void editsKey
+    return false
+  })
 
-  let connectOpen = $state(false)
+  const meta = $derived(edits.current?.meta.value ?? { name: '', endpoint: '' })
+  const selection = $derived(edits.current?.tools.value ?? { ids: [], write: false })
+  const selectableToolIds = $derived(selectableTools(saved?.tools ?? []))
+
+  function editMeta(change: Partial<ServerMeta>): void {
+    const current = edits.current
+    if (!current) return
+    edits.current = { ...current, meta: { ...current.meta, value: { ...meta, ...change } } }
+  }
+
+  function editTools(change: Partial<ToolSelection>): void {
+    const current = edits.current
+    if (!current) return
+    edits.current = { ...current, tools: { ...current.tools, value: { ...selection, ...change } } }
+  }
+
   let toggling = $state(false)
   let savingMeta = $state(false)
   let removing = $state(false)
-  let confirmMove = $state(false)
-  let draftRevision = 0
   let discovering = $state(false)
   let syncingSelection = $state(false)
   let disconnectingId: string | undefined = $state()
-
-  // Metadata and tool drafts are tracked separately so saving or toggling one never discards
-  // unsaved edits in the other section.
-  let loadedServerId = ''
-  let baseMeta = { name: '', endpoint: '' }
-  let baseTools = { ids: '', write: false }
-
-  function sortedToolIds(ids: readonly string[]): string {
-    return [...ids].sort().join(',')
-  }
-
-  watch(
-    () => detail.current,
-    (data) => {
-      if (!data) return
-      const nextToolKey = sortedToolIds(data.enabledToolIds)
-      const sig = `${data.server.serverId}:${data.server.updatedAt}:${data.server.name}:${data.server.endpoint}:${nextToolKey}:${String(data.readOnly)}`
-      if (sig === syncedSignature) return
-      syncedSignature = sig
-
-      if (data.server.serverId !== loadedServerId || data.server.revision !== draftRevision) {
-        loadedServerId = data.server.serverId
-        draftRevision = data.server.revision
-        confirmMove = false
-        connectOpen = false
-        baseMeta = { name: data.server.name, endpoint: data.server.endpoint }
-        editName = data.server.name
-        editEndpoint = data.server.endpoint
-        baseTools = { ids: nextToolKey, write: !data.readOnly }
-        selectedToolIds = [...data.enabledToolIds]
-        allowWrite = !data.readOnly
-        return
-      }
-
-      const metaClean = editName === baseMeta.name && editEndpoint === baseMeta.endpoint
-      baseMeta = { name: data.server.name, endpoint: data.server.endpoint }
-      if (metaClean) {
-        editName = data.server.name
-        editEndpoint = data.server.endpoint
-      }
-
-      const toolsClean =
-        sortedToolIds(selectedToolIds) === baseTools.ids && allowWrite === baseTools.write
-      baseTools = { ids: nextToolKey, write: !data.readOnly }
-      if (toolsClean) {
-        selectedToolIds = [...data.enabledToolIds]
-        allowWrite = !data.readOnly
-      } else {
-        const selectableIds = new Set(
-          data.tools
-            .filter((tool) => tool.rejection === null && tool.present)
-            .map((tool) => tool.toolId),
-        )
-        selectedToolIds = selectedToolIds.filter((id) => selectableIds.has(id))
-      }
-    },
-  )
 
   async function refreshAll(): Promise<void> {
     await Promise.all([mcpDetailReads.refresh(serverId), mcpCatalogReads.refresh()])
@@ -180,25 +148,24 @@
 
   function submitMetadata(event: SubmitEvent): void {
     event.preventDefault()
-    if (editEndpoint.trim() !== baseMeta.endpoint) confirmMove = true
+    if (meta.endpoint.trim() !== edits.current?.meta.base.endpoint) confirmMove = true
     else void saveMetadata()
   }
 
   async function saveMetadata(): Promise<void> {
-    if (savingMeta || removing) return
+    if (!saved || savingMeta || removing) return
     const targetServerId = serverId
     savingMeta = true
     try {
       const updated = await updateMcpServer({
         serverId: targetServerId,
-        expectedRevision: draftRevision,
-        name: editName.trim(),
-        endpoint: editEndpoint.trim(),
+        expectedRevision: saved.server.revision,
+        name: meta.name.trim(),
+        endpoint: meta.endpoint.trim(),
       })
-      if (serverId === targetServerId) {
-        baseMeta = { name: updated.name, endpoint: updated.endpoint }
-        editName = updated.name
-        editEndpoint = updated.endpoint
+      if (serverId === targetServerId && edits.current) {
+        const value = { name: updated.name, endpoint: updated.endpoint }
+        edits.current = { ...edits.current, meta: { base: value, value } }
       }
       await refreshAll()
       await onchanged()
@@ -277,13 +244,12 @@
       const result = await syncMcpServer({
         serverId: targetServerId,
         discover: false,
-        toolIds: selectedToolIds,
-        readOnly: !allowWrite,
+        toolIds: selection.ids,
+        readOnly: !selection.write,
       })
-      if (serverId === targetServerId) {
-        baseTools = { ids: sortedToolIds(result.enabledToolIds), write: !result.readOnly }
-        selectedToolIds = [...result.enabledToolIds]
-        allowWrite = !result.readOnly
+      if (serverId === targetServerId && edits.current) {
+        const value = { ids: [...result.enabledToolIds], write: !result.readOnly }
+        edits.current = { ...edits.current, tools: { base: value, value } }
       }
       await refreshAll()
       await onchanged()
@@ -360,20 +326,8 @@
   }
 
   function toggleTool(toolId: string, checked: boolean): void {
-    if (checked) {
-      if (!selectedToolIds.includes(toolId)) selectedToolIds = [...selectedToolIds, toolId]
-    } else {
-      selectedToolIds = selectedToolIds.filter((id) => id !== toolId)
-    }
-  }
-
-  function selectAllSelectable(): void {
-    const tools = detail.current?.tools ?? []
-    selectedToolIds = tools.filter((t) => !t.rejection && t.present).map((t) => t.toolId)
-  }
-
-  function clearSelected(): void {
-    selectedToolIds = []
+    const others = selection.ids.filter((id) => id !== toolId)
+    editTools({ ids: checked ? [...others, toolId] : others })
   }
 
   async function handleConnected(): Promise<void> {
@@ -390,10 +344,9 @@
       onretry={() => mcpDetailReads.refresh(serverId)}
     />
   {:else if detail.current}
-    {@const data = detail.current}
-    {@const server = data.server}
-    {@const hasActiveCredential = data.credentials.some((c) => c.status === 'active')}
-    {@const selectableTools = data.tools.filter((t) => !t.rejection && t.present)}
+    {const data = $derived(detail.current)}
+    {const server = $derived(data.server)}
+    {const hasActiveCredential = $derived(data.credentials.some((c) => c.status === 'active'))}
 
     <header class="flex flex-wrap items-start justify-between gap-4">
       <div class="flex min-w-0 items-center gap-3.5">
@@ -444,7 +397,8 @@
             <AlertDialog.Header>
               <AlertDialog.Title>「{server.name}」を削除しますか？</AlertDialog.Title>
               <AlertDialog.Description>
-                {server.endpoint} の登録、保存済みの認証情報、全エージェントへのツール割り当てを削除します。元に戻せません。外部サービス側の認可は別途取り消してください。
+                {server.endpoint}
+                の登録、保存済みの認証情報、全エージェントへのツール割り当てを削除します。元に戻せません。外部サービス側の認可は別途取り消してください。
               </AlertDialog.Description>
             </AlertDialog.Header>
             <AlertDialog.Footer>
@@ -474,7 +428,7 @@
               name="editName"
               required
               maxlength={128}
-              bind:value={editName}
+              bind:value={() => meta.name, (name) => editMeta({ name })}
               readonly={savingMeta}
             />
           </Field.Root>
@@ -487,14 +441,14 @@
               autocorrect="off"
               autocapitalize="none"
               spellcheck="false"
-              bind:value={editEndpoint}
+              bind:value={() => meta.endpoint, (endpoint) => editMeta({ endpoint })}
               readonly={savingMeta}
             />
           </Field.Root>
           <Button
             type="submit"
             variant="secondary"
-            disabled={savingMeta || removing || !editName.trim() || !editEndpoint.trim()}
+            disabled={savingMeta || removing || !meta.name.trim() || !meta.endpoint.trim()}
           >
             {savingMeta ? '保存中…' : '保存'}
           </Button>
@@ -504,7 +458,9 @@
             <AlertDialog.Header>
               <AlertDialog.Title>接続先を変更しますか？</AlertDialog.Title>
               <AlertDialog.Description>
-                接続先を {editEndpoint.trim()} に変更すると、以前の認証情報とツールの割り当てが削除されます。変更後は再接続してください。
+                接続先を
+                {meta.endpoint.trim()}
+                に変更すると、以前の認証情報とツールの割り当てが削除されます。変更後は再接続してください。
               </AlertDialog.Description>
             </AlertDialog.Header>
             <AlertDialog.Footer>
@@ -554,11 +510,13 @@
                     </span>
                     <div class="flex flex-wrap items-center gap-1.5">
                       <Badge
-                        variant={credential.status === 'active'
-                          ? 'live'
-                          : credential.status === 'needs_reauth'
-                            ? 'destructive'
-                            : 'neutral'}
+                        variant={
+                          credential.status === 'active'
+                            ? 'live'
+                            : credential.status === 'needs_reauth'
+                              ? 'destructive'
+                              : 'neutral'
+                        }
                       >
                         {CREDENTIAL_STATUS_WORDS[credential.status]}
                       </Badge>
@@ -646,8 +604,8 @@
               </span>
             </span>
             <Switch
-              bind:checked={allowWrite}
-              disabled={syncingSelection || selectableTools.length === 0}
+              bind:checked={() => selection.write, (write) => editTools({ write })}
+              disabled={syncingSelection || selectableToolIds.length === 0}
             />
           </label>
 
@@ -661,8 +619,8 @@
             </Table.Header>
             <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-2">
               {#each data.tools as tool (tool.toolId)}
-                {@const selectable = !tool.rejection && tool.present}
-                {@const isChecked = selectable && selectedToolIds.includes(tool.toolId)}
+                {const selectable = $derived(!tool.rejection && tool.present)}
+                {const isChecked = $derived(selectable && selection.ids.includes(tool.toolId))}
                 <Table.Row
                   class="@max-sm:flex @max-sm:items-center @max-sm:gap-3 @max-sm:rounded-xl @max-sm:border @max-sm:p-3"
                 >
@@ -701,8 +659,8 @@
                 type="button"
                 size="sm"
                 variant="ghost"
-                disabled={selectableTools.length === 0 || syncingSelection}
-                onclick={selectAllSelectable}
+                disabled={selectableToolIds.length === 0 || syncingSelection}
+                onclick={() => editTools({ ids: selectableToolIds })}
               >
                 すべて選択
               </Button>
@@ -710,8 +668,8 @@
                 type="button"
                 size="sm"
                 variant="ghost"
-                disabled={selectedToolIds.length === 0 || syncingSelection}
-                onclick={clearSelected}
+                disabled={selection.ids.length === 0 || syncingSelection}
+                onclick={() => editTools({ ids: [] })}
               >
                 すべて解除
               </Button>

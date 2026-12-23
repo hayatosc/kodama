@@ -2,7 +2,7 @@
   import Clock from '@lucide/svelte/icons/clock'
   import { AgentAvatar } from '#entities/agent/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
-  import { watch } from '#shared/lib/effects/index.js'
+  import { held } from '#shared/lib/held.svelte.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -23,32 +23,29 @@
   const presetQuery = agentPresets()
   const presets = $derived(presetQuery.current ?? [])
 
-  let session = $state(0)
-  let hoveredPresetId = $state<string | undefined>()
-  let pending = $state<{ requestId: string; presetId: string } | undefined>()
-  let attempt: { key: string; requestId: string } | undefined
-  const saving = $derived(pending !== undefined)
+  function blankView() {
+    const view = $state<{
+      hoveredPresetId?: string | undefined
+      attempt?: { presetId: string; requestId: string }
+    }>({})
+    return view
+  }
 
-  watch(
-    () => open,
-    (next) => {
-      if (!next) return
-      session += 1
-      attempt = undefined
-      hoveredPresetId = undefined
-    },
-  )
+  const opened = held(() => (open ? blankView() : undefined), blankView())
+  const view = $derived(opened.current)
+  let pending = $state<{ requestId: string; presetId: string } | undefined>()
+  const saving = $derived(pending !== undefined)
 
   async function addPreset(preset: AgentPresetSummary): Promise<void> {
     if (saving || preset.kind !== 'working') return
-    const current = session
-    const key = preset.id
-    const requestId = (attempt?.key === key ? attempt : undefined)?.requestId ?? crypto.randomUUID()
-    attempt = { key, requestId }
+    const current = view
+    const requestId =
+      current.attempt?.presetId === preset.id ? current.attempt.requestId : crypto.randomUUID()
+    current.attempt = { presetId: preset.id, requestId }
     pending = { requestId, presetId: preset.id }
     try {
       const created = await reportCreateFromPreset({ requestId, presetId: preset.id })
-      if (!created || session !== current) return
+      if (!created || view !== current) return
       open = false
       try {
         await oncreated?.(created)
@@ -89,17 +86,19 @@
     {:else}
       <ul class="flex flex-col gap-3">
         {#each presets as preset (preset.id)}
-          {@const look = presetLook(preset)}
-          {@const excited = hoveredPresetId === preset.id || pending?.presetId === preset.id}
+          {const look = $derived(presetLook(preset))}
+          {const excited = $derived(
+            view.hoveredPresetId === preset.id || pending?.presetId === preset.id,
+          )}
           <li
             class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-5 rounded-2xl border bg-card p-5 shadow-sm transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-lg max-sm:grid-cols-[auto_minmax(0,1fr)]"
-            onmouseenter={() => (hoveredPresetId = preset.id)}
+            onmouseenter={() => (view.hoveredPresetId = preset.id)}
             onmouseleave={() => {
-              if (hoveredPresetId === preset.id) hoveredPresetId = undefined
+              if (view.hoveredPresetId === preset.id) view.hoveredPresetId = undefined
             }}
-            onfocusin={() => (hoveredPresetId = preset.id)}
+            onfocusin={() => (view.hoveredPresetId = preset.id)}
             onfocusout={() => {
-              if (hoveredPresetId === preset.id) hoveredPresetId = undefined
+              if (view.hoveredPresetId === preset.id) view.hoveredPresetId = undefined
             }}
           >
             <AgentAvatar

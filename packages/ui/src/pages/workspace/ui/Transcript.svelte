@@ -81,14 +81,18 @@
     live.draft?.some((block) => block?.type === 'text' && block.text) ||
       items.some((item) => item.kind === 'assistant' || item.kind === 'peer'),
   )
-  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'loading' | 'failed'>()
+  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
+  let loadingFormatting = false
 
   async function loadFormatting(): Promise<void> {
-    Streamdown = 'loading'
+    if (loadingFormatting) return
+    loadingFormatting = true
     try {
       Streamdown = await loadStreamdown()
     } catch {
       Streamdown = 'failed'
+    } finally {
+      loadingFormatting = false
     }
   }
 
@@ -207,7 +211,8 @@
       toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
       {readOnly}
       onresolve={(decision, options) =>
-        onresolve?.({ approvalId: call.approvalId, decision, ...options })}
+        onresolve?.({ approvalId: call.approvalId, decision, ...options })
+      }
     />
   {/if}
 {/snippet}
@@ -255,9 +260,11 @@
       </Message>
     {:else if item.kind === 'assistant'}
       <Message role="assistant">
-        {#if item.plain}<p class="whitespace-pre-wrap">{item.text}</p>{:else}{@render prose(
-            item.text,
-          )}{/if}
+        {#if item.plain}
+          <p class="whitespace-pre-wrap">{item.text}</p>
+        {:else}
+          {@render prose(item.text)}
+        {/if}
       </Message>
     {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
       <Callout.Root
@@ -277,11 +284,11 @@
         {/if}
       </Callout.Root>
     {:else}
-      {@const progress = live.tools[item.key]}
-      {@const toolName = formatToolDisplayName(item.name, mcpTools)}
-      {@const slot = approvalRows.slots.get(item.key)}
+      {const progress = $derived(live.tools[item.key])}
+      {const toolName = $derived(formatToolDisplayName(item.name, mcpTools))}
+      {const slot = $derived(approvalRows.slots.get(item.key))}
       {#if typeof slot === 'string'}
-        {@const report = approvalRows.reports.get(item.key)}
+        {const report = $derived(approvalRows.reports.get(item.key))}
         {#if report}
           <Message role="assistant"><p class="whitespace-pre-wrap">{report}</p></Message>
         {/if}
@@ -296,7 +303,7 @@
             <ArtifactDialog {file} {agentId} load={loadArtifact} />
           {/each}
         {:else}
-          {@const result = toolResultText(item.name, progress.result)}
+          {const result = $derived(toolResultText(item.name, progress.result))}
           <ToolCall
             class="w-full max-w-message"
             name={toolName}
@@ -378,7 +385,9 @@
       <CircleAlert aria-hidden="true" />
       <Callout.Title>書式を読み込めないため、返信をテキストで表示しています</Callout.Title>
       <div class="col-start-2 mt-2">
-        <Button size="sm" variant="secondary" onclick={loadFormatting}>書式を再読み込み</Button>
+        <Button size="sm" variant="secondary" onclick={() => (Streamdown = undefined)}>
+          書式を再読み込み
+        </Button>
       </div>
     </Callout.Root>
   {/if}

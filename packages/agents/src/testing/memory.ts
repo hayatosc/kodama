@@ -28,23 +28,25 @@ import type { ToolCall } from './model.ts'
 
 export const db = memoryDb(env.MEMORY_DB)
 
-export const parameterLimitedDb: MemoryDb = {
-  prepare(query) {
-    const statement = env.MEMORY_DB.prepare(query)
-    const bind = statement.bind.bind(statement)
-    vi.spyOn(statement, 'bind').mockImplementation((...values) => {
-      if (values.length > 100) {
-        throw new Error(`D1 parameter limit exceeded: ${values.length} > 100`)
-      }
-      return bind(...values)
-    })
-    return statement
-  },
-  batch: (statements) => env.MEMORY_DB.batch(statements),
-  exec: (query) => env.MEMORY_DB.exec(query),
-  withSession: (constraintOrBookmark) => env.MEMORY_DB.withSession(constraintOrBookmark),
-  dump: () => env.MEMORY_DB.dump(),
+function prepareLimited(query: string): D1PreparedStatement {
+  const statement = env.MEMORY_DB.prepare(query)
+  const bind = statement.bind.bind(statement)
+  vi.spyOn(statement, 'bind').mockImplementation((...values) => {
+    if (values.length > 100) {
+      throw new Error(`D1 parameter limit exceeded: ${values.length} > 100`)
+    }
+    return bind(...values)
+  })
+  return statement
 }
+
+export const parameterLimitedDb: MemoryDb = new Proxy(env.MEMORY_DB, {
+  get(target, property) {
+    if (property === 'prepare') return prepareLimited
+    const value: unknown = Reflect.get(target, property)
+    return typeof value === 'function' ? value.bind(target) : value
+  },
+})
 
 export function afterNextMemoryRecordsRead(
   database: D1Database,

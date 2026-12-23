@@ -9,7 +9,7 @@ export default defineConfig({
     projects: [
       {
         plugins: [sveltekit()],
-        test: { name: 'unit', include: ['src/**/*.test.ts'] },
+        test: { name: 'unit', include: ['{src,tools}/**/*.test.ts'] },
       },
       {
         extends: './vite.config.ts',

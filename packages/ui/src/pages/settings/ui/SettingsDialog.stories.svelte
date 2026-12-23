@@ -46,6 +46,7 @@
     credentialIds,
     credentialRows,
     mcpIds,
+    mcpServerDetails,
     mcpServerRows,
     mcpServerSummaries,
     reauthCredentialRows,
@@ -446,6 +447,11 @@
   function data(change: Partial<SettingsScenario> = {}) {
     return () => useSettings(change)
   }
+
+  let changeLinear: (
+    server: Partial<(typeof mcpServerRows)[number]>,
+    enabledToolIds?: string[],
+  ) => void = () => {}
 
   const { Story } = defineMeta({
     title: 'Screens/SettingsDialog',
@@ -1358,6 +1364,24 @@
 </Story>
 
 <Story
+  name="Audit period restarts when settings reopen"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'audit' })}
+  play={async ({ canvas }) => {
+    const lastStart = () => Math.max(0, ...audit.mock.calls.map(([query]) => query.from ?? 0))
+    await userEvent.selectOptions(await canvas.findByLabelText('期間'), '24h')
+    await waitFor(() => expect(lastStart()).toBeGreaterThan(0))
+    const url = await leaveSettings(canvas.getByRole('dialog'))
+    const before = lastStart()
+    page.url = url
+    await waitFor(() => expect(lastStart()).toBeGreaterThan(before))
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Restore paged audit after a workspace save"
   asChild
   beforeEach={pagedAudit}
@@ -2181,6 +2205,29 @@
 </Story>
 
 <Story
+  name="MCP connect dialog reopens blank"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'mcp' })}
+  play={async ({ canvas }) => {
+    const reopen = async () => {
+      await userEvent.click(await canvas.findByRole('button', { name: 'MCP サーバーを接続' }))
+      return canvas.findByRole('dialog', { name: 'MCP サーバーを接続' })
+    }
+    const first = await reopen()
+    await userEvent.type(within(first).getByRole('textbox', { name: '表示名' }), 'Draft')
+    await userEvent.click(within(first).getByRole('button', { name: 'キャンセル' }))
+    await waitFor(() =>
+      expect(canvas.queryByRole('dialog', { name: 'MCP サーバーを接続' })).toBeNull(),
+    )
+    const second = await reopen()
+    await expect(within(second).getByRole('textbox', { name: '表示名' })).toHaveValue('')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="MCP server detail"
   asChild
   beforeEach={data()}
@@ -2291,6 +2338,73 @@
     await waitFor(() => expect(cancelMcpOAuth).toHaveBeenCalledOnce())
     await canvas.findByText('OAuth 認可をキャンセルしました')
     await expect(canvas.queryByRole('dialog', { name: 'Linear に接続' })).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP server edits last until the server revision changes"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    const saved = mcpServerDetails[mcpIds.linearServer]
+    if (!saved) throw new Error('Missing Linear fixture')
+    let current = $state.raw(saved)
+    const query = mcpServerDetail(mcpIds.linearServer)
+    mcpServerDetail.mockReturnValue({
+      ...query,
+      get current() {
+        return current
+      },
+    })
+    changeLinear = (server, enabledToolIds = current.enabledToolIds) => {
+      const updatedAt = current.server.updatedAt + 1
+      current = {
+        ...current,
+        server: { ...current.server, updatedAt, ...server },
+        enabledToolIds,
+      }
+    }
+    return () => mcpServerDetail.mockReset()
+  }}
+  parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
+  play={async ({ canvas }) => {
+    const name = await canvas.findByRole('textbox', { name: '表示名' })
+    const tool = canvas.getByRole('checkbox', { name: 'get_issue を有効にする' })
+    changeLinear({ name: 'Linear EU' }, [])
+    await waitFor(() => expect(name).toHaveValue('Linear EU'))
+    await expect(
+      canvas.getByRole('checkbox', { name: 'search_issues を有効にする' }),
+    ).not.toBeChecked()
+
+    await userEvent.clear(name)
+    await userEvent.type(name, 'My draft')
+    changeLinear({ enabled: false }, [mcpIds.searchIssuesTool])
+    await canvas.findByRole('button', { name: 'サーバーを有効化' })
+    await expect(name).toHaveValue('My draft')
+    await expect(canvas.getByRole('checkbox', { name: 'search_issues を有効にする' })).toBeChecked()
+
+    await userEvent.click(tool)
+    changeLinear({ enabled: true }, [])
+    await canvas.findByRole('button', { name: 'サーバーを無効化' })
+    await expect(tool).toBeChecked()
+    await expect(canvas.getByRole('checkbox', { name: 'search_issues を有効にする' })).toBeChecked()
+
+    changeLinear({ name: 'My draft', enabled: false }, [
+      mcpIds.getIssueTool,
+      mcpIds.searchIssuesTool,
+    ])
+    await canvas.findByRole('button', { name: 'サーバーを有効化' })
+    changeLinear({ name: 'Linear US' }, [])
+    await waitFor(() => expect(name).toHaveValue('Linear US'))
+    await expect(tool).not.toBeChecked()
+
+    await userEvent.type(name, ' draft')
+    await userEvent.click(tool)
+    changeLinear({ revision: 99 })
+    await waitFor(() => expect(name).toHaveValue('Linear US'))
+    await expect(tool).not.toBeChecked()
   }}
 >
   {@render screen()}

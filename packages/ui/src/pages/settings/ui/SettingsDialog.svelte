@@ -19,6 +19,7 @@
     type SettingsRoute,
   } from '#shared/config/settings-route.js'
   import { watch } from '#shared/lib/effects/index.js'
+  import { held } from '#shared/lib/held.svelte.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -99,14 +100,8 @@
 
   const route = $derived(parseSettingsHash(page.url.hash))
   const open = $derived(route !== undefined)
-  let last: SettingsRoute | undefined = $state.raw()
-  watch(
-    () => route,
-    (next) => {
-      if (next) last = next
-    },
-  )
-  const place = $derived(route ?? last)
+  const lastRoute = held<SettingsRoute | undefined>(() => route, undefined)
+  const place = $derived(lastRoute.current)
   const section = $derived(place?.section ?? (wide.current ? SECTIONS[0] : undefined))
   const agentId = $derived(place?.section === 'agents' ? place.agentId : undefined)
   const providerId = $derived(place?.section === 'credentials' ? place.provider : undefined)
@@ -213,7 +208,7 @@
       <Dialog.Title class="px-3 pt-1 pb-3 font-semibold">設定</Dialog.Title>
       <ul class="flex flex-col gap-1">
         {#each SECTIONS as item (item)}
-          {@const Icon = ICONS[item]}
+          {const Icon = $derived(ICONS[item])}
           <li>
             <Button
               variant="ghost"

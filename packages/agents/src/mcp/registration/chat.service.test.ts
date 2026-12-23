@@ -5,7 +5,7 @@ import { createAgentModels } from '../../control-plane/models.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId } from '../../testing/management.ts'
-import { rpcRejection, stopAgentObject } from '../../testing/rpc.ts'
+import { modelResponse, rpcRejection, stopAgentObject } from '../../testing/rpc.ts'
 import {
   insertMcpOauthTransactionWithStatus,
   insertMcpOauthTransactionWithStatusStatement,
@@ -71,6 +71,7 @@ async function fixture() {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (_url, options) => {
     if (options?.method === 'DELETE') return new Response(null, { status: 204 })
     const value: unknown = JSON.parse(typeof options?.body === 'string' ? options.body : '{}')
+    if (value && typeof value === 'object' && 'model' in value) return modelResponse()
     if (!value || typeof value !== 'object' || !('method' in value))
       throw new Error('Unexpected request')
     if (value.method === 'notifications/initialized') return new Response(null, { status: 202 })
@@ -101,9 +102,9 @@ async function fixture() {
 }
 
 afterEach(async () => {
+  for (const agentId of fixtureAgents.splice(0)) await stopAgentObject(agentId)
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
-  for (const agentId of fixtureAgents.splice(0)) await stopAgentObject(agentId)
 })
 
 it.each(['settings', 'chat'])('reuses the GitHub server registered first via %s', async (first) => {

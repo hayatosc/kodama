@@ -187,10 +187,9 @@
     <Callout.Root>
       <Callout.Title>集計が完了していません</Callout.Title>
       <Callout.Description>
-        {stale.pendingSources} / {stale.sources}
-        のエージェントは未集計か、集計が古いままです（最も古い集計 {formatTime(
-          stale.oldestCheckedAt,
-        )}）。
+        {stale.pendingSources} /
+        {stale.sources} のエージェントは未集計か、集計が古いままです（最も古い集計
+        {formatTime(stale.oldestCheckedAt)}）。
       </Callout.Description>
     </Callout.Root>
   {/if}
@@ -284,7 +283,7 @@
         onretry={() => firstReads.refresh(query)}
       />
     {:else if last?.nextCursor}
-      {@const next = last.nextCursor}
+      {const next = $derived(last.nextCursor)}
       {#if continuation.error !== undefined}
         <ReadFailed
           title="使用量を読み込めませんでした"

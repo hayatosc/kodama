@@ -1,6 +1,6 @@
 /**
  * The installed Pi catalog's providers and which of them can sign in with a subscription.
- * The OAuth set is Pi 1.10.0's bundled flows (`registerBunOAuthFlows`), plus Google AI Ultra,
+ * The OAuth set is Pi's bundled flows (`registerBunOAuthFlows`), plus Google AI Ultra,
  * which Pi ships as a provider the app registers with its own desktop client.
  *
  * @module

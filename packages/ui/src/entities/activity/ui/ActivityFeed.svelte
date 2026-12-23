@@ -54,8 +54,8 @@
   class={cn('m-0 list-none p-0', compact ? 'text-sm/6' : 'text-base/6', className)}
 >
   {#each items as item (item.id)}
-    {@const Icon = icons[item.source]}
-    {@const pad = compact ? 'py-1' : 'py-1.5'}
+    {const Icon = $derived(icons[item.source])}
+    {const pad = $derived(compact ? 'py-1' : 'py-1.5')}
     <li class="group/item flex items-start gap-3">
       <time
         datetime={item.at}
@@ -81,7 +81,7 @@
         </span>
       </span>
       <span class={cn('min-w-0 flex-1', pad)}>
-        <span class="sr-only">{ACTIVITY_SOURCE_WORDS[item.source]}: </span>
+        <span class="sr-only">{ACTIVITY_SOURCE_WORDS[item.source]}:</span>
         <span
           class={cn(
             item.unread && 'font-semibold',
@@ -91,7 +91,7 @@
           {item.summary}
         </span>
         {#if item.outcome && outcomeWords[item.outcome]}
-          <span class="text-muted-foreground"> · {outcomeWords[item.outcome]}</span>
+          <span class="text-muted-foreground">· {outcomeWords[item.outcome]}</span>
         {/if}
         {#if item.active}<span class="sr-only">（進行中）</span>{/if}
       </span>

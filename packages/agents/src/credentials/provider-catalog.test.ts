@@ -1,4 +1,4 @@
-/** The settings catalog matches the OAuth providers Pi 1.10.0 actually ships. @module */
+/** The settings catalog matches the OAuth providers Pi actually ships. @module */
 import { expect, it } from 'vite-plus/test'
 import { createAgentModels } from '../control-plane/models.ts'
 import { listProviderCatalog } from './provider-catalog.ts'

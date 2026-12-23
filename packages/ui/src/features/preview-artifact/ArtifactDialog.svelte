@@ -186,10 +186,11 @@
         {@render header()}
         <Skeleton class="m-6 flex-1" />
       {:then bytes}
-        {@const text =
+        {const text = $derived(
           bytes && bytes.length <= limit && !isImage(format) && format !== 'PDF'
             ? new TextDecoder().decode(bytes)
-            : undefined}
+            : undefined,
+        )}
         {@render header(bytes, text)}
         {#if !bytes}
           <p role="status" class="m-auto">{notice}</p>
@@ -206,7 +207,7 @@
             <p role="alert" class="m-auto">PDFを表示できませんでした</p>
           {/await}
         {:else if isImage(format)}
-          {@const imageType = imageTypes[format]}
+          {const imageType = $derived(imageTypes[format])}
           <div class="min-h-0 flex-1 overflow-auto bg-muted" {@attach focusableWhileScrolling}>
             <img
               class="max-w-none object-contain"
@@ -227,9 +228,9 @@
         {:else if format === 'CSV'}
           {#await import('./csv.js').then(({ parseCsv }) => parseCsv(text)) then data}
             <div {@attach focusableWhileScrolling} class="min-h-0 flex-1 overflow-auto">
-              {#if data.truncated}<p class="p-3 text-sm">
-                  先頭の{data.rows.length}行・最大50列を表示しています
-                </p>{/if}
+              {#if data.truncated}
+                <p class="p-3 text-sm">先頭の{data.rows.length}行・最大50列を表示しています</p>
+              {/if}
               <table
                 class="w-full border-collapse text-start text-sm tabular-nums"
                 aria-label={file.filename}
@@ -336,14 +337,11 @@
         <Copy aria-hidden="true" />
       </Button>
     {/if}
-    {#if bytes}<Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label="ダウンロード"
-        onclick={() => save(bytes)}
-      >
+    {#if bytes}
+      <Button size="icon-sm" variant="ghost" aria-label="ダウンロード" onclick={() => save(bytes)}>
         <Download aria-hidden="true" />
-      </Button>{/if}
+      </Button>
+    {/if}
     <Button
       class="max-md:hidden"
       size="icon-sm"

@@ -1860,7 +1860,9 @@ describe('tool permissions and deferred approvals', () => {
       readOnly: false,
     })
 
-    expect((await exports.default.deferredCalls(id))[0]?.state).toBe('expired')
+    await expect
+      .poll(async () => (await exports.default.deferredCalls(id))[0]?.state)
+      .toBe('expired')
 
     round = 0
     vi.mocked(fetch).mockImplementation(async (url, options) => {

@@ -250,7 +250,7 @@
 
   <div class="grid w-full min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
     {#each visible as entry (entry.id)}
-      {@const connected = current.find((credential) => credential.provider === entry.id)}
+      {const connected = $derived(current.find((credential) => credential.provider === entry.id))}
       <article
         class="flex max-w-full min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4"
         aria-label={entry.name}
@@ -414,21 +414,28 @@
                     {#if review.changed}
                       影響するエージェントが変わったため失効しませんでした。新しい対象を確認してください。
                     {/if}
-                    {#if review.credentialId !== credential.credentialId || (review.agents === undefined && review.failure === undefined)}
+                    {#if
+                      review.credentialId !== credential.credentialId ||
+                      (review.agents === undefined && review.failure === undefined)
+                    }
                       影響するエージェントを確認しています…
                     {:else if review.failure !== undefined}
                       影響するエージェントを確認できませんでした。
                     {:else if review.agents !== undefined && review.agents.length > 0}
-                      {providerName(credential.provider, providerNames)} を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：{nameList(
+                      {providerName(credential.provider, providerNames)}
+                      を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：{nameList(
                         review.agents,
                       )}。
                     {:else}
-                      {providerName(credential.provider, providerNames)} を使うエージェントはありません。
+                      {providerName(credential.provider, providerNames)}
+                      を使うエージェントはありません。
                     {/if}
                     暗号化されたキーは削除され、元に戻せません。
                   </AlertDialog.Description>
                 </AlertDialog.Header>
-                {#if review.credentialId === credential.credentialId && review.failure !== undefined}
+                {#if
+                  review.credentialId === credential.credentialId && review.failure !== undefined
+                }
                   <ReadFailed
                     title="影響を確認できませんでした"
                     error={review.failure}
@@ -439,9 +446,11 @@
                   <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
                   <AlertDialog.Action
                     variant="destructive"
-                    disabled={revokingNow ||
+                    disabled={
+                      revokingNow ||
                       review.credentialId !== credential.credentialId ||
-                      review.agents === undefined}
+                      review.agents === undefined
+                    }
                     onclick={(event) => {
                       event.preventDefault()
                       void revoke(credential)

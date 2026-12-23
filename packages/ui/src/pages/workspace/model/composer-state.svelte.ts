@@ -186,18 +186,14 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
 
   let retrying: string[] = $state.raw<string[]>([])
   const renewals = new Map<string, string>()
-  let storageReady = $state(false)
   const reconciled = new SvelteSet<string>()
 
-  useMount(() => {
-    outgoing.load()
-    storageReady = true
-  })
+  useMount(() => outgoing.load())
 
   watch(
     () => {
       const agentId = deps.getCurrentAgentId()
-      return storageReady && agentId && deps.live.live(agentId).loaded ? agentId : undefined
+      return agentId && deps.live.live(agentId).loaded ? agentId : undefined
     },
     (id) => {
       if (!id || reconciled.has(id)) return

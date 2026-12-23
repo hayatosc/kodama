@@ -183,8 +183,8 @@
   {/if}
 
   {#if shownMain}
-    {@const main = shownMain}
-    {@const manageable = canManage(main.agentId)}
+    {const main = $derived(shownMain)}
+    {const manageable = $derived(canManage(main.agentId))}
     {#snippet mainBody()}
       <AgentAvatar {...main.avatar} size={56} />
       <span class="min-w-0 flex-1">
@@ -197,7 +197,7 @@
             <Badge
               class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
             >
-              <span class="sr-only">未読 </span>{formatUnread(main.unread)}<span class="sr-only">
+              <span class="sr-only">未読</span>{formatUnread(main.unread)}<span class="sr-only">
                 件
               </span>
             </Badge>
@@ -262,7 +262,7 @@
   {#snippet agentList(list: readonly SidebarAgent[])}
     <ul class="flex flex-col gap-1">
       {#each list as agent (agent.agentId)}
-        {@const manageable = canManage(agent.agentId)}
+        {const manageable = $derived(canManage(agent.agentId))}
         {#snippet agentBody()}
           <AgentAvatar
             {...agent.avatar}
@@ -278,7 +278,7 @@
                 <Badge
                   class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
                 >
-                  <span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span
+                  <span class="sr-only">未読</span>{formatUnread(agent.unread)}<span
                     class="sr-only"
                   >
                     件
@@ -291,7 +291,7 @@
               {/if}
             </span>
             <span class="block truncate text-sm text-muted-foreground">
-              <span class="sr-only">{STATUS_WORDS[agent.status]}: </span>{agent.latest}
+              <span class="sr-only">{STATUS_WORDS[agent.status]}:</span>{agent.latest}
             </span>
           </span>
         {/snippet}
@@ -417,12 +417,14 @@
       agents={summaries}
       onclose={() => (menu = null)}
       {onchanged}
-      onsettings={onsettings
-        ? (agentId) => {
-            pressedOpen = undefined
-            onsettings?.(agentId)
-          }
-        : undefined}
+      onsettings={
+        onsettings
+          ? (agentId) => {
+              pressedOpen = undefined
+              onsettings?.(agentId)
+            }
+          : undefined
+      }
       triggerId={menu ? `agent-menu-trigger-${menu.agentId}` : undefined}
     />
   {/if}
