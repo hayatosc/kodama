@@ -31,10 +31,9 @@
     () => ({ code, language, incomplete }),
     (request) => {
       let current = true
-      const result = highlight(request, (ready) => {
-        if (current) shown = { code: request.code, result: ready }
+      highlight(request, (result) => {
+        if (current) shown = { code: request.code, result }
       })
-      if (result) shown = { code: request.code, result }
       return () => {
         current = false
       }

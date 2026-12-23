@@ -19,6 +19,7 @@
   const dedicatedRow = agents.find((item) => item.kind === 'dedicated')
   const dedicatedAgent = dedicatedRow && profileOf(dedicatedRow)
   const renamed = fn(async () => true)
+  let shown = $state.raw(agent)
 
   const { Story } = defineMeta({
     title: 'Kodama/ProfilePanel',
@@ -131,6 +132,25 @@
     await waitFor(() => expect(renamed).toHaveBeenCalledWith('ぴよ太'))
   }}
 />
+
+<Story
+  name="Inline rename ends when the agent changes"
+  beforeEach={() => {
+    shown = agent
+  }}
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Kodama の名前を変更' }))
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'エージェント名' }), ' draft')
+    shown = dedicatedAgent
+    await waitFor(() =>
+      expect(canvas.queryByRole('textbox', { name: 'エージェント名' })).toBeNull(),
+    )
+  }}
+>
+  {#snippet template(args)}
+    <ProfilePanel {...args} agent={shown ?? args.agent} onrename={renamed} />
+  {/snippet}
+</Story>
 
 <Story
   name="Mobile sheet inline rename"

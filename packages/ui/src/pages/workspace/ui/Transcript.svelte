@@ -81,14 +81,18 @@
     live.draft?.some((block) => block?.type === 'text' && block.text) ||
       items.some((item) => item.kind === 'assistant' || item.kind === 'peer'),
   )
-  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'loading' | 'failed'>()
+  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
+  let loadingFormatting = false
 
   async function loadFormatting(): Promise<void> {
-    Streamdown = 'loading'
+    if (loadingFormatting) return
+    loadingFormatting = true
     try {
       Streamdown = await loadStreamdown()
     } catch {
       Streamdown = 'failed'
+    } finally {
+      loadingFormatting = false
     }
   }
 
@@ -381,7 +385,9 @@
       <CircleAlert aria-hidden="true" />
       <Callout.Title>書式を読み込めないため、返信をテキストで表示しています</Callout.Title>
       <div class="col-start-2 mt-2">
-        <Button size="sm" variant="secondary" onclick={loadFormatting}>書式を再読み込み</Button>
+        <Button size="sm" variant="secondary" onclick={() => (Streamdown = undefined)}>
+          書式を再読み込み
+        </Button>
       </div>
     </Callout.Root>
   {/if}

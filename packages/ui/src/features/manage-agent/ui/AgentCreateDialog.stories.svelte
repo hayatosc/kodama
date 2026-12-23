@@ -109,3 +109,28 @@
     <AgentCreateMenu variant="ghost-icon" oncreated={created} />
   </div>
 </Story>
+
+<Story
+  name="ReopenStartsBlank"
+  asChild
+  play={async ({ canvas }) => {
+    const body = within(document.body)
+    const reopen = async () => {
+      await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
+      await userEvent.click(body.getByRole('button', { name: 'マニュアルで作成' }))
+      return within(await body.findByRole('dialog'))
+    }
+    const first = await reopen()
+    await userEvent.type(first.getByLabelText('名前'), 'Draft')
+    await userEvent.type(first.getByLabelText('スラッグ'), 'draft')
+    await userEvent.click(first.getByRole('button', { name: 'キャンセル' }))
+    await waitFor(() => expect(body.queryByRole('dialog')).toBeNull())
+    const second = await reopen()
+    await expect(second.getByLabelText('名前')).toHaveValue('')
+    await expect(second.getByLabelText('スラッグ')).toHaveValue('')
+  }}
+>
+  <div class="flex justify-end p-8">
+    <AgentCreateMenu variant="ghost-icon" />
+  </div>
+</Story>

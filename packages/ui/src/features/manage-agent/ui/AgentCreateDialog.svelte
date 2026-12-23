@@ -1,9 +1,8 @@
 <script lang="ts">
   import Shuffle from '@lucide/svelte/icons/shuffle'
-  import { tick } from 'svelte'
   import { AvatarPicker, avatarFrom } from '#entities/agent/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
-  import { watch } from '#shared/lib/effects/index.js'
+  import { held } from '#shared/lib/held.svelte.js'
   import { issueOf } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -22,48 +21,45 @@
     oncreated?: (agent: AgentSummary) => void | Promise<void>
   } = $props()
 
-  let draftName = $state('')
-  let draftSlug = $state('')
-  let avatar = $state.raw(avatarFrom(''))
-  let session = $state(0)
+  function blankForm(avatar = avatarFrom(crypto.randomUUID())) {
+    const form = $state<{
+      displayName: string
+      slug: string
+      avatar: typeof avatar
+      attempt?: { key: string; requestId: string }
+    }>({ displayName: '', slug: '', avatar })
+    return form
+  }
+
+  const opened = held(() => (open ? blankForm() : undefined), blankForm(avatarFrom('')))
+  const form = $derived(opened.current)
   let pending = $state<string | undefined>()
-  let attempt: { key: string; requestId: string } | undefined
   const saving = $derived(pending !== undefined)
 
-  const displayNameError = $derived(draftName === '' ? undefined : issueOf(DisplayName, draftName))
-  const slugError = $derived(draftSlug.trim() === '' ? undefined : issueOf(Slug, draftSlug))
+  const displayNameError = $derived(
+    form.displayName === '' ? undefined : issueOf(DisplayName, form.displayName),
+  )
+  const slugError = $derived(form.slug.trim() === '' ? undefined : issueOf(Slug, form.slug))
   const canCreate = $derived(
     !saving &&
-      issueOf(DisplayName, draftName) === undefined &&
-      (draftSlug.trim() === '' || issueOf(Slug, draftSlug) === undefined),
-  )
-
-  watch(
-    () => open,
-    (next) => {
-      if (!next) return
-      session += 1
-      attempt = undefined
-      draftName = ''
-      draftSlug = ''
-      shuffleAvatar()
-      void tick()
-    },
+      issueOf(DisplayName, form.displayName) === undefined &&
+      (form.slug.trim() === '' || issueOf(Slug, form.slug) === undefined),
   )
 
   function shuffleAvatar(): void {
-    avatar = avatarFrom(crypto.randomUUID())
+    form.avatar = avatarFrom(crypto.randomUUID())
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     if (!canCreate) return
-    const current = session
-    const name = draftName.trim()
-    const slug = draftSlug.trim()
+    const current = form
+    const { avatar } = current
+    const name = current.displayName.trim()
+    const slug = current.slug.trim()
     const key = JSON.stringify([name, slug, avatar])
-    const requestId = (attempt?.key === key ? attempt : undefined)?.requestId ?? crypto.randomUUID()
-    attempt = { key, requestId }
+    const requestId = current.attempt?.key === key ? current.attempt.requestId : crypto.randomUUID()
+    current.attempt = { key, requestId }
     pending = requestId
     try {
       const created = await reportCreate({
@@ -72,7 +68,7 @@
         ...(slug === '' ? {} : { slug }),
         avatar,
       })
-      if (!created || session !== current) return
+      if (!created || form !== current) return
       open = false
       try {
         await oncreated?.(created)
@@ -100,7 +96,7 @@
         <Field.Label>名前</Field.Label>
         <Input
           name="displayName"
-          bind:value={draftName}
+          bind:value={form.displayName}
           required
           maxlength={DISPLAY_NAME_MAX_LENGTH}
           readonly={saving}
@@ -110,7 +106,7 @@
       </Field.Root>
       <Field.Root invalid={slugError !== undefined}>
         <Field.Label>スラッグ</Field.Label>
-        <Input name="slug" bind:value={draftSlug} maxlength={SLUG_MAX_LENGTH} readonly={saving} />
+        <Input name="slug" bind:value={form.slug} maxlength={SLUG_MAX_LENGTH} readonly={saving} />
         <Field.Description>
           英小文字・数字・ハイフンで指定できます。空欄でも作成できます。
         </Field.Description>
@@ -131,9 +127,9 @@
           </Button>
         </div>
         <AvatarPicker
-          identity={avatar}
+          identity={form.avatar}
           disabled={saving}
-          onpick={(choice) => (avatar = { ...avatar, ...choice })}
+          onpick={(choice) => (form.avatar = { ...form.avatar, ...choice })}
         />
       </div>
       <Dialog.Footer>

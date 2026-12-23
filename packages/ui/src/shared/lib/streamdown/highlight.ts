@@ -165,12 +165,15 @@ async function withGrammar(name: string): Promise<HighlighterCore | undefined> {
 export function highlight(
   request: { code: string; language: string; incomplete: boolean },
   onready: (result: Highlighted) => void,
-): Highlighted | undefined {
+): void {
   const language = request.language.trim().toLowerCase()
-  if (!language) return undefined
+  if (!language) return
   const key = `${language}\n${request.code}`
   const hit = cached(key)
-  if (hit) return hit
+  if (hit) {
+    onready(hit)
+    return
+  }
   withGrammar(language)
     .then((shiki) => {
       if (!shiki) return
@@ -184,7 +187,6 @@ export function highlight(
     .catch((error: unknown) => {
       console.error('Failed to highlight code:', error)
     })
-  return undefined
 }
 
 export function styleOf(token: ThemedToken): string {
