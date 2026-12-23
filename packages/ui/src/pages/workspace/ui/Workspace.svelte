@@ -117,6 +117,7 @@
   let list: HTMLDivElement | undefined = $state()
   let scroller: HTMLElement | undefined
   let followingLatest = $state(true)
+  let resumeFollowing: (() => void) | undefined
   let requestedMessage: HTMLElement | undefined
 
   function flight(item: Flight): Attachment<HTMLElement> {
@@ -169,17 +170,23 @@
       followedTop = viewport.scrollTop
     }
     const onscroll = () => {
-      if (following && viewport.scrollTop === followedTop) return
+      if (following && viewport.scrollTop >= followedTop) return
       publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
     }
     const observer = new ResizeObserver(updatePosition)
     observer.observe(content)
     observer.observe(viewport)
     const stopScroll = on(viewport, 'scroll', onscroll)
+    const resume = () => {
+      publish(true)
+      updatePosition()
+    }
+    resumeFollowing = resume
     updatePosition()
     content.classList.remove('invisible')
     return () => {
       if (scroller === viewport) scroller = undefined
+      if (resumeFollowing === resume) resumeFollowing = undefined
       stopScroll()
       observer.disconnect()
     }
@@ -208,13 +215,6 @@
     if (!requestedMessage) return
     if (detailsOpen && !wide.current) detailsOpen = false
     else focusRequest()
-  }
-
-  function jumpToLatest(): void {
-    const viewport = scroller
-    if (!viewport) return
-    viewport.scrollTop = viewport.scrollHeight
-    followingLatest = true
   }
 
   function rememberPane(event: FocusEvent): void {
@@ -322,7 +322,7 @@
               <Button
                 size="sm"
                 class="pointer-events-auto rounded-full shadow-lg"
-                onclick={jumpToLatest}
+                onclick={() => resumeFollowing?.()}
               >
                 <ArrowDown aria-hidden="true" />
                 最新へ
@@ -331,7 +331,10 @@
           {/if}
         </div>
       {/key}
-      <div class="shrink-0 px-3 pt-1 pb-composer lg:px-10 lg:pt-4">
+      <div
+        class="shrink-0 px-3 pt-1 pb-composer lg:px-10 lg:pt-4"
+        onsubmit={() => resumeFollowing?.()}
+      >
         <div class="relative mx-auto w-full max-w-composer">
           <span
             aria-hidden="true"

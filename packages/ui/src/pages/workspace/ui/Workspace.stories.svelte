@@ -468,6 +468,25 @@
     await canvas.findByText('New message 43')
     await waitFor(() => expect(atBottom()).toBe(true))
 
+    const taller = document.createElement('div')
+    taller.style.height = '300px'
+    scroll().firstElementChild?.append(taller)
+    scroll().scrollTop += 24
+    await frame()
+    await frame()
+    await expect(atBottom()).toBe(true)
+    taller.remove()
+    await frame()
+    await frame()
+    await waitFor(() => expect(atBottom()).toBe(true))
+
+    scroll().scrollTop = 50
+    await canvas.findByRole('button', { name: '最新へ' })
+    await userEvent.type(canvas.getByLabelText(/にメッセージ/), 'Sent from above{Enter}')
+    await canvas.findByText('Sent from above')
+    await waitFor(() => expect(atBottom()).toBe(true))
+    await expect(canvas.queryByRole('button', { name: '最新へ' })).toBeNull()
+
     scroll().scrollTop = 50
     await frame()
     await userEvent.click(canvas.getByRole('button', { name: /^research/ }))

@@ -176,12 +176,12 @@
     focusField()
   }
 
-  function onkeydown(event: KeyboardEvent): void {
+  function onkeydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }): void {
     if (event.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter' && !event.shiftKey) {
       if (touch.current && !event.ctrlKey && !event.metaKey) return
       event.preventDefault()
-      send()
+      if (canSend) event.currentTarget.form?.requestSubmit()
     } else if (event.key === 'Tab' && !event.shiftKey && canQueue && !showQueueButton) {
       event.preventDefault()
       send(true)
