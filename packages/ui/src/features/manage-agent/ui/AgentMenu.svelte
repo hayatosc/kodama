@@ -33,12 +33,14 @@
   let {
     menu,
     agents,
+    losesNothing = () => false,
     onclose,
     onchanged,
     onsettings,
   }: {
     menu: AgentMenuTarget | null
     agents: readonly AgentSummary[]
+    losesNothing?: (agentId: string) => boolean
     onclose: () => void
     onchanged: (agentId: string) => Promise<void>
     onsettings?: (agentId: string) => void
@@ -146,7 +148,7 @@
   }
 
   function choose(agent: AgentSummary, action: LifecycleMove): void {
-    if (confirms(action)) {
+    if (confirms(action) && (action === 'delete' || !losesNothing(agent.agentId))) {
       returnTo = menu?.trigger
       closeMenu()
       confirming = { agent, action }

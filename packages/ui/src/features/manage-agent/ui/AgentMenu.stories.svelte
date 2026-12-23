@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import { fn } from 'storybook/test'
+  import { moveAgent } from '#testing/settings-remote.js'
   import { agentRows } from '#testing/settings.js'
   import AgentMenu from './AgentMenu.svelte'
   import type { AgentMenuTarget } from './agent-menu.js'
@@ -112,6 +113,35 @@
       操作を開く
     </button>
     <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} />
+  </div>
+</Story>
+
+<Story
+  name="Idle agent pauses without asking"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    moveAgent.mockClear()
+    const choose = async (action: string) => {
+      await userEvent.click(canvas.getByRole('button', { name: '操作を開く' }))
+      const menu = await canvas.findByRole('menu', { name: `${agent.displayName} の操作` })
+      await userEvent.click(within(menu).getByRole('menuitem', { name: action }))
+    }
+    await choose('一時停止')
+    await waitFor(() =>
+      expect(moveAgent).toHaveBeenCalledWith({ agentId: menuAgentId, action: 'pause' }),
+    )
+    expect(canvas.queryByRole('alertdialog')).toBeNull()
+    await choose('削除')
+    await expect(await canvas.findByRole('alertdialog')).toHaveTextContent('削除しますか？')
+    expect(moveAgent).toHaveBeenCalledOnce()
+  }}
+>
+  <div class="flex h-64 items-start p-8">
+    <button type="button" class="rounded-lg border px-3 py-2 text-sm" onclick={openMenu}>
+      操作を開く
+    </button>
+    <AgentMenu {menu} agents={agentRows} losesNothing={() => true} {onclose} {onchanged} />
   </div>
 </Story>
 

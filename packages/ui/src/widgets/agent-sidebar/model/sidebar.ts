@@ -10,6 +10,7 @@ export type SidebarAgent = Pick<AgentSummary, 'agentId' | 'kind' | 'displayName'
   unread: number | null
   pinned?: boolean
   awaitingReply?: boolean
+  idle?: boolean
 }
 
 export type SidebarView = {

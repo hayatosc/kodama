@@ -160,6 +160,11 @@
     if (needle && match) select(match.agentId)
   }
 
+  function losesNothing(agentId: string): boolean {
+    const agent = agents.find((row) => row.agentId === agentId)
+    return agent?.idle === true && !agent.awaitingReply
+  }
+
   async function created(agent: AgentSummary, action: 'open' | 'refresh'): Promise<void> {
     await onchanged?.(agent.agentId)
     if (action === 'open') {
@@ -326,6 +331,13 @@
   {/if}
 
   {#if summaries && onchanged}
-    <AgentMenu {menu} agents={summaries} onclose={() => (menu = null)} {onchanged} {onsettings} />
+    <AgentMenu
+      {menu}
+      {losesNothing}
+      agents={summaries}
+      onclose={() => (menu = null)}
+      {onchanged}
+      {onsettings}
+    />
   {/if}
 </nav>

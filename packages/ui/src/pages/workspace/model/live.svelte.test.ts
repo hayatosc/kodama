@@ -54,6 +54,21 @@ describe('createLiveWorkspace', () => {
     live.dispose()
   })
 
+  test('is idle only after a snapshot with no run and nothing queued', () => {
+    const live = createLiveWorkspace(() => agents)
+    const idle = () => live.agents[0]?.idle === true
+    expect(idle()).toBe(false)
+    live.dispatch(ids.kodama, event.inbox())
+    expect(idle()).toBe(false)
+    live.dispatch(ids.kodama, event.snapshot([]))
+    expect(idle()).toBe(true)
+    live.dispatch(ids.kodama, event.snapshot([], { running: true }))
+    expect(idle()).toBe(false)
+    live.dispatch(ids.kodama, event.snapshot([], { inbox: [3] }))
+    expect(idle()).toBe(false)
+    live.dispose()
+  })
+
   test('applies every delta without replacing the history read by the activity feed', () => {
     const workspace = createLiveWorkspace(() => agents)
     workspace.dispatch(ids.kodama, event.runStart(1))

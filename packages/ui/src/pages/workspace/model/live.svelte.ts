@@ -162,6 +162,7 @@ export function createLiveWorkspace(
         ) ??
         lastReply(live.items) ??
         row.latest,
+      idle: live.loaded && !live.running && live.inbox.length === 0,
       latestAt: at === undefined ? row.latestAt : new Date(at).toISOString(),
     }
   }
