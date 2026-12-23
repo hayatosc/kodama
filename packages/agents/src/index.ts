@@ -640,6 +640,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     )
   }
 
+  async subscribeWorkspaceDirectory(): Promise<ReadableStream<Uint8Array>> {
+    return workspaceFlows.subscribeWorkspaceDirectory(this.#call())
+  }
+
   async subscribeWorkspace(
     workspaceId: string,
     options: WorkspaceSubscribeOptions = {},

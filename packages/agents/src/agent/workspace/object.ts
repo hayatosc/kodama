@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import type { AgentEnv } from '../../env.ts'
 import { encodeWorkspaceEvent } from '../../events.ts'
+import { WORKSPACE_DIRECTORY_OBJECT_NAME } from '../../lib/workspace-object-name.ts'
 import type { WorkspaceStreamEvent } from '../../protocol.ts'
 import { managementDb } from '../../control-plane/db.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
@@ -14,6 +15,7 @@ import { openLocalDb } from '../local-db/local.ts'
 import type { LocalDb } from '../local-db/local.ts'
 import {
   activeWorkspaceTurns,
+  applyWorkspaceTurnDelta,
   archiveWorkspace,
   assertActive,
   changeWorkspaceMembers,
@@ -22,6 +24,7 @@ import {
   failWorkspaceTurn,
   recoverRunningWorkspaceTurns,
   requeueWorkspaceTurn,
+  resetWorkspaceTurnPartial,
   initializeWorkspace,
   markWorkspaceRead,
   restoreWorkspace,
@@ -117,15 +120,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     }
   }
 
-  async #publishSummary(state: WorkspaceState): Promise<void> {
-    const agents = await this.#agentMap()
-    this.#publish({
-      type: 'summary',
-      workspaceId: state.workspaceId,
-      workspace: workspaceSummaryOf(state, agents),
-    })
-  }
-
   #publishTurn(workspaceId: string, turn: WorkspaceTurnRecord): void {
     this.#publish(
       { type: 'turn', workspaceId, turn: workspaceTurnViewOf(turn) },
@@ -146,6 +140,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     this.#runningTurns.add(turnId)
     const db = await this.#local
     let started: WorkspaceTurnRecord | undefined
+    let settled = false
     try {
       const state = workspaceSnapshot(db)
       if (state.status !== 'active') return
@@ -242,6 +237,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         createdAt: now,
       })
       if (completed !== undefined) {
+        settled = true
         this.#publish(
           {
             type: 'message',
@@ -251,15 +247,21 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           { detailOnly: true },
         )
         this.#publishTurn(state.workspaceId, completed.turn)
+        await this.#project(workspaceSnapshot(db))
       }
     } catch (error) {
+      if (settled) throw error
       if (started === undefined) {
         await this.ctx.storage.setAlarm(Date.now())
         throw error
       }
       try {
         const failed = failWorkspaceTurn(db, turnId, errorText(error), Date.now())
-        if (failed !== undefined) this.#publishTurn(workspaceSnapshot(db).workspaceId, failed)
+        if (failed !== undefined) {
+          const failedState = workspaceSnapshot(db)
+          this.#publishTurn(failedState.workspaceId, failed)
+          await this.#project(failedState)
+        }
       } catch (failError) {
         await this.ctx.storage.setAlarm(Date.now())
         throw failError
@@ -272,6 +274,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   async #project(state: WorkspaceState): Promise<void> {
     try {
       await projectWorkspaceDirectory(this.env.MANAGEMENT_DB, state)
+      const agents = await this.#agentMap()
+      const summary = workspaceSummaryOf(state, agents)
+      this.#publish({ type: 'summary', workspaceId: state.workspaceId, workspace: summary })
+      await this.env.AGENTS.getByName(WORKSPACE_DIRECTORY_OBJECT_NAME).publishWorkspaceSummary(
+        summary,
+      )
       clearWorkspaceProjectionPending(await this.#local, state.revision)
     } catch (error) {
       await this.ctx.storage.setAlarm(Date.now() + PROJECTION_RETRY_MS)
@@ -311,7 +319,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   async initializeWorkspace(input: InitializeWorkspaceInput): Promise<WorkspaceState> {
     await this.#beforeMutation()
     const state = initializeWorkspace(await this.#local, input)
-    await this.#publishSummary(state)
     await this.#project(state)
     return state
   }
@@ -325,7 +332,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   async updateWorkspace(input: UpdateWorkspaceInput): Promise<WorkspaceState> {
     await this.#beforeMutation()
     const state = updateWorkspace(await this.#local, input, Date.now())
-    await this.#publishSummary(state)
     await this.#project(state)
     return state
   }
@@ -342,7 +348,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         await this.#abortMemberReply(turn.agentId, turn.turnId)
       }
     }
-    await this.#publishSummary(state)
     await this.#project(state)
     return state
   }
@@ -357,7 +362,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       if (updated !== undefined) this.#publishTurn(state.workspaceId, updated)
       await this.#abortMemberReply(turn.agentId, turn.turnId)
     }
-    await this.#publishSummary(state)
     await this.#project(state)
     return state
   }
@@ -365,7 +369,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   async restoreWorkspace(input: WorkspaceLifecycleInput): Promise<WorkspaceState> {
     await this.#beforeMutation()
     const state = restoreWorkspace(await this.#local, input, Date.now())
-    await this.#publishSummary(state)
     await this.#project(state)
     return state
   }
@@ -436,6 +439,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       { detailOnly: true },
     )
     for (const turn of result.turns) this.#publishTurn(state.workspaceId, turn)
+    await this.#project(workspaceSnapshot(db))
     if (result.turns.length > 0) await this.ctx.storage.setAlarm(Date.now())
     return result
   }
@@ -448,6 +452,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       this.#publishTurn(workspaceId, turn)
       await this.#abortMemberReply(turn.agentId, turn.turnId)
     }
+    if (stopped.turns.length > 0) await this.#project(workspaceSnapshot(db))
     return stopped
   }
 
@@ -458,7 +463,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const { turn } = retryableWorkspaceTurn(db, input.turnId)
     await admitAgent(this.env.MANAGEMENT_DB, turn.agentId, 'chat')
     const created = retryWorkspaceTurn(db, input, Date.now())
-    this.#publishTurn(workspaceSnapshot(db).workspaceId, created)
+    const state = workspaceSnapshot(db)
+    this.#publishTurn(state.workspaceId, created)
+    await this.#project(state)
     await this.ctx.storage.setAlarm(Date.now())
     return created
   }
@@ -469,31 +476,48 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
 
   async workspaceMarkRead(input: MarkWorkspaceReadInput): Promise<number> {
     const db = await this.#local
+    const before = workspaceSnapshot(db)
     const lastReadSeq = markWorkspaceRead(db, input, Date.now())
+    if (lastReadSeq !== before.readPosition) {
+      this.#publish(
+        { type: 'read', workspaceId: before.workspaceId, readPosition: lastReadSeq },
+        { detailOnly: true },
+      )
+      await this.#project(workspaceSnapshot(db))
+    }
+    return lastReadSeq
+  }
+
+  async workspaceTurnDelta(
+    turnId: string,
+    input: { delta: string; offset: number; text: string },
+  ): Promise<void> {
+    const db = await this.#local
+    const applied = applyWorkspaceTurnDelta(db, turnId, input.delta, input.offset, input.text)
+    if (applied === undefined || applied.delta.length === 0) return
+    const state = workspaceSnapshot(db)
     this.#publish(
-      { type: 'read', workspaceId: workspaceSnapshot(db).workspaceId, readPosition: lastReadSeq },
+      { type: 'turn_delta', workspaceId: state.workspaceId, turnId, delta: applied.delta },
       { detailOnly: true },
     )
-    return lastReadSeq
+  }
+
+  async workspaceTurnReset(turnId: string): Promise<void> {
+    const db = await this.#local
+    if (!resetWorkspaceTurnPartial(db, turnId)) return
+    const state = workspaceSnapshot(db)
+    this.#publish(
+      { type: 'turn_reset', workspaceId: state.workspaceId, turnId },
+      { detailOnly: true },
+    )
   }
 
   async workspaceSubscribe(input: { detail?: boolean } = {}): Promise<ReadableStream<Uint8Array>> {
     const detail = input.detail === true
+    const agents = await this.#agentMap()
     const db = await this.#local
     const state = workspaceSnapshot(db)
     const history = detail ? readWorkspaceHistory(db, { limit: 50 }) : undefined
-    let subscriber: WorkspaceSubscriber | undefined
-    const stream = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        subscriber = { detail, controller, buffer: [] }
-        this.#subscribers.add(subscriber)
-      },
-      cancel: () => {
-        if (subscriber !== undefined) this.#subscribers.delete(subscriber)
-      },
-    })
-    const agents = await this.#agentMap()
-    if (subscriber === undefined) return stream
     const initial: WorkspaceStreamEvent =
       detail && history !== undefined
         ? {
@@ -509,16 +533,21 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
             workspaceId: state.workspaceId,
             workspace: workspaceSummaryOf(state, agents),
           }
-    const buffered = subscriber.buffer ?? []
-    subscriber.buffer = undefined
-    try {
-      subscriber.controller.enqueue(new TextEncoder().encode(encodeWorkspaceEvent(initial)))
-      for (const event of buffered) {
-        subscriber.controller.enqueue(new TextEncoder().encode(encodeWorkspaceEvent(event)))
-      }
-    } catch {
-      this.#subscribers.delete(subscriber)
-    }
-    return stream
+    const encoded = new TextEncoder().encode(encodeWorkspaceEvent(initial))
+    let subscriber: WorkspaceSubscriber | undefined
+    return new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        subscriber = { detail, controller, buffer: undefined }
+        this.#subscribers.add(subscriber)
+        try {
+          controller.enqueue(encoded)
+        } catch {
+          this.#subscribers.delete(subscriber)
+        }
+      },
+      cancel: () => {
+        if (subscriber !== undefined) this.#subscribers.delete(subscriber)
+      },
+    })
   }
 }

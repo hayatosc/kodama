@@ -2,7 +2,8 @@ UPDATE kodama_workspace_turns
 SET state = 'completed',
     settled_at = :settledAt,
     result_message_id = :resultMessageId,
-    error = NULL
+    error = NULL,
+    partial_text = ''
 WHERE turn_id = :turnId
   AND state = 'running'
 RETURNING
@@ -16,4 +17,5 @@ RETURNING
   settled_at AS settledAt,
   error,
   result_message_id AS resultMessageId,
-  retry_of_turn_id AS retryOfTurnId;
+  retry_of_turn_id AS retryOfTurnId,
+  partial_text AS partialText;

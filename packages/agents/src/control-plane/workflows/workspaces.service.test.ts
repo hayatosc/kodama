@@ -3,9 +3,12 @@ import { env, exports } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
+import {
+  WORKSPACE_DIRECTORY_OBJECT_NAME,
+  workspaceObjectName,
+} from '../../lib/workspace-object-name.ts'
 import { decodeWorkspaceEvent, sseFrames } from '../../events.ts'
-import { textResponse } from '../../testing/model.ts'
+import { textResponse, toolCallResponse } from '../../testing/model.ts'
 import { management, newAgentId, seedOnce } from '../../testing/management.ts'
 import { updateAgentStatus } from '../../testing/test-db.repository.ts'
 import {
@@ -32,6 +35,18 @@ function streamReader(stream: ReadableStream<Uint8Array>) {
       await iterator.return(undefined)
     },
   }
+}
+
+async function waitForTurn(workspaceId: string, turnId: string, state: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const timeline = await exports.default.workspaceTimeline(workspaceId, { limit: 50 })
+        return timeline.turns.find((turn) => turn.turnId === turnId)?.state
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(state)
 }
 
 async function hasStorage(name: string): Promise<boolean> {
@@ -80,6 +95,10 @@ describe('workspace lifecycle RPC', () => {
         name: 'Research',
         status: 'active',
         members: created.members,
+        revision: 1,
+        lastMessageSeq: 0,
+        unreadCount: 0,
+        working: false,
         createdAt: created.createdAt,
         updatedAt: created.updatedAt,
       },
@@ -333,6 +352,9 @@ describe('workspace lifecycle RPC', () => {
       createdAt: current.createdAt,
       updatedAt: current.updatedAt,
       archivedAt: Date.now(),
+      lastMessageSeq: 0,
+      readPosition: 0,
+      activeTurnCount: 0,
     })
     expect((await findWorkspaceById(management, workspaceId))?.name).toBe(updated.name)
     await management
@@ -838,16 +860,14 @@ describe('workspace messages and turns RPC', () => {
         requestId: 'subscribe-rename',
         name: 'Renamed Room',
       })
-      expect(await summary.next()).toMatchObject({
-        type: 'summary',
-        workspaceId: workspace.workspaceId,
-        workspace: { name: 'Renamed Room' },
-      })
-      expect(await detail.next()).toMatchObject({
-        type: 'summary',
-        workspaceId: workspace.workspaceId,
-        workspace: { name: 'Renamed Room' },
-      })
+      for (;;) {
+        const event = await summary.next()
+        if (event.type === 'summary' && event.workspace.name === 'Renamed Room') break
+      }
+      for (;;) {
+        const event = await detail.next()
+        if (event.type === 'summary' && event.workspace.name === 'Renamed Room') break
+      }
       await exports.default.markWorkspaceRead(workspace.workspaceId, { lastReadSeq: 1 })
       expect(await detail.next()).toMatchObject({
         type: 'read',
@@ -859,6 +879,202 @@ describe('workspace messages and turns RPC', () => {
       await summary.close()
       held.resolve(textResponse('Late reply'))
       fetchSpy.mockRestore()
+    }
+  })
+
+  it('streams real reply text deltas without tool arguments or thinking', async () => {
+    const { first, workspace } = await setup('pair')
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) {
+        return toolCallResponse({ name: 'memory_search', arguments: { query: 'missing' } })
+      }
+      return textResponse('Final answer')
+    })
+    const detailStream = await exports.default.subscribeWorkspace(workspace.workspaceId, {
+      detail: true,
+    })
+    const detail = streamReader(detailStream)
+    try {
+      expect(await detail.next()).toMatchObject({ type: 'snapshot' })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'delta-send',
+        content: 'Stream a reply',
+        mentions: [first],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      const deltas: string[] = []
+      let completed = false
+      for (;;) {
+        const event = await detail.next()
+        if (event.type === 'turn_delta') deltas.push(event.delta)
+        if (
+          event.type === 'turn' &&
+          event.turn.turnId === turn.turnId &&
+          event.turn.state === 'completed'
+        ) {
+          completed = true
+          break
+        }
+      }
+      expect(completed).toBe(true)
+      expect(deltas.join('')).toBe('Final answer')
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.turns.find((item) => item.turnId === turn.turnId)).toMatchObject({
+        state: 'completed',
+      })
+      expect(
+        timeline.turns.find((item) => item.turnId === turn.turnId)?.partialText,
+      ).toBeUndefined()
+      expect(timeline.messages.find((message) => message.actor.kind === 'agent')).toMatchObject({
+        content: 'Final answer',
+      })
+    } finally {
+      await detail.close()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('replays partial text on reconnect and clears it when stopped', async () => {
+    const { first, workspace } = await setup('pair')
+    const held = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    const detailStream = await exports.default.subscribeWorkspace(workspace.workspaceId, {
+      detail: true,
+    })
+    const detail = streamReader(detailStream)
+    try {
+      expect(await detail.next()).toMatchObject({ type: 'snapshot' })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'partial-send',
+        content: 'Stream a reply',
+        mentions: [first],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'running')
+      const object = env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId))
+      await object.workspaceTurnDelta(turn.turnId, {
+        delta: 'Partial',
+        offset: 0,
+        text: 'Partial',
+      })
+      let sawDelta = false
+      for (;;) {
+        const event = await detail.next()
+        if (event.type === 'turn_delta' && event.delta === 'Partial') {
+          sawDelta = true
+          break
+        }
+      }
+      expect(sawDelta).toBe(true)
+      const partial = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(partial.turns.find((item) => item.turnId === turn.turnId)).toMatchObject({
+        state: 'running',
+        partialText: 'Partial',
+      })
+      const resumedStream = await exports.default.subscribeWorkspace(workspace.workspaceId, {
+        detail: true,
+      })
+      const resumed = streamReader(resumedStream)
+      try {
+        const snapshot = await resumed.next()
+        if (snapshot.type !== 'snapshot') throw new Error('Expected snapshot')
+        expect(snapshot.turns.find((item) => item.turnId === turn.turnId)).toMatchObject({
+          state: 'running',
+          partialText: 'Partial',
+        })
+      } finally {
+        await resumed.close()
+      }
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId: turn.turnId })
+      const stopped = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(stopped.turns.find((item) => item.turnId === turn.turnId)).toMatchObject({
+        state: 'cancelled',
+      })
+      expect(stopped.turns.find((item) => item.turnId === turn.turnId)?.partialText).toBeUndefined()
+    } finally {
+      await detail.close()
+      held.resolve(textResponse('Late answer'))
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('streams directory summaries for new rooms and send, stop and read updates', async () => {
+    const { first, workspace } = await setup('pair')
+    const held = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    const directoryStream = await exports.default.subscribeWorkspaceDirectory()
+    const directory = streamReader(directoryStream)
+    try {
+      expect(await directory.next()).toMatchObject({ type: 'list' })
+      const created = await exports.default.createWorkspace({
+        requestId: 'directory-create',
+        name: 'Second Room',
+        memberIds: [first],
+      })
+      expect(await directory.next()).toMatchObject({
+        type: 'summary',
+        workspaceId: created.workspaceId,
+        workspace: {
+          name: 'Second Room',
+          revision: expect.any(Number),
+          lastMessageSeq: 0,
+          unreadCount: 0,
+          working: false,
+        },
+      })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'directory-send',
+        content: 'Update directory',
+        mentions: [first],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      const afterSend = await directory.next()
+      expect(afterSend).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { lastMessageSeq: 1, unreadCount: 1, working: true },
+      })
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId: turn.turnId })
+      const afterStop = await directory.next()
+      expect(afterStop).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { working: false },
+      })
+      await exports.default.markWorkspaceRead(workspace.workspaceId, { lastReadSeq: 1 })
+      const afterRead = await directory.next()
+      expect(afterRead).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { unreadCount: 0, lastMessageSeq: 1 },
+      })
+      if (afterRead.type !== 'summary') throw new Error('Expected summary')
+      const latest = afterRead.workspace
+      const directoryObject = env.AGENTS.getByName(WORKSPACE_DIRECTORY_OBJECT_NAME)
+      await directoryObject.publishWorkspaceSummary({
+        ...latest,
+        name: 'Stale name',
+        revision: latest.revision - 1,
+      })
+      await directoryObject.publishWorkspaceSummary({
+        ...latest,
+        name: 'Fresh name',
+        revision: latest.revision + 1,
+      })
+      expect(await directory.next()).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { name: 'Fresh name' },
+      })
+    } finally {
+      await directory.close()
+      held.resolve(textResponse('Late reply'))
+      vi.restoreAllMocks()
     }
   })
 

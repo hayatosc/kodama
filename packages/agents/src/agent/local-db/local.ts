@@ -11,6 +11,7 @@ import m0009 from '../../../sql/durable-object/migrations/0009_agent_avatar.sql?
 import m0010 from '../../../sql/durable-object/migrations/0010_compacted_attachments.sql?raw'
 import m0011 from '../../../sql/durable-object/migrations/0011_workspace.sql?raw'
 import m0012 from '../../../sql/durable-object/migrations/0012_workspace_messages.sql?raw'
+import m0013 from '../../../sql/durable-object/migrations/0013_workspace_partial.sql?raw'
 
 export type LocalDb = DurableObjectStorage
 
@@ -28,6 +29,7 @@ export const localMigrations = [
   { name: '0010_compacted_attachments.sql', sql: m0010 },
   { name: '0011_workspace.sql', sql: m0011 },
   { name: '0012_workspace_messages.sql', sql: m0012 },
+  { name: '0013_workspace_partial.sql', sql: m0013 },
 ] as const
 
 export const LOCAL_MIGRATIONS_TABLE = '_kodama_migrations'

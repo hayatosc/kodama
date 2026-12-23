@@ -26,4 +26,5 @@ RETURNING
   settled_at AS settledAt,
   error,
   result_message_id AS resultMessageId,
-  retry_of_turn_id AS retryOfTurnId;
+  retry_of_turn_id AS retryOfTurnId,
+  partial_text AS partialText;

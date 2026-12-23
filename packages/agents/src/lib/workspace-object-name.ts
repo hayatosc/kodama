@@ -1,3 +1,5 @@
+export const WORKSPACE_DIRECTORY_OBJECT_NAME = 'workspace-directory'
+
 export const WORKSPACE_OBJECT_PREFIX = 'workspace:'
 
 export function workspaceObjectName(workspaceId: string): string {

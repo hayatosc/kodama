@@ -4,7 +4,11 @@ import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { Agent } from './agent/agent.ts'
 import { MemoryAgent } from './agent/dedicated/memory/agent.ts'
 import { WorkspaceObject } from './agent/workspace/object.ts'
-import { isWorkspaceObjectName } from './lib/workspace-object-name.ts'
+import { WorkspaceDirectoryObject } from './agent/workspace/directory.ts'
+import {
+  isWorkspaceObjectName,
+  WORKSPACE_DIRECTORY_OBJECT_NAME,
+} from './lib/workspace-object-name.ts'
 import type {
   ChangeWorkspaceMembersInput,
   InitializeWorkspaceInput,
@@ -29,17 +33,26 @@ const DEDICATED_AGENTS: ReadonlyMap<string, typeof Agent> = new Map([
 export class AgentObject extends DurableObject<AgentEnv> {
   readonly #agent: Agent | undefined
   readonly #workspace: WorkspaceObject | undefined
+  readonly #directory: WorkspaceDirectoryObject | undefined
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
+    if (ctx.id.name === WORKSPACE_DIRECTORY_OBJECT_NAME) {
+      this.#agent = undefined
+      this.#workspace = undefined
+      this.#directory = new WorkspaceDirectoryObject(ctx, env)
+      return
+    }
     if (ctx.id.name !== undefined && isWorkspaceObjectName(ctx.id.name)) {
       this.#agent = undefined
       this.#workspace = new WorkspaceObject(ctx, env)
+      this.#directory = undefined
       return
     }
     const Dedicated = ctx.id.name === undefined ? undefined : DEDICATED_AGENTS.get(ctx.id.name)
     this.#agent = Dedicated === undefined ? new Agent(ctx, env) : new Dedicated(ctx, env)
     this.#workspace = undefined
+    this.#directory = undefined
   }
 
   #requireAgent(): Agent {
@@ -56,7 +69,15 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#workspace
   }
 
+  #requireDirectory(): WorkspaceDirectoryObject {
+    if (this.#directory === undefined) {
+      throw new Error('object_role_mismatch: workspace directory command on non-directory object')
+    }
+    return this.#directory
+  }
+
   override async alarm(): Promise<void> {
+    if (this.#directory !== undefined) return
     if (this.#workspace !== undefined) {
       await this.#workspace.alarm()
       return
@@ -380,5 +401,29 @@ export class AgentObject extends DurableObject<AgentEnv> {
     ...args: Parameters<WorkspaceObject['workspaceSubscribe']>
   ): ReturnType<WorkspaceObject['workspaceSubscribe']> {
     return this.#requireWorkspace().workspaceSubscribe(...args)
+  }
+
+  workspaceTurnDelta(
+    ...args: Parameters<WorkspaceObject['workspaceTurnDelta']>
+  ): ReturnType<WorkspaceObject['workspaceTurnDelta']> {
+    return this.#requireWorkspace().workspaceTurnDelta(...args)
+  }
+
+  workspaceTurnReset(
+    ...args: Parameters<WorkspaceObject['workspaceTurnReset']>
+  ): ReturnType<WorkspaceObject['workspaceTurnReset']> {
+    return this.#requireWorkspace().workspaceTurnReset(...args)
+  }
+
+  subscribeWorkspaceDirectory(
+    ...args: Parameters<WorkspaceDirectoryObject['subscribeWorkspaceDirectory']>
+  ): ReturnType<WorkspaceDirectoryObject['subscribeWorkspaceDirectory']> {
+    return this.#requireDirectory().subscribeWorkspaceDirectory(...args)
+  }
+
+  publishWorkspaceSummary(
+    ...args: Parameters<WorkspaceDirectoryObject['publishWorkspaceSummary']>
+  ): ReturnType<WorkspaceDirectoryObject['publishWorkspaceSummary']> {
+    return this.#requireDirectory().publishWorkspaceSummary(...args)
   }
 }

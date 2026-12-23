@@ -23,14 +23,12 @@ export const GET: RequestHandler = async ({ url }) => {
       open: () => service.subscribe(agent.agentId),
       encode: (frame: { event: string; data: string }) => agentFrame(agent.agentId, frame.data),
     })),
-    ...workspaces
-      .filter((workspace) => workspace.workspaceId !== selected?.workspaceId)
-      .map((workspace) => ({
-        label: workspace.workspaceId,
-        logPrefix: 'Workspace event stream failed',
-        open: () => service.subscribeWorkspace(workspace.workspaceId, { detail: false }),
-        encode: (frame: { event: string; data: string }) => workspaceFrame(frame.data),
-      })),
+    {
+      label: 'workspace-directory',
+      logPrefix: 'Workspace directory stream failed',
+      open: () => service.subscribeWorkspaceDirectory(),
+      encode: (frame: { event: string; data: string }) => workspaceFrame(frame.data),
+    },
     ...(selected === undefined
       ? []
       : [
@@ -42,9 +40,7 @@ export const GET: RequestHandler = async ({ url }) => {
           },
         ]),
   ]
-  const stream = mergeEventStreams(sources, {
-    initialFrames: [workspaceFrame(JSON.stringify({ type: 'list', workspaces }))],
-  })
+  const stream = mergeEventStreams(sources)
   return new Response(stream, {
     headers: {
       'content-type': 'text/event-stream',

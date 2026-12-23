@@ -1,0 +1,99 @@
+import { DurableObject } from 'cloudflare:workers'
+import type { AgentEnv } from '../../env.ts'
+import { encodeWorkspaceEvent } from '../../events.ts'
+import type { WorkspaceStreamEvent, WorkspaceSummary } from '../../protocol.ts'
+import { managementDb } from '../../control-plane/db.ts'
+import { listRegistryAgents } from '../../control-plane/registry.repository.ts'
+import { listWorkspaceDirectory } from '../../control-plane/workspace.repository.ts'
+import type { WorkspaceDirectoryRow } from '../../control-plane/workspace.repository.ts'
+import type { AgentRow } from '../../control-plane/db.ts'
+import { workspaceMemberViews } from './views.ts'
+
+const encoder = new TextEncoder()
+
+interface Subscriber {
+  push(frame: Uint8Array): void
+}
+
+function summaryOf(
+  row: WorkspaceDirectoryRow,
+  agents: ReadonlyMap<string, AgentRow>,
+): WorkspaceSummary {
+  if (row.status === 'creating') throw new Error(`workspace_not_initialized: ${row.workspaceId}`)
+  return {
+    workspaceId: row.workspaceId,
+    name: row.name,
+    status: row.status,
+    members: workspaceMemberViews(row.memberIds, agents),
+    revision: row.projectionRevision,
+    lastMessageSeq: row.lastMessageSeq,
+    unreadCount: Math.max(0, row.lastMessageSeq - row.readPosition),
+    working: row.activeTurnCount > 0,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+export class WorkspaceDirectoryObject extends DurableObject<AgentEnv> {
+  readonly #subscribers = new Set<Subscriber>()
+  readonly #revisions = new Map<string, number>()
+
+  #publish(event: WorkspaceStreamEvent): void {
+    const frame = encoder.encode(encodeWorkspaceEvent(event))
+    for (const subscriber of this.#subscribers) {
+      try {
+        subscriber.push(frame)
+      } catch {
+        this.#subscribers.delete(subscriber)
+      }
+    }
+  }
+
+  async publishWorkspaceSummary(summary: WorkspaceSummary): Promise<void> {
+    const previous = this.#revisions.get(summary.workspaceId)
+    if (previous !== undefined && summary.revision < previous) return
+    this.#revisions.set(summary.workspaceId, summary.revision)
+    this.#publish({ type: 'summary', workspaceId: summary.workspaceId, workspace: summary })
+  }
+
+  async subscribeWorkspaceDirectory(): Promise<ReadableStream<Uint8Array>> {
+    let controller: ReadableStreamDefaultController<Uint8Array> | undefined
+    let ready = false
+    const buffered: Uint8Array[] = []
+    const subscriber: Subscriber = {
+      push: (frame) => {
+        if (ready) controller?.enqueue(frame)
+        else buffered.push(frame)
+      },
+    }
+    this.#subscribers.add(subscriber)
+    try {
+      const db = managementDb(this.env.MANAGEMENT_DB)
+      const rows = await listWorkspaceDirectory(db, {})
+      const agents = new Map((await listRegistryAgents(db, {})).map((row) => [row.agentId, row]))
+      const workspaces = rows.map((row) => summaryOf(row, agents))
+      for (const workspace of workspaces) {
+        const previous = this.#revisions.get(workspace.workspaceId)
+        if (previous === undefined || workspace.revision > previous) {
+          this.#revisions.set(workspace.workspaceId, workspace.revision)
+        }
+      }
+      const listFrame = encoder.encode(encodeWorkspaceEvent({ type: 'list', workspaces }))
+      return new ReadableStream<Uint8Array>({
+        start: (streamController) => {
+          controller = streamController
+          ready = true
+          controller.enqueue(listFrame)
+          for (const frame of buffered) controller.enqueue(frame)
+          buffered.length = 0
+        },
+        cancel: () => {
+          this.#subscribers.delete(subscriber)
+        },
+      })
+    } catch (error) {
+      this.#subscribers.delete(subscriber)
+      throw error
+    }
+  }
+}
