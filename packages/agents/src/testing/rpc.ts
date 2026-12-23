@@ -1,7 +1,9 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, vi } from 'vite-plus/test'
+import { setAlarm } from '../agent/runtime/alarms.ts'
 import { isAgentSendEvent } from '../events.ts'
+import type { ResolveDeferredCallRequest } from '../protocol.ts'
 import { requestBody, toolCallResponse, toolOutputs } from './model.ts'
 
 export async function invokeTool(
@@ -72,6 +74,17 @@ export function rpcRejection(promise: PromiseLike<unknown>): Promise<string> {
   return Promise.resolve(promise).then(
     () => 'accepted',
     (error: unknown) => String(error),
+  )
+}
+
+/** Decides an approval and keeps the resume it queues waiting until the test wakes the inbox. */
+export function decideWithoutResuming(agentId: string, request: ResolveDeferredCallRequest) {
+  return runInDurableObject(env.AGENTS.getByName(agentId), (instance, state) =>
+    state.blockConcurrencyWhile(async () => {
+      const decided = await instance.resolveDeferredCall(request)
+      await setAlarm(state.storage, 'inbox', Date.now() + 60_000)
+      return decided
+    }),
   )
 }
 

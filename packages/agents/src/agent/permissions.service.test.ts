@@ -19,7 +19,13 @@ import {
   toolOutputs,
 } from '../testing/model.ts'
 import { compactedAgent, COMPACT_AFTER_TURN_7, headOf, mockModel } from '../testing/conversation.ts'
-import { readEvents, useMockModel, waitForAssistantText, waitForAnswer } from '../testing/rpc.ts'
+import {
+  decideWithoutResuming,
+  readEvents,
+  useMockModel,
+  waitForAssistantText,
+  waitForAnswer,
+} from '../testing/rpc.ts'
 import {
   insertDeferredCallRaw,
   listAllDeferredCalls,
@@ -138,7 +144,7 @@ describe('tool permissions and deferred approvals', () => {
       vi.mocked(fetch)
         .mockImplementationOnce(call)
         .mockImplementationOnce(async () => textResponse('Compilation failed.'))
-      await exports.default.resolveDeferredCall(id, {
+      await decideWithoutResuming(id, {
         approvalId: pending.approvalId,
         decision: 'approve',
         scope: 'once',
@@ -354,7 +360,7 @@ describe('tool permissions and deferred approvals', () => {
       await waitForAnswer(id, 'siblings')
       const [a, b] = await exports.default.deferredCalls(id)
       if (!a || !b) throw new Error('Expected two requests')
-      await exports.default.resolveDeferredCall(id, {
+      await decideWithoutResuming(id, {
         approvalId: a.approvalId,
         decision: 'approve',
       })
@@ -368,7 +374,7 @@ describe('tool permissions and deferred approvals', () => {
           return toolCallResponse(second, first)
         })
         .mockImplementationOnce(async () => textResponse('Decisions handled'))
-      await exports.default.resolveDeferredCall(id, { approvalId: b.approvalId, decision })
+      await decideWithoutResuming(id, { approvalId: b.approvalId, decision })
       await wakeInbox(id)
       await waitForAssistantText(id, 'Decisions handled')
       await wakeInbox(id)
@@ -458,7 +464,7 @@ describe('tool permissions and deferred approvals', () => {
     using snap = await exports.default.snapshot(id)
     expect(snap.snapshot.messages.at(-1)?.text).toContain('Normal Q&A works fine.')
 
-    const resolved = await exports.default.resolveDeferredCall(id, {
+    const resolved = await decideWithoutResuming(id, {
       approvalId: pending.approvalId,
       decision: 'approve',
       note: 'Verified safe',
@@ -534,7 +540,7 @@ describe('tool permissions and deferred approvals', () => {
         await compactedAgent(id, 'pending-schedule')
         expect(await env.AGENTS.getByName(id).prune({ force: true })).toBe('pruned')
       }
-      await exports.default.resolveDeferredCall(id, {
+      await decideWithoutResuming(id, {
         approvalId: pending.approvalId,
         decision: 'approve',
       })
@@ -548,10 +554,8 @@ describe('tool permissions and deferred approvals', () => {
       if (executes) await waitForAssistantText(id, 'Resume complete')
       else
         await expect
-          .poll(
-            async () =>
-              (await exports.default.deferredCalls(id)).some((row) => row.state === 'pending'),
-            { timeout: 10_000 },
+          .poll(async () =>
+            (await exports.default.deferredCalls(id)).some((row) => row.state === 'pending'),
           )
           .toBe(true)
       const tasks = (await exports.default.scheduledTasks(id)).tasks
@@ -633,7 +637,7 @@ describe('tool permissions and deferred approvals', () => {
             decidedAt: pending.createdAt - 500,
           })
         })
-        await exports.default.resolveDeferredCall(id, {
+        await decideWithoutResuming(id, {
           approvalId: pending.approvalId,
           decision: request === 'denied' ? 'deny' : 'approve',
         })
@@ -737,7 +741,7 @@ describe('tool permissions and deferred approvals', () => {
     try {
       const [pending] = await exports.default.deferredCalls(id)
       if (!pending) throw new Error('Expected an artifact approval')
-      await exports.default.resolveDeferredCall(id, {
+      await decideWithoutResuming(id, {
         approvalId: pending.approvalId,
         decision: 'approve',
       })
@@ -779,7 +783,7 @@ describe('tool permissions and deferred approvals', () => {
         (row) => row.state === 'pending' && row.toolName === tool,
       )
       if (!pending) throw new Error(`Missing approval for ${tool}`)
-      await exports.default.resolveDeferredCall(id, {
+      await decideWithoutResuming(id, {
         approvalId: pending.approvalId,
         decision: 'approve',
       })
@@ -841,7 +845,7 @@ describe('tool permissions and deferred approvals', () => {
         output = requestBody(init)
         return textResponse('Please submit the request again.')
       })
-    await exports.default.resolveDeferredCall(id, { approvalId, decision: 'approve' })
+    await decideWithoutResuming(id, { approvalId, decision: 'approve' })
     await wakeInbox(id)
     await waitForAssistantText(id, 'Please submit the request again.')
     expect(output).toContain('fresh owner message')
@@ -891,7 +895,7 @@ describe('tool permissions and deferred approvals', () => {
       )[0]
     })
     turn('Finished resume')
-    await exports.default.resolveDeferredCall(id, {
+    await decideWithoutResuming(id, {
       approvalId: row.approvalId,
       decision: 'approve',
     })
@@ -958,7 +962,7 @@ describe('tool permissions and deferred approvals', () => {
         body = requestBody(init)
         return textResponse('Audit decision received.')
       })
-      await exports.default.resolveDeferredCall(id, { approvalId: call.approvalId, decision })
+      await decideWithoutResuming(id, { approvalId: call.approvalId, decision })
       await wakeInbox(id)
       await waitForAssistantText(id, 'Audit decision received.')
       expect(body).toContain('Isolated audit request')
@@ -994,7 +998,7 @@ describe('tool permissions and deferred approvals', () => {
     const call = (await exports.default.deferredCalls(id))[0]
     if (!call) throw new Error('Expected deferred call')
 
-    const denied = await exports.default.resolveDeferredCall(id, {
+    const denied = await decideWithoutResuming(id, {
       approvalId: call.approvalId,
       decision: 'deny',
       note: 'Do not write this file',
@@ -1027,7 +1031,7 @@ describe('tool permissions and deferred approvals', () => {
         decidedAt: null,
       })
     })
-    const expiredResult = await exports.default.resolveDeferredCall(id, {
+    const expiredResult = await decideWithoutResuming(id, {
       approvalId: '01950000-0000-7000-8000-000000000099',
       decision: 'approve',
     })
@@ -1089,7 +1093,7 @@ describe('tool permissions and deferred approvals', () => {
       vi.mocked(fetch)
         .mockImplementationOnce(async () => call('first.txt'))
         .mockImplementationOnce(async () => textResponse('Saved first note.'))
-      await exports.default.resolveDeferredCall(id, request)
+      await decideWithoutResuming(id, request)
       await wakeInbox(id)
       await waitForAssistantText(id, 'Saved first note.')
       await runInDurableObject(env.AGENTS.getByName(id), async (agent) => {
@@ -1290,7 +1294,7 @@ describe('tool permissions and deferred approvals', () => {
 
       using guard = vi.spyOn(catalog, 'guardMcpSelection')
       if (disabled) guard.mockRejectedValue(new Error('mcp_tool_disabled'))
-      await exports.default.resolveDeferredCall(id, {
+      await decideWithoutResuming(id, {
         approvalId: deferred.approvalId,
         decision: 'approve',
       })
@@ -1836,7 +1840,7 @@ describe('tool permissions and deferred approvals', () => {
 
     const v1Approval = (await exports.default.deferredCalls(id))[0]
     if (!v1Approval) throw new Error('Expected v1 approval')
-    await exports.default.resolveDeferredCall(id, {
+    await decideWithoutResuming(id, {
       approvalId: v1Approval.approvalId,
       decision: 'approve',
     })

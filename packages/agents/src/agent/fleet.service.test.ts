@@ -8,7 +8,13 @@ import { memoryDb } from '../memory/store/db.ts'
 import { readSkill } from '../memory/store/skills.service.ts'
 import { newAgentId } from '../testing/management.ts'
 import { requestBody, textResponse, toolCallResponse, toolOutputs } from '../testing/model.ts'
-import { rpcRejection, useMockModel, waitForAnswer, waitForAssistantText } from '../testing/rpc.ts'
+import {
+  decideWithoutResuming,
+  rpcRejection,
+  useMockModel,
+  waitForAnswer,
+  waitForAssistantText,
+} from '../testing/rpc.ts'
 import {
   checkFleetMutation,
   inspectAgentForFleet,
@@ -193,8 +199,8 @@ describe('fleet tools', () => {
     vi.mocked(fetch)
       .mockImplementationOnce(async () => toolCallResponse(call))
       .mockImplementationOnce(async () => textResponse('Checked.'))
-    await exports.default.resolveDeferredCall(agentId, { ...approval, selected: [2, 0] })
-    await exports.default.resolveDeferredCall(agentId, { ...approval, selected: [0, 2] })
+    await decideWithoutResuming(agentId, { ...approval, selected: [2, 0] })
+    await decideWithoutResuming(agentId, { ...approval, selected: [0, 2] })
     await wakeInbox(agentId)
     await waitForAssistantText(agentId, 'Checked.')
     const after = await exports.default.getConfig(target)
@@ -228,7 +234,7 @@ describe('fleet tools', () => {
       expect(JSON.stringify(init?.body)).toContain('Operator answered')
       return textResponse('Weekly noted.')
     })
-    await exports.default.resolveDeferredCall(agentId, {
+    await decideWithoutResuming(agentId, {
       approvalId: pending.approvalId,
       decision: 'approve',
       selected: [0],
@@ -282,7 +288,7 @@ describe('fleet tools', () => {
           toolCallResponse({ name: 'discover_agents', arguments: {} }),
         )
         .mockImplementationOnce(async () => toolCallResponse(edit))
-      await exports.default.resolveDeferredCall(agentId, {
+      await decideWithoutResuming(agentId, {
         approvalId: read.approvalId,
         decision: 'approve',
       })
@@ -325,7 +331,7 @@ describe('fleet tools', () => {
           }
           return toolCallResponse({ name: 'inspect_agent', arguments: { target: nextTarget } })
         })
-      await exports.default.resolveDeferredCall(agentId, {
+      await decideWithoutResuming(agentId, {
         approvalId: write.approvalId,
         decision: 'approve',
       })
@@ -397,7 +403,7 @@ describe('fleet tools', () => {
     vi.mocked(fetch)
       .mockImplementationOnce(async () => toolCallResponse(call))
       .mockImplementationOnce(async () => textResponse('Skipped.'))
-    await exports.default.resolveDeferredCall(agentId, {
+    await decideWithoutResuming(agentId, {
       approvalId: pending.approvalId,
       decision: 'deny',
     })
@@ -443,7 +449,7 @@ describe('fleet tools', () => {
     expect((await exports.default.getAgent(targetId)).displayName).not.toBe('ひよこ')
     expect((await exports.default.getConfig(targetId)).version).toBe(before.version)
 
-    await exports.default.resolveDeferredCall(architect.agentId, {
+    await decideWithoutResuming(architect.agentId, {
       approvalId: pendingCfg.approvalId,
       decision: 'approve',
     })
@@ -494,7 +500,7 @@ describe('fleet tools', () => {
     if (!pendingSkill) throw new Error('Expected pending write_agent_skill approval')
     expect(pendingSkill.toolName).toBe('write_agent_skill')
 
-    await exports.default.resolveDeferredCall(architect.agentId, {
+    await decideWithoutResuming(architect.agentId, {
       approvalId: pendingSkill.approvalId,
       decision: 'approve',
     })

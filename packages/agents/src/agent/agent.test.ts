@@ -22,6 +22,7 @@ import { parseMessage } from '../validation.ts'
 import { COMPACT_AFTER_TURN_7, FILLER, mockModel, say } from '../testing/conversation.ts'
 import { isSummaryRequest, requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import {
+  decideWithoutResuming,
   modelResponse,
   readEvents,
   rejectionInObject,
@@ -676,7 +677,7 @@ describe('always-on proactive behavior', () => {
 
     const pending = (await exports.default.deferredCalls(id))[0]
     if (!pending) throw new Error('Expected pending deferred call')
-    await exports.default.resolveDeferredCall(id, {
+    await decideWithoutResuming(id, {
       approvalId: pending.approvalId,
       decision: 'approve',
     })

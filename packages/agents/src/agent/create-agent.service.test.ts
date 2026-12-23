@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import {
+  decideWithoutResuming,
   rejectionInObject,
   useMockModel,
   waitForAssistantText,
@@ -49,7 +50,7 @@ describe('create_agent', () => {
       const [pending] = await exports.default.deferredCalls(id)
       if (!pending) throw new Error('Expected a pending approval')
 
-      await exports.default.resolveDeferredCall(id, {
+      await decideWithoutResuming(id, {
         approvalId: pending.approvalId,
         decision: 'approve',
         ...(override && { agentAvatar: override }),
@@ -127,7 +128,7 @@ describe('create_agent', () => {
       expect(pending.reason).toContain(`設定です。「${displayName}」を作成します。`)
       expect(pending.reason).toContain(`モデルは ${modelName}、`)
 
-      await exports.default.resolveDeferredCall(id, {
+      await decideWithoutResuming(id, {
         approvalId: pending.approvalId,
         decision: 'approve',
         ...(override && { agentPermissions: override }),
@@ -274,7 +275,7 @@ describe('create_agent', () => {
     await waitForAnswer(id, 'req-create-moved')
     const [approved] = await exports.default.deferredCalls(id)
     if (!approved) throw new Error('Expected a pending approval')
-    await exports.default.resolveDeferredCall(id, {
+    await decideWithoutResuming(id, {
       approvalId: approved.approvalId,
       decision: 'approve',
     })
