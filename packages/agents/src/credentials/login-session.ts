@@ -12,7 +12,7 @@ import { googleAiUltraProvider } from '@earendil-works/pi-ai/providers/google-ai
 import { radiusProvider } from '@earendil-works/pi-ai/providers/radius'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
-import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
+import type { ManagementCall, ManagementEnv } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
 import { isRecord } from '../lib/record.ts'
 import type { CredentialMetadata, SubscriptionLoginStart } from '../protocol.ts'
@@ -26,7 +26,7 @@ const RADIUS_DEFAULT_GATEWAY = 'https://radius.pi.dev'
 export const LOGIN_OBJECT_PREFIX = 'login:'
 
 interface LoginRuntime {
-  env: AgentEnv
+  env: ManagementEnv & Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>
   waitUntil(promise: Promise<unknown>): void
   setAlarm(time: number): Promise<void>
   deleteAlarm(): Promise<void>
@@ -209,13 +209,18 @@ export class LoginHost {
     if (this.#view.credential) return this.#view
     if (this.#view.error) throw new Error(`credential_login: ${this.#view.error}`)
     const before = this.#version
-    if (this.#pending && answer !== '' && answer !== 'device') {
+    const resolvingPrompt = this.#pending !== undefined && answer !== '' && answer !== 'device'
+    if (resolvingPrompt && this.#pending) {
       const pending = this.#pending
       this.#pending = undefined
       this.#view = { ...this.#view, prompt: undefined }
       pending.resolve(answer)
     }
-    const view = await this.#wait(before, answer === '' || answer === 'device' ? 400 : 20_000)
+    const view = await this.#wait(
+      before,
+      answer === '' || answer === 'device' ? 400 : 20_000,
+      resolvingPrompt ? () => this.#view.prompt !== undefined : undefined,
+    )
     if (view.error) throw new Error(`credential_login: ${view.error}`)
     return view
   }
@@ -320,10 +325,10 @@ export class LoginHost {
     })
   }
 
-  async #wait(after: number, budgetMs: number): Promise<SessionView> {
+  async #wait(after: number, budgetMs: number, settled?: () => boolean): Promise<SessionView> {
     const deadline = Date.now() + budgetMs
     while (
-      this.#version === after &&
+      (settled === undefined ? this.#version === after : !settled()) &&
       !this.#view.error &&
       !this.#view.credential &&
       Date.now() < deadline
