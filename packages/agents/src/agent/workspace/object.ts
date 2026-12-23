@@ -481,6 +481,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       const [firstCandidate] = candidates
       if (firstCandidate === undefined) {
         cancelWorkspaceRoute(db, messageId, Date.now())
+        this.#publishRoute(state.workspaceId, messageId, false)
         return
       }
       let selection: { primaryAgentId: string; optionalAgentId?: string } = {

@@ -357,4 +357,42 @@ describe('workspace membership generations', () => {
       },
     )
   })
+  it('prunes rollback backups for members removed by the current worker', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-rollback-prune-create',
+      name: 'Prune Room',
+      memberIds: [first, second],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const now = Date.now()
+        setWorkspaceMemberParticipation(
+          local,
+          { requestId: 'repo-rollback-prune-mention', agentId: first, participation: 'mentioned' },
+          now,
+        )
+        changeWorkspaceMembers(
+          local,
+          { requestId: 'repo-rollback-prune-remove', memberIds: [second] },
+          now + 1,
+        )
+        const [backup] = local.sql
+          .exec(
+            `SELECT COUNT(*) AS count FROM kodama_workspace_member_rollback WHERE agent_id = '${first}'`,
+          )
+          .toArray()
+        expect(backup?.count).toBe(0)
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_members (agent_id, position, added_at) VALUES ('${first}', 1, ${now + 2})`,
+        )
+        const legacy = workspaceSnapshot(local)
+        expect(legacy.participations[first]).toBe('normal')
+        expect(legacy.memberGenerations[first]).toBe(1)
+      },
+    )
+  })
 })

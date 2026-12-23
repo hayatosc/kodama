@@ -26,6 +26,7 @@ import failWorkspaceTurn from './fail_workspace_turn.sql'
 import completeWorkspaceTurn from './complete_workspace_turn.sql'
 import clearWorkspaceProjectionPending from './clear_workspace_projection_pending.sql'
 import deleteArtifact from './delete_artifact.sql'
+import deleteWorkspaceMemberRollbacks from './delete_workspace_member_rollbacks.sql'
 import deleteWorkspaceMembers from './delete_workspace_members.sql'
 import getWorkspace from './get_workspace.sql'
 import getWorkspaceProjectionPending from './get_workspace_projection_pending.sql'
@@ -260,6 +261,7 @@ export const queries = {
   cancelWorkspaceTurnsForAgents,
   clearWorkspaceProjectionPending,
   deleteArtifact,
+  deleteWorkspaceMemberRollbacks,
   deleteWorkspaceMembers,
   getWorkspace,
   getWorkspaceProjectionPending,

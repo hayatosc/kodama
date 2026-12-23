@@ -298,6 +298,9 @@ export function changeWorkspaceMembers(
     const retained = new Set(input.memberIds)
     const removed = state.memberIds.filter((agentId) => !retained.has(agentId))
     if (removed.length > 0) {
+      queries.deleteWorkspaceMemberRollbacks.runSync(db.sql, {
+        agentIdsJson: JSON.stringify(removed),
+      })
       queries.cancelWorkspaceTurnsForAgents.runSync(db.sql, {
         agentIdsJson: JSON.stringify(removed),
         settledAt: now,
