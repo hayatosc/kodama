@@ -7,11 +7,16 @@ import { AttachmentFilename, AttachmentIds } from './attachments.ts'
 import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 import type {
   ApplyAgentPresetRequest,
+  ChangeWorkspaceMembersRequest,
   CreateAgentFromPresetRequest,
+  CreateWorkspaceRequest,
   IngestEventRequest,
   RenameAgentRequest,
   ResolveDeferredCallRequest,
   SendMessageRequest,
+  UpdateWorkspaceRequest,
+  WorkspaceLifecycleRequest,
+  WorkspaceListFilter,
 } from './protocol.ts'
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]+$/
@@ -40,6 +45,39 @@ export const ProviderIdSchema = v.pipe(
 const agentIdMessage = 'agentId must be a lowercase UUID v7'
 
 export const AgentIdSchema = v.pipe(v.string(agentIdMessage), v.regex(UUID_PATTERN, agentIdMessage))
+
+const workspaceIdMessage = 'workspaceId must be a lowercase UUID v7'
+
+export const WorkspaceIdSchema = v.pipe(
+  v.string(workspaceIdMessage),
+  v.regex(UUID_PATTERN, workspaceIdMessage),
+)
+
+const workspaceNameMessage = 'name must contain 1–100 characters and cannot be blank'
+
+const WorkspaceNameSchema = v.pipe(
+  v.string(workspaceNameMessage),
+  v.check((name) => name.trim().length > 0, workspaceNameMessage),
+  v.maxLength(100, workspaceNameMessage),
+)
+
+const WORKSPACE_INSTRUCTIONS_MAX_LENGTH = 8_000
+const workspaceInstructionsMessage = `instructions must contain at most ${WORKSPACE_INSTRUCTIONS_MAX_LENGTH} characters`
+
+const WorkspaceInstructionsSchema = v.pipe(
+  v.string(workspaceInstructionsMessage),
+  v.maxLength(WORKSPACE_INSTRUCTIONS_MAX_LENGTH, workspaceInstructionsMessage),
+)
+
+const WORKSPACE_MEMBER_LIMIT = 50
+const workspaceMembersMessage = `memberIds must contain 1–${WORKSPACE_MEMBER_LIMIT} unique agent IDs`
+
+const WorkspaceMemberIdsSchema = v.pipe(
+  v.array(AgentIdSchema, workspaceMembersMessage),
+  v.minLength(1, workspaceMembersMessage),
+  v.maxLength(WORKSPACE_MEMBER_LIMIT, workspaceMembersMessage),
+  v.check((ids) => new Set(ids).size === ids.length, workspaceMembersMessage),
+)
 
 export const ExtensionIdSchema = idSchema('extension ID', 128)
 
@@ -328,3 +366,51 @@ export const ApplyAgentPresetSchema = v.strictObject({
   presetId: PresetIdSchema,
   timezone: v.optional(TimezoneSchema),
 }) satisfies v.GenericSchema<unknown, ApplyAgentPresetRequest>
+
+export const CreateWorkspaceSchema = v.strictObject(
+  {
+    requestId: RequestIdSchema,
+    name: WorkspaceNameSchema,
+    instructions: v.optional(WorkspaceInstructionsSchema),
+    memberIds: WorkspaceMemberIdsSchema,
+  },
+  'Expected requestId, name, and memberIds',
+) satisfies v.GenericSchema<unknown, CreateWorkspaceRequest>
+
+export const UpdateWorkspaceSchema = v.pipe(
+  v.strictObject(
+    {
+      requestId: RequestIdSchema,
+      name: v.optional(WorkspaceNameSchema),
+      instructions: v.optional(WorkspaceInstructionsSchema),
+    },
+    'Expected requestId and workspace changes',
+  ),
+  v.check(
+    (change) => change.name !== undefined || change.instructions !== undefined,
+    'Expected name or instructions',
+  ),
+) satisfies v.GenericSchema<unknown, UpdateWorkspaceRequest>
+
+export const ChangeWorkspaceMembersSchema = v.strictObject(
+  {
+    requestId: RequestIdSchema,
+    memberIds: WorkspaceMemberIdsSchema,
+  },
+  'Expected requestId and memberIds',
+) satisfies v.GenericSchema<unknown, ChangeWorkspaceMembersRequest>
+
+export const WorkspaceLifecycleSchema = v.strictObject(
+  { requestId: RequestIdSchema },
+  'Expected requestId',
+) satisfies v.GenericSchema<unknown, WorkspaceLifecycleRequest>
+
+export const WorkspaceListFilterSchema = v.strictObject({
+  status: v.optional(v.picklist(['active', 'archived'])),
+  query: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  memberAgentId: v.optional(AgentIdSchema),
+}) satisfies v.GenericSchema<unknown, WorkspaceListFilter>
+
+export function parseWorkspaceId(value: unknown): string {
+  return parseInput(WorkspaceIdSchema, value)
+}
