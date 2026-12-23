@@ -80,6 +80,7 @@ export interface AgentServiceRpc {
   taskProgress(agentId: string): Promise<TaskProgressView[]>
   memoryReports(): Promise<MemoryReport[]>
   memories(agentId: string, query?: MemoryQuery): Promise<MemoryPage>
+  forgetMemory(agentId: string, memoryId: string): Promise<boolean>
   pendingApprovals(
     agentId: string,
     page?: { cursor?: string; limit?: number },

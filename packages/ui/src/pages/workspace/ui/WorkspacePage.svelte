@@ -28,6 +28,7 @@
     memoryReports,
     catalog,
     createFirstAgent,
+    forgetMemory,
     manageReservation,
     missingSeedProviders,
     readNotifications,
@@ -62,13 +63,18 @@
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
   import WorkspaceStatusCallouts from './WorkspaceStatusCallouts.svelte'
   import type { AgentTool, ReservationMove } from '#widgets/profile-panel/index.js'
-  import type { AgentSummary, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
+  import type {
+    AgentSummary,
+    MemoryView,
+    ResolveDeferredCallRequest,
+  } from '@kodama/agents/protocol'
 
   let { onsettingssaved, routeAgentId }: { onsettingssaved: () => void; routeAgentId?: string } =
     $props()
 
   const REGISTRY_REFRESH_MS = 30_000
   const MEMORY_REFRESH_MS = 5_000
+  const MAX_MEMORY_PAGES = 40
   const TRANSITION_REFRESH_MS = 2_000
   const SAVE_DELAY_MS = 600
   const STARTERS = [
@@ -140,13 +146,45 @@
   )
   const operations = $derived(readable ? agentOperations(readable) : undefined)
   let viewingMemory = $state(false)
-  const memory = $derived(readable && viewingMemory ? agentMemories(readable) : undefined)
+  let memoryRange = $state({ agentId: '', pages: 1 })
+  const memoryPages = $derived(memoryRange.agentId === readable ? memoryRange.pages : 1)
+  const memory = $derived(
+    readable && viewingMemory
+      ? agentMemories({ agentId: readable, pages: memoryPages })
+      : undefined,
+  )
+  let loadedMemory = $state.raw<{
+    agentId: string
+    page: { memories: MemoryView[]; moreMemories: boolean }
+  }>()
+  watch(
+    () => (readable && memory?.current ? { agentId: readable, page: memory.current } : undefined),
+    (next) => {
+      if (next) loadedMemory = next
+    },
+  )
+  const memoryPage = $derived(
+    memory?.current ?? (loadedMemory?.agentId === readable ? loadedMemory?.page : undefined),
+  )
+
+  async function forget(agentId: string, memoryId: string): Promise<void> {
+    try {
+      await forgetMemory({ agentId, memoryId })
+      toast('記憶を削除しました', { variant: 'success', duration: 4000 })
+    } catch (failure) {
+      toast(isRefused(failure) ? '記憶を削除できませんでした' : '記憶を削除できたか分かりません', {
+        description: formatFailureReason(failure),
+        variant: 'destructive',
+      })
+    }
+    if (memory && readable === agentId) await readAgain(memory)
+  }
 
   useInterval(
     () => {
       if (memory && !document.hidden && !memory.loading) void readAgain(memory)
     },
-    () => (memory ? MEMORY_REFRESH_MS : null),
+    () => (memory && memoryPages === 1 ? MEMORY_REFRESH_MS : null),
   )
 
   const reports = $derived(
@@ -646,13 +684,20 @@
     },
     memoryState: memory?.error
       ? ('error' as const)
-      : memory?.current
+      : memoryPage
         ? ('ready' as const)
         : ('loading' as const),
     retryMemory: () => {
       if (memory) void readAgain(memory)
     },
-    moreMemories: memory?.current?.moreMemories ?? false,
+    moreMemories: memoryPage?.moreMemories ?? false,
+    onmorememories:
+      memoryPages < MAX_MEMORY_PAGES
+        ? () => {
+            memoryRange = { agentId: readable ?? '', pages: memoryPages + 1 }
+          }
+        : undefined,
+    onforget: readable ? (memoryId: string) => forget(readable, memoryId) : undefined,
     providers:
       tools.current && editing ? providerOptions(tools.current, editing.base.edit.provider) : [],
     models:
@@ -660,7 +705,7 @@
         ? modelOptions(tools.current, editing.draft.provider, editing.base.edit)
         : [],
     activity,
-    memories: memory?.current?.memories ?? [],
+    memories: memoryPage?.memories ?? [],
     disabled: !editing || reloads.locked(currentAgentId),
     modelUnavailable: Boolean(tools.current && editing && !isSavable(tools.current, editing.draft)),
     saveConflict: editing?.conflict ?? false,

@@ -2,6 +2,7 @@ import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import type { MemoryDb, RecordKind, RecordOrigin, Scope } from './db.ts'
 import { planCheckpoint, planDecline } from './progress-plans.ts'
+import { findMemoryRecordById } from './records.repository.ts'
 import { planInvalidate, planSupersede, planWrite } from './record-plans.ts'
 import {
   appliedResult,
@@ -61,6 +62,32 @@ export function applyOperation(
   op: Operation,
 ): Promise<OperationResult & { replayed: boolean }> {
   return applyPlan(db, context, () => plan(db, context, op))
+}
+
+export async function forgetRecord(
+  db: MemoryDb,
+  scopes: readonly Scope[],
+  id: string,
+  now: number,
+): Promise<boolean> {
+  const record = await findMemoryRecordById(db, id)
+  if (!record || !scopes.includes(record.scope)) return false
+  if (record.status !== 'active') return true
+  const { scope, sourceAgentId, revision } = record
+  const opId = `operator-forget:${id}:${revision}`
+  const result = await applyOperation(
+    db,
+    { opId, jobId: opId, runId: opId, actor: 'operator', now },
+    {
+      type: 'invalidate',
+      id,
+      revision,
+      reason: 'operator_request',
+      evidence: { scope, sourceAgentId, origin: 'consolidation' },
+    },
+  )
+  if (result.status !== 'applied') throw new Error('version_conflict: the memory changed')
+  return true
 }
 
 export function recordSharedRejection(

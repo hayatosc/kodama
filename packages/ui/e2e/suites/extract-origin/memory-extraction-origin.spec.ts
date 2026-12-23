@@ -131,7 +131,7 @@ test.describe.serial('7. Profile panel - memory extraction origin (idle-delay se
       expect(extractCalls.filter((call) => call.step === 0 && call.kind === 'tool')).toHaveLength(1)
       expect(await extractStep0ToolCalls()).toHaveLength(1)
 
-      await expect(memoryPanel.getByRole('button', { name: /編集|削除/ })).toHaveCount(0)
+      await expect(row.getByRole('button', { name: 'この記憶を削除' })).toBeVisible()
       await searchBox.fill(NOMATCH_SEARCH)
       await expect(searchBox).toHaveValue(NOMATCH_SEARCH)
       await expect(memoryPanel.getByText(NO_MATCH_TEXT).first()).toBeVisible()

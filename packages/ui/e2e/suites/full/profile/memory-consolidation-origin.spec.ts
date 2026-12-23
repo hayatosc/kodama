@@ -233,4 +233,25 @@ test.describe.serial('2. 7. Profile panel - memory consolidation via scheduled d
       await fakeControl({ delayMs: 0, chunkDelayMs: 0, failNext401: 0 }).catch(() => {})
     }
   })
+
+  test('A memory can be deleted from the panel', async () => {
+    const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
+    await panel.getByRole('tab', { name: '記憶' }).click()
+    const rows = panel
+      .getByRole('tabpanel', { name: '記憶' })
+      .getByRole('listitem')
+      .filter({ hasText: MERGED_CONTENT })
+    await expect(rows).toHaveCount(1)
+    await rows.getByRole('button', { name: 'この記憶を削除' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '削除' }).click()
+    await expect(page.getByText('記憶を削除しました')).toBeVisible()
+    await expect(rows).toHaveCount(0)
+    await page.reload()
+    await waitTranscriptLoaded(page)
+    await panel.getByRole('tab', { name: '記憶' }).click()
+    await expect(panel.getByRole('switch', { name: '会話中の記憶の保存' })).toBeVisible()
+    await expect(panel.getByText('読み込んでいます…')).toHaveCount(0)
+    await expect(rows).toHaveCount(0)
+    expect(pageErrors).toEqual([])
+  })
 })

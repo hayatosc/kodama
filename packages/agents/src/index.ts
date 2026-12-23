@@ -84,6 +84,7 @@ import { memoryDb, readableScopes } from './memory/store/db.ts'
 import { listMemoryReports } from './memory/store/job-results.repository.ts'
 import { listVisibleTaskRows } from './memory/store/tasks.repository.ts'
 import { listMemories } from './memory/store/records.repository.ts'
+import { forgetRecord } from './memory/store/records.service.ts'
 import { createAgentModels } from './control-plane/models.ts'
 import { agentTools } from './tools/index.ts'
 import { defaultToolPolicy } from './agent/runtime/tool-permissions.ts'
@@ -115,6 +116,7 @@ import {
   SetAgentAvatarSchema,
   NotificationQuerySchema,
   NotificationReadSchema,
+  MemoryIdSchema,
   MemoryQuerySchema,
   ManageScheduledTaskSchema,
   ScheduledTaskQuerySchema,
@@ -761,6 +763,14 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       memories: page.memories,
       ...(page.nextBefore === undefined ? {} : { nextBefore: page.nextBefore }),
     }
+  }
+
+  async forgetMemory(agentId: string, memoryId: string): Promise<boolean> {
+    const input = parseInput(MemoryIdSchema, memoryId)
+    const id = parseAgentId(agentId)
+    const config = await (await this.#agent(id, 'read')).getConfig()
+    const scopes = readableScopes(id, config.sharedSpaces)
+    return forgetRecord(memoryDb(this.env.MEMORY_DB), scopes, input, Date.now())
   }
 
   async notificationSummary(agentId: string): Promise<{ unread: number; awaitingReply: boolean }> {

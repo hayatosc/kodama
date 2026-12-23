@@ -136,7 +136,7 @@ test.describe
       await expect(row).toContainText('Prefer tabs CUR84TOKEN')
       const rowText = (await row.textContent().catch(() => '')) ?? ''
       expect(rowText.includes('[instruction]')).toBe(false)
-      await expect(memoryPanel.getByRole('button', { name: /編集|削除/ })).toHaveCount(0)
+      await expect(row.getByRole('button', { name: 'この記憶を削除' })).toBeVisible()
 
       await searchBox.fill('cur84token')
       await expect(searchBox).toHaveValue('cur84token')

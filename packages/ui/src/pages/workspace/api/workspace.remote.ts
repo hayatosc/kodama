@@ -8,6 +8,7 @@ import { agentService } from '#shared/server/agent-service.server.js'
 import { attempt, rejectWith } from '#shared/server/attempt.server.js'
 import { applyEdit } from '../model/connect.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
+import type { MemoryView } from '@kodama/agents/protocol'
 
 const service = (): AgentServiceRpc => agentService()
 
@@ -82,10 +83,33 @@ export const agentDetails = query(AgentId, async (agentId) => {
 
 export const memoryReports = query(() => attempt(() => service().memoryReports()))
 
-export const agentMemories = query(AgentId, async (agentId) => {
-  const page = await attempt(() => service().memories(agentId, { limit: 50 }))
-  return { memories: page.memories, moreMemories: Boolean(page.nextBefore) }
-})
+const MEMORY_PAGE = 50
+
+export const agentMemories = query(
+  v.object({
+    agentId: AgentId,
+    pages: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(40)),
+  }),
+  async ({ agentId, pages }) => {
+    const rpc = service()
+    const memories: MemoryView[] = []
+    let before: string | undefined
+    for (let page = 0; page < pages; page++) {
+      const next = await attempt(() =>
+        rpc.memories(agentId, { limit: MEMORY_PAGE, ...(before && { before }) }),
+      )
+      memories.push(...next.memories)
+      before = next.nextBefore
+      if (!before) break
+    }
+    return { memories, moreMemories: Boolean(before) }
+  },
+)
+
+export const forgetMemory = command(
+  v.object({ agentId: AgentId, memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)) }),
+  ({ agentId, memoryId }) => attempt(() => service().forgetMemory(agentId, memoryId)),
+)
 
 export const agentOperations = query(AgentId, async (agentId) => {
   const rpc = service()

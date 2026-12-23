@@ -33,6 +33,8 @@
     activity,
     memories,
     moreMemories = false,
+    onmorememories,
+    onforget,
     memoryState = 'ready',
     onmemoryopen,
     retryMemory,
@@ -63,6 +65,8 @@
     activity: readonly ActivityItem[]
     memories: readonly MemoryView[]
     moreMemories?: boolean
+    onmorememories?: (() => void) | undefined
+    onforget?: ((memoryId: string) => Promise<void>) | undefined
     memoryState?: 'ready' | 'loading' | 'error'
     onmemoryopen?: () => () => void
     retryMemory?: () => void
@@ -396,7 +400,14 @@
               </SettingsList.Root>
             {/if}
             {#if memoryState === 'ready'}
-              <AgentMemories {memories} {moreMemories} bind:query bind:searchInput={memorySearch} />
+              <AgentMemories
+                {memories}
+                {moreMemories}
+                onmore={onmorememories}
+                {onforget}
+                bind:query
+                bind:searchInput={memorySearch}
+              />
             {/if}
           </Tabs.Content>
 

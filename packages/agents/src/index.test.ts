@@ -374,6 +374,48 @@ describe('memories', () => {
     ).rejects.toThrow(TypeError)
   })
 
+  it('forgets a memory the agent can read and leaves the others', async () => {
+    const agentId = await newAgentId()
+    const other = await newAgentId()
+    const record = { kind: 'fact' } as const
+    const own = await write({
+      ...record,
+      scope: agentScope(agentId),
+      content: '間違った記憶',
+      sourceAgentId: agentId,
+    })
+    const kept = await write({
+      ...record,
+      scope: agentScope(agentId),
+      content: '正しい記憶',
+      sourceAgentId: agentId,
+    })
+    const shared = await write({
+      ...record,
+      scope: 'shared:global',
+      content: '間違った共有',
+      sourceAgentId: 'memory',
+    })
+    const foreign = await write({
+      ...record,
+      scope: agentScope(other),
+      content: '別のエージェントの記憶',
+      sourceAgentId: other,
+    })
+    expect(await exports.default.forgetMemory(agentId, own)).toBe(true)
+    expect(await exports.default.forgetMemory(agentId, own)).toBe(true)
+    expect(await exports.default.forgetMemory(agentId, shared)).toBe(true)
+    expect(await exports.default.forgetMemory(agentId, foreign)).toBe(false)
+    expect(await exports.default.forgetMemory(agentId, 'missing')).toBe(false)
+    const ids = async (id: string) =>
+      (await exports.default.memories(id)).memories.map((memory) => memory.memoryId)
+    const left = await ids(agentId)
+    expect(left).toContain(kept)
+    expect(left).not.toContain(own)
+    expect(left).not.toContain(shared)
+    expect(await ids(other)).toContain(foreign)
+  })
+
   it('rejects an unknown agent and an invalid page', async () => {
     const agentId = await newAgentId()
     await expect(Promise.resolve(exports.default.memories(uuidv7()))).rejects.toThrow(TypeError)

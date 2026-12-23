@@ -72,9 +72,11 @@ export const ManageScheduledTaskSchema = v.strictObject({
   operation: v.picklist(['pause', 'resume', 'cancel']),
 })
 
+export const MemoryIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(100))
+
 export const MemoryQuerySchema = v.strictObject({
   kind: v.optional(v.picklist(['fact', 'instruction', 'event', 'task'])),
-  before: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  before: v.optional(MemoryIdSchema),
   limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)), 50),
 })
 
