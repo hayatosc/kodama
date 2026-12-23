@@ -10,7 +10,7 @@ function source(blob: Blob) {
   })
 }
 
-function scalableViewBox(bytes: Uint8Array) {
+function sizedSvg(bytes: Uint8Array, edge: number) {
   const root = new DOMParser().parseFromString(
     new TextDecoder().decode(bytes),
     'image/svg+xml',
@@ -22,22 +22,27 @@ function scalableViewBox(bytes: Uint8Array) {
   }
   if (!relative('width') && !relative('height')) return
   const box = root.viewBox.baseVal
-  return box.width > 0 && box.height > 0 ? box : undefined
+  if (!(box.width > 0 && box.height > 0)) return
+  const longest = Math.max(box.width, box.height)
+  for (const axis of ['width', 'height'] as const) {
+    const size = Math.max(1, Math.round((box[axis] / longest) * edge))
+    root.setAttribute(axis, String(size))
+    root.style.setProperty(axis, `${size}px`, 'important')
+  }
+  return new Blob([new XMLSerializer().serializeToString(root)], { type: 'image/svg+xml' })
 }
 
 export async function displayImage(bytes: Uint8Array, type: string, thumbnail = false) {
-  const original = new Blob([new Uint8Array(bytes)], { type })
-  if (!thumbnail && type !== 'image/svg+xml') return original
-  const image = new Image()
-  image.src = await source(original)
-  await image.decode()
-  const box = type === 'image/svg+xml' ? scalableViewBox(bytes) : undefined
-  const width = box?.width ?? image.naturalWidth
-  const height = box?.height ?? image.naturalHeight
-  if (!width || !height) throw new Error('Empty image')
   const edge = thumbnail ? 768 : 4096
-  const fit = edge / Math.max(width, height)
-  const scale = box ? fit : Math.min(1, fit)
+  const sized = type === 'image/svg+xml' ? sizedSvg(bytes, edge) : undefined
+  const blob = sized ?? new Blob([new Uint8Array(bytes)], { type })
+  if (!thumbnail && type !== 'image/svg+xml') return blob
+  const image = new Image()
+  image.src = await source(blob)
+  await image.decode()
+  const { naturalWidth: width, naturalHeight: height } = image
+  if (!width || !height) throw new Error('Empty image')
+  const scale = Math.min(1, edge / Math.max(width, height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(width * scale))
   canvas.height = Math.max(1, Math.round(height * scale))
