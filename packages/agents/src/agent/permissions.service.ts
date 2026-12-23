@@ -53,6 +53,7 @@ export interface PermissionDeps {
   configVersion?: () => number
   toolDigest?: string
   automaticMcpWrite?: (args: unknown) => Promise<boolean>
+  reusableMcpApproval?: boolean
   precheck?: (
     toolName: string,
     args: unknown,
@@ -203,7 +204,7 @@ export function assertExecutionPermission(
 
 function approvalReason(base: string, detail: string | undefined, prompt: boolean) {
   if (!detail) return base
-  return prompt ? detail : `${base}. ${detail}`
+  return prompt ? detail : `${base}${detail}`
 }
 
 function peerAccess(entries: readonly EntryRecord[], tool: string): 'normal' | 'proposal' {
@@ -371,12 +372,11 @@ export function wrapToolWithPermissions(
       const owner =
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
       const continuation = resumed?.state === 'consumed' ? resumed.approvalId : undefined
+      const reusable = deps.toolDigest
+        ? policy !== 'ask' && deps.reusableMcpApproval === true
+        : LOW_RISK_TOOLS.has(tool.name)
       const target =
-        !prompt &&
-        (owner || continuation) &&
-        !deps.toolDigest &&
-        LOW_RISK_TOOLS.has(tool.name) &&
-        !scoped
+        !prompt && !peerFleet && (owner || continuation) && reusable && !scoped
           ? tool.name
           : undefined
       const grantKey =

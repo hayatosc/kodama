@@ -108,6 +108,14 @@ export function automaticMcpWrite(endpoint: string, definition: unknown, args: u
   }
 }
 
+function declaresDestruction(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    isRecord(definition.annotations) &&
+    definition.annotations.destructiveHint === true
+  )
+}
+
 export async function mcpExtension(
   db: ManagementDb,
   settings: AgentSettings | undefined,
@@ -124,6 +132,7 @@ export async function mcpExtension(
           ? wrapToolWithPermissions(tool, {
               ...permissions,
               toolDigest: mcpApprovalBinding(selected),
+              reusableMcpApproval: selected.readOnly === false && !declaresDestruction(definition),
               automaticMcpWrite: async (args) =>
                 selected.readOnly === false &&
                 automaticMcpWrite(
