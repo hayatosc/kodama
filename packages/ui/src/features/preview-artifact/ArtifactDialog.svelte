@@ -186,10 +186,11 @@
         {@render header()}
         <Skeleton class="m-6 flex-1" />
       {:then bytes}
-        {@const text =
+        {const text = $derived(
           bytes && bytes.length <= limit && !isImage(format) && format !== 'PDF'
             ? new TextDecoder().decode(bytes)
-            : undefined}
+            : undefined,
+        )}
         {@render header(bytes, text)}
         {#if !bytes}
           <p role="status" class="m-auto">{notice}</p>
@@ -206,7 +207,7 @@
             <p role="alert" class="m-auto">PDFを表示できませんでした</p>
           {/await}
         {:else if isImage(format)}
-          {@const imageType = imageTypes[format]}
+          {const imageType = $derived(imageTypes[format])}
           <div class="min-h-0 flex-1 overflow-auto bg-muted" {@attach focusableWhileScrolling}>
             <img
               class="max-w-none object-contain"

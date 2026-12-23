@@ -54,8 +54,8 @@
   class={cn('m-0 list-none p-0', compact ? 'text-sm/6' : 'text-base/6', className)}
 >
   {#each items as item (item.id)}
-    {@const Icon = icons[item.source]}
-    {@const pad = compact ? 'py-1' : 'py-1.5'}
+    {const Icon = $derived(icons[item.source])}
+    {const pad = $derived(compact ? 'py-1' : 'py-1.5')}
     <li class="group/item flex items-start gap-3">
       <time
         datetime={item.at}

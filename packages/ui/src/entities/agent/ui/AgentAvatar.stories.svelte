@@ -151,7 +151,7 @@
 >
   <ul class="flex flex-wrap gap-6">
     {#each PLUMAGES as plumage, index (plumage)}
-      {@const color = WORKING_COLORS[index * 2] ?? 'blue'}
+      {const color = $derived(WORKING_COLORS[index * 2] ?? 'blue')}
       <li class="flex w-40 flex-col items-center gap-2 text-center">
         <div class="flex items-center gap-2">
           <AgentAvatar {...research} {color} {plumage} size={72} label={plumage} />
@@ -186,8 +186,8 @@
 >
   <ul class="flex flex-wrap gap-6">
     {#each ACCESSORIES as accessory, index (accessory)}
-      {@const color = WORKING_COLORS[index] ?? 'blue'}
-      {@const plumage = PLUMAGES[index % PLUMAGES.length] ?? 'capped'}
+      {const color = $derived(WORKING_COLORS[index] ?? 'blue')}
+      {const plumage = $derived(PLUMAGES[index % PLUMAGES.length] ?? 'capped')}
       <li class="flex w-40 flex-col items-center gap-2 text-center">
         <div class="flex items-center gap-2">
           <AgentAvatar {color} {plumage} {accessory} size={72} label={accessory} />

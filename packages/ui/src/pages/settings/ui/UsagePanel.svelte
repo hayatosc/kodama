@@ -283,7 +283,7 @@
         onretry={() => firstReads.refresh(query)}
       />
     {:else if last?.nextCursor}
-      {@const next = last.nextCursor}
+      {const next = $derived(last.nextCursor)}
       {#if continuation.error !== undefined}
         <ReadFailed
           title="使用量を読み込めませんでした"

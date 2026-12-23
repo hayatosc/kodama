@@ -280,11 +280,11 @@
         {/if}
       </Callout.Root>
     {:else}
-      {@const progress = live.tools[item.key]}
-      {@const toolName = formatToolDisplayName(item.name, mcpTools)}
-      {@const slot = approvalRows.slots.get(item.key)}
+      {const progress = $derived(live.tools[item.key])}
+      {const toolName = $derived(formatToolDisplayName(item.name, mcpTools))}
+      {const slot = $derived(approvalRows.slots.get(item.key))}
       {#if typeof slot === 'string'}
-        {@const report = approvalRows.reports.get(item.key)}
+        {const report = $derived(approvalRows.reports.get(item.key))}
         {#if report}
           <Message role="assistant"><p class="whitespace-pre-wrap">{report}</p></Message>
         {/if}
@@ -299,7 +299,7 @@
             <ArtifactDialog {file} {agentId} load={loadArtifact} />
           {/each}
         {:else}
-          {@const result = toolResultText(item.name, progress.result)}
+          {const result = $derived(toolResultText(item.name, progress.result))}
           <ToolCall
             class="w-full max-w-message"
             name={toolName}

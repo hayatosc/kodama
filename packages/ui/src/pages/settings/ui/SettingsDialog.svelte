@@ -213,7 +213,7 @@
       <Dialog.Title class="px-3 pt-1 pb-3 font-semibold">設定</Dialog.Title>
       <ul class="flex flex-col gap-1">
         {#each SECTIONS as item (item)}
-          {@const Icon = ICONS[item]}
+          {const Icon = $derived(ICONS[item])}
           <li>
             <Button
               variant="ghost"

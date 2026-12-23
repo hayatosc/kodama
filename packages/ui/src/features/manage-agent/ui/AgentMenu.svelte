@@ -243,7 +243,7 @@
         <div role="separator" class="-mx-1 my-1 h-px bg-border"></div>
       {/if}
       {#each actions as action (action)}
-        {@const Icon = MOVE_ICONS[action]}
+        {const Icon = $derived(MOVE_ICONS[action])}
         <button
           type="button"
           role="menuitem"
@@ -273,8 +273,8 @@
   }
 >
   {#if confirming}
-    {@const action = confirming.action}
-    {@const agent = confirming.agent}
+    {const action = $derived(confirming.action)}
+    {const agent = $derived(confirming.agent)}
     <AlertDialog.Content>
       <AlertDialog.Header>
         <AlertDialog.Title>{agent.displayName} を{MOVE_WORDS[action]}しますか？</AlertDialog.Title>

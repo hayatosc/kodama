@@ -250,7 +250,7 @@
 
   <div class="grid w-full min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
     {#each visible as entry (entry.id)}
-      {@const connected = current.find((credential) => credential.provider === entry.id)}
+      {const connected = $derived(current.find((credential) => credential.provider === entry.id))}
       <article
         class="flex max-w-full min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4"
         aria-label={entry.name}

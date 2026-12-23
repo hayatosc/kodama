@@ -62,7 +62,7 @@
   {:else if latest.current === undefined}
     <p class="text-sm text-muted-foreground">読み込み中…</p>
   {:else if latest.current}
-    {@const current = latest.current}
+    {const current = $derived(latest.current)}
     {#if !current.complete}
       <Callout.Root variant={current.failed.length > 0 ? 'destructive' : 'neutral'}>
         <Callout.Title>
@@ -80,7 +80,7 @@
     <p class="text-sm text-muted-foreground">最終チェック：{formatTime(current.finishedAt)}</p>
     <div class="flex flex-wrap gap-2">
       {#each CHECKS as check (check)}
-        {@const failed = current.failed.includes(check)}
+        {const failed = $derived(current.failed.includes(check))}
         <Badge variant={failed || current.counts[check] > 0 ? 'destructive' : 'neutral'}>
           {CHECK_WORDS[check]}
           {failed ? '不明' : current.counts[check]}

@@ -332,15 +332,15 @@
     </div>
 
     {#if config && agent.status !== 'deleting' && agent.status !== 'deleted'}
-      {@const appliedPreset = config.settings.preset}
-      {@const currentPreset = appliedPreset
-        ? presets.find((item) => item.id === appliedPreset.id)
-        : undefined}
+      {const appliedPreset = $derived(config.settings.preset)}
+      {const currentPreset = $derived(
+        appliedPreset ? presets.find((item) => item.id === appliedPreset.id) : undefined,
+      )}
       {#if currentPreset}
-        {@const preset = currentPreset}
-        {@const hasUpdate = (appliedPreset?.version ?? 0) < preset.version}
-        {@const look = presetLook(preset)}
-        {@const excited = hoveredPresetId === preset.id || applyingPreset === preset.id}
+        {const preset = $derived(currentPreset)}
+        {const hasUpdate = $derived((appliedPreset?.version ?? 0) < preset.version)}
+        {const look = $derived(presetLook(preset))}
+        {const excited = $derived(hoveredPresetId === preset.id || applyingPreset === preset.id)}
         <Card.Root>
           <Card.Header>
             <Card.Title class="flex items-center gap-2">
@@ -470,12 +470,13 @@
       </Card.Root>
 
       {#if agent.kind === 'working' && registryRows}
-        {@const saved = identityOf(agent)}
-        {@const identity = identityOf(agent, avatar.choice)}
-        {@const changed =
+        {const saved = $derived(identityOf(agent))}
+        {const identity = $derived(identityOf(agent, avatar.choice))}
+        {const changed = $derived(
           identity.color !== saved.color ||
-          identity.plumage !== saved.plumage ||
-          identity.accessory !== saved.accessory}
+            identity.plumage !== saved.plumage ||
+            identity.accessory !== saved.accessory,
+        )}
         <Card.Root>
           <Card.Header>
             <Card.Title>アバター</Card.Title>
@@ -594,7 +595,7 @@
       </Card.Root>
 
       {#if draft.rollback}
-        {@const retry = draft.rollback}
+        {const retry = $derived(draft.rollback)}
         <Callout.Root variant="destructive">
           <Callout.Title>バージョン {retry.toVersion} の内容に戻せたか分かりません</Callout.Title>
           <Callout.Description>通信が途切れ、結果を受け取れませんでした。</Callout.Description>

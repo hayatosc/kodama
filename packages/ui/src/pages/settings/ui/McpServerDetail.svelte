@@ -390,10 +390,10 @@
       onretry={() => mcpDetailReads.refresh(serverId)}
     />
   {:else if detail.current}
-    {@const data = detail.current}
-    {@const server = data.server}
-    {@const hasActiveCredential = data.credentials.some((c) => c.status === 'active')}
-    {@const selectableTools = data.tools.filter((t) => !t.rejection && t.present)}
+    {const data = $derived(detail.current)}
+    {const server = $derived(data.server)}
+    {const hasActiveCredential = $derived(data.credentials.some((c) => c.status === 'active'))}
+    {const selectableTools = $derived(data.tools.filter((t) => !t.rejection && t.present))}
 
     <header class="flex flex-wrap items-start justify-between gap-4">
       <div class="flex min-w-0 items-center gap-3.5">
@@ -666,8 +666,8 @@
             </Table.Header>
             <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-2">
               {#each data.tools as tool (tool.toolId)}
-                {@const selectable = !tool.rejection && tool.present}
-                {@const isChecked = selectable && selectedToolIds.includes(tool.toolId)}
+                {const selectable = $derived(!tool.rejection && tool.present)}
+                {const isChecked = $derived(selectable && selectedToolIds.includes(tool.toolId))}
                 <Table.Row
                   class="@max-sm:flex @max-sm:items-center @max-sm:gap-3 @max-sm:rounded-xl @max-sm:border @max-sm:p-3"
                 >

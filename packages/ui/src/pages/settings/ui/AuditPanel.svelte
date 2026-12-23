@@ -252,7 +252,7 @@
     <Table.Body class="@max-sm:block">
       {#each pages as page, index (index)}
         {#each page.current?.entries ?? [] as entry (entry.seq)}
-          {@const actionWord = auditAction(entry.action)}
+          {const actionWord = $derived(auditAction(entry.action))}
           <Table.Row
             class="@max-sm:mb-3 @max-sm:flex @max-sm:flex-col @max-sm:gap-1 @max-sm:rounded-xl @max-sm:border @max-sm:p-3 @max-sm:hover:bg-transparent"
           >
@@ -303,7 +303,7 @@
       onretry={() => (failed === first ? firstReads.refresh(filter) : readAgain(failed))}
     />
   {:else if last?.current?.nextCursor}
-    {@const next = last.current.nextCursor}
+    {const next = $derived(last.current.nextCursor)}
     <div>
       <Button
         variant="secondary"

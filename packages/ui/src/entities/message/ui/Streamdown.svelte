@@ -59,7 +59,7 @@
     {#if node.type === 'text'}
       {node.value}
     {:else if node.type === 'element'}
-      {@const code = codeBlockOf(node)}
+      {const code = $derived(codeBlockOf(node))}
       {#if code}
         <StreamdownCode {...code} {incomplete} />
       {:else if node.tagName === 'table'}
@@ -86,7 +86,7 @@
 {/snippet}
 
 {#each blocks as block, index (index)}
-  {@const tree = markdownToHast(block, ids, scope)}
+  {const tree = $derived(markdownToHast(block, ids, scope))}
   {@render nodes(tree.children, incomplete && index === blocks.length - 1)}
 {/each}
 {#if streaming && blocks.length === 0}
