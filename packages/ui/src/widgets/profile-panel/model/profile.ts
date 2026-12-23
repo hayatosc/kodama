@@ -60,6 +60,8 @@ export function formatMemoryDate(at: number): string {
   return `${date.getMonth() + 1}/${date.getDate()}`
 }
 
+export type MemoryRevision = { memoryId: string; content: string; expected: string }
+
 export function filterMemories(memories: readonly MemoryView[], query: string): MemoryView[] {
   const needle = searchKey(query)
   if (!needle) return [...memories]

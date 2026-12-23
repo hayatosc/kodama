@@ -46,6 +46,7 @@ import type {
   MemoryPage,
   MemoryReport,
   MemoryQuery,
+  ReviseMemoryRequest,
   ScheduledTaskPage,
   ManageScheduledTaskRequest,
   ScheduledTaskQuery,
@@ -84,7 +85,7 @@ import { memoryDb, readableScopes } from './memory/store/db.ts'
 import { listMemoryReports } from './memory/store/job-results.repository.ts'
 import { listVisibleTaskRows } from './memory/store/tasks.repository.ts'
 import { listMemories } from './memory/store/records.repository.ts'
-import { forgetRecord } from './memory/store/records.service.ts'
+import { forgetRecord, reviseRecord } from './memory/store/records.service.ts'
 import { createAgentModels } from './control-plane/models.ts'
 import { agentTools } from './tools/index.ts'
 import { defaultToolPolicy } from './agent/runtime/tool-permissions.ts'
@@ -117,6 +118,7 @@ import {
   NotificationQuerySchema,
   NotificationReadSchema,
   MemoryIdSchema,
+  ReviseMemorySchema,
   MemoryQuerySchema,
   ManageScheduledTaskSchema,
   ScheduledTaskQuerySchema,
@@ -763,6 +765,17 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       memories: page.memories,
       ...(page.nextBefore === undefined ? {} : { nextBefore: page.nextBefore }),
     }
+  }
+
+  async reviseMemory(agentId: string, request: ReviseMemoryRequest): Promise<boolean> {
+    const input = parseInput(ReviseMemorySchema, request)
+    const id = parseAgentId(agentId)
+    const agent = await this.#agent(id, 'read')
+    const config = await agent.getConfig()
+    const scopes = readableScopes(id, config.sharedSpaces)
+    const revised = await reviseRecord(memoryDb(this.env.MEMORY_DB), scopes, input, Date.now())
+    if (revised) await agent.memoryChanged()
+    return revised
   }
 
   async forgetMemory(agentId: string, memoryId: string): Promise<boolean> {

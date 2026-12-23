@@ -24,6 +24,7 @@ import type { MemoryJob } from './memory/jobs.ts'
 import { jobId, MEMORY_AGENT_ID } from './memory/jobs.ts'
 import { management, newAgentId, seedOnce } from './testing/management.ts'
 import { context, db, memoryAgent, write } from './testing/memory.ts'
+import { searchMemory } from './memory/store/search.service.ts'
 import { recordLedger } from './memory/store/statements.repository.ts'
 import { writeTaskProgress } from './memory/store/tasks.service.ts'
 import { applyOperation } from './memory/store/records.service.ts'
@@ -378,6 +379,44 @@ describe('memories', () => {
     await expect(
       Promise.resolve(exports.default.memories(agentId, { before: otherShared })),
     ).rejects.toThrow(TypeError)
+  })
+
+  it('corrects a memory in place, once per version, and finds it by its new words', async () => {
+    const agentId = await newAgentId()
+    const scope = agentScope(agentId)
+    const memoryId = await write({
+      scope,
+      kind: 'fact',
+      content: '発表は大阪',
+      sourceAgentId: agentId,
+    })
+    const revise = (content: string, expected: string, id = memoryId) =>
+      exports.default.reviseMemory(agentId, { memoryId: id, content, expected })
+    const contents = async () =>
+      (await exports.default.memories(agentId)).memories
+        .filter((memory) => memory.memoryId === memoryId)
+        .map((memory) => memory.content)
+    const found = async (query: string) =>
+      (await searchMemory(db, { scopes: [scope], query, now: Date.now(), limit: 5 })).map(
+        (row) => row.id,
+      )
+    expect(await revise('発表は札幌', '発表は大阪')).toBe(true)
+    expect(await contents()).toEqual(['発表は札幌'])
+    expect(await found('札幌')).toEqual([memoryId])
+    expect(await found('大阪')).toEqual([])
+    await expect(Promise.resolve(revise('発表は福岡', '発表は大阪'))).rejects.toThrow(
+      'version_conflict',
+    )
+    expect(await revise('発表は大阪', '発表は札幌')).toBe(true)
+    expect(await contents()).toEqual(['発表は大阪'])
+    const other = await newAgentId()
+    const foreign = await write({
+      scope: agentScope(other),
+      kind: 'fact',
+      content: '別の記憶',
+      sourceAgentId: other,
+    })
+    expect(await revise('書き換え', '別の記憶', foreign)).toBe(false)
   })
 
   it('forgets a memory the agent can read and leaves the others', async () => {

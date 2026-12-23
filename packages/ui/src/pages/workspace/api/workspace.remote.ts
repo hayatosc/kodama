@@ -106,6 +106,16 @@ export const agentMemories = query(
   },
 )
 
+export const reviseMemory = command(
+  v.object({
+    agentId: AgentId,
+    memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+    content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2_000)),
+    expected: v.pipe(v.string(), v.maxLength(2_000)),
+  }),
+  ({ agentId, ...request }) => attempt(() => service().reviseMemory(agentId, request)),
+)
+
 export const forgetMemory = command(
   v.object({ agentId: AgentId, memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)) }),
   ({ agentId, memoryId }) => attempt(() => service().forgetMemory(agentId, memoryId)),

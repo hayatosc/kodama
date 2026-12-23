@@ -234,7 +234,7 @@ test.describe.serial('2. 7. Profile panel - memory consolidation via scheduled d
     }
   })
 
-  test('A memory can be deleted from the panel', async () => {
+  test('A memory can be corrected and deleted from the panel', async () => {
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     await panel.getByRole('tab', { name: '記憶' }).click()
     const rows = panel
@@ -242,6 +242,13 @@ test.describe.serial('2. 7. Profile panel - memory consolidation via scheduled d
       .getByRole('listitem')
       .filter({ hasText: MERGED_CONTENT })
     await expect(rows).toHaveCount(1)
+    await rows.getByRole('button', { name: 'この記憶を編集' }).click()
+    const field = panel.getByRole('textbox', { name: '記憶の内容' })
+    await expect(field).toBeFocused()
+    await field.fill(`${MERGED_CONTENT} corrected`)
+    await panel.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.getByText('記憶を直しました')).toBeVisible()
+    await expect(rows).toContainText(`${MERGED_CONTENT} corrected`)
     await rows.getByRole('button', { name: 'この記憶を削除' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: '削除' }).click()
     await expect(page.getByText('記憶を削除しました')).toBeVisible()

@@ -3,7 +3,7 @@ import { runBatch } from '../../lib/reylo.ts'
 import type { MemoryDb, RecordKind, RecordOrigin, Scope } from './db.ts'
 import { planCheckpoint, planDecline } from './progress-plans.ts'
 import { findMemoryRecordById } from './records.repository.ts'
-import { planInvalidate, planSupersede, planWrite } from './record-plans.ts'
+import { planInvalidate, planRevise, planSupersede, planWrite } from './record-plans.ts'
 import {
   appliedResult,
   conflict,
@@ -62,6 +62,25 @@ export function applyOperation(
   op: Operation,
 ): Promise<OperationResult & { replayed: boolean }> {
   return applyPlan(db, context, () => plan(db, context, op))
+}
+
+export async function reviseRecord(
+  db: MemoryDb,
+  scopes: readonly Scope[],
+  { memoryId, content, expected }: { memoryId: string; content: string; expected: string },
+  now: number,
+): Promise<boolean> {
+  const record = await findMemoryRecordById(db, memoryId)
+  if (!record || !scopes.includes(record.scope)) return false
+  if (record.status === 'active' && record.content === content) return true
+  if (record.status !== 'active' || record.content !== expected)
+    throw new Error('version_conflict: the memory changed')
+  const opId = `operator-revise:${memoryId}:${record.revision}`
+  const context = { opId, jobId: opId, runId: opId, actor: 'operator', now }
+  const result = await applyPlan(db, context, async () => planRevise(db, context, record, content))
+  if (result.status !== 'applied' || result.replayed)
+    throw new Error('version_conflict: the memory changed')
+  return true
 }
 
 export async function forgetRecord(

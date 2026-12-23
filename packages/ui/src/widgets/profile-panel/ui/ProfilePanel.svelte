@@ -17,7 +17,12 @@
   import * as SettingsList from '#shared/ui/settings-list/index.js'
   import * as Tabs from '#shared/ui/tabs/index.js'
   import { toggleTool } from '../model/capabilities.js'
-  import { type AgentTool, type ProfileAgent, type ReservationMove } from '../model/profile.js'
+  import {
+    type AgentTool,
+    type MemoryRevision,
+    type ProfileAgent,
+    type ReservationMove,
+  } from '../model/profile.js'
   import AgentCapabilities from './AgentCapabilities.svelte'
   import AgentMemories from './AgentMemories.svelte'
   import UpcomingTasks from './UpcomingTasks.svelte'
@@ -34,6 +39,7 @@
     memories,
     moreMemories = false,
     onmorememories,
+    onrevise,
     onforget,
     memoryState = 'ready',
     onmemoryopen,
@@ -66,6 +72,7 @@
     memories: readonly MemoryView[]
     moreMemories?: boolean
     onmorememories?: (() => void) | undefined
+    onrevise?: ((revision: MemoryRevision) => Promise<boolean>) | undefined
     onforget?: ((memoryId: string) => Promise<void>) | undefined
     memoryState?: 'ready' | 'loading' | 'error'
     onmemoryopen?: () => () => void
@@ -404,6 +411,7 @@
                 {memories}
                 {moreMemories}
                 onmore={onmorememories}
+                {onrevise}
                 {onforget}
                 bind:query
                 bind:searchInput={memorySearch}

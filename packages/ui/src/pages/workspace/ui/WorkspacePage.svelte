@@ -32,6 +32,7 @@
     manageReservation,
     missingSeedProviders,
     readNotifications,
+    reviseMemory,
     resolveApproval,
     saveSettings,
     workspace,
@@ -62,7 +63,7 @@
   import Workspace from './Workspace.svelte'
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
   import WorkspaceStatusCallouts from './WorkspaceStatusCallouts.svelte'
-  import type { AgentTool, ReservationMove } from '#widgets/profile-panel/index.js'
+  import type { AgentTool, MemoryRevision, ReservationMove } from '#widgets/profile-panel/index.js'
   import type {
     AgentSummary,
     MemoryView,
@@ -166,6 +167,24 @@
   const memoryPage = $derived(
     memory?.current ?? (loadedMemory?.agentId === readable ? loadedMemory?.page : undefined),
   )
+
+  async function revise(agentId: string, revision: MemoryRevision): Promise<boolean> {
+    let saved = false
+    try {
+      saved = await reviseMemory({ agentId, ...revision })
+      toast(saved ? '記憶を直しました' : 'この記憶はもうありません', {
+        variant: saved ? 'success' : 'destructive',
+        duration: 4000,
+      })
+    } catch (failure) {
+      toast(isRefused(failure) ? '記憶を直せませんでした' : '記憶を直せたか分かりません', {
+        description: formatFailureReason(failure),
+        variant: 'destructive',
+      })
+    }
+    if (memory && readable === agentId) await readAgain(memory)
+    return saved
+  }
 
   async function forget(agentId: string, memoryId: string): Promise<void> {
     try {
@@ -697,6 +716,7 @@
             memoryRange = { agentId: readable ?? '', pages: memoryPages + 1 }
           }
         : undefined,
+    onrevise: readable ? (revision: MemoryRevision) => revise(readable, revision) : undefined,
     onforget: readable ? (memoryId: string) => forget(readable, memoryId) : undefined,
     providers:
       tools.current && editing ? providerOptions(tools.current, editing.base.edit.provider) : [],

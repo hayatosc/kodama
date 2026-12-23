@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Pencil from '@lucide/svelte/icons/pencil'
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import { tick } from 'svelte'
   import { MEMORY_KIND_WORDS } from '#shared/lib/memory.js'
@@ -6,13 +7,20 @@
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
-  import { MEMORY_ORIGIN_WORDS, filterMemories, formatMemoryDate } from '../model/profile.js'
+  import { Textarea } from '#shared/ui/textarea/index.js'
+  import {
+    MEMORY_ORIGIN_WORDS,
+    filterMemories,
+    formatMemoryDate,
+    type MemoryRevision,
+  } from '../model/profile.js'
   import type { MemoryView } from '@kodama/agents/protocol'
 
   let {
     memories,
     moreMemories = false,
     onmore,
+    onrevise,
     onforget,
     query = $bindable(''),
     searchInput = $bindable(null),
@@ -20,6 +28,7 @@
     memories: readonly MemoryView[]
     moreMemories?: boolean
     onmore?: (() => void) | undefined
+    onrevise?: ((revision: MemoryRevision) => Promise<boolean>) | undefined
     onforget?: ((memoryId: string) => Promise<void>) | undefined
     query?: string
     searchInput?: HTMLInputElement | null
@@ -29,6 +38,37 @@
   let forgetting = $state<MemoryView>()
   let confirming = $state(false)
   let busy = $state(false)
+
+  let editing = $state<MemoryRevision>()
+  let saving = $state(false)
+
+  async function edit(memory: MemoryView): Promise<void> {
+    editing = { memoryId: memory.memoryId, content: memory.content, expected: memory.content }
+    await tick()
+    document.querySelector<HTMLTextAreaElement>(`#memory-${memory.memoryId}`)?.focus()
+  }
+
+  async function stopEditing(memoryId: string): Promise<void> {
+    editing = undefined
+    await tick()
+    const pencil = document.querySelector<HTMLButtonElement>(`#edit-${memoryId}`)
+    ;(pencil ?? searchInput)?.focus({ preventScroll: true })
+  }
+
+  async function revise(event: SubmitEvent): Promise<void> {
+    event.preventDefault()
+    const draft = editing
+    if (!draft || !onrevise || saving) return
+    const content = draft.content.trim()
+    if (!content) return
+    if (content === draft.expected) return stopEditing(draft.memoryId)
+    saving = true
+    try {
+      if (await onrevise({ ...draft, content })) await stopEditing(draft.memoryId)
+    } finally {
+      saving = false
+    }
+  }
 
   async function forget(memory: MemoryView): Promise<void> {
     if (!onforget || busy) return
@@ -62,9 +102,65 @@
               </time>
             </span>
           </span>
-          <span id={`memory-${memory.memoryId}`} class="text-sm">{memory.content}</span>
+          {#if editing?.memoryId === memory.memoryId}
+            <form class="flex flex-col gap-2" onsubmit={revise}>
+              <Textarea
+                id={`memory-${memory.memoryId}`}
+                aria-label="記憶の内容"
+                maxlength={2000}
+                required
+                readonly={saving}
+                bind:value={editing.content}
+                onkeydown={(event) => {
+                  if (event.isComposing) return
+                  if (event.key === 'Escape' && !saving) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    void stopEditing(memory.memoryId)
+                  }
+                  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey))
+                    event.currentTarget.form?.requestSubmit()
+                }}
+              />
+              {#if memory.origin === 'shared'}
+                <p class="text-xs text-muted-foreground">ほかのエージェントとも共有しています</p>
+              {/if}
+              <div class="flex justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={saving}
+                  onclick={() => void stopEditing(memory.memoryId)}
+                >
+                  キャンセル
+                </Button>
+                <Button size="sm" type="submit" disabled={saving || !editing.content.trim()}>
+                  保存
+                </Button>
+              </div>
+            </form>
+          {:else}
+            <span id={`memory-${memory.memoryId}`} class="text-sm whitespace-pre-wrap">
+              {memory.content}
+            </span>
+          {/if}
         </div>
-        {#if onforget}
+        {#if onrevise && editing?.memoryId !== memory.memoryId}
+          <Button
+            id={`edit-${memory.memoryId}`}
+            variant="ghost"
+            size="icon-sm"
+            class="-me-1 shrink-0 text-muted-foreground"
+            aria-label="この記憶を編集"
+            aria-describedby={`memory-${memory.memoryId}`}
+            title="この記憶を編集"
+            disabled={saving}
+            onclick={() => void edit(memory)}
+          >
+            <Pencil class="size-4" aria-hidden="true" strokeWidth={1.75} />
+          </Button>
+        {/if}
+        {#if onforget && editing?.memoryId !== memory.memoryId}
           <Button
             variant="ghost"
             size="icon-sm"

@@ -74,6 +74,12 @@ export const ManageScheduledTaskSchema = v.strictObject({
 
 export const MemoryIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(100))
 
+export const ReviseMemorySchema = v.strictObject({
+  memoryId: MemoryIdSchema,
+  content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2_000)),
+  expected: v.pipe(v.string(), v.maxLength(2_000)),
+})
+
 export const MemoryQuerySchema = v.strictObject({
   kind: v.optional(v.picklist(['fact', 'instruction', 'event', 'task'])),
   before: v.optional(MemoryIdSchema),

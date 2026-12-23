@@ -5,6 +5,7 @@
   import AgentMemories from './AgentMemories.svelte'
   const forget = fn(async () => {})
   const more = fn()
+  const revise = fn(async () => true)
   const { Story } = defineMeta({
     title: 'Kodama/AgentMemories',
     component: AgentMemories,
@@ -40,6 +41,38 @@
     await waitFor(() => expect(forget).toHaveBeenCalledWith(memories[0]?.memoryId))
     await userEvent.click(canvas.getByRole('button', { name: 'さらに読み込む' }))
     await expect(more).toHaveBeenCalled()
+  }}
+/>
+<Story
+  name="Correct a memory"
+  args={{ onforget: forget, onrevise: revise }}
+  play={async ({ canvas }) => {
+    revise.mockClear()
+    const target = memories[0]
+    if (!target) throw new Error('Missing memory')
+    const [pencil] = canvas.getAllByRole('button', { name: 'この記憶を編集' })
+    if (!pencil) throw new Error('Missing edit button')
+    await userEvent.click(pencil)
+    const field = await canvas.findByRole('textbox', { name: '記憶の内容' })
+    await waitFor(() => expect(field).toHaveFocus())
+    await userEvent.type(field, ' 下書き{Escape}')
+    await waitFor(() => expect(canvas.queryByRole('textbox', { name: '記憶の内容' })).toBeNull())
+    await expect(revise).not.toHaveBeenCalled()
+    await userEvent.click(canvas.getAllByRole('button', { name: 'この記憶を編集' })[0] ?? pencil)
+    const again = await canvas.findByRole('textbox', { name: '記憶の内容' })
+    await expect(again).toHaveValue(target.content)
+    await userEvent.clear(again)
+    await expect(canvas.getByRole('button', { name: '保存' })).toBeDisabled()
+    await userEvent.type(again, '発表は 11/8 に変更')
+    await userEvent.click(canvas.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(revise).toHaveBeenCalledWith({
+        memoryId: target.memoryId,
+        content: '発表は 11/8 に変更',
+        expected: target.content,
+      }),
+    )
+    await waitFor(() => expect(canvas.queryByRole('textbox', { name: '記憶の内容' })).toBeNull())
   }}
 />
 <Story

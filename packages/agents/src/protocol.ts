@@ -603,6 +603,12 @@ export interface MemoryView {
   createdAt: number
 }
 
+export interface ReviseMemoryRequest {
+  memoryId: string
+  content: string
+  expected: string
+}
+
 export interface MemoryQuery {
   kind?: MemoryKind
   before?: string

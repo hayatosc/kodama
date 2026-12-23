@@ -30,6 +30,7 @@ import type {
   MemoryPage,
   MemoryReport,
   MemoryQuery,
+  ReviseMemoryRequest,
   NotificationPage,
   NotificationQuery,
   ResolveDeferredCallRequest,
@@ -81,6 +82,7 @@ export interface AgentServiceRpc {
   memoryReports(): Promise<MemoryReport[]>
   memories(agentId: string, query?: MemoryQuery): Promise<MemoryPage>
   forgetMemory(agentId: string, memoryId: string): Promise<boolean>
+  reviseMemory(agentId: string, request: ReviseMemoryRequest): Promise<boolean>
   pendingApprovals(
     agentId: string,
     page?: { cursor?: string; limit?: number },
