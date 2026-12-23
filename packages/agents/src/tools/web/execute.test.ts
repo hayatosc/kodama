@@ -19,16 +19,17 @@ import {
   grantUrls,
   markContact,
 } from '../../agent/local-db/external-data.repository.ts'
-import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { configure, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/context'
 import { withHarness } from '../../testing/harness.ts'
-import { testCredentialStore } from '../../testing/credentials.ts'
+import { registerTestSubscription, testCredentialStore } from '../../testing/credentials.ts'
 import { defaultAgentSettings } from '../../control-plane/config.ts'
 import { piBuiltinModels } from '../../control-plane/models.ts'
 import {
   deleteProviderSearchModel,
   upsertProviderSearchModel,
 } from '../../control-plane/search-model.repository.ts'
+import { createCredentialStore } from '../../credentials/store.service.ts'
 import { serialQueue } from '../../lib/serial.ts'
 import { searchRoute } from './search.ts'
 import {
@@ -1009,6 +1010,112 @@ it('uses the configured search model for native web_search and falls back otherw
   } finally {
     await deleteProviderSearchModel(management, 'xai')
   }
+})
+
+it('searches without the provider when its sign-in cannot search, and offers no search model', async () => {
+  const model = piBuiltinModels()
+    .getModels('anthropic')
+    .find((candidate) => searchRoute(candidate))
+  if (!model) throw new Error('Anthropic search catalog needs a model')
+  const searchModels = async () =>
+    (await exports.default.providerCatalog()).providers.find((entry) => entry.id === 'anthropic')
+      ?.searchModels
+  expect(await searchModels()).not.toBeUndefined()
+  await registerTestSubscription('anthropic')
+  expect(await searchModels()).toBeUndefined()
+  const settings = defaultAgentSettings(env)
+  await withHarness({}, async (harness, state) => {
+    const local = await openLocalDb(state.storage)
+    await harness.root(BACKGROUND_CONTEXT)
+    await harness.commit(async (tx) => {
+      await configure(tx, ROOT_CONVERSATION_ID, {
+        model: { provider: 'anthropic', modelId: model.id },
+      })
+    }, BACKGROUND_CONTEXT)
+    const urls: string[] = []
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      urls.push(input instanceof Request ? input.url : input.toString())
+      return new Response('{}', { status: 500 })
+    })
+    const id = await newAgentId()
+    const { scoped } = createCredentialStore(
+      management,
+      async () => id,
+      () => env.CREDENTIAL_KEK_V1,
+    )
+    const result: unknown = JSON.parse(
+      await executeWeb(
+        local,
+        createWebState(),
+        harness,
+        async () => settings,
+        scoped,
+        serialQueue(),
+        () => undefined,
+        'web_search',
+        'question',
+        BACKGROUND_CONTEXT,
+      ),
+    )
+    expect(result).toEqual({ error: 'provider_failed' })
+    expect(urls).toHaveLength(4)
+    expect(urls.filter((url) => url.includes('anthropic.com'))).toEqual([])
+  })
+})
+
+it('searches the web and X through Grok when signed in with a subscription', async () => {
+  const model = piBuiltinModels()
+    .getModels('xai')
+    .find((candidate) => searchRoute(candidate))
+  if (!model) throw new Error('xAI search catalog needs a model')
+  const { scoped } = createCredentialStore(
+    management,
+    async () => newAgentId(),
+    () => env.CREDENTIAL_KEK_V1,
+  )
+  await withHarness({}, async (harness, state) => {
+    await registerTestSubscription('xai')
+    const local = await openLocalDb(state.storage)
+    await harness.root(BACKGROUND_CONTEXT)
+    await harness.commit(async (tx) => {
+      await configure(tx, ROOT_CONVERSATION_ID, {
+        model: { provider: 'xai', modelId: model.id },
+      })
+    }, BACKGROUND_CONTEXT)
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      expect(input).toBe('https://api.x.ai/v1/responses')
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer access-token')
+      expect(requestBody(init)).toContain('"x_search"')
+      return new Response(
+        `data: ${JSON.stringify({
+          type: 'response.completed',
+          response: {
+            status: 'completed',
+            output: [
+              { type: 'custom_tool_call', call_id: 'xs_1', status: 'completed' },
+              { type: 'message', content: [{ type: 'output_text', text: 'Posts on X' }] },
+            ],
+          },
+        })}\n\n`,
+        { headers: { 'content-type': 'text/event-stream' } },
+      )
+    })
+    const result: unknown = JSON.parse(
+      await executeWeb(
+        local,
+        createWebState(),
+        harness,
+        async () => defaultAgentSettings(env),
+        scoped,
+        serialQueue(),
+        () => undefined,
+        'web_search',
+        'question',
+        BACKGROUND_CONTEXT,
+      ),
+    )
+    expect(result).toMatchObject({ data: { answer: 'Posts on X', provider: 'xai' } })
+  })
 })
 
 it('tells the model a native route has no usable credential', () => {

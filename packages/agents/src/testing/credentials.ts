@@ -23,6 +23,20 @@ export async function registerTestCredentials(): Promise<Record<string, string>>
   return ids
 }
 
+export async function registerTestSubscription(provider: string): Promise<void> {
+  await putCredential(credentialCall(), env, {
+    requestId: crypto.randomUUID(),
+    kind: 'oauth_subscription',
+    provider,
+    secret: JSON.stringify({
+      type: 'oauth',
+      access: 'access-token',
+      refresh: 'refresh-token',
+      expires: Date.now() + 3_600_000,
+    }),
+  })
+}
+
 export async function testCredentialStore(agentId: string) {
   await registerTestCredentials()
   return createCredentialStore(

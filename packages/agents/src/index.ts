@@ -21,6 +21,7 @@ import {
   startSubscriptionLogin,
 } from './credentials/subscription-login.ts'
 import { listProviderCatalog } from './credentials/provider-catalog.ts'
+import { searchAcceptsSubscription } from './tools/web/search.ts'
 import { listProviderSearchModels } from './control-plane/search-model.repository.ts'
 import {
   searchModelsByProvider,
@@ -304,17 +305,25 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const providers = listProviderCatalog()
     const searchModels = searchModelsByProvider()
     const stored = await listProviderSearchModels(call.db)
-    const active = (await listProviderCredentials(call.db))
-      .filter((credential) => credential.status === 'active')
-      .map((credential) => credential.provider)
-    const connected = new Set(active)
+    const active = (await listProviderCredentials(call.db)).filter(
+      (credential) => credential.status === 'active',
+    )
+    const connected = new Set(active.map((credential) => credential.provider))
+    const searchBlocked = new Set(
+      active
+        .filter(
+          ({ kind, provider }) =>
+            kind === 'oauth_subscription' && !searchAcceptsSubscription(provider),
+        )
+        .map((credential) => credential.provider),
+    )
     const withModels = providers.filter((entry) => entry.modelCount > 0).map((entry) => entry.id)
     const fallback = withModels.filter((id) => connected.has(id)).sort()
     const preferred = this.env.DEFAULT_MODEL_PROVIDER
     return {
       providers: providers.map((entry) => {
         const choices = searchModels.get(entry.id)
-        if (!choices) return entry
+        if (!choices || searchBlocked.has(entry.id)) return entry
         return { ...entry, searchModels: choices, searchModel: stored.get(entry.id) ?? null }
       }),
       defaultProvider: connected.has(preferred) ? preferred : (fallback[0] ?? null),

@@ -15,6 +15,7 @@ import {
   nativeSearch,
   nativeSearchProviders,
   requireSearchCredential,
+  searchAcceptsSubscription,
   searchRoute,
   type NativeSearchDiagnostics,
 } from './search.ts'
@@ -30,6 +31,7 @@ export const webLimits = {
   searchesPerMinute: 10,
   fetchesPerMinute: 30,
   nativeTimeoutMs: 60_000,
+  xaiTimeoutMs: 120_000,
   pageOrKeylessTimeoutMs: 15_000,
 } as const
 
@@ -210,6 +212,17 @@ export function webFailure(error: unknown, signal?: AbortSignal): string {
   return error instanceof Error && errors.has(error.message) ? error.message : 'web_failed'
 }
 
+async function subscriptionBlocksSearch(
+  credentials: CredentialStore,
+  provider: string,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  if (searchAcceptsSubscription(provider)) return false
+  return (await credentials.list({ signal })).some(
+    (credential) => credential.providerId === provider && credential.type === 'oauth',
+  )
+}
+
 export async function executeWeb(
   local: LocalDb,
   webState: WebState,
@@ -249,26 +262,31 @@ export async function executeWeb(
     const applied = await settings()
     requireWebEnabled(applied, tool, refusal())
     const state = await harness.snapshot(AgentDoc, ROOT_CONVERSATION_ID, context)
-    const models = createAgentModels(
-      scoped((selection) => {
-        if (route) {
-          credentialKind = selection.kind
-          try {
-            requireSearchCredential(route, selection.kind)
-          } catch {
-            credentialRefusal = 'unsupported_credential_kind'
-            throw new Error(credentialRefusal)
-          }
+    const credentials = scoped((selection) => {
+      if (route) {
+        credentialKind = selection.kind
+        try {
+          requireSearchCredential(route, selection.kind)
+        } catch {
+          credentialRefusal = 'unsupported_credential_kind'
+          throw new Error(credentialRefusal)
         }
-      }),
-    )
+      }
+    })
+    const models = createAgentModels(credentials)
     let model = state?.model
       ? models.getModel(state.model.provider, state.model.modelId)
       : undefined
     if (!model) throw new Error('web_failed')
+    const searchMode =
+      tool === 'web_search' &&
+      searchRoute(model, applied?.webSearchRoute) &&
+      (await subscriptionBlocksSearch(credentials, model.provider, context.abortSignal))
+        ? 'keyless'
+        : applied?.webSearchRoute
     if (
       tool === 'web_search' &&
-      applied?.webSearchRoute !== 'keyless' &&
+      searchMode !== 'keyless' &&
       searchModelFor &&
       nativeSearchProviders().includes(model.provider)
     ) {
@@ -284,15 +302,19 @@ export async function executeWeb(
         model,
         configured,
         (provider, id) => models.getModel(provider, id),
-        applied?.webSearchRoute,
+        searchMode,
       )
     }
-    const route = tool === 'web_search' ? searchRoute(model, applied?.webSearchRoute) : undefined
+    const route = tool === 'web_search' ? searchRoute(model, searchMode) : undefined
     if (route) usedModel = model.id
     routeKind = tool === 'web_fetch' ? 'page' : route ? 'native' : 'keyless'
     // Native providers generate an answer after retrieval, unlike keyless search and page fetches.
     const remaining =
-      (route ? webLimits.nativeTimeoutMs : webLimits.pageOrKeylessTimeoutMs) -
+      (route?.provider === 'xai'
+        ? webLimits.xaiTimeoutMs
+        : route
+          ? webLimits.nativeTimeoutMs
+          : webLimits.pageOrKeylessTimeoutMs) -
       (Date.now() - startedAt)
     context.abortSignal?.throwIfAborted()
     if (remaining <= 0) throw new DOMException('Deadline exceeded', 'TimeoutError')
