@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, fn, userEvent } from 'storybook/test'
+  import { expect, fn, userEvent, waitFor } from 'storybook/test'
   import {
     assistantEntry,
     assistantMessage,
@@ -23,9 +23,25 @@
         block.thinking('論文データベースを当たる'),
         block.toolCall('t1', 'web_search', { query: 'durable objects alarm retry', limit: 5 }),
       ]),
-      toolResultEntry(3, 't1', 'web_search', '5 件\n1. Alarms · Cloudflare docs', {
-        durationMs: 2600,
-      }),
+      toolResultEntry(
+        3,
+        't1',
+        'web_search',
+        JSON.stringify({
+          type: 'untrusted_external_data',
+          version: 1,
+          data: {
+            answer: 'アラームは失敗すると指数バックオフで再試行されます。',
+            sources: [
+              {
+                title: 'Alarms · Cloudflare docs',
+                url: 'https://developers.cloudflare.com/alarms/',
+              },
+            ],
+          },
+        }),
+        { durationMs: 2600 },
+      ),
       assistantEntry(4, [block.text('関連する論文を3件見つけました。\n\n要約を添えて返します。')]),
       scheduledEntry(5, 'task-morning', new Date(2026, 10, 25, 9, 0).getTime()),
       userEntry(6, '出典の URL も添えて'),
@@ -130,6 +146,23 @@
     },
   }
 
+  const start = fn()
+  const open = fn()
+  const several = ['one', 'two', 'three'].map((approvalId) => ({ ...pendingApproval, approvalId }))
+  const creation = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      assistantEntry(1, [block.toolCall('made', 'create_agent', { displayName: 'research' })]),
+      toolResultEntry(
+        2,
+        'made',
+        'create_agent',
+        JSON.stringify({ agentId: ids.research, displayName: 'research', status: 'active' }),
+      ),
+    ]),
+    0,
+  )
+
   const { Story } = defineMeta({
     title: 'Screens/Transcript',
     component: Transcript,
@@ -190,6 +223,57 @@
     docs: {
       description: { story: 'A call deferred for approval waits at the end with 承認 and 拒否.' },
     },
+  }}
+/>
+
+<Story
+  name="Several approvals"
+  args={{ approvals: [...several, proposal], onresolve: choose }}
+  play={async ({ canvas }) => {
+    choose.mockClear()
+    await expect(canvas.getByText('承認待ちが3件あります')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'すべて承認' }))
+    await waitFor(() =>
+      expect(choose.mock.calls).toEqual(
+        several.map(({ approvalId }) => [{ approvalId, decision: 'approve' }]),
+      ),
+    )
+  }}
+/>
+
+<Story
+  name="Fresh conversation"
+  args={{
+    live: {
+      ...emptyLive(),
+      loaded: true,
+      items: [
+        {
+          kind: 'assistant',
+          key: 'greeting',
+          entryId: 1,
+          plain: true,
+          text: 'はじめまして、Kodamaです。\nまずは何から始めましょうか？',
+        },
+      ],
+    },
+    starters: ['できることを教えて', '最近の気になるニュースを調べて、要点を3つにまとめて'],
+    onstart: start,
+  }}
+  play={async ({ canvas }) => {
+    start.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: 'できることを教えて' }))
+    await expect(start).toHaveBeenCalledExactlyOnceWith('できることを教えて')
+  }}
+/>
+
+<Story
+  name="Created agent can be opened"
+  args={{ live: creation, onopenagent: open }}
+  play={async ({ canvas }) => {
+    open.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: /research.*と話す/ }))
+    await expect(open).toHaveBeenCalledExactlyOnceWith(ids.research)
   }}
 />
 

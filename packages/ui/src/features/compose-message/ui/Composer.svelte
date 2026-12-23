@@ -95,6 +95,34 @@
   let fileError = $state<{ token: string; message: string }>()
   const error = $derived(fileError?.token === focusToken ? fileError.message : undefined)
 
+  let dragging = $state(false)
+
+  function carriesFiles(event: DragEvent): boolean {
+    return event.dataTransfer?.types.includes('Files') ?? false
+  }
+
+  function acceptsDrop(): boolean {
+    return unavailable === undefined && document.querySelector('dialog[open]') === null
+  }
+
+  function ondragover(event: DragEvent): void {
+    if (!carriesFiles(event)) return
+    event.preventDefault()
+    dragging = acceptsDrop()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = dragging ? 'copy' : 'none'
+  }
+
+  function ondragleave(event: DragEvent): void {
+    if (event.relatedTarget === null) dragging = false
+  }
+
+  function ondrop(event: DragEvent): void {
+    if (!carriesFiles(event)) return
+    event.preventDefault()
+    dragging = false
+    if (acceptsDrop() && event.dataTransfer?.files.length) addFiles(event.dataTransfer.files)
+  }
+
   function addFiles(files: FileList): void {
     const next = [
       ...attachments,
@@ -181,6 +209,8 @@
     'placeholder-shown:field-sizing-fixed placeholder-shown:h-8 placeholder-shown:truncate',
   )
 </script>
+
+<svelte:window {ondragover} {ondragleave} {ondrop} />
 
 <div data-slot="composer" class={cn('mx-auto w-full max-w-composer', className)}>
   {#if sheetOpen}
@@ -292,6 +322,7 @@
     class={cn(
       'relative z-10 flex items-end gap-1 p-2 pointer-coarse:p-1',
       'rounded-3xl border bg-background shadow-lg transition-colors focus-within:border-input',
+      dragging && 'border-dashed border-ring',
     )}
     onsubmit={(event) => {
       event.preventDefault()
@@ -314,7 +345,7 @@
       size="icon-sm"
       class="rounded-full"
       aria-label="ファイルを添付"
-      title="ファイルを添付（入力欄への貼り付けもできます）"
+      title="ファイルを添付（貼り付けやドラッグ＆ドロップもできます）"
       disabled={unavailable !== undefined}
       onclick={() => picker.click()}
     >
@@ -326,7 +357,7 @@
       bind:value
       rows="1"
       enterkeyhint={touch.current ? 'enter' : 'send'}
-      placeholder={unavailable ? '閲覧のみ' : label}
+      placeholder={unavailable ? '閲覧のみ' : dragging ? 'ここにドロップして添付' : label}
       data-agent-name={agentName}
       aria-label={label}
       aria-invalid={tooLong}

@@ -5,6 +5,7 @@ import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
 import { MessageContent } from '#shared/config/message-limit.js'
 import { McpServerSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
+import { attempt, rejectWith } from '#shared/server/attempt.server.js'
 import { applyEdit } from '../model/connect.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 
@@ -14,7 +15,9 @@ const AgentId = v.pipe(v.string(), v.uuid())
 
 export const workspace = query(async () => {
   const rpc = service()
-  const [agents, mainAgentId] = await Promise.all([rpc.listAgents(), rpc.mainAgentId()])
+  const [agents, mainAgentId] = await attempt(() =>
+    Promise.all([rpc.listAgents(), rpc.mainAgentId()]),
+  )
   const notifications = Object.fromEntries(
     await Promise.all(
       agents
@@ -55,30 +58,32 @@ export const missingSeedProviders = query(async () => {
 })
 
 export const createFirstAgent = command(async () => {
-  await service().seed()
+  await attempt(() => service().seed())
   void workspace().refresh()
 })
 
-export const catalog = query(async () => service().catalog())
+export const catalog = query(() => attempt(() => service().catalog()))
 
-export const agentVersions = query(AgentId, async (agentId) => {
-  const { desiredVersion, appliedVersion } = await service().getAgent(agentId)
-  return { desiredVersion, appliedVersion }
+export const agentState = query(AgentId, async (agentId) => {
+  const { status, desiredVersion, appliedVersion } = await attempt(() =>
+    service().getAgent(agentId),
+  )
+  return { status, desiredVersion, appliedVersion }
 })
 
 export const agentDetails = query(AgentId, async (agentId) => {
   const rpc = service()
-  const config = await rpc.getConfig(agentId)
+  const config = await attempt(() => rpc.getConfig(agentId))
   const servers = config.settings.mcp?.length
     ? v.parse(v.array(McpServerSchema), await rpc.mcpManage({ operation: 'list' }))
     : []
   return { config, mcpServers: servers.map(({ serverId, name }) => ({ serverId, name })) }
 })
 
-export const memoryReports = query(() => service().memoryReports())
+export const memoryReports = query(() => attempt(() => service().memoryReports()))
 
 export const agentMemories = query(AgentId, async (agentId) => {
-  const page = await service().memories(agentId, { limit: 50 })
+  const page = await attempt(() => service().memories(agentId, { limit: 50 }))
   return { memories: page.memories, moreMemories: Boolean(page.nextBefore) }
 })
 
@@ -97,14 +102,15 @@ export const agentOperations = query(AgentId, async (agentId) => {
 })
 
 export const readNotifications = command(AgentId, async (agentId) => {
-  await service().markAllNotificationsRead(agentId)
+  await attempt(() => service().markAllNotificationsRead(agentId))
   void workspace().refresh()
   void agentOperations(agentId).refresh()
 })
 
 export const agentApprovals = query(
   v.object({ agentId: AgentId, cursor: v.optional(v.pipe(v.string(), v.uuid())) }),
-  async ({ agentId, cursor }) => service().pendingApprovals(agentId, cursor ? { cursor } : {}),
+  ({ agentId, cursor }) =>
+    attempt(() => service().pendingApprovals(agentId, cursor ? { cursor } : {})),
 )
 
 export const uploadAttachment = command(
@@ -118,7 +124,9 @@ export const uploadAttachment = command(
     ),
   }),
   async ({ agentId, ...file }) => {
-    const { artifactId, filename, size } = await service().uploadArtifact(agentId, file)
+    const { artifactId, filename, size } = await attempt(() =>
+      service().uploadArtifact(agentId, file),
+    )
     return { artifactId, filename, size }
   },
 )
@@ -150,7 +158,7 @@ export const sendInput = command(
       const unavailable =
         error instanceof Error && /^attachment_unavailable:(.+)$/.exec(error.message)?.[1]
       if (unavailable) return { unavailable: unavailable.split(',') }
-      throw error
+      rejectWith(error)
     }
   },
 )
@@ -164,7 +172,7 @@ export const wasWithdrawn = command(
 )
 
 export const cancelRun = command(AgentId, async (agentId) => {
-  await service().cancel(agentId)
+  await attempt(() => service().cancel(agentId))
 })
 
 export const resolveApproval = command(
@@ -191,7 +199,7 @@ export const resolveApproval = command(
           return { state: 'approved' as const }
         if (error.message === 'approval_not_pending:denied') return { state: 'denied' as const }
       }
-      throw error
+      rejectWith(error)
     }
   },
 )
@@ -236,7 +244,7 @@ export const saveSettings = command(
         return 'invalid-assignment' as const
       if (error instanceof TypeError && (await rpc.getConfig(agentId)).version === expectedVersion)
         return 'rejected' as const
-      throw error
+      rejectWith(error)
     }
   },
 )

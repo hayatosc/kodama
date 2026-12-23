@@ -120,6 +120,22 @@
 />
 
 <Story
+  name="Drop a file"
+  play={async ({ canvas }) => {
+    const data = new DataTransfer()
+    data.items.add(new File(['report'], '週次レポート.txt', { type: 'text/plain' }))
+    const drag = (type: string) =>
+      document.body.dispatchEvent(
+        new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }),
+      )
+    drag('dragover')
+    await expect(canvas.findByPlaceholderText('ここにドロップして添付')).resolves.toBeVisible()
+    drag('drop')
+    await expect(canvas.findByText('週次レポート.txt')).resolves.toBeVisible()
+  }}
+/>
+
+<Story
   name="Long queue"
   args={{
     running: true,

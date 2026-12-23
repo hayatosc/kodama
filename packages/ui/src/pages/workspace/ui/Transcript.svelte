@@ -7,7 +7,11 @@
   import Square from '@lucide/svelte/icons/square'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
-  import { ApprovalRequest, ChoiceRequest } from '#features/resolve-tool-call/index.js'
+  import {
+    ApprovalRequest,
+    bulkApprovable,
+    ChoiceRequest,
+  } from '#features/resolve-tool-call/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
@@ -23,6 +27,7 @@
     type ApprovalDecision,
     assistantReplyKeys,
     replyAnnouncement,
+    resultObject,
     stoppedInput,
     transcriptView,
     workingCue,
@@ -44,6 +49,9 @@
     readOnly = false,
     onresolve,
     onretry,
+    onopenagent,
+    starters = [],
+    onstart,
   }: {
     live: AgentLive
     agents: readonly SidebarAgent[]
@@ -60,7 +68,36 @@
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
     onretry?: (text: string, attachments?: AttachmentRef[]) => void
+    onopenagent?: (agentId: string) => void
+    starters?: readonly string[]
+    onstart?: (text: string) => void
   } = $props()
+
+  const id = $props.id()
+  let resolvingAll = $state(false)
+  const bulk = $derived(bulkApprovable(approvals))
+
+  async function resolveAll(decision: 'approve' | 'deny'): Promise<void> {
+    if (resolvingAll || readOnly) return
+    resolvingAll = true
+    const target = agentId
+    try {
+      for (const { approvalId } of bulk) {
+        if (agentId !== target) return
+        await onresolve?.({ approvalId, decision })
+      }
+    } finally {
+      resolvingAll = false
+    }
+  }
+
+  function createdAgent(item: Extract<TurnItem, { kind: 'tool' }>): SidebarAgent | undefined {
+    if (item.name !== 'create_agent' || !onopenagent) return undefined
+    const progress = live.tools[item.key]
+    if (progress?.state !== 'done') return undefined
+    const created = resultObject(progress.result)?.agentId
+    return agents.find((agent) => agent.agentId === created)
+  }
 
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
@@ -68,6 +105,15 @@
   const stopped = $derived(awaitingEcho ? undefined : stoppedInput(live))
   const cue = $derived(workingCue(live, awaitingEcho))
   const items = $derived(transcriptView(live).items)
+  const fresh = $derived(
+    live.loaded &&
+      !live.running &&
+      !readOnly &&
+      starters.length > 0 &&
+      items.every((item) => item.kind === 'assistant' && item.plain) &&
+      optimistic.length === 0 &&
+      approvalRows.remaining.length === 0,
+  )
   const replyMark = $derived(live.loaded ? assistantReplyKeys(items) : '')
 
   const hasProse = $derived(
@@ -268,9 +314,37 @@
           name={toolName}
           {...toolView(item, progress, live.running, agents)}
         />
+        {@const created = createdAgent(item)}
+        {#if created}
+          <Button
+            size="sm"
+            variant="secondary"
+            class="max-w-full gap-0 self-start"
+            onclick={() => onopenagent?.(created.agentId)}
+          >
+            <span class="truncate">{created.displayName}</span>
+            <span class="shrink-0">と話す</span>
+          </Button>
+        {/if}
       {/if}
     {/if}
   {/each}
+  {#if fresh}
+    <section aria-labelledby={`${id}-starters`} class="flex flex-col items-start gap-2 pb-2">
+      <h2 id={`${id}-starters`} class="text-sm text-muted-foreground">
+        たとえば、こんなことから始められます
+      </h2>
+      {#each starters as text (text)}
+        <Button
+          variant="secondary"
+          class="h-auto min-h-9 max-w-full rounded-2xl py-2 text-start font-normal whitespace-normal pointer-coarse:h-auto pointer-coarse:min-h-11"
+          onclick={() => onstart?.(text)}
+        >
+          {text}
+        </Button>
+      {/each}
+    </section>
+  {/if}
   {#if stopped !== undefined}
     <div class="flex flex-wrap items-center gap-2">
       <p role="status" class="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -294,6 +368,29 @@
   {#each approvalRows.remaining as call (call.approvalId)}
     {@render request(call)}
   {/each}
+  {#if bulk.length && !readOnly}
+    <div
+      role="group"
+      aria-label="承認待ちの一括操作"
+      class="flex w-full max-w-message flex-wrap items-center justify-end gap-2 rounded-xl border bg-card p-3"
+    >
+      <p class="me-auto text-sm">
+        承認待ちが{bulk.length}件あります
+        <span class="block text-xs text-muted-foreground">どれも今回だけ許可します。</span>
+      </p>
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={resolvingAll}
+        onclick={() => void resolveAll('deny')}
+      >
+        すべて拒否
+      </Button>
+      <Button size="sm" disabled={resolvingAll} onclick={() => void resolveAll('approve')}>
+        {resolvingAll ? '反映しています…' : 'すべて承認'}
+      </Button>
+    </div>
+  {/if}
   {#each live.draft ?? [] as block, index (index)}
     {#if block?.type === 'thinking' && block.text}
       <Message role="thinking" typing>{lastLine(block.text)}</Message>

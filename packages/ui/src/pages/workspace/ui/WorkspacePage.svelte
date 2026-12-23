@@ -8,7 +8,7 @@
   import { Composer } from '#features/compose-message/index.js'
   import { reportRename } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatFailureReason, isRefused } from '#shared/api/failure.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
   import {
@@ -24,7 +24,7 @@
     agentDetails,
     agentMemories,
     agentOperations,
-    agentVersions,
+    agentState,
     memoryReports,
     catalog,
     createFirstAgent,
@@ -68,7 +68,13 @@
 
   const REGISTRY_REFRESH_MS = 30_000
   const MEMORY_REFRESH_MS = 5_000
+  const TRANSITION_REFRESH_MS = 2_000
   const SAVE_DELAY_MS = 600
+  const STARTERS = [
+    'できることを教えて',
+    '最近の気になるニュースを調べて、要点を3つにまとめて',
+    '毎朝9時に、今日やることを確認して',
+  ]
 
   const registry = workspace()
   const registryReads = createQueryRefresh<void>(() => registry)
@@ -228,8 +234,28 @@
     () => REGISTRY_REFRESH_MS,
   )
 
+  const changing = $derived(
+    summaries.filter((agent) => agent.status === 'provisioning' || agent.status === 'pausing'),
+  )
+  async function checkTransitions(): Promise<void> {
+    const settled = await Promise.all(
+      changing.map(async ({ agentId, status }) => {
+        const state = agentState(agentId)
+        await readAgain(state)
+        return state.current !== undefined && state.current.status !== status
+      }),
+    )
+    if (settled.includes(true)) void registryReads.refresh()
+  }
+  useInterval(
+    () => {
+      if (!document.hidden) void checkTransitions()
+    },
+    () => (changing.length > 0 ? TRANSITION_REFRESH_MS : null),
+  )
+
   const applies = createApplyGate(async (agentId) => {
-    const versions = agentVersions(agentId)
+    const versions = agentState(agentId)
     await versions.refresh()
     return await versions
   })
@@ -337,15 +363,25 @@
 
   let creatingFirst = $state(false)
 
-  async function createFirst(): Promise<void> {
+  export function firstAgentReady(): boolean {
+    return Boolean(registry.current && !mainAgentId && firstAgent.current?.length === 0)
+  }
+
+  export async function createFirst(): Promise<void> {
+    if (creatingFirst) return
     creatingFirst = true
     try {
       await createFirstAgent()
     } catch (error) {
-      toast('エージェントを作成できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toast(
+        isRefused(error)
+          ? 'エージェントを作成できませんでした'
+          : 'エージェントを作成できたか分かりません',
+        {
+          description: formatFailureReason(error),
+          variant: 'destructive',
+        },
+      )
       void seedReads.refresh()
     } finally {
       creatingFirst = false
@@ -445,13 +481,38 @@
       const shown = editor.base.version
       const settled = await editor.settle()
       if (settled !== 'saved') return settled
-      return applies.applied(agentId, shown)
+      return applies.applied(
+        agentId,
+        shown,
+        summaries.find((agent) => agent.agentId === agentId),
+      )
     },
     onStale: (agentId) => {
       reloads.reload(agentId)
       void catalogReads.refresh()
     },
+    onFailed: () => void registryReads.refresh(),
   })
+
+  let starterPicks = $state(0)
+
+  function startWith(text: string): void {
+    composerState.setDraft(text)
+    starterPicks += 1
+  }
+
+  const attentionCount = $derived(
+    rows.filter((row) => row.awaitingReply || (row.unread ?? 0) > 0).length,
+  )
+  const title = $derived(
+    [
+      attentionCount > 0 && `(${attentionCount})`,
+      current && current.displayName !== 'Kodama' && `${current.displayName} ·`,
+      'Kodama',
+    ]
+      .filter(Boolean)
+      .join(' '),
+  )
 
   async function decide({
     approvalId,
@@ -480,10 +541,16 @@
         toast(result.state === 'approved' ? 'すでに承認されています' : 'すでに拒否されています')
     } catch (error) {
       if (page) void readAgain(page)
-      toast('承認・拒否を反映できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      void registryReads.refresh()
+      toast(
+        isRefused(error)
+          ? '承認・拒否を反映できませんでした'
+          : '承認・拒否を反映できたか分かりません',
+        {
+          description: formatFailureReason(error),
+          variant: 'destructive',
+        },
+      )
     }
   }
 
@@ -571,7 +638,7 @@
     running={running || composerState.uploading}
     queue={composerState.queue}
     {mobile}
-    focusToken={currentAgentId ?? ''}
+    focusToken={currentAgentId ? `${currentAgentId}:${starterPicks}` : ''}
     unavailable={refusal}
     failed={composerState.failed}
     onretry={(requestId) => void composerState.retry(requestId)}
@@ -586,6 +653,10 @@
     oncancel={() => void composerState.cancel()}
   />
 {/snippet}
+
+<svelte:head>
+  <title>{title}</title>
+</svelte:head>
 
 <svelte:window onpagehide={composerState.caughtUp} />
 
@@ -666,6 +737,9 @@
         mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
+        onopenagent={choose}
+        starters={!readable ? [] : readable === mainAgentId ? STARTERS : STARTERS.slice(0, 1)}
+        onstart={startWith}
         onretry={(text, files) => void composerState.send(text, 'steer', files)}
       />
       {#if reports?.current && !reports.error && reportHistory.items.length === 0}

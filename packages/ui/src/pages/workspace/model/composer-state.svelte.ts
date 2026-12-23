@@ -2,11 +2,12 @@ import { untrack } from 'svelte'
 import { on } from 'svelte/events'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { messageLabel, type DraftFile } from '#features/compose-message/index.js'
-import { formatFailureReason } from '#shared/api/failure.js'
+import { formatFailureReason, isRefused } from '#shared/api/failure.js'
 import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
 import { toast } from '#shared/ui/toast/index.js'
 import { cancelRun, sendInput, uploadAttachment, wasWithdrawn } from '../api/workspace.remote.js'
+import { readDrafts, writeDrafts } from './draft-storage.js'
 import { createOutbox, type Outgoing } from './outbox.js'
 import { createOutgoing, shownQueue } from './outgoing.svelte.js'
 import {
@@ -24,6 +25,7 @@ export interface WorkspaceComposerDeps {
   live: ReturnType<typeof createLiveWorkspace>
   beforeSend: (agentId: string) => Promise<number | 'stale' | 'unapplied' | 'unsaved'>
   onStale: (agentId: string) => void
+  onFailed: () => void
 }
 
 export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
@@ -194,8 +196,16 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
 
   useMount(() => {
     outgoing.load()
+    drafts = { ...readDrafts(), ...drafts }
     storageReady = true
   })
+
+  watch(
+    () => (storageReady ? { ...drafts } : undefined),
+    (stored) => {
+      if (stored) writeDrafts(stored)
+    },
+  )
 
   watch(
     () => {
@@ -289,6 +299,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     if (outcome.status === 'failed') {
       outgoing.patch(requestId, { phase: 'failed' })
       caughtUp()
+      deps.onFailed()
       toast('送信に失敗しました', {
         description: formatFailureReason(outcome.error),
         variant: 'destructive',
@@ -383,6 +394,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       caughtUp()
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
     } else if (outcome.status === 'failed') {
+      deps.onFailed()
       toast('再送に失敗しました', {
         description: formatFailureReason(outcome.error),
         variant: 'destructive',
@@ -403,7 +415,8 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     try {
       await outbox.stop(agentId, cancelRun)
     } catch (error) {
-      toast('停止できませんでした', {
+      deps.onFailed()
+      toast(isRefused(error) ? '停止できませんでした' : '停止できたか分かりません', {
         description: formatFailureReason(error),
         variant: 'destructive',
       })
