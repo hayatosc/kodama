@@ -9,12 +9,14 @@
     MCP_CREDENTIAL_KIND_WORDS,
     type McpServerCredential,
   } from '#shared/lib/mcp.js'
+  import { searchKey } from '#shared/lib/search.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
+  import { SearchInput } from '#shared/ui/search-input/index.js'
   import * as SettingsList from '#shared/ui/settings-list/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { toast } from '#shared/ui/toast/index.js'
@@ -45,6 +47,8 @@
     onchanged: () => Promise<void> | void
   } = $props()
 
+  const TOOL_SEARCH_FROM = 10
+
   const detail = $derived(mcpServerDetail(serverId))
   const catalog = mcpCatalog()
 
@@ -52,6 +56,7 @@
   let editEndpoint = $state('')
   let selectedToolIds: string[] = $state([])
   let allowWrite = $state(false)
+  let toolQuery = $state('')
   let syncedSignature = ''
 
   let connectOpen = $state(false)
@@ -62,6 +67,7 @@
   let draftRevision = 0
   let discovering = $state(false)
   let syncingSelection = $state(false)
+  let toolSyncFailed = $state(false)
   let disconnectingId: string | undefined = $state()
 
   // Metadata and tool drafts are tracked separately so saving or toggling one never discards
@@ -74,7 +80,7 @@
       Boolean(editName.trim() && editEndpoint.trim()) &&
       (editName.trim() !== baseMeta.name || editEndpoint.trim() !== baseMeta.endpoint),
   )
-  let baseTools = { ids: '', write: false }
+  let baseTools = $state.raw({ ids: '', write: false })
 
   function sortedToolIds(ids: readonly string[]): string {
     return [...ids].sort().join(',')
@@ -94,6 +100,8 @@
         draftRevision = data.server.revision
         confirmMove = false
         connectOpen = false
+        toolQuery = ''
+        toolSyncFailed = false
         baseMeta = { name: data.server.name, endpoint: data.server.endpoint }
         editName = data.server.name
         editEndpoint = data.server.endpoint
@@ -148,16 +156,14 @@
         duration: 4000,
       })
     } catch (error) {
-      const outcome = toastMcpFailure(
+      toastMcpFailure(
         {
           refused: `「${server.name}」を${server.enabled ? '無効' : '有効'}にできませんでした`,
           unknown: `「${server.name}」を更新できたか分かりません`,
         },
         error,
       )
-      if (outcome === 'unknown') {
-        await Promise.allSettled([refreshAll(), onchanged()])
-      }
+      await Promise.allSettled([refreshAll(), onchanged()])
     } finally {
       toggling = false
     }
@@ -282,6 +288,7 @@
     if (syncingSelection || discovering) return
     const targetServerId = serverId
     syncingSelection = true
+    toolSyncFailed = true
     try {
       const result = await syncMcpServer({
         serverId: targetServerId,
@@ -293,6 +300,7 @@
         baseTools = { ids: sortedToolIds(result.enabledToolIds), write: !result.readOnly }
         selectedToolIds = [...result.enabledToolIds]
         allowWrite = !result.readOnly
+        toolSyncFailed = result.failedAgents > 0
       }
       await refreshAll()
       await onchanged()
@@ -353,16 +361,14 @@
         duration: 4000,
       })
     } catch (error) {
-      const outcome = toastMcpFailure(
+      toastMcpFailure(
         {
           refused: '認証情報を切断できませんでした',
           unknown: '認証情報を切断できたか分かりません',
         },
         error,
       )
-      if (outcome === 'unknown') {
-        await Promise.allSettled([refreshAll(), onchanged()])
-      }
+      await Promise.allSettled([refreshAll(), onchanged()])
     } finally {
       disconnectingId = undefined
     }
@@ -376,13 +382,23 @@
     }
   }
 
-  function selectAllSelectable(): void {
-    const tools = detail.current?.tools ?? []
-    selectedToolIds = tools.filter((t) => !t.rejection && t.present).map((t) => t.toolId)
+  const toolsChanged = $derived(
+    sortedToolIds(selectedToolIds) !== baseTools.ids || allowWrite !== baseTools.write,
+  )
+  const toolNeedle = $derived(searchKey(toolQuery))
+  const shownTools = $derived(
+    (detail.current?.tools ?? []).filter((tool) => searchKey(tool.remoteName).includes(toolNeedle)),
+  )
+  const shownToolIds = $derived(
+    shownTools.filter((tool) => !tool.rejection && tool.present).map((tool) => tool.toolId),
+  )
+
+  function selectShown(): void {
+    selectedToolIds = [...new Set([...selectedToolIds, ...shownToolIds])]
   }
 
-  function clearSelected(): void {
-    selectedToolIds = []
+  function clearShown(): void {
+    selectedToolIds = selectedToolIds.filter((id) => !shownToolIds.includes(id))
   }
 
   async function handleConnected(): Promise<void> {
@@ -508,15 +524,34 @@
                 </Table.RecordCell>
                 <Table.RecordCell kind="actions">
                   {#if credential.status !== 'revoked'}
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={disconnectingId === credential.credentialId}
-                      onclick={() => void disconnectCredential(credential)}
-                    >
-                      {disconnectingId === credential.credentialId ? '切断中…' : '切断'}
-                    </Button>
+                    <AlertDialog.Root>
+                      <AlertDialog.Trigger
+                        size="sm"
+                        variant="ghost"
+                        disabled={disconnectingId !== undefined}
+                      >
+                        {disconnectingId === credential.credentialId ? '切断中…' : '切断'}
+                      </AlertDialog.Trigger>
+                      <AlertDialog.Content>
+                        <AlertDialog.Header>
+                          <AlertDialog.Title>
+                            「{server.name}」の認証を切断しますか？
+                          </AlertDialog.Title>
+                          <AlertDialog.Description>
+                            この認証情報を使うエージェントは「{server.name}」のツールを使えなくなります。もう一度使うには接続し直してください。
+                          </AlertDialog.Description>
+                        </AlertDialog.Header>
+                        <AlertDialog.Footer>
+                          <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
+                          <AlertDialog.Action
+                            variant="destructive"
+                            onclick={() => void disconnectCredential(credential)}
+                          >
+                            切断する
+                          </AlertDialog.Action>
+                        </AlertDialog.Footer>
+                      </AlertDialog.Content>
+                    </AlertDialog.Root>
                   {:else}
                     <span class="text-xs text-muted-foreground">切断済み</span>
                   {/if}
@@ -569,11 +604,26 @@
             />
           </SettingsList.Root>
 
+          {#if data.tools.length >= TOOL_SEARCH_FROM}
+            <SearchInput
+              bind:value={toolQuery}
+              label="ツールを検索"
+              clearLabel="ツールの検索をクリア"
+            />
+          {/if}
+
           <Table.Records
             label="ツールの利用設定"
             columns={['ツール', { label: '状態', class: 'w-44 text-end' }]}
           >
-            {#each data.tools as tool (tool.toolId)}
+            {#if shownTools.length === 0}
+              <Table.Record>
+                <Table.RecordCell kind="full" colspan={2} class="text-center text-muted-foreground">
+                  一致するツールはありません。
+                </Table.RecordCell>
+              </Table.Record>
+            {/if}
+            {#each shownTools as tool (tool.toolId)}
               {@const selectable = !tool.rejection && tool.present}
               {@const isChecked = selectable && selectedToolIds.includes(tool.toolId)}
               <Table.Record>
@@ -606,29 +656,35 @@
           </Table.Records>
 
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
-                disabled={selectableTools.length === 0 || syncingSelection}
-                onclick={selectAllSelectable}
+                disabled={shownToolIds.length === 0 || syncingSelection}
+                onclick={selectShown}
               >
-                すべて選択
+                {toolNeedle ? '表示中を選択' : 'すべて選択'}
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
-                disabled={selectedToolIds.length === 0 || syncingSelection}
-                onclick={clearSelected}
+                disabled={!shownToolIds.some((id) => selectedToolIds.includes(id)) ||
+                  syncingSelection}
+                onclick={clearShown}
               >
-                すべて解除
+                {toolNeedle ? '表示中を解除' : 'すべて解除'}
               </Button>
+              <span class="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                {selectedToolIds.length} / {selectableTools.length} 件を選択中
+              </span>
             </div>
             <Button
               type="button"
-              disabled={syncingSelection || discovering}
+              disabled={(!toolsChanged && !toolSyncFailed && server.syncEnabled) ||
+                syncingSelection ||
+                discovering}
               onclick={() => void submitToolSync()}
             >
               {syncingSelection ? '反映中…' : '変更を反映'}

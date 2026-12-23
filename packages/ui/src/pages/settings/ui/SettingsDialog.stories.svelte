@@ -22,6 +22,7 @@
     cancelMcpOAuth,
     consistency,
     credentials,
+    disconnectMcpCredential,
     finishSubscriptionLogin,
     mcpCatalog,
     mcpServerDetail,
@@ -676,7 +677,7 @@
     } finally {
       desired.release()
     }
-    await canvas.findByText('適用済み 4 / 最新 4')
+    await canvas.findByText('バージョン 4 で動作中')
     await canvas.findByText('設定がバージョン 4 に更新されています')
     await canvas.findByRole('row', { name: /^4 .*Workspace save/ })
     await expect(editor).toHaveValue('unsaved')
@@ -1623,7 +1624,7 @@
     await expect(within(row).getByText('適用済み')).toBeVisible()
     await userEvent.click(within(row).getByRole('link', { name: 'research' }))
     // The detail query still has 1/2 at the identical timestamp and desired version.
-    await canvas.findByText('適用済み 2 / 最新 2')
+    await canvas.findByText('バージョン 2 で動作中')
   }}
 >
   {@render screen()}
@@ -1644,7 +1645,7 @@
     const row = await canvas.findByRole('row', { name: /research/ })
     await expect(within(row).getByText('適用済み')).toBeVisible()
     await userEvent.click(within(row).getByRole('link', { name: 'research' }))
-    await canvas.findByText('適用済み 2 / 最新 2')
+    await canvas.findByText('バージョン 2 で動作中')
     await expect(runConsistency).toHaveBeenCalledOnce()
   }}
 >
@@ -2090,6 +2091,39 @@
 </Story>
 
 <Story
+  name="Device sign-in stops checking once it expires"
+  asChild
+  beforeEach={() => {
+    useSettings({ credentials: [] })
+    credentialChanged.mockClear()
+    finishSubscriptionLogin.mockClear()
+    return () => finishSubscriptionLogin.mockReset()
+  }}
+  parameters={at({ section: 'credentials', provider: 'xai' })}
+  play={async ({ canvas }) => {
+    const check = Promise.withResolvers<never>()
+    finishSubscriptionLogin
+      .mockReturnValueOnce(check.promise)
+      .mockRejectedValue(refusal('credential_login: expired'))
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await canvas.findByText('ABCD-EFGH')
+    await waitFor(() => expect(finishSubscriptionLogin).toHaveBeenCalledOnce(), { timeout: 5000 })
+    await expect(canvas.getByRole('button', { name: 'キャンセル' })).toBeEnabled()
+    check.reject(refusal('credential_login: pending'))
+    await expect(
+      canvas.findByText(/有効期限が切れました/, {}, { timeout: 5000 }),
+    ).resolves.toBeVisible()
+    await expect(canvas.queryByText('ABCD-EFGH')).toBeNull()
+    await expect(canvas.getByRole('button', { name: 'ログイン' })).toBeEnabled()
+    await expect(credentialChanged).toHaveBeenCalledOnce()
+    await new Promise((resolve) => setTimeout(resolve, 3500))
+    await expect(finishSubscriptionLogin).toHaveBeenCalledTimes(2)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Replay subscription finish after leaving credentials"
   asChild
   beforeEach={() => {
@@ -2459,6 +2493,50 @@
 </Story>
 
 <Story
+  name="MCP server with many tools"
+  asChild
+  beforeEach={() => {
+    const detail = mcpServerDetails[mcpIds.linearServer]
+    const [tool] = detail?.tools ?? []
+    if (!detail || !tool) throw new Error('Missing Linear server fixture')
+    useSettings({
+      mcpDetails: {
+        [mcpIds.linearServer]: {
+          ...detail,
+          tools: Array.from({ length: 90 }, (_, index) => ({
+            ...tool,
+            toolId: `019abf00-0000-7000-9000-${String(index).padStart(12, '0')}`,
+            remoteName:
+              index === 7
+                ? 'create_pull_request_review_comment_on_multiline_range_with_suggestions'
+                : `${index % 2 ? 'list' : 'create'}_resource_${index}`,
+          })),
+          enabledToolIds: [],
+        },
+      },
+    })
+    disconnectMcpCredential.mockClear()
+  }}
+  parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
+  play={async ({ canvas }) => {
+    const search = await canvas.findByRole('searchbox', { name: 'ツールを検索' })
+    await userEvent.type(search, 'PULL_request')
+    await expect(canvas.getAllByRole('checkbox')).toHaveLength(1)
+    await userEvent.click(canvas.getByRole('button', { name: '表示中を選択' }))
+    await expect(canvas.getByText('1 / 90 件を選択中')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'ツールの検索をクリア' }))
+    await expect(canvas.getAllByRole('checkbox')).toHaveLength(90)
+    await expect(canvas.getByText('1 / 90 件を選択中')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: '切断' }))
+    await expect(disconnectMcpCredential).not.toHaveBeenCalled()
+    await userEvent.click(await canvas.findByRole('button', { name: '切断する' }))
+    await waitFor(() => expect(disconnectMcpCredential).toHaveBeenCalledOnce())
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="MCP tool sync"
   asChild
   beforeEach={() => {
@@ -2471,6 +2549,8 @@
     const table = within(await canvas.findByRole('region', { name: 'ツールの利用設定' }))
     await expect(canvas.queryByText(/Search Linear issues/)).toBeNull()
     await expect(table.queryByText(/^mcp_/)).toBeNull()
+    const apply = canvas.getByRole('button', { name: '変更を反映' })
+    await expect(apply).toBeDisabled()
     const write = canvas.getByRole('switch', { name: /書き込み操作を許可/ })
     await expect(write).toBeChecked()
     await userEvent.click(write)
@@ -2480,7 +2560,7 @@
     await expect(issue).not.toBeChecked()
     await userEvent.click(table.getByText('get_issue'))
     await expect(issue).toBeChecked()
-    await userEvent.click(canvas.getByRole('button', { name: '変更を反映' }))
+    await userEvent.click(apply)
     await waitFor(() => expect(syncMcpServer).toHaveBeenCalledOnce())
     await expect(syncMcpServer.mock.calls[0]?.[0]).toEqual({
       serverId: mcpIds.linearServer,

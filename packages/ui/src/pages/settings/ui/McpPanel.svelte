@@ -86,6 +86,11 @@
         },
         error,
       )
+      await Promise.allSettled([
+        mcpCatalogReads.refresh(),
+        mcpDetailReads.refresh(server.serverId),
+        onchanged(),
+      ])
     } finally {
       togglingId = undefined
     }

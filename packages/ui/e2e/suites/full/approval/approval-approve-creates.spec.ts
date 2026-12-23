@@ -181,7 +181,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(probeRow.getByRole('cell').nth(1)).toHaveText('稼働中')
       await expect(probeRow.getByText('適用済み', { exact: true })).toBeVisible()
       await probeRow.getByRole('link', { name: DISPLAY_NAME, exact: true }).click()
-      await expect(settingsDialog.getByText('適用済み 1 / 最新 1', { exact: true })).toBeVisible()
+      await expect(settingsDialog.getByText('バージョン 1 で動作中', { exact: true })).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(settingsDialog).toBeHidden()
       await expectCreateAgentDecision(page, MESSAGE)

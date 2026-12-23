@@ -28,6 +28,7 @@
 
   let customId = $state('')
   let secret = $state('')
+  let secretInput = $state<HTMLInputElement | null>(null)
   let registering = $state(false)
 
   const id = $derived(provider ?? customId.trim())
@@ -54,6 +55,7 @@
         onRegistered: () => {
           secret = ''
           customId = ''
+          secretInput?.form?.reset()
         },
         onSettled: onsettled,
       })
@@ -95,6 +97,7 @@
       <Field.Label>キー</Field.Label>
       <Input
         name="secret"
+        bind:ref={secretInput}
         type="password"
         autocomplete="off"
         bind:value={secret}

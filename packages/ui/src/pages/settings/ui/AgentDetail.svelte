@@ -272,8 +272,10 @@
 </script>
 
 <div class="flex flex-col gap-6">
-  <div class="flex items-center gap-3">
-    <h4 class="type-2xl flex-1 truncate font-semibold">{agent?.displayName ?? 'エージェント'}</h4>
+  <div class="flex items-start gap-3">
+    <h4 class="type-2xl min-w-0 flex-1 font-semibold wrap-anywhere">
+      {agent?.displayName ?? 'エージェント'}
+    </h4>
     {#if agent}
       <Badge variant={agent.status === 'active' ? 'live' : 'neutral'}>
         {LIFECYCLE_WORDS[agent.status]}
@@ -374,50 +376,13 @@
         </section>
       {/if}
 
-      {#if agent.kind === 'working' && registryRows}
-        {@const saved = identityOf(agent)}
-        {@const identity = identityOf(agent, avatar.choice)}
-        {@const changed =
-          identity.color !== saved.color ||
-          identity.plumage !== saved.plumage ||
-          identity.accessory !== saved.accessory}
-        <Card.Root>
-          <Card.Header>
-            <Card.Title>アバター</Card.Title>
-          </Card.Header>
-          <Card.Content class="flex flex-col gap-4">
-            <AvatarPicker
-              {identity}
-              disabled={avatar.saving}
-              onpick={(choice) => (avatar.choice = { ...avatar.choice, ...choice })}
-            />
-            <div class="flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                disabled={avatar.saving || !changed}
-                onclick={() => void saveAvatar({ ...agent.avatar, ...avatar.choice })}
-              >
-                アバターを変更
-              </Button>
-              {#if agent.avatar}
-                <Button
-                  variant="secondary"
-                  disabled={avatar.saving}
-                  onclick={() => void saveAvatar(null)}
-                >
-                  初期の姿に戻す
-                </Button>
-              {/if}
-            </div>
-          </Card.Content>
-        </Card.Root>
-      {/if}
-
       <Card.Root>
         <Card.Header>
           <Card.Title>設定（バージョン {draft.base?.version ?? config.version}）</Card.Title>
           <Card.Description>
-            適用済み {agent.appliedVersion} / 最新 {agent.desiredVersion}
+            {agent.pending
+              ? `バージョン ${agent.desiredVersion} の適用待ち（今はバージョン ${agent.appliedVersion} で動作中）`
+              : `バージョン ${agent.appliedVersion} で動作中`}
           </Card.Description>
         </Card.Header>
         <Card.Content class="flex flex-col gap-4">
@@ -591,6 +556,45 @@
           </Table.Record>
         {/each}
       </Table.Records>
+      {#if agent.kind === 'working' && registryRows}
+        {@const saved = identityOf(agent)}
+        {@const identity = identityOf(agent, avatar.choice)}
+        {@const changed =
+          identity.color !== saved.color ||
+          identity.plumage !== saved.plumage ||
+          identity.accessory !== saved.accessory}
+        <Card.Root>
+          <Card.Header>
+            <Card.Title>アバター</Card.Title>
+          </Card.Header>
+          <Card.Content class="flex flex-col gap-4">
+            <AvatarPicker
+              {identity}
+              disabled={avatar.saving}
+              onpick={(choice) => (avatar.choice = { ...avatar.choice, ...choice })}
+            />
+            <div class="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                disabled={avatar.saving || !changed}
+                onclick={() => void saveAvatar({ ...agent.avatar, ...avatar.choice })}
+              >
+                アバターを変更
+              </Button>
+              {#if agent.avatar}
+                <Button
+                  variant="secondary"
+                  disabled={avatar.saving}
+                  onclick={() => void saveAvatar(null)}
+                >
+                  初期の姿に戻す
+                </Button>
+              {/if}
+            </div>
+          </Card.Content>
+        </Card.Root>
+      {/if}
+
       <AlertDialog.Root
         bind:open={
           () => restore !== undefined,

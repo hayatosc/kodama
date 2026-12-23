@@ -126,6 +126,9 @@
   {:else}
     <Empty.Root>
       <Empty.Title>まだチェックしていません</Empty.Title>
+      <Empty.Description>
+        設定の未適用や再ログインが必要な認証情報などを調べ、直せるものは自動で直します。
+      </Empty.Description>
     </Empty.Root>
   {/if}
 </div>

@@ -156,13 +156,14 @@ const LOGIN_FAILURE_WORDS: Record<string, string> = {
   invalid_login: 'このログインは続行できません。最初からやり直してください',
   invalid_url: 'URL 全体を貼り付けてください',
   wrong_redirect: `${CALLBACK_PREFIX.slice(0, -1)} の URL ではありません`,
-  authorization_rejected: 'ChatGPT へのサインインが拒否されました',
+  authorization_rejected: '{service} へのサインインが拒否されました',
   missing_code: 'URL に code が含まれていません',
   state_mismatch: '別のログインの URL です。このログインで開いたページの URL を貼り付けてください',
   missing_client_id: 'URL に client_id が含まれていません',
   missing_scope: 'サブスクリプションの利用が許可されませんでした。最初からログインし直してください',
-  invalid_token_response: 'ChatGPT の応答を処理できませんでした。最初からログインし直してください',
-  network: 'ChatGPT から応答がありませんでした。最初からログインし直してください',
+  invalid_token_response:
+    '{service} の応答を処理できませんでした。最初からログインし直してください',
+  network: '{service} から応答がありませんでした。最初からログインし直してください',
   in_progress: 'このログインは別の操作で処理中です。しばらく待ってから再度お試しください',
   sign_in_again: 'このログインは完了できません。最初からログインし直してください',
   pending: 'まだサインインが完了していません',
@@ -172,14 +173,14 @@ const LOGIN_FAILURE_WORDS: Record<string, string> = {
   token_rejected: '提供元がコードを拒否しました。最初からやり直してください',
 }
 
-export function loginFailure(reason: string): string {
+export function loginFailure(reason: string, service: string): string {
   const category = /^credential_login: (\w+)$/.exec(reason)?.[1]
   if (category === undefined) return formatFailureReason(reason)
-  if (category.startsWith('token_rejected_'))
-    return 'ChatGPT にコードが拒否されました。最初からやり直してください'
-  return (
-    LOGIN_FAILURE_WORDS[category] ?? 'ログインを完了できませんでした。最初からやり直してください'
-  )
+  const words = category.startsWith('token_rejected_')
+    ? '{service} にコードが拒否されました。最初からやり直してください'
+    : (LOGIN_FAILURE_WORDS[category] ??
+      'ログインを完了できませんでした。最初からやり直してください')
+  return words.replaceAll('{service}', () => service)
 }
 
 export function usageFreshness(
@@ -443,6 +444,10 @@ const AUDIT_ACTION_WORDS: Record<string, string> = {
   'agent.restore': '復元',
   'agent.delete': '削除',
   'agent.purge': '完全削除',
+  'agent.purge.management': '設定と権限を削除',
+  'agent.purge.memory': '記憶を削除',
+  'agent.purge.archive': '履歴とファイルを削除',
+  'agent.purge.object': '使用量を取り込み',
   'agent.config': '設定を保存',
   'agent.config.rollback': '設定を復元',
   'credential.put': '認証情報を登録',
@@ -460,6 +465,7 @@ const AUDIT_ACTION_WORDS: Record<string, string> = {
   'mcp.unassign': 'MCP サーバーの割り当てを解除',
   'mcp.disable': 'MCP サーバーを無効化',
   'mcp.disconnect': 'MCP 接続を解除',
+  'mcp.delete': 'MCP サーバーを削除',
   'mcp.sync_policy': 'MCP 同期ポリシーを更新',
   'mcp.oauth.start': 'OAuth 接続を開始',
   'mcp.oauth.complete': 'OAuth 接続を完了',
@@ -542,6 +548,7 @@ const AVATAR_VALUE_WORDS: Record<string, Record<string, string>> = {
 }
 
 const AUDIT_VALUE_WORDS: Record<string, string> = {
+  provisioning: '準備中',
   active: '稼働中',
   paused: '一時停止',
   pausing: '一時停止中',

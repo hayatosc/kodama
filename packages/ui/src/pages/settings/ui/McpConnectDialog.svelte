@@ -687,7 +687,7 @@
     class="p-4 sm:p-6 {activeServer ? 'w-2xl' : ''}"
   >
     <Dialog.Header class="shrink-0">
-      <div class="flex items-center gap-3">
+      <div class="flex items-start gap-3">
         {#if activeServer}
           <McpServerIcon
             name={activeServer.name}
@@ -700,7 +700,10 @@
           <Dialog.Title>
             {activeServer ? `${activeServer.name} に接続` : 'MCP サーバーを接続'}
           </Dialog.Title>
-          <Dialog.Description class={activeServer ? 'mono-xs break-all' : undefined}>
+          <Dialog.Description
+            class={activeServer ? 'mono-xs line-clamp-2 break-all' : undefined}
+            title={activeServer?.endpoint}
+          >
             {activeServer
               ? activeServer.endpoint
               : '公開 HTTPS の MCP サーバーを登録し、利用できる接続方法を確認します。'}

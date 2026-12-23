@@ -137,6 +137,10 @@
       view.loading = false
     }
   }
+
+  const empty = $derived(
+    Boolean(last && !last.nextCursor) && pages.every((page) => (page?.groups.length ?? 0) === 0),
+  )
 </script>
 
 <div class="flex flex-col gap-4">
@@ -195,61 +199,63 @@
       <Callout.Title>集計が完了していません</Callout.Title>
       <Callout.Description>
         {stale.pendingSources} / {stale.sources}
-        のエージェントは未集計か、集計が古いままです（最も古い集計 {formatTime(
-          stale.oldestCheckedAt,
-        )}）。
+        のエージェントは未集計か、集計が古いままです{stale.oldestCheckedAt
+          ? `（最も古い集計 ${formatTime(stale.oldestCheckedAt)}）`
+          : ''}。
       </Callout.Description>
     </Callout.Root>
   {/if}
 
   {#if query && first}
-    <Table.Records
-      label="使用量の集計"
-      columns={[
-        '区分',
-        { label: '呼び出し', class: 'w-22 text-end' },
-        { label: '失敗', class: 'w-16 text-end' },
-        { label: 'トークン', class: 'w-[16%] text-end' },
-        { label: '従量課金', class: 'w-[15%] text-end' },
-        { label: 'サブスク換算', class: 'w-[18%] text-end' },
-        { label: '不明', class: 'w-16 text-end' },
-      ]}
-    >
-      {#each pages as page, index (index)}
-        {#each page?.groups ?? [] as group (group.key)}
-          <Table.Record metrics>
-            <Table.RecordCell kind="full" class="font-semibold">
-              {usageLabel(group, names, catalogReady ? '削除済み' : '不明')}
-            </Table.RecordCell>
-            <Table.RecordCell kind="metric" label="呼び出し">
-              {count.format(group.attempts)}
-            </Table.RecordCell>
-            <Table.RecordCell kind="metric" label="失敗">
-              {count.format(group.failed)}
-            </Table.RecordCell>
-            <Table.RecordCell kind="metric" label="トークン">
-              {usageAmount(
-                group,
-                (totals) => totals.totalTokens,
-                (value) => count.format(value),
-              )}
-            </Table.RecordCell>
-            <Table.RecordCell kind="metric" label="従量課金">
-              {usageAmount(group, (totals) => totals.payAsYouGoCatalogCostUsd, formatUsd)}
-            </Table.RecordCell>
-            <Table.RecordCell kind="metric" label="サブスクリプション換算">
-              {usageAmount(group, (totals) => totals.subscriptionApiEquivalentUsd, formatUsd)}
-            </Table.RecordCell>
-            <Table.RecordCell kind="metric" label="不明">
-              {count.format(group.unknown)}
-            </Table.RecordCell>
-          </Table.Record>
+    {#if !empty}
+      <Table.Records
+        label="使用量の集計"
+        columns={[
+          '区分',
+          { label: '呼び出し', class: 'w-22 text-end' },
+          { label: '失敗', class: 'w-16 text-end' },
+          { label: 'トークン', class: 'w-[16%] text-end' },
+          { label: '従量課金', class: 'w-[15%] text-end' },
+          { label: 'サブスク換算', class: 'w-[18%] text-end' },
+          { label: '不明', class: 'w-16 text-end' },
+        ]}
+      >
+        {#each pages as page, index (index)}
+          {#each page?.groups ?? [] as group (group.key)}
+            <Table.Record metrics>
+              <Table.RecordCell kind="full" class="font-semibold">
+                {usageLabel(group, names, catalogReady ? '削除済み' : '不明')}
+              </Table.RecordCell>
+              <Table.RecordCell kind="metric" label="呼び出し">
+                {count.format(group.attempts)}
+              </Table.RecordCell>
+              <Table.RecordCell kind="metric" label="失敗">
+                {count.format(group.failed)}
+              </Table.RecordCell>
+              <Table.RecordCell kind="metric" label="トークン">
+                {usageAmount(
+                  group,
+                  (totals) => totals.totalTokens,
+                  (value) => count.format(value),
+                )}
+              </Table.RecordCell>
+              <Table.RecordCell kind="metric" label="従量課金">
+                {usageAmount(group, (totals) => totals.payAsYouGoCatalogCostUsd, formatUsd)}
+              </Table.RecordCell>
+              <Table.RecordCell kind="metric" label="サブスクリプション換算">
+                {usageAmount(group, (totals) => totals.subscriptionApiEquivalentUsd, formatUsd)}
+              </Table.RecordCell>
+              <Table.RecordCell kind="metric" label="不明">
+                {count.format(group.unknown)}
+              </Table.RecordCell>
+            </Table.Record>
+          {/each}
         {/each}
-      {/each}
-    </Table.Records>
-    <p class="text-xs text-muted-foreground">
-      従量課金はカタログ価格です。サブスク換算は、同じ利用量を API 料金で計算した参考額です。
-    </p>
+      </Table.Records>
+      <p class="text-xs text-muted-foreground">
+        従量課金はカタログ価格です。サブスク換算は、同じ利用量を API 料金で計算した参考額です。
+      </p>
+    {/if}
 
     {#if first.error}
       <ReadFailed
@@ -279,7 +285,7 @@
           </Button>
         </div>
       {/if}
-    {:else if last && pages.every((page) => (page?.groups.length ?? 0) === 0)}
+    {:else if empty}
       <p class="text-sm text-muted-foreground">
         {stale ? 'この期間の使用量はまだ集計されていません。' : 'この期間の使用量はありません。'}
       </p>

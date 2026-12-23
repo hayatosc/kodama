@@ -67,6 +67,12 @@
   const entries = $derived(catalog.current?.providers ?? [])
   const providerNames = $derived(new Map(entries.map((entry) => [entry.id, entry.name])))
   const connectedIds = $derived(new Set(current.map((credential) => credential.provider)))
+  const COMMON_PROVIDERS = ['openai', 'anthropic', 'google', 'openrouter', 'github-copilot']
+  function rank(id: string): number {
+    if (connectedIds.has(id)) return -1
+    const index = COMMON_PROVIDERS.indexOf(id)
+    return index === -1 ? COMMON_PROVIDERS.length : index
+  }
   const needle = $derived(searchKey(lists.filters.providers))
   const visible = $derived(
     entries
@@ -78,7 +84,7 @@
         if (lists.filters.kind === 'key') return entry.apiKey
         return true
       })
-      .toSorted((a, b) => Number(connectedIds.has(b.id)) - Number(connectedIds.has(a.id))),
+      .toSorted((a, b) => rank(a.id) - rank(b.id)),
   )
   const names = $derived(
     new Map((agents.current ?? []).map((agent) => [agent.agentId, agent.displayName])),

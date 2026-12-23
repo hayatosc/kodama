@@ -56,7 +56,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
     })
     const appliedParagraph = settingsDialog
       .locator('p')
-      .filter({ hasText: /適用済み \d+ \/ 最新 \d+/ })
+      .filter({ hasText: /^\s*バージョン \d+ で動作中\s*$/ })
     const historyRegion = settingsDialog.getByRole('region', { name: 'バージョン履歴' })
     const headingFor = (version: number) =>
       settingsDialog.getByRole('heading', { name: '設定（バージョン ' + String(version) + '）' })
@@ -74,12 +74,9 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
               (await appliedParagraph.textContent().catch(() => '')) ?? ''
             ).trim()
             const headingMatch = /設定（バージョン (\d+)）/.exec(headingText)
-            const appliedMatch = /適用済み (\d+) \/ 最新 (\d+)/.exec(appliedText)
+            const appliedMatch = /バージョン (\d+) で動作中/.exec(appliedText)
             return (
-              headingMatch !== null &&
-              appliedMatch !== null &&
-              headingMatch[1] === appliedMatch[1] &&
-              appliedMatch[1] === appliedMatch[2]
+              headingMatch !== null && appliedMatch !== null && headingMatch[1] === appliedMatch[1]
             )
           },
           { timeout: 30_000, intervals: [250] },
@@ -161,7 +158,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       const initialVersion = await headingVersion()
       await expect(headingFor(initialVersion)).toBeVisible({ timeout: 30_000 })
       await expect(appliedParagraph).toHaveText(
-        '適用済み ' + String(initialVersion) + ' / 最新 ' + String(initialVersion),
+        'バージョン ' + String(initialVersion) + ' で動作中',
       )
       await expect(
         settingsDialog.getByRole('textbox', { name: 'エージェントへの指示' }),
@@ -223,7 +220,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
         .toBe(originalJson)
       await expect(headingFor(initialVersion)).toBeVisible()
       await expect(appliedParagraph).toHaveText(
-        '適用済み ' + String(initialVersion) + ' / 最新 ' + String(initialVersion),
+        'バージョン ' + String(initialVersion) + ' で動作中',
       )
       await expect(saveButton).toBeDisabled()
       await expect(reloadButton).toBeDisabled()
@@ -244,7 +241,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       await saveButton.click()
       await expect(headingFor(initialVersion + 1)).toBeVisible({ timeout: 30_000 })
       await expect(appliedParagraph).toHaveText(
-        '適用済み ' + String(initialVersion + 1) + ' / 最新 ' + String(initialVersion + 1),
+        'バージョン ' + String(initialVersion + 1) + ' で動作中',
       )
       const descRow = historyRegion.getByRole('row').filter({ hasText: MEMO_DESC })
       await expect(descRow).toBeVisible({ timeout: 30_000 })

@@ -21,6 +21,7 @@
   import { watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
+  import * as Callout from '#shared/ui/callout/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
   import { createConfigDrafts } from '../model/config-drafts.svelte.js'
@@ -50,12 +51,14 @@
     onregistrychange,
     oncredentialchange,
     onconfigchange,
+    oncreatefirst,
   }: {
     workspaceSaves?: number
     observedAgents?: readonly AgentSummary[] | undefined
     onregistrychange?: () => void
     oncredentialchange?: () => void
     onconfigchange?: (id: string) => void
+    oncreatefirst?: (() => void) | undefined
   } = $props()
 
   const lists = createListNavigation()
@@ -294,6 +297,22 @@
         bind:this={content}
         class="relative min-h-0 min-w-0 flex-1 scrollbar-thin overflow-y-auto overscroll-contain p-4 md:p-6"
       >
+        {#if open && section === 'credentials' && oncreatefirst}
+          <Callout.Root role="status" class="mb-6">
+            <Callout.Title>準備ができました</Callout.Title>
+            <Callout.Description>
+              <Button
+                size="sm"
+                onclick={() => {
+                  oncreatefirst()
+                  close()
+                }}
+              >
+                最初のエージェントを作成
+              </Button>
+            </Callout.Description>
+          </Callout.Root>
+        {/if}
         {#if place}
           {#if agentId}
             {#key agentId}

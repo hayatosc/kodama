@@ -42,12 +42,15 @@
   } = $props()
 
   let callbackUrl = $state('')
+  let checking = $state(false)
+  let answerRequested = false
+  const busy = $derived(session.finishing && !checking)
   const callbackError = $derived(issueOf(CallbackInput, callbackUrl))
   const device = $derived(session.pending?.mode === 'device')
   const choosing = $derived(session.pending?.mode === 'prompt')
   const finishDisabled = $derived(
     !readable ||
-      session.finishing ||
+      busy ||
       callbackError !== undefined ||
       (device
         ? false
@@ -59,6 +62,7 @@
             : callbackUrl.trim().length < 1),
   )
   let card: HTMLElement | null = $state(null)
+  const serviceName = $derived(provider === 'openai' ? 'ChatGPT' : providerName)
   const openLabel = $derived(provider === 'openai' ? 'ChatGPT を開く' : 'サインイン画面を開く')
   const doneLabel = $derived(
     device
@@ -85,7 +89,7 @@
     } catch (failure) {
       if (run !== session.starts) return
       toast('ログインを開始できませんでした', {
-        description: loginFailure(reasonOf(failure)),
+        description: loginFailure(reasonOf(failure), serviceName),
         variant: 'destructive',
       })
     } finally {
@@ -111,8 +115,15 @@
     quiet = false,
     answer?: string,
   ): Promise<void> {
-    if (!session.pending || session.finishing) return
+    if (!session.pending) return
+    if (session.finishing) {
+      if (checking && !quiet) answerRequested = true
+      return
+    }
     const pending = session.pending
+    let settled = true
+    answerRequested = !quiet
+    checking = quiet
     session.finishing = true
     try {
       const step = await finishSubscriptionLogin({
@@ -134,28 +145,39 @@
         )
         return
       }
+      settled = false
+      if (session.pending !== pending) return
       session.pending = step
       callbackUrl = ''
     } catch (failure) {
       const reason = reasonOf(failure)
+      if (session.pending !== pending) return
       if (reason === 'credential_changed') {
+        if (pending.mode === 'device') session.pending = undefined
         reportCredentialChanged()
         return
       }
       if (reason === 'credential_login: pending') {
-        if (!quiet) toast('まだサインインが完了していません')
+        settled = false
+        if (answerRequested) toast('まだサインインが完了していません')
         return
       }
       const decided = isRefused(failure) && reason !== 'credential_login: in_progress'
+      if (decided && pending.mode === 'device') session.pending = undefined
+      if (!decided && !answerRequested) {
+        settled = false
+        return
+      }
       toast(decided ? 'ログインできませんでした' : 'ログインが完了したか分かりません', {
         description: decided
-          ? loginFailure(reason)
+          ? loginFailure(reason, serviceName)
           : '同じ手続きのまま、もう一度完了を押してください',
         variant: 'destructive',
       })
     } finally {
-      onsettled()
+      if (settled) onsettled()
       session.finishing = false
+      checking = false
     }
   }
 
@@ -196,7 +218,7 @@
 <Card.Root bind:ref={card}>
   <Card.Header>
     <Card.Title>
-      {provider === 'openai' ? 'ChatGPT でログイン' : `${providerName} でログイン`}
+      {`${serviceName} でログイン`}
     </Card.Title>
   </Card.Header>
   <Card.Content>
@@ -216,7 +238,7 @@
                 size="sm"
                 variant="secondary"
                 class="w-fit"
-                disabled={session.finishing}
+                disabled={busy}
                 onclick={() => void finish(current?.credentialId ?? null, false, option.id)}
               >
                 {option.label}
@@ -263,8 +285,14 @@
                       : 'URL またはコード'}
                   bind:value={callbackUrl}
                   required={session.pending.prompt?.type !== 'text'}
-                  readonly={session.finishing}
+                  readonly={busy}
                 />
+                {#if provider === 'openai'}
+                  <Field.Description>
+                    サインイン後に「接続できません」と表示されるページの URL
+                    を、アドレスバーからコピーして貼り付けてください。
+                  </Field.Description>
+                {/if}
                 <Field.Error message={callbackError} />
               </Field.Root>
             </li>
@@ -272,7 +300,7 @@
         {/if}
         <div class="flex flex-wrap gap-2">
           <Button type="submit" disabled={finishDisabled}>{doneLabel}</Button>
-          <Button variant="ghost" disabled={session.finishing} onclick={cancel}>キャンセル</Button>
+          <Button variant="ghost" disabled={busy} onclick={cancel}>キャンセル</Button>
         </div>
       </CredentialRegistrationForm>
     {:else}

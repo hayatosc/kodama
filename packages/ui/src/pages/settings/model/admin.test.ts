@@ -150,17 +150,24 @@ describe('credentials', () => {
   })
 
   it('words a failed sign-in without exposing raw internal error codes', () => {
-    expect(loginFailure('credential_login: expired')).toContain('期限が切れました')
-    expect(loginFailure('credential_login: in_progress')).toContain('処理中')
-    expect(loginFailure('credential_login: sign_in_again')).toContain('最初からログインし直して')
-    expect(loginFailure('credential_login: network')).toContain('最初からログインし直して')
-    expect(loginFailure('credential_login: token_rejected_400_invalid_grant')).toBe(
+    expect(loginFailure('credential_login: expired', 'ChatGPT')).toContain('期限が切れました')
+    expect(loginFailure('credential_login: in_progress', 'ChatGPT')).toContain('処理中')
+    expect(loginFailure('credential_login: sign_in_again', 'ChatGPT')).toContain(
+      '最初からログインし直して',
+    )
+    expect(loginFailure('credential_login: network', 'ChatGPT')).toContain(
+      '最初からログインし直して',
+    )
+    expect(loginFailure('credential_login: token_rejected_400_invalid_grant', 'ChatGPT')).toBe(
       'ChatGPT にコードが拒否されました。最初からやり直してください',
     )
-    expect(loginFailure('credential_login: something_new')).toBe(
+    expect(loginFailure('credential_login: network', 'GitHub Copilot')).toBe(
+      'GitHub Copilot から応答がありませんでした。最初からログインし直してください',
+    )
+    expect(loginFailure('credential_login: something_new', 'ChatGPT')).toBe(
       'ログインを完了できませんでした。最初からやり直してください',
     )
-    expect(loginFailure('credential_unavailable: operation failed')).toBe(
+    expect(loginFailure('credential_unavailable: operation failed', 'ChatGPT')).toBe(
       '認証情報を利用できませんでした。',
     )
   })
@@ -549,5 +556,8 @@ describe('auditDetail enum translation', () => {
         (id) => id,
       ),
     ).toBe('名前: active / メモ: revoked / 状態: 稼働中')
+    expect(auditDetail({ from: 'provisioning', to: 'active' }, (id) => id)).toBe(
+      '変更前: 準備中 / 変更後: 稼働中',
+    )
   })
 })

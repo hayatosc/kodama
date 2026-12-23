@@ -1,4 +1,5 @@
 <script lang="ts" generics="T">
+  import { Skeleton } from '#shared/ui/skeleton/index.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { Snippet } from 'svelte'
 
@@ -15,7 +16,12 @@
 
 {#key attempt}
   {#await load()}
-    <p role="status" class="text-sm text-muted-foreground">読み込み中…</p>
+    <div role="status" class="flex flex-col gap-3">
+      <span class="sr-only">読み込み中…</span>
+      <Skeleton class="h-9 w-full" />
+      <Skeleton class="h-20 w-full" />
+      <Skeleton class="h-20 w-full" />
+    </div>
   {:then view}
     {@render children(view.default)}
   {:catch error}
