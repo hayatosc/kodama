@@ -1434,6 +1434,24 @@ describe('scheduledTasks', () => {
     expect((await exports.default.scheduledTasks(id, { state: 'paused' })).tasks).toEqual([])
   })
 
+  it('lets the operator pause, resume and cancel a reservation', async () => {
+    const id = await enabled()
+    const { id: taskId } = await due(id, true)
+    const manage = (operation: 'pause' | 'resume' | 'cancel') =>
+      exports.default.manageScheduledTask(id, { taskId, operation })
+    const states = async () => (await exports.default.scheduledTasks(id)).tasks.map((t) => t.state)
+    expect(await manage('pause')).toEqual({ status: 'updated' })
+    expect(await states()).toEqual(['paused'])
+    expect(await manage('resume')).toEqual({ status: 'updated' })
+    expect(await states()).toEqual(['active'])
+    expect(await manage('cancel')).toEqual({ status: 'cancelled' })
+    expect(await states()).toEqual(['cancelled'])
+    expect(await manage('resume')).toEqual({ status: 'cancelled' })
+    expect(
+      await exports.default.manageScheduledTask(id, { taskId: 'missing', operation: 'cancel' }),
+    ).toEqual({ status: 'not_found' })
+  })
+
   it('rejects an invalid cursor before reaching the agent', async () => {
     const id = await enabled()
     for (const cursor of ['', 'x'.repeat(101)])

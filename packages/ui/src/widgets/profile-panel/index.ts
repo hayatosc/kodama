@@ -6,5 +6,6 @@ export {
   formatMemoryDate,
   type AgentTool,
   type ProfileAgent,
+  type ReservationMove,
   type ToolPolicy,
 } from './model/profile.js'

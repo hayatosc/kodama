@@ -47,6 +47,7 @@ import type {
   MemoryReport,
   MemoryQuery,
   ScheduledTaskPage,
+  ManageScheduledTaskRequest,
   ScheduledTaskQuery,
   TaskProgressView,
   AgentStatus,
@@ -115,6 +116,7 @@ import {
   NotificationQuerySchema,
   NotificationReadSchema,
   MemoryQuerySchema,
+  ManageScheduledTaskSchema,
   ScheduledTaskQuerySchema,
   ExtensionPageSchema,
   parseAgentId,
@@ -722,6 +724,17 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       }),
       ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
     }
+  }
+
+  async manageScheduledTask(
+    agentId: string,
+    request: ManageScheduledTaskRequest,
+  ): Promise<{ status: string }> {
+    const { taskId, operation } = parseInput(ManageScheduledTaskSchema, request)
+    using result = await (
+      await this.#agent(agentId, 'read')
+    ).manageScheduledTask({ sourceKey: `operator:${taskId}`, taskId, operation })
+    return { status: result.status }
   }
 
   async taskProgress(agentId: string): Promise<TaskProgressView[]> {

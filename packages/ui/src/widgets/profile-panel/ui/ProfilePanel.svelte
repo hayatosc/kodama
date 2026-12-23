@@ -17,7 +17,7 @@
   import * as SettingsList from '#shared/ui/settings-list/index.js'
   import * as Tabs from '#shared/ui/tabs/index.js'
   import { toggleTool } from '../model/capabilities.js'
-  import { type AgentTool, type ProfileAgent } from '../model/profile.js'
+  import { type AgentTool, type ProfileAgent, type ReservationMove } from '../model/profile.js'
   import AgentCapabilities from './AgentCapabilities.svelte'
   import AgentMemories from './AgentMemories.svelte'
   import UpcomingTasks from './UpcomingTasks.svelte'
@@ -44,6 +44,7 @@
     saveConflict = false,
     onresolveconflict,
     onrename,
+    onmanagetask,
     onrequest,
     retrySave,
     tab = $bindable('details'),
@@ -74,6 +75,7 @@
     onresolveconflict?: (keep: boolean) => void
     onrequest?: (key: string) => void
     onrename?: (displayName: string) => Promise<boolean>
+    onmanagetask?: ((taskId: string, operation: ReservationMove) => Promise<void>) | undefined
     retrySave?: (() => void) | undefined
     tab?: 'details' | 'memory' | 'tools'
     presentation?: 'inline' | 'drawer' | 'sheet'
@@ -375,7 +377,7 @@
               </section>
             {/if}
             {#if operationsState === 'ready'}
-              <UpcomingTasks {tasks} {now} bind:expanded={allTasks} />
+              <UpcomingTasks {tasks} {now} onmanage={onmanagetask} bind:expanded={allTasks} />
             {/if}
             {@render modelSettings()}
           </Tabs.Content>

@@ -37,6 +37,7 @@ import type {
   ScheduledTaskPage,
   ScheduledTaskQuery,
   TaskProgressView,
+  ManageScheduledTaskRequest,
   SeedResult,
   SendMessageRequest,
   SendMessageResponse,
@@ -68,6 +69,10 @@ export interface AgentServiceRpc {
   notificationSummary(agentId: string): Promise<{ unread: number; awaitingReply: boolean }>
   markAllNotificationsRead(agentId: string): Promise<void>
   scheduledTasks(agentId: string, query?: ScheduledTaskQuery): Promise<ScheduledTaskPage>
+  manageScheduledTask(
+    agentId: string,
+    request: ManageScheduledTaskRequest,
+  ): Promise<{ status: string }>
   taskProgress(agentId: string): Promise<TaskProgressView[]>
   memoryReports(): Promise<MemoryReport[]>
   memories(agentId: string, query?: MemoryQuery): Promise<MemoryPage>

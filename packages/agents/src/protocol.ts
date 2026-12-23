@@ -566,6 +566,11 @@ export interface ScheduledTaskView {
   latest?: ScheduledRunView
 }
 
+export interface ManageScheduledTaskRequest {
+  taskId: string
+  operation: 'pause' | 'resume' | 'cancel'
+}
+
 export interface TaskProgressView {
   slug: string
   title: string

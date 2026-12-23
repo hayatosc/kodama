@@ -238,4 +238,31 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       await fakeControl({ delayMs: 0 }).catch(() => {})
     }
   })
+
+  test('A reservation can be cancelled from the panel without asking the agent', async () => {
+    test.setTimeout(300_000)
+    const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
+    const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
+    const tabs = panel.getByRole('tablist', { name: '表示する内容' })
+    const toolsPanel = panel.getByRole('tabpanel', { name: 'できること' })
+    const reservations = panel.getByRole('region', { name: '予約', exact: true })
+    const instruction = 'SCHEDCANCEL operator cancel probe'
+    try {
+      await tabs.getByRole('tab', { name: 'できること' }).click()
+      await setConfirmation(toolsPanel, 'allow')
+      await composer.fill(`[e2e:schedule60] ${instruction}`)
+      await composer.press('Enter')
+      await tabs.getByRole('tab', { name: '詳細' }).click()
+      const cancel = reservations.getByRole('button', { name: `${instruction}を取り消す` })
+      await cancel.click({ timeout: 60_000 })
+      await page.getByRole('alertdialog').getByRole('button', { name: '予約を取り消す' }).click()
+      await expect(page.getByText('予約を取り消しました')).toBeVisible()
+      await expect(cancel).toHaveCount(0)
+      await waitIdle(page)
+      expect(pageErrors).toEqual([])
+    } finally {
+      await tabs.getByRole('tab', { name: 'できること' }).click()
+      await setConfirmation(toolsPanel, 'standard')
+    }
+  })
 })

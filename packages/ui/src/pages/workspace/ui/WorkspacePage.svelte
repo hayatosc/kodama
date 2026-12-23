@@ -28,6 +28,7 @@
     memoryReports,
     catalog,
     createFirstAgent,
+    manageReservation,
     missingSeedProviders,
     readNotifications,
     resolveApproval,
@@ -60,7 +61,7 @@
   import Workspace from './Workspace.svelte'
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
   import WorkspaceStatusCallouts from './WorkspaceStatusCallouts.svelte'
-  import type { AgentTool } from '#widgets/profile-panel/index.js'
+  import type { AgentTool, ReservationMove } from '#widgets/profile-panel/index.js'
   import type { AgentSummary, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let { onsettingssaved, routeAgentId }: { onsettingssaved: () => void; routeAgentId?: string } =
@@ -572,6 +573,46 @@
       : [],
   )
 
+  const RESERVATION_WORDS: Record<
+    ReservationMove,
+    { done: string; refused: string; unknown: string }
+  > = {
+    pause: {
+      done: '予約を停止しました',
+      refused: '予約を停止できませんでした',
+      unknown: '予約を停止できたか分かりません',
+    },
+    resume: {
+      done: '予約を再開しました',
+      refused: '予約を再開できませんでした',
+      unknown: '予約を再開できたか分かりません',
+    },
+    cancel: {
+      done: '予約を取り消しました',
+      refused: '予約を取り消せませんでした',
+      unknown: '予約を取り消せたか分かりません',
+    },
+  }
+
+  async function moveReservation(
+    agentId: string,
+    taskId: string,
+    operation: ReservationMove,
+  ): Promise<void> {
+    const words = RESERVATION_WORDS[operation]
+    try {
+      const { status } = await manageReservation({ agentId, taskId, operation })
+      if (status === 'updated' || status === 'cancelled')
+        toast(words.done, { variant: 'success', duration: 4000 })
+      else toast('この予約はすでに終わっています')
+    } catch (failure) {
+      toast(isRefused(failure) ? words.refused : words.unknown, {
+        description: formatFailureReason(failure),
+        variant: 'destructive',
+      })
+    }
+  }
+
   const profile = $derived({
     agent: current
       ? {
@@ -625,6 +666,9 @@
     saveConflict: editing?.conflict ?? false,
     retrySave: editing?.retryNeeded ? () => editing?.retry() : undefined,
     onresolveconflict: (keep: boolean) => editing?.resolve(keep),
+    onmanagetask: readable
+      ? (taskId: string, operation: ReservationMove) => moveReservation(readable, taskId, operation)
+      : undefined,
     onrename: currentAgentId
       ? (displayName: string) => reportRename(currentAgentId, { displayName }, agentChanged)
       : undefined,

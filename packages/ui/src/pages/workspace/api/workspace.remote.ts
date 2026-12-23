@@ -101,6 +101,21 @@ export const agentOperations = query(AgentId, async (agentId) => {
   }
 })
 
+export const manageReservation = command(
+  v.object({
+    agentId: AgentId,
+    taskId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+    operation: v.picklist(['pause', 'resume', 'cancel']),
+  }),
+  async ({ agentId, ...request }) => {
+    try {
+      return await attempt(() => service().manageScheduledTask(agentId, request))
+    } finally {
+      void agentOperations(agentId).refresh()
+    }
+  },
+)
+
 export const readNotifications = command(AgentId, async (agentId) => {
   await attempt(() => service().markAllNotificationsRead(agentId))
   void workspace().refresh()

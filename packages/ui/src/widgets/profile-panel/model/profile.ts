@@ -1,7 +1,12 @@
 import { MEMORY_KIND_WORDS } from '#shared/lib/memory.js'
 import { searchKey } from '#shared/lib/search.js'
 import type { AgentLook, RunState } from '#entities/agent/index.js'
-import type { AgentSettings, MemoryView, ScheduledTaskView } from '@kodama/agents/protocol'
+import type {
+  AgentSettings,
+  ManageScheduledTaskRequest,
+  MemoryView,
+  ScheduledTaskView,
+} from '@kodama/agents/protocol'
 
 export type ProfileAgent = {
   displayName: string
@@ -28,6 +33,17 @@ export type AgentTool = {
   external?: boolean
   writeConfirmation?: 'auto' | 'ask' | 'mixed'
   locked?: boolean
+}
+
+export type ReservationMove = ManageScheduledTaskRequest['operation']
+
+export function reservationMoves(task: ScheduledTaskView, now: number): ReservationMove[] {
+  if (task.state === 'active')
+    return task.rule.kind === 'once' || task.nextDue === undefined
+      ? ['cancel']
+      : ['pause', 'cancel']
+  const last = task.rule.kind === 'once' ? task.rule.start : task.rule.end
+  return last === undefined || last > now ? ['resume', 'cancel'] : ['cancel']
 }
 
 export function currentTasks(tasks: readonly ScheduledTaskView[]): ScheduledTaskView[] {
