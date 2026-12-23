@@ -41,11 +41,12 @@ export function groupAgents(rows: readonly SidebarAgent[], searching: boolean) {
     .map((id) => ({ id, label: labels[id], rows: groups[id] }))
 }
 
+const rightToLeft = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}]/u
 const graphemes = new Intl.Segmenter('ja', { granularity: 'grapheme' })
 
 export function splitName(name: string) {
   const parts = Array.from(graphemes.segment(name), (part) => part.segment)
-  if (parts.length <= 8) return { start: name, end: '' }
+  if (parts.length <= 8 || rightToLeft.test(name)) return { start: name, end: '' }
   return { start: parts.slice(0, -4).join(''), end: parts.slice(-4).join('') }
 }
 

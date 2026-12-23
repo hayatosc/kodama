@@ -21,6 +21,7 @@
     current,
     mobile,
     grouped,
+    suggested = false,
     now,
     linkAgents,
     menuOpen,
@@ -32,6 +33,7 @@
     current: boolean
     mobile: boolean
     grouped: boolean
+    suggested?: boolean
     now: Date
     linkAgents: boolean
     menuOpen: boolean
@@ -48,6 +50,7 @@
       '@max-[14rem]/sidebar:gap-1 @max-[14rem]/sidebar:ps-1',
       'transition-colors hover:bg-accent aria-current:bg-muted',
       onmenu && 'pe-10 pointer-coarse:pe-11',
+      suggested && 'bg-accent',
     ),
   )
 
@@ -127,7 +130,7 @@
             {name.end}
           </span>
         {:else}
-          <span class="truncate">{name.start}</span>
+          <span dir="auto" class="truncate">{name.start}</span>
         {/if}
       </span>
     </span>

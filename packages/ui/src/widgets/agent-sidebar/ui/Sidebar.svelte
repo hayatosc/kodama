@@ -64,9 +64,33 @@
       searchOpen = false
       return
     }
+    await openSearch()
+  }
+
+  async function openSearch(): Promise<void> {
     searchOpen = true
     await tick()
     searchInput?.focus()
+    searchInput?.select()
+  }
+
+  function onshortcut(event: KeyboardEvent): void {
+    if (event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey) return
+    if (event.ctrlKey === event.metaKey || document.querySelector('dialog[open]')) return
+    event.preventDefault()
+    void openSearch()
+  }
+
+  function onarrow(event: KeyboardEvent): void {
+    if (!searchOpen || event.isComposing) return
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    const rows = Array.from(results?.querySelectorAll<HTMLElement>('[data-agent-id]') ?? [])
+    const at = rows.findIndex((row) => row === document.activeElement)
+    if (at === -1 && document.activeElement !== searchInput) return
+    event.preventDefault()
+    const next = at + (event.key === 'ArrowDown' ? 1 : -1)
+    if (next < 0) searchInput?.focus()
+    else rows[next]?.focus()
   }
 
   async function closeSearch(): Promise<void> {
@@ -133,7 +157,7 @@
 
   function selectMatch(): void {
     const match = visibleRows[0]
-    if (needle && visibleRows.length === 1 && match) select(match.agentId)
+    if (needle && match) select(match.agentId)
   }
 
   async function created(agent: AgentSummary, action: 'open' | 'refresh'): Promise<void> {
@@ -144,7 +168,11 @@
   }
 </script>
 
+<svelte:window onkeydown={onshortcut} />
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Arrow keys move between the links and buttons inside.) -->
 <nav
+  onkeydown={onarrow}
   aria-label="エージェント"
   data-slot="sidebar"
   data-mobile={mobile || undefined}
@@ -189,6 +217,7 @@
       {agent}
       main={isMain}
       grouped={!isMain && !searchOpen}
+      suggested={searchOpen && needle !== '' && agent === visibleRows[0]}
       current={agent.agentId === currentAgentId}
       {mobile}
       {now}
@@ -215,6 +244,8 @@
       size="icon-sm"
       class="shrink-0 rounded-full text-muted-foreground hover:text-foreground pointer-coarse:size-11"
       aria-label="エージェントを検索"
+      aria-keyshortcuts="Control+K Meta+K"
+      title="エージェントを検索（Ctrl / ⌘ + K）"
       aria-expanded={searchOpen}
       onclick={() => void toggleSearch()}
     >

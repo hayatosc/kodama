@@ -29,6 +29,7 @@ test('keeps distinguishing suffixes and complete emoji when truncating names', (
   expect(splitName('海外事業部・週次売上レポート（東京）').end).toBe('（東京）')
   expect(splitName('開発チーム担当者👩🏽‍💻東京組').end).toBe('👩🏽‍💻東京組')
   expect(splitName('👩🏽‍💻 Priya')).toEqual({ start: '👩🏽‍💻 Priya', end: '' })
+  expect(splitName('نور الهدى عبد الرحمن')).toEqual({ start: 'نور الهدى عبد الرحمن', end: '' })
 })
 
 test('shows each conversation once and keeps all results together during search', () => {

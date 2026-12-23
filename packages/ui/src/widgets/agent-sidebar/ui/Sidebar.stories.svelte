@@ -227,6 +227,27 @@
 </Story>
 
 <Story
+  name="Switch agents from the keyboard"
+  asChild
+  play={async ({ canvas }) => {
+    onselect.mockClear()
+    await userEvent.keyboard('{Control>}k{/Control}')
+    const search = await canvas.findByRole('searchbox')
+    await waitFor(() => expect(search).toHaveFocus())
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}{ArrowUp}')
+    await expect(search).toHaveFocus()
+    await userEvent.type(search, 'e')
+    const first = canvas.getAllByRole('listitem')[0]?.querySelector('[data-agent-id]')
+    await userEvent.keyboard('{Enter}')
+    await expect(onselect).toHaveBeenCalledExactlyOnceWith(first?.getAttribute('data-agent-id'))
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar {agents} {mainAgentId} currentAgentId={current} {account} {onselect} {now} />
+  </div>
+</Story>
+
+<Story
   name="Escape closes inline search"
   asChild
   play={async ({ canvasElement }) => {
