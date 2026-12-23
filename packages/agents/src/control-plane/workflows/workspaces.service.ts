@@ -261,6 +261,7 @@ export async function workspaceTimeline(
   return {
     messages: state.messages.map(messageViewOf),
     turns: state.turns.map(turnViewOf),
+    routingMessageIds: state.routingMessageIds,
     ...(state.nextBefore === undefined ? {} : { nextBefore: state.nextBefore }),
     readPosition: state.readPosition,
   }
@@ -285,6 +286,7 @@ export async function sendWorkspaceMessage(
     message: messageViewOf(result.message),
     turns: result.turns.map(turnViewOf),
     needsMemberSelection: result.needsMemberSelection,
+    routing: result.routing,
   }
 }
 
@@ -300,6 +302,9 @@ export async function stopWorkspace(
   return {
     stoppedTurnIds: result.stoppedTurnIds,
     turns: result.turns.map(turnViewOf),
+    ...(result.cancelledRouteMessageIds === undefined
+      ? {}
+      : { cancelledRouteMessageIds: result.cancelledRouteMessageIds }),
   }
 }
 

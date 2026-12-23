@@ -468,10 +468,14 @@ function sendReplay(
   }
   const turns = turnsByMessage(db, existing.messageId)
   const route = workspaceRoute(db, existing.messageId)
+  const routing = route?.state === 'selecting' || route?.state === 'planning'
+  const routeSettled =
+    route === undefined || route.state === 'cancelled' || route.state === 'failed'
   return {
     message: existing,
     turns,
-    needsMemberSelection: !existing.silence && turns.length === 0 && route === undefined,
+    needsMemberSelection: !existing.silence && turns.length === 0 && routeSettled,
+    routing,
   }
 }
 
@@ -556,6 +560,7 @@ export function sendWorkspaceMessage(
         message,
         turns: [],
         needsMemberSelection: false,
+        routing: true,
         ...(cancelledTurns.length === 0 ? {} : { cancelledTurns }),
       }
     }
@@ -582,6 +587,7 @@ export function sendWorkspaceMessage(
       message,
       turns,
       needsMemberSelection: input.silence === true ? false : turns.length === 0,
+      routing: false,
       ...(cancelledTurns.length === 0 ? {} : { cancelledTurns }),
     }
   })
@@ -637,7 +643,13 @@ export function stopWorkspaceTurns(
       )
     const cancelledRoutes = queries.cancelSelectingWorkspaceRoutes.runSync(db.sql, { now })
     if (turns.length > 0 || cancelledRoutes.length > 0) bumpRevision(db)
-    return { stoppedTurnIds: turns.map((turn) => turn.turnId), turns }
+    return {
+      stoppedTurnIds: turns.map((turn) => turn.turnId),
+      turns,
+      ...(cancelledRoutes.length === 0
+        ? {}
+        : { cancelledRouteMessageIds: cancelledRoutes.map((route) => route.messageId) }),
+    }
   })
 }
 
@@ -744,6 +756,7 @@ export function workspaceHistory(db: LocalDb, input: WorkspaceHistoryInput): Wor
   return {
     messages,
     turns,
+    routingMessageIds: pendingWorkspaceRoutes(db),
     ...(hasMore && oldest !== undefined ? { nextBefore: oldest.seq } : {}),
     readPosition: workspaceReadPosition(db, 'operator'),
   }
@@ -867,10 +880,20 @@ export function workspacePromptMessages(
   triggerMessageId: string,
   limit: number,
 ): WorkspaceMessageRecord[] {
-  const messages = queries.listWorkspaceMessagesUpTo
-    .runSync(db.sql, { upToSeq, triggerMessageId, limit })
-    .map(parseMessage)
-    .reverse()
+  const triggerRow = queries.getWorkspaceMessageById.runSync(db.sql, {
+    messageId: triggerMessageId,
+  })
+  const trigger = triggerRow === null ? undefined : parseMessage(triggerRow)
+  const remaining = Math.max(0, limit - (trigger === undefined ? 0 : 1))
+  const messages = [
+    ...(trigger === undefined ? [] : [trigger]),
+    ...(remaining === 0
+      ? []
+      : queries.listWorkspaceMessagesUpTo
+          .runSync(db.sql, { upToSeq, triggerMessageId, limit: remaining })
+          .map(parseMessage)
+          .reverse()),
+  ]
   const seqById = new Map(messages.map((message) => [message.messageId, message.seq]))
   return messages.toSorted((left, right) => {
     const leftKey =
@@ -1033,6 +1056,10 @@ export function selectingWorkspaceRoutes(db: LocalDb): string[] {
 
 export function planningWorkspaceRoutes(db: LocalDb): string[] {
   return queries.listPlanningWorkspaceRoutes.runSync(db.sql).map((row) => row.messageId)
+}
+
+export function pendingWorkspaceRoutes(db: LocalDb): string[] {
+  return queries.listPendingWorkspaceRoutes.runSync(db.sql).map((row) => row.messageId)
 }
 
 export function claimWorkspaceRoute(db: LocalDb, messageId: string, now: number): boolean {

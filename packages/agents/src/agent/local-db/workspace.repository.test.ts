@@ -16,6 +16,7 @@ import {
   recoverRunningWorkspaceTurns,
   retryWorkspaceTurn,
   sendWorkspaceMessage,
+  setWorkspaceMemberParticipation,
   startWorkspaceTurn,
   stopWorkspaceTurns,
   workspaceProjectionPendingRevision,
@@ -311,6 +312,48 @@ describe('workspace membership generations', () => {
         expect(rejoined.memberGenerations[first]).toBe(3)
         expect(rejoined.participations[first]).toBe('normal')
         expect(workspaceTurn(local, turn.turnId)?.state).toBe('cancelled')
+      },
+    )
+  })
+  it('preserves member preferences through legacy rollback edits and cleans stale backups on rejoin', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-rollback-create',
+      name: 'Rollback Room',
+      memberIds: [first, second],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const now = Date.now()
+        setWorkspaceMemberParticipation(
+          local,
+          { requestId: 'repo-rollback-mention', agentId: first, participation: 'mentioned' },
+          now,
+        )
+        local.sql.exec('DELETE FROM kodama_workspace_members')
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_members (agent_id, position, added_at) VALUES ('${first}', 0, ${now}), ('${second}', 1, ${now})`,
+        )
+        const restored = workspaceSnapshot(local)
+        expect(restored.participations[first]).toBe('mentioned')
+        expect(restored.participations[second]).toBe('normal')
+        expect(restored.memberGenerations[first]).toBe(1)
+        const removed = changeWorkspaceMembers(
+          local,
+          { requestId: 'repo-rollback-remove', memberIds: [second] },
+          now + 1,
+        )
+        expect(removed.memberGenerations[first]).toBeUndefined()
+        const readded = changeWorkspaceMembers(
+          local,
+          { requestId: 'repo-rollback-readd', memberIds: [first, second] },
+          now + 2,
+        )
+        expect(readded.memberGenerations[first]).toBe(3)
+        expect(readded.participations[first]).toBe('normal')
       },
     )
   })

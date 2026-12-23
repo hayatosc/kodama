@@ -2083,6 +2083,45 @@ describe('workspace messages and turns RPC', () => {
     }
   })
 
+  it('exposes and cancels a pending selector route through history and stop-all', async () => {
+    const { first, workspace } = await setup('pair')
+    const held = Promise.withResolvers<string>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      return textResponse(await held.promise)
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'pending-route-send',
+        content: 'Please investigate this carefully.',
+      })
+      expect(sent.routing).toBe(true)
+      expect(sent.turns).toEqual([])
+      await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+      const pending = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(pending.routingMessageIds).toEqual([sent.message.messageId])
+      const stopped = await exports.default.stopWorkspace(workspace.workspaceId, {})
+      expect(stopped.cancelledRouteMessageIds).toEqual([sent.message.messageId])
+      held.resolve(JSON.stringify({ primaryAgentId: first, optionalAgentId: null }))
+      await expect
+        .poll(
+          async () =>
+            (await exports.default.workspaceTimeline(workspace.workspaceId)).routingMessageIds,
+          { timeout: 10_000 },
+        )
+        .toEqual([])
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.turns).toHaveLength(0)
+      expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toHaveLength(0)
+      expect(calls).toBe(1)
+    } finally {
+      held.resolve('Late')
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
   it('cancels a selecting route when the workspace is archived', async () => {
     const { second, workspace } = await setup('pair')
     const held = Promise.withResolvers<string>()

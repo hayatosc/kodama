@@ -12,7 +12,7 @@
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
-  import { MediaQuery } from 'svelte/reactivity'
+  import { MediaQuery, SvelteSet } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
   import { Message } from '#entities/message/index.js'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
@@ -77,6 +77,7 @@
   let editName = $state('')
   let editInstructions = $state('')
   let saving = $state(false)
+  const pendingParticipation = new SvelteSet<string>()
   let scrollBox: HTMLDivElement | null = $state(null)
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
@@ -287,18 +288,6 @@
         ? room.mentions(id)
         : [forcedMention]
     const replyToAgent = replyTarget?.actor.kind === 'agent'
-    const eligibleMembers = activeMembers.filter((member) => member.participation !== 'mentioned')
-    if (
-      !sendEveryone &&
-      forcedMention === undefined &&
-      mentions.length === 0 &&
-      !replyToAgent &&
-      activeMembers.length > 0 &&
-      eligibleMembers.length === 0
-    ) {
-      pickerOpen = true
-      return
-    }
     const replyToMessageId = mentions.length > 0 ? undefined : replyTarget?.messageId
     const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
     sending = true
@@ -318,6 +307,12 @@
       for (const turn of result.cancelledTurns ?? []) {
         room.applyEvent({ type: 'turn', workspaceId: id, turn })
       }
+      room.applyEvent({
+        type: 'route',
+        workspaceId: id,
+        messageId: result.message.messageId,
+        active: result.routing === true,
+      })
       room.setDraft(id, '')
       everyone = false
       pickerOpen = false
@@ -495,9 +490,10 @@
     participation: 'proactive' | 'normal' | 'quiet' | 'mentioned',
   ): Promise<void> {
     const id = workspaceId
-    if (workspace === undefined) return
+    if (workspace === undefined || pendingParticipation.has(agentId)) return
     const previous = workspace.members.find((member) => member.agentId === agentId)?.participation
     if (previous === undefined || previous === participation) return
+    pendingParticipation.add(agentId)
     room.setWorkspace({
       ...workspace,
       members: workspace.members.map((member) =>
@@ -514,7 +510,7 @@
       onupdated?.()
     } catch (error) {
       const current = room.workspace
-      if (current !== undefined) {
+      if (current?.workspaceId === id) {
         room.setWorkspace({
           ...current,
           members: current.members.map((member) =>
@@ -528,6 +524,8 @@
         description: formatFailureReason(error),
         variant: 'destructive',
       })
+    } finally {
+      pendingParticipation.delete(agentId)
     }
   }
 
@@ -631,7 +629,7 @@
                       class="h-7 w-full rounded-md border bg-background px-1.5 text-xs text-muted-foreground disabled:opacity-50"
                       aria-label={`${member.displayName} の参加スタイル`}
                       value={member.participation}
-                      disabled={saving || archived}
+                      disabled={saving || archived || pendingParticipation.has(member.agentId)}
                       onchange={(event) =>
                         void saveParticipation(
                           member.agentId,
@@ -823,6 +821,13 @@
                         </p>
                       {/if}
                     </div>
+
+                    {#if room.routingMessageIds.includes(message.messageId)}
+                      <div class="flex items-center gap-1.5 text-sm text-muted-foreground">
+                        <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                        <span>宛先を検討中…</span>
+                      </div>
+                    {/if}
 
                     {#each turnItems as turn (turn.turnId)}
                       {const info = $derived(agentLook(turn.agentId))}
@@ -1036,7 +1041,7 @@
                   }
                 }}
               />
-              {#if activeTurns.length > 0}
+              {#if activeTurns.length > 0 || room.routingMessageIds.length > 0}
                 <Button
                   type="button"
                   variant="secondary"

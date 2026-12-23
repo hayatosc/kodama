@@ -97,17 +97,20 @@ export interface WorkspaceSendState {
   message: WorkspaceMessageRecord
   turns: WorkspaceTurnRecord[]
   needsMemberSelection: boolean
+  routing: boolean
   cancelledTurns?: WorkspaceTurnRecord[]
 }
 
 export interface WorkspaceStopState {
   stoppedTurnIds: string[]
   turns: WorkspaceTurnRecord[]
+  cancelledRouteMessageIds?: string[]
 }
 
 export interface WorkspaceHistoryState {
   messages: WorkspaceMessageRecord[]
   turns: WorkspaceTurnRecord[]
+  routingMessageIds: string[]
   nextBefore?: number
   readPosition: number
 }

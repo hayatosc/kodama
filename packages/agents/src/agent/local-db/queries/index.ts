@@ -1,6 +1,7 @@
 import cancelOptionalTurnsWithoutPrimary from './cancel_optional_turns_without_primary.sql'
 import cancelPendingOptionalWorkspaceTurnsForMessage from './cancel_pending_optional_workspace_turns_for_message.sql'
 import listPlanningWorkspaceRoutes from './list_planning_workspace_routes.sql'
+import listPendingWorkspaceRoutes from './list_pending_workspace_routes.sql'
 import claimWorkspaceRoute from './claim_workspace_route.sql'
 import latestOperatorWorkspaceSeq from './latest_operator_workspace_seq.sql'
 import listSelectingWorkspaceRoutes from './list_selecting_workspace_routes.sql'
@@ -216,6 +217,7 @@ export const queries = {
   cancelOptionalTurnsWithoutPrimary,
   cancelPendingOptionalWorkspaceTurnsForMessage,
   listPlanningWorkspaceRoutes,
+  listPendingWorkspaceRoutes,
   claimWorkspaceRoute,
   latestOperatorWorkspaceSeq,
   listSelectingWorkspaceRoutes,

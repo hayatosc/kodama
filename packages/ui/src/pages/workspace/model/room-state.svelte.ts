@@ -45,6 +45,7 @@ export function createWorkspaceRoomState() {
   let workspace = $state<WorkspaceView>()
   let messages = $state<WorkspaceMessageView[]>([])
   let turns = $state<WorkspaceTurnView[]>([])
+  let routingMessageIds = $state<string[]>([])
   let readPosition = $state(0)
   let loaded = $state(false)
   let loadError = $state<string>()
@@ -59,6 +60,7 @@ export function createWorkspaceRoomState() {
     workspace = undefined
     messages = []
     turns = []
+    routingMessageIds = []
     readPosition = 0
     loaded = false
     loadError = undefined
@@ -86,6 +88,7 @@ export function createWorkspaceRoomState() {
       workspace = event.workspace
       messages = event.messages
       turns = event.turns
+      routingMessageIds = event.routingMessageIds ?? []
       readPosition = event.readPosition
       loaded = true
       loadError = undefined
@@ -105,6 +108,12 @@ export function createWorkspaceRoomState() {
     }
     if (event.type === 'turn') {
       turns = upsertTurn(turns, event.turn)
+      return
+    }
+    if (event.type === 'route') {
+      routingMessageIds = event.active
+        ? [...new Set([...routingMessageIds, event.messageId])]
+        : routingMessageIds.filter((messageId) => messageId !== event.messageId)
       return
     }
     if (event.type === 'turn_delta') {
@@ -154,6 +163,9 @@ export function createWorkspaceRoomState() {
         })
         .toSorted((a, b) => a.seq - b.seq)
       turns = page.turns.reduce((current, turn) => upsertTurn(current, turn), turns)
+      if (page.routingMessageIds !== undefined) {
+        routingMessageIds = [...new Set([...routingMessageIds, ...page.routingMessageIds])]
+      }
     } catch {
       return
     } finally {
@@ -193,6 +205,9 @@ export function createWorkspaceRoomState() {
     },
     get turns() {
       return turns
+    },
+    get routingMessageIds() {
+      return routingMessageIds
     },
     get readPosition() {
       return readPosition

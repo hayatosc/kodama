@@ -68,6 +68,7 @@ export const sendWorkspaceMessage = fn(async () => ({
   message,
   turns: [turn],
   needsMemberSelection: false,
+  routing: false,
 }))
 export const setWorkspaceMemberParticipation = fn(
   async (input: {
