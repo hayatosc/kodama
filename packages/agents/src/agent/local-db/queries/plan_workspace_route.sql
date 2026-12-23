@@ -3,5 +3,5 @@ SET state = 'planned',
     selected_json = :selectedJson,
     updated_at = :now
 WHERE message_id = :messageId
-  AND state = 'selecting'
+  AND state IN ('selecting', 'planning')
 RETURNING message_id AS messageId;

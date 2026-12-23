@@ -428,6 +428,7 @@ export interface WorkspaceSendResponse {
   message: WorkspaceMessageView
   turns: WorkspaceTurnView[]
   needsMemberSelection: boolean
+  cancelledTurns?: WorkspaceTurnView[]
 }
 
 export interface WorkspaceStopRequest {

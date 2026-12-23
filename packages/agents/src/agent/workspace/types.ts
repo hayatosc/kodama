@@ -65,6 +65,7 @@ export interface WorkspaceMessageRecord {
   content: string
   mentions: string[]
   everyone: boolean
+  silence: boolean
   replyToMessageId: string | null
   turnId: string | null
   createdAt: number
