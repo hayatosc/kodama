@@ -1,7 +1,14 @@
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
-import { samplePdf } from '../../testing/pdf.ts'
-import { MAX_PAGE_CHARACTERS, MAX_PDF_PAGES, createPdfReader } from './read.ts'
+import { inflateSync } from 'node:zlib'
+import { samplePdf, scannedPdf } from '../../testing/pdf.ts'
+import {
+  MAX_PAGE_CHARACTERS,
+  MAX_PDF_PAGES,
+  MAX_SCANS,
+  createPdfReader,
+  createScanReader,
+} from './read.ts'
 
 const pdfText = createPdfReader(env.CODE_LOADER, 'reader')
 
@@ -50,4 +57,41 @@ it('tells a damaged file from an isolate that died while reading', async () => {
   )
   await expect(dying(samplePdf(['Text']), 1000)).rejects.toThrow('pdf_timeout')
   expect((await pdfText(samplePdf(['Still works']), 1000)).text).toBe('[p. 1]\nStill works\n\n')
+})
+
+const readScans = createScanReader(env.CODE_LOADER, 'reader')
+
+function pixels(png: string) {
+  const file = Buffer.from(png, 'base64')
+  const [width, height] = [file.readUInt32BE(16), file.readUInt32BE(20)]
+  const rows = inflateSync(file.subarray(41, 41 + file.readUInt32BE(33)))
+  const at = (x: number, y: number) => {
+    const start = y * (width * 3 + 1) + 1 + x * 3
+    return rows.subarray(start, start + 3).toString('hex')
+  }
+  return { size: [width, height], at }
+}
+
+it('draws only the pages without text, turned the way the reader sees them', async () => {
+  const { scans, complete } = await readScans(
+    scannedPdf([
+      { color: 'ff0000' },
+      { color: '00ff00', text: 'Has text' },
+      { color: '0000ff', rotate: 90 },
+    ]),
+  )
+  expect(complete).toBe(true)
+  expect(scans.map(({ page }) => page)).toEqual([1, 3])
+  const [upright, turned] = scans.map(({ png }) => pixels(png))
+  expect(upright?.size).toEqual([4, 2])
+  expect([upright?.at(0, 0), upright?.at(3, 0)]).toEqual(['ff0000', 'ffffff'])
+  expect(turned?.size).toEqual([2, 4])
+  expect([turned?.at(0, 0), turned?.at(0, 3)]).toEqual(['0000ff', 'ffffff'])
+})
+
+it('says when it left scanned pages out', async () => {
+  const many = Array.from({ length: MAX_SCANS + 1 }, () => ({ color: '112233' }))
+  const { scans, complete } = await readScans(scannedPdf(many))
+  expect(scans).toHaveLength(MAX_SCANS)
+  expect(complete).toBe(false)
 })

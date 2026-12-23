@@ -27,3 +27,28 @@ export function samplePdf(pages: readonly string[]): Uint8Array {
     `${body}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${rows}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF`,
   )
 }
+
+export function scannedPdf(
+  pages: readonly { color: string; text?: string; rotate?: number }[],
+): Uint8Array {
+  const kids = pages.map((_, index) => `${4 + index * 3} 0 R`).join(' ')
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ...pages.flatMap(({ color, text, rotate = 0 }, index) => {
+      const words = text ? `BT /F1 12 Tf 20 20 Td (${text}) Tj ET` : ''
+      const content = `q 200 0 0 100 0 0 cm /Im Do Q ${words}`
+      const pixels = `${color.repeat(2)}${'ffffff'.repeat(2)}`.repeat(2)
+      return [
+        `<< /Type /Page /Parent 2 0 R /Rotate ${rotate} /MediaBox [0 0 200 100] /Contents ${5 + index * 3} 0 R /Resources << /Font << /F1 3 0 R >> /XObject << /Im ${6 + index * 3} 0 R >> >> >>`,
+        `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+        `<< /Type /XObject /Subtype /Image /Width 4 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${pixels.length + 1} >>\nstream\n${pixels}>\nendstream`,
+      ]
+    }),
+  ]
+  const body = objects.map((object, index) => `${index + 1} 0 obj\n${object}\nendobj\n`).join('')
+  return new TextEncoder().encode(
+    `%PDF-1.4\n${body}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n%%EOF`,
+  )
+}

@@ -21,7 +21,7 @@ import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import type { AgentSettings } from '../protocol.ts'
 import { statusTools } from '../tools/status.ts'
 import { readArtifactFile } from '../tools/artifacts.ts'
-import { createPdfReader } from '../tools/pdf/read.ts'
+import { createPdfReader, createScanReader } from '../tools/pdf/read.ts'
 import type { createCodeExecutor } from '../tools/code/execute.ts'
 import type { ContactAgent } from '../tools/contact.ts'
 import { executeWeb, type createWebState } from '../tools/web/execute.ts'
@@ -176,8 +176,9 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
     [
       deps.mcpExtension,
       backgroundContextExtension(deps.harness, deps.local),
-      attachmentExtension(async (id) =>
-        downloadArtifact(await deps.local(), deps.env.ARCHIVE, deps.agentId(), id),
+      attachmentExtension(
+        async (id) => downloadArtifact(await deps.local(), deps.env.ARCHIVE, deps.agentId(), id),
+        createScanReader(deps.env.CODE_LOADER, deps.agentId()),
       ),
       chatDiagnosticsExtension(deps.recordChat, deps.harness),
       defineExtension({

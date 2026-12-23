@@ -3,6 +3,7 @@ import { isKnownUrl } from './local-db/external-data.repository.ts'
 import { openLocalDb } from './local-db/local.ts'
 import { insertReservation } from './local-db/scheduled-tasks.repository.ts'
 import { setAlarm } from './runtime/alarms.ts'
+import { scannedPdf } from '../testing/pdf.ts'
 import { attachmentListing } from './runtime/attachments.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
@@ -222,13 +223,42 @@ describe('agent RPC', () => {
     await waitForAnswer(agentId, 'next')
     const next = requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])
     expect(next).toContain(note.artifactId)
-    expect(next).not.toContain(png)
-    expect(next).not.toContain('https://example.org/file')
+    expect(next).toContain(png)
+    for (const requestId of ['third', 'fourth', 'fifth', 'sixth']) {
+      await exports.default.sendMessage(agentId, { requestId, content: requestId })
+      await waitForAnswer(agentId, requestId)
+    }
+    const later = requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])
+    expect(later).toContain(note.artifactId)
+    expect(later).not.toContain(png)
+    expect(later).not.toContain('https://example.org/file')
+    expect(later).toContain('no longer shown to you')
     await exports.default.deleteArtifact(agentId, image.artifactId)
     expect((await exports.default.sendMessage(agentId, message)).submissionId).toBe(
       receipt.submissionId,
     )
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenCalledTimes(6)
+  })
+
+  it('shows the model the pages of an attached scan, and reuses them for a follow-up', async () => {
+    const agentId = await newAgentId()
+    const file = await exports.default.uploadArtifact(agentId, {
+      filename: 'scan.pdf',
+      mediaType: 'application/pdf',
+      bytes: scannedPdf([{ color: 'ff0000' }, { color: '00ff00', text: 'Typed page' }]),
+    })
+    await exports.default.sendAttachedMessage(agentId, {
+      requestId: 'scan',
+      content: 'Read this',
+      attachmentIds: [file.artifactId],
+    })
+    await waitForAnswer(agentId, 'scan')
+    const first = requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])
+    expect(first).toContain('as images in this order: 1.')
+    expect(first.split('data:image/png;base64,')).toHaveLength(2)
+    await exports.default.sendMessage(agentId, { requestId: 'more', content: 'And the corner?' })
+    await waitForAnswer(agentId, 'more')
+    expect(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).toContain('data:image/png;base64,')
   })
 
   it.each([false, true])(
