@@ -68,13 +68,17 @@
     dialog.open = false
   }
 
+  let requested = false
+
   function requestClose(event: Event): void {
     if (!supportsTopLayerExit()) event.preventDefault()
+    requested = true
     close()
   }
 
   const followOpen: Attachment<HTMLDialogElement> = (element) => {
     if (dialog.open) {
+      requested = false
       element.removeAttribute('data-closing')
       if (!element.open) element.showModal()
       return
@@ -121,7 +125,8 @@
   onclose={(event) => {
     // A native close event can arrive after the same dialog has reopened.
     if (event.currentTarget.open) return
-    close()
+    if (!requested) close()
+    requested = false
     onclose?.(event)
   }}
   {@attach followOpen}
