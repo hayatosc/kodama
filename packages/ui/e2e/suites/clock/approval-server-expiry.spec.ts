@@ -82,7 +82,7 @@ test.describe.serial('5. Conversation - approvals (server clock seam)', () => {
       await expect(composer).toBeEnabled()
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(cardHeading).toBeVisible()
-      await expect(card).toContainText('モデルは openai/gpt-6-luna')
+      await expect(card).toContainText('モデルは GPT-6 Luna')
       await expect(card.locator('pre')).toContainText('"displayName": "ProbeClock116"')
       await expect(card.locator('pre')).not.toContainText('"slug"')
       await expect

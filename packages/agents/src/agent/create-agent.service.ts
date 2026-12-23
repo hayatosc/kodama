@@ -84,11 +84,16 @@ async function planAgentFromChat(
     return { committed: true, requestId, displayName: input.displayName, synced }
   }
   const model = input.model ?? creator.model
-  if ((await findProviderCredential(db, model.provider))?.status !== 'active')
+  const [credential, catalog] = await Promise.all([
+    findProviderCredential(db, model.provider),
+    listMcpCatalog(db).catch(() => undefined),
+  ])
+  if (credential?.status !== 'active')
     throw new Error(
       `credential_required: no ${model.provider} credential is registered; ask the operator to register one in Settings or choose another model`,
     )
   const models = createAgentModels()
+  const modelName = models.getModel(model.provider, model.modelId)?.name ?? model.modelId
   const preset = (permissions: AgentPermissions) =>
     parseSettings(models, {
       ...defaultAgentSettings(env, permissions),
@@ -102,7 +107,6 @@ async function planAgentFromChat(
   const settings = choices[permissions]
   const permissionLabel = { standard: '標準', ask: '毎回確認', web: 'ウェブのみ' }[permissions]
   const avatar = overrides.agentAvatar ?? input.avatar
-  const catalog = await listMcpCatalog(db).catch(() => undefined)
   const synced = (catalog ?? [])
     .filter((server) => server.enabled && server.syncEnabled && server.catalogDigest !== null)
     .map(({ serverId, revision, syncVersion, catalogDigest }) => ({
@@ -121,7 +125,7 @@ async function planAgentFromChat(
     elevation: synced.length > 0 || expandsPermissions(creator, settings),
     binding: await sha256Hex(stableArgsJson({ choices, synced: catalog ? synced : null })),
     committed: false,
-    summary: `「${input.displayName}」を作成します。モデルは ${model.provider}/${model.modelId}、提案された権限は「${permissionLabel}」です。${synced.length ? `外部連携を${synced.length}件同期します。` : ''}`,
+    summary: `「${input.displayName}」を作成します。モデルは ${modelName}、提案された権限は「${permissionLabel}」です。${synced.length ? `外部連携を${synced.length}件同期します。` : ''}`,
   }
 }
 

@@ -1,3 +1,4 @@
+import { createAgentModels } from '../control-plane/models.ts'
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
@@ -122,7 +123,9 @@ describe('create_agent', () => {
       if (!pending) throw new Error('Expected a pending approval')
       expect(pending.toolName).toBe('create_agent')
       const { provider, modelId } = creator.settings.model
-      expect(pending.reason).toContain(`モデルは ${provider}/${modelId}`)
+      const modelName = createAgentModels().getModel(provider, modelId)?.name
+      expect(pending.reason).toContain(`設定です。「${displayName}」を作成します。`)
+      expect(pending.reason).toContain(`モデルは ${modelName}、`)
 
       await exports.default.resolveDeferredCall(id, {
         approvalId: pending.approvalId,
@@ -288,7 +291,7 @@ describe('create_agent', () => {
     expect(calls.find((call) => call.approvalId === approved.approvalId)?.state).toBe('approved')
     const pending = calls.filter((call) => call.state === 'pending')
     expect(pending).toEqual([expect.objectContaining({ toolName: 'create_agent' })])
-    expect(pending[0]?.reason).toContain('モデルは openai/gpt-6-sol')
+    expect(pending[0]?.reason).toContain('モデルは GPT-6 Sol')
   })
 
   it('rechecks the creator’s current permissions before unapproved provisioning', async () => {

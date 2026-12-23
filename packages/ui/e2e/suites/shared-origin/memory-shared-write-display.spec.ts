@@ -345,7 +345,7 @@ test.describe
       expect(await userPillCount(page, DISPLAY_NAME)).toBe(namePillsBefore + 1)
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(cardHeading).toBeVisible()
-      await expect(card).toContainText('モデルは openai/gpt-6-luna')
+      await expect(card).toContainText('モデルは GPT-6 Luna')
       await expect(card.locator('pre')).toContainText('"displayName": "ProbeShared118"')
       await expect(card.locator('pre')).not.toContainText('"slug"')
       await expect

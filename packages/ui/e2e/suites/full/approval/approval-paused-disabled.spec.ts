@@ -86,7 +86,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(composer).toBeEnabled()
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(cardHeading).toBeVisible()
-      await expect(card).toContainText('モデルは openai/gpt-6-luna')
+      await expect(card).toContainText('モデルは GPT-6 Luna')
       await expect(card.locator('pre')).toContainText('"displayName": "ProbeFiftyNine"')
       await expect(card.locator('pre')).not.toContainText('"slug"')
       await expect

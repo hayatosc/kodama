@@ -115,7 +115,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await pending.click()
       await expect(page.locator('[data-entry-key]').filter({ has: card })).toBeFocused()
       await expect(cardHeading).toBeInViewport()
-      await expect(card).toContainText('モデルは openai/gpt-6-luna')
+      await expect(card).toContainText('モデルは GPT-6 Luna')
       await expect(card.locator('pre')).toBeHidden()
       await card.getByText('作成内容の詳細').click()
       await expect(card.locator('pre')).toBeVisible()
