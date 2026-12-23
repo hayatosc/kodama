@@ -2158,6 +2158,35 @@
 </Story>
 
 <Story
+  name="A refused sign-in can be started again at once"
+  asChild
+  beforeEach={() => {
+    useSettings({ credentials: [] })
+    finishSubscriptionLogin.mockClear()
+    return () => finishSubscriptionLogin.mockReset()
+  }}
+  parameters={at({ section: 'credentials', provider: 'github-copilot' })}
+  play={async ({ canvas }) => {
+    finishSubscriptionLogin.mockRejectedValueOnce(refusal('credential_login: invalid_domain'))
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await userEvent.type(
+      await canvas.findByRole('textbox', { name: 'Enterprise ドメイン' }),
+      'not a domain',
+    )
+    await userEvent.click(canvas.getByRole('button', { name: '次へ' }))
+    await expect(
+      canvas.findByText(/Enterprise ドメインの形式が正しくありません/),
+    ).resolves.toBeVisible()
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await expect(await canvas.findByRole('textbox', { name: 'Enterprise ドメイン' })).toHaveValue(
+      '',
+    )
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Device sign-in stops checking once it expires"
   asChild
   beforeEach={() => {

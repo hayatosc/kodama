@@ -181,6 +181,51 @@ it('shows the GitHub device code after a blank domain, and finishes once GitHub 
   }
 })
 
+it.each([
+  ['access_denied', 'authorization_rejected'],
+  ['expired_token', 'expired'],
+])('says why GitHub ended the sign-in (%s)', async (reason, category) => {
+  await clear('github-copilot')
+  const original = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    return Response.json(
+      url.endsWith('/device/code')
+        ? {
+            device_code: 'github-device-code',
+            user_code: 'GHUB-1234',
+            verification_uri: 'https://github.com/login/device',
+            expires_in: 60,
+            interval: 1,
+          }
+        : { error: reason },
+    )
+  }
+  try {
+    const { login } = await startSubscriptionLogin(call(), env, 'github-copilot')
+    await finishSubscriptionLogin(call(), env, { login, callbackUrl: '' })
+    await expect
+      .poll(
+        () =>
+          finishSubscriptionLogin(call(), env, { login, callbackUrl: 'device' }).catch(
+            (error: unknown) => (error instanceof Error ? error.message : error),
+          ),
+        { timeout: 20_000 },
+      )
+      .toBe(`credential_login: ${category}`)
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+it('names a malformed GitHub Enterprise domain', async () => {
+  await clear('github-copilot')
+  const { login } = await startSubscriptionLogin(call(), env, 'github-copilot')
+  await expect(
+    finishSubscriptionLogin(call(), env, { login, callbackUrl: 'not a domain' }),
+  ).rejects.toThrow('credential_login: invalid_domain')
+})
+
 it('signs in to OpenRouter from the pasted redirect', async () => {
   await clear('openrouter')
   const start = await startSubscriptionLogin(call(), env, 'openrouter')

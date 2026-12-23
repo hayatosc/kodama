@@ -154,8 +154,9 @@
     } catch (failure) {
       const reason = reasonOf(failure)
       if (session.pending !== pending) return
+      const ended = provider !== 'openai'
       if (reason === 'credential_changed') {
-        if (pending.mode === 'device') session.pending = undefined
+        if (ended) session.pending = undefined
         reportCredentialChanged()
         return
       }
@@ -165,7 +166,7 @@
         return
       }
       const decided = isRefused(failure) && reason !== 'credential_login: in_progress'
-      if (decided && pending.mode === 'device') session.pending = undefined
+      if (decided && ended) cancel()
       if (!decided && !answerRequested) {
         settled = false
         return

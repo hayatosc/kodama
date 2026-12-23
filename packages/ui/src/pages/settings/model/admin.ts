@@ -154,6 +154,7 @@ export function isCallbackAddress(input: string): boolean {
 const LOGIN_FAILURE_WORDS: Record<string, string> = {
   expired: 'ログインの有効期限が切れました。最初からやり直してください',
   invalid_login: 'このログインは続行できません。最初からやり直してください',
+  invalid_domain: 'Enterprise ドメインの形式が正しくありません。例：company.ghe.com',
   invalid_url: 'URL 全体を貼り付けてください',
   wrong_redirect: `${CALLBACK_PREFIX.slice(0, -1)} の URL ではありません`,
   authorization_rejected: '{service} へのサインインが拒否されました',

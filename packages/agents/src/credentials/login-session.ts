@@ -79,12 +79,19 @@ function loginCategory(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
   const named = /^credential_login: (\w+)$/.exec(message)?.[1]
   if (named) return named
+  if (message === 'credential_changed') return message
   if (/state mismatch/i.test(message)) return 'state_mismatch'
   if (/missing authorization code|missing code/i.test(message)) return 'missing_code'
+  if (/invalid github enterprise/i.test(message)) return 'invalid_domain'
+  if (/access_denied|\bdenied\b/i.test(message)) return 'authorization_rejected'
   if (/cancel/i.test(message)) return 'sign_in_again'
-  if (/timed out|timeout/i.test(message)) return 'expired'
+  if (/timed out|timeout|expired/i.test(message)) return 'expired'
   if (/HTTP 4\d\d|\bstatus[= ]4\d\d|\(4\d\d\)/.test(message)) return 'token_rejected'
   return 'invalid_token_response'
+}
+
+function loginError(category: string): Error {
+  return new Error(category === 'credential_changed' ? category : `credential_login: ${category}`)
 }
 
 function promptView(prompt: AuthPrompt): PromptView {
@@ -209,10 +216,10 @@ export class LoginHost {
   async submit(answer: string): Promise<SessionView> {
     if (!this.#requestId) throw new Error('credential_login: invalid_login')
     if (this.#view.credential) return this.#view
-    if (this.#view.error) throw new Error(`credential_login: ${this.#view.error}`)
+    if (this.#view.error) throw loginError(this.#view.error)
     if (answer === DEVICE_POLL) {
       const view = await this.#wait(this.#version, 400)
-      if (view.error) throw new Error(`credential_login: ${view.error}`)
+      if (view.error) throw loginError(view.error)
       if (!view.credential && !view.prompt) throw new Error('credential_login: pending')
       return view
     }
@@ -225,7 +232,7 @@ export class LoginHost {
     }
     if (this.#answering) await this.#wait(this.#version, 20_000)
     const view = this.#view
-    if (view.error) throw new Error(`credential_login: ${view.error}`)
+    if (view.error) throw loginError(view.error)
     if (this.#answering) throw new Error('credential_login: in_progress')
     return view
   }
@@ -399,7 +406,7 @@ export async function beginPiSubscriptionLogin(
     ...(options.clientSecret ? { clientSecret: options.clientSecret } : {}),
     ...(options.gateway ? { gateway: options.gateway } : {}),
   })
-  if (view.error) throw new Error(`credential_login: ${view.error}`)
+  if (view.error) throw loginError(view.error)
   const login = await seal(
     JSON.stringify({ kind: SEAL_KIND, loginId }),
     SEAL_INFO,
