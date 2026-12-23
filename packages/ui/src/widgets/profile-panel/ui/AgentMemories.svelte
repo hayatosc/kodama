@@ -1,12 +1,8 @@
 <script lang="ts">
+  import { MEMORY_KIND_WORDS } from '#shared/lib/memory.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
-  import {
-    MEMORY_KIND_WORDS,
-    MEMORY_ORIGIN_WORDS,
-    filterMemories,
-    formatMemoryDate,
-  } from '../model/profile.js'
+  import { MEMORY_ORIGIN_WORDS, filterMemories, formatMemoryDate } from '../model/profile.js'
   import type { MemoryView } from '@kodama/agents/protocol'
 
   let {

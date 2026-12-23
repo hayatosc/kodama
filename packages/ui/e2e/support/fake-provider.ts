@@ -567,6 +567,8 @@ function toolEmissionFor(
   }
   const discover = after('[e2e:discover]')
   if (discover !== undefined) return { name: 'discover_agents', args: { query: discover.trim() } }
+  const url = after('[e2e:fetch]')
+  if (url !== undefined) return { name: 'web_fetch', args: { url: url.trim() } }
   if (text.includes('[e2e:tool]')) return { name: 'current_time', args: {} }
   return undefined
 }
@@ -798,7 +800,7 @@ function sse(res: ServerResponse, text: string, call: number): void {
   res.end()
 }
 
-const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1')
   if (req.method === 'POST' && url.pathname === '/__control') {
     let body = ''
@@ -981,6 +983,13 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     return
   }
   sendJson(res, 404, { error: { message: 'not found (fake provider)' } })
+}
+
+const server = createServer((req, res) => {
+  handleRequest(req, res).catch((error: unknown) => {
+    const clientDisconnected = req.destroyed && !req.complete
+    if (!clientDisconnected) throw error
+  })
 })
 
 server.listen(port, '127.0.0.1', () => {

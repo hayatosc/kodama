@@ -3,6 +3,7 @@ import { formatToolDisplayName, mcpFailureWords } from '#shared/lib/mcp.js'
 import { preview } from '#shared/lib/preview.js'
 import { isRecord } from '#shared/lib/record.js'
 import { resolveTarget } from './agent-reference.js'
+import { builtinResult, webFailure } from './builtin-result.js'
 import { scheduleResult } from './schedule-view.js'
 import { resultObject, toolSubject, type AgentLive, type TurnItem } from './transcript.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
@@ -115,6 +116,13 @@ const scheduleTools = new Set([
   'list_scheduled_tasks',
   'cancel_scheduled_task',
   'update_scheduled_task',
+])
+
+const idOnlyTools = new Set([
+  'read_artifact',
+  'delete_artifact',
+  'approval_status',
+  'memory_job_status',
 ])
 
 const agentTools = new Set([
@@ -272,9 +280,10 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
     }
   }
   return {
-    args,
-    summary: subject || preview(asText(args.query ?? args.title ?? args.instruction)),
-    result: text,
+    args: idOnlyTools.has(name) ? {} : args,
+    summary:
+      subject || preview(asText(args.query ?? args.title ?? args.instruction ?? args.filename)),
+    result: builtinResult(name, text) ?? text,
   }
 }
 
@@ -284,12 +293,14 @@ export function toolView(
   running: boolean,
   agents: readonly Agent[],
 ) {
+  const refused = progress?.state === 'done' ? webFailure(tool.name, progress.result) : undefined
   const { args, summary, result } = describe(
     tool,
     progress?.state === 'done' ? progress.result : '',
     agents,
   )
   const common = { args, summary, durationMs: progress?.durationMs ?? 0 }
+  if (refused) return { ...common, state: 'error' as const, error: refused }
   if (progress?.state === 'done') return { ...common, state: 'done' as const, result }
   if (!progress || progress.state === 'error' || !running)
     return {

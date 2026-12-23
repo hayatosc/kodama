@@ -196,3 +196,75 @@ describe('agent tools', () => {
     })
   })
 })
+
+describe('built-in results', () => {
+  const web = (data: unknown) => ({ type: 'untrusted_external_data', version: 1, data })
+
+  test.each([
+    [
+      'web_search',
+      web({
+        answer: '晴れです。',
+        sources: [
+          { title: '天気予報', url: 'https://weather.example/' },
+          { title: 'https://plain.example/', url: 'https://plain.example/' },
+        ],
+        provider: 'exa',
+      }),
+      '晴れです。\n\n出典\n天気予報\nhttps://weather.example/\nhttps://plain.example/',
+    ],
+    ['web_search', web({ answer: '', sources: [] }), '検索結果はありませんでした'],
+    [
+      'web_fetch',
+      web({ title: '見出し', text: '本文', truncated: true, links: ['https://a.example/'] }),
+      '見出し\n\n本文\n\n（続きを省略しました）',
+    ],
+    ['execute_code', { result: 42, files: [] }, '42'],
+    [
+      'execute_code',
+      { result: 'ok', files: [{ artifactId: 'id', filename: 'a.csv' }] },
+      'ok\n\n作成したファイル\na.csv',
+    ],
+    ['create_artifact', { artifactId: 'id', filename: 'メモ.txt' }, '「メモ.txt」を保存しました'],
+    [
+      'read_artifact',
+      { artifact: { filename: 'a.txt' }, content: { status: 'text', text: '中身' } },
+      'a.txt\n\n中身',
+    ],
+    ['list_artifacts', [{ artifactId: 'id', filename: 'a.txt' }], 'a.txt'],
+    ['list_artifacts', [], 'ファイルはありません'],
+    ['delete_artifact', { deleted: true }, 'ファイルを削除しました'],
+    ['memory_list', { memories: [{ id: 'id', kind: 'fact', content: '甘党' }] }, '事実 · 甘党'],
+    ['memory_search', '- [instruction] 敬語で話す', '指示 · 敬語で話す'],
+    ['memory_search', 'No matching memory.', '一致する記憶はありません'],
+    ['memory_job_status', { status: 'settled', outcome: 'persisted' }, '記憶を保存しました'],
+    ['approval_status', { toolName: 'web_search', state: 'denied' }, 'ウェブ検索 · 拒否'],
+    ['get_usage', { inputTokens: 1200, outputTokens: 30 }, '入力 1,200 トークン\n出力 30 トークン'],
+    ['runtime_info', { commit: 'abc', configVersion: 4 }, '設定はバージョン 4 で動作中です'],
+  ])('shows %s in words', (name, output, expected) => {
+    expect(completed(name, {}, output).result).toBe(expected)
+  })
+
+  test('keeps output it cannot read', () => {
+    expect(completed('web_search', {}, 'First page').result).toBe('First page')
+  })
+
+  test('hides internal identifiers in the arguments', () => {
+    expect(completed('read_artifact', { artifactId: 'id' }, { content: {} }).args).toEqual({})
+  })
+
+  test.each([
+    ['web_search', 'search_rate_limited', '検索サービスが混み合っています'],
+    ['web_fetch', 'fetch_failed', 'ページを開けませんでした'],
+    ['web_search', 'web_failed', '検索できませんでした'],
+  ])('reports a failed %s as an error (%s)', (name, error, words) => {
+    const view = toolView(
+      { name, args: {} },
+      { state: 'done', result: JSON.stringify({ error }), durationMs: 1 },
+      false,
+      agents,
+    )
+    if (view.state !== 'error') throw new Error('Expected a failure')
+    expect(view.error).toContain(words)
+  })
+})

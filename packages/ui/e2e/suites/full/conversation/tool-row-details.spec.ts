@@ -96,6 +96,15 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
         .toBe(await discovery.locator('pre').first().innerText())
       await expect(discovery.locator('pre').first()).toContainText('Kodama')
 
+      await composer.fill('[e2e:fetch] not-a-url')
+      await composer.press('Enter')
+      const refused = transcript.locator('details').filter({ hasText: 'ウェブページの取得' }).last()
+      await expect(refused).toHaveAttribute('data-state', 'error', { timeout: 30_000 })
+      await waitIdle(page)
+      await refused.locator('summary').click()
+      await expect(refused).toContainText('開けない形式の URL です')
+      await expect(refused).not.toContainText('invalid_url')
+
       await page.reload()
       await waitTranscriptLoaded(page)
       await waitIdle(page)

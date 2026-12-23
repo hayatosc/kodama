@@ -1,24 +1,13 @@
+import { MEMORY_KIND_WORDS } from '#shared/lib/memory.js'
 import { searchKey } from '#shared/lib/search.js'
 import type { AgentLook, RunState } from '#entities/agent/index.js'
-import type {
-  AgentSettings,
-  MemoryKind,
-  MemoryView,
-  ScheduledTaskView,
-} from '@kodama/agents/protocol'
+import type { AgentSettings, MemoryView, ScheduledTaskView } from '@kodama/agents/protocol'
 
 export type ProfileAgent = {
   displayName: string
   agentId: string
   status: RunState
   avatar: AgentLook
-}
-
-export const MEMORY_KIND_WORDS: Record<MemoryKind, string> = {
-  fact: '事実',
-  instruction: '指示',
-  event: '出来事',
-  task: 'タスク',
 }
 
 export const MEMORY_ORIGIN_WORDS: Record<MemoryView['origin'], string> = {
