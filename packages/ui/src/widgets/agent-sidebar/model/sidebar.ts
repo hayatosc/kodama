@@ -35,3 +35,23 @@ export function formatRelativeTime(at: string, now: Date): string {
 export function formatUnread(count: number): string {
   return count > 99 ? '99+' : String(count)
 }
+
+export type SidebarWorkspace = {
+  workspaceId: string
+  name: string
+  status: 'active' | 'archived'
+  unread: number
+  working: boolean
+  updatedAt: string
+  pinned?: boolean
+}
+
+export function sortWorkspaces(workspaces: readonly SidebarWorkspace[]): SidebarWorkspace[] {
+  return workspaces.toSorted(
+    (a, b) =>
+      Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+      Number(b.working) - Number(a.working) ||
+      Number(b.status === 'active') - Number(a.status === 'active') ||
+      Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+  )
+}

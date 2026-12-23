@@ -1,0 +1,137 @@
+<script lang="ts">
+  import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
+  import { formatFailureReason } from '#shared/api/failure.js'
+  import { Button } from '#shared/ui/button/index.js'
+  import * as Dialog from '#shared/ui/dialog/index.js'
+  import { Textarea } from '#shared/ui/textarea/index.js'
+  import { toast } from '#shared/ui/toast/index.js'
+  import { createWorkspace } from '../api/workspace.remote.js'
+  import type { AgentSummary, WorkspaceView } from '@kodama/agents/protocol'
+
+  let {
+    open = $bindable(false),
+    agents,
+    mainAgentId,
+    oncreated,
+  }: {
+    open?: boolean
+    agents: readonly AgentSummary[]
+    mainAgentId?: string
+    oncreated?: (workspace: WorkspaceView) => void
+  } = $props()
+
+  let name = $state('')
+  let instructions = $state('')
+  let selected = $state<string[]>([])
+  let saving = $state(false)
+
+  const candidates = $derived(
+    agents.filter(
+      (agent) => agent.kind === 'working' && agent.status === 'active' && isListed(agent),
+    ),
+  )
+
+  function toggle(agentId: string): void {
+    selected = selected.includes(agentId)
+      ? selected.filter((id) => id !== agentId)
+      : [...selected, agentId]
+  }
+
+  async function submit(): Promise<void> {
+    if (saving || name.trim().length === 0 || selected.length === 0) return
+    saving = true
+    try {
+      const created = await createWorkspace({
+        requestId: crypto.randomUUID(),
+        name,
+        ...(instructions.trim().length > 0 ? { instructions } : {}),
+        memberIds: selected,
+      })
+      open = false
+      name = ''
+      instructions = ''
+      selected = []
+      oncreated?.(created)
+    } catch (error) {
+      toast('Workspace を作成できませんでした', {
+        description: formatFailureReason(error),
+        variant: 'destructive',
+      })
+    } finally {
+      saving = false
+    }
+  }
+</script>
+
+<Dialog.Root bind:open>
+  <Dialog.Content>
+    <Dialog.Header>
+      <Dialog.Title>Workspace を作成</Dialog.Title>
+    </Dialog.Header>
+    <form
+      class="flex flex-col gap-4"
+      onsubmit={(event) => {
+        event.preventDefault()
+        void submit()
+      }}
+    >
+      <label class="flex flex-col gap-1.5 text-sm font-semibold">
+        名前
+        <input
+          class="h-9 rounded-lg border bg-background px-3 text-sm"
+          bind:value={name}
+          maxlength={100}
+          placeholder="例: 研究メンバー"
+          required
+        />
+      </label>
+      <label class="flex flex-col gap-1.5 text-sm font-semibold">
+        指示（任意）
+        <Textarea
+          bind:value={instructions}
+          rows={4}
+          maxlength={8000}
+          placeholder="この Workspace で守る指示"
+          class="min-h-20"
+        />
+      </label>
+      <fieldset class="flex flex-col gap-1.5">
+        <legend class="text-sm font-semibold">メンバー</legend>
+        <div class="flex max-h-56 flex-col gap-1 overflow-y-auto rounded-lg border p-1.5">
+          {#each candidates as agent (agent.agentId)}
+            {const look = $derived(
+              agentIdentity(
+                agent.agentId,
+                { kind: agent.kind, main: agent.agentId === mainAgentId },
+                agent.avatar,
+              ),
+            )}
+            <label
+              class="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent"
+            >
+              <input
+                type="checkbox"
+                checked={selected.includes(agent.agentId)}
+                onchange={() => toggle(agent.agentId)}
+              />
+              <AgentAvatar {...look} size={32} badge={false} />
+              <span class="min-w-0 flex-1 truncate text-sm">{agent.displayName}</span>
+            </label>
+          {/each}
+          {#if candidates.length === 0}
+            <p class="p-2 text-sm text-muted-foreground">参加できるエージェントがいません。</p>
+          {/if}
+        </div>
+      </fieldset>
+      <Dialog.Footer>
+        <Dialog.Close variant="secondary">キャンセル</Dialog.Close>
+        <Button
+          type="submit"
+          disabled={saving || name.trim().length === 0 || selected.length === 0}
+        >
+          作成
+        </Button>
+      </Dialog.Footer>
+    </form>
+  </Dialog.Content>
+</Dialog.Root>

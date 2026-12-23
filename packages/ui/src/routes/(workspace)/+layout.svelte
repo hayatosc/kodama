@@ -12,13 +12,21 @@
   const routeAgentId = $derived(
     page.params.id === undefined ? undefined : decodeAgentId(page.params.id),
   )
+  const routeWorkspaceId = $derived(
+    page.params.workspaceId === undefined ? undefined : page.params.workspaceId,
+  )
 </script>
 
 <svelte:head>
   <title>Kodama</title>
 </svelte:head>
 
-<WorkspacePage bind:this={workspace} {routeAgentId} onsettingssaved={() => workspaceSaves++} />
+<WorkspacePage
+  bind:this={workspace}
+  {routeAgentId}
+  {routeWorkspaceId}
+  onsettingssaved={() => workspaceSaves++}
+/>
 <SettingsDialog
   observedAgents={workspace?.observedAgents()}
   {workspaceSaves}

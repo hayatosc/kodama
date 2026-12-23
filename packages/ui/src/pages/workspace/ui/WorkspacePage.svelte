@@ -3,7 +3,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { tick } from 'svelte'
-  import { SvelteMap, SvelteSet } from 'svelte/reactivity'
+  import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
   import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
@@ -19,7 +19,9 @@
   } from '#shared/config/settings-route.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
+  import { Button } from '#shared/ui/button/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
+  import { Sidebar } from '#widgets/agent-sidebar/index.js'
   import {
     agentApprovals,
     agentDetails,
@@ -54,17 +56,28 @@
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
+  import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
   import { memoryTranscript } from '../model/transcript.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
+  import WorkspaceCreateDialog from './WorkspaceCreateDialog.svelte'
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
+  import WorkspaceRoom from './WorkspaceRoom.svelte'
   import WorkspaceStatusCallouts from './WorkspaceStatusCallouts.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
-  import type { AgentSummary, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
+  import type {
+    AgentSummary,
+    ResolveDeferredCallRequest,
+    WorkspaceSummary,
+    WorkspaceView,
+  } from '@kodama/agents/protocol'
 
-  let { onsettingssaved, routeAgentId }: { onsettingssaved: () => void; routeAgentId?: string } =
-    $props()
+  let {
+    onsettingssaved,
+    routeAgentId,
+    routeWorkspaceId,
+  }: { onsettingssaved: () => void; routeAgentId?: string; routeWorkspaceId?: string } = $props()
 
   const REGISTRY_REFRESH_MS = 30_000
   const SAVE_DELAY_MS = 600
@@ -77,6 +90,51 @@
   const catalogReads = createQueryRefresh<void>(() => tools)
   const detailReads = createQueryRefresh(agentDetails)
 
+  const phone = new MediaQuery('(width < 64rem)', false)
+  let workspacePane = $state<'list' | 'conversation'>('conversation')
+  let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
+  let createWorkspaceOpen = $state(false)
+
+  const liveWorkspaces = $derived.by(() => {
+    const merged: Record<string, WorkspaceSummary> = {}
+    for (const workspace of registry.current?.workspaces ?? []) {
+      merged[workspace.workspaceId] = workspace
+    }
+    for (const workspace of Object.values(workspaceOverrides)) {
+      const existing = merged[workspace.workspaceId]
+      if (existing === undefined || workspace.revision >= existing.revision) {
+        merged[workspace.workspaceId] = workspace
+      }
+    }
+    return Object.values(merged)
+  })
+
+  function upsertWorkspace(summary: WorkspaceSummary): void {
+    workspaceOverrides = { ...workspaceOverrides, [summary.workspaceId]: summary }
+  }
+
+  const sidebarWorkspaces = $derived(
+    liveWorkspaces.map((workspace) => ({
+      workspaceId: workspace.workspaceId,
+      name: workspace.name,
+      status: workspace.status,
+      unread: workspace.unreadCount,
+      working: workspace.working,
+      updatedAt: new Date(workspace.updatedAt).toISOString(),
+    })),
+  )
+  const routeWorkspaceFound = $derived(
+    routeWorkspaceId !== undefined &&
+      liveWorkspaces.some((workspace) => workspace.workspaceId === routeWorkspaceId),
+  )
+  const workspaceNotFound = $derived(
+    Boolean(registry.current && routeWorkspaceId !== undefined && !routeWorkspaceFound),
+  )
+  const room = createWorkspaceRoomState()
+  useMount(() => {
+    room.select(routeWorkspaceId)
+  })
+
   const summaries = $derived(registry.current?.agents ?? [])
   const mainAgentId = $derived(mainAgentOf(summaries))
   const rows = $derived(sidebarRows(summaries, registry.current?.unread ?? {}, mainAgentId))
@@ -87,11 +145,13 @@
     Boolean(registry.current && mainAgentId && routeAgentId !== undefined && !routeAgentFound),
   )
   const currentAgentId = $derived(
-    routeAgentId !== undefined
-      ? routeAgentFound
-        ? routeAgentId
-        : undefined
-      : selectedAgentOf(rows, undefined, mainAgentId),
+    routeWorkspaceId !== undefined
+      ? undefined
+      : routeAgentId !== undefined
+        ? routeAgentFound
+          ? routeAgentId
+          : undefined
+        : selectedAgentOf(rows, undefined, mainAgentId),
   )
   watch(
     () =>
@@ -153,6 +213,23 @@
   const stream = createAgentEventStream(
     () => streamKey,
     (agentId, event) => live.dispatch(agentId, event),
+    {
+      getWorkspaceId: () => routeWorkspaceId,
+      onWorkspaceEvent: (event) => {
+        if (event.type === 'list') {
+          workspaceOverrides = Object.fromEntries(
+            event.workspaces.map((workspace) => [workspace.workspaceId, workspace]),
+          )
+          return
+        }
+        if (event.type === 'summary') {
+          upsertWorkspace(event.workspace)
+          room.applyEvent(event)
+          return
+        }
+        room.applyEvent(event)
+      },
+    },
   )
   const live = createLiveWorkspace(
     () => rows,
@@ -294,6 +371,11 @@
   })
 
   afterNavigate(({ from, to }) => {
+    const workspaceId = to?.params?.workspaceId
+    if (workspaceId !== undefined) {
+      room.select(workspaceId)
+      workspacePane = 'conversation'
+    }
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
     if (!to || parseSettingsHash(to.url.hash) !== undefined) return
     void registryReads.refresh()
@@ -393,6 +475,18 @@
     editing?.flush()
     if (!agentId) return
     void goto(resolve('/(workspace)/agents/[id]', { id: encodeAgentId(agentId) }), { reset: false })
+  }
+
+  function chooseWorkspace(workspaceId: string | undefined): void {
+    editing?.flush()
+    if (!workspaceId) return
+    workspacePane = 'conversation'
+    void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), { reset: false })
+  }
+
+  function workspaceCreated(workspace: WorkspaceView): void {
+    upsertWorkspace(workspace)
+    chooseWorkspace(workspace.workspaceId)
   }
 
   function chooseProvider(next: string): void {
@@ -505,6 +599,27 @@
   })
 </script>
 
+{#snippet workspaceSidebar()}
+  <Sidebar
+    agents={agentsNow}
+    {mainAgentId}
+    account={{ name: registry.current?.operator.email ?? '' }}
+    currentAgentId={undefined}
+    currentWorkspaceId={routeWorkspaceId}
+    linkAgents
+    onselect={choose}
+    onselectworkspace={chooseWorkspace}
+    oncreateworkspace={() => (createWorkspaceOpen = true)}
+    onsettings={(agentId) => void openSettings(agentId ? { section: 'agents', agentId } : {})}
+    {summaries}
+    onchanged={agentChanged}
+    workspaces={sidebarWorkspaces}
+    mobile={phone.current}
+    now={new Date()}
+    class={phone.current ? 'h-full w-full' : 'h-full'}
+  />
+{/snippet}
+
 {#snippet composer(mobile: boolean)}
   <Composer
     bind:value={() => composerState.draft, composerState.setDraft}
@@ -567,6 +682,35 @@
     onopencredentials={() => void openSettings({ section: 'credentials' })}
     onopenmain={() => choose(mainAgentId)}
   />
+{:else if routeWorkspaceId !== undefined}
+  <div class="flex h-dvh w-full overflow-hidden bg-background">
+    {#if !phone.current || workspacePane === 'list'}
+      <div class={phone.current ? 'w-full' : 'flex shrink-0'}>
+        {@render workspaceSidebar()}
+      </div>
+    {/if}
+    {#if !phone.current || workspacePane === 'conversation'}
+      {#if workspaceNotFound}
+        <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+          <p class="text-sm text-muted-foreground">Workspace が見つかりません。</p>
+          <Button variant="secondary" onclick={() => choose(mainAgentId)}>
+            メインエージェントへ
+          </Button>
+        </div>
+      {:else}
+        {#key routeWorkspaceId}
+          <WorkspaceRoom
+            workspaceId={routeWorkspaceId}
+            {room}
+            agents={summaries}
+            {mainAgentId}
+            onback={() => (workspacePane = 'list')}
+            onupdated={() => void registryReads.refresh()}
+          />
+        {/key}
+      {/if}
+    {/if}
+  </div>
 {:else}
   <Workspace
     agents={agentsNow}
@@ -595,6 +739,9 @@
     onsettings={(agentId) => void openSettings(agentId ? { section: 'agents', agentId } : {})}
     agentSummaries={summaries}
     onagentchanged={agentChanged}
+    workspaces={sidebarWorkspaces}
+    onselectworkspace={chooseWorkspace}
+    oncreateworkspace={() => (createWorkspaceOpen = true)}
   >
     {#if currentAgentId}
       <Transcript
@@ -635,4 +782,10 @@
     {/if}
   </Workspace>
 {/if}
+<WorkspaceCreateDialog
+  bind:open={createWorkspaceOpen}
+  agents={summaries}
+  {mainAgentId}
+  oncreated={workspaceCreated}
+/>
 <Toaster />

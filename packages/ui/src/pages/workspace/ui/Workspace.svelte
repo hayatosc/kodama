@@ -10,7 +10,11 @@
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
-  import { Sidebar, type SidebarAgent } from '#widgets/agent-sidebar/index.js'
+  import {
+    Sidebar,
+    type SidebarAgent,
+    type SidebarWorkspace,
+  } from '#widgets/agent-sidebar/index.js'
   import { ProfilePanel } from '#widgets/profile-panel/index.js'
   import type { Flight } from '../model/live.svelte.js'
   import type { AgentSummary } from '@kodama/agents/protocol'
@@ -37,6 +41,10 @@
     onsettings,
     agentSummaries,
     onagentchanged,
+    workspaces = [],
+    currentWorkspaceId,
+    onselectworkspace,
+    oncreateworkspace,
     now: fixedNow,
     class: className,
   }: {
@@ -62,6 +70,10 @@
     onsettings?: (agentId?: string) => void
     agentSummaries?: readonly AgentSummary[]
     onagentchanged?: (agentId: string) => Promise<void>
+    workspaces?: readonly SidebarWorkspace[]
+    currentWorkspaceId?: string
+    onselectworkspace?: (workspaceId: string) => void
+    oncreateworkspace?: () => void
     now?: Date
     class?: string
   } = $props()
@@ -359,6 +371,10 @@
     onclose={phone.current ? () => (pane = 'conversation') : undefined}
     summaries={agentSummaries}
     onchanged={onagentchanged}
+    {workspaces}
+    {currentWorkspaceId}
+    {onselectworkspace}
+    {oncreateworkspace}
     mobile={phone.current}
     {now}
     class={paneClass}

@@ -1,0 +1,92 @@
+<script module lang="ts">
+  import { defineMeta } from '@storybook/sveltekit'
+  import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
+  import WorkspaceRoom from './WorkspaceRoom.svelte'
+
+  const { Story } = defineMeta({
+    title: 'Kodama/WorkspaceRoom',
+    component: WorkspaceRoom,
+    tags: ['autodocs'],
+    parameters: { layout: 'fullscreen' },
+  })
+</script>
+
+<script lang="ts">
+  const workspaceId = '019abf00-0000-7000-8000-000000000010'
+  const researchId = '019abf00-0000-7000-8000-000000000011'
+  const reviewerId = '019abf00-0000-7000-8000-000000000012'
+
+  function roomFor(status: 'active' | 'archived') {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '研究メンバー',
+        status,
+        members: [
+          { agentId: researchId, displayName: 'research', status: 'active' },
+          { agentId: reviewerId, displayName: 'reviewer', status: 'active' },
+        ],
+        revision: 3,
+        lastMessageSeq: 2,
+        unreadCount: 0,
+        working: false,
+        createdAt: 1,
+        updatedAt: 2,
+        instructions: '根拠を添えて簡潔に返す。',
+      },
+      messages: [
+        {
+          seq: 1,
+          messageId: 'm1',
+          requestId: 'r1',
+          actor: { kind: 'operator' },
+          content: 'この計画の弱点を挙げてください。',
+          mentions: [researchId],
+          createdAt: 1,
+        },
+        {
+          seq: 2,
+          messageId: 'm2',
+          requestId: 'r2',
+          actor: { kind: 'agent', agentId: researchId, displayName: 'research' },
+          content: '計測の前提が未定義です。まず評価指標を決める必要があります。',
+          mentions: [],
+          replyToMessageId: 'm1',
+          createdAt: 2,
+        },
+      ],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId: researchId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+          resultMessageId: 'm2',
+        },
+      ],
+      readPosition: 2,
+    })
+    return room
+  }
+
+  const activeRoom = roomFor('active')
+  const archivedRoom = roomFor('archived')
+</script>
+
+<Story name="Default" asChild>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={activeRoom} agents={[]} />
+  </div>
+</Story>
+
+<Story name="Archived" asChild>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={archivedRoom} agents={[]} />
+  </div>
+</Story>
