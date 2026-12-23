@@ -94,8 +94,8 @@ html {
   --container-composer: 720px;
   --container-conversation: 960px;
   --container-dialog: 400px;
-  --spacing-sidebar: 280px;
-  --spacing-panel: 320px;
+  --spacing-sidebar: 17.5rem;
+  --spacing-panel: 20rem;
 
   --default-transition-duration: 120ms;
   --default-transition-timing-function: ease-out;
