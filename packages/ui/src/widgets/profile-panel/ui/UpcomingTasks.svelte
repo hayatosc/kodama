@@ -13,6 +13,13 @@
   const id = $props.id()
   const shownTasks = $derived(currentTasks(tasks))
   const taskLimit = 2
+  const FEW_RUNS = 10
+
+  function runsLeft(task: ScheduledTaskView): number | undefined {
+    if (task.rule.kind === 'once' || task.maxExecutions === undefined) return undefined
+    const left = task.maxExecutions - (task.executions ?? 0)
+    return left <= FEW_RUNS ? left : undefined
+  }
 </script>
 
 <section aria-labelledby={`${id}-reservations`} class="flex flex-col gap-1 px-1">
@@ -20,6 +27,7 @@
   {#if shownTasks.length}
     <ul class="flex flex-col divide-y">
       {#each expanded ? shownTasks : shownTasks.slice(0, taskLimit) as task (task.taskId)}
+        {@const left = runsLeft(task)}
         <li class="flex items-start gap-2.5 py-2 text-sm">
           <CalendarClock
             class="mt-0.5 size-4 shrink-0 text-muted-foreground"
@@ -45,6 +53,9 @@
                 {/if}
               {:else}
                 {formatRule(task.rule)}
+              {/if}
+              {#if left !== undefined}
+                <span class="block">あと{left}回で終了</span>
               {/if}
             </span>
           </div>

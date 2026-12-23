@@ -437,6 +437,11 @@ export function rekeyOccurrence(db: LocalDb, id: string, newId: string): void {
   queries.updateRekeyScheduledOccurrence.runSync(db.sql, { id, newId })
 }
 
+function noticeSubject(task: ScheduledTask): string {
+  const title = presetScheduleTitle(task.instruction) ?? task.instruction.trim().split('\n', 1)[0]
+  return sliceCodePoints(title ?? '', 0, 240)
+}
+
 export function claimOccurrence(
   db: LocalDb,
   task: ScheduledTask,
@@ -466,11 +471,27 @@ export function claimOccurrence(
         retryAt: now,
       }),
     )
+    const exhausted = raw.executions + 1 >= MAX_SCHEDULE_EXECUTIONS
     queries.updateAdvanceScheduledTaskCursor.runSync(db.sql, {
       id: task.id,
       cursor: at,
-      nextDue: raw.executions + 1 >= MAX_SCHEDULE_EXECUTIONS ? null : (next ?? null),
+      nextDue: exhausted ? null : (next ?? null),
     })
+    if (exhausted && next !== undefined) {
+      const subject = noticeSubject(current)
+      insertNotificationRow(
+        db,
+        {
+          source: 'schedule',
+          sourceId: `${result.id}:limit`,
+          outcome: 'succeeded',
+          ...(subject && { details: subject }),
+          summary: 'Schedule reached its execution limit.',
+          artifactIds: [],
+        },
+        now,
+      )
+    }
     return result
   })
 }
@@ -554,15 +575,14 @@ export function settleOccurrence(
             : 'unanswered'
     if (completion !== 'succeeded') {
       const task = getReservation(db, settled.taskId)
-      const subject =
-        task && (presetScheduleTitle(task.instruction) ?? task.instruction.trim().split('\n', 1)[0])
+      const subject = task && noticeSubject(task)
       insertNotificationRow(
         db,
         {
           source: 'schedule',
           sourceId: occurrence.id,
           outcome: completion,
-          ...(subject && { details: sliceCodePoints(subject, 0, 240) }),
+          ...(subject && { details: subject }),
           summary:
             completion === 'cancelled'
               ? 'Scheduled execution was cancelled.'

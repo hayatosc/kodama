@@ -73,6 +73,16 @@ describe('activityOf', () => {
       details: '毎週の売上報告をまとめる',
     })
     expect(task.summary).toBe('毎週の売上報告をまとめる')
+    expect(
+      activityOf({
+        ...notice,
+        source: 'schedule',
+        summary: 'Schedule reached its execution limit.',
+        details: '毎朝のニュース',
+      }).summary,
+    ).toBe(
+      '「毎朝のニュース」は上限の回数まで実行したので終了します。続けるには、もう一度予約を頼んでください。',
+    )
   })
 
   test('uses MCP display names on approval requests and hides internal tool names', () => {

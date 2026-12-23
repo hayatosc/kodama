@@ -112,6 +112,11 @@ it('stops a recurring reservation at its durable lifetime limit even after edits
     }
     expect(getReservation(db, task.id)).toMatchObject({ state: 'completed', nextDue: null })
   })
+  expect(
+    (await exports.default.notifications(id)).notifications.filter(
+      ({ source }) => source === 'schedule',
+    ),
+  ).toMatchObject([{ summary: 'Schedule reached its execution limit.', details: 'Updated' }])
 })
 
 async function wake(id: string) {

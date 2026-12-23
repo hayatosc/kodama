@@ -59,6 +59,10 @@ function activitySummary(notification: NotificationItem, labels: ActivityLabels)
     const tool = toolName ?? /^Approval requested for (\S+)$/u.exec(summary)?.[1]
     if (tool) return `${formatToolDisplayName(tool, labels.mcpTools)} の承認を依頼しました`
   }
+  if (source === 'schedule' && summary === 'Schedule reached its execution limit.') {
+    const task = preview(notification.details ?? '')
+    return `${task ? `「${task}」` : '予約'}は上限の回数まで実行したので終了します。続けるには、もう一度予約を頼んでください。`
+  }
   if (source === 'schedule' && summary.startsWith('Scheduled execution '))
     return preview(notification.details ?? '') || '予約したタスクの実行'
   if (source === 'mcp') {
