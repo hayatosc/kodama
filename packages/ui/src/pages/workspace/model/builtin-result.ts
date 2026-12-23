@@ -24,6 +24,7 @@ const WEB_FAILURE_WORDS = new Map([
   ['invalid_url', '開けない形式の URL です。'],
   ['fetch_failed', 'ページを開けませんでした。'],
   ['unsupported_content_type', '文章として読めない種類のファイルです。'],
+  ['unreadable_pdf', 'PDF を読み取れませんでした。壊れているか、パスワードが必要です。'],
   ['unsupported_charset', 'ページの文字コードに対応していません。'],
   ['invalid_encoding', 'ページの文字を読み取れませんでした。'],
   ['empty_extraction', 'ページから文章を取り出せませんでした。'],
@@ -102,18 +103,25 @@ function fileNames(files: unknown): string {
     .join('\n')
 }
 
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu
+
 export function createdFiles(
   name: string,
+  args: Fields,
   output: string,
 ): { artifactId: string; filename: string }[] {
-  if (name !== 'create_artifact' && name !== 'execute_code') return []
+  // Without `files`, execute_code returns whatever its program returned.
+  if (name !== 'create_artifact' && !(name === 'execute_code' && Array.isArray(args.files)))
+    return []
   const value = parsed(output)
   if (!isRecord(value)) return []
-  return (name === 'create_artifact' ? [value] : records(value.files)).flatMap((file) => {
+  const files = new Map<string, { artifactId: string; filename: string }>()
+  for (const file of name === 'create_artifact' ? [value] : records(value.files)) {
     const artifactId = text(file.artifactId)
     const filename = text(file.filename)
-    return artifactId && filename ? [{ artifactId, filename }] : []
-  })
+    if (UUID.test(artifactId) && filename) files.set(artifactId, { artifactId, filename })
+  }
+  return [...files.values()]
 }
 
 function codeText(result: Fields): string {
@@ -133,7 +141,11 @@ function artifactText(value: Fields): string {
     name,
     content.status === 'text'
       ? text(content.text) || '（空のファイル）'
-      : '文章として表示できないファイルです',
+      : content.status === 'pdf_without_text'
+        ? '文字を取り出せない PDF です。スキャンした画像か、対応していない形式の可能性があります'
+        : content.status === 'unreadable_pdf'
+          ? 'PDF を読み取れませんでした。壊れているか、パスワードが必要です'
+          : '文章として表示できないファイルです',
     content.truncated === true && '（続きを省略しました）',
   ])
 }

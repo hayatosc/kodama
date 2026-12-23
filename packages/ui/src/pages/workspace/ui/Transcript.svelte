@@ -4,7 +4,6 @@
 </script>
 
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import CalendarClock from '@lucide/svelte/icons/calendar-clock'
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
   import Download from '@lucide/svelte/icons/download'
@@ -45,6 +44,7 @@
     type AgentLive,
     type TurnItem,
   } from '../model/transcript.js'
+  import FileLink from './FileLink.svelte'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import type { AttachmentRef } from '@kodama/agents/events'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
@@ -130,7 +130,7 @@
     const row = {
       inputs,
       view: toolView(item, ...inputs),
-      files: progress?.state === 'done' ? createdFiles(item.name, progress.result) : [],
+      files: progress?.state === 'done' ? createdFiles(item.name, item.args, progress.result) : [],
     }
     rows.set(item, row)
     return row
@@ -278,14 +278,13 @@
 })}
   {item.text}{#each item.attachments ?? [] as file (file)}
     {#if file.artifactId && agentId}
-      <a
-        href={resolve('/api/agents/[id]/files/[file]', { id: agentId, file: file.artifactId })}
-        download={file.filename}
+      <FileLink
+        {agentId}
+        file={{ artifactId: file.artifactId, filename: file.filename }}
         class="flex items-center gap-1.5 text-sm underline-offset-4 hover:underline pointer-coarse:min-h-11"
       >
         <Paperclip class="size-4 shrink-0" aria-hidden="true" />{file.filename}
-        <span class="sr-only">をダウンロード</span>
-      </a>
+      </FileLink>
     {:else}
       <span class="flex items-center gap-1.5 text-sm">
         <Paperclip class="size-4 shrink-0" aria-hidden="true" />{file.filename}
@@ -415,10 +414,9 @@
         {@const row = rowOf(item, progress)}
         <ToolCall class="w-full max-w-message" name={toolName} {...row.view} />
         {#each agentId ? row.files : [] as file (file.artifactId)}
-          <a
-            href={resolve('/api/agents/[id]/files/[file]', { id: agentId, file: file.artifactId })}
-            download={file.filename}
-            title={file.filename}
+          <FileLink
+            {agentId}
+            {file}
             class={cn(
               buttonVariants({ variant: 'secondary', size: 'sm' }),
               'max-w-full gap-1.5 self-start sm:max-w-message',
@@ -426,8 +424,7 @@
           >
             <Download class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
             <span class="truncate">{file.filename}</span>
-            <span class="sr-only">をダウンロード</span>
-          </a>
+          </FileLink>
         {/each}
         {@const created = createdAgent(item)}
         {#if created}

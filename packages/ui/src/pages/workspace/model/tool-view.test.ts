@@ -270,13 +270,13 @@ describe('built-in results', () => {
   })
 })
 
-test('lists only the files a tool call made', () => {
-  const file = { artifactId: 'id', filename: 'a.csv', size: 1 }
-  const made = [{ artifactId: 'id', filename: 'a.csv' }]
-  expect(createdFiles('create_artifact', JSON.stringify(file))).toEqual(made)
-  expect(createdFiles('execute_code', JSON.stringify({ result: 1, files: [file, {}] }))).toEqual(
-    made,
-  )
-  expect(createdFiles('list_artifacts', JSON.stringify([file]))).toEqual([])
-  expect(createdFiles('execute_code', 'code_disabled')).toEqual([])
+test('lists only the files a tool call saved', () => {
+  const file = { artifactId: agentId, filename: 'a.csv', size: 1 }
+  const made = [{ artifactId: agentId, filename: 'a.csv' }]
+  const output = JSON.stringify({ result: 1, files: [file, file, { ...file, artifactId: '../x' }] })
+  expect(createdFiles('create_artifact', {}, JSON.stringify(file))).toEqual(made)
+  expect(createdFiles('execute_code', { files: [] }, output)).toEqual(made)
+  expect(createdFiles('execute_code', {}, output)).toEqual([])
+  expect(createdFiles('list_artifacts', {}, JSON.stringify([file]))).toEqual([])
+  expect(createdFiles('execute_code', { files: [] }, 'code_disabled')).toEqual([])
 })

@@ -179,7 +179,9 @@
       userEntry(1, 'この一覧を月ごとに集計して', undefined, [
         { artifactId: noteFile, filename: '売上一覧.csv', size: 2048 },
       ]),
-      assistantEntry(2, [block.toolCall('sum', 'execute_code', { code: 'export default run' })]),
+      assistantEntry(2, [
+        block.toolCall('sum', 'execute_code', { code: 'export default run', files: [] }),
+      ]),
       toolResultEntry(
         3,
         'sum',
