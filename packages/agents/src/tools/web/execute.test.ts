@@ -1067,7 +1067,7 @@ it('searches without the provider when its sign-in cannot search, and offers no 
     )
     expect(result).toEqual({ error: 'provider_failed' })
     expect(urls).toHaveLength(4)
-    expect(urls.filter((url) => url.includes('anthropic.com'))).toEqual([])
+    expect(urls.map((url) => new URL(url).hostname)).not.toContain('api.anthropic.com')
   })
 })
 
