@@ -543,6 +543,9 @@ export function stopWorkspaceTurns(
     if (input.turnId !== undefined) {
       const target = workspaceTurnById(db, input.turnId)
       if (target === undefined) throw new TypeError(`Unknown workspace turn: ${input.turnId}`)
+      if (target.state !== 'pending' && target.state !== 'running') {
+        return { stoppedTurnIds: [], turns: [] }
+      }
       const targets = queries.listWorkspaceTurnsByMessage
         .runSync(db.sql, { messageId: target.messageId })
         .map(parseTurn)
@@ -778,10 +781,11 @@ export function completeWorkspaceTurn(
 export function workspacePromptMessages(
   db: LocalDb,
   upToSeq: number,
+  triggerMessageId: string,
   limit: number,
 ): WorkspaceMessageRecord[] {
   const messages = queries.listWorkspaceMessagesUpTo
-    .runSync(db.sql, { upToSeq, limit })
+    .runSync(db.sql, { upToSeq, triggerMessageId, limit })
     .map(parseMessage)
     .reverse()
   const seqById = new Map(messages.map((message) => [message.messageId, message.seq]))

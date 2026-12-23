@@ -64,6 +64,20 @@ async function nextSummaryFor(
   }
 }
 
+async function resetWorkspaces(): Promise<void> {
+  const rows = await management
+    .prepare('SELECT workspace_id AS workspaceId FROM workspaces')
+    .all<{ workspaceId: string }>()
+  for (const row of rows.results) {
+    try {
+      await exports.default.stopWorkspace(row.workspaceId, {})
+    } catch {
+      continue
+    }
+  }
+  await management.prepare('DELETE FROM workspaces').run()
+}
+
 async function hasStorage(name: string): Promise<boolean> {
   const id = env.AGENTS.idFromName(name)
   return (await listDurableObjectIds(env.AGENTS)).some((listed) => listed.equals(id))
@@ -77,9 +91,7 @@ function rejection(promise: Promise<unknown>): Promise<string> {
 }
 
 describe('workspace lifecycle RPC', () => {
-  beforeEach(async () => {
-    await management.prepare('DELETE FROM workspaces').run()
-  })
+  beforeEach(resetWorkspaces)
 
   it('creates, updates, changes members, archives and restores with stable IDs', async () => {
     await seedOnce()
@@ -441,9 +453,7 @@ describe('workspace lifecycle RPC', () => {
 })
 
 describe('workspace messages and turns RPC', () => {
-  beforeEach(async () => {
-    await management.prepare('DELETE FROM workspaces').run()
-  })
+  beforeEach(resetWorkspaces)
 
   async function setup(members: 'single' | 'pair') {
     await seedOnce()
@@ -1429,6 +1439,43 @@ describe('workspace messages and turns RPC', () => {
           .filter((turn) => turn.messageId === sent.message.messageId)
           .map((turn) => turn.state),
       ).toEqual(['cancelled', 'cancelled'])
+    } finally {
+      held.resolve(textResponse('Late'))
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('treats a delayed stop of an already settled turn as a no-op for retries', async () => {
+    const { first, workspace } = await setup('pair')
+    const held = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'stale-stop-send',
+        content: 'Answer once',
+        mentions: [first],
+      })
+      const firstTurn = sent.turns[0]
+      if (firstTurn === undefined) throw new Error('Missing turn')
+      await expect
+        .poll(async () => {
+          const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+          return timeline.turns.find((turn) => turn.turnId === firstTurn.turnId)?.state
+        })
+        .toBe('running')
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId: firstTurn.turnId })
+      const retried = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+        requestId: 'stale-stop-retry',
+        turnId: firstTurn.turnId,
+      })
+      const oldStop = await exports.default.stopWorkspace(workspace.workspaceId, {
+        turnId: firstTurn.turnId,
+      })
+      expect(oldStop.stoppedTurnIds).toEqual([])
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      const retryState = timeline.turns.find((turn) => turn.turnId === retried.turn.turnId)?.state
+      expect(retryState === 'pending' || retryState === 'running').toBe(true)
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId: retried.turn.turnId })
     } finally {
       held.resolve(textResponse('Late'))
       vi.restoreAllMocks()
