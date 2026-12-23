@@ -637,6 +637,10 @@ export function formatToolDisplayName(name: string, mcpTools?: McpToolDisplayMap
   return TOOL_LABELS.get(name) ?? name
 }
 
+export function isBuiltinTool(name: string): boolean {
+  return TOOL_LABELS.has(name)
+}
+
 export function formatToolActivity(name: string, mcpTools?: McpToolDisplayMap): string {
   const label = formatToolDisplayName(name, mcpTools)
   return TOOL_LABELS.has(name) ? `${label}中` : `${label} を実行中`

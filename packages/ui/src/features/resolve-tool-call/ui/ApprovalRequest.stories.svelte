@@ -170,6 +170,53 @@
 />
 
 <Story
+  name="Change another agent"
+  asChild
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText(/ウェブページの取得: 確認なしで実行/)).toBeVisible()
+    await expect(canvas.getByText(/「未対応のプルリクエストをまとめる」/)).toBeVisible()
+    await expect(canvas.queryByText(/expectedVersion|web_fetch|0192ab34/)).toBeNull()
+  }}
+>
+  <div class="flex flex-col gap-3">
+    <ApprovalRequest
+      call={{
+        ...pendingApproval,
+        approvalId: 'approval-config',
+        toolName: 'update_agent_config',
+        reason:
+          'ほかのエージェントを変更するため、承認が必要です。research の設定を更新（ツール構成・ツール確認ポリシー）: 調査のたびに確認が続いているため',
+        argumentsJson: JSON.stringify({
+          target: '0192ab34',
+          expectedVersion: 4,
+          reason: '調査のたびに確認が続いているため',
+          tools: ['web_search', 'web_fetch', 'execute_code'],
+          toolPolicy: { web_fetch: 'allow', execute_code: 'ask' },
+        }),
+      }}
+      onresolve={noop}
+    />
+    <ApprovalRequest
+      call={{
+        ...pendingApproval,
+        approvalId: 'approval-schedule',
+        toolName: 'manage_agent_schedule',
+        reason:
+          'ほかのエージェントを変更するため、承認が必要です。research の定期実行を変更: 朝に読めるようにするため（対象の予約「未対応のプルリクエストをまとめる」）',
+        argumentsJson: JSON.stringify({
+          target: '0192ab34',
+          operation: 'edit',
+          taskId: '0192ab34-task',
+          reason: '朝に読めるようにするため',
+          schedule: { kind: 'cron', expression: '0 8 * * 1-5', timezone: 'Asia/Tokyo' },
+        }),
+      }}
+      onresolve={noop}
+    />
+  </div>
+</Story>
+
+<Story
   name="Read only"
   args={{
     call: { ...pendingApproval, grantTarget: pendingApproval.toolName },

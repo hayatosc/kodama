@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vite-plus/test'
 import {
-  argumentFields,
+  approvalFields,
   bulkApprovable,
   creationProposal,
   formatArguments,
@@ -9,19 +9,73 @@ import {
 } from './approval.js'
 import type { DeferredCallView } from '@kodama/agents/protocol'
 
-test('lists every argument, keeping text as written and nested values intact', () => {
+const shown = (toolName: string, input: unknown) =>
+  approvalFields({ toolName, argumentsJson: JSON.stringify(input) })
+
+test('lists every argument of an external tool, keeping names and values as sent', () => {
   expect(
-    argumentFields(
-      '{"title":"一行目\\n二行目","draft":false,"tags":["a","b"],"mixed":["a",1],"note":null}',
-    ),
-  ).toEqual([
-    { name: 'title', value: '一行目\n二行目' },
-    { name: 'draft', value: 'false' },
-    { name: 'tags', value: 'a\nb' },
-    { name: 'mixed', value: '[\n  "a",\n  1\n]' },
-    { name: 'note', value: 'null' },
+    shown('mcp_docs_update', {
+      title: '一行目\n二行目',
+      draft: false,
+      tags: ['a', 'b'],
+      mixed: ['a', 1],
+      note: null,
+      target: 'main',
+      revision: 3,
+    }),
+  ).toEqual({
+    fields: [
+      { name: 'title', value: '一行目\n二行目' },
+      { name: 'draft', value: 'false' },
+      { name: 'tags', value: 'a\nb' },
+      { name: 'mixed', value: '[\n  "a",\n  1\n]' },
+      { name: 'note', value: 'null' },
+      { name: 'target', value: 'main' },
+      { name: 'revision', value: '3' },
+    ],
+    refers: false,
+  })
+  for (const argumentsJson of ['not json', '[]', '"text"'])
+    expect(approvalFields({ toolName: 'execute_code', argumentsJson }).fields).toEqual([])
+})
+
+test('writes a built-in tool in words, without internal references', () => {
+  expect(
+    shown('update_agent_config', {
+      target: '0192ab',
+      expectedVersion: 4,
+      reason: '調査に使う',
+      tools: ['web_search', 'execute_code'],
+      toolPolicy: { web_fetch: 'allow', execute_code: 'ask' },
+    }),
+  ).toEqual({
+    fields: [
+      { name: '理由', value: '調査に使う' },
+      { name: '使えるツール', value: 'ウェブ検索\nコードの実行' },
+      {
+        name: 'ツールごとの確認',
+        value: 'ウェブページの取得: 確認なしで実行\nコードの実行: 毎回確認',
+      },
+    ],
+    refers: true,
+  })
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const when = (schedule: unknown) =>
+    shown('schedule_task', { schedule }).fields.find(({ name }) => name === '日時')?.value
+  expect(when({ kind: 'cron', expression: '0 9 * * 1-5', timezone })).toBe('平日 09:00')
+  expect(when({ kind: 'once', delay_seconds: 3600 })).toBe('1時間後に1回')
+  expect(when({ kind: 'interval', every_seconds: 1800 })).toBe('30分ごと')
+  expect(when({ kind: 'interval', every_seconds: 60, extra: 1 })).toContain('"extra": 1')
+})
+
+test('keeps built-in arguments it has no words for', () => {
+  expect(shown('remember', { content: '本文', later: { a: 1 } }).fields).toEqual([
+    { name: '内容', value: '本文' },
+    { name: 'later', value: '{\n  "a": 1\n}' },
   ])
-  for (const input of ['not json', '[]', '"text"']) expect(argumentFields(input)).toEqual([])
+  expect(shown('manage_agent_schedule', { operation: 'explode' }).fields).toEqual([
+    { name: '操作', value: 'explode' },
+  ])
 })
 
 test('groups only pending calls that need no individual choice', () => {

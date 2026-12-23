@@ -50,6 +50,9 @@ import {
 } from './permissions.service.ts'
 import type { chatRecorder } from './runtime/chat-archive.ts'
 import { CONFIG_VERSION_KEY, toolSettings } from './runtime/config-apply.ts'
+import { artifactRow } from './local-db/artifacts.repository.ts'
+import { getReservation } from './local-db/scheduled-tasks.repository.ts'
+import { shortTitle } from '../lib/tool-output.ts'
 import { attachmentExtension } from './runtime/attachments.ts'
 import { backgroundContextExtension } from './runtime/background-context.ts'
 import { chatDiagnosticsExtension } from './runtime/diagnostics.ts'
@@ -72,6 +75,30 @@ export interface PermissionWiringDeps {
   serial: <T>(operation: () => Promise<T>) => Promise<T>
   recordChat: ReturnType<typeof chatRecorder>
   toolSettings: () => Promise<AgentSettings | undefined>
+}
+
+async function ownSubject(
+  deps: Pick<PermissionWiringDeps, 'env' | 'local'>,
+  toolName: string,
+  args: unknown,
+): Promise<string | undefined> {
+  if (typeof args !== 'object' || args === null) return undefined
+  if (toolName === 'cancel_scheduled_task' || toolName === 'update_scheduled_task') {
+    if (!('task_id' in args) || typeof args.task_id !== 'string') return undefined
+    const task = getReservation(await deps.local(), args.task_id)
+    return task && `対象の予約は「${shortTitle(task.instruction)}」です。`
+  }
+  if (toolName === 'read_artifact' || toolName === 'delete_artifact') {
+    if (!('artifactId' in args) || typeof args.artifactId !== 'string') return undefined
+    const file = artifactRow(await deps.local(), args.artifactId)
+    return file && `対象のファイルは「${file.filename}」です。`
+  }
+  if (toolName === 'read_agent_transcript') {
+    if (!('target' in args) || typeof args.target !== 'string') return undefined
+    const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), args.target)
+    return `「${target.displayName}」の会話を確認します。`
+  }
+  return undefined
 }
 
 export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps {
@@ -103,6 +130,8 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
               : `「${target.displayName}」に依頼します。`,
         }
       }
+      const subject = await ownSubject(deps, toolName, args)
+      if (subject) return { binding: '', detail: subject }
       if (isFleetMutationTool(toolName)) {
         return checkFleetMutation(deps.env, deps.agentId(), toolName, args, String(api.taskId))
       }

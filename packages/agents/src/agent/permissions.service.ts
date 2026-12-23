@@ -355,7 +355,9 @@ export function wrapToolWithPermissions(
       if (check?.committed === true) return run(true)
       if (automatic && !check?.elevation) return run(false)
       const base = check?.elevation
-        ? '作成すると利用できる機能や外部連携が増えるため、承認が必要です。'
+        ? tool.name === 'create_agent'
+          ? '作成すると利用できる機能や外部連携が増えるため、承認が必要です。'
+          : 'ほかのエージェントを変更するため、承認が必要です。'
         : policy === 'ask'
           ? '実行前に毎回確認する設定です。'
           : '影響の大きい操作のため、自動実行の設定でも承認が必要です。'

@@ -11,7 +11,7 @@
   import * as RadioGroup from '#shared/ui/radio-group/index.js'
   import {
     APPROVAL_STATE_WORDS,
-    argumentFields,
+    approvalFields,
     formatArguments,
     formatDeadline,
     PERMISSIONS,
@@ -62,7 +62,7 @@
       detail: 'エージェントの設定を変更するまで、内容が変わっても確認しません。',
     },
   ] as const
-  const fields = $derived(argumentFields(call.argumentsJson))
+  const { fields, refers } = $derived(approvalFields(call))
   let deciding = $state<ResolveDeferredCallRequest['decision']>()
   const locked = $derived(readOnly || deciding !== undefined)
 
@@ -113,7 +113,7 @@
       </span>{#if call.state === 'pending'}には承認が必要です{/if}
     </span>
   </h3>
-  {#if message === undefined && !call.grantTarget && !call.toolName.startsWith('mcp_')}
+  {#if message === undefined && (!call.grantTarget || refers) && !call.toolName.startsWith('mcp_')}
     <p class="text-sm wrap-anywhere text-muted-foreground">{call.reason}</p>
   {/if}
   {#snippet argumentsBlock()}
@@ -165,7 +165,7 @@
         </div>
       {/each}
     </dl>
-  {:else if formatArguments(call.argumentsJson) !== '{}'}
+  {:else if !refers && formatArguments(call.argumentsJson) !== '{}'}
     {@render argumentsBlock()}
   {/if}
   {#if call.state === 'pending'}

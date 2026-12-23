@@ -101,6 +101,61 @@ describe('fleet tools', () => {
     ).rejects.toThrow('Cannot grant fleet-management tool')
   })
 
+  it('names the reservation and the reason when asking to change another agent', async () => {
+    const target = await newAgentId()
+    const { agentId } = await exports.default.createAgentFromPreset({
+      requestId: crypto.randomUUID(),
+      presetId: 'agent-architect',
+      timezone: 'UTC',
+    })
+    const { taskId } = await env.AGENTS.getByName(target).manageScheduledTask({
+      sourceKey: 'seed-report',
+      operation: 'create',
+      schedule: { kind: 'interval', every_seconds: 3600 },
+      instruction: 'Summarize the open pull requests',
+    })
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'manage_agent_schedule',
+        arguments: { target, operation: 'pause', taskId, reason: 'Too frequent' },
+      }),
+    )
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, { requestId, content: 'Pause it' })
+    await waitForAnswer(agentId, requestId)
+    const [pending] = await exports.default.deferredCalls(agentId)
+    expect(pending?.reason).toContain('ほかのエージェントを変更するため')
+    expect(pending?.reason).toContain('一時停止: Too frequent')
+    expect(pending?.reason).toContain('「Summarize the open pull requests」')
+  })
+
+  it('names the file an agent asks to delete', async () => {
+    const id = await newAgentId()
+    const config = await exports.default.getConfig(id)
+    await exports.default.updateConfig(id, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: config.version,
+      settings: {
+        ...config.settings,
+        tools: ['delete_artifact'],
+        toolPolicy: { delete_artifact: 'ask' },
+      },
+    })
+    const { artifactId } = await env.AGENTS.getByName(id).uploadArtifact({
+      filename: '集計.csv',
+      mediaType: 'text/csv',
+      bytes: new TextEncoder().encode('a,b'),
+    })
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'delete_artifact', arguments: { artifactId } }),
+    )
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(id, { requestId, content: 'Delete it' })
+    await waitForAnswer(id, requestId)
+    const [pending] = await exports.default.deferredCalls(id)
+    expect(pending?.reason).toContain('対象のファイルは「集計.csv」です。')
+  })
+
   it('applies only selected instruction additions once and verifies the saved config', async () => {
     const target = await newAgentId()
     const { agentId } = await exports.default.createAgentFromPreset({

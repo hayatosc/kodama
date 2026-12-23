@@ -10,6 +10,7 @@ import type { AgentEnv } from '../env.ts'
 type FleetEnv = ManagementEnv & Pick<AgentEnv, 'MEMORY_DB' | 'ARCHIVE'>
 import { sha256Hex } from '../lib/hash.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
+import { shortTitle } from '../lib/tool-output.ts'
 import { searchHistory } from '../memory/archive/history.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import { readSkill, visibleSkills, writeSkill } from '../memory/store/skills.service.ts'
@@ -403,6 +404,14 @@ export async function checkFleetMutation(
   }
   if (toolName === 'manage_agent_schedule') {
     const plan = await planManageSchedule(env, callerId, args, taskId)
+    const managedId = plan.input.taskId
+    if (managedId !== undefined) {
+      const { tasks } = await env.AGENTS.getByName(plan.row.objectName).scheduledTasks({
+        state: 'open',
+      })
+      const task = tasks.find((item) => item.taskId === managedId)
+      if (task) plan.detail += `（対象の予約「${shortTitle(task.instruction)}」）`
+    }
     return { detail: plan.detail, binding: plan.binding, committed: false, elevation: true }
   }
   throw new TypeError(`Unknown fleet mutation tool: ${toolName}`)
