@@ -197,12 +197,12 @@ function lineColumn(source, offset) {
 
 const parsed = new Map()
 
-function templateOf(source, filename) {
+function componentOf(source, filename) {
   const known = parsed.get(filename)
-  if (known?.source === source) return known.fragment
-  const { fragment } = parse(source, { modern: true })
-  parsed.set(filename, { source, fragment })
-  return fragment
+  if (known?.source === source) return known.root
+  const root = parse(source, { modern: true })
+  parsed.set(filename, { source, root })
+  return root
 }
 
 function templateRule(description, message, matches) {
@@ -213,7 +213,8 @@ function templateRule(description, message, matches) {
         Program(program) {
           if (!context.filename.endsWith('.svelte')) return
           const source = readFileSync(context.filename, 'utf8')
-          if (!isFirstScript(source, context.sourceCode.text)) return
+          const root = componentOf(source, context.filename)
+          if (!isFirstScript(source, root, context.sourceCode.text)) return
           const visit = (node) => {
             if (matches(node)) {
               context.report({
@@ -223,18 +224,16 @@ function templateRule(description, message, matches) {
             }
             for (const child of childrenOf(node)) visit(child)
           }
-          visit(templateOf(source, context.filename))
+          visit(root.fragment)
         },
       }
     },
   }
 }
 
-function isFirstScript(source, script) {
-  const open = /<script\b(?:"[^"]*"|'[^']*'|[^'">])*>/.exec(source)
-  if (!open) return false
-  const body = source.slice(open.index + open[0].length)
-  return body.trimStart().startsWith(script.trimStart())
+function isFirstScript(source, { module, instance }, text) {
+  const [first] = [module, instance].filter(isNode).sort((a, b) => a.start - b.start)
+  return first !== undefined && source.slice(first.start, first.end).includes(text)
 }
 
 function isInterpolatedStyle(attribute) {
