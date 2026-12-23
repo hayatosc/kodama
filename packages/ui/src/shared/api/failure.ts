@@ -35,18 +35,51 @@ const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 const JAPANESE_CHAR_PATTERN = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u
 const FALLBACK_FAILURE_MESSAGE = '時間をおいてもう一度お試しください。'
 
+function providerStatus(status: string): string {
+  return String.raw`(?:API error\s*\(${status}\)|^${status}(?::|\s)|"code"\s*:\s*${status}\b)`
+}
+
 const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [
-    /(?:API error\s*\(401\)|\binvalid_api_key\b|Incorrect API key provided)/i,
+    /insufficient_quota|exceeded your current quota|credit balance is too low|insufficient (?:balance|credits)|out of budget/i,
+    'プロバイダーの残高か利用枠が足りません。契約と支払いの状況を確認してください。',
+  ],
+  [
+    new RegExp(providerStatus('402'), 'i'),
+    'プロバイダーの残高か利用枠が足りません。契約と支払いの状況を確認してください。',
+  ],
+  [
+    /usage_limit_(?:reached|exceeded)|usage limit reached|allowance reached/i,
+    'プランの利用上限に達しました。上限が戻るまで待つか、別のモデルに切り替えてください。',
+  ],
+  [
+    new RegExp(
+      `${providerStatus('413')}|prompt is too long|exceeds the context window|maximum context length|maximum prompt length|input token count.*exceeds|context_length_exceeded`,
+      'i',
+    ),
+    '内容が長すぎて、このモデルでは処理できませんでした。文章や添付を減らしてやり直してください。',
+  ],
+  [
+    new RegExp(
+      `${providerStatus('401')}|\\binvalid_api_key\\b|Incorrect API key provided|API key not valid`,
+      'i',
+    ),
     'プロバイダーの認証に失敗しました。設定の「認証情報」を確認してください。',
   ],
   [
-    /API error\s*\(403\)/i,
+    new RegExp(providerStatus('403'), 'i'),
     'このモデルを利用する権限がありません。モデルと認証情報を確認してください。',
   ],
-  [/API error\s*\(429\)/i, 'プロバイダーの利用上限に達しました。時間をおいてやり直してください。'],
   [
-    /API error\s*\(5\d\d\)/i,
+    new RegExp(`${providerStatus('404')}|\\bmodel_not_found\\b`, 'i'),
+    'このモデルは見つからないか、提供が終わっています。別のモデルを選んでください。',
+  ],
+  [
+    new RegExp(`${providerStatus('429')}|\\brate_limit_(?:error|exceeded)\\b`, 'i'),
+    'プロバイダーの利用上限に達しました。時間をおいてやり直してください。',
+  ],
+  [
+    new RegExp(`${providerStatus('5\\d\\d')}|\\boverloaded_error\\b`, 'i'),
     'プロバイダーが応答できませんでした。時間をおいてやり直してください。',
   ],
   [
@@ -88,6 +121,12 @@ export function formatFailureReason(failure: unknown): string {
     return FALLBACK_FAILURE_MESSAGE
   }
   return raw
+}
+
+/** The first sentence alone, for a failure that is already being retried. */
+export function formatFailureCause(failure: unknown): string | undefined {
+  const reason = formatFailureReason(failure)
+  return reason === FALLBACK_FAILURE_MESSAGE ? undefined : /^[^。]*。?/u.exec(reason)?.[0]
 }
 
 export function isServiceRefusal(failure: unknown): boolean {

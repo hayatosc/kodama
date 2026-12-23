@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { formatFailureReason, isRefused, isServiceRefusal, reasonOf } from './failure.js'
+import {
+  formatFailureCause,
+  formatFailureReason,
+  isRefused,
+  isServiceRefusal,
+  reasonOf,
+} from './failure.js'
 
 describe('isServiceRefusal', () => {
   it('treats validation and coded refusals as decided', () => {
@@ -103,4 +109,26 @@ describe('formatFailureReason', () => {
     ).toBe('時間をおいてもう一度お試しください。')
     expect(formatFailureReason(new Error('すでに登録されています'))).toBe('すでに登録されています')
   })
+})
+
+it.each([
+  ['401 {"type":"error","error":{"type":"authentication_error"}}', '認証に失敗しました'],
+  ['400: {"message":"API key not valid. Please pass a valid API key."}', '認証に失敗しました'],
+  ['xai API error (403): {"error":"permission"}', '権限がありません'],
+  ['404: {"error":{"code":"model_not_found"}}', '別のモデルを選んで'],
+  ['402: {"error":{"message":"Insufficient Balance"}}', '残高か利用枠が足りません'],
+  ['OpenAI API error (429): {"code":"insufficient_quota"}', '残高か利用枠が足りません'],
+  ['429 {"error":{"type":"rate_limit_error"}}', '時間をおいて'],
+  ['429: {"type":"usage_limit_reached"}', 'プランの利用上限'],
+  ['400 {"error":{"message":"prompt is too long: 213462 tokens"}}', '内容が長すぎて'],
+  ['{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}', '時間をおいて'],
+  ['529 {"error":{"type":"overloaded_error"}}', '応答できませんでした'],
+  ['{"type":"error","error":{"type":"overloaded_error"}}', '応答できませんでした'],
+])('explains the provider failure %s', (raw, words) => {
+  expect(formatFailureReason(new Error(raw))).toContain(words)
+})
+
+it('gives only the cause while a failure is being retried', () => {
+  expect(formatFailureCause('529 overloaded')).toBe('プロバイダーが応答できませんでした。')
+  expect(formatFailureCause('Connection error.')).toBeUndefined()
 })
