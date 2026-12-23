@@ -29,11 +29,6 @@ const preview: Preview = {
     backgrounds: { disable: true },
     layout: 'centered',
     a11y: { test: 'error' },
-    options: {
-      storySort: {
-        order: ['Introduction', 'Foundations', 'Primitives', 'Patterns', 'Kodama', 'Screens'],
-      },
-    },
   },
 }
 

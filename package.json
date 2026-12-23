@@ -21,7 +21,7 @@
     "@informalsystems/quint": "0.35.0",
     "@rsvelte/oxlint-plugin": "0.2.6",
     "@types/node": "^26.6.12",
-    "tsrs": "7.1.0-rc.5",
+    "tsrs": "7.1.0",
     "typescript": "7.1.2",
     "vite-plus": "catalog:"
   },
