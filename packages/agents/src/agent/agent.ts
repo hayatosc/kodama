@@ -130,6 +130,8 @@ import type {
   SubmissionStatus,
 } from '../protocol.ts'
 import { openLocalDb } from './local-db/local.ts'
+import { runWorkspaceReply } from './workspace/reply.ts'
+import type { WorkspaceReplyRequest, WorkspaceReplyResponse } from './workspace/types.ts'
 import {
   mcpCatalogNotices,
   mcpCredentialNotice,
@@ -228,6 +230,7 @@ export class Agent extends DurableObject<AgentEnv> {
   readonly #serial = serialQueue()
   readonly #statusSerial = serialQueue()
   readonly #watching = new Set<TaskId>()
+  readonly #workspaceReplies = new Map<string, AbortController>()
   #admissions = 0
   #pruning: Promise<PruneOutcome> | undefined
   #archivingChat: Promise<void> | undefined
@@ -1333,6 +1336,33 @@ export class Agent extends DurableObject<AgentEnv> {
         throw new Error('Invalid extraction source')
       return applyOperation(memoryDb(this.env.MEMORY_DB), context, operation)
     })
+  }
+
+  async workspaceReply(request: WorkspaceReplyRequest): Promise<WorkspaceReplyResponse> {
+    const controller = new AbortController()
+    this.#workspaceReplies.set(request.turnId, controller)
+    try {
+      return await runWorkspaceReply(
+        {
+          env: this.env,
+          storage: this.ctx.storage,
+          agentId: () => this.#agentId(),
+          local: () => this.#local,
+          credentials: this.#credentials,
+          refusal: this.#refusal,
+        },
+        request,
+        controller.signal,
+      )
+    } finally {
+      if (this.#workspaceReplies.get(request.turnId) === controller) {
+        this.#workspaceReplies.delete(request.turnId)
+      }
+    }
+  }
+
+  async cancelWorkspaceReply(turnId: string): Promise<void> {
+    this.#workspaceReplies.get(turnId)?.abort()
   }
 
   async usageSince(after: number, limit: number): Promise<UsagePage> {
