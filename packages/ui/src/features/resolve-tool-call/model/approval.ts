@@ -1,7 +1,7 @@
 import * as v from 'valibot'
 import { ACTIVITY_STATUS_WORDS } from '#entities/activity/index.js'
 import { AvatarChoiceSchema } from '#entities/agent/index.js'
-import { formatToolDisplayName, isBuiltinTool } from '#shared/lib/mcp.js'
+import { formatToolDisplayName, isBuiltinTool, type McpToolDisplayMap } from '#shared/lib/mcp.js'
 import { isRecord } from '#shared/lib/record.js'
 import { formatRule } from '#shared/lib/schedule.js'
 import type { AgentPermissions, AvatarChoice, DeferredCallView } from '@kodama/agents/protocol'
@@ -71,7 +71,7 @@ export function formatArguments(argumentsJson: string): string {
 }
 
 const REFERENCES = new Set(['target', 'taskId', 'task_id', 'artifactId'])
-const INTERNAL = new Set(['expectedVersion', 'expectedRevision', 'revision', 'slug'])
+const INTERNAL = new Set(['expectedVersion', 'expectedRevision', 'revision'])
 
 const FIELD_LABELS: Record<string, string> = {
   action: '操作',
@@ -98,6 +98,7 @@ const FIELD_LABELS: Record<string, string> = {
   schedule: '日時',
   sessionMode: '会話',
   session_mode: '会話',
+  slug: '作業の識別名',
   status: '状態',
   summary: '要約',
   systemPrompt: '指示文',
@@ -187,15 +188,20 @@ function formatMoment(value: string): string {
   return Number.isNaN(at.getTime()) ? value : `${at.getFullYear()}/${formatDeadline(at.getTime())}`
 }
 
-function builtinText(name: string, value: unknown): string {
+function distinctToolName(name: string, mcpTools?: McpToolDisplayMap): string {
+  const label = formatToolDisplayName(name, mcpTools)
+  return label === name || isBuiltinTool(name) || mcpTools?.[name] ? label : `${label}（${name}）`
+}
+
+function builtinText(name: string, value: unknown, mcpTools?: McpToolDisplayMap): string {
   if (name === 'schedule') return scheduleText(value) ?? argumentText(value)
   if (name === 'tools' && Array.isArray(value) && value.every((item) => typeof item === 'string'))
-    return value.map((item) => formatToolDisplayName(item)).join('\n')
+    return value.map((item) => distinctToolName(item, mcpTools)).join('\n')
   if (name === 'toolPolicy' && isRecord(value))
     return Object.entries(value)
       .map(
         ([tool, policy]) =>
-          `${formatToolDisplayName(tool)}: ${POLICY_WORDS[String(policy)] ?? String(policy)}`,
+          `${distinctToolName(tool, mcpTools)}: ${POLICY_WORDS[String(policy)] ?? String(policy)}`,
       )
       .join('\n')
   if (name === 'artifactIds' && Array.isArray(value)) return `${value.length}件`
@@ -203,7 +209,10 @@ function builtinText(name: string, value: unknown): string {
   return word ?? argumentText(value)
 }
 
-export function approvalFields(call: Pick<DeferredCallView, 'toolName' | 'argumentsJson'>): {
+export function approvalFields(
+  call: Pick<DeferredCallView, 'toolName' | 'argumentsJson'>,
+  mcpTools?: McpToolDisplayMap,
+): {
   fields: { name: string; value: string }[]
   refers: boolean
 } {
@@ -225,7 +234,7 @@ export function approvalFields(call: Pick<DeferredCallView, 'toolName' | 'argume
       .filter(([name]) => !REFERENCES.has(name) && !INTERNAL.has(name))
       .map(([name, value]) => ({
         name: FIELD_LABELS[name] ?? name,
-        value: builtinText(name, value),
+        value: builtinText(name, value, mcpTools),
       })),
     refers: entries.some(([name]) => REFERENCES.has(name)),
   }

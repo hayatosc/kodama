@@ -319,6 +319,7 @@
     {:else}
       <ApprovalRequest
         {call}
+        {mcpTools}
         toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
         recipientName={resolveTarget(agents, call.targetAgentId)?.displayName}
         {readOnly}

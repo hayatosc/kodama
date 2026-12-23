@@ -2,7 +2,7 @@
   import Shield from '@lucide/svelte/icons/shield'
   import ShieldQuestionMark from '@lucide/svelte/icons/shield-question-mark'
   import { AvatarPicker, avatarFrom } from '#entities/agent/index.js'
-  import { formatToolDisplayName } from '#shared/lib/mcp.js'
+  import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import * as Accordion from '#shared/ui/accordion/index.js'
@@ -30,6 +30,7 @@
     call,
     toolLabel,
     recipientName,
+    mcpTools,
     readOnly = false,
     onresolve,
     class: className,
@@ -37,6 +38,7 @@
     call: DeferredCallView
     toolLabel?: string
     recipientName?: string
+    mcpTools?: McpToolDisplayMap | undefined
     readOnly?: boolean
     onresolve: (
       decision: ResolveDeferredCallRequest['decision'],
@@ -62,7 +64,7 @@
       detail: 'エージェントの設定を変更するまで、内容が変わっても確認しません。',
     },
   ] as const
-  const { fields, refers } = $derived(approvalFields(call))
+  const { fields, refers } = $derived(approvalFields(call, mcpTools))
   let deciding = $state<ResolveDeferredCallRequest['decision']>()
   const locked = $derived(readOnly || deciding !== undefined)
 

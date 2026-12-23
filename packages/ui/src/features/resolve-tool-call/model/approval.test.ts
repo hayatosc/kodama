@@ -68,6 +68,22 @@ test('writes a built-in tool in words, without internal references', () => {
   expect(when({ kind: 'interval', every_seconds: 60, extra: 1 })).toContain('"extra": 1')
 })
 
+test('never shows two different external tools, or the task being written, as the same text', () => {
+  const [first, second] = ['a', 'b'].map((c) => `mcp_${c.repeat(20)}_${c.repeat(20)}`)
+  const input = { tools: [first, second], toolPolicy: { [String(second)]: 'allow' } }
+  const names = (map?: Parameters<typeof approvalFields>[1]) =>
+    approvalFields({ toolName: 'update_agent_config', argumentsJson: JSON.stringify(input) }, map)
+      .fields
+  expect(names({ [String(first)]: { serverName: 'GitHub', remoteName: 'merge' } })).toEqual([
+    { name: '使えるツール', value: `GitHub / merge\nMCP ツール（${second}）` },
+    { name: 'ツールごとの確認', value: `MCP ツール（${second}）: 確認なしで実行` },
+  ])
+  expect(shown('task_write', { slug: 'release-plan', revision: 2, title: '準備' }).fields).toEqual([
+    { name: '作業の識別名', value: 'release-plan' },
+    { name: 'タイトル', value: '準備' },
+  ])
+})
+
 test('keeps built-in arguments it has no words for', () => {
   expect(shown('remember', { content: '本文', later: { a: 1 } }).fields).toEqual([
     { name: '内容', value: '本文' },

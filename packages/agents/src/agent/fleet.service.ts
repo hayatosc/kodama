@@ -410,7 +410,9 @@ export async function checkFleetMutation(
         state: 'open',
       })
       const task = tasks.find((item) => item.taskId === managedId)
-      if (task) plan.detail += `（対象の予約「${shortTitle(task.instruction)}」）`
+      plan.detail += task
+        ? `（対象の予約「${shortTitle(task.instruction)}」）`
+        : `（対象の予約 ${managedId} は見つかりません）`
     }
     return { detail: plan.detail, binding: plan.binding, committed: false, elevation: true }
   }
