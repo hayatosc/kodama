@@ -11,6 +11,23 @@ const elements = new Set(
   ),
 )
 
+const blockedAttributes = new Set([
+  'href',
+  'ping',
+  'target',
+  'srcset',
+  'autofocus',
+  'formaction',
+  'is',
+  'background',
+  'dynsrc',
+  'lowsrc',
+  'longdesc',
+  'manifest',
+  'cite',
+  'itemid',
+])
+
 const policy =
   "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
 
@@ -27,10 +44,7 @@ export function previewDocument(source: string): string {
           return (
             node.tagName === 'img' && /^data:image\/(?:png|jpeg|webp|gif|avif);base64,/i.test(value)
           )
-        return (
-          !name.startsWith('on') &&
-          !['href', 'ping', 'target', 'srcset', 'autofocus', 'formaction', 'is'].includes(name)
-        )
+        return !name.startsWith('on') && !blockedAttributes.has(name)
       })
       clean(node, depth + 1)
       if (node.tagName === 'head') {

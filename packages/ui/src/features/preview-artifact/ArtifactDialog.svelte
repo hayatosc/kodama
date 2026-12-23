@@ -5,6 +5,7 @@
   import Minimize from '@lucide/svelte/icons/minimize'
   import { ArtifactCard, artifactFormat, previewLimit } from '#entities/artifact/index.js'
   import { loadStreamdown, Prose } from '#entities/message/index.js'
+  import { useTimeout } from '#shared/lib/effects/index.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -25,7 +26,13 @@
   let request = $state.raw<Promise<Uint8Array | null>>()
   const format = $derived(artifactFormat(file))
   const oversized = $derived(file.size > previewLimit)
-  const expired = $derived(file.expiresAt <= Date.now())
+  let checkedAt = $state(Date.now())
+  const expired = $derived(file.expiresAt <= checkedAt)
+  const maxTimerDelay = 2_147_483_647
+  useTimeout(
+    () => (checkedAt = Date.now()),
+    () => (expired ? null : Math.min(maxTimerDelay, file.expiresAt - checkedAt)),
+  )
   const notice = $derived(
     expired
       ? '保存期限が切れています'
@@ -102,7 +109,10 @@
     )}
     onclose={() => (request = undefined)}
   >
-    {#if request}
+    {#if expired && request}
+      {@render header()}
+      <p role="status" class="m-auto">{notice}</p>
+    {:else if request}
       {#await request}
         {@render header()}
         <Skeleton class="m-6 flex-1" />

@@ -14,12 +14,14 @@ it('puts a restrictive policy ahead of styles and preserves static charts and em
 
 it('removes navigations, remote resources, script execution and nested browsing contexts', () => {
   const doc =
-    previewDocument(`<base href="https://example.org"><meta http-equiv="refresh" content="0;url=/">
+    previewDocument(`<html manifest="/tracker"><base href="https://example.org"><meta http-equiv="refresh" content="0;url=/">
   <a href="/" ping="/" target="_self">link</a><form action="/"><button formaction="/">send</button></form>
-  <iframe srcdoc="test"></iframe><script>alert(1)</script><img src="/" srcset="/" onerror="alert(1)">
+  <iframe srcdoc="test"></iframe><script>alert(1)</script><img src="/" srcset="/" onerror="alert(1)" dynsrc="/tracker" lowsrc="/tracker" longdesc="/tracker">
+  <table><tr><td background="/tracker">data</td></tr></table>
   <svg><a xlink:href="/"><text>chart</text><animate attributeName="href"/></a></svg>`)
   expect(doc).not.toMatch(
     /href|refresh|ping=|target=|<form|<script|<iframe|src=|srcset|onerror|animate/,
   )
+  expect(doc).not.toContain('/tracker')
   expect(doc).toContain('<text>chart</text>')
 })
