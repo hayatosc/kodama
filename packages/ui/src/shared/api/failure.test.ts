@@ -76,6 +76,12 @@ describe('formatFailureReason', () => {
       'approval_not_pending:expired',
       'credential_conflict',
       'search_model_unknown',
+      'tool_disabled',
+      'schedule_owner_required: autonomous updates only allow kind once',
+      'schedule_empty: no occurrence within bounds',
+      'artifact_unavailable',
+      "tool execute_code is denied by the agent's tool policy",
+      "remember is disabled by the agent's memory policy",
     ]) {
       expect(formatFailureReason(new Error(reason))).not.toContain('時間をおいて')
     }

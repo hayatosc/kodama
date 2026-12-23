@@ -26,6 +26,26 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   search_model_unknown: '選んだ検索用モデルは利用できません。別のモデルを選んでください。',
   search_model_unsupported: 'このプロバイダーは検索用モデルに対応していません。',
   not_found: '対象が見つかりません。',
+  tool_disabled: 'この機能はオフになっています。使うにはエージェントの設定でオンにしてください。',
+  tool_denied:
+    'この機能は使用しない設定になっています。使うにはエージェントの設定を変更してください。',
+  schedule_disabled: '予約の機能がオフになっています。エージェントの設定でオンにしてください。',
+  contact_disabled:
+    'ほかのエージェントへの依頼がオフになっています。エージェントの設定でオンにしてください。',
+  peer_tool_restricted: 'ほかのエージェントからの依頼では、この操作を実行できません。',
+  schedule_owner_required: '予約の作成や変更は、あなたが直接依頼したときだけ実行できます。',
+  schedule_execution_limit:
+    'この予約は実行回数の上限に達しました。続けるには予約し直してください。',
+  schedule_empty: '指定された条件では、実行する日時がありません。日時を変えて依頼してください。',
+  schedule_cron: '繰り返しの指定が正しくありません。日時を言い換えて依頼してください。',
+  schedule_date: '日時の指定が正しくありません。日時を言い換えて依頼してください。',
+  schedule_start: '開始日時は、今から1年以内の未来を指定してください。',
+  schedule_end: '終了日時は、開始日時より後を指定してください。',
+  schedule_timezone: 'タイムゾーンの指定が正しくありません。',
+  artifact_unavailable: 'ファイルの保存期限が切れたか、削除されています。',
+  code_input_byte_limit: 'コードに渡すファイルの合計サイズが上限を超えています。',
+  code_output_byte_limit: 'コードが作成したファイルの合計サイズが上限を超えています。',
+  code_output_file_limit: 'コードが作成したファイルの数が上限を超えています。',
   conflict: '別の更新と競合しました。確認してやり直してください。',
   offline: 'ネットワークに接続できませんでした。接続を確認してやり直してください。',
 }
@@ -91,6 +111,14 @@ const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [
     /^lifecycle_conflict: cannot delete .+: it is the last working agent$/,
     '最後のエージェントは削除できません。先に別のエージェントを作成してください。',
+  ],
+  [
+    /^tool \S+ (?:is denied by the agent's tool policy|requires \S+ access)$/,
+    'この機能は使用しない設定になっています。使うにはエージェントの設定を変更してください。',
+  ],
+  [
+    /^remember is disabled by the agent's memory policy$/,
+    '記憶の保存がオフになっています。エージェントの設定でオンにしてください。',
   ],
   [/^Unknown agent(?::|$)/i, 'エージェントが見つかりません。'],
   [/^Unknown credential(?::|$)/i, '認証情報が見つかりません。'],

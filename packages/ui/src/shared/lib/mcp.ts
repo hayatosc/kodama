@@ -574,6 +574,17 @@ const MCP_ERROR_WORDS: Record<string, string> = {
   mcp_outcome_unknown: '通信結果を確認できませんでした。サーバー側で処理された可能性があります。',
   mcp_auth_outcome_unknown: 'トークン交換の結果を確認できませんでした。状態を再確認してください。',
   mcp_interrupted: '処理が中断されました。',
+  mcp_public_available: 'このサーバーは認証なしで使えます。認証せずに接続してください。',
+  mcp_proposal_expired: 'ツールの提案の期限が切れました。もう一度エージェントに依頼してください。',
+  mcp_proposal_changed:
+    'ツールの提案の内容が変わりました。もう一度エージェントに依頼してください。',
+  mcp_intent_expired: '登録の手続きの期限が切れました。もう一度エージェントに依頼してください。',
+  mcp_operator_input_required: 'この操作は、あなたが直接依頼したときだけ実行できます。',
+  mcp_retry_requires_new_operator_input:
+    '前回の結果が分からないため、自動では再実行しません。サービス側の状態を確認してから、もう一度依頼してください。',
+  mcp_value_invalid: 'ツールに渡す内容か、ツールの応答の形式が正しくありません。',
+  mcp_request_invalid: 'MCP サーバーへのリクエストを作成できませんでした。',
+  mcp_request_limit: 'MCP サーバーに送る内容が大きすぎます。',
 }
 
 /** Translate a coded `mcp_*` error reason into plain Japanese operator guidance. */
