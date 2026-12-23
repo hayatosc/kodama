@@ -7,6 +7,17 @@ const EFFECT_WRAPPERS = new Map([
   ['watch', 1],
   ['useMount', 0],
 ])
+const ARRAY_MUTATORS = new Set([
+  'copyWithin',
+  'fill',
+  'pop',
+  'push',
+  'reverse',
+  'shift',
+  'sort',
+  'splice',
+  'unshift',
+])
 const EFFECT_MODULE = /(?:^|\/)lib\/effects\//
 
 function isNode(value) {
@@ -66,12 +77,11 @@ function functionOf(context, node) {
 function effectCallback(context, call) {
   if (runeOf(call) === '$effect') return functionOf(context, call.arguments[0])
   if (call.callee.type !== 'Identifier') return undefined
-  const index = EFFECT_WRAPPERS.get(call.callee.name)
-  if (index === undefined) return undefined
-  const imported = variableOf(context, call.callee)?.defs.some(
+  const wrapper = variableOf(context, call.callee)?.defs.find(
     ({ type, parent }) => type === 'ImportBinding' && EFFECT_MODULE.test(parent.source.value),
   )
-  return imported ? functionOf(context, call.arguments[index]) : undefined
+  const index = EFFECT_WRAPPERS.get(wrapper?.node.imported?.name)
+  return index === undefined ? undefined : functionOf(context, call.arguments[index])
 }
 
 function writtenIdentifiers(target) {
@@ -111,6 +121,8 @@ function synchronousWrites(context, callback) {
   function call(node, awaited) {
     const result = visitAll([node.callee, ...node.arguments], awaited)
     if (result) return result
+    const { type, object, property } = node.callee
+    if (type === 'MemberExpression' && ARRAY_MUTATORS.has(property.name)) write(object, result)
     const untracked = node.callee.type === 'Identifier' && node.callee.name === 'untrack'
     const fn = functionOf(context, untracked ? node.arguments[0] : node.callee)
     if (fn) enter(fn)

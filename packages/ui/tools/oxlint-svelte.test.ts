@@ -71,6 +71,18 @@ tester.run('no-state-write-in-effect', plugin.rules['no-state-write-in-effect'],
       errors: written('m', 'n', 'n'),
     },
     {
+      name: 'a renamed effect wrapper',
+      code: `import { useMount as mount } from '#shared/lib/effects/index.js'
+        let n = $state(0); mount(() => { n = 1 })`,
+      errors: written('n'),
+    },
+    {
+      name: 'array methods that change the array',
+      code: `${effects}let list = $state([]); let form = $state({ tags: [] })
+        useMount(() => { list.push(1); form.tags.sort(); send(list.map(String), list.at(0)) })`,
+      errors: written('list', 'form'),
+    },
+    {
       name: 'an await that only some paths reach',
       code: `${effects}let n = $state(0)
         async function load(old) { if (old) await stop(old); n = 1; await read(); n = 2 }
