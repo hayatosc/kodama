@@ -833,6 +833,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
   const url = new URL(req.url ?? '/', 'http://127.0.0.1')
   if (req.method === 'POST' && url.pathname === '/__control') {
     let body = ''
+    req.setEncoding('utf8')
     for await (const chunk of req) body += chunk
     const control: unknown = JSON.parse(body || '{}')
     if (typeof control !== 'object' || control === null) {
@@ -881,6 +882,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
   }
   if (req.method === 'POST' && url.pathname === '/v1/responses') {
     let raw = ''
+    req.setEncoding('utf8')
     for await (const chunk of req) raw += chunk
     let parsed: unknown
     try {
