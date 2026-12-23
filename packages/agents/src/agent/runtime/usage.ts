@@ -1,6 +1,7 @@
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import type { CredentialStore } from '@earendil-works/pi-ai'
-import type { Models } from '@earendil-works/pi-ai'
+import type { AssistantMessage, Models } from '@earendil-works/pi-ai'
+import { errorText } from '../../lib/errors.ts'
 import type { ObserveCredential } from '../../credentials/store.service.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import type { LocalDb } from '../local-db/local.ts'
@@ -44,13 +45,32 @@ export function usageModels(
         context,
         options,
       )
-      for await (const event of input) {
-        if (event.type === 'done' || event.type === 'error') {
-          finishUsage(local, seq, event.type === 'done' ? event.message : event.error)
+      let message: AssistantMessage
+      try {
+        for await (const event of input) output.push(event)
+        message = await input.result()
+      } catch (error) {
+        const reason = errorText(error)
+        message = {
+          role: 'assistant',
+          content: [],
+          api: model.api,
+          provider: model.provider,
+          model: model.id,
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: options?.signal?.aborted ? 'aborted' : 'error',
+          errorMessage: reason,
+          timestamp: Date.now(),
         }
-        output.push(event)
+        output.push({ type: 'error', reason: 'error', error: message })
       }
-      const message = await input.result()
       finishUsage(local, seq, message)
       if (recordChat || submissionIds) {
         const toolCalls = message.content.filter((part) => part.type === 'toolCall')
