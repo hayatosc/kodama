@@ -7,6 +7,11 @@ import deletePurgeMcpIntents from './delete_purge_mcp_intents.sql'
 import deletePurgeMcpProposals from './delete_purge_mcp_proposals.sql'
 import deletePurgeMcpRequests from './delete_purge_mcp_requests.sql'
 import deleteProviderSearchModel from './delete_provider_search_model.sql'
+import getWorkspaceByCreateRequestId from './get_workspace_by_create_request_id.sql'
+import getWorkspaceById from './get_workspace_by_id.sql'
+import insertWorkspace from './insert_workspace.sql'
+import listWorkspaces from './list_workspaces.sql'
+import upsertWorkspaceProjection from './upsert_workspace_projection.sql'
 import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
 import getAgentById from './get_agent_by_id.sql'
 import getAgentByObjectName from './get_agent_by_object_name.sql'
@@ -87,6 +92,11 @@ export const queries = {
   deletePurgeMcpProposals,
   deletePurgeMcpRequests,
   deleteProviderSearchModel,
+  getWorkspaceByCreateRequestId,
+  getWorkspaceById,
+  insertWorkspace,
+  listWorkspaces,
+  upsertWorkspaceProjection,
   deletePurgeUsageIngestion,
   getAgentById,
   getAgentByObjectName,
