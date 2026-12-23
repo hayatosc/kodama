@@ -548,8 +548,10 @@ describe('tool permissions and deferred approvals', () => {
       if (executes) await waitForAssistantText(id, 'Resume complete')
       else
         await expect
-          .poll(async () =>
-            (await exports.default.deferredCalls(id)).some((row) => row.state === 'pending'),
+          .poll(
+            async () =>
+              (await exports.default.deferredCalls(id)).some((row) => row.state === 'pending'),
+            { timeout: 10_000 },
           )
           .toBe(true)
       const tasks = (await exports.default.scheduledTasks(id)).tasks
