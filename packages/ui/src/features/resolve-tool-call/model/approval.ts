@@ -190,7 +190,13 @@ function formatMoment(value: string): string {
 
 function distinctToolName(name: string, mcpTools?: McpToolDisplayMap): string {
   const label = formatToolDisplayName(name, mcpTools)
-  return label === name || isBuiltinTool(name) || mcpTools?.[name] ? label : `${label}（${name}）`
+  if (label === name || isBuiltinTool(name)) return label
+  const unique =
+    mcpTools?.[name] !== undefined &&
+    Object.keys(mcpTools).every(
+      (other) => other === name || formatToolDisplayName(other, mcpTools) !== label,
+    )
+  return unique ? label : `${label}（${name}）`
 }
 
 function builtinText(name: string, value: unknown, mcpTools?: McpToolDisplayMap): string {

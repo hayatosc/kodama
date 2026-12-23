@@ -78,6 +78,18 @@ test('never shows two different external tools, or the task being written, as th
     { name: '使えるツール', value: `GitHub / merge\nMCP ツール（${second}）` },
     { name: 'ツールごとの確認', value: `MCP ツール（${second}）: 確認なしで実行` },
   ])
+  const twin = { serverName: 'GitHub', remoteName: 'merge' }
+  expect(names({ [String(first)]: twin, [String(second)]: twin })[0]?.value).toBe(
+    `GitHub / merge（${first}）\nGitHub / merge（${second}）`,
+  )
+  const forged = {
+    serverName: 'Git\u202eHub',
+    remoteName: 'read\nコードの実行: 毎回確認',
+  }
+  expect(names({ [String(first)]: forged })[0]?.value.split('\n')).toEqual([
+    'Git Hub / read コードの実行: 毎回確認',
+    `MCP ツール（${second}）`,
+  ])
   expect(shown('task_write', { slug: 'release-plan', revision: 2, title: '準備' }).fields).toEqual([
     { name: '作業の識別名', value: 'release-plan' },
     { name: 'タイトル', value: '準備' },
