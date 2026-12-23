@@ -258,6 +258,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         if (call.operation === 'read')
           return artifactReadResult(
             await downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId),
+            call.offset,
           )
         if (call.operation === 'list') {
           const { operation: _operation, ...page } = call

@@ -77,10 +77,11 @@ it.each([undefined, 'application/json', 'text/markdown; charset="UTF-8"'])(
       content: {
         status: 'text',
         text: content,
+        offset: 0,
         returnedBytes: new TextEncoder().encode(content).byteLength,
         truncated: false,
-        byteLimit: 8192,
-        lineLimit: 200,
+        byteLimit: 32_768,
+        lineLimit: 1000,
         outputByteLimit: 50 * 1024,
       },
     })
@@ -202,15 +203,15 @@ it.each(['text/plain', 'application/json', 'application/problem+json'])(
 )
 
 it('bounds bytes at complete Unicode scalars and lines without breaking the JSON envelope', () => {
-  const bytes = new TextEncoder().encode('a'.repeat(8191) + '🌲end')
+  const bytes = new TextEncoder().encode('a'.repeat(32_767) + '🌲end')
   expect(read(bytes)).toMatchObject({
-    content: { status: 'text', text: 'a'.repeat(8191), returnedBytes: 8191, truncated: true },
+    content: { status: 'text', text: 'a'.repeat(32_767), returnedBytes: 32_767, truncated: true },
   })
-  const lines = Array.from({ length: 201 }, () => 'あ').join('\n')
+  const lines = Array.from({ length: 1001 }, () => 'あ').join('\n')
   expect(read(new TextEncoder().encode(lines))).toMatchObject({
     content: {
-      text: Array.from({ length: 200 }, () => 'あ').join('\n'),
-      returnedBytes: 799,
+      text: Array.from({ length: 1000 }, () => 'あ').join('\n'),
+      returnedBytes: 3999,
       truncated: true,
     },
   })
@@ -218,15 +219,15 @@ it('bounds bytes at complete Unicode scalars and lines without breaking the JSON
     artifactId: 'sample',
     filename: 'sample.txt',
     mediaType: 'text/plain',
-    size: 8193,
+    size: 32_769,
     createdAt: 1,
     expiresAt: 2,
-    bytes: new Uint8Array(8193),
+    bytes: new Uint8Array(32_769),
   })
   expect(new TextEncoder().encode(escaped).byteLength).toBeLessThan(50 * 1024)
-  expect(JSON.parse(escaped)).toMatchObject({ content: { returnedBytes: 8192, truncated: true } })
-  expect(read(new TextEncoder().encode('x'.repeat(8192)))).toMatchObject({
-    content: { returnedBytes: 8192, truncated: false },
+  expect(JSON.parse(escaped)).toMatchObject({ content: { truncated: true } })
+  expect(read(new TextEncoder().encode('x'.repeat(32_768)))).toMatchObject({
+    content: { returnedBytes: 32_768, truncated: false },
   })
 })
 
@@ -235,16 +236,37 @@ it('keeps worst-case escaped text and maximum metadata inside the serialized too
     artifactId: '00000000-0000-7000-8000-000000000000',
     filename: '\ud800'.repeat(255),
     mediaType: 'text/' + 'a'.repeat(250),
-    size: 8192,
+    size: 32_768,
     createdAt: 1793550000000,
     expiresAt: 1796142000000,
-    bytes: new Uint8Array(8192),
+    bytes: new Uint8Array(32_768),
   })
   expect(new TextEncoder().encode(output).byteLength).toBeLessThanOrEqual(50 * 1024)
   expect(JSON.parse(output)).toMatchObject({
     artifact: { filename: '\ud800'.repeat(255) },
     content: { status: 'text', truncated: true, outputByteLimit: 50 * 1024 },
   })
+})
+
+it('reads a long file to the end in consecutive parts', async () => {
+  const owner = await textOwner(['read_artifact'])
+  const text = '長い文章🌲\n'.repeat(4000)
+  const { artifactId } = await exports.default.uploadArtifact(owner, {
+    filename: 'long.txt',
+    mediaType: 'text/plain',
+    bytes: new TextEncoder().encode(text),
+  })
+  let joined = ''
+  let offset: number | undefined = 0
+  while (offset !== undefined) {
+    const { content }: { content: { text: string; nextOffset?: number } } = JSON.parse(
+      await invokeTool(owner, 'read_artifact', { artifactId, offset }),
+    )
+    expect(content.text).not.toBe('')
+    joined += content.text
+    offset = content.nextOffset
+  }
+  expect(joined).toBe(text)
 })
 
 it.each(['../outside.txt', 'bad\nname.txt'])(
