@@ -39,6 +39,7 @@
     "jose": "6.3.1",
     "kiso.css": "1.2.5",
     "marked": "18.4.2",
+    "parse5": "catalog:",
     "property-information": "7.2.0",
     "rehype-harden": "1.1.12",
     "rehype-raw": "7.0.0",

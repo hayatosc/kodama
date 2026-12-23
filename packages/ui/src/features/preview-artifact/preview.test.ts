@@ -1,0 +1,25 @@
+import { expect, it } from 'vite-plus/test'
+import { previewDocument } from './preview.js'
+
+it('puts a restrictive policy ahead of styles and preserves static charts and embedded images', () => {
+  const doc = previewDocument(
+    '<head id="x"><style>body{color:red}</style></head><svg viewBox="0 0 1 1"><rect width="1" /></svg><img src="data:image/png;base64,YQ==">',
+  )
+  expect(doc).toContain('<head><meta http-equiv="Content-Security-Policy"')
+  expect(doc).toContain("default-src 'none'")
+  expect(doc).toContain('<style>body{color:red}</style>')
+  expect(doc).toContain('<rect width="1">')
+  expect(doc).toContain('data:image/png;base64,YQ==')
+})
+
+it('removes navigations, remote resources, script execution and nested browsing contexts', () => {
+  const doc =
+    previewDocument(`<base href="https://example.org"><meta http-equiv="refresh" content="0;url=/">
+  <a href="/" ping="/" target="_self">link</a><form action="/"><button formaction="/">send</button></form>
+  <iframe srcdoc="test"></iframe><script>alert(1)</script><img src="/" srcset="/" onerror="alert(1)">
+  <svg><a xlink:href="/"><text>chart</text><animate attributeName="href"/></a></svg>`)
+  expect(doc).not.toMatch(
+    /href|refresh|ping=|target=|<form|<script|<iframe|src=|srcset|onerror|animate/,
+  )
+  expect(doc).toContain('<text>chart</text>')
+})

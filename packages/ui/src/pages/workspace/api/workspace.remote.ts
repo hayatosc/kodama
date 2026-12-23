@@ -99,6 +99,18 @@ export const agentApprovals = query(
   async ({ agentId, cursor }) => service().pendingApprovals(agentId, cursor ? { cursor } : {}),
 )
 
+export const downloadArtifact = command(
+  v.object({ agentId: AgentId, artifactId: v.pipe(v.string(), v.uuid()) }),
+  async ({ agentId, artifactId }) => {
+    try {
+      return (await service().downloadArtifact(agentId, artifactId)).bytes
+    } catch (error) {
+      if (error instanceof Error && error.message === 'artifact_unavailable') return null
+      throw error
+    }
+  },
+)
+
 export const uploadAttachment = command(
   v.object({
     agentId: AgentId,

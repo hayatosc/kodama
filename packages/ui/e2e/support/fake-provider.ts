@@ -492,6 +492,18 @@ function toolEmissionFor(
     const at = text.indexOf(prefix)
     return at < 0 ? undefined : text.slice(at + prefix.length).trim()
   }
+  const html = after('[e2e:html]')
+  if (html !== undefined)
+    return {
+      name: 'create_artifact',
+      args: { filename: 'report.html', mediaType: 'text/html', content: html },
+    }
+  const markdown = after('[e2e:markdown]')
+  if (markdown !== undefined)
+    return {
+      name: 'create_artifact',
+      args: { filename: 'report.md', mediaType: 'text/markdown', content: markdown },
+    }
   const createRest = after('[e2e:create]')
   if (createRest !== undefined) {
     const [displayName = 'Probe Agent', slug, ...promptParts] = createRest
