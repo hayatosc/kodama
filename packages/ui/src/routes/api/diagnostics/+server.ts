@@ -1,5 +1,4 @@
 /** Read-only operator diagnostics. Access authentication runs in hooks.server.ts. @module */
-import { json } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { isReadable } from '#entities/agent/index.js'
 import { agentService } from '#shared/server/agent-service.server.js'
@@ -15,22 +14,22 @@ export const GET: RequestHandler = async ({ url }) => {
   const id = url.searchParams.get('submission')
   const submission = id === null ? undefined : v.safeParse(SubmissionId, id)
   if (submission && (!ref || !submission.success)) {
-    return json({ error: 'invalid_submission' }, { status: 400, headers })
+    return Response.json({ error: 'invalid_submission' }, { status: 400, headers })
   }
   const service = agentService()
   const agents = (await service.listAgents({ kind: 'working' })).filter((agent) =>
     isReadable(agent.status),
   )
   if (ref === null)
-    return json(
+    return Response.json(
       agents.map(({ agentId, slug }) => ({ agentId, slug })),
       { headers },
     )
   const agent = agents.find((row) => row.agentId === ref || row.slug === ref)
-  if (!agent) return json({ error: 'agent_not_found' }, { status: 404, headers })
+  if (!agent) return Response.json({ error: 'agent_not_found' }, { status: 404, headers })
   const report = await service.diagnostics(
     agent.agentId,
     submission?.success ? submission.output : undefined,
   )
-  return json(report, { headers })
+  return Response.json(report, { headers })
 }
