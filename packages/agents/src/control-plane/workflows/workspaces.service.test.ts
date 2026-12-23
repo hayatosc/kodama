@@ -459,6 +459,40 @@ describe('workspace messages and turns RPC', () => {
     expect(sent.turns).toHaveLength(1)
     expect(sent.turns[0]).toMatchObject({ agentId: first, state: 'pending' })
   })
+  it('auto-reserves the sole active member for an unaddressed message', async () => {
+    const { first, second, workspace } = await setup('pair')
+    await updateAgentStatus(management, { agentId: second, status: 'paused' })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'send-sole-active',
+      content: 'Please answer',
+    })
+    expect(sent.needsMemberSelection).toBe(false)
+    expect(sent.turns).toHaveLength(1)
+    expect(sent.turns[0]).toMatchObject({ agentId: first, state: 'pending' })
+  })
+
+  it('cancels a removed member turn permanently and keeps it cancelled after re-adding', async () => {
+    const { first, second, workspace } = await setup('pair')
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'send-remove-member',
+      content: 'Work',
+      mentions: [first],
+    })
+    const turnId = sent.turns[0]?.turnId
+    if (turnId === undefined) throw new Error('Missing turn')
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'remove-first',
+      memberIds: [second],
+    })
+    const removedTimeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(removedTimeline.turns.find((turn) => turn.turnId === turnId)?.state).toBe('cancelled')
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'readd-first',
+      memberIds: [first, second],
+    })
+    const readdedTimeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(readdedTimeline.turns.find((turn) => turn.turnId === turnId)?.state).toBe('cancelled')
+  })
 
   it('deduplicates replayed and concurrent sends across tabs', async () => {
     const { first, workspace } = await setup('pair')
@@ -667,6 +701,27 @@ describe('workspace messages and turns RPC', () => {
       lastReadSeq: 1,
     })
     expect(clamped.lastReadSeq).toBe(2)
+  })
+
+  it('returns only the turns stopped by a stop-all request', async () => {
+    const { first, workspace } = await setup('pair')
+    const firstSend = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'stop-all-only-1',
+      content: 'One',
+      mentions: [first],
+    })
+    const secondSend = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'stop-all-only-2',
+      content: 'Two',
+      mentions: [first],
+    })
+    const firstTurnId = firstSend.turns[0]?.turnId
+    const secondTurnId = secondSend.turns[0]?.turnId
+    if (firstTurnId === undefined || secondTurnId === undefined) throw new Error('Missing turns')
+    await exports.default.stopWorkspace(workspace.workspaceId, { turnId: firstTurnId })
+    const stopped = await exports.default.stopWorkspace(workspace.workspaceId, {})
+    expect(stopped.stoppedTurnIds).toEqual([secondTurnId])
+    expect(stopped.turns.map((turn) => turn.turnId)).toEqual([secondTurnId])
   })
 
   it('paginates history and returns turns for the page', async () => {

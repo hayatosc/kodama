@@ -238,6 +238,14 @@ export function changeWorkspaceMembers(
         addedAt: previous.get(agentId) ?? now,
       })
     }
+    const retained = new Set(input.memberIds)
+    const removed = state.memberIds.filter((agentId) => !retained.has(agentId))
+    if (removed.length > 0) {
+      queries.cancelWorkspaceTurnsForAgents.runSync(db.sql, {
+        agentIdsJson: JSON.stringify(removed),
+        settledAt: now,
+      })
+    }
     queries.updateWorkspace.runSync(db.sql, {
       name: state.name,
       instructions: state.instructions,
@@ -455,14 +463,18 @@ export function stopWorkspaceTurns(
         turnId: input.turnId,
         settledAt: now,
       })
-      const stopped = stoppedRow === null ? [] : [stoppedRow.turnId]
-      return { stoppedTurnIds: stopped, turns: turnsByMessage(db, target.messageId) }
+      if (stoppedRow === null) return { stoppedTurnIds: [], turns: [] }
+      const stopped = parseTurn(stoppedRow)
+      return { stoppedTurnIds: [stopped.turnId], turns: [stopped] }
     }
-    const stopped = queries.cancelWorkspaceTurns
+    const turns = queries.cancelWorkspaceTurns
       .runSync(db.sql, { settledAt: now })
-      .map((row) => row.turnId)
-    const turns = queries.listWorkspaceTurns.runSync(db.sql).map(parseTurn)
-    return { stoppedTurnIds: stopped, turns }
+      .map(parseTurn)
+      .sort(
+        (left, right) =>
+          left.createdAt - right.createdAt || left.turnId.localeCompare(right.turnId),
+      )
+    return { stoppedTurnIds: turns.map((turn) => turn.turnId), turns }
   })
 }
 
