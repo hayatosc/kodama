@@ -875,14 +875,15 @@
     try {
       await userEvent.click(confirm)
       await waitFor(() => expect(old.waiting).toHaveBeenCalledOnce())
+      await waitFor(() => expect(canvas.queryByRole('alertdialog')).toBeNull())
       await userEvent.click(canvas.getByText('カタログにない提供元'))
       const provider = await canvas.findByRole('textbox', { name: '提供元' })
       await userEvent.clear(provider)
       await userEvent.type(provider, 'another')
       await userEvent.type(canvas.getByLabelText('キー'), 'storybook-only')
       await userEvent.click(canvas.getByRole('button', { name: '登録' }))
-      await expect(registerCredential.mock.lastCall?.[0].expectedCredentialId).toBeNull()
       await waitFor(() => expect(credentialChanged).toHaveBeenCalledTimes(2))
+      await expect(registerCredential.mock.lastCall?.[0].expectedCredentialId).toBeNull()
     } finally {
       old.release()
     }
@@ -1419,7 +1420,9 @@
     await userEvent.click(canvas.getByRole('button', { name: 'エージェント検索をクリア' }))
     await canvas.findByText('Kodama')
     await userEvent.click(canvas.getByRole('button', { name: '新しいエージェント' }))
-    await userEvent.click(await canvas.findByRole('button', { name: '名前を付けて作成' }))
+    await userEvent.click(
+      await canvas.findByText('名前を付けて作成', { selector: '[data-slot="dropdown-menu-item"]' }),
+    )
     const dialog = await canvas.findByRole('dialog', { name: '新しいエージェントを作成' })
     await expect(within(dialog).getByRole('button', { name: '作成' })).toBeDisabled()
     await userEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
@@ -2486,7 +2489,7 @@
     await userEvent.click(modal.getByRole('button', { name: 'キャンセル' }))
     await waitFor(() => expect(cancelMcpOAuth).toHaveBeenCalledOnce())
     await canvas.findByText('OAuth 認可をキャンセルしました')
-    await expect(canvas.queryByRole('dialog', { name: 'Linear に接続' })).toBeNull()
+    await waitFor(() => expect(canvas.queryByRole('dialog', { name: 'Linear に接続' })).toBeNull())
   }}
 >
   {@render screen()}

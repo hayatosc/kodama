@@ -29,8 +29,12 @@
   play={async ({ canvas }) => {
     await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
     const body = within(document.body)
-    await expect(body.getByRole('button', { name: 'プリセットから作成' })).toBeVisible()
-    await expect(body.getByRole('button', { name: '名前を付けて作成' })).toBeVisible()
+    await expect(
+      await body.findByText('プリセットから作成', { selector: '[data-slot="dropdown-menu-item"]' }),
+    ).toBeVisible()
+    await expect(
+      await body.findByText('名前を付けて作成', { selector: '[data-slot="dropdown-menu-item"]' }),
+    ).toBeVisible()
   }}
 >
   <div class="flex justify-end p-8">
@@ -44,7 +48,9 @@
   play={async ({ canvas }) => {
     await userEvent.click(canvas.getByRole('button', { name: '新しいエージェント' }))
     const body = within(document.body)
-    await userEvent.click(body.getByRole('button', { name: 'プリセットから作成' }))
+    await userEvent.click(
+      await body.findByText('プリセットから作成', { selector: '[data-slot="dropdown-menu-item"]' }),
+    )
     await waitFor(() =>
       expect(body.getByRole('heading', { name: 'プリセットから作成' })).toBeVisible(),
     )
@@ -106,7 +112,9 @@
     const body = within(document.body)
     async function openDialog() {
       await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
-      await userEvent.click(body.getByRole('button', { name: '名前を付けて作成' }))
+      await userEvent.click(
+        await body.findByText('名前を付けて作成', { selector: '[data-slot="dropdown-menu-item"]' }),
+      )
       return body.findByRole('dialog', { name: '新しいエージェントを作成' })
     }
     const dialog = await openDialog()
@@ -150,7 +158,9 @@
     })
     const body = within(document.body)
     await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
-    await userEvent.click(body.getByRole('button', { name: '名前を付けて作成' }))
+    await userEvent.click(
+      await body.findByText('名前を付けて作成', { selector: '[data-slot="dropdown-menu-item"]' }),
+    )
     const dialog = within(await body.findByRole('dialog', { name: '新しいエージェントを作成' }))
     await userEvent.type(dialog.getByLabelText('名前'), '集計')
     await userEvent.click(dialog.getByRole('button', { name: '作成' }))
@@ -181,7 +191,9 @@
     const body = within(document.body)
     async function openDialog() {
       await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
-      await userEvent.click(body.getByRole('button', { name: '名前を付けて作成' }))
+      await userEvent.click(
+        await body.findByText('名前を付けて作成', { selector: '[data-slot="dropdown-menu-item"]' }),
+      )
       return body.findByRole('dialog', { name: '新しいエージェントを作成' })
     }
     const first = within(await openDialog())

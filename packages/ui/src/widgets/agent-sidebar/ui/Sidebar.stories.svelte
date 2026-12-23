@@ -147,7 +147,9 @@
     await userEvent.click(canvas.getByRole('button', { name: '検索をクリア' }))
     await waitFor(() => expect(canvas.queryAllByText('Kodama').length).toBeGreaterThan(0))
     await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
-    await userEvent.click(await canvas.findByRole('button', { name: '名前を付けて作成' }))
+    await userEvent.click(
+      await canvas.findByText('名前を付けて作成', { selector: '[data-slot="dropdown-menu-item"]' }),
+    )
     const dialog = await canvas.findByRole('dialog')
     await expect(within(dialog).getByRole('button', { name: '作成' })).toBeDisabled()
     await userEvent.type(within(dialog).getByLabelText('名前'), 'Notes')
@@ -182,7 +184,9 @@
     onchanged.mockClear()
     onselect.mockClear()
     await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
-    await userEvent.click(await body.findByRole('button', { name: 'プリセットから作成' }))
+    await userEvent.click(
+      await body.findByText('プリセットから作成', { selector: '[data-slot="dropdown-menu-item"]' }),
+    )
     await expect(body.getByRole('heading', { name: 'プリセットから作成' })).toBeVisible()
     await userEvent.click(body.getByRole('button', { name: 'お迎えする' }))
     await waitFor(() => expect(onchanged).toHaveBeenCalledOnce())
