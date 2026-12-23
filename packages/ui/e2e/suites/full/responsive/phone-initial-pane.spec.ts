@@ -309,7 +309,9 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
     const sidebar = page.locator('[data-slot="sidebar"]')
     const create = page.getByRole('button', { name: '新しいエージェントを作成', exact: true })
     await create.click()
-    await page.getByRole('button', { name: '名前を付けて作成' }).click()
+    await page
+      .locator('[data-slot="dropdown-menu-item"]:visible', { hasText: '名前を付けて作成' })
+      .click()
     const dialog = page.getByRole('dialog', { name: '新しいエージェントを作成' })
     const name = dialog.getByRole('textbox')
     await name.fill('集計係')
@@ -323,7 +325,9 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
     await expect(dialog).toBeHidden()
 
     await create.click()
-    await page.getByRole('button', { name: 'プリセットから作成', exact: true }).click()
+    await page
+      .locator('[data-slot="dropdown-menu-item"]:visible', { hasText: 'プリセットから作成' })
+      .click()
     const presets = page.getByRole('dialog', { name: 'プリセットから作成' })
     await expect(presets).toBeVisible()
     await page.setViewportSize({ width: 1024, height: 768 })
@@ -389,7 +393,9 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
     await expect(row.getByRole('button', { name: 'アーカイブ' })).toBeInViewport({ ratio: 1 })
     expect(await list.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0)
     await page.getByRole('button', { name: '新しいエージェント', exact: true }).click()
-    await page.getByRole('button', { name: '名前を付けて作成' }).click()
+    await page
+      .locator('[data-slot="dropdown-menu-item"]:visible', { hasText: '名前を付けて作成' })
+      .click()
     const dialog = page.getByRole('dialog', { name: '新しいエージェントを作成' })
     await expect(dialog.getByRole('textbox')).toBeFocused()
     await page.setViewportSize({ width: 320, height: 360 })
