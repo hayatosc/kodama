@@ -144,6 +144,10 @@ const workspaceSummary = {
   name: 'Room',
   status: 'active' as const,
   members: [{ agentId: 'a', displayName: 'Agent A', status: 'active' as const }],
+  revision: 1,
+  lastMessageSeq: 1,
+  unreadCount: 1,
+  working: false,
   createdAt: 1,
   updatedAt: 2,
 }
@@ -183,6 +187,7 @@ const workspaceEvents: WorkspaceStreamEvent[] = [
       createdAt: 1,
     },
   },
+  { type: 'turn_delta', workspaceId: 'ws-1', turnId: 't1', delta: 'Hel' },
   { type: 'read', workspaceId: 'ws-1', readPosition: 1 },
 ]
 

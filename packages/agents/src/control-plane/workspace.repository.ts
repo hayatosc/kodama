@@ -17,6 +17,9 @@ export interface WorkspaceDirectoryRow {
   status: (typeof DIRECTORY_STATUSES)[number]
   memberIds: string[]
   projectionRevision: number
+  lastMessageSeq: number
+  readPosition: number
+  activeTurnCount: number
   createRequestId: string
   createPayloadJson: string
   createdAt: number
@@ -30,6 +33,9 @@ function parseDirectoryRow(row: {
   status: string
   memberIdsJson: string
   projectionRevision: number
+  lastMessageSeq: number
+  readPosition: number
+  activeTurnCount: number
   createRequestId: string
   createPayloadJson: string
   createdAt: number
@@ -99,6 +105,9 @@ export async function projectWorkspaceDirectory(
     status: state.status,
     memberIdsJson: JSON.stringify(state.memberIds),
     projectionRevision: state.revision,
+    lastMessageSeq: state.lastMessageSeq,
+    readPosition: state.readPosition,
+    activeTurnCount: state.activeTurnCount,
     createRequestId: state.createRequestId,
     createPayloadJson: state.createPayloadJson,
     createdAt: state.createdAt,

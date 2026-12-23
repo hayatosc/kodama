@@ -329,6 +329,10 @@ export interface WorkspaceSummary {
   name: string
   status: WorkspaceStatus
   members: WorkspaceMemberView[]
+  revision: number
+  lastMessageSeq: number
+  unreadCount: number
+  working: boolean
   createdAt: number
   updatedAt: number
 }
@@ -396,6 +400,7 @@ export interface WorkspaceTurnView {
   error?: string
   resultMessageId?: string
   retryOfTurnId?: string
+  partialText?: string
 }
 
 export interface WorkspaceSendRequest {
@@ -466,6 +471,8 @@ export type WorkspaceStreamEvent =
   | { type: 'summary'; workspaceId: string; workspace: WorkspaceSummary }
   | { type: 'message'; workspaceId: string; message: WorkspaceMessageView }
   | { type: 'turn'; workspaceId: string; turn: WorkspaceTurnView }
+  | { type: 'turn_delta'; workspaceId: string; turnId: string; delta: string }
+  | { type: 'turn_reset'; workspaceId: string; turnId: string }
   | { type: 'read'; workspaceId: string; readPosition: number }
 
 export interface AgentPresetSummary {

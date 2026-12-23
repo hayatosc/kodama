@@ -99,6 +99,7 @@ export interface AgentServiceRpc {
     workspaceId: string,
     request: WorkspaceMarkReadRequest,
   ): Promise<WorkspaceReadPosition>
+  subscribeWorkspaceDirectory(): Promise<ReadableStream<Uint8Array>>
   subscribeWorkspace(
     workspaceId: string,
     options?: WorkspaceSubscribeOptions,

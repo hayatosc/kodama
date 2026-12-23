@@ -2,7 +2,10 @@ import { isConstraintError } from '../../lib/errors.ts'
 import { parseJsonValue } from '../../lib/reylo.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
+import {
+  WORKSPACE_DIRECTORY_OBJECT_NAME,
+  workspaceObjectName,
+} from '../../lib/workspace-object-name.ts'
 import type { WorkspaceState } from '../../agent/workspace/types.ts'
 import {
   workspaceMessageViewOf as messageViewOf,
@@ -62,6 +65,10 @@ function summaryOf(
     name: row.name,
     status: row.status,
     members: workspaceMemberViews(row.memberIds, agents),
+    revision: row.projectionRevision,
+    lastMessageSeq: row.lastMessageSeq,
+    unreadCount: Math.max(0, row.lastMessageSeq - row.readPosition),
+    working: row.activeTurnCount > 0,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }
@@ -161,6 +168,9 @@ export async function createWorkspace(
     status: 'creating',
     memberIds: [],
     projectionRevision: 0,
+    lastMessageSeq: 0,
+    readPosition: 0,
+    activeTurnCount: 0,
     createRequestId: request.requestId,
     createPayloadJson,
     createdAt: call.now,
@@ -312,4 +322,10 @@ export async function markWorkspaceRead(
     lastReadSeq: request.lastReadSeq,
   })
   return { lastReadSeq }
+}
+
+export async function subscribeWorkspaceDirectory(
+  call: ManagementCall,
+): Promise<ReadableStream<Uint8Array>> {
+  return call.env.AGENTS.getByName(WORKSPACE_DIRECTORY_OBJECT_NAME).subscribeWorkspaceDirectory()
 }

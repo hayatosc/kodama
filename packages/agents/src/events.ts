@@ -247,21 +247,21 @@ const WorkspaceMember = v.looseObject({
   displayName: v.string(),
   status: v.string(),
 })
-const WorkspaceSummary = v.looseObject({
+const WorkspaceSummaryFields = {
   workspaceId: v.string(),
   name: v.string(),
   status: v.picklist(['active', 'archived']),
   members: v.array(WorkspaceMember),
+  revision: v.number(),
+  lastMessageSeq: v.number(),
+  unreadCount: v.number(),
+  working: v.boolean(),
   createdAt: v.number(),
   updatedAt: v.number(),
-})
+}
+const WorkspaceSummary = v.looseObject(WorkspaceSummaryFields)
 const WorkspaceView = v.looseObject({
-  workspaceId: v.string(),
-  name: v.string(),
-  status: v.picklist(['active', 'archived']),
-  members: v.array(WorkspaceMember),
-  createdAt: v.number(),
-  updatedAt: v.number(),
+  ...WorkspaceSummaryFields,
   instructions: v.string(),
 })
 const WorkspaceActor = v.variant('kind', [
@@ -288,6 +288,7 @@ const WorkspaceTurn = v.looseObject({
   agentId: v.string(),
   state: v.picklist(['pending', 'running', 'completed', 'failed', 'cancelled']),
   attempt: v.number(),
+  partialText: v.optional(v.string()),
   createdAt: v.number(),
 })
 const WorkspaceStreamEventSchema = v.variant('type', [
@@ -307,6 +308,17 @@ const WorkspaceStreamEventSchema = v.variant('type', [
   }),
   v.looseObject({ type: v.literal('message'), workspaceId: v.string(), message: WorkspaceMessage }),
   v.looseObject({ type: v.literal('turn'), workspaceId: v.string(), turn: WorkspaceTurn }),
+  v.looseObject({
+    type: v.literal('turn_delta'),
+    workspaceId: v.string(),
+    turnId: v.string(),
+    delta: v.string(),
+  }),
+  v.looseObject({
+    type: v.literal('turn_reset'),
+    workspaceId: v.string(),
+    turnId: v.string(),
+  }),
   v.looseObject({ type: v.literal('read'), workspaceId: v.string(), readPosition: v.number() }),
 ])
 

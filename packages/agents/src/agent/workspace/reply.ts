@@ -289,10 +289,14 @@ async function completeReply(
   model: Model<Api>,
   context: Context,
   signal: AbortSignal,
+  onDelta?: (delta: string) => Promise<void> | void,
 ): Promise<AssistantMessage> {
   const stream = models.streamSimple(model, context, { signal: modelSignal(signal) })
   for await (const event of stream) {
     if (event.type === 'error') break
+    if (event.type === 'text_delta' && !signal.aborted && onDelta !== undefined) {
+      await onDelta(event.delta)
+    }
   }
   const result = await stream.result()
   return result
@@ -302,6 +306,8 @@ export async function runWorkspaceReply(
   deps: WorkspaceReplyDeps,
   request: WorkspaceReplyRequest,
   signal: AbortSignal,
+  onDelta?: (delta: string) => Promise<void> | void,
+  onReset?: () => Promise<void> | void,
 ): Promise<WorkspaceReplyResponse> {
   const db = managementDb(deps.env.MANAGEMENT_DB)
   const agentId = deps.agentId()
@@ -345,7 +351,7 @@ export async function runWorkspaceReply(
   for (let step = 0; step < MAX_TOOL_STEPS; step++) {
     if (signal.aborted) return { text: '', stopReason: 'aborted' }
     assertAllowed(deps.refusal)
-    const response = await completeReply(models, model, context, signal)
+    const response = await completeReply(models, model, context, signal, onDelta)
     if (response.stopReason === 'error' || response.stopReason === 'aborted') {
       return {
         text: '',
@@ -362,6 +368,7 @@ export async function runWorkspaceReply(
         .trim()
       return { text, stopReason: response.stopReason }
     }
+    await onReset?.()
     context.messages.push(response)
     const allowed = toolCalls.slice(0, MAX_TOOL_CALLS_PER_STEP)
     const overflow = toolCalls.slice(MAX_TOOL_CALLS_PER_STEP)

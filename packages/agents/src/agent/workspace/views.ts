@@ -46,6 +46,10 @@ export function workspaceSummaryOf(
     name: state.name,
     status: state.status,
     members: workspaceMemberViews(state.memberIds, agents),
+    revision: state.revision,
+    lastMessageSeq: state.lastMessageSeq,
+    unreadCount: Math.max(0, state.lastMessageSeq - state.readPosition),
+    working: state.activeTurnCount > 0,
     createdAt: state.createdAt,
     updatedAt: state.updatedAt,
   }
@@ -97,5 +101,6 @@ export function workspaceTurnViewOf(turn: WorkspaceTurnRecord): WorkspaceTurnVie
     ...(turn.error === null ? {} : { error: turn.error }),
     ...(turn.resultMessageId === null ? {} : { resultMessageId: turn.resultMessageId }),
     ...(turn.retryOfTurnId === null ? {} : { retryOfTurnId: turn.retryOfTurnId }),
+    ...(turn.partialText.length === 0 ? {} : { partialText: turn.partialText }),
   }
 }
