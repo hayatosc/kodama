@@ -79,13 +79,11 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
   const pageSize = 100
   if (serverId === undefined) {
     const recipients = await listMcpRevocationRecipients(call.db, pageSize)
-    for (const recipient of recipients) {
-      try {
-        await call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(
-          recipient.credentialId,
-        )
-      } catch {}
-    }
+    await Promise.allSettled(
+      recipients.map(async (recipient) =>
+        call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(recipient.credentialId),
+      ),
+    )
     const last = recipients.length === pageSize ? recipients.at(-1) : undefined
     await moveMcpRevocationCursor(call.db, last?.agentId ?? '', last?.credentialId ?? '')
   }
@@ -93,11 +91,11 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
     serverId === undefined
       ? await listMcpCatalogRecipientPage(call.db, pageSize)
       : await listMcpNoticeRecipients(call.db, serverId)
-  for (const recipient of recipients) {
-    try {
-      await call.env.AGENTS.getByName(recipient.agentId).mcpCatalogNotice(recipient.serverId)
-    } catch {}
-  }
+  await Promise.allSettled(
+    recipients.map(async (recipient) =>
+      call.env.AGENTS.getByName(recipient.agentId).mcpCatalogNotice(recipient.serverId),
+    ),
+  )
   if (serverId === undefined) {
     const last = recipients.length === pageSize ? recipients.at(-1) : undefined
     await moveMcpCatalogNoticeCursor(call.db, last?.serverId ?? '', last?.agentId ?? '')

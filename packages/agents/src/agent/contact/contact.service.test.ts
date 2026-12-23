@@ -333,15 +333,19 @@ describe('model contacts', () => {
       mockModel({ usage: COMPACT_AFTER_TURN_7 })
       await compactedAgent(sender, 'pending-contact')
       expect(await env.AGENTS.getByName(sender).prune({ force: true })).toBe('pruned')
-      vi.mocked(fetch)
-        .mockImplementationOnce(async () =>
+      const replies = [
+        () =>
           toolCallResponse({
             name: 'contact_agent',
             arguments: { target, message: 'Question' },
           }),
-        )
-        .mockImplementationOnce(async () => textResponse('Peer answer'))
-        .mockImplementationOnce(async () => textResponse('Contact finished'))
+        () => textResponse('Peer answer'),
+        () => textResponse('Contact finished'),
+      ]
+      vi.mocked(fetch).mockImplementation(async (_input, init) => {
+        const curating = requestBody(init).includes('"name":"finish_extraction"')
+        return (curating ? undefined : replies.shift()?.()) ?? textResponse('Nothing to save')
+      })
       await exports.default.resolveDeferredCall(sender, {
         approvalId: pending.approvalId,
         decision: 'approve',

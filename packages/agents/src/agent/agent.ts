@@ -616,9 +616,11 @@ export class Agent extends DurableObject<AgentEnv> {
   async #prepareMessage(): Promise<void> {
     await refuseWhenFull(this.ctx.storage)
     const config = await readConfig(await this.#config())
-    await this.credentialStore().read(config.model.provider)
-    if (await isIdle(await this.#harness))
-      await this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
+    const idle = await isIdle(await this.#harness)
+    await Promise.all([
+      this.credentialStore().read(config.model.provider),
+      idle ? this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true }) : undefined,
+    ])
   }
 
   async #prepareScheduled(): Promise<void> {
@@ -627,11 +629,7 @@ export class Agent extends DurableObject<AgentEnv> {
     const settings = await this.#toolSettings()
     if (!settings?.tools.includes('schedule_task') || settings.toolPolicy?.schedule_task === 'deny')
       throw new Error('schedule_disabled')
-    await refuseWhenFull(this.ctx.storage)
-    const config = await readConfig(await this.#config())
-    await this.credentialStore().read(config.model.provider)
-    if (await isIdle(await this.#harness))
-      await this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
+    await this.#prepareMessage()
   }
 
   protected archivesPrunedEntries(): boolean {
