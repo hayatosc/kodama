@@ -294,6 +294,18 @@
     }
   }
 
+  async function stopTurn(turnId: string): Promise<void> {
+    try {
+      const stopped = await stopWorkspace({ workspaceId, turnId })
+      for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId, turn })
+    } catch (error) {
+      toast('返信を停止できませんでした', {
+        description: formatFailureReason(error),
+        variant: 'destructive',
+      })
+    }
+  }
+
   async function stopAll(): Promise<void> {
     const id = workspaceId
     try {
@@ -676,19 +688,32 @@
                     {#each turnItems as turn (turn.turnId)}
                       {const info = $derived(agentLook(turn.agentId))}
                       {#if turn.state === 'running' || turn.state === 'pending'}
-                        {#if turn.partialText !== undefined && turn.partialText.length > 0}
-                          <Message
-                            role="peer"
-                            from={{ ...info.look, name: info.member.displayName, pose: 'idle' }}
-                            streaming
-                          >
-                            {turn.partialText}
-                          </Message>
-                        {:else if turn.state === 'running'}
-                          <Message role="thinking" typing>
-                            {info.member.displayName} が返信中…
-                          </Message>
-                        {/if}
+                        <div class="flex items-end gap-1">
+                          {#if turn.partialText !== undefined && turn.partialText.length > 0}
+                            <Message
+                              role="peer"
+                              from={{ ...info.look, name: info.member.displayName, pose: 'idle' }}
+                              streaming
+                            >
+                              {turn.partialText}
+                            </Message>
+                          {:else if turn.state === 'running'}
+                            <Message role="thinking" typing>
+                              {info.member.displayName} が返信中…
+                            </Message>
+                          {/if}
+                          {#if turn.state === 'running'}
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              class="rounded-full text-muted-foreground"
+                              aria-label={`${info.member.displayName} の返信を停止`}
+                              onclick={() => void stopTurn(turn.turnId)}
+                            >
+                              <Square class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                            </Button>
+                          {/if}
+                        </div>
                       {:else if turn.state === 'failed'}
                         <div
                           class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"

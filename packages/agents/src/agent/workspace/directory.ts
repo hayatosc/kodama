@@ -24,7 +24,7 @@ function summaryOf(
     workspaceId: row.workspaceId,
     name: row.name,
     status: row.status,
-    members: workspaceMemberViews(row.memberIds, agents),
+    members: workspaceMemberViews(row.memberIds, agents, row.participations),
     revision: row.projectionRevision,
     lastMessageSeq: row.lastMessageSeq,
     unreadCount: Math.max(0, row.lastMessageSeq - row.readPosition),

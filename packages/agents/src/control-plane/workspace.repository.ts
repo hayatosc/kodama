@@ -9,6 +9,10 @@ import { queries } from './queries/index.ts'
 const DIRECTORY_STATUSES = ['creating', 'active', 'archived'] as const
 
 const memberIdsSchema = v.array(v.string())
+const participationsSchema = v.record(
+  v.string(),
+  v.picklist(['proactive', 'normal', 'quiet', 'mentioned']),
+)
 
 export interface WorkspaceDirectoryRow {
   workspaceId: string
@@ -16,6 +20,7 @@ export interface WorkspaceDirectoryRow {
   name: string
   status: (typeof DIRECTORY_STATUSES)[number]
   memberIds: string[]
+  participations: Record<string, 'proactive' | 'normal' | 'quiet' | 'mentioned'>
   projectionRevision: number
   lastMessageSeq: number
   readPosition: number
@@ -32,6 +37,7 @@ function parseDirectoryRow(row: {
   name: string
   status: string
   memberIdsJson: string
+  memberParticipationJson: string
   projectionRevision: number
   lastMessageSeq: number
   readPosition: number
@@ -41,11 +47,12 @@ function parseDirectoryRow(row: {
   createdAt: number
   updatedAt: number
 }): WorkspaceDirectoryRow {
-  const { memberIdsJson, ...rest } = row
+  const { memberIdsJson, memberParticipationJson, ...rest } = row
   return {
     ...rest,
     status: parseEnum(DIRECTORY_STATUSES, row.status, 'workspace directory status'),
     memberIds: v.parse(memberIdsSchema, parseJsonValue(memberIdsJson)),
+    participations: v.parse(participationsSchema, parseJsonValue(memberParticipationJson)),
   }
 }
 
@@ -104,6 +111,7 @@ export async function projectWorkspaceDirectory(
     name: state.name,
     status: state.status,
     memberIdsJson: JSON.stringify(state.memberIds),
+    memberParticipationJson: JSON.stringify(state.participations),
     projectionRevision: state.revision,
     lastMessageSeq: state.lastMessageSeq,
     readPosition: state.readPosition,

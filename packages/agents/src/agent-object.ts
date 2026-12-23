@@ -15,6 +15,7 @@ import type {
   MarkWorkspaceReadInput,
   RetryWorkspaceTurnInput,
   SendWorkspaceMessageInput,
+  SetWorkspaceMemberParticipationInput,
   StopWorkspaceInput,
   UpdateWorkspaceInput,
   WorkspaceHistoryInput,
@@ -367,6 +368,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   changeWorkspaceMembers(input: ChangeWorkspaceMembersInput): Promise<WorkspaceState> {
     return this.#requireWorkspace().changeWorkspaceMembers(input)
+  }
+
+  setWorkspaceMemberParticipation(
+    input: SetWorkspaceMemberParticipationInput,
+  ): Promise<WorkspaceState> {
+    return this.#requireWorkspace().setWorkspaceMemberParticipation(input)
   }
 
   archiveWorkspace(input: WorkspaceLifecycleInput): Promise<WorkspaceState> {
