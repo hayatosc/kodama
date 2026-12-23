@@ -1,3 +1,4 @@
+import { SvelteMap } from 'svelte/reactivity'
 import { formatToolActivity, type McpToolDisplayMap } from '#shared/lib/mcp.js'
 import { preview } from '#shared/lib/preview.js'
 import { resolveTarget } from './agent-reference.js'
@@ -40,6 +41,19 @@ function lastReply(items: readonly TurnItem[]): string | undefined {
   return undefined
 }
 
+function observeDraft(live: AgentLive): AgentLive {
+  let draft = $state.raw(live.draft)
+  return {
+    ...live,
+    get draft() {
+      return draft
+    },
+    set draft(next) {
+      draft = next
+    },
+  }
+}
+
 export function createLiveWorkspace(
   registry: () => readonly SidebarAgent[],
   clock: () => number = Date.now,
@@ -48,7 +62,7 @@ export function createLiveWorkspace(
   onstalled?: () => void,
   mcpTools?: () => McpToolDisplayMap | undefined,
 ) {
-  const lives: Record<string, AgentLive> = $state({})
+  const lives = new SvelteMap<string, AgentLive>()
   const lastAt: Record<string, number> = $state({})
   const labels: Record<string, Record<number, string>> = $state({})
   const lastObserved = new Map<string, number>()
@@ -101,7 +115,7 @@ export function createLiveWorkspace(
 
   function wake(): void {
     clearTimeout(timer)
-    const ends = Object.values(lives).flatMap((live) =>
+    const ends = [...lives.values()].flatMap((live) =>
       live.flash && live.flash.until > now ? [live.flash.until] : [],
     )
     if (ends.length === 0) return
@@ -132,7 +146,7 @@ export function createLiveWorkspace(
   }
 
   function decorate(row: SidebarAgent): SidebarAgent {
-    const live = lives[row.agentId]
+    const live = lives.get(row.agentId)
     if (!live || row.status === 'paused' || row.status === 'archived') return row
     const rest = RESTING.has(row.avatar.pose) ? row.avatar.pose : 'idle'
     const status = live.running
@@ -148,6 +162,7 @@ export function createLiveWorkspace(
     return {
       ...row,
       status,
+      idle: live.loaded && !live.running && live.inbox.length === 0,
       avatar: {
         color: row.avatar.color,
         plumage: row.avatar.plumage,
@@ -162,7 +177,6 @@ export function createLiveWorkspace(
         ) ??
         lastReply(live.items) ??
         row.latest,
-      idle: live.loaded && !live.running && live.inbox.length === 0,
       latestAt: at === undefined ? row.latestAt : new Date(at).toISOString(),
     }
   }
@@ -175,13 +189,13 @@ export function createLiveWorkspace(
       return flights
     },
     live(agentId: string): AgentLive {
-      const existing = lives[agentId]
+      const existing = lives.get(agentId)
       if (existing) return existing
       const row = registry().find((candidate) => candidate.agentId === agentId)
       return row && row.kind !== 'working' ? { ...emptyLive(), loaded: true } : emptyLive()
     },
     queue(agentId: string): QueuedMessage[] {
-      return (lives[agentId]?.inbox ?? []).flatMap(({ id: submissionId, mode }) =>
+      return (lives.get(agentId)?.inbox ?? []).flatMap(({ id: submissionId, mode }) =>
         mode === 'write'
           ? []
           : [
@@ -197,12 +211,12 @@ export function createLiveWorkspace(
       now = clock()
       fly(agentId, item)
       reconcileLabels(agentId, item)
-      const current = lives[agentId]
+      const current = lives.get(agentId)
       const next = applyEvent(current ?? emptyLive(), item, now)
       if (current && (item.type === 'message_start' || item.type === 'message_update')) {
         current.draft = next.draft
       } else {
-        lives[agentId] = next
+        lives.set(agentId, observeDraft(next))
       }
       if (item.type === 'snapshot') {
         for (const entry of item.entries) {
@@ -219,7 +233,9 @@ export function createLiveWorkspace(
       const snapshot = snapshots.get(agentId)
       return (id) => {
         checkAdmission(agentId, id)
-        const queued = lives[agentId]?.inbox.some((item) => item.id === id && item.mode !== 'write')
+        const queued = lives
+          .get(agentId)
+          ?.inbox.some((item) => item.id === id && item.mode !== 'write')
         if (
           !queued &&
           (snapshot !== snapshots.get(agentId) || id <= (lastObserved.get(agentId) ?? -1))

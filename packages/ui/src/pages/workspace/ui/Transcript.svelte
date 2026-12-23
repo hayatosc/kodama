@@ -1,3 +1,8 @@
+<script module lang="ts">
+  const FIRST_ITEMS = 30
+  const BACKFILL_ITEMS = 10
+</script>
+
 <script lang="ts">
   import CalendarClock from '@lucide/svelte/icons/calendar-clock'
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
@@ -5,6 +10,7 @@
   import Paperclip from '@lucide/svelte/icons/paperclip'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import Square from '@lucide/svelte/icons/square'
+  import { flushSync } from 'svelte'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
   import {
@@ -16,6 +22,7 @@
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
+  import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
@@ -99,12 +106,48 @@
     return agents.find((agent) => agent.agentId === created)
   }
 
+  type ToolItem = Extract<TurnItem, { kind: 'tool' }>
+  type ToolInputs = [
+    progress: AgentLive['tools'][string] | undefined,
+    running: boolean,
+    agents: readonly SidebarAgent[],
+  ]
+  const views = new WeakMap<ToolItem, { inputs: ToolInputs; view: ReturnType<typeof toolView> }>()
+
+  function viewOf(item: ToolItem, progress: ToolInputs[0]): ReturnType<typeof toolView> {
+    const settled = progress?.state === 'done' || progress?.state === 'error'
+    const inputs: ToolInputs = [progress, !settled && live.running, agents]
+    const known = views.get(item)
+    if (known && inputs.every((input, index) => input === known.inputs[index])) return known.view
+    const view = toolView(item, ...inputs)
+    views.set(item, { inputs, view })
+    return view
+  }
+
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
   const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
   const stopped = $derived(awaitingEcho ? undefined : stoppedInput(live))
   const cue = $derived(workingCue(live, awaitingEcho))
   const items = $derived(transcriptView(live).items)
+  const shown = $derived(items.filter((item) => !approvalRows.hidden.has(item.key)))
+  let backlog = $state(Infinity)
+  const older = $derived(Math.min(backlog, Math.max(0, shown.length - FIRST_ITEMS)))
+  let root: HTMLDivElement | undefined
+
+  function renderOlder(count: number): void {
+    const anchor = root?.firstElementChild
+    const scroller = root?.closest('[role="region"]')
+    const top = anchor?.getBoundingClientRect().top ?? 0
+    backlog = Math.max(0, older - count)
+    flushSync()
+    if (anchor && scroller) scroller.scrollTop += anchor.getBoundingClientRect().top - top
+  }
+
+  export function renderAll(): void {
+    if (older > 0) renderOlder(Infinity)
+  }
+
   const fresh = $derived(
     live.loaded &&
       !live.running &&
@@ -135,6 +178,24 @@
     () => Streamdown === undefined && hasProse,
     (needed) => {
       if (needed) void loadFormatting()
+    },
+  )
+
+  const formatted = $derived(
+    !hasProse || typeof Streamdown === 'function' || Streamdown === 'failed',
+  )
+  watch(
+    () => (live.loaded ? { count: older, formatted } : undefined),
+    (next) => {
+      if (!next) return
+      backlog = next.count
+      if (next.count === 0 || !next.formatted) return
+      if (typeof requestIdleCallback === 'function') {
+        const idle = requestIdleCallback(() => renderOlder(BACKFILL_ITEMS), { timeout: 500 })
+        return () => cancelIdleCallback(idle)
+      }
+      const timer = setTimeout(() => renderOlder(BACKFILL_ITEMS), 50)
+      return () => clearTimeout(timer)
     },
   )
 
@@ -232,9 +293,13 @@
 {/snippet}
 
 <div
+  bind:this={root}
   data-slot="transcript"
   data-loaded={live.loaded}
-  class="flex flex-col gap-3 **:data-entry-key:scroll-my-1 **:data-entry-key:focus:ring-2 **:data-entry-key:focus:ring-ring **:data-entry-key:focus:ring-offset-2 **:data-entry-key:focus:ring-offset-background"
+  class={cn(
+    formatted && older > 0 && '[overflow-anchor:none]',
+    'flex flex-col gap-3 **:data-entry-key:scroll-my-1 **:data-entry-key:focus:ring-2 **:data-entry-key:focus:ring-ring **:data-entry-key:focus:ring-offset-2 **:data-entry-key:focus:ring-offset-background',
+  )}
 >
   {#if !live.loaded}
     <div role="status" class="relative flex max-h-[34dvh] flex-col gap-3">
@@ -244,7 +309,7 @@
       <Skeleton class="ms-auto h-10 w-1/3 rounded-3xl" />
     </div>
   {/if}
-  {#each items.filter((item) => !approvalRows.hidden.has(item.key)) as item (item.key)}
+  {#each shown.slice(older) as item (item.key)}
     {#if item.kind === 'user'}
       <Message role="user" entryKey={item.key}>{@render userContent(item)}</Message>
     {:else if item.kind === 'peer'}
@@ -309,11 +374,7 @@
       {:else if slot}
         {@render request(slot)}
       {:else}
-        <ToolCall
-          class="w-full max-w-message"
-          name={toolName}
-          {...toolView(item, progress, live.running, agents)}
-        />
+        <ToolCall class="w-full max-w-message" name={toolName} {...viewOf(item, progress)} />
         {@const created = createdAgent(item)}
         {#if created}
           <Button

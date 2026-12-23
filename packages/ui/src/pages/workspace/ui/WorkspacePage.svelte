@@ -361,6 +361,7 @@
     if (!mainAgentId) void seedReads.refresh()
   }
 
+  let transcript = $state<Transcript>()
   let creatingFirst = $state(false)
 
   export function firstAgentReady(): boolean {
@@ -721,6 +722,7 @@
     peek={running && composerState.draft.trim() !== ''}
     flights={live.flights}
     onland={live.land}
+    onseekhistory={() => transcript?.renderAll()}
     onreading={(id) => (reading = id)}
     onsettings={(agentId) => void openSettings(agentId ? { section: 'agents', agentId } : {})}
     agentSummaries={summaries}
@@ -728,8 +730,9 @@
   >
     {#if currentAgentId}
       <Transcript
+        bind:this={transcript}
         live={reports ? reportHistory : live.live(currentAgentId)}
-        agents={agentsNow}
+        agents={rows}
         agentId={currentAgentId}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}

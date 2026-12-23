@@ -452,6 +452,7 @@
     append(41)
     await canvas.findByText('New message 41')
     await waitFor(() => expect(atBottom()).toBe(true))
+    await canvas.findByText(`${ids.kodama} message 1`)
 
     scroll().scrollTop = 50
     await frame()

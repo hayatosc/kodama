@@ -180,6 +180,25 @@
   })
 </script>
 
+<script lang="ts">
+  import { tick } from 'svelte'
+
+  const TURNS = 80
+  const longHistory = () =>
+    applyEvent(
+      emptyLive(),
+      event.snapshot(
+        Array.from({ length: TURNS }, (_, index) => [
+          userEntry(index * 2 + 1, `質問 ${index + 1}`),
+          assistantEntry(index * 2 + 2, [block.text(`回答です。\n\n- 項目 ${index + 1}`)]),
+        ]).flat(),
+      ),
+      Date.now(),
+    )
+  let longLive = $state.raw(emptyLive())
+  let transcript = $state<Transcript>()
+</script>
+
 <Story name="Default" />
 
 <Story
@@ -383,3 +402,67 @@
     await expect(canvas.getByText('Ending')).toBeVisible()
   }}
 />
+
+<Story
+  name="Long history fills in above the reader"
+  asChild
+  beforeEach={() => {
+    longLive = emptyLive()
+  }}
+  play={async ({ canvas, canvasElement }) => {
+    const region = canvas.getByRole('region', { name: '会話履歴' })
+    const count = () => canvasElement.querySelectorAll('[data-role="user"]').length
+    const open = canvas.getByRole('button', { name: '会話を開く' })
+    open.click()
+    await tick()
+    expect(count()).toBeLessThan(TURNS)
+    await expect(canvas.getByText(`質問 ${TURNS}`)).toBeInTheDocument()
+    region.scrollTop = 0
+    const reading = canvasElement.querySelector('[data-role="user"]')
+    if (!reading) throw new Error('No message is rendered')
+    const top = reading.getBoundingClientRect().top
+    longLive = applyEvent(longLive, event.entry(userEntry(TURNS * 2 + 1, '途中の質問')), Date.now())
+    await tick()
+    expect(reading.isConnected).toBe(true)
+    await waitFor(() => expect(count()).toBe(TURNS + 1))
+    expect(Math.abs(reading.getBoundingClientRect().top - top)).toBeLessThan(2)
+    const texts = [...canvasElement.querySelectorAll('[data-role="user"]')].map((row) =>
+      row.textContent?.trim().replace(/^あなた:\s*/, ''),
+    )
+    expect(texts).toEqual([
+      ...Array.from({ length: TURNS }, (_, index) => `質問 ${index + 1}`),
+      '途中の質問',
+    ])
+
+    longLive = emptyLive()
+    await tick()
+  }}
+>
+  <button type="button" onclick={() => (longLive = longHistory())}>会話を開く</button>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
+  <div role="region" aria-label="会話履歴" tabindex="0" class="h-96 w-160 overflow-y-auto">
+    <Transcript live={longLive} {agents} agentId={ids.kodama} />
+  </div>
+</Story>
+
+<Story
+  name="Seeking an old message renders the whole history"
+  asChild
+  beforeEach={() => {
+    longLive = emptyLive()
+  }}
+  play={async ({ canvas }) => {
+    canvas.getByRole('button', { name: '会話を開く' }).click()
+    await tick()
+    expect(canvas.queryByText('質問 1', { exact: true })).toBeNull()
+    canvas.getByRole('button', { name: 'すべて描画' }).click()
+    expect(canvas.getByText('質問 1', { exact: true })).toBeInTheDocument()
+  }}
+>
+  <button type="button" onclick={() => (longLive = longHistory())}>会話を開く</button>
+  <button type="button" onclick={() => transcript?.renderAll()}>すべて描画</button>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
+  <div role="region" aria-label="会話履歴" tabindex="0" class="h-96 w-160 overflow-y-auto">
+    <Transcript bind:this={transcript} live={longLive} {agents} agentId={ids.kodama} />
+  </div>
+</Story>

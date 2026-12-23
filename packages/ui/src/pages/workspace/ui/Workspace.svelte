@@ -32,6 +32,7 @@
     peek = false,
     flights = [],
     onland,
+    onseekhistory,
     onreading,
     onsettings,
     agentSummaries,
@@ -59,6 +60,7 @@
     flights?: readonly Flight[]
     onreading?: (agentId: string | undefined) => void
     onland?: (id: number) => void
+    onseekhistory?: () => void
     onsettings?: (agentId?: string) => void
     agentSummaries?: readonly AgentSummary[]
     onagentchanged?: (agentId: string) => Promise<void>
@@ -196,8 +198,13 @@
   }
 
   function showRequest(key: string): void {
-    requestedMessage =
+    const find = () =>
       scroller?.querySelector<HTMLElement>(`[data-entry-key="${CSS.escape(key)}"]`) ?? undefined
+    requestedMessage = find()
+    if (!requestedMessage) {
+      onseekhistory?.()
+      requestedMessage = find()
+    }
     if (!requestedMessage) return
     if (detailsOpen && !wide.current) detailsOpen = false
     else focusRequest()
