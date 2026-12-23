@@ -544,6 +544,15 @@ const MCP_ERROR_WORDS: Record<string, string> = {
   mcp_secret_invalid: 'トークンまたはシークレットの形式・文字長が不正です。',
   mcp_agent_unavailable: '選択したエージェントは現在稼働中ではないため割り当てできません。',
   mcp_agent_config_missing: 'エージェントの設定が見つかりません。',
+  mcp_assignment_revoked:
+    'このツールの割り当てが解除されています。MCP 設定でツールと認証情報を確認してください。',
+  mcp_tool_disabled: 'このツールは無効になっています。',
+  mcp_schema_changed:
+    'ツールの定義が変更されました。MCP 設定でツール一覧を再取得して確認してください。',
+  mcp_concurrency_limit:
+    'ツールの同時実行数が上限に達しました。実行中の処理が終わってからやり直してください。',
+  mcp_initialize_rejected: 'MCP サーバーに接続を拒否されました。',
+  mcp_session_expired: 'MCP サーバーとの接続が切れました。もう一度お試しください。',
   mcp_catalog_changed:
     'ツール一覧が更新されました。画面を更新して最新のツールを選び直してください。',
   mcp_catalog_invalid: 'MCP サーバーから返されたツール一覧の形式が不正です。',

@@ -1,8 +1,6 @@
 import { dev } from '$app/env'
 import { command, getRequestEvent, query } from '$app/server'
-import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
-import { isServiceRefusal } from '#shared/api/failure.js'
 import {
   McpAssignResultSchema,
   McpAttachResultSchema,
@@ -24,6 +22,7 @@ import {
   type McpServerSummary,
 } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
+import { attempt } from '#shared/server/attempt.server.js'
 import {
   ensureMcpBrowserNonce,
   readMcpBrowserNonce,
@@ -54,18 +53,6 @@ const ServerBinding = {
 const CredentialId = v.pipe(v.string(), v.uuid())
 const Version = v.pipe(v.number(), v.integer(), v.minValue(1))
 const RequestId = v.pipe(v.string(), v.uuid())
-
-function messageOf(failure: unknown): string {
-  return failure instanceof Error ? failure.message : String(failure)
-}
-
-async function attempt<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call()
-  } catch (failure) {
-    error(isServiceRefusal(failure) ? 400 : 502, messageOf(failure))
-  }
-}
 
 export const configHistoryPage = query(
   v.object({ agentId: AgentId, before: v.pipe(v.number(), v.integer(), v.minValue(2)) }),

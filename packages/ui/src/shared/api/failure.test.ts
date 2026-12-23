@@ -56,6 +56,25 @@ describe('formatFailureReason', () => {
     expect(formatFailureReason('API error (502): gateway')).toContain('応答できませんでした')
   })
 
+  it('explains a refusal that waiting cannot resolve', () => {
+    const agentId = '019abf00-0000-7000-8000-000000000001'
+    expect(
+      formatFailureReason(
+        new Error(`lifecycle_conflict: cannot delete ${agentId}: it is the last working agent`),
+      ),
+    ).toContain('最後のエージェントは削除できません')
+    for (const reason of [
+      `lifecycle_conflict: cannot pause ${agentId} while it is archived`,
+      `agent_unavailable: ${agentId} is paused`,
+      'approval_not_found',
+      'approval_not_pending:expired',
+      'credential_conflict',
+      'search_model_unknown',
+    ]) {
+      expect(formatFailureReason(new Error(reason))).not.toContain('時間をおいて')
+    }
+  })
+
   it('translates known internal error codes and hides unknown raw codes', () => {
     expect(formatFailureReason(new Error('agent_not_found'))).toBe('エージェントが見つかりません。')
     expect(formatFailureReason({ status: 400, body: { message: 'invalid_request' } })).toBe(

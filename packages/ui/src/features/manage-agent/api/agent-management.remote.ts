@@ -1,9 +1,8 @@
 import { command, query } from '$app/server'
-import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { AvatarChoiceSchema } from '#entities/agent/index.js'
-import { isServiceRefusal } from '#shared/api/failure.js'
 import { agentService } from '#shared/server/agent-service.server.js'
+import { attempt } from '#shared/server/attempt.server.js'
 import { HISTORY_PAGE } from '../model/agent.js'
 import { DisplayName } from '../model/name.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
@@ -12,19 +11,7 @@ const AgentId = v.pipe(v.string(), v.uuid())
 const PresetId = v.pipe(v.string(), v.regex(/^[a-z0-9-]{1,64}$/))
 const Timezone = v.pipe(v.string(), v.minLength(1), v.maxLength(100))
 
-function messageOf(failure: unknown): string {
-  return failure instanceof Error ? failure.message : String(failure)
-}
-
 const RequestId = v.pipe(v.string(), v.uuid())
-
-async function attempt<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call()
-  } catch (failure) {
-    error(isServiceRefusal(failure) ? 400 : 502, messageOf(failure))
-  }
-}
 
 export const adminAgents = query(() => attempt(() => agentService().listAgents()))
 

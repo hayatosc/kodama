@@ -1,7 +1,17 @@
 const FAILURE_CODE_WORDS: Record<string, string> = {
   agent_not_found: 'エージェントが見つかりません。',
+  agent_unavailable:
+    'エージェントが停止中か削除済みのため操作できませんでした。今の状態を確認してください。',
+  agent_purging: 'エージェントは削除されました。',
+  lifecycle_conflict:
+    'エージェントの状態が先に変わったため操作できませんでした。今の状態を確認してください。',
+  approval_not_found: 'この承認は見つかりません。すでに処理されたか、期限が切れています。',
+  approval_not_pending: 'この承認はすでに処理されています。',
+  approval_selection_changed: 'この承認はすでに別の選択で処理されています。',
   version_conflict: '別の更新と競合しました。画面を読み込み直してやり直してください。',
   credential_changed: '認証情報が更新されたため反映できませんでした。確認してやり直してください。',
+  credential_conflict:
+    '別の登録と競合しました。登録済みの認証情報を確認してからやり直してください。',
   credential_in_use: '使用中の認証情報のため操作できませんでした。',
   credential_not_found: '認証情報が見つかりません。',
   credential_unavailable: '認証情報を利用できませんでした。',
@@ -13,6 +23,8 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   service_unavailable: 'サービスに接続できませんでした。時間をおいてやり直してください。',
   internal_error: 'サーバー側でエラーが発生しました。時間をおいてやり直してください。',
   attachment_unavailable: '添付ファイルの保存期限が切れたか、削除されています。',
+  search_model_unknown: '選んだ検索用モデルは利用できません。別のモデルを選んでください。',
+  search_model_unsupported: 'このプロバイダーは検索用モデルに対応していません。',
   not_found: '対象が見つかりません。',
   conflict: '別の更新と競合しました。確認してやり直してください。',
   offline: 'ネットワークに接続できませんでした。接続を確認してやり直してください。',
@@ -36,6 +48,10 @@ const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [
     /API error\s*\(5\d\d\)/i,
     'プロバイダーが応答できませんでした。時間をおいてやり直してください。',
+  ],
+  [
+    /^lifecycle_conflict: cannot delete .+: it is the last working agent$/,
+    '最後のエージェントは削除できません。先に別のエージェントを作成してください。',
   ],
   [/^Unknown agent(?::|$)/i, 'エージェントが見つかりません。'],
   [/^Unknown credential(?::|$)/i, '認証情報が見つかりません。'],

@@ -94,14 +94,22 @@ test('create reports success and returns the new agent', async () => {
 })
 
 test.each([
-  [{ status: 400, body: { message: 'invalid_request' } }, '入力内容を確認してやり直してください。'],
-  [new Error('network down'), '時間をおいてもう一度お試しください。'],
-] as const)('create failure reports the reason', async (failure, description) => {
+  [
+    { status: 400, body: { message: 'invalid_request' } },
+    'エージェントを作成できませんでした',
+    '入力内容を確認してやり直してください。',
+  ],
+  [
+    new Error('network down'),
+    'エージェントを作成できたか分かりません',
+    '時間をおいてもう一度お試しください。',
+  ],
+] as const)('create failure reports the reason', async (failure, title, description) => {
   create.mockRejectedValueOnce(failure)
   await expect(
     reportCreate({ requestId: 'create-1', displayName: 'Notes' }),
   ).resolves.toBeUndefined()
-  expect(toast).toHaveBeenCalledWith('エージェントを作成できませんでした', {
+  expect(toast).toHaveBeenCalledWith(title, {
     description,
     variant: 'destructive',
   })

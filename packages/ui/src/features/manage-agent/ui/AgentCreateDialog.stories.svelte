@@ -137,6 +137,37 @@
 </Story>
 
 <Story
+  name="Unknown outcome retries the same creation"
+  asChild
+  beforeEach={() => {
+    created.mockClear()
+    createAgent.mockClear()
+  }}
+  play={async ({ canvas }) => {
+    createAgent.mockRejectedValueOnce({
+      status: 502,
+      body: { message: 'Network connection lost.' },
+    })
+    const body = within(document.body)
+    await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
+    await userEvent.click(body.getByRole('button', { name: '名前を付けて作成' }))
+    const dialog = within(await body.findByRole('dialog', { name: '新しいエージェントを作成' }))
+    await userEvent.type(dialog.getByLabelText('名前'), '集計')
+    await userEvent.click(dialog.getByRole('button', { name: '作成' }))
+    await waitFor(() => expect(dialog.getByRole('button', { name: '作成' })).toBeEnabled())
+    await userEvent.click(dialog.getByRole('button', { name: '作成' }))
+    await waitFor(() => expect(created).toHaveBeenCalledOnce())
+    const [first, second] = createAgent.mock.calls.map(([input]) => input.requestId)
+    expect(first).toBeDefined()
+    expect(second).toBe(first)
+  }}
+>
+  <div class="flex justify-end p-8">
+    <AgentCreateMenu variant="ghost-icon" oncreated={created} />
+  </div>
+</Story>
+
+<Story
   name="Dismiss during creation"
   asChild
   beforeEach={() => {

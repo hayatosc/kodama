@@ -78,10 +78,15 @@ export async function reportCreate(input: {
     toast('エージェントを作成しました', { variant: 'success', duration: 4000 })
     return created
   } catch (failure) {
-    toast('エージェントを作成できませんでした', {
-      description: formatFailureReason(failure),
-      variant: 'destructive',
-    })
+    toast(
+      isRefused(failure)
+        ? 'エージェントを作成できませんでした'
+        : 'エージェントを作成できたか分かりません',
+      {
+        description: formatFailureReason(failure),
+        variant: 'destructive',
+      },
+    )
     return undefined
   }
 }
@@ -100,10 +105,15 @@ export async function reportCreateFromPreset(input: {
     toast(`${created.displayName} を追加しました`, { variant: 'success', duration: 4000 })
     return created
   } catch (failure) {
-    toast('プリセットからエージェントを追加できませんでした', {
-      description: formatFailureReason(failure),
-      variant: 'destructive',
-    })
+    toast(
+      isRefused(failure)
+        ? 'プリセットからエージェントを追加できませんでした'
+        : 'プリセットからエージェントを追加できたか分かりません',
+      {
+        description: formatFailureReason(failure),
+        variant: 'destructive',
+      },
+    )
     return undefined
   }
 }
@@ -124,10 +134,15 @@ export async function reportApplyPreset(
     return result
   } catch (failure) {
     await changed(agentId)
-    toast('プリセットを適用できませんでした', {
-      description: formatFailureReason(failure),
-      variant: 'destructive',
-    })
+    toast(
+      isRefused(failure)
+        ? 'プリセットを適用できませんでした'
+        : 'プリセットを適用できたか分かりません',
+      {
+        description: formatFailureReason(failure),
+        variant: 'destructive',
+      },
+    )
     return undefined
   }
 }

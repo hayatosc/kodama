@@ -110,6 +110,7 @@ export const createAgent = fn(
     displayName,
     avatar,
   }: {
+    requestId: string
     displayName: string
     avatar?: AvatarChoice
   }): Promise<AgentSummary> => {
