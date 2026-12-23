@@ -700,14 +700,22 @@ export function workspacePromptMessages(
   upToSeq: number,
   limit: number,
 ): WorkspaceMessageRecord[] {
-  return queries.listWorkspaceMessagesUpTo
+  const messages = queries.listWorkspaceMessagesUpTo
     .runSync(db.sql, { upToSeq, limit })
     .map(parseMessage)
     .reverse()
-}
-
-export function requeueWorkspaceTurn(db: LocalDb, turnId: string): boolean {
-  return queries.requeueWorkspaceTurn.runSync(db.sql, { turnId }) !== null
+  const seqById = new Map(messages.map((message) => [message.messageId, message.seq]))
+  return messages.toSorted((left, right) => {
+    const leftKey =
+      left.actorKind === 'agent' && left.replyToMessageId !== null
+        ? (seqById.get(left.replyToMessageId) ?? left.seq) + 0.5
+        : left.seq
+    const rightKey =
+      right.actorKind === 'agent' && right.replyToMessageId !== null
+        ? (seqById.get(right.replyToMessageId) ?? right.seq) + 0.5
+        : right.seq
+    return leftKey - rightKey || left.seq - right.seq
+  })
 }
 
 export function activeWorkspaceTurns(db: LocalDb): WorkspaceTurnRecord[] {
@@ -715,9 +723,13 @@ export function activeWorkspaceTurns(db: LocalDb): WorkspaceTurnRecord[] {
 }
 
 export function recoverRunningWorkspaceTurns(db: LocalDb, now: number): string[] {
-  return queries.recoverRunningWorkspaceTurns
-    .runSync(db.sql, { settledAt: now, error: 'workspace_turn_interrupted' })
-    .map((row) => row.turnId)
+  return db.transactionSync(() => {
+    const ids = queries.recoverRunningWorkspaceTurns
+      .runSync(db.sql, { settledAt: now, error: 'workspace_turn_interrupted' })
+      .map((row) => row.turnId)
+    if (ids.length > 0) bumpRevision(db)
+    return ids
+  })
 }
 
 export function applyWorkspaceTurnDelta(

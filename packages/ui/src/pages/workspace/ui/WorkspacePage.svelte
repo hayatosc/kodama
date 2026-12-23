@@ -59,6 +59,11 @@
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
   import { memoryTranscript } from '../model/transcript.js'
+  import {
+    mergeWorkspaceLists,
+    replaceWorkspaceOverrides,
+    upsertWorkspaceOverride,
+  } from '../model/workspace-list.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import WorkspaceCreateDialog from './WorkspaceCreateDialog.svelte'
@@ -123,22 +128,16 @@
     }
   }
 
-  const liveWorkspaces = $derived.by(() => {
-    const merged: Record<string, WorkspaceSummary> = {}
-    for (const workspace of registry.current?.workspaces ?? []) {
-      merged[workspace.workspaceId] = workspace
-    }
-    for (const workspace of Object.values(workspaceOverrides)) {
-      const existing = merged[workspace.workspaceId]
-      if (existing === undefined || workspace.revision >= existing.revision) {
-        merged[workspace.workspaceId] = workspace
-      }
-    }
-    return Object.values(merged)
-  })
+  const liveWorkspaces = $derived(
+    mergeWorkspaceLists(registry.current?.workspaces ?? [], workspaceOverrides),
+  )
 
   function upsertWorkspace(summary: WorkspaceSummary): void {
-    workspaceOverrides = { ...workspaceOverrides, [summary.workspaceId]: summary }
+    workspaceOverrides = upsertWorkspaceOverride(
+      workspaceOverrides,
+      summary,
+      registry.current?.workspaces ?? [],
+    )
   }
 
   const sidebarWorkspaces = $derived(
@@ -247,9 +246,7 @@
       getWorkspaceId: () => routeWorkspaceId,
       onWorkspaceEvent: (event) => {
         if (event.type === 'list') {
-          workspaceOverrides = Object.fromEntries(
-            event.workspaces.map((workspace) => [workspace.workspaceId, workspace]),
-          )
+          workspaceOverrides = replaceWorkspaceOverrides(workspaceOverrides, event.workspaces)
           return
         }
         if (event.type === 'summary') {

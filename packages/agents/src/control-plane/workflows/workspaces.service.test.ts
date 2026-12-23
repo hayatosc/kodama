@@ -16,7 +16,7 @@ import {
   findWorkspaceById,
   insertWorkspaceDirectory,
 } from '../workspace.repository.ts'
-import type { CreateWorkspaceRequest } from '../../protocol.ts'
+import type { CreateWorkspaceRequest, WorkspaceStreamEvent } from '../../protocol.ts'
 
 function streamReader(stream: ReadableStream<Uint8Array>) {
   const abort = new AbortController()
@@ -47,6 +47,16 @@ async function waitForTurn(workspaceId: string, turnId: string, state: string): 
       { timeout: 15_000 },
     )
     .toBe(state)
+}
+
+async function nextSummaryFor(
+  reader: ReturnType<typeof streamReader>,
+  workspaceId: string,
+): Promise<WorkspaceStreamEvent> {
+  for (;;) {
+    const event = await reader.next()
+    if (event.type === 'summary' && event.workspaceId === workspaceId) return event
+  }
 }
 
 async function hasStorage(name: string): Promise<boolean> {
@@ -1015,7 +1025,7 @@ describe('workspace messages and turns RPC', () => {
         name: 'Second Room',
         memberIds: [first],
       })
-      expect(await directory.next()).toMatchObject({
+      expect(await nextSummaryFor(directory, created.workspaceId)).toMatchObject({
         type: 'summary',
         workspaceId: created.workspaceId,
         workspace: {
@@ -1033,21 +1043,21 @@ describe('workspace messages and turns RPC', () => {
       })
       const turn = sent.turns[0]
       if (turn === undefined) throw new Error('Missing turn')
-      const afterSend = await directory.next()
+      const afterSend = await nextSummaryFor(directory, workspace.workspaceId)
       expect(afterSend).toMatchObject({
         type: 'summary',
         workspaceId: workspace.workspaceId,
         workspace: { lastMessageSeq: 1, unreadCount: 1, working: true },
       })
       await exports.default.stopWorkspace(workspace.workspaceId, { turnId: turn.turnId })
-      const afterStop = await directory.next()
+      const afterStop = await nextSummaryFor(directory, workspace.workspaceId)
       expect(afterStop).toMatchObject({
         type: 'summary',
         workspaceId: workspace.workspaceId,
         workspace: { working: false },
       })
       await exports.default.markWorkspaceRead(workspace.workspaceId, { lastReadSeq: 1 })
-      const afterRead = await directory.next()
+      const afterRead = await nextSummaryFor(directory, workspace.workspaceId)
       expect(afterRead).toMatchObject({
         type: 'summary',
         workspaceId: workspace.workspaceId,
@@ -1066,7 +1076,7 @@ describe('workspace messages and turns RPC', () => {
         name: 'Fresh name',
         revision: latest.revision + 1,
       })
-      expect(await directory.next()).toMatchObject({
+      expect(await nextSummaryFor(directory, workspace.workspaceId)).toMatchObject({
         type: 'summary',
         workspaceId: workspace.workspaceId,
         workspace: { name: 'Fresh name' },
