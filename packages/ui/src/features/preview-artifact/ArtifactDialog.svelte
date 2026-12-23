@@ -18,11 +18,13 @@
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
   import { displayImage } from './image.js'
+  import { decodeText } from './text.js'
   import type { LoadArtifact } from './index.js'
   import type { ArtifactMetadata } from '@kodama/agents/protocol'
 
   let { file, agentId, load }: { file: ArtifactMetadata; agentId: string; load: LoadArtifact } =
     $props()
+  const NOTICE_DAYS = 7
   let open = $state(false)
   let expanded = $state(false)
   let code = $state(false)
@@ -93,6 +95,7 @@
   }
   let checkedAt = $state(Date.now())
   const expired = $derived(file.expiresAt <= checkedAt)
+  const daysLeft = $derived(Math.ceil((file.expiresAt - checkedAt) / 86_400_000))
   const maxTimerDelay = 2_147_483_647
   useTimeout(
     () => (checkedAt = Date.now()),
@@ -103,7 +106,12 @@
       ? '保存期限が切れています'
       : unavailable
         ? 'ファイルを利用できません'
-        : error || (oversized && format ? 'プレビューの上限を超えています' : ''),
+        : error ||
+          (oversized && format
+            ? 'プレビューの上限を超えています'
+            : daysLeft <= NOTICE_DAYS
+              ? `あと${daysLeft}日で削除されます`
+              : ''),
   )
 
   async function read() {
@@ -188,7 +196,7 @@
       {:then bytes}
         {const text = $derived(
           bytes && bytes.length <= limit && !isImage(format) && format !== 'PDF'
-            ? new TextDecoder().decode(bytes)
+            ? decodeText(bytes)
             : undefined,
         )}
         {@render header(bytes, text)}
@@ -221,8 +229,14 @@
           {#if error}<p role="alert" class="p-3 text-center">{error}</p>{/if}
         {:else if !text}
           <p role="status" class="m-auto">ファイルの内容がありません</p>
-        {:else if code}
-          <pre {@attach focusableWhileScrolling} class="mono-sm m-0 flex-1 overflow-auto p-5"><code
+        {:else if code || format === 'テキスト'}
+          <pre
+            {@attach focusableWhileScrolling}
+            class={cn(
+              'mono-sm m-0 flex-1 overflow-auto p-5',
+              format === 'テキスト' && 'wrap-anywhere whitespace-pre-wrap',
+            )}
+          ><code
               >{text}</code
             ></pre>
         {:else if format === 'CSV'}
@@ -240,7 +254,10 @@
                     <tr class="even:bg-muted/40">
                       {#each row as cell, j (j)}
                         <td
-                          class="max-w-96 min-w-24 border px-3 py-2 wrap-anywhere whitespace-pre-wrap"
+                          class={cn(
+                            'max-w-96 min-w-24 border px-3 py-2 wrap-anywhere whitespace-pre-wrap',
+                            i === 0 && 'sticky top-0 bg-muted font-semibold',
+                          )}
                         >
                           {cell}
                         </td>
@@ -319,19 +336,21 @@
       </Button>
     {/if}
     {#if text}
-      <div class="order-last flex rounded-lg bg-muted p-0.5 max-md:w-full md:order-0">
-        {#each [false, true] as source (source)}
-          <Button
-            size="sm"
-            class="flex-1"
-            variant={code === source ? 'secondary' : 'ghost'}
-            aria-pressed={code === source}
-            onclick={() => (code = source)}
-          >
-            {source ? 'コード' : 'プレビュー'}
-          </Button>
-        {/each}
-      </div>
+      {#if format !== 'テキスト'}
+        <div class="order-last flex rounded-lg bg-muted p-0.5 max-md:w-full md:order-0">
+          {#each [false, true] as source (source)}
+            <Button
+              size="sm"
+              class="flex-1"
+              variant={code === source ? 'secondary' : 'ghost'}
+              aria-pressed={code === source}
+              onclick={() => (code = source)}
+            >
+              {source ? 'コード' : 'プレビュー'}
+            </Button>
+          {/each}
+        </div>
+      {/if}
       <span role="status" class="text-xs text-muted-foreground">{feedback}</span>
       <Button size="icon-sm" variant="ghost" aria-label="コピー" onclick={() => copy(text)}>
         <Copy aria-hidden="true" />

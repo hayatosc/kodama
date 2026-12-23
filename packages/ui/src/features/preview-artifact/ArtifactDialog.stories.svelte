@@ -58,3 +58,52 @@
 />
 <Story name="Unavailable" args={{ agentId, file, load: async () => null }} />
 <Story name="Expired" args={{ agentId, file: { ...file, expiresAt: 1 }, load: async () => null }} />
+<Story
+  name="Text"
+  args={{
+    agentId,
+    file: {
+      ...file,
+      filename: '2026年度下半期_全国支店別売上集計_確認依頼反映済み_最終版_v12.json',
+      mediaType: 'application/json',
+      expiresAt: Date.now() + 2.5 * 86_400_000,
+    },
+    load: async () =>
+      new TextEncoder().encode(
+        JSON.stringify({ 支店: '札幌', url: `https://example.com/${'a'.repeat(400)}` }, null, 2),
+      ),
+  }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByText('あと3日で削除されます')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
+    const dialog = within(await canvas.findByRole('dialog'))
+    const text = (await dialog.findByText(/札幌/)).closest('pre')
+    await expect(text?.scrollWidth).toBe(text?.clientWidth)
+    await expect(dialog.queryByRole('button', { name: 'コード' })).toBeNull()
+  }}
+/>
+<Story
+  name="CSV header stays visible"
+  args={{
+    agentId,
+    file: { ...file, filename: '売上.csv', mediaType: 'text/csv' },
+    load: async () =>
+      new TextEncoder().encode(
+        `支店,売上\n${Array.from({ length: 120 }, (_, i) => `支店${i},${i * 1284}`).join('\n')}`,
+      ),
+  }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
+    const dialog = within(await canvas.findByRole('dialog'))
+    const header = await dialog.findByRole('cell', { name: '支店' })
+    dialog.getByRole('cell', { name: '支店119' }).scrollIntoView()
+    const scroller = header.closest('table')?.parentElement
+    await waitFor(() =>
+      expect(
+        Math.abs(header.getBoundingClientRect().top - (scroller?.getBoundingClientRect().top ?? 0)),
+      ).toBeLessThan(2),
+    )
+  }}
+/>

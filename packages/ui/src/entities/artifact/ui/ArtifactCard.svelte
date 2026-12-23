@@ -27,7 +27,7 @@
   const Icon = $derived(
     format === 'HTML'
       ? FileCode
-      : format === 'Markdown' || format === 'PDF' || format === 'CSV'
+      : format === 'Markdown' || format === 'PDF' || format === 'CSV' || format === 'テキスト'
         ? FileText
         : File,
   )
