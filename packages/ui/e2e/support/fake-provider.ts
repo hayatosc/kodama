@@ -537,6 +537,17 @@ function toolEmissionFor(
     const [content = ''] = fileRest.split('\n')
     return { name: 'create_artifact', args: { filename: '集計 結果.csv', content } }
   }
+  const reportRest = after('[e2e:report-file]')
+  if (reportRest !== undefined) {
+    return {
+      name: 'send_outbox',
+      args: {
+        summary: '集計が終わりました',
+        artifactIds: [reportRest.trim()],
+        urgency: 'immediate',
+      },
+    }
+  }
   const cancelScheduleRest = after('[e2e:cancel-schedule]')
   if (cancelScheduleRest !== undefined) {
     return { name: 'cancel_scheduled_task', args: { task_id: cancelScheduleRest.trim() } }

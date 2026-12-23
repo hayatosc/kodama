@@ -2,6 +2,7 @@ import { attachedInput, type AttachmentRef } from '@kodama/agents/events'
 import { formatToolActivity } from '#shared/lib/mcp.js'
 import { preview } from '#shared/lib/preview.js'
 import { isRecord } from '#shared/lib/record.js'
+import { createdFiles, type ToolFile } from './builtin-result.js'
 import type { AgentIdentity, AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
 import type { DraftFile } from '#features/compose-message/index.js'
@@ -27,7 +28,7 @@ export type TurnItem =
   | { kind: 'scheduled'; key: string; taskId: string; nominalAt: number }
   | { kind: 'event'; key: string; source: string; count: number; decisions?: ApprovalDecision[] }
   | { kind: 'thinking'; key: string; text: string }
-  | { kind: 'assistant'; key: string; text: string; plain?: boolean }
+  | { kind: 'assistant'; key: string; text: string; plain?: boolean; files?: ToolFile[] }
   | { kind: 'attempt-error'; key: string; detail: string }
   | { kind: 'failed'; key: string; detail: string }
   | {
@@ -542,6 +543,7 @@ export function transcriptView(live: AgentLive): {
         ? `${summary}\n\n${details}`
         : summary
     const reply = replies.get(text.trim())
+    const files = receipt ? createdFiles(item.name, item.args, receipt.result) : []
     const entryKey = reply ?? (running ? undefined : item.key)
     if (entryKey && typeof result.seq === 'number')
       reports.set(result.seq, {
@@ -550,8 +552,23 @@ export function transcriptView(live: AgentLive): {
         createdAt: item.timestamp,
         ...(typeof details === 'string' && { details }),
       })
-    if (reply) continue
-    output.push(running ? item : { kind: 'assistant', entryId: item.entryId, key: item.key, text })
+    if (reply) {
+      const index = output.findIndex((row) => row.key === reply)
+      const row = output[index]
+      if (files.length > 0 && row?.kind === 'assistant') output[index] = { ...row, files }
+      continue
+    }
+    output.push(
+      running
+        ? item
+        : {
+            kind: 'assistant',
+            entryId: item.entryId,
+            key: item.key,
+            text,
+            ...(files.length > 0 && { files }),
+          },
+    )
   }
   return { items: output.reverse(), reports }
 }

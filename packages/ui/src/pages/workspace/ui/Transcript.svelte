@@ -28,7 +28,7 @@
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
   import { resolveTarget } from '../model/agent-reference.js'
-  import { createdFiles } from '../model/builtin-result.js'
+  import { createdFiles, type ToolFile } from '../model/builtin-result.js'
   import { toolView } from '../model/tool-view.js'
   import {
     approvalEntryKey,
@@ -293,6 +293,22 @@
   {/each}
 {/snippet}
 
+{#snippet downloads(files: readonly ToolFile[])}
+  {#each agentId ? files : [] as file (file.artifactId)}
+    <FileLink
+      {agentId}
+      {file}
+      class={cn(
+        buttonVariants({ variant: 'secondary', size: 'sm' }),
+        'max-w-full gap-1.5 self-start sm:max-w-message',
+      )}
+    >
+      <Download class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+      <span class="truncate">{file.filename}</span>
+    </FileLink>
+  {/each}
+{/snippet}
+
 {#snippet request(call: DeferredCallView)}
   <div data-entry-key={approvalEntryKey(call)} class="flex min-w-0 flex-col gap-3 rounded-xl">
     {#if call.prompt}
@@ -372,6 +388,7 @@
             item.text,
           )}{/if}
       </Message>
+      {@render downloads(item.files ?? [])}
     {:else if item.kind === 'attempt-error' && live.retrying && item.key === live.items.at(-1)?.key}
       {@const cause = formatFailureCause(item.detail)}
       <Callout.Root role="status" variant="neutral" class="max-w-message">
@@ -413,19 +430,7 @@
       {:else}
         {@const row = rowOf(item, progress)}
         <ToolCall class="w-full max-w-message" name={toolName} {...row.view} />
-        {#each agentId ? row.files : [] as file (file.artifactId)}
-          <FileLink
-            {agentId}
-            {file}
-            class={cn(
-              buttonVariants({ variant: 'secondary', size: 'sm' }),
-              'max-w-full gap-1.5 self-start sm:max-w-message',
-            )}
-          >
-            <Download class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
-            <span class="truncate">{file.filename}</span>
-          </FileLink>
-        {/each}
+        {@render downloads(row.files)}
         {@const created = createdAgent(item)}
         {#if created}
           <Button

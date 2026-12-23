@@ -114,6 +114,24 @@ test.each(['pending', 'expired', 'failed'])(
   },
 )
 
+test('keeps the files of a report with the report or the reply that repeats it', () => {
+  const file = { artifactId: '0198c0de-0000-7000-8000-000000000001', filename: 'report.csv' }
+  const entries = [
+    scheduledEntry(1, 'morning', 5000),
+    assistantEntry(2, [block.toolCall('report', 'send_outbox', { summary: 'Done' })]),
+    toolResultEntry(
+      3,
+      'report',
+      'send_outbox',
+      JSON.stringify({ seq: 1, deliveryState: 'dispatched', files: [file] }),
+    ),
+  ]
+  const expected = [{ kind: 'scheduled' }, { kind: 'assistant', text: 'Done', files: [file] }]
+  expect(transcriptView(play([event.snapshot(entries)])).items).toMatchObject(expected)
+  const repeated = play([event.snapshot([...entries, assistantEntry(4, [block.text('Done')])])])
+  expect(transcriptView(repeated).items).toMatchObject(expected)
+})
+
 test('stops loading on an initial memory report error', () => {
   expect(memoryTranscript(undefined).loaded).toBe(false)
   expect(memoryTranscript(undefined, true)).toMatchObject({ loaded: true, items: [] })

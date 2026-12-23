@@ -69,7 +69,14 @@
         3,
         'report',
         'send_outbox',
-        JSON.stringify({ seq: 1, deliveryState: 'dispatched', deliverAfter: 5000 }),
+        JSON.stringify({
+          seq: 1,
+          deliveryState: 'dispatched',
+          deliverAfter: 5000,
+          files: [
+            { artifactId: '0198c0de-0000-7000-8000-000000000001', filename: '明日の予定.csv' },
+          ],
+        }),
       ),
       assistantEntry(4, []),
     ]),
@@ -236,13 +243,14 @@
 
 <Story
   name="Scheduled report without a final reply"
-  args={{ live: report }}
+  args={{ live: report, agentId: '0198c0de-0000-7000-8000-0000000000aa' }}
   play={async ({ canvas }) => {
     await expect(canvas.getByText(/予約で起動/)).toHaveAttribute('data-entry-key', 'e1')
     const report = canvas.getByText(/予約の確認が終わりました。/)
     await expect(report).toBeVisible()
     await expect(report.closest('[data-slot="message"]')).toHaveAttribute('data-entry-key', 'e2.0')
     await expect(canvas.getByText(/明日の予定が2件あります。/)).toBeVisible()
+    await expect(canvas.getByRole('link', { name: /明日の予定\.csv/ })).toBeVisible()
     await expect(canvas.queryByText(/send_outbox|dispatched/)).not.toBeInTheDocument()
   }}
 />

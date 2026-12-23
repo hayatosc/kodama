@@ -257,4 +257,16 @@ test('files the agent made and files the user sent can be downloaded', async ({ 
     .click()
   await expect(page.getByText('ファイルの保存期限が切れたか、削除されています。')).toBeVisible()
   await waitIdle(page)
+  const links = page.getByRole('link', { name: /集計 結果\.csv/ })
+  const count = await links.count()
+  const href = await links.last().getAttribute('href')
+  await field.fill(`[e2e:report-file] ${href?.split('/').at(-1)}`)
+  await field.press('Enter')
+  await expect(links).toHaveCount(count + 1)
+  await expect(page.getByText('集計が終わりました').last()).toBeVisible()
+  expect(await save(/集計 結果\.csv\s*をダウンロード/)).toEqual({
+    name: '集計 結果.csv',
+    text: '月,売上',
+  })
+  await waitIdle(page)
 })

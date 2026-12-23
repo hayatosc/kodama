@@ -106,17 +106,15 @@ function fileNames(files: unknown): string {
 
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu
 
-export function createdFiles(
-  name: string,
-  args: Fields,
-  output: string,
-): { artifactId: string; filename: string }[] {
+export type ToolFile = { artifactId: string; filename: string }
+
+export function createdFiles(name: string, args: Fields, output: string): ToolFile[] {
   // Without `files`, execute_code returns whatever its program returned.
-  if (name !== 'create_artifact' && !(name === 'execute_code' && Array.isArray(args.files)))
-    return []
+  const listed = name === 'send_outbox' || (name === 'execute_code' && Array.isArray(args.files))
+  if (name !== 'create_artifact' && !listed) return []
   const value = parsed(output)
   if (!isRecord(value)) return []
-  const files = new Map<string, { artifactId: string; filename: string }>()
+  const files = new Map<string, ToolFile>()
   for (const file of name === 'create_artifact' ? [value] : records(value.files)) {
     const artifactId = text(file.artifactId)
     const filename = text(file.filename)

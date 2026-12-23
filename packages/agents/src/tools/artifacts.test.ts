@@ -305,6 +305,28 @@ it('reads a PDF page by page to the end and explains one without text', async ()
   })
 })
 
+it('names the files of a report and those that are not available', async () => {
+  const owner = await textOwner(['send_outbox'])
+  const { artifactId } = await exports.default.uploadArtifact(owner, {
+    filename: 'report.csv',
+    mediaType: 'text/csv',
+    bytes: new TextEncoder().encode('a,b'),
+  })
+  const send = async (artifactIds: string[]) =>
+    JSON.parse(
+      await invokeTool(owner, 'send_outbox', {
+        summary: 'Done',
+        urgency: 'immediate',
+        artifactIds,
+      }),
+    )
+  expect(await send([artifactId, 'missing'])).toMatchObject({
+    deliveryState: 'dispatched',
+    files: [{ artifactId, filename: 'report.csv' }],
+    unavailableArtifactIds: ['missing'],
+  })
+})
+
 it.each(['../outside.txt', 'bad\nname.txt'])(
   'reuses upload filename validation before persistence: %s',
   async (filename) => {
