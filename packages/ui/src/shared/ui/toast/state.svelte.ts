@@ -30,7 +30,7 @@ const toasts = $state<Toast[]>([])
 let count = 0
 
 function currentHost(): Element | null {
-  const modals = document.querySelectorAll('dialog:modal')
+  const modals = document.querySelectorAll('dialog:modal:not([data-closing])')
   const top = modals.item(modals.length - 1)
   if (top) {
     // Closed child dialogs can precede the active dialog's own toaster in DOM order.
