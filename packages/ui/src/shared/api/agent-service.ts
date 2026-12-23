@@ -41,6 +41,24 @@ import type {
   SendMessageResponse,
   SubmissionResponse,
   UpdateConfigRequest,
+  ChangeWorkspaceMembersRequest,
+  CreateWorkspaceRequest,
+  UpdateWorkspaceRequest,
+  WorkspaceHistoryPage,
+  WorkspaceHistoryQuery,
+  WorkspaceLifecycleRequest,
+  WorkspaceListFilter,
+  WorkspaceMarkReadRequest,
+  WorkspaceReadPosition,
+  WorkspaceRetryRequest,
+  WorkspaceRetryResponse,
+  WorkspaceSendRequest,
+  WorkspaceSendResponse,
+  WorkspaceStopRequest,
+  WorkspaceStopResponse,
+  WorkspaceSubscribeOptions,
+  WorkspaceSummary,
+  WorkspaceView,
 } from '@kodama/agents/protocol'
 
 export interface AgentServiceRpc {
@@ -54,6 +72,37 @@ export interface AgentServiceRpc {
   updateConfig(agentId: string, request: UpdateConfigRequest): Promise<ConfigWriteResult>
   catalog(): Promise<AgentCatalog>
   subscribe(agentId: string): Promise<ReadableStream<Uint8Array>>
+  listWorkspaces(filter?: WorkspaceListFilter): Promise<WorkspaceSummary[]>
+  getWorkspace(workspaceId: string): Promise<WorkspaceView>
+  createWorkspace(request: CreateWorkspaceRequest): Promise<WorkspaceView>
+  updateWorkspace(workspaceId: string, request: UpdateWorkspaceRequest): Promise<WorkspaceView>
+  changeWorkspaceMembers(
+    workspaceId: string,
+    request: ChangeWorkspaceMembersRequest,
+  ): Promise<WorkspaceView>
+  archiveWorkspace(workspaceId: string, request: WorkspaceLifecycleRequest): Promise<WorkspaceView>
+  restoreWorkspace(workspaceId: string, request: WorkspaceLifecycleRequest): Promise<WorkspaceView>
+  workspaceTimeline(
+    workspaceId: string,
+    query?: WorkspaceHistoryQuery,
+  ): Promise<WorkspaceHistoryPage>
+  sendWorkspaceMessage(
+    workspaceId: string,
+    request: WorkspaceSendRequest,
+  ): Promise<WorkspaceSendResponse>
+  stopWorkspace(workspaceId: string, request?: WorkspaceStopRequest): Promise<WorkspaceStopResponse>
+  retryWorkspaceTurn(
+    workspaceId: string,
+    request: WorkspaceRetryRequest,
+  ): Promise<WorkspaceRetryResponse>
+  markWorkspaceRead(
+    workspaceId: string,
+    request: WorkspaceMarkReadRequest,
+  ): Promise<WorkspaceReadPosition>
+  subscribeWorkspace(
+    workspaceId: string,
+    options?: WorkspaceSubscribeOptions,
+  ): Promise<ReadableStream<Uint8Array>>
   uploadArtifact(agentId: string, file: ArtifactUpload): Promise<ArtifactMetadata>
   downloadArtifact(
     agentId: string,

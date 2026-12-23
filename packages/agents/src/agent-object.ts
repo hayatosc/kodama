@@ -375,4 +375,10 @@ export class AgentObject extends DurableObject<AgentEnv> {
   workspaceMarkRead(input: MarkWorkspaceReadInput): Promise<number> {
     return this.#requireWorkspace().workspaceMarkRead(input)
   }
+
+  workspaceSubscribe(
+    ...args: Parameters<WorkspaceObject['workspaceSubscribe']>
+  ): ReturnType<WorkspaceObject['workspaceSubscribe']> {
+    return this.#requireWorkspace().workspaceSubscribe(...args)
+  }
 }
