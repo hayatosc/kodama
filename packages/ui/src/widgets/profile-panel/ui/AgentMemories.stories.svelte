@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import { expect, fn, screen, userEvent, waitFor } from 'storybook/test'
+  import { tick } from 'svelte'
   import { memories } from '#testing/workspace.js'
   import AgentMemories from './AgentMemories.svelte'
   const forget = fn(async () => {})
@@ -41,6 +42,28 @@
     await waitFor(() => expect(forget).toHaveBeenCalledWith(memories[0]?.memoryId))
     await userEvent.click(canvas.getByRole('button', { name: 'さらに読み込む' }))
     await expect(more).toHaveBeenCalled()
+  }}
+/>
+<Story
+  name="Ask again right after cancelling"
+  args={{ onforget: forget }}
+  play={async ({ canvas }) => {
+    const [first, second] = canvas.getAllByRole('button', { name: 'この記憶を削除' })
+    if (!first || !second) throw new Error('Missing delete button')
+    await userEvent.click(first)
+    const cancel = await screen.findByRole('button', { name: 'キャンセル' })
+    const dialog = screen.getByRole('alertdialog')
+    const closed = new Promise((resolve) => {
+      dialog.addEventListener('close', resolve, { once: true })
+    })
+    cancel.click()
+    await tick()
+    second.click()
+    await closed
+    await tick()
+    await expect(screen.getByRole('alertdialog')).toHaveTextContent(memories[1]?.content ?? '')
+    await userEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   }}
 />
 <Story

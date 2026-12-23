@@ -68,6 +68,11 @@
     dialog.open = false
   }
 
+  function requestClose(event: Event): void {
+    if (!supportsTopLayerExit()) event.preventDefault()
+    close()
+  }
+
   const followOpen: Attachment<HTMLDialogElement> = (element) => {
     if (dialog.open) {
       element.removeAttribute('data-closing')
@@ -81,20 +86,14 @@
     const onCommand = (event: Event): void => {
       if (!('command' in event)) return
       if (event.command === 'show-modal') dialog.open = true
-      if (event.command === 'close' && !supportsTopLayerExit()) {
-        event.preventDefault()
-        close()
-      }
+      if (event.command === 'close') requestClose(event)
     }
     const onCancel = (event: Event): void => {
       if (closedby === 'none') {
         event.preventDefault()
         return
       }
-      if (!supportsTopLayerExit()) {
-        event.preventDefault()
-        close()
-      }
+      requestClose(event)
     }
     const onKeydown = (event: KeyboardEvent): void => containTab(element, event)
     const stopCommand = on(element, 'command', onCommand)
