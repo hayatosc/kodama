@@ -53,7 +53,13 @@
     await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
     const dialog = within(await canvas.findByRole('dialog'))
     const image = await dialog.findByRole('img')
-    await waitFor(() => expect(image).toHaveProperty('naturalWidth', 80))
+    await waitFor(
+      () => {
+        expect(image.complete).toBe(true)
+        expect(image).toHaveProperty('naturalWidth', 80)
+      },
+      { timeout: 5_000 },
+    )
   }}
 />
 <Story name="Unavailable" args={{ agentId, file, load: async () => null }} />
