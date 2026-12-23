@@ -639,21 +639,17 @@ describe('always-on proactive behavior', () => {
       toolPolicy: { create_artifact: 'ask' },
     })
 
-    await exports.default.ingestEvent(id, {
-      requestId: 'burst-1',
-      source: 'webhook',
-      content: 'Alert 1: high CPU',
-    })
-    await exports.default.ingestEvent(id, {
-      requestId: 'burst-2',
-      source: 'webhook',
-      content: 'Alert 2: high memory',
-    })
-    await exports.default.ingestEvent(id, {
-      requestId: 'burst-3',
-      source: 'webhook',
-      content: 'Alert 3: high disk IO',
-    })
+    const alerts = ['high CPU', 'high memory', 'high disk IO']
+    await runInDurableObject(env.AGENTS.getByName(id), (instance, state) =>
+      state.blockConcurrencyWhile(async () => {
+        for (const [index, alert] of alerts.entries())
+          await instance.ingestEvent({
+            requestId: `burst-${index + 1}`,
+            source: 'webhook',
+            content: `Alert ${index + 1}: ${alert}`,
+          })
+      }),
+    )
 
     vi.mocked(fetch).mockImplementationOnce(async (_input, init) => {
       expect(requestBody(init)).toContain('[Coalesced 3 queued events]')
