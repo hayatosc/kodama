@@ -77,6 +77,11 @@ tester.run('no-state-write-in-effect', plugin.rules['no-state-write-in-effect'],
       errors: written('n'),
     },
     {
+      name: 'deleting a property',
+      code: `${effects}let form = $state({ a: 1 }); useMount(() => { if (!form.a) delete form.a })`,
+      errors: written('form'),
+    },
+    {
       name: 'array methods that change the array',
       code: `${effects}let list = $state([]); let form = $state({ tags: [] })
         useMount(() => { list.push(1); form.tags.sort(); send(list.map(String), list.at(0)) })`,

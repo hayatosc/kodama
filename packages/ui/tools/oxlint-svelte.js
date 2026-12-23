@@ -149,6 +149,11 @@ function synchronousWrites(context, callback) {
       case 'UpdateExpression':
         write(node.argument, awaited)
         return awaited
+      case 'UnaryExpression': {
+        const result = visit(node.argument, awaited)
+        if (node.operator === 'delete') write(node.argument, result)
+        return result
+      }
       case 'CallExpression':
         return call(node, awaited)
       case 'IfStatement':
