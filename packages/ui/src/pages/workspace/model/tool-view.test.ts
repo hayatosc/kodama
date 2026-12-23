@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vite-plus/test'
+import { createdFiles } from './builtin-result.js'
 import { toolView } from './tool-view.js'
 
 const agentId = 'abcdb722-73a4-7db0-904b-b954a8481c54'
@@ -267,4 +268,15 @@ describe('built-in results', () => {
     if (view.state !== 'error') throw new Error('Expected a failure')
     expect(view.error).toContain(words)
   })
+})
+
+test('lists only the files a tool call made', () => {
+  const file = { artifactId: 'id', filename: 'a.csv', size: 1 }
+  const made = [{ artifactId: 'id', filename: 'a.csv' }]
+  expect(createdFiles('create_artifact', JSON.stringify(file))).toEqual(made)
+  expect(createdFiles('execute_code', JSON.stringify({ result: 1, files: [file, {}] }))).toEqual(
+    made,
+  )
+  expect(createdFiles('list_artifacts', JSON.stringify([file]))).toEqual([])
+  expect(createdFiles('execute_code', 'code_disabled')).toEqual([])
 })

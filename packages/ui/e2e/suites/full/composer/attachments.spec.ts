@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -221,4 +222,33 @@ test('Stop withdraws an upload while the agent is idle', async ({ page }) => {
   } finally {
     release.resolve()
   }
+})
+
+test('files the agent made and files the user sent can be downloaded', async ({ page }) => {
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await waitIdle(page)
+  const field = page.getByLabel(/にメッセージ/)
+  const save = async (name: RegExp) => {
+    const download = page.waitForEvent('download')
+    await page.getByRole('link', { name }).last().click()
+    const file = await download
+    return { name: file.suggestedFilename(), text: await readFile(await file.path(), 'utf8') }
+  }
+  await field.fill('[e2e:file] 月,売上')
+  await page.locator('[data-slot="composer"] input[type="file"]').setInputFiles({
+    name: '元データ.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('送った内容'),
+  })
+  await field.press('Enter')
+  expect(await save(/集計 結果\.csv\s*をダウンロード/)).toEqual({
+    name: '集計 結果.csv',
+    text: '月,売上',
+  })
+  expect(await save(/元データ\.txt\s*をダウンロード/)).toEqual({
+    name: '元データ.txt',
+    text: '送った内容',
+  })
+  await waitIdle(page)
 })

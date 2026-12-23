@@ -102,6 +102,20 @@ function fileNames(files: unknown): string {
     .join('\n')
 }
 
+export function createdFiles(
+  name: string,
+  output: string,
+): { artifactId: string; filename: string }[] {
+  if (name !== 'create_artifact' && name !== 'execute_code') return []
+  const value = parsed(output)
+  if (!isRecord(value)) return []
+  return (name === 'create_artifact' ? [value] : records(value.files)).flatMap((file) => {
+    const artifactId = text(file.artifactId)
+    const filename = text(file.filename)
+    return artifactId && filename ? [{ artifactId, filename }] : []
+  })
+}
+
 function codeText(result: Fields): string {
   const value = 'resultPreview' in result ? result.resultPreview : result.result
   const files = fileNames(result.files)

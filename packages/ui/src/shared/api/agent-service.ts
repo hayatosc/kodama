@@ -58,6 +58,10 @@ export interface AgentServiceRpc {
   catalog(): Promise<AgentCatalog>
   subscribe(agentId: string): Promise<ReadableStream<Uint8Array>>
   uploadArtifact(agentId: string, file: ArtifactUpload): Promise<ArtifactMetadata>
+  downloadArtifact(
+    agentId: string,
+    artifactId: string,
+  ): Promise<ArtifactMetadata & { bytes: Uint8Array }>
   sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse>
   sendAttachedMessage(
     agentId: string,

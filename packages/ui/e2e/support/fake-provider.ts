@@ -523,6 +523,11 @@ function toolEmissionFor(
       },
     }
   }
+  const fileRest = after('[e2e:file]')
+  if (fileRest !== undefined) {
+    const [content = ''] = fileRest.split('\n')
+    return { name: 'create_artifact', args: { filename: '集計 結果.csv', content } }
+  }
   const cancelScheduleRest = after('[e2e:cancel-schedule]')
   if (cancelScheduleRest !== undefined) {
     return { name: 'cancel_scheduled_task', args: { task_id: cancelScheduleRest.trim() } }

@@ -1,3 +1,4 @@
+import type { AttachmentRef } from '@kodama/agents/events'
 import type { AgentEvent } from '@kodama/agents/protocol'
 
 type Entry = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
@@ -44,12 +45,20 @@ export function assistantMessage(content: Block[]): AssistantMessage {
   }
 }
 
-export function userEntry(entryId: number, text: string, timestamp = 0): Entry {
+export function userEntry(
+  entryId: number,
+  text: string,
+  timestamp = 0,
+  attachments?: AttachmentRef[],
+): Entry {
+  const content = attachments
+    ? [{ type: 'text' as const, text, kodamaAttachments: attachments }]
+    : text
   return {
     id: id<EntryId>(entryId),
     conversationId,
     kind: 'kodama.operator-message',
-    model: [{ role: 'user', content: text, timestamp }],
+    model: [{ role: 'user', content, timestamp }],
   }
 }
 

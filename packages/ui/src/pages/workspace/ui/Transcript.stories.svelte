@@ -171,6 +171,29 @@
     0,
   )
 
+  const reportFile = '0197a2a0-0000-7000-8000-0000000000f1'
+  const noteFile = '0197a2a0-0000-7000-8000-0000000000f2'
+  const filed = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      userEntry(1, 'この一覧を月ごとに集計して', undefined, [
+        { artifactId: noteFile, filename: '売上一覧.csv', size: 2048 },
+      ]),
+      assistantEntry(2, [block.toolCall('sum', 'execute_code', { code: 'export default run' })]),
+      toolResultEntry(
+        3,
+        'sum',
+        'execute_code',
+        JSON.stringify({
+          result: { rows: 12 },
+          files: [{ artifactId: reportFile, filename: '月別集計_2026年度_全店舗_確定版.csv' }],
+        }),
+      ),
+      assistantEntry(4, [block.text('月ごとに集計しました。')]),
+    ]),
+    0,
+  )
+
   const { Story } = defineMeta({
     title: 'Screens/Transcript',
     component: Transcript,
@@ -294,6 +317,19 @@
   }}
 />
 
+<Story
+  name="Files can be downloaded"
+  args={{ live: filed, agentId: ids.kodama }}
+  play={async ({ canvas }) => {
+    const made = canvas.getByRole('link', { name: /月別集計.*をダウンロード/ })
+    await expect(made).toHaveAttribute('href', `/api/agents/${ids.kodama}/files/${reportFile}`)
+    await expect(made).toHaveAttribute('download', '月別集計_2026年度_全店舗_確定版.csv')
+    await expect(canvas.getByRole('link', { name: /売上一覧/ })).toHaveAttribute(
+      'href',
+      `/api/agents/${ids.kodama}/files/${noteFile}`,
+    )
+  }}
+/>
 <Story
   name="Created agent can be opened"
   args={{ live: creation, onopenagent: open }}

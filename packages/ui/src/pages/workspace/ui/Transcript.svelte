@@ -4,8 +4,10 @@
 </script>
 
 <script lang="ts">
+  import { resolve } from '$app/paths'
   import CalendarClock from '@lucide/svelte/icons/calendar-clock'
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
+  import Download from '@lucide/svelte/icons/download'
   import Inbox from '@lucide/svelte/icons/inbox'
   import Paperclip from '@lucide/svelte/icons/paperclip'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
@@ -23,10 +25,11 @@
   import { watch } from '#shared/lib/effects/index.js'
   import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
   import { cn } from '#shared/lib/utils.js'
-  import { Button } from '#shared/ui/button/index.js'
+  import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
   import { resolveTarget } from '../model/agent-reference.js'
+  import { createdFiles } from '../model/builtin-result.js'
   import { toolView } from '../model/tool-view.js'
   import {
     approvalEntryKey,
@@ -113,16 +116,24 @@
     running: boolean,
     agents: readonly SidebarAgent[],
   ]
-  const views = new WeakMap<ToolItem, { inputs: ToolInputs; view: ReturnType<typeof toolView> }>()
+  type ToolRow = {
+    view: ReturnType<typeof toolView>
+    files: ReturnType<typeof createdFiles>
+  }
+  const rows = new WeakMap<ToolItem, ToolRow & { inputs: ToolInputs }>()
 
-  function viewOf(item: ToolItem, progress: ToolInputs[0]): ReturnType<typeof toolView> {
+  function rowOf(item: ToolItem, progress: ToolInputs[0]): ToolRow {
     const settled = progress?.state === 'done' || progress?.state === 'error'
     const inputs: ToolInputs = [progress, !settled && live.running, agents]
-    const known = views.get(item)
-    if (known && inputs.every((input, index) => input === known.inputs[index])) return known.view
-    const view = toolView(item, ...inputs)
-    views.set(item, { inputs, view })
-    return view
+    const known = rows.get(item)
+    if (known && inputs.every((input, index) => input === known.inputs[index])) return known
+    const row = {
+      inputs,
+      view: toolView(item, ...inputs),
+      files: progress?.state === 'done' ? createdFiles(item.name, progress.result) : [],
+    }
+    rows.set(item, row)
+    return row
   }
 
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
@@ -261,11 +272,25 @@
   }
 </script>
 
-{#snippet userContent(item: { text: string; attachments?: { filename: string }[] })}
+{#snippet userContent(item: {
+  text: string
+  attachments?: { artifactId?: string; filename: string }[]
+})}
   {item.text}{#each item.attachments ?? [] as file (file)}
-    <span class="flex items-center gap-1.5 text-sm">
-      <Paperclip class="size-4 shrink-0" aria-hidden="true" />{file.filename}
-    </span>
+    {#if file.artifactId && agentId}
+      <a
+        href={resolve('/api/agents/[id]/files/[file]', { id: agentId, file: file.artifactId })}
+        download={file.filename}
+        class="flex items-center gap-1.5 text-sm underline-offset-4 hover:underline pointer-coarse:min-h-11"
+      >
+        <Paperclip class="size-4 shrink-0" aria-hidden="true" />{file.filename}
+        <span class="sr-only">をダウンロード</span>
+      </a>
+    {:else}
+      <span class="flex items-center gap-1.5 text-sm">
+        <Paperclip class="size-4 shrink-0" aria-hidden="true" />{file.filename}
+      </span>
+    {/if}
   {/each}
 {/snippet}
 
@@ -387,7 +412,23 @@
       {:else if slot}
         {@render request(slot)}
       {:else}
-        <ToolCall class="w-full max-w-message" name={toolName} {...viewOf(item, progress)} />
+        {@const row = rowOf(item, progress)}
+        <ToolCall class="w-full max-w-message" name={toolName} {...row.view} />
+        {#each agentId ? row.files : [] as file (file.artifactId)}
+          <a
+            href={resolve('/api/agents/[id]/files/[file]', { id: agentId, file: file.artifactId })}
+            download={file.filename}
+            title={file.filename}
+            class={cn(
+              buttonVariants({ variant: 'secondary', size: 'sm' }),
+              'max-w-full gap-1.5 self-start sm:max-w-message',
+            )}
+          >
+            <Download class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+            <span class="truncate">{file.filename}</span>
+            <span class="sr-only">をダウンロード</span>
+          </a>
+        {/each}
         {@const created = createdAgent(item)}
         {#if created}
           <Button
