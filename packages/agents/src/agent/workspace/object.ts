@@ -19,6 +19,7 @@ import {
   completeWorkspaceTurn,
   failWorkspaceTurn,
   recoverRunningWorkspaceTurns,
+  requeueWorkspaceTurn,
   initializeWorkspace,
   markWorkspaceRead,
   restoreWorkspace,
@@ -36,6 +37,7 @@ import {
   workspaceState,
   workspaceSendReplay,
   workspaceSnapshot,
+  workspaceTurn,
 } from '../local-db/workspace.repository.ts'
 import type {
   ChangeWorkspaceMembersInput,
@@ -58,6 +60,7 @@ const PROJECTION_RETRY_MS = 5_000
 
 export class WorkspaceObject extends DurableObject<AgentEnv> {
   readonly #local: Promise<LocalDb>
+  readonly #runningTurns = new Set<string>()
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
@@ -81,6 +84,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async #runTurn(turnId: string): Promise<void> {
+    if (this.#runningTurns.has(turnId)) return
+    this.#runningTurns.add(turnId)
     const db = await this.#local
     let started: WorkspaceTurnRecord | undefined
     try {
@@ -92,6 +97,16 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         throw new TypeError(`workspace_member_unavailable: ${started.agentId} is not a member`)
       }
       await admitAgent(this.env.MANAGEMENT_DB, started.agentId, 'chat')
+      const current = workspaceTurn(db, turnId)
+      const currentState = workspaceSnapshot(db)
+      if (
+        current === undefined ||
+        current.state !== 'running' ||
+        currentState.status !== 'active' ||
+        !currentState.memberIds.includes(started.agentId)
+      ) {
+        return
+      }
       const trigger = workspaceMessageById(db, started.messageId)
       if (trigger === undefined) throw new TypeError('workspace_message_missing')
       const replyTarget =
@@ -168,13 +183,18 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         createdAt: now,
       })
     } catch (error) {
-      if (started !== undefined) {
-        try {
-          failWorkspaceTurn(db, turnId, errorText(error), Date.now())
-        } catch {
-          return
-        }
+      if (started === undefined) {
+        await this.ctx.storage.setAlarm(Date.now())
+        throw error
       }
+      try {
+        failWorkspaceTurn(db, turnId, errorText(error), Date.now())
+      } catch (failError) {
+        await this.ctx.storage.setAlarm(Date.now())
+        throw failError
+      }
+    } finally {
+      this.#runningTurns.delete(turnId)
     }
   }
 
@@ -205,6 +225,11 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     }
     const state = workspaceSnapshot(db)
     if (state.status === 'active') {
+      for (const turn of activeWorkspaceTurns(db)) {
+        if (turn.state === 'running' && !this.#runningTurns.has(turn.turnId)) {
+          requeueWorkspaceTurn(db, turn.turnId)
+        }
+      }
       for (const turn of activeWorkspaceTurns(db)) {
         if (turn.state === 'pending') this.ctx.waitUntil(this.#runTurn(turn.turnId))
       }
