@@ -40,6 +40,18 @@ test.describe.serial('installationから最初のメッセージまで', () => {
     await page.close()
   })
 
+  test('本文用のフォントを読み込む', async () => {
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          [...document.fonts].some(
+            (font) => font.family.includes('Gen Interface JP') && font.status === 'loaded',
+          ),
+        ),
+      )
+      .toBe(true)
+  })
+
   test('設定画面から認証情報を登録する', async () => {
     await registerCredential(page, REAL_KEY ?? FAKE_KEY)
   })
