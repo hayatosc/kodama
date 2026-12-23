@@ -41,7 +41,7 @@ function providerStatus(status: string): string {
 
 const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [
-    /insufficient_quota|exceeded your current quota|credit balance is too low|insufficient (?:balance|credits)|out of budget/i,
+    /insufficient_quota|credit_balance_exhausted|no credits remaining|exceeded your current quota|credit balance is too low|insufficient (?:balance|credits)|out of budget/i,
     'プロバイダーの残高か利用枠が足りません。契約と支払いの状況を確認してください。',
   ],
   [
@@ -75,11 +75,17 @@ const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
     'このモデルは見つからないか、提供が終わっています。別のモデルを選んでください。',
   ],
   [
-    new RegExp(`${providerStatus('429')}|\\brate_limit_(?:error|exceeded)\\b`, 'i'),
+    new RegExp(
+      `${providerStatus('429')}|\\brate_limit_(?:error|exceeded)\\b|^Rate limit reached\\b`,
+      'i',
+    ),
     'プロバイダーの利用上限に達しました。時間をおいてやり直してください。',
   ],
   [
-    new RegExp(`${providerStatus('5\\d\\d')}|\\boverloaded_error\\b`, 'i'),
+    new RegExp(
+      `${providerStatus('5\\d\\d')}|\\boverloaded_error\\b|servers? (?:is|are) currently overloaded|server had an error`,
+      'i',
+    ),
     'プロバイダーが応答できませんでした。時間をおいてやり直してください。',
   ],
   [

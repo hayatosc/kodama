@@ -118,6 +118,15 @@ it.each([
   ['404: {"error":{"code":"model_not_found"}}', '別のモデルを選んで'],
   ['402: {"error":{"message":"Insufficient Balance"}}', '残高か利用枠が足りません'],
   ['OpenAI API error (429): {"code":"insufficient_quota"}', '残高か利用枠が足りません'],
+  [
+    'You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.',
+    '残高か利用枠が足りません',
+  ],
+  [
+    'Rate limit reached for gpt-6-luna in organization org-1 on tokens per min',
+    '利用上限に達しました',
+  ],
+  ['Our servers are currently overloaded. Please try again later.', '応答できませんでした'],
   ['429 {"error":{"type":"rate_limit_error"}}', '時間をおいて'],
   ['429: {"type":"usage_limit_reached"}', 'プランの利用上限'],
   ['400 {"error":{"message":"prompt is too long: 213462 tokens"}}', '内容が長すぎて'],
