@@ -45,7 +45,7 @@
     type="button"
     disabled={!onpreview}
     onclick={onpreview}
-    class="block w-full text-start enabled:hover:bg-accent"
+    class="block w-full p-0 text-start enabled:hover:bg-accent"
   >
     {#if thumbnail}
       <img
