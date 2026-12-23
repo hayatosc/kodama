@@ -15,8 +15,13 @@ import type {
   ResolveDeferredCallRequest,
   SendMessageRequest,
   UpdateWorkspaceRequest,
+  WorkspaceHistoryQuery,
   WorkspaceLifecycleRequest,
   WorkspaceListFilter,
+  WorkspaceMarkReadRequest,
+  WorkspaceRetryRequest,
+  WorkspaceSendRequest,
+  WorkspaceStopRequest,
 } from './protocol.ts'
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]+$/
@@ -404,6 +409,65 @@ export const WorkspaceLifecycleSchema = v.strictObject(
   { requestId: RequestIdSchema },
   'Expected requestId',
 ) satisfies v.GenericSchema<unknown, WorkspaceLifecycleRequest>
+
+const messageIdMessage = 'messageId must be a lowercase UUID v7'
+
+export const WorkspaceMessageIdSchema = v.pipe(
+  v.string(messageIdMessage),
+  v.regex(UUID_PATTERN, messageIdMessage),
+)
+
+const turnIdMessage = 'turnId must be a lowercase UUID v7'
+
+export const WorkspaceTurnIdSchema = v.pipe(
+  v.string(turnIdMessage),
+  v.regex(UUID_PATTERN, turnIdMessage),
+)
+
+const WORKSPACE_MENTION_LIMIT = 10
+const workspaceMentionsMessage = `mentions must contain at most ${WORKSPACE_MENTION_LIMIT} unique agent IDs`
+
+const WorkspaceMentionsSchema = v.pipe(
+  v.array(AgentIdSchema, workspaceMentionsMessage),
+  v.maxLength(WORKSPACE_MENTION_LIMIT, workspaceMentionsMessage),
+  v.check((ids) => new Set(ids).size === ids.length, workspaceMentionsMessage),
+)
+
+export const WorkspaceSendSchema = v.strictObject(
+  {
+    requestId: RequestIdSchema,
+    content: v.pipe(
+      v.string(contentMessage),
+      v.check((content) => content.trim().length > 0, contentMessage),
+      v.maxLength(MESSAGE_CONTENT_MAX_LENGTH, contentMessage),
+    ),
+    mentions: v.optional(WorkspaceMentionsSchema),
+    replyToMessageId: v.optional(WorkspaceMessageIdSchema),
+  },
+  'Expected requestId and content',
+) satisfies v.GenericSchema<unknown, WorkspaceSendRequest>
+
+export const WorkspaceStopSchema = v.strictObject({
+  turnId: v.optional(WorkspaceTurnIdSchema),
+}) satisfies v.GenericSchema<unknown, WorkspaceStopRequest>
+
+export const WorkspaceRetrySchema = v.strictObject(
+  {
+    requestId: RequestIdSchema,
+    turnId: WorkspaceTurnIdSchema,
+  },
+  'Expected requestId and turnId',
+) satisfies v.GenericSchema<unknown, WorkspaceRetryRequest>
+
+export const WorkspaceHistoryQuerySchema = v.strictObject({
+  before: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+  limit: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(100))),
+}) satisfies v.GenericSchema<unknown, WorkspaceHistoryQuery>
+
+export const WorkspaceMarkReadSchema = v.strictObject(
+  { lastReadSeq: v.pipe(v.number(), v.safeInteger(), v.minValue(0)) },
+  'Expected lastReadSeq',
+) satisfies v.GenericSchema<unknown, WorkspaceMarkReadRequest>
 
 export const WorkspaceListFilterSchema = v.strictObject({
   status: v.optional(v.picklist(['active', 'archived'])),
