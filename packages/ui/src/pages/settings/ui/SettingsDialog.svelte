@@ -129,6 +129,7 @@
   watch(
     () => route && settingsHash(route),
     (hash) => {
+      leaving = false
       const from = previous
       if (!hash) {
         previous = undefined
@@ -202,7 +203,11 @@
     )
   }
 
+  let leaving = false
+
   function close(): void {
+    if (leaving) return
+    leaving = true
     if (page.state.settingsOpened) {
       history.back()
       return
