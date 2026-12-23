@@ -197,7 +197,7 @@
             <Badge
               class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
             >
-              <span class="sr-only">未読 </span>{formatUnread(main.unread)}<span class="sr-only">
+              <span class="sr-only">未読</span>{formatUnread(main.unread)}<span class="sr-only">
                 件
               </span>
             </Badge>
@@ -278,7 +278,7 @@
                 <Badge
                   class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
                 >
-                  <span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span
+                  <span class="sr-only">未読</span>{formatUnread(agent.unread)}<span
                     class="sr-only"
                   >
                     件
@@ -291,7 +291,7 @@
               {/if}
             </span>
             <span class="block truncate text-sm text-muted-foreground">
-              <span class="sr-only">{STATUS_WORDS[agent.status]}: </span>{agent.latest}
+              <span class="sr-only">{STATUS_WORDS[agent.status]}:</span>{agent.latest}
             </span>
           </span>
         {/snippet}
@@ -417,12 +417,14 @@
       agents={summaries}
       onclose={() => (menu = null)}
       {onchanged}
-      onsettings={onsettings
-        ? (agentId) => {
-            pressedOpen = undefined
-            onsettings?.(agentId)
-          }
-        : undefined}
+      onsettings={
+        onsettings
+          ? (agentId) => {
+              pressedOpen = undefined
+              onsettings?.(agentId)
+            }
+          : undefined
+      }
       triggerId={menu ? `agent-menu-trigger-${menu.agentId}` : undefined}
     />
   {/if}

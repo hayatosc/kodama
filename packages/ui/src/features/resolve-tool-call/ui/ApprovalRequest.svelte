@@ -70,16 +70,15 @@
       の実行に承認が必要です
     </span>
   </h3>
-  {#if !call.grantTarget && !call.toolName.startsWith('mcp_')}<p
-      class="text-sm text-muted-foreground"
-    >
+  {#if !call.grantTarget && !call.toolName.startsWith('mcp_')}
+    <p class="text-sm text-muted-foreground">
       {call.reason}
-    </p>{/if}
+    </p>
+  {/if}
   <pre
     {@attach focusableWhileScrolling}
-    class="mono-sm m-0 max-h-28 overflow-auto rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap">{formatArguments(
-      call.argumentsJson,
-    )}</pre>
+    class="mono-sm m-0 max-h-28 overflow-auto rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap"
+    >{formatArguments(call.argumentsJson)}</pre>
   {#if call.state === 'pending'}
     {#if creating}
       <div class="flex items-center justify-between gap-2">
@@ -143,7 +142,8 @@
     {/if}
     <div class="flex flex-wrap items-center justify-end gap-2">
       <span class="me-auto text-xs text-muted-foreground">
-        期限 <time datetime={new Date(call.expiresAt).toISOString()}>
+        期限
+        <time datetime={new Date(call.expiresAt).toISOString()}>
           {formatDeadline(call.expiresAt)}
         </time>
       </span>
@@ -157,7 +157,8 @@
           onresolve('approve', {
             ...(creating && { agentPermissions: permissions, agentAvatar }),
             ...(call.grantTarget && { scope }),
-          })}
+          })
+        }
       >
         承認
       </Button>

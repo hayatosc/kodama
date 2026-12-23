@@ -147,7 +147,8 @@
     </div>
     <pre
       id={argsId}
-      class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap">{#each tokens as token (token.start)}<span
+      class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap"
+    >{#each tokens as token (token.start)}<span
           class={tokenVariants({ kind: token.kind }) || undefined}>{token.text}</span
         >{/each}</pre>
     {#if props.state === 'running'}
@@ -173,7 +174,8 @@
           <pre
             id={resultId}
             {@attach measure}
-            class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap text-muted-foreground">{props.result}</pre>
+            class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap text-muted-foreground"
+            >{props.result}</pre>
         </div>
         {#if long}
           <div class="relative flex justify-center pb-2">

@@ -162,7 +162,8 @@
                   aria-label={`${preset.name} に${status === 'needs_reauth' ? '再接続' : '接続'}`}
                   disabled={catalog.current.clientMetadata === null || !!registeringId}
                   onclick={() =>
-                    server ? openServerConnect(server) : void registerConnector(preset)}
+                    server ? openServerConnect(server) : void registerConnector(preset)
+                  }
                 >
                   {registeringId === preset.id
                     ? '登録中…'

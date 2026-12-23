@@ -169,9 +169,9 @@
           </Card.Header>
           <Card.Content class="flex flex-wrap items-center justify-between gap-3">
             <span class="text-sm text-muted-foreground">
-              {MCP_CREDENTIAL_KIND_WORDS[primaryCredential.kind]}・{CREDENTIAL_STATUS_WORDS[
-                primaryCredential.status
-              ]}
+              {MCP_CREDENTIAL_KIND_WORDS[primaryCredential.kind]}・{
+                CREDENTIAL_STATUS_WORDS[primaryCredential.status]
+              }
             </span>
             <Button
               type="button"

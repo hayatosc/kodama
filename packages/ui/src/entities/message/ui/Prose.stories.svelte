@@ -60,11 +60,20 @@
       <blockquote>アラームは少なくとも 1 回実行されます。ちょうど 1 回ではありません。</blockquote>
       <ProseTable>
         <thead>
-          <tr><th>項目</th><th>値</th></tr>
+          <tr>
+            <th>項目</th>
+            <th>値</th>
+          </tr>
         </thead>
         <tbody>
-          <tr><td>再試行</td><td>最大 6 回</td></tr>
-          <tr><td>初回の待ち</td><td>2 秒</td></tr>
+          <tr>
+            <td>再試行</td>
+            <td>最大 6 回</td>
+          </tr>
+          <tr>
+            <td>初回の待ち</td>
+            <td>2 秒</td>
+          </tr>
         </tbody>
       </ProseTable>
     </Prose>

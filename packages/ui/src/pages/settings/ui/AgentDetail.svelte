@@ -520,7 +520,8 @@
             <Callout.Root>
               <Callout.Title>設定がバージョン {config.version} に更新されています</Callout.Title>
               <Callout.Description>
-                編集中の内容はバージョン {draft.base?.version} をもとにしています。読み込み直すと最新の設定に置き換わります。
+                編集中の内容はバージョン
+                {draft.base?.version} をもとにしています。読み込み直すと最新の設定に置き換わります。
               </Callout.Description>
             </Callout.Root>
           {/if}
@@ -546,11 +547,13 @@
           </Field.Root>
           <div class="flex gap-2">
             <Button
-              disabled={!dirty ||
+              disabled={
+                !dirty ||
                 jsonError !== undefined ||
                 commentError !== undefined ||
                 draft.saving ||
-                draft.reloading}
+                draft.reloading
+              }
               onclick={() => void save()}
             >
               新しいバージョンとして保存

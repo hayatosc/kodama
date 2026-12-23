@@ -65,9 +65,11 @@
           {file.filename}
         </bdi>
         <span class="text-xs text-muted-foreground">{format ?? 'ファイル'} · {size}</span>
-        {#if notice}<span role="status" class="block text-xs text-muted-foreground">
+        {#if notice}
+          <span role="status" class="block text-xs text-muted-foreground">
             {notice}
-          </span>{/if}
+          </span>
+        {/if}
       </span>
     </span>
   </button>

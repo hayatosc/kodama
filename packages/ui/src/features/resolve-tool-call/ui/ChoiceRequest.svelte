@@ -66,7 +66,8 @@
         onchange={(event) =>
           (selected = event.currentTarget.checked
             ? [...selected, i]
-            : selected.filter((item) => item !== i))}
+            : selected.filter((item) => item !== i))
+        }
       />
       <span class="min-w-0 wrap-anywhere">
         <strong>{choice.label}</strong><span

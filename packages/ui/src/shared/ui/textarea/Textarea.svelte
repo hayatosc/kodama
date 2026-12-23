@@ -40,4 +40,5 @@
   {...attributes}
   class={cn(textarea, className)}
   {@attach controlled ? undefined : syncUserInvalid}
-  {...restProps}></textarea>
+  {...restProps}
+></textarea>

@@ -730,7 +730,8 @@
                 void finalizeServerSync(activeServer.serverId, {
                   credentialId: syncRetryCredentialId,
                   transactionId: syncRetryTransactionId,
-                })}
+                })
+              }
             >
               {syncing ? '同期中…' : 'ツールを再同期'}
             </Button>
@@ -805,9 +806,7 @@
           <Spinner label="認可リクエストを準備しています…" />
           <div class="flex flex-col gap-0.5 text-sm">
             <span class="font-semibold">OAuth 認可を準備しています…</span>
-            <span class="text-xs text-muted-foreground">
-              サーバーの認証方式を確認しています。
-            </span>
+            <span class="text-xs text-muted-foreground">サーバーの認証方式を確認しています。</span>
           </div>
         </div>
       {:else if setup?.setup === 'client'}
@@ -818,7 +817,8 @@
               GitHub の個人用アクセストークン（PAT）を「固定 Bearer トークン」に入力するか、GitHub
               で OAuth App を作成してください。
             {/if}
-            OAuth を使う場合は、次のコールバック URL を登録し、発行されたクライアント情報を入力してください。
+            OAuth を使う場合は、次のコールバック URL
+            を登録し、発行されたクライアント情報を入力してください。
             <code class="mono-xs block break-all select-all">
               {clientMetadata.redirect_uris[0]}
             </code>
@@ -860,7 +860,8 @@
                   activeServer &&
                   void finalizeServerSync(activeServer.serverId, {
                     transactionId: pending?.transactionId,
-                  })}
+                  })
+                }
               >
                 状態を更新して同期
               </Button>
@@ -878,7 +879,11 @@
       {/if}
 
       {#if activeServer && !syncing}
-        {#if setup?.setup === 'public' || (setup?.setup === 'issuer' && setup.publicAvailable) || clientMetadata === null}
+        {#if
+          setup?.setup === 'public' ||
+          (setup?.setup === 'issuer' && setup.publicAvailable) ||
+          clientMetadata === null
+        }
           <Button
             type="button"
             disabled={savingBearer}

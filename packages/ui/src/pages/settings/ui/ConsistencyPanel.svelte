@@ -77,9 +77,7 @@
         {/if}
       </Callout.Root>
     {/if}
-    <p class="text-sm text-muted-foreground">
-      最終チェック：{formatTime(current.finishedAt)}
-    </p>
+    <p class="text-sm text-muted-foreground">最終チェック：{formatTime(current.finishedAt)}</p>
     <div class="flex flex-wrap gap-2">
       {#each CHECKS as check (check)}
         {@const failed = current.failed.includes(check)}

@@ -207,7 +207,8 @@
       toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
       {readOnly}
       onresolve={(decision, options) =>
-        onresolve?.({ approvalId: call.approvalId, decision, ...options })}
+        onresolve?.({ approvalId: call.approvalId, decision, ...options })
+      }
     />
   {/if}
 {/snippet}
@@ -255,9 +256,11 @@
       </Message>
     {:else if item.kind === 'assistant'}
       <Message role="assistant">
-        {#if item.plain}<p class="whitespace-pre-wrap">{item.text}</p>{:else}{@render prose(
-            item.text,
-          )}{/if}
+        {#if item.plain}
+          <p class="whitespace-pre-wrap">{item.text}</p>
+        {:else}
+          {@render prose(item.text)}
+        {/if}
       </Message>
     {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
       <Callout.Root

@@ -85,13 +85,15 @@
       {/if}
       {#if parsed.sync}
         <Callout.Root
-          variant={parsed.sync === 'failed'
-            ? 'destructive'
-            : parsed.sync === 'synced'
-              ? 'live'
-              : parsed.sync === 'pending' || parsed.sync === 'partial'
-                ? 'running'
-                : 'neutral'}
+          variant={
+            parsed.sync === 'failed'
+              ? 'destructive'
+              : parsed.sync === 'synced'
+                ? 'live'
+                : parsed.sync === 'pending' || parsed.sync === 'partial'
+                  ? 'running'
+                  : 'neutral'
+          }
         >
           <Callout.Title>ツール同期の状態</Callout.Title>
           <Callout.Description>{MCP_SYNC_OUTCOME_WORDS[parsed.sync]}</Callout.Description>

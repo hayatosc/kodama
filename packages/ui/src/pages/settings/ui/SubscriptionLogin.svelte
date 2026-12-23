@@ -222,7 +222,8 @@
                 size="sm"
                 variant="secondary"
                 onclick={() =>
-                  window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')}
+                  window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')
+                }
               >
                 {openLabel}
               </Button>
@@ -251,7 +252,8 @@
                   size="sm"
                   variant="secondary"
                   onclick={() =>
-                    window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')}
+                    window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')
+                  }
                 >
                   {openLabel}
                 </Button>
@@ -272,11 +274,13 @@
                   name="callbackUrl"
                   type={provider === 'openai' ? 'url' : 'text'}
                   autocomplete="off"
-                  placeholder={provider === 'openai'
-                    ? 'http://127.0.0.1:1455/auth/callback?code=…'
-                    : provider === 'github-copilot'
-                      ? '空なら github.com'
-                      : 'URL またはコード'}
+                  placeholder={
+                    provider === 'openai'
+                      ? 'http://127.0.0.1:1455/auth/callback?code=…'
+                      : provider === 'github-copilot'
+                        ? '空なら github.com'
+                        : 'URL またはコード'
+                  }
                   bind:value={callbackUrl}
                   required={session.pending.prompt?.type !== 'text'}
                   readonly={session.finishing}

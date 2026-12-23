@@ -444,7 +444,8 @@
             <AlertDialog.Header>
               <AlertDialog.Title>「{server.name}」を削除しますか？</AlertDialog.Title>
               <AlertDialog.Description>
-                {server.endpoint} の登録、保存済みの認証情報、全エージェントへのツール割り当てを削除します。元に戻せません。外部サービス側の認可は別途取り消してください。
+                {server.endpoint}
+                の登録、保存済みの認証情報、全エージェントへのツール割り当てを削除します。元に戻せません。外部サービス側の認可は別途取り消してください。
               </AlertDialog.Description>
             </AlertDialog.Header>
             <AlertDialog.Footer>
@@ -504,7 +505,9 @@
             <AlertDialog.Header>
               <AlertDialog.Title>接続先を変更しますか？</AlertDialog.Title>
               <AlertDialog.Description>
-                接続先を {editEndpoint.trim()} に変更すると、以前の認証情報とツールの割り当てが削除されます。変更後は再接続してください。
+                接続先を
+                {editEndpoint.trim()}
+                に変更すると、以前の認証情報とツールの割り当てが削除されます。変更後は再接続してください。
               </AlertDialog.Description>
             </AlertDialog.Header>
             <AlertDialog.Footer>
@@ -554,11 +557,13 @@
                     </span>
                     <div class="flex flex-wrap items-center gap-1.5">
                       <Badge
-                        variant={credential.status === 'active'
-                          ? 'live'
-                          : credential.status === 'needs_reauth'
-                            ? 'destructive'
-                            : 'neutral'}
+                        variant={
+                          credential.status === 'active'
+                            ? 'live'
+                            : credential.status === 'needs_reauth'
+                              ? 'destructive'
+                              : 'neutral'
+                        }
                       >
                         {CREDENTIAL_STATUS_WORDS[credential.status]}
                       </Badge>

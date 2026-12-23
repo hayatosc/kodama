@@ -405,9 +405,11 @@
         </ul>
         <section class="flex flex-col gap-1 px-1">
           <h3 class="text-xs text-muted-foreground" id={`${id}-confirm`}>実行時の確認</h3>
-          {#if !policy}<p class="text-xs text-muted-foreground">
+          {#if !policy}
+            <p class="text-xs text-muted-foreground">
               個別設定を使用中です。選ぶと上の機能に一括で適用します。
-            </p>{/if}
+            </p>
+          {/if}
           <RadioGroup.Root
             aria-labelledby={`${id}-confirm`}
             disabled={blocked}
@@ -493,9 +495,9 @@
     {#each shownTasks as task (task.taskId)}
       <SettingsList.Value
         label={taskLabel(task)}
-        value={task.state === 'paused'
-          ? `${formatRule(task.rule)} · 停止中`
-          : formatRule(task.rule)}
+        value={
+          task.state === 'paused' ? `${formatRule(task.rule)} · 停止中` : formatRule(task.rule)
+        }
         valueClass="text-xs"
       />
     {:else}

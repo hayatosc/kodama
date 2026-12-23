@@ -187,10 +187,9 @@
     <Callout.Root>
       <Callout.Title>集計が完了していません</Callout.Title>
       <Callout.Description>
-        {stale.pendingSources} / {stale.sources}
-        のエージェントは未集計か、集計が古いままです（最も古い集計 {formatTime(
-          stale.oldestCheckedAt,
-        )}）。
+        {stale.pendingSources} /
+        {stale.sources} のエージェントは未集計か、集計が古いままです（最も古い集計
+        {formatTime(stale.oldestCheckedAt)}）。
       </Callout.Description>
     </Callout.Root>
   {/if}

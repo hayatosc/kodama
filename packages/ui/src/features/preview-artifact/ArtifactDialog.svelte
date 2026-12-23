@@ -227,9 +227,9 @@
         {:else if format === 'CSV'}
           {#await import('./csv.js').then(({ parseCsv }) => parseCsv(text)) then data}
             <div {@attach focusableWhileScrolling} class="min-h-0 flex-1 overflow-auto">
-              {#if data.truncated}<p class="p-3 text-sm">
-                  先頭の{data.rows.length}行・最大50列を表示しています
-                </p>{/if}
+              {#if data.truncated}
+                <p class="p-3 text-sm">先頭の{data.rows.length}行・最大50列を表示しています</p>
+              {/if}
               <table
                 class="w-full border-collapse text-start text-sm tabular-nums"
                 aria-label={file.filename}
@@ -336,14 +336,11 @@
         <Copy aria-hidden="true" />
       </Button>
     {/if}
-    {#if bytes}<Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label="ダウンロード"
-        onclick={() => save(bytes)}
-      >
+    {#if bytes}
+      <Button size="icon-sm" variant="ghost" aria-label="ダウンロード" onclick={() => save(bytes)}>
         <Download aria-hidden="true" />
-      </Button>{/if}
+      </Button>
+    {/if}
     <Button
       class="max-md:hidden"
       size="icon-sm"
