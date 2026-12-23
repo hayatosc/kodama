@@ -1,0 +1,41 @@
+INSERT INTO kodama_workspace_messages (
+  message_id,
+  request_id,
+  payload_hash,
+  actor_kind,
+  actor_agent_id,
+  actor_display_name,
+  actor_avatar_json,
+  content,
+  mentions_json,
+  reply_to_message_id,
+  turn_id,
+  created_at
+) VALUES (
+  :messageId,
+  :requestId,
+  :payloadHash,
+  :actorKind,
+  :actorAgentId,
+  :actorDisplayName,
+  :actorAvatarJson,
+  :content,
+  :mentionsJson,
+  :replyToMessageId,
+  :turnId,
+  :createdAt
+)
+RETURNING
+  seq,
+  message_id AS messageId,
+  request_id AS requestId,
+  payload_hash AS payloadHash,
+  actor_kind AS actorKind,
+  actor_agent_id AS actorAgentId,
+  actor_display_name AS actorDisplayName,
+  actor_avatar_json AS actorAvatarJson,
+  content,
+  mentions_json AS mentionsJson,
+  reply_to_message_id AS replyToMessageId,
+  turn_id AS turnId,
+  created_at AS createdAt;

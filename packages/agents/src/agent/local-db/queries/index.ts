@@ -168,8 +168,42 @@ import updateSettleOccurrence from './update_settle_occurrence.sql'
 import updateStartMemoryJob from './update_start_memory_job.sql'
 import updateSuppressOutboxBySeqs from './update_suppress_outbox_by_seqs.sql'
 import updateUsageCredential from './update_usage_credential.sql'
+import cancelWorkspaceTurns from './cancel_workspace_turns.sql'
+import getWorkspaceMessageByRequest from './get_workspace_message_by_request.sql'
+import getWorkspaceMessageById from './get_workspace_message_by_id.sql'
+import insertWorkspaceMessage from './insert_workspace_message.sql'
+import listWorkspaceMessages from './list_workspace_messages.sql'
+import insertWorkspaceTurn from './insert_workspace_turn.sql'
+import getWorkspaceTurnById from './get_workspace_turn_by_id.sql'
+import listWorkspaceTurnsByMessage from './list_workspace_turns_by_message.sql'
+import listWorkspaceTurnsForMessages from './list_workspace_turns_for_messages.sql'
+import listWorkspaceTurns from './list_workspace_turns.sql'
+import getLatestWorkspaceTurn from './get_latest_workspace_turn.sql'
+import insertWorkspaceRequestResult from './insert_workspace_request_result.sql'
+import getWorkspaceRead from './get_workspace_read.sql'
+import getLatestWorkspaceSeq from './get_latest_workspace_seq.sql'
+import upsertWorkspaceRead from './upsert_workspace_read.sql'
+import cancelWorkspaceTurn from './cancel_workspace_turn.sql'
+import listWorkspaceMessagesBefore from './list_workspace_messages_before.sql'
 
 export const queries = {
+  listWorkspaceMessagesBefore,
+  cancelWorkspaceTurn,
+  upsertWorkspaceRead,
+  getLatestWorkspaceSeq,
+  getWorkspaceRead,
+  insertWorkspaceRequestResult,
+  getLatestWorkspaceTurn,
+  listWorkspaceTurns,
+  listWorkspaceTurnsForMessages,
+  listWorkspaceTurnsByMessage,
+  getWorkspaceTurnById,
+  insertWorkspaceTurn,
+  listWorkspaceMessages,
+  insertWorkspaceMessage,
+  getWorkspaceMessageById,
+  getWorkspaceMessageByRequest,
+  cancelWorkspaceTurns,
   clearWorkspaceProjectionPending,
   deleteArtifact,
   deleteWorkspaceMembers,
