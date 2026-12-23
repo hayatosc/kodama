@@ -525,7 +525,7 @@ function toolEmissionFor(
           [
             'chart.svg',
             'image/svg+xml',
-            '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><image href="https://example.org/tracker"/><rect width="80" height="60" fill="teal"/></svg>',
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 60"><image href="https://example.org/tracker"/><rect width="80" height="60" fill="teal"/></svg>',
           ],
           ['raw.bin', 'application/octet-stream', 'raw'],
         ],

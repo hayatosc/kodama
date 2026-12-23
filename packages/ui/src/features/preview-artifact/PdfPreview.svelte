@@ -80,7 +80,9 @@
       let revision = 0
       let visible = false
       let width = 0
+      let frame = 0
       function clear() {
+        cancelAnimationFrame(frame)
         revision++
         pending?.cancel()
         pending = undefined
@@ -107,7 +109,7 @@
           const canvas = document.createElement('canvas')
           canvas.width = Math.ceil(view.width)
           canvas.height = Math.ceil(view.height)
-          canvas.style.width = '100%'
+          canvas.className = 'absolute inset-0 size-full'
           node.replaceChildren(canvas)
           pending = page.render({ canvas, viewport: view })
           await pending.promise
@@ -119,7 +121,8 @@
       const resize = new ResizeObserver(([entry]) => {
         if (!entry || width === entry.contentRect.width) return
         width = entry.contentRect.width
-        void draw()
+        cancelAnimationFrame(frame)
+        frame = requestAnimationFrame(() => void draw())
       })
       const observer = new IntersectionObserver(
         ([entry]) => {
@@ -162,7 +165,7 @@
         <div
           role="img"
           aria-label={`${index + 1} / ${pdf.numPages} ページ`}
-          class="w-full bg-white text-black shadow-sm"
+          class="relative w-full bg-white text-black shadow-sm"
           style:aspect-ratio={ratio}
           {@attach renderPage(pdf, index + 1)}
         ></div>

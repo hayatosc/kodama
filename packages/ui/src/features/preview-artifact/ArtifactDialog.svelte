@@ -299,7 +299,12 @@
       >
         −
       </Button>
-      <Button variant="ghost" size="sm" aria-label="表示倍率をリセット" onclick={() => (zoom = 1)}>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={`${zoom * 100}%、表示倍率をリセット`}
+        onclick={() => (zoom = 1)}
+      >
         {zoom * 100}%
       </Button>
       <Button

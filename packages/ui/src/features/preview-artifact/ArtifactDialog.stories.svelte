@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent, within } from 'storybook/test'
+  import { expect, userEvent, waitFor, within } from 'storybook/test'
   import ArtifactDialog from './ArtifactDialog.svelte'
 
   const { Story } = defineMeta({ title: 'Features/Artifact preview', component: ArtifactDialog })
@@ -36,6 +36,24 @@
     file: { ...file, filename: '調査結果.md', mediaType: 'text/markdown' },
     load: async () =>
       new TextEncoder().encode('# 調査結果\n\n概要と今後の課題\n\n- 調査対象\n- 分析結果'),
+  }}
+/>
+<Story
+  name="SVG"
+  args={{
+    agentId,
+    file: { ...file, filename: '売上.svg', mediaType: 'image/svg+xml' },
+    load: async () =>
+      new TextEncoder().encode(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60" viewBox="0 0 80 60"><rect width="80" height="60" fill="teal"/></svg>',
+      ),
+  }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
+    const dialog = within(await canvas.findByRole('dialog'))
+    const image = await dialog.findByRole('img')
+    await waitFor(() => expect(image).toHaveProperty('naturalWidth', 80))
   }}
 />
 <Story name="Unavailable" args={{ agentId, file, load: async () => null }} />
