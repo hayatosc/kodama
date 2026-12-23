@@ -268,6 +268,7 @@ export class LoginHost {
           }
         } else if (event.type === 'progress' || event.type === 'info') {
           this.#view = { ...this.#view, progress: event.message }
+          return
         }
         this.#bump()
       },

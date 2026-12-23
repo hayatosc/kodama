@@ -38,12 +38,14 @@ it('signs in to Anthropic in Settings by pasting the code, without a method choi
   expect(new URL(start.authorizationUrl).origin).toBe('https://claude.ai')
   const state = new URL(start.authorizationUrl).searchParams.get('state') ?? ''
   const original = globalThis.fetch
-  globalThis.fetch = async () =>
-    Response.json({
+  globalThis.fetch = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    return Response.json({
       access_token: 'anthropic-access-token',
       refresh_token: 'anthropic-refresh-token',
       expires_in: 3600,
     })
+  }
   try {
     const registered = await finishSubscriptionLogin(call(), env, {
       login: start.login,
