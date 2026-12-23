@@ -14,6 +14,7 @@ export type ArtifactCall = (
     | { operation: 'read'; artifactId: string; offset?: number }
     | { operation: 'list'; cursor?: string; limit?: number }
     | { operation: 'delete'; artifactId: string },
+  signal?: AbortSignal,
 ) => Promise<string>
 
 export function createArtifactTools(call?: ArtifactCall) {
@@ -67,10 +68,15 @@ export function createArtifactTools(call?: ArtifactCall) {
         { open: true },
       ),
       replay: 'safe',
-      execute: async ({ artifactId, offset }) => {
+      execute: async ({ artifactId, offset }, _api, { abortSignal }) => {
         if (!call) throw new Error('artifacts_unavailable')
         return {
-          output: [{ type: 'text', text: await call({ operation: 'read', artifactId, offset }) }],
+          output: [
+            {
+              type: 'text',
+              text: await call({ operation: 'read', artifactId, offset }, abortSignal),
+            },
+          ],
         }
       },
     }),
@@ -109,14 +115,20 @@ export function createArtifactTools(call?: ArtifactCall) {
 
 type StoredFile = ArtifactMetadata & { bytes: Uint8Array }
 
-export async function readArtifactFile(file: StoredFile, offset = 0): Promise<string> {
+export async function readArtifactFile(
+  file: StoredFile,
+  offset = 0,
+  signal?: AbortSignal,
+): Promise<string> {
   if (!isPdf(file.bytes)) return artifactReadResult(file, offset)
   const { bytes, ...artifact } = file
   let pdf: Awaited<ReturnType<typeof pdfText>>
   try {
-    pdf = await pdfText(bytes, offset + TEXT_BYTES)
-  } catch {
-    return withoutText(artifact, 'unreadable_pdf')
+    pdf = await pdfText(bytes, offset + TEXT_BYTES, signal)
+  } catch (error) {
+    signal?.throwIfAborted()
+    const slow = error instanceof Error && error.message === 'pdf_timeout'
+    return withoutText(artifact, slow ? 'pdf_timeout' : 'unreadable_pdf')
   }
   if (!pdf.text) return withoutText(artifact, 'pdf_without_text')
   return textEnvelope(artifact, new TextEncoder().encode(pdf.text), offset, pdf.complete)

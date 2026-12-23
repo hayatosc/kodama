@@ -6,7 +6,10 @@ export function samplePdf(pages: readonly string[]): Uint8Array {
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     ...pages.flatMap((text, index) => {
       const lines = text.match(/.{1,60}/gu)?.map((line) => `(${line}) Tj T*`) ?? []
-      const stream = lines.length ? `BT /F1 10 Tf 12 TL 72 740 Td ${lines.join(' ')} ET` : ''
+      const leading = Math.min(12, 700 / lines.length)
+      const stream = lines.length
+        ? `BT /F1 10 Tf ${leading.toFixed(4)} TL 72 740 Td ${lines.join(' ')} ET`
+        : ''
       return [
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${5 + index * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
         `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,

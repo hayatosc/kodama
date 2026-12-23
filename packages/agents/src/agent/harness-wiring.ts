@@ -235,7 +235,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           consumeMutationApproval(api)
         },
       ),
-    async (call) => {
+    async (call, signal) => {
       await deps.harness()
       const result = await deps.serial(async () => {
         assertAllowed(deps.refusal)
@@ -267,7 +267,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         return JSON.stringify({ deleted: true })
       })
       if (typeof result === 'string') return result
-      return readArtifactFile(result, call.operation === 'read' ? call.offset : undefined)
+      return readArtifactFile(result, call.operation === 'read' ? call.offset : undefined, signal)
     },
     deps.registry,
     createMcpRegistrationCall(deps.env, deps.agentId(), deps.harness, deps.assertToolAllowed),

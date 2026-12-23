@@ -182,6 +182,7 @@ const errors = new Set([
   'search_rate_limited',
   'unsupported_content_type',
   'unreadable_pdf',
+  'pdf_timeout',
   'empty_extraction',
   'redirect_loop',
   'too_many_redirects',
