@@ -47,12 +47,15 @@
 
   useMount(() => () => clearTimeout(searchTimer))
 
-  const shownRevision = held<number | undefined>(() => visibleRevision, undefined)
-  const from = $derived.by(() => {
-    void shownRevision.current
-    const duration = PERIODS.find((option) => option.id === period)?.duration
-    return duration === undefined ? undefined : Date.now() - duration
+  function startOf(id: PeriodId): { from: number | undefined } {
+    const duration = PERIODS.find((option) => option.id === id)?.duration
+    return { from: duration === undefined ? undefined : Date.now() - duration }
+  }
+
+  const range = held(() => (visibleRevision === undefined ? undefined : startOf(period)), {
+    from: undefined,
   })
+  const from = $derived(range.current.from)
 
   const filter = $derived(
     auditQueryOf({

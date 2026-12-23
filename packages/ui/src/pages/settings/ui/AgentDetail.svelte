@@ -12,6 +12,7 @@
   } from '#features/manage-agent/api/agent-management.remote.js'
   import { presetLook, reportApplyPreset, reportMove } from '#features/manage-agent/index.js'
   import { readAgain } from '#shared/api/read-again.js'
+  import { reconciled } from '#shared/lib/reconciled.svelte.js'
   import { issueOf } from '#shared/lib/validation.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -35,7 +36,7 @@
     olderHistoryBefore,
     olderHistoryCursors,
   } from '../model/admin.js'
-  import { editedConfig, editedValue } from '../model/config-drafts.svelte.js'
+  import { editedConfig, reconcileName } from '../model/config-drafts.svelte.js'
   import { report, reportConfigWrite } from '../model/feedback.js'
   import {
     CONFIG_COMMENT_MAX_LENGTH,
@@ -62,7 +63,7 @@
     configDraft: ReturnType<typeof createConfigDrafts>
     onchanged: (id: string) => Promise<void>
   } = $props()
-  const { draft, name, avatar, writes } = untrack(() => configDraft(agentId))
+  const { draft, name, nameEdit, avatar, writes } = untrack(() => configDraft(agentId))
 
   const loaded = $derived(agentConfig(agentId))
   const agents = adminAgents()
@@ -103,8 +104,9 @@
     const newest = agent && newestAgent(agent, name.renamed)
     return newest && { displayName: newest.displayName, slug: newest.slug ?? '' }
   })
-  const displayName = $derived(editedValue(name.displayName, savedName?.displayName ?? ''))
-  const slug = $derived(editedValue(name.slug, savedName?.slug ?? ''))
+  const names = reconciled(() => savedName, reconcileName, nameEdit)
+  const displayName = $derived(names.current?.displayName.value ?? '')
+  const slug = $derived(names.current?.slug.value ?? '')
   const renameFields = $derived(savedName ? changedName(savedName, { displayName, slug }) : {})
   const displayNameError = $derived(issueOf(DisplayName, displayName))
   const slugError = $derived(slug.trim() === '' ? undefined : issueOf(Slug, slug))
@@ -120,6 +122,11 @@
   const stale = $derived(
     edit !== undefined && config !== undefined && edit.base.version !== config.version,
   )
+
+  function editName(field: 'displayName' | 'slug', value: string): void {
+    const edits = names.current
+    if (edits) names.current = { ...edits, [field]: { ...edits[field], value } }
+  }
 
   function editConfig(change: { json: string } | { comment: string }): void {
     if (edit) draft.edit = { ...edit, ...change }
@@ -166,9 +173,11 @@
       )
       await onchanged(target)
       if (receipt) {
+        names.current = reconcileName(
+          { displayName: receipt.displayName, slug: receipt.slug ?? '' },
+          undefined,
+        )
         name.renamed = receipt
-        name.displayName = undefined
-        name.slug = undefined
       }
     } finally {
       name.saving = false
@@ -419,10 +428,7 @@
               <Field.Label>名前</Field.Label>
               <Input
                 name="displayName"
-                bind:value={
-                  () => displayName,
-                  (value) => (name.displayName = { base: savedName?.displayName ?? '', value })
-                }
+                bind:value={() => displayName, (value) => editName('displayName', value)}
                 required
                 maxlength={DISPLAY_NAME_MAX_LENGTH}
                 readonly={name.saving}
@@ -433,9 +439,7 @@
               <Field.Label>スラッグ</Field.Label>
               <Input
                 name="slug"
-                bind:value={
-                  () => slug, (value) => (name.slug = { base: savedName?.slug ?? '', value })
-                }
+                bind:value={() => slug, (value) => editName('slug', value)}
                 maxlength={SLUG_MAX_LENGTH}
                 readonly={name.saving}
               />

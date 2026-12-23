@@ -1,16 +1,28 @@
 import { requestIds } from './admin.js'
+import type { Kept } from '#shared/lib/reconciled.svelte.js'
 import type { AgentSummary, AvatarChoice, RollbackConfigRequest } from '@kodama/agents/protocol'
 
-export type FieldEdit = { base: string; value: string }
+type FieldEdit = { base: string; value: string }
+export type NameEdit = { displayName: FieldEdit; slug: FieldEdit }
 export type ConfigEdit = {
   base: { version: number; json: string }
   json: string
   comment: string
 }
 
-export function editedValue(edit: FieldEdit | undefined, saved: string): string {
-  if (!edit) return saved
-  return edit.base === saved || edit.value.trim() !== edit.base ? edit.value : saved
+function followField(edit: FieldEdit | undefined, saved: string): FieldEdit {
+  if (edit?.base === saved) return edit
+  return { base: saved, value: edit && edit.value.trim() !== edit.base ? edit.value : saved }
+}
+
+export function reconcileName(
+  saved: { displayName: string; slug: string },
+  edit: NameEdit | undefined,
+): NameEdit {
+  return {
+    displayName: followField(edit?.displayName, saved.displayName),
+    slug: followField(edit?.slug, saved.slug),
+  }
 }
 
 export function editedConfig(
@@ -24,12 +36,11 @@ export function editedConfig(
 }
 
 function createDraft() {
-  const name = $state<{
-    displayName: FieldEdit | undefined
-    slug: FieldEdit | undefined
-    renamed: AgentSummary | undefined
-    saving: boolean
-  }>({ displayName: undefined, slug: undefined, renamed: undefined, saving: false })
+  const name = $state<{ renamed: AgentSummary | undefined; saving: boolean }>({
+    renamed: undefined,
+    saving: false,
+  })
+  const nameEdit: Kept<NameEdit> = {}
   const draft = $state<{
     edit: ConfigEdit | undefined
     rollback: (RollbackConfigRequest & { agentId: string }) | undefined
@@ -42,7 +53,7 @@ function createDraft() {
     reloading: false,
   })
   const avatar = $state<{ choice: AvatarChoice; saving: boolean }>({ choice: {}, saving: false })
-  return { draft, name, avatar, writes: requestIds() }
+  return { draft, name, nameEdit, avatar, writes: requestIds() }
 }
 
 export function createConfigDrafts() {

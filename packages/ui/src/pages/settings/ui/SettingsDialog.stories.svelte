@@ -1364,6 +1364,24 @@
 </Story>
 
 <Story
+  name="Audit period restarts when settings reopen"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'audit' })}
+  play={async ({ canvas }) => {
+    const lastStart = () => Math.max(0, ...audit.mock.calls.map(([query]) => query.from ?? 0))
+    await userEvent.selectOptions(await canvas.findByLabelText('期間'), '24h')
+    await waitFor(() => expect(lastStart()).toBeGreaterThan(0))
+    const url = await leaveSettings(canvas.getByRole('dialog'))
+    const before = lastStart()
+    page.url = url
+    await waitFor(() => expect(lastStart()).toBeGreaterThan(before))
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Restore paged audit after a workspace save"
   asChild
   beforeEach={pagedAudit}
@@ -2373,8 +2391,19 @@
     await expect(tool).toBeChecked()
     await expect(canvas.getByRole('checkbox', { name: 'search_issues を有効にする' })).toBeChecked()
 
+    changeLinear({ name: 'My draft', enabled: false }, [
+      mcpIds.getIssueTool,
+      mcpIds.searchIssuesTool,
+    ])
+    await canvas.findByRole('button', { name: 'サーバーを有効化' })
+    changeLinear({ name: 'Linear US' }, [])
+    await waitFor(() => expect(name).toHaveValue('Linear US'))
+    await expect(tool).not.toBeChecked()
+
+    await userEvent.type(name, ' draft')
+    await userEvent.click(tool)
     changeLinear({ revision: 99 })
-    await waitFor(() => expect(name).toHaveValue('Linear EU'))
+    await waitFor(() => expect(name).toHaveValue('Linear US'))
     await expect(tool).not.toBeChecked()
   }}
 >

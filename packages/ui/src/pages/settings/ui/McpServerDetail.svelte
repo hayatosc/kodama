@@ -1,12 +1,12 @@
 <script lang="ts">
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
-  import { held } from '#shared/lib/held.svelte.js'
   import {
     formatMcpRejection,
     MCP_AUTH_STATE_WORDS,
     MCP_CREDENTIAL_KIND_WORDS,
     type McpServerCredential,
   } from '#shared/lib/mcp.js'
+  import { reconciled } from '#shared/lib/reconciled.svelte.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -28,6 +28,12 @@
   } from '../api/settings.remote.js'
   import { CREDENTIAL_STATUS_WORDS, formatTime } from '../model/admin.js'
   import { toastMcpFailure } from '../model/feedback.js'
+  import {
+    reconcileServerEdits,
+    selectableTools,
+    type ServerMeta,
+    type ToolSelection,
+  } from '../model/mcp-server-edits.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpConnectDialog from './McpConnectDialog.svelte'
   import McpServerIcon from './McpServerIcon.svelte'
@@ -47,64 +53,31 @@
   const catalog = mcpCatalog()
 
   const saved = $derived(detail.current)
-  const draftKey = held(() => saved && `${saved.server.serverId}:${saved.server.revision}`, '')
-
-  type Meta = { name: string; endpoint: string }
-  type ToolSelection = { ids: string[]; write: boolean }
-
-  function blankEdits() {
-    const edits = $state<{ meta?: Meta | undefined; tools?: ToolSelection | undefined }>({})
-    return edits
-  }
-
-  const edits = $derived.by(() => {
-    void draftKey.current
-    return blankEdits()
-  })
+  const edits = reconciled(() => saved, reconcileServerEdits)
+  const editsKey = $derived(edits.current?.key)
   let connectOpen = $derived.by(() => {
-    void draftKey.current
+    void editsKey
     return false
   })
   let confirmMove = $derived.by(() => {
-    void draftKey.current
+    void editsKey
     return false
   })
 
-  const savedMeta = $derived<Meta>({
-    name: saved?.server.name ?? '',
-    endpoint: saved?.server.endpoint ?? '',
-  })
-  const meta = $derived(edits.meta ?? savedMeta)
+  const meta = $derived(edits.current?.meta.value ?? { name: '', endpoint: '' })
+  const selection = $derived(edits.current?.tools.value ?? { ids: [], write: false })
+  const selectableToolIds = $derived(selectableTools(saved?.tools ?? []))
 
-  const selectableToolIds = $derived(
-    (saved?.tools ?? [])
-      .filter((tool) => !tool.rejection && tool.present)
-      .map((tool) => tool.toolId),
-  )
-  const savedTools = $derived<ToolSelection>({
-    ids: saved?.enabledToolIds ?? [],
-    write: saved !== undefined && !saved.readOnly,
-  })
-  const selection = $derived<ToolSelection>(
-    edits.tools
-      ? {
-          ids: edits.tools.ids.filter((id) => selectableToolIds.includes(id)),
-          write: edits.tools.write,
-        }
-      : savedTools,
-  )
-
-  function editMeta(change: Partial<Meta>): void {
-    const next = { ...meta, ...change }
-    const clean = next.name === savedMeta.name && next.endpoint === savedMeta.endpoint
-    edits.meta = clean ? undefined : next
+  function editMeta(change: Partial<ServerMeta>): void {
+    const current = edits.current
+    if (!current) return
+    edits.current = { ...current, meta: { ...current.meta, value: { ...meta, ...change } } }
   }
 
   function editTools(change: Partial<ToolSelection>): void {
-    const next = { ...selection, ...change }
-    const clean =
-      next.write === savedTools.write && sortedToolIds(next.ids) === sortedToolIds(savedTools.ids)
-    edits.tools = clean ? undefined : next
+    const current = edits.current
+    if (!current) return
+    edits.current = { ...current, tools: { ...current.tools, value: { ...selection, ...change } } }
   }
 
   let toggling = $state(false)
@@ -113,10 +86,6 @@
   let discovering = $state(false)
   let syncingSelection = $state(false)
   let disconnectingId: string | undefined = $state()
-
-  function sortedToolIds(ids: readonly string[]): string {
-    return [...ids].sort().join(',')
-  }
 
   async function refreshAll(): Promise<void> {
     await Promise.all([mcpDetailReads.refresh(serverId), mcpCatalogReads.refresh()])
@@ -179,24 +148,26 @@
 
   function submitMetadata(event: SubmitEvent): void {
     event.preventDefault()
-    if (meta.endpoint.trim() !== savedMeta.endpoint) confirmMove = true
+    if (meta.endpoint.trim() !== edits.current?.meta.base.endpoint) confirmMove = true
     else void saveMetadata()
   }
 
   async function saveMetadata(): Promise<void> {
     if (!saved || savingMeta || removing) return
-    const target = edits
+    const targetServerId = serverId
     savingMeta = true
     try {
       const updated = await updateMcpServer({
-        serverId,
+        serverId: targetServerId,
         expectedRevision: saved.server.revision,
         name: meta.name.trim(),
         endpoint: meta.endpoint.trim(),
       })
-      target.meta = { name: updated.name, endpoint: updated.endpoint }
+      if (serverId === targetServerId && edits.current) {
+        const value = { name: updated.name, endpoint: updated.endpoint }
+        edits.current = { ...edits.current, meta: { base: value, value } }
+      }
       await refreshAll()
-      if (target === edits) editMeta({})
       await onchanged()
       toast('サーバー設定を更新しました', { variant: 'success', duration: 4000 })
     } catch (error) {
@@ -267,18 +238,20 @@
 
   async function submitToolSync(): Promise<void> {
     if (syncingSelection || discovering) return
-    const target = edits
+    const targetServerId = serverId
     syncingSelection = true
     try {
       const result = await syncMcpServer({
-        serverId,
+        serverId: targetServerId,
         discover: false,
         toolIds: selection.ids,
         readOnly: !selection.write,
       })
-      target.tools = { ids: [...result.enabledToolIds], write: !result.readOnly }
+      if (serverId === targetServerId && edits.current) {
+        const value = { ids: [...result.enabledToolIds], write: !result.readOnly }
+        edits.current = { ...edits.current, tools: { base: value, value } }
+      }
       await refreshAll()
-      if (target === edits) editTools({})
       await onchanged()
       if (result.failedAgents > 0) {
         toast(
