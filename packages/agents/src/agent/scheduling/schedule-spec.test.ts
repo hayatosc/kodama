@@ -1,9 +1,27 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { latestAtOrBefore, nextAfter, normalizeSchedule, scheduleDate } from './schedule-spec.ts'
+import {
+  executionLimit,
+  latestAtOrBefore,
+  nextAfter,
+  normalizeSchedule,
+  scheduleDate,
+} from './schedule-spec.ts'
 
 const now = Date.parse('2026-01-01T00:00:00Z')
 
 describe('schedule specifications', () => {
+  it.each([
+    [{ kind: 'cron', expression: '0 9 * * *', timezone: 'Asia/Tokyo' }, 365],
+    [{ kind: 'cron', expression: '30 9 * * 1', timezone: 'Asia/Tokyo' }, 365],
+    [{ kind: 'interval', every_seconds: 86_400 }, 365],
+    [{ kind: 'interval', every_seconds: 86_399 }, 100],
+    [{ kind: 'cron', expression: '0 9,18 * * *', timezone: 'Asia/Tokyo' }, 100],
+    [{ kind: 'cron', expression: '*/30 9 * * *', timezone: 'Asia/Tokyo' }, 100],
+    [{ kind: 'cron', expression: '0 * * * 1', timezone: 'Asia/Tokyo' }, 100],
+  ] as const)('limits %j to %i executions', (schedule, limit) => {
+    expect(executionLimit(normalizeSchedule(schedule, now))).toBe(limit)
+  })
+
   it('freezes interval anchors without drift and computes long catch-up directly', () => {
     const rule = normalizeSchedule({ kind: 'interval', every_seconds: 3600 }, now)
     expect(nextAfter(rule, now)).toBe(now + 3_600_000)

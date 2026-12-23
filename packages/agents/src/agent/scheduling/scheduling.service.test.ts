@@ -6,6 +6,7 @@ import { COMPACT_AFTER_TURN_7, FILLER, headOf, mockModel, say } from '../../test
 import { withHarness } from '../../testing/harness.ts'
 import { busyForNewSessionError } from '../inbox.service.ts'
 import { dispatchSchedules, mutateSchedule, rearmScheduling } from './scheduling.service.ts'
+import { executionLimit } from './schedule-spec.ts'
 import { recordNotification } from '../notifications.service.ts'
 import { EXTENSION_RETENTION_MS } from '../../contracts.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
@@ -18,7 +19,6 @@ import {
   insertReservation,
   claimOccurrence,
   getReservation,
-  MAX_SCHEDULE_EXECUTIONS,
   settleOccurrence,
   updateReservation,
   rekeyOccurrence,
@@ -98,11 +98,12 @@ it('stops a recurring reservation at its durable lifetime limit even after edits
   const task = await due(id, true)
   await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
     const db = await openLocalDb(state.storage)
-    for (let i = 0; i < MAX_SCHEDULE_EXECUTIONS; i++) {
+    const limit = executionLimit(task.rule)
+    for (let i = 0; i < limit; i++) {
       const row = getReservation(db, task.id)
       if (!row?.nextDue) throw new Error('Missing next occurrence')
       const occurrence = claimOccurrence(db, row, row.nextDue, row.nextDue + 60_000, Date.now())
-      if (i === MAX_SCHEDULE_EXECUTIONS - 1) {
+      if (i === limit - 1) {
         expect(() =>
           updateReservation(db, task.id, { action: 'resume', nextDue: Date.now() + 60_000 }),
         ).toThrow('schedule_execution_limit')

@@ -69,7 +69,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
       name: 'schedule_task',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
-        'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. Only an owner run may create recurring schedules. Each reservation stops after 100 executions or at end_at, whichever comes first. Updates and resumes do not replenish the budget. A scheduled-only run may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called.',
+        'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. Only an owner run may create recurring schedules. Each reservation stops after 100 executions (365 when it runs at most once a day) or at end_at, whichever comes first. Updates and resumes do not replenish the budget. A scheduled-only run may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called.',
       replay: 'safe',
       parameters: obj(
         {
