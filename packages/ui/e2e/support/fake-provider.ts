@@ -523,6 +523,15 @@ function toolEmissionFor(
       },
     }
   }
+  const cronRest = after('[e2e:schedule-cron]')
+  if (cronRest !== undefined)
+    return {
+      name: 'schedule_task',
+      args: {
+        instruction: cronRest,
+        schedule: { kind: 'cron', expression: '0 3 1 1 *', timezone: 'UTC' },
+      },
+    }
   const fileRest = after('[e2e:file]')
   if (fileRest !== undefined) {
     const [content = ''] = fileRest.split('\n')

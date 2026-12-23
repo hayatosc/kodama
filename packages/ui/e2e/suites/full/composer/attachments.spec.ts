@@ -250,5 +250,11 @@ test('files the agent made and files the user sent can be downloaded', async ({ 
     name: '元データ.txt',
     text: '送った内容',
   })
+  await page.route('**/files/*', (route) => route.fulfill({ status: 404 }), { times: 1 })
+  await page
+    .getByRole('link', { name: /集計 結果\.csv/ })
+    .last()
+    .click()
+  await expect(page.getByText('ファイルの保存期限が切れたか、削除されています。')).toBeVisible()
   await waitIdle(page)
 })
