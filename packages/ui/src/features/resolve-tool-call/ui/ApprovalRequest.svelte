@@ -11,6 +11,7 @@
   import * as RadioGroup from '#shared/ui/radio-group/index.js'
   import {
     APPROVAL_STATE_WORDS,
+    argumentFields,
     formatArguments,
     formatDeadline,
     PERMISSIONS,
@@ -40,7 +41,7 @@
     onresolve: (
       decision: ResolveDeferredCallRequest['decision'],
       options?: Pick<ResolveDeferredCallRequest, 'agentPermissions' | 'agentAvatar' | 'scope'>,
-    ) => void
+    ) => void | Promise<void>
     class?: string
   } = $props()
 
@@ -49,10 +50,31 @@
   const creating = $derived(call.toolName === 'create_agent')
   let scope = $state<NonNullable<ResolveDeferredCallRequest['scope']>>('once')
   const scopes = [
-    { value: 'once', label: '今回だけ' },
-    { value: 'session', label: 'この会話中' },
-    { value: 'always', label: '今後も許可' },
+    { value: 'once', label: '今回だけ', detail: 'この内容の実行だけを許可します。' },
+    {
+      value: 'session',
+      label: 'この会話中',
+      detail: '新しい会話を始めるまで、内容が変わっても確認しません（最長24時間）。',
+    },
+    {
+      value: 'always',
+      label: '今後も許可',
+      detail: 'エージェントの設定を変更するまで、内容が変わっても確認しません。',
+    },
   ] as const
+  const fields = $derived(argumentFields(call.argumentsJson))
+  let deciding = $state<ResolveDeferredCallRequest['decision']>()
+  const locked = $derived(readOnly || deciding !== undefined)
+
+  async function decide(...request: Parameters<typeof onresolve>): Promise<void> {
+    if (locked) return
+    deciding = request[0]
+    try {
+      await onresolve(...request)
+    } finally {
+      deciding = undefined
+    }
+  }
   let selectedPermissions = $state<AgentPermissions>()
   const proposal = $derived(creating ? creationProposal(call.argumentsJson) : undefined)
   const permissions = $derived(selectedPermissions ?? proposal?.permissions ?? 'standard')
@@ -65,7 +87,8 @@
   })
 </script>
 
-<section
+<div
+  role="group"
   aria-labelledby={`${id}-title`}
   data-slot="approval-request"
   data-state={call.state}
@@ -130,7 +153,19 @@
       </Accordion.Trigger>
       {@render argumentsBlock()}
     </Accordion.Item>
-  {:else}
+  {:else if fields.length}
+    <dl
+      {@attach focusableWhileScrolling}
+      class="m-0 flex max-h-60 scrollbar-thin flex-col gap-2 overflow-y-auto overscroll-contain rounded-lg bg-muted px-3 py-2 text-sm"
+    >
+      {#each fields as field (field.name)}
+        <div class="min-w-0">
+          <dt class="text-xs wrap-anywhere text-muted-foreground">{field.name}</dt>
+          <dd class="m-0 wrap-anywhere whitespace-pre-wrap">{field.value || '（空）'}</dd>
+        </div>
+      {/each}
+    </dl>
+  {:else if formatArguments(call.argumentsJson) !== '{}'}
     {@render argumentsBlock()}
   {/if}
   {#if call.state === 'pending'}
@@ -139,13 +174,13 @@
         label="新しいエージェントのアバター"
         bind:expanded={pickingAvatar}
         identity={agentAvatar}
-        disabled={readOnly}
+        disabled={locked}
         onpick={(choice) => (pickedAvatar = { ...pickedAvatar, ...choice })}
       />
       <h4 class="text-sm font-semibold" id={`${id}-permissions`}>新しいエージェントの権限</h4>
       <RadioGroup.Root
         aria-labelledby={`${id}-permissions`}
-        disabled={readOnly}
+        disabled={locked}
         bind:value={
           () => permissions,
           (value) => {
@@ -163,10 +198,10 @@
     {/if}
     {#if call.grantTarget}
       <h4 class="text-sm font-semibold" id={`${id}-scope`}>許可する範囲</h4>
-      <RadioGroup.Root aria-labelledby={`${id}-scope`} disabled={readOnly} bind:value={scope}>
+      <RadioGroup.Root aria-labelledby={`${id}-scope`} disabled={locked} bind:value={scope}>
         {#each scopes as choice (choice.value)}
-          <ChoiceOption label={choice.label}>
-            <RadioGroup.Item value={choice.value} />
+          <ChoiceOption label={choice.label} detail={choice.detail}>
+            <RadioGroup.Item class="mt-0.5" value={choice.value} />
           </ChoiceOption>
         {/each}
       </RadioGroup.Root>
@@ -182,19 +217,19 @@
           {formatDeadline(call.expiresAt)}
         </time>
       </span>
-      <Button variant="secondary" size="sm" disabled={readOnly} onclick={() => onresolve('deny')}>
-        拒否
+      <Button variant="secondary" size="sm" disabled={locked} onclick={() => void decide('deny')}>
+        {deciding === 'deny' ? '拒否中…' : '拒否'}
       </Button>
       <Button
         size="sm"
-        disabled={readOnly}
+        disabled={locked}
         onclick={() =>
-          onresolve('approve', {
+          void decide('approve', {
             ...(creating && { agentPermissions: permissions, agentAvatar }),
             ...(call.grantTarget && { scope }),
           })}
       >
-        承認
+        {deciding === 'approve' ? '承認中…' : '承認'}
       </Button>
     </div>
   {:else}
@@ -202,4 +237,4 @@
       {APPROVAL_STATE_WORDS[call.state]}{call.operatorNote ? ` · ${call.operatorNote}` : ''}
     </p>
   {/if}
-</section>
+</div>

@@ -1,5 +1,48 @@
 import { describe, expect, test } from 'vite-plus/test'
-import { formatArguments, formatDeadline, creationProposal, proposedAvatar } from './approval.js'
+import {
+  argumentFields,
+  bulkApprovable,
+  creationProposal,
+  formatArguments,
+  formatDeadline,
+  proposedAvatar,
+} from './approval.js'
+import type { DeferredCallView } from '@kodama/agents/protocol'
+
+test('lists every argument, keeping text as written and nested values intact', () => {
+  expect(
+    argumentFields(
+      '{"title":"一行目\\n二行目","draft":false,"tags":["a","b"],"mixed":["a",1],"note":null}',
+    ),
+  ).toEqual([
+    { name: 'title', value: '一行目\n二行目' },
+    { name: 'draft', value: 'false' },
+    { name: 'tags', value: 'a\nb' },
+    { name: 'mixed', value: '[\n  "a",\n  1\n]' },
+    { name: 'note', value: 'null' },
+  ])
+  for (const input of ['not json', '[]', '"text"']) expect(argumentFields(input)).toEqual([])
+})
+
+test('groups only pending calls that need no individual choice', () => {
+  const call = (approvalId: string, change: Partial<DeferredCallView> = {}): DeferredCallView => ({
+    approvalId,
+    toolName: 'execute_code',
+    argumentsJson: '{}',
+    reason: '',
+    state: 'pending',
+    createdAt: 0,
+    expiresAt: 1,
+    ...change,
+  })
+  const plain = [call('a'), call('b')]
+  const choosing = call('c', { prompt: { kind: 'question', question: '?', choices: [] } })
+  const creating = call('d', { toolName: 'create_agent' })
+  expect(bulkApprovable([...plain, choosing, creating, call('e', { state: 'denied' })])).toEqual(
+    plain,
+  )
+  expect(bulkApprovable([call('a'), creating])).toEqual([])
+})
 
 test('uses only a recognized creation preset, defaulting legacy proposals to standard', () => {
   expect(creationProposal('{"permissions":"web"}').permissions).toBe('web')

@@ -67,6 +67,38 @@ export function formatArguments(argumentsJson: string): string {
   }
 }
 
+export function argumentFields(argumentsJson: string): { name: string; value: string }[] {
+  let input: unknown
+  try {
+    input = JSON.parse(argumentsJson)
+  } catch {
+    return []
+  }
+  if (!isRecord(input)) return []
+  return Object.entries(input).map(([name, value]) => ({
+    name,
+    value: argumentText(value),
+  }))
+}
+
+function argumentText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((item) => typeof item === 'string' && item !== '' && !item.includes('\n'))
+  )
+    return value.join('\n')
+  return JSON.stringify(value, null, 2)
+}
+
+export function bulkApprovable(calls: readonly DeferredCallView[]): DeferredCallView[] {
+  const plain = calls.filter(
+    (call) => call.state === 'pending' && !call.prompt && call.toolName !== 'create_agent',
+  )
+  return plain.length > 1 ? plain : []
+}
+
 export function formatDeadline(at: number): string {
   const date = new Date(at)
   const pad = (value: number) => String(value).padStart(2, '0')

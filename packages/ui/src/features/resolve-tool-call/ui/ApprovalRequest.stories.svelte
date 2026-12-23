@@ -18,7 +18,7 @@
       permissions: 'web',
     }),
     reason:
-      '実行前に毎回確認する設定です。「research」を作成します。モデルは openai/gpt-6-luna、提案された権限は「ウェブのみ」です。',
+      '実行前に毎回確認する設定です。「research」を作成します。モデルは GPT-6 Luna、提案された権限は「ウェブのみ」です。',
   }
 
   const { Story } = defineMeta({
@@ -48,7 +48,7 @@
     onresolve: fn(),
   }}
   play={async ({ canvas, args }) => {
-    await userEvent.click(canvas.getByRole('radio', { name: 'この会話中' }))
+    await userEvent.click(canvas.getByRole('radio', { name: /この会話中/ }))
     await userEvent.click(canvas.getByRole('button', { name: '承認' }))
     await expect(args.onresolve).toHaveBeenCalledWith('approve', { scope: 'session' })
   }}
@@ -94,7 +94,9 @@
 >
   <ApprovalRequest
     call={{ ...pendingApproval, state }}
-    onresolve={(decision) => (state = decision === 'approve' ? 'approved' : 'denied')}
+    onresolve={(decision) => {
+      state = decision === 'approve' ? 'approved' : 'denied'
+    }}
   />
 </Story>
 
@@ -128,6 +130,42 @@
       agentPermissions: 'standard',
       agentAvatar: { color: 'violet', plumage: 'chick', accessory: 'mortarboard' },
     })
+  }}
+/>
+
+<Story
+  name="Waiting for the decision"
+  args={{ onresolve: fn(() => new Promise<void>(() => {})) }}
+  play={async ({ canvas, args }) => {
+    await userEvent.click(canvas.getByRole('button', { name: '承認' }))
+    await expect(canvas.getByRole('button', { name: '承認中…' })).toBeDisabled()
+    await expect(canvas.getByRole('button', { name: '拒否' })).toBeDisabled()
+    await expect(args.onresolve).toHaveBeenCalledOnce()
+  }}
+/>
+
+<Story
+  name="Long and nested arguments"
+  args={{
+    toolLabel: 'Northwind Industries Holdings 社内ナレッジベース · ドキュメントを一括で更新',
+    call: {
+      ...pendingApproval,
+      toolName: 'mcp_docs_update',
+      grantTarget: 'mcp_docs_update',
+      argumentsJson: JSON.stringify({
+        url: 'https://docs.northwind-industries-holdings.example.com/spaces/engineering/pages/8f14e45fceea167a5a36dedd4bea2543',
+        recipients: ['bartholomew.fitzgerald@northwind-industries-holdings.example.com', 'jo@a.co'],
+        body: Array.from({ length: 24 }, (_, i) => `${i + 1}. 手順の説明`).join('\n'),
+        note: '',
+        dry_run: false,
+      }),
+    },
+  }}
+  play={async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText('dry_run')).toBeInTheDocument()
+    await expect(canvas.getByText('false')).toBeInTheDocument()
+    const card = canvasElement.querySelector('[data-slot="approval-request"]')
+    await expect(card?.scrollWidth).toBe(card?.clientWidth)
   }}
 />
 
