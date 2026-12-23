@@ -11,6 +11,7 @@ import { waitForAnswer } from '../../testing/rpc.ts'
 import { listAllUsage } from '../../testing/test-db.repository.ts'
 import { updateAgentStatus } from '../../testing/test-db.repository.ts'
 import { management } from '../../testing/management.ts'
+import { AgentObject } from '../../agent-object.ts'
 import { openLocalDb } from '../local-db/local.ts'
 
 beforeAll(seedOnce)
@@ -64,6 +65,24 @@ async function waitForTurn(workspaceId: string, turnId: string, state: string): 
       { timeout: 15_000 },
     )
     .toBe(state)
+}
+
+function trackReplies() {
+  const spy = vi.spyOn(AgentObject.prototype, 'workspaceReply')
+  return {
+    async settled(index: number): Promise<void> {
+      await expect.poll(() => spy.mock.results.length, { timeout: 10_000 }).toBeGreaterThan(index)
+      const result = spy.mock.results[index]
+      if (result === undefined || result.type !== 'return') throw new Error('Missing reply result')
+      if (result.value instanceof Promise) await result.value.catch(() => undefined)
+    },
+  }
+}
+
+function deferredFetch() {
+  const response = Promise.withResolvers<Response>()
+  const entered = Promise.withResolvers<void>()
+  return { response, entered }
 }
 
 describe('workspace short replies', () => {
@@ -241,21 +260,17 @@ describe('workspace short replies', () => {
 
   it('discards a late result after stop and publishes only the retried attempt', async () => {
     const member = await newAgentId()
-    const started: Array<PromiseWithResolvers<void>> = []
+    const replies = trackReplies()
+    const first = deferredFetch()
     const signals: AbortSignal[] = []
     let calls = 0
-    let lateReturned = Promise.withResolvers<void>()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       calls += 1
       const signal = init?.signal
       if (signal !== undefined && signal !== null) signals.push(signal)
       if (calls === 1) {
-        const entered = Promise.withResolvers<void>()
-        started.push(entered)
-        entered.resolve()
-        await new Promise((resolve) => setTimeout(resolve, 150))
-        lateReturned.resolve()
-        return textResponse('Late answer')
+        first.entered.resolve()
+        return await first.response.promise
       }
       return textResponse('Fresh answer')
     })
@@ -271,7 +286,7 @@ describe('workspace short replies', () => {
     })
     const firstTurn = sent.turns[0]
     if (firstTurn === undefined) throw new Error('Missing turn')
-    await expect.poll(() => started.length, { timeout: 10_000 }).toBe(1)
+    await first.entered.promise
     await exports.default.stopWorkspace(workspace.workspaceId, { turnId: firstTurn.turnId })
     expect(signals[0]?.aborted).toBe(true)
     const retried = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
@@ -279,8 +294,8 @@ describe('workspace short replies', () => {
       turnId: firstTurn.turnId,
     })
     await waitForTurn(workspace.workspaceId, retried.turn.turnId, 'completed')
-    await lateReturned.promise
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    first.response.resolve(textResponse('Late answer'))
+    await replies.settled(0)
     const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
     expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toMatchObject([
       { content: 'Fresh answer' },
@@ -288,26 +303,58 @@ describe('workspace short replies', () => {
     expect(timeline.turns.find((turn) => turn.turnId === firstTurn.turnId)?.state).toBe('cancelled')
   })
 
-  it('drops a late result after member removal, archive and agent pause', async () => {
+  it('drops a late result after member removal and rejoin', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
+    const replies = trackReplies()
+    const late = deferredFetch()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      late.entered.resolve()
+      return await late.response.promise
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'remove-create',
+      name: 'Remove Room',
+      memberIds: [first, second],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'remove-send',
+      content: 'Work before removal',
+      mentions: [first],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await late.entered.promise
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'remove-first',
+      memberIds: [second],
+    })
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'rejoin-first',
+      memberIds: [first, second],
+    })
+    late.response.resolve(textResponse('Removed late'))
+    await replies.settled(0)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.turns.find((item) => item.turnId === turn.turnId)?.state).toBe('cancelled')
+    expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toHaveLength(0)
+  })
+
+  it('drops a late result after agent pause and archive', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const replies = trackReplies()
+    const paused = deferredFetch()
+    const archived = deferredFetch()
     let calls = 0
-    let archiveReturned = Promise.withResolvers<void>()
-    const started: Array<PromiseWithResolvers<void>> = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
       calls += 1
-      const signal = init?.signal
-      const entered = Promise.withResolvers<void>()
-      started.push(entered)
-      entered.resolve()
       if (calls === 1) {
-        await new Promise((resolve) => setTimeout(resolve, 100))
-        return textResponse('Should not publish')
+        paused.entered.resolve()
+        return await paused.response.promise
       }
-      await new Promise((resolve) => setTimeout(resolve, 100))
-      archiveReturned.resolve()
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-      return textResponse('Archived late')
+      archived.entered.resolve()
+      return await archived.response.promise
     })
     const workspace = await exports.default.createWorkspace({
       requestId: 'cancel-create',
@@ -321,8 +368,10 @@ describe('workspace short replies', () => {
     })
     const turn = sent.turns[0]
     if (turn === undefined) throw new Error('Missing turn')
-    await expect.poll(() => started.length, { timeout: 10_000 }).toBe(1)
+    await paused.entered.promise
     await updateAgentStatus(management, { agentId: first, status: 'paused' })
+    paused.response.resolve(textResponse('Should not publish'))
+    await replies.settled(0)
     await waitForTurn(workspace.workspaceId, turn.turnId, 'failed')
     const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
     expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toHaveLength(0)
@@ -335,12 +384,16 @@ describe('workspace short replies', () => {
     })
     const turn2 = sent2.turns[0]
     if (turn2 === undefined) throw new Error('Missing second turn')
-    await expect.poll(() => started.length, { timeout: 10_000 }).toBe(2)
+    await archived.entered.promise
     await exports.default.archiveWorkspace(workspace.workspaceId, { requestId: 'cancel-archive' })
-    await archiveReturned.promise
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    const archived = await exports.default.workspaceTimeline(workspace.workspaceId)
-    expect(archived.turns.find((item) => item.turnId === turn2.turnId)?.state).toBe('cancelled')
-    expect(archived.messages.filter((message) => message.actor.kind === 'agent')).toHaveLength(0)
+    archived.response.resolve(textResponse('Archived late'))
+    await replies.settled(1)
+    const archivedTimeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(archivedTimeline.turns.find((item) => item.turnId === turn2.turnId)?.state).toBe(
+      'cancelled',
+    )
+    expect(
+      archivedTimeline.messages.filter((message) => message.actor.kind === 'agent'),
+    ).toHaveLength(0)
   })
 })

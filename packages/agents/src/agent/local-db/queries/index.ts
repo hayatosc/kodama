@@ -1,3 +1,4 @@
+import requeueWorkspaceTurn from './requeue_workspace_turn.sql'
 import recoverRunningWorkspaceTurns from './recover_running_workspace_turns.sql'
 import startWorkspaceTurn from './start_workspace_turn.sql'
 import listWorkspaceMessagesUpTo from './list_workspace_messages_up_to.sql'
@@ -194,6 +195,7 @@ import cancelWorkspaceTurn from './cancel_workspace_turn.sql'
 import listWorkspaceMessagesBefore from './list_workspace_messages_before.sql'
 
 export const queries = {
+  requeueWorkspaceTurn,
   recoverRunningWorkspaceTurns,
   startWorkspaceTurn,
   listWorkspaceMessagesUpTo,

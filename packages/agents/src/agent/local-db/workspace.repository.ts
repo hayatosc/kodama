@@ -674,6 +674,10 @@ export function workspacePromptMessages(
     .reverse()
 }
 
+export function requeueWorkspaceTurn(db: LocalDb, turnId: string): boolean {
+  return queries.requeueWorkspaceTurn.runSync(db.sql, { turnId }) !== null
+}
+
 export function activeWorkspaceTurns(db: LocalDb): WorkspaceTurnRecord[] {
   return queries.listWorkspaceActiveTurns.runSync(db.sql).map(parseTurn)
 }
