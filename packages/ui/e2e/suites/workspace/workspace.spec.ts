@@ -258,9 +258,8 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByText('誰に返信しますか？')).toBeVisible({ timeout: 60_000 })
     const pickerChoice = page.getByRole('button', { name: 'research', exact: true })
     await pickerChoice.evaluate((element) => {
-      const button = element as HTMLButtonElement
-      button.click()
-      button.click()
+      element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     await expect
       .poll(

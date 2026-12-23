@@ -504,6 +504,13 @@ export function sendWorkspaceMessage(
     if (replayed !== undefined) return replayed
     const state = workspaceSnapshot(db)
     assertActive(state)
+    if (
+      input.silence !== true &&
+      input.routingCandidates === undefined &&
+      input.targetAgentIds.length === 0
+    ) {
+      throw new TypeError('workspace_member_selection_required: no eligible recipients')
+    }
     for (const agentId of input.targetAgentIds) {
       if (!state.memberIds.includes(agentId)) {
         throw new TypeError(`workspace_member_unavailable: ${agentId} is not a member`)

@@ -1914,7 +1914,7 @@ describe('workspace messages and turns RPC', () => {
     }
   })
 
-  it('replays silent acknowledgements and empty-eligible messages with the same picker decision', async () => {
+  it('replays silent acknowledgements and rejects empty-eligible messages without storing them', async () => {
     const { first, second, workspace } = await setup('pair')
     const ackRequest = { requestId: 'silent-ack', content: 'ありがとう' }
     const ack = await exports.default.sendWorkspaceMessage(workspace.workspaceId, ackRequest)
@@ -1933,14 +1933,55 @@ describe('workspace messages and turns RPC', () => {
       participation: 'mentioned',
     })
     const pickerRequest = { requestId: 'silent-picker', content: 'Please answer this question.' }
-    const picker = await exports.default.sendWorkspaceMessage(workspace.workspaceId, pickerRequest)
-    expect(picker.needsMemberSelection).toBe(true)
-    const pickerReplay = await exports.default.sendWorkspaceMessage(
+    await expect(
+      rejection(exports.default.sendWorkspaceMessage(workspace.workspaceId, pickerRequest)),
+    ).resolves.toMatch(/workspace_member_selection_required/)
+    const afterRejection = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(afterRejection.messages.map((message) => message.requestId)).toEqual(['silent-ack'])
+    await exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+      requestId: 'silent-first-restore',
+      agentId: first,
+      participation: 'normal',
+    })
+    const retried = await exports.default.sendWorkspaceMessage(workspace.workspaceId, pickerRequest)
+    expect(retried.needsMemberSelection).toBe(false)
+    expect(retried.turns.map((turn) => turn.agentId)).toEqual([first])
+    const retriedReplay = await exports.default.sendWorkspaceMessage(
       workspace.workspaceId,
       pickerRequest,
     )
-    expect(pickerReplay.needsMemberSelection).toBe(true)
-    expect(pickerReplay.message.messageId).toBe(picker.message.messageId)
+    expect(retriedReplay.message.messageId).toBe(retried.message.messageId)
+  })
+
+  it('rejects sends with no available members before storing or replaying them', async () => {
+    const { first, second, workspace } = await setup('pair')
+    await updateAgentStatus(management, { agentId: first, status: 'paused' })
+    await updateAgentStatus(management, { agentId: second, status: 'paused' })
+    const everyoneRequest = {
+      requestId: 'none-everyone',
+      content: 'Update everyone',
+      everyone: true,
+    }
+    await expect(
+      rejection(exports.default.sendWorkspaceMessage(workspace.workspaceId, everyoneRequest)),
+    ).resolves.toMatch(/workspace_no_available_members/)
+    const ordinaryRequest = { requestId: 'none-ordinary', content: 'Please answer' }
+    await expect(
+      rejection(exports.default.sendWorkspaceMessage(workspace.workspaceId, ordinaryRequest)),
+    ).resolves.toMatch(/workspace_no_available_members/)
+    const ackRequest = { requestId: 'none-ack', content: 'ありがとう' }
+    await expect(
+      rejection(exports.default.sendWorkspaceMessage(workspace.workspaceId, ackRequest)),
+    ).resolves.toMatch(/workspace_no_available_members/)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages).toEqual([])
+    await updateAgentStatus(management, { agentId: first, status: 'active' })
+    const retried = await exports.default.sendWorkspaceMessage(
+      workspace.workspaceId,
+      everyoneRequest,
+    )
+    expect(retried.needsMemberSelection).toBe(false)
+    expect(retried.turns.map((turn) => turn.agentId)).toEqual([first])
   })
 
   it('suppresses the optional contributor when the primary fails', async () => {

@@ -15,7 +15,7 @@
   import { MediaQuery } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
   import { Message } from '#entities/message/index.js'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -261,6 +261,25 @@
     const content = draft.trim()
     if (content.length === 0) return
     const replyTarget = room.replyTarget(id)
+    if (activeMembers.length === 0) {
+      toast('メッセージを送信できません', {
+        description:
+          '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
+        variant: 'destructive',
+      })
+      return
+    }
+    if (replyTarget?.actor.kind === 'agent') {
+      const targetMember = memberMap.get(replyTarget.actor.agentId)
+      if (targetMember === undefined || targetMember.status !== 'active') {
+        toast('メッセージを送信できません', {
+          description:
+            '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。',
+          variant: 'destructive',
+        })
+        return
+      }
+    }
     const sendEveryone = everyone && replyTarget === undefined
     const mentions = sendEveryone
       ? []
@@ -305,6 +324,10 @@
       room.setMentions(id, [])
       room.setReplyTarget(id, undefined)
     } catch (error) {
+      if (reasonOf(error).includes('workspace_member_selection_required')) {
+        pickerOpen = true
+        return
+      }
       toast('メッセージを送信できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',
@@ -626,7 +649,7 @@
                       <option value="mentioned">指名時のみ</option>
                     </select>
                   {/key}
-                  <span class="text-[11px] leading-4 text-muted-foreground">
+                  <span class="text-xs text-muted-foreground">
                     {participationHint(member.participation)}
                   </span>
                 {:else}

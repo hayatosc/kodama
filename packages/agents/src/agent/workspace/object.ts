@@ -83,6 +83,7 @@ import type {
 } from './types.ts'
 
 const PROJECTION_RETRY_MS = 5_000
+const ROUTE_RETRY_MS = 5_000
 const TRIVIAL_ACK =
   /^(?:ok|okay|thanks|thank you|thx|ありがとう|ありがとうございます|了解|りょうかい|わかった|分かった|承知|承知しました|うん|はい|yes|yep|sure|こんにちは|こんばんは|おはよう|おはようございます|hello|hi|hey|よろしく|よろしくお願いします)(?:\s+(?:all|everyone|team))?[!！。.\s]*$/iu
 
@@ -557,7 +558,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       await this.#project(workspaceSnapshot(db))
       if (turns.length > 0) await this.ctx.storage.setAlarm(Date.now())
     } catch (error) {
-      await this.ctx.storage.setAlarm(Date.now())
+      await this.ctx.storage.setAlarm(Date.now() + ROUTE_RETRY_MS)
       throw error
     } finally {
       this.#runningRoutes.delete(messageId)
@@ -599,7 +600,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       await this.#project(workspaceSnapshot(db))
       if (turns.length > 0) await this.ctx.storage.setAlarm(Date.now())
     } catch (error) {
-      await this.ctx.storage.setAlarm(Date.now())
+      await this.ctx.storage.setAlarm(Date.now() + ROUTE_RETRY_MS)
       throw error
     } finally {
       this.#runningRoutes.delete(messageId)
@@ -801,10 +802,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         const [firstMention] = uniqueMentions
         if (firstMention !== undefined) {
           await admitAgent(this.env.MANAGEMENT_DB, firstMention, 'chat')
+          targetAgentIds = [firstMention]
         }
       }
     } else if (everyone) {
       targetAgentIds = state.memberIds.filter((agentId) => active.has(agentId))
+      if (targetAgentIds.length === 0) {
+        throw new TypeError('workspace_no_available_members: no active workspace members')
+      }
     } else if (replyTargetAgentId !== null) {
       if (!state.memberIds.includes(replyTargetAgentId)) {
         throw new TypeError(`workspace_member_unavailable: ${replyTargetAgentId} is not a member`)
@@ -814,8 +819,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
       targetAgentIds = [replyTargetAgentId]
     } else {
-      const eligible = state.memberIds.filter(
-        (agentId) => active.has(agentId) && state.participations[agentId] !== 'mentioned',
+      const activeMembers = state.memberIds.filter((agentId) => active.has(agentId))
+      if (activeMembers.length === 0) {
+        throw new TypeError('workspace_no_available_members: no active workspace members')
+      }
+      const eligible = activeMembers.filter(
+        (agentId) => state.participations[agentId] !== 'mentioned',
       )
       if (isTrivialAcknowledgement(request.content)) {
         silence = true
@@ -824,8 +833,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         if (sole !== undefined) targetAgentIds = [sole]
       } else if (eligible.length > 1) {
         routingCandidates = eligible
-      } else if (!state.memberIds.some((agentId) => active.has(agentId))) {
-        silence = true
+      } else {
+        throw new TypeError('workspace_member_selection_required: no eligible recipients')
       }
     }
     const now = Date.now()
