@@ -21,6 +21,7 @@ import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import type { AgentSettings } from '../protocol.ts'
 import { statusTools } from '../tools/status.ts'
 import { readArtifactFile } from '../tools/artifacts.ts'
+import { createPdfReader } from '../tools/pdf/read.ts'
 import type { createCodeExecutor } from '../tools/code/execute.ts'
 import type { ContactAgent } from '../tools/contact.ts'
 import { executeWeb, type createWebState } from '../tools/web/execute.ts'
@@ -178,6 +179,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         deps.scopedCredentials,
         deps.serial,
         deps.refusal,
+        createPdfReader(deps.env.CODE_LOADER, deps.agentId()),
         tool,
         argument,
         context,
@@ -267,7 +269,12 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         return JSON.stringify({ deleted: true })
       })
       if (typeof result === 'string') return result
-      return readArtifactFile(result, call.operation === 'read' ? call.offset : undefined, signal)
+      return readArtifactFile(
+        result,
+        createPdfReader(deps.env.CODE_LOADER, deps.agentId()),
+        call.operation === 'read' ? call.offset : undefined,
+        signal,
+      )
     },
     deps.registry,
     createMcpRegistrationCall(deps.env, deps.agentId(), deps.harness, deps.assertToolAllowed),

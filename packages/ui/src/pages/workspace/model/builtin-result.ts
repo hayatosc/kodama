@@ -25,7 +25,7 @@ const WEB_FAILURE_WORDS = new Map([
   ['fetch_failed', 'ページを開けませんでした。'],
   ['unsupported_content_type', '文章として読めない種類のファイルです。'],
   ['unreadable_pdf', 'PDF を読み取れませんでした。壊れているか、パスワードが必要です。'],
-  ['pdf_timeout', 'PDF が大きすぎて、時間内に読み終わりませんでした。'],
+  ['pdf_timeout', 'PDF の処理が重すぎて、最後まで読めませんでした。'],
   ['unsupported_charset', 'ページの文字コードに対応していません。'],
   ['invalid_encoding', 'ページの文字を読み取れませんでした。'],
   ['empty_extraction', 'ページから文章を取り出せませんでした。'],
@@ -145,7 +145,7 @@ function artifactText(value: Fields): string {
         : content.status === 'unreadable_pdf'
           ? 'PDF を読み取れませんでした。壊れているか、パスワードが必要です'
           : content.status === 'pdf_timeout'
-            ? 'PDF が大きすぎて、時間内に読み終わりませんでした'
+            ? 'PDF の処理が重すぎて、最後まで読めませんでした'
             : '文章として表示できないファイルです',
     content.truncated === true && '（続きを省略しました）',
   ])

@@ -21,6 +21,7 @@ import {
 } from './search.ts'
 import { keylessSearch } from './providers/keyless.ts'
 import type { KeylessAttempt, KeylessProvider, ProviderState } from './providers/keyless.ts'
+import type { ReadPdf } from '../pdf/read.ts'
 import { fetchPage } from './fetch.ts'
 import { externalEnvelope, searchHomepages } from './search-result.ts'
 
@@ -233,6 +234,7 @@ export async function executeWeb(
   scoped: (observe: ObserveCredential) => CredentialStore,
   serial: <T>(operation: () => Promise<T>) => Promise<T>,
   refusal: () => string | undefined,
+  readPdf: ReadPdf,
   tool: 'web_search' | 'web_fetch',
   argument: string,
   context: Context,
@@ -354,7 +356,7 @@ export async function executeWeb(
         }
       })
     if (tool === 'web_fetch') {
-      const result = await fetchPage(normalized, maximum, signal, async () => {
+      const result = await fetchPage(normalized, readPdf, maximum, signal, async () => {
         await admit()
       })
       const output = externalEnvelope(tool, normalized, result)

@@ -1,6 +1,7 @@
 import { env, exports } from 'cloudflare:workers'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { beforeAll, expect, it, vi } from 'vite-plus/test'
+import { createPdfReader } from '../pdf/read.ts'
 import { management, newAgentId, updateSettings, seedOnce } from '../../testing/management.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
 import {
@@ -48,6 +49,8 @@ import {
 beforeAll(seedOnce)
 
 useMockModel()
+
+const readPdf = createPdfReader(env.CODE_LOADER, 'web')
 
 it('delivers a complete multibyte web envelope to the next model turn', async () => {
   const id = await newAgentId()
@@ -121,6 +124,7 @@ it.each([
         () => credentials,
         serialQueue(),
         () => refusal,
+        readPdf,
         tool,
         tool === 'web_fetch' ? 'https://example.org/' : 'question',
         withAbortSignal(controller.signal, BACKGROUND_CONTEXT),
@@ -712,6 +716,7 @@ it('preserves admission capacity when keyless attempts are rate limited or a que
         () => credentials,
         serial,
         () => undefined,
+        readPdf,
         'web_search',
         query,
         BACKGROUND_CONTEXT,
@@ -799,6 +804,7 @@ it('runs three fetches and a search in one batch with at most two concurrent req
         () => credentials,
         serial,
         () => undefined,
+        readPdf,
         tool,
         value,
         BACKGROUND_CONTEXT,
@@ -916,6 +922,7 @@ it('includes scoped auth in cancellation and makes no request after deadline', a
       }),
       serialQueue(),
       () => undefined,
+      readPdf,
       'web_search',
       'question',
       withAbortSignal(controller.signal, BACKGROUND_CONTEXT),
@@ -1052,6 +1059,7 @@ it('searches without the provider when its sign-in cannot search, and offers no 
         scoped,
         serialQueue(),
         () => undefined,
+        readPdf,
         'web_search',
         'question',
         BACKGROUND_CONTEXT,
@@ -1109,6 +1117,7 @@ it('searches the web and X through Grok when signed in with a subscription', asy
         scoped,
         serialQueue(),
         () => undefined,
+        readPdf,
         'web_search',
         'question',
         BACKGROUND_CONTEXT,

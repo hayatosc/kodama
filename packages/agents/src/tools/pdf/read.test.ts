@@ -1,6 +1,9 @@
+import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
-import { samplePdf } from '../testing/pdf.ts'
-import { MAX_PAGE_CHARACTERS, MAX_PDF_PAGES, pdfText } from './pdf.ts'
+import { samplePdf } from '../../testing/pdf.ts'
+import { MAX_PAGE_CHARACTERS, MAX_PDF_PAGES, createPdfReader } from './read.ts'
+
+const pdfText = createPdfReader(env.CODE_LOADER, 'reader')
 
 it('counts pages without text toward the page limit', async () => {
   const blank = Array.from({ length: MAX_PDF_PAGES + 1 }, () => '')
@@ -28,4 +31,23 @@ it('stops when the caller gives up', async () => {
   )
   setTimeout(() => controller.abort(new Error('stopped')), 5)
   await expect(reading).rejects.toThrow('stopped')
+})
+
+it('tells a damaged file from an isolate that died while reading', async () => {
+  await expect(pdfText(new TextEncoder().encode('%PDF-broken'), 1000)).rejects.toThrow(
+    'unreadable_pdf',
+  )
+  const dying = createPdfReader(
+    {
+      get: () =>
+        env.CODE_LOADER.load({
+          mainModule: 'main.js',
+          modules: { 'main.js': "export default { fetch() { throw new Error('memory') } }" },
+          compatibilityDate: '2026-10-01',
+        }),
+    },
+    'dying',
+  )
+  await expect(dying(samplePdf(['Text']), 1000)).rejects.toThrow('pdf_timeout')
+  expect((await pdfText(samplePdf(['Still works']), 1000)).text).toBe('[p. 1]\nStill works\n\n')
 })

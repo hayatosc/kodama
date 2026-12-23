@@ -537,6 +537,10 @@ function toolEmissionFor(
     const [content = ''] = fileRest.split('\n')
     return { name: 'create_artifact', args: { filename: '集計 結果.csv', content } }
   }
+  const readRest = after('[e2e:read-file]')
+  if (readRest !== undefined) {
+    return { name: 'read_artifact', args: { artifactId: readRest.trim() } }
+  }
   const reportRest = after('[e2e:report-file]')
   if (reportRest !== undefined) {
     return {

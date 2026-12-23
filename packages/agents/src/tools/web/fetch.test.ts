@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { samplePdf } from '../../testing/pdf.ts'
-import { fetchPage } from './fetch.ts'
+import { env } from 'cloudflare:workers'
+import { createPdfReader } from '../pdf/read.ts'
+import { fetchPage as fetchPageWith } from './fetch.ts'
+
+const readPdf = createPdfReader(env.CODE_LOADER, 'fetch')
+const fetchPage = (url: string, maximum?: number, signal?: AbortSignal) =>
+  fetchPageWith(url, readPdf, maximum, signal)
 
 afterEach(() => vi.restoreAllMocks())
 

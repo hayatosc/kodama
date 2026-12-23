@@ -2,7 +2,7 @@ import { int, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ArtifactMetadata, ArtifactUpload } from '../contracts.ts'
 import { MAX_ARTIFACT_BYTES } from '../contracts.ts'
-import { isPdf, pdfText } from '../lib/pdf.ts'
+import { isPdf, type PdfText, type ReadPdf } from './pdf/read.ts'
 import { TOOL_OUTPUT_BYTES } from '../lib/tool-output.ts'
 
 const TEXT_BYTES = 32 * 1024
@@ -117,14 +117,15 @@ type StoredFile = ArtifactMetadata & { bytes: Uint8Array }
 
 export async function readArtifactFile(
   file: StoredFile,
+  readPdf: ReadPdf,
   offset = 0,
   signal?: AbortSignal,
 ): Promise<string> {
   if (!isPdf(file.bytes)) return artifactReadResult(file, offset)
   const { bytes, ...artifact } = file
-  let pdf: Awaited<ReturnType<typeof pdfText>>
+  let pdf: PdfText
   try {
-    pdf = await pdfText(bytes, offset + TEXT_BYTES, signal)
+    pdf = await readPdf(bytes, offset + TEXT_BYTES, signal)
   } catch (error) {
     signal?.throwIfAborted()
     const slow = error instanceof Error && error.message === 'pdf_timeout'

@@ -2,7 +2,7 @@ import { int, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import { deadline as timed } from '../../lib/deadline.ts'
 import { MAX_ARTIFACT_BYTES } from '../../contracts.ts'
-import { isPdf, pdfText } from '../../lib/pdf.ts'
+import { isPdf, type ReadPdf } from '../pdf/read.ts'
 import { LARGE_TOOL_OUTPUT_BYTES } from '../../lib/tool-output.ts'
 import { decodeDocument, extractHtml } from './extract.ts'
 import type { WebCall } from './search.ts'
@@ -39,6 +39,7 @@ export function createWebFetchTool(call?: WebCall) {
 
 export async function fetchPage(
   input: string,
+  readPdf: ReadPdf,
   maximum = 12_000,
   signal?: AbortSignal,
   beforeSend: () => Promise<void> = () => Promise.resolve(),
@@ -90,7 +91,7 @@ export async function fetchPage(
     const pdf = format === 'application/pdf'
     const bytes = await readBody(response, pdf ? MAX_ARTIFACT_BYTES : 2 * 1_024 * 1_024, deadline)
     if (pdf && !isPdf(bytes)) throw new Error('unreadable_pdf')
-    const document = pdf ? await pdfText(bytes, maximum * 4, deadline) : undefined
+    const document = pdf ? await readPdf(bytes, maximum * 4, deadline) : undefined
     if (document && !document.text) throw new Error('empty_extraction')
     const { decoded, charset } = document
       ? { decoded: document.text, charset: 'utf-8' }

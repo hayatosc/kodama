@@ -270,3 +270,43 @@ test('files the agent made and files the user sent can be downloaded', async ({ 
   })
   await waitIdle(page)
 })
+
+test('An attached PDF is read in the app, and a damaged one is explained', async ({ page }) => {
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await waitIdle(page)
+  const field = page.getByLabel(/にメッセージ/)
+  const content = 'BT /F1 12 Tf 72 720 Td (Quarterly report) Tj ET'
+  const pdf = [
+    '%PDF-1.4',
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
+    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj',
+    `4 0 obj << /Length ${content.length} >> stream\n${content}\nendstream endobj`,
+    '5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj',
+    'trailer << /Size 6 /Root 1 0 R >>',
+    '%%EOF',
+  ].join('\n')
+  const attachAndRead = async (name: string, body: string) => {
+    await field.fill(`${name} を添付`)
+    await page
+      .locator('[data-slot="composer"] input[type="file"]')
+      .setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from(body) })
+    await field.press('Enter')
+    const link = page.getByRole('link', { name: new RegExp(`${name}\\s*をダウンロード`) })
+    await expect(link).toBeVisible()
+    await waitIdle(page)
+    const href = await link.getAttribute('href')
+    await field.fill(`[e2e:read-file] ${href?.split('/').at(-1)}`)
+    await field.press('Enter')
+    const row = page.locator('details').filter({ hasText: name }).last()
+    await row.locator('summary').click()
+    return row
+  }
+  await expect(await attachAndRead('report.pdf', pdf)).toContainText('Quarterly report')
+  await waitIdle(page)
+  await expect(await attachAndRead('damaged.pdf', '%PDF-damaged')).toContainText(
+    'PDF を読み取れませんでした',
+  )
+  await waitIdle(page)
+})
