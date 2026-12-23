@@ -1,6 +1,12 @@
-import { createExecutionContext, createScheduledController } from 'cloudflare:test'
+import {
+  createExecutionContext,
+  createScheduledController,
+  runInDurableObject,
+} from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { openLocalDb } from './agent/local-db/local.ts'
+import { storedMemoryCopy } from './agent/local-db/memory.repository.ts'
 import { DAILY_MAINTENANCE_CRON } from './contracts.ts'
 import { defaultAgentSettings } from './control-plane/config.ts'
 import { findAgentById } from './control-plane/registry.repository.ts'
@@ -402,7 +408,17 @@ describe('memories', () => {
       content: '別のエージェントの記憶',
       sourceAgentId: other,
     })
+    const agent = env.AGENTS.getByName(agentId)
+    const prompt = () =>
+      runInDurableObject(
+        agent,
+        async (_instance, state) => storedMemoryCopy(await openLocalDb(state.storage))?.text,
+      )
+    await agent.memoryChanged()
+    expect(await prompt()).toContain('間違った記憶')
     expect(await exports.default.forgetMemory(agentId, own)).toBe(true)
+    expect(await prompt()).not.toContain('間違った記憶')
+    expect(await prompt()).toContain('正しい記憶')
     expect(await exports.default.forgetMemory(agentId, own)).toBe(true)
     expect(await exports.default.forgetMemory(agentId, shared)).toBe(true)
     expect(await exports.default.forgetMemory(agentId, foreign)).toBe(false)

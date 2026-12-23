@@ -109,7 +109,7 @@
         <AlertDialog.Description>
           <span class="line-clamp-3 wrap-anywhere">「{memory.content}」</span>
           {memory.origin === 'shared'
-            ? 'ほかのエージェントと共有している記憶です。削除すると、どのエージェントも使わなくなります。'
+            ? 'ほかのエージェントと共有している記憶です。削除すると、どのエージェントも使わなくなります。ほかのエージェントへの反映には、1分ほどかかることがあります。'
             : '削除すると、エージェントはこの記憶を使わなくなります。会話の履歴は残ります。'}
         </AlertDialog.Description>
       </AlertDialog.Header>

@@ -768,9 +768,12 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   async forgetMemory(agentId: string, memoryId: string): Promise<boolean> {
     const input = parseInput(MemoryIdSchema, memoryId)
     const id = parseAgentId(agentId)
-    const config = await (await this.#agent(id, 'read')).getConfig()
+    const agent = await this.#agent(id, 'read')
+    const config = await agent.getConfig()
     const scopes = readableScopes(id, config.sharedSpaces)
-    return forgetRecord(memoryDb(this.env.MEMORY_DB), scopes, input, Date.now())
+    const forgotten = await forgetRecord(memoryDb(this.env.MEMORY_DB), scopes, input, Date.now())
+    if (forgotten) await agent.memoryChanged()
+    return forgotten
   }
 
   async notificationSummary(agentId: string): Promise<{ unread: number; awaitingReply: boolean }> {
