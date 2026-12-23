@@ -64,6 +64,7 @@ describe('sortWorkspaces', () => {
       unread: 0,
       working: false,
       updatedAt: ago(60),
+      members: [],
       ...extra,
     })
     const sorted = sortWorkspaces([

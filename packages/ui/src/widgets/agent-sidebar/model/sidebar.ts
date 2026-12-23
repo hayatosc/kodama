@@ -1,6 +1,6 @@
 import { calendarDaysBetween } from '#shared/lib/dates.js'
 import type { AgentLook, RunState } from '#entities/agent/index.js'
-import type { AgentSummary } from '@kodama/agents/protocol'
+import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
 
 export type SidebarAgent = Pick<AgentSummary, 'agentId' | 'kind' | 'displayName' | 'slug'> & {
   status: RunState
@@ -43,6 +43,7 @@ export type SidebarWorkspace = {
   unread: number
   working: boolean
   updatedAt: string
+  members: readonly WorkspaceMemberView[]
   pinned?: boolean
 }
 

@@ -1,14 +1,11 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { ensureWorkspace, fakeControl, waitIdle, waitTranscriptLoaded } from '../../support/boot.ts'
 
 const FAKE_KEY = 'sk-fake-e2e-key-0123456789'
-const OUT = '/tmp/kodama-review-workspace/shots'
-const LOGS = '/tmp/kodama-review-workspace/logs'
 
 async function createAgent(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: '新しいエージェントを作成' }).click()
-  await page.getByRole('menuitem', { name: 'マニュアルで作成' }).click()
+  await page.getByRole('button', { name: 'マニュアルで作成' }).click()
   const dialog = page.getByRole('dialog', { name: '新しいエージェントを作成' })
   await expect(dialog).toBeVisible()
   await dialog.getByLabel('名前').fill(name)
@@ -49,22 +46,24 @@ async function sendMessage(
     if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
   }
   if (reply) await page.getByRole('button', { name: 'このメッセージに返信' }).last().click()
-  const composer = page.getByLabel('メッセージ')
+  const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
   await composer.fill(content)
   await page.getByRole('button', { name: '送信' }).click()
 }
 
 test.describe.serial('Workspace acceptance', () => {
   let browser: Browser
+  let desktopContext: BrowserContext | undefined
+  let phoneContext: BrowserContext | undefined
   let page: Page
   let phone: Page
   const errors: string[] = []
   const workspaceName = '研究メンバー'
   const secondWorkspaceName = '別室'
 
-  function watch(page: Page, label: string): void {
-    page.on('pageerror', (error) => errors.push(`${label} pageerror: ${error.message}`))
-    page.on('console', (message) => {
+  function watch(target: Page, label: string): void {
+    target.on('pageerror', (error) => errors.push(`${label} pageerror: ${error.message}`))
+    target.on('console', (message) => {
       if (message.type() === 'error') errors.push(`${label} console: ${message.text()}`)
     })
   }
@@ -72,31 +71,36 @@ test.describe.serial('Workspace acceptance', () => {
   test.beforeAll(async ({ browser: launched }) => {
     test.setTimeout(600_000)
     browser = launched
-    mkdirSync(OUT, { recursive: true })
-    mkdirSync(LOGS, { recursive: true })
-    page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    desktopContext = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    page = await desktopContext.newPage()
     watch(page, 'desktop')
     await ensureWorkspace(page, FAKE_KEY)
     await waitTranscriptLoaded(page)
     await waitIdle(page)
     await expect(page.getByRole('link', { name: /メモ鳥/ }).first()).toBeVisible()
-    await page.screenshot({ path: `${OUT}/initial-desktop.png`, fullPage: false })
-    phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+    phone = await phoneContext.newPage()
     watch(phone, 'phone')
     await phone.goto('/')
-    await expect(phone.getByText('Kodama').first()).toBeVisible({ timeout: 120_000 })
-    await phone.screenshot({ path: `${OUT}/initial-phone.png`, fullPage: false })
+    await expect(phone.getByRole('textbox').first()).toBeVisible({ timeout: 120_000 })
+  })
+
+  test.afterEach(() => {
+    expect(errors).toEqual([])
+    errors.length = 0
   })
 
   test.afterAll(async () => {
-    await page.close()
-    await phone.close()
-    await browser.close()
-    writeFileSync(`${LOGS}/workspace-e2e.log`, errors.join('\n'))
+    await desktopContext?.close()
+    await phoneContext?.close()
   })
 
   test('creates workspace members and a Japanese multi-member conversation', async () => {
     test.setTimeout(300_000)
+    await page.screenshot({ path: test.info().outputPath('initial-desktop.png') })
+    await phone.getByRole('button', { name: '戻る' }).click()
+    await expect(phone.getByRole('link', { name: /メモ鳥/ }).first()).toBeVisible()
+    await phone.screenshot({ path: test.info().outputPath('initial-phone.png') })
     await createAgent(page, 'research')
     await createAgent(page, 'reviewer')
     await createWorkspace(page, workspaceName, ['research', 'reviewer'], '根拠を添えて簡潔に返す。')
@@ -112,7 +116,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByText(/レビュー担当です。/).first()).toBeVisible({ timeout: 60_000 })
     await waitIdle(page)
     await expect(page.getByText('研究メンバー', { exact: true }).first()).toBeVisible()
-    await page.screenshot({ path: `${OUT}/practical-desktop.png`, fullPage: false })
+    await page.screenshot({ path: test.info().outputPath('practical-desktop.png') })
   })
 
   test('reloads history and keeps rooms isolated while streaming and reconnecting', async () => {
@@ -191,7 +195,9 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 60_000,
     })
     await page.getByRole('button', { name: 'Workspace を復元' }).click()
-    await expect(page.getByLabel('メッセージ')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole('textbox', { name: 'メッセージ', exact: true })).toBeVisible({
+      timeout: 60_000,
+    })
     await sendMessage(page, '再開後の確認です。', 'research')
     await expect(page.getByText(/再開後の確認です/).first()).toBeVisible({ timeout: 60_000 })
     await waitIdle(page)
@@ -200,6 +206,8 @@ test.describe.serial('Workspace acceptance', () => {
   test('phone layout supports list, detail drawer and conversation', async () => {
     test.setTimeout(300_000)
     await phone.goto('/')
+    await expect(phone.getByRole('textbox').first()).toBeVisible({ timeout: 120_000 })
+    await phone.getByRole('button', { name: '戻る' }).click()
     await expect(phone.getByRole('link', { name: /メモ鳥/ }).first()).toBeVisible({
       timeout: 120_000,
     })
@@ -211,7 +219,7 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 60_000,
     })
     await expect(phone.getByText(/調査担当です。/).first()).toBeVisible({ timeout: 60_000 })
-    await phone.screenshot({ path: `${OUT}/practical-phone.png`, fullPage: false })
+    await phone.screenshot({ path: test.info().outputPath('practical-phone.png') })
     await phone.getByRole('button', { name: '一覧に戻る' }).click()
     await expect(phone.getByRole('heading', { name: 'Workspace' })).toBeVisible()
     await phone

@@ -93,7 +93,35 @@
   const phone = new MediaQuery('(width < 64rem)', false)
   let workspacePane = $state<'list' | 'conversation'>('conversation')
   let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
+  let pinnedWorkspaces = $state<Record<string, boolean>>({})
   let createWorkspaceOpen = $state(false)
+  let pinsLoaded = false
+  function loadWorkspacePins(): void {
+    if (pinsLoaded) return
+    pinsLoaded = true
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem('kodama.workspace.pins') ?? '{}')
+      if (typeof stored === 'object' && stored !== null && !Array.isArray(stored)) {
+        pinnedWorkspaces = Object.fromEntries(
+          Object.entries(stored).filter((entry): entry is [string, boolean] => entry[1] === true),
+        )
+      }
+    } catch {
+      pinnedWorkspaces = {}
+    }
+  }
+
+  function toggleWorkspacePin(workspaceId: string): void {
+    const next = { ...pinnedWorkspaces }
+    if (next[workspaceId] === true) delete next[workspaceId]
+    else next[workspaceId] = true
+    pinnedWorkspaces = next
+    try {
+      localStorage.setItem('kodama.workspace.pins', JSON.stringify(next))
+    } catch {
+      return
+    }
+  }
 
   const liveWorkspaces = $derived.by(() => {
     const merged: Record<string, WorkspaceSummary> = {}
@@ -121,6 +149,8 @@
       unread: workspace.unreadCount,
       working: workspace.working,
       updatedAt: new Date(workspace.updatedAt).toISOString(),
+      members: workspace.members,
+      pinned: pinnedWorkspaces[workspace.workspaceId] === true,
     })),
   )
   const routeWorkspaceFound = $derived(
@@ -371,6 +401,7 @@
   })
 
   afterNavigate(({ from, to }) => {
+    loadWorkspacePins()
     const workspaceId = to?.params?.workspaceId
     if (workspaceId !== undefined) {
       room.select(workspaceId)
@@ -610,6 +641,7 @@
     onselect={choose}
     onselectworkspace={chooseWorkspace}
     oncreateworkspace={() => (createWorkspaceOpen = true)}
+    ontoggleworkspacepin={toggleWorkspacePin}
     onsettings={(agentId) => void openSettings(agentId ? { section: 'agents', agentId } : {})}
     {summaries}
     onchanged={agentChanged}
@@ -742,6 +774,7 @@
     workspaces={sidebarWorkspaces}
     onselectworkspace={chooseWorkspace}
     oncreateworkspace={() => (createWorkspaceOpen = true)}
+    ontoggleworkspacepin={toggleWorkspacePin}
   >
     {#if currentAgentId}
       <Transcript

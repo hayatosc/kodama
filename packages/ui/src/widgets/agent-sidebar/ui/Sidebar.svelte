@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
   import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical'
+  import Pin from '@lucide/svelte/icons/pin'
   import Plus from '@lucide/svelte/icons/plus'
   import Search from '@lucide/svelte/icons/search'
   import Settings from '@lucide/svelte/icons/settings'
@@ -39,6 +40,7 @@
     currentWorkspaceId,
     onselectworkspace,
     oncreateworkspace,
+    ontoggleworkspacepin,
     mobile = false,
     now = new Date(),
     class: className,
@@ -57,6 +59,7 @@
     currentWorkspaceId?: string
     onselectworkspace?: (workspaceId: string) => void
     oncreateworkspace?: () => void
+    ontoggleworkspacepin?: (workspaceId: string) => void
     mobile?: boolean
     now?: Date
     class?: string
@@ -163,6 +166,13 @@
     }
     event.preventDefault()
     onselect?.(agentId)
+  }
+
+  function workspaceMembersLabel(workspace: SidebarWorkspace): string {
+    const names = workspace.members.map((member) => member.displayName)
+    if (names.length === 0) return 'メンバーなし'
+    if (names.length <= 2) return names.join('、')
+    return `${names.slice(0, 2).join('、')} 他${names.length - 2}名`
   }
 
   function selectWorkspaceFromLink(event: MouseEvent, workspaceId: string): void {
@@ -467,11 +477,11 @@
                 ? 'アーカイブ済み'
                 : workspace.working
                   ? '返信中'
-                  : 'Workspace'}
+                  : workspaceMembersLabel(workspace)}
             </span>
           </span>
         {/snippet}
-        <li>
+        <li class="flex items-center gap-0.5">
           {#if linkAgents}
             <a
               href={resolve('/(workspace)/workspaces/[workspaceId]', {
@@ -479,7 +489,7 @@
               })}
               aria-current={workspace.workspaceId === currentWorkspaceId ? 'true' : undefined}
               data-workspace-id={workspace.workspaceId}
-              class={rowLink}
+              class={cn(rowLink, 'min-w-0 flex-1')}
               onclick={(event) => selectWorkspaceFromLink(event, workspace.workspaceId)}
             >
               {@render workspaceBody()}
@@ -489,11 +499,27 @@
               type="button"
               aria-current={workspace.workspaceId === currentWorkspaceId ? 'true' : undefined}
               data-workspace-id={workspace.workspaceId}
-              class={rowLink}
+              class={cn(rowLink, 'min-w-0 flex-1')}
               onclick={() => onselectworkspace?.(workspace.workspaceId)}
             >
               {@render workspaceBody()}
             </button>
+          {/if}
+          {#if ontoggleworkspacepin}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="shrink-0 rounded-full text-muted-foreground"
+              aria-label={workspace.pinned ? 'Workspace のピン留めを解除' : 'Workspace をピン留め'}
+              aria-pressed={Boolean(workspace.pinned)}
+              onclick={() => ontoggleworkspacepin(workspace.workspaceId)}
+            >
+              <Pin
+                class={cn('size-3.5', workspace.pinned && 'fill-current')}
+                aria-hidden="true"
+                strokeWidth={1.75}
+              />
+            </Button>
           {/if}
         </li>
       {/each}

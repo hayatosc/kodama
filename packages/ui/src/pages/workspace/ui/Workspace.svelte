@@ -45,6 +45,7 @@
     currentWorkspaceId,
     onselectworkspace,
     oncreateworkspace,
+    ontoggleworkspacepin,
     now: fixedNow,
     class: className,
   }: {
@@ -74,6 +75,7 @@
     currentWorkspaceId?: string
     onselectworkspace?: (workspaceId: string) => void
     oncreateworkspace?: () => void
+    ontoggleworkspacepin?: (workspaceId: string) => void
     now?: Date
     class?: string
   } = $props()
@@ -375,6 +377,7 @@
     {currentWorkspaceId}
     {onselectworkspace}
     {oncreateworkspace}
+    {ontoggleworkspacepin}
     mobile={phone.current}
     {now}
     class={paneClass}

@@ -1,13 +1,13 @@
 <script lang="ts">
+  import Archive from '@lucide/svelte/icons/archive'
+  import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import Info from '@lucide/svelte/icons/info'
   import Pencil from '@lucide/svelte/icons/pencil'
   import Plus from '@lucide/svelte/icons/plus'
   import Reply from '@lucide/svelte/icons/reply'
-  import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import Send from '@lucide/svelte/icons/send'
   import Square from '@lucide/svelte/icons/square'
-  import Trash2 from '@lucide/svelte/icons/trash-2'
   import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
@@ -146,7 +146,11 @@
   )
 
   function memberLook(member: Pick<WorkspaceMemberView, 'agentId' | 'avatar'>) {
-    return agentIdentity(member.agentId, { kind: 'working' }, member.avatar)
+    return agentIdentity(
+      member.agentId,
+      { kind: 'working', main: member.agentId === mainAgentId },
+      member.avatar,
+    )
   }
 
   function agentLook(agentId: string) {
@@ -188,7 +192,11 @@
   }
 
   function snippet(text: string): string {
-    return text.length > 80 ? `${text.slice(0, 80)}…` : text
+    return text.length > 48 ? `${text.slice(0, 48)}…` : text
+  }
+
+  function mentionNames(agentIds: readonly string[]): string {
+    return agentIds.map((agentId) => `@${agentLook(agentId).member.displayName}`).join(' ')
   }
 
   function setDraft(value: string): void {
@@ -455,16 +463,13 @@
               onclick={() => void toggleArchive()}
             >
               {#if archived}
-                <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                <ArchiveRestore class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
               {:else}
-                <Trash2 class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                <Archive class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
               {/if}
             </Button>
           </div>
         </div>
-        <p class="font-display text-xl/7 font-semibold tracking-tight wrap-anywhere">
-          {workspace.name}
-        </p>
         {#if workspace.instructions.trim().length > 0}
           <p class="text-sm/6 whitespace-pre-wrap text-muted-foreground">
             {workspace.instructions}
@@ -541,11 +546,11 @@
 {/snippet}
 
 <div class="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-  <header class="flex shrink-0 items-center gap-2 border-b px-4 py-3 sm:px-6">
+  <header class="flex shrink-0 items-center gap-2 border-b px-4 py-2 sm:px-6">
     {#if onback && phone.current}
       <Button
         variant="ghost"
-        size="icon"
+        size="icon-sm"
         class="rounded-full"
         aria-label="一覧に戻る"
         onclick={onback}
@@ -553,14 +558,14 @@
         <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
       </Button>
     {/if}
-    <div class="min-w-0 flex-1">
-      <h1 class="truncate font-display text-2xl/8 font-semibold tracking-tight">
+    <div class="flex min-w-0 flex-1 items-baseline gap-2">
+      <h1 class="min-w-0 truncate font-display text-lg/6 font-semibold tracking-tight">
         {workspace?.name ?? 'Workspace'}
       </h1>
       {#if workspace?.status === 'archived'}
-        <p class="text-xs text-muted-foreground">アーカイブ済み</p>
+        <span class="shrink-0 text-xs text-muted-foreground">アーカイブ済み</span>
       {:else if workspace?.working}
-        <p class="text-xs text-muted-foreground">返信中</p>
+        <span class="shrink-0 text-xs text-muted-foreground">返信中</span>
       {/if}
     </div>
     <Button
@@ -616,12 +621,20 @@
                         message.actor.kind === 'operator' ? 'items-end' : 'items-start',
                       )}
                     >
-                      {#if target !== undefined}
+                      {#if
+                        target !== undefined &&
+                        (message.actor.kind === 'operator' || target.seq < message.seq - 1)
+                      }
                         <p class="max-w-3/4 truncate text-xs text-muted-foreground">
                           返信先: {authorName(target.messageId)} — {snippet(target.content)}
                         </p>
                       {/if}
                       {#if message.actor.kind === 'operator'}
+                        {#if message.mentions.length > 0}
+                          <p class="max-w-3/4 truncate text-xs text-muted-foreground">
+                            宛先: {mentionNames(message.mentions)}
+                          </p>
+                        {/if}
                         <div class="flex items-end gap-1">
                           <Button
                             variant="ghost"
@@ -632,7 +645,7 @@
                           >
                             <Reply class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
                           </Button>
-                          <Message role="user">{message.content}</Message>
+                          <Message role="user" class="ms-0">{message.content}</Message>
                         </div>
                       {:else if message.actor.kind === 'agent'}
                         {const info = $derived(agentLook(message.actor.agentId))}
@@ -688,7 +701,11 @@
                               class="rounded-full"
                               onclick={() => void retry(turn.turnId)}
                             >
-                              <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                              <ArchiveRestore
+                                class="size-3.5"
+                                aria-hidden="true"
+                                strokeWidth={1.75}
+                              />
                               再試行
                             </Button>
                           {/if}
@@ -702,7 +719,11 @@
                             class="rounded-full"
                             onclick={() => void retry(turn.turnId)}
                           >
-                            <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                            <ArchiveRestore
+                              class="size-3.5"
+                              aria-hidden="true"
+                              strokeWidth={1.75}
+                            />
                             再試行
                           </Button>
                         </div>
@@ -752,15 +773,15 @@
               </button>
             </div>
           {/if}
-          {#if workspace !== undefined && workspace.members.length > 1}
-            <div class="mb-2 flex flex-wrap items-center gap-1.5">
+          {#if workspace !== undefined && workspace.members.length > 1 && !pickerOpen}
+            <div class="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
               {#each workspace.members as member (member.agentId)}
                 {const info = $derived(agentLook(member.agentId))}
                 <button
                   type="button"
                   aria-pressed={mentions.includes(member.agentId)}
                   class={cn(
-                    'inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
+                    'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
                     mentions.includes(member.agentId)
                       ? 'border-primary bg-primary text-primary-foreground'
                       : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -769,74 +790,86 @@
                   onclick={() => toggleMention(member.agentId)}
                 >
                   <AgentAvatar {...info.look} size={20} badge={false} />
-                  {member.displayName}
+                  <span class="truncate">{member.displayName}</span>
                 </button>
               {/each}
             </div>
           {/if}
           {#if pickerOpen}
             <div class="mb-2 rounded-lg border bg-muted/40 p-3">
-              <p class="mb-2 text-sm">誰に返信しますか？</p>
-              <div class="flex flex-wrap gap-1.5">
+              <div class="mb-2 flex items-center justify-between gap-2">
+                <p class="text-sm">誰に返信しますか？</p>
+                <button
+                  type="button"
+                  class="rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+                  aria-label="宛先選択を閉じる"
+                  onclick={() => (pickerOpen = false)}
+                >
+                  <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                </button>
+              </div>
+              <div class="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
                 {#each activeMembers as member (member.agentId)}
                   {const info = $derived(agentLook(member.agentId))}
                   <Button
                     variant="secondary"
                     size="sm"
-                    class="rounded-full"
+                    class="max-w-56 min-w-0 rounded-full"
                     onclick={() => void send(member.agentId)}
                   >
                     <AgentAvatar {...info.look} size={20} badge={false} />
-                    {member.displayName}
+                    <span class="truncate">{member.displayName}</span>
                   </Button>
                 {/each}
               </div>
             </div>
           {/if}
-          <form
-            class="flex items-end gap-2 rounded-2xl border bg-background p-2 focus-within:ring-2 focus-within:ring-ring/30"
-            onsubmit={(event) => {
-              event.preventDefault()
-              void send()
-            }}
-          >
-            <Textarea
-              bind:ref={composerBox}
-              value={draft}
-              rows={1}
-              placeholder="メッセージを入力…"
-              aria-label="メッセージ"
-              class="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent px-2 py-1.5 shadow-none focus-visible:ring-0"
-              oninput={(event) => setDraft(event.currentTarget.value)}
-              onkeydown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-                  event.preventDefault()
-                  void send()
-                }
+          <div class="mx-auto w-full max-w-composer">
+            <form
+              class="flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-lg transition-colors focus-within:border-input"
+              onsubmit={(event) => {
+                event.preventDefault()
+                void send()
               }}
-            />
-            {#if activeTurns.length > 0}
+            >
+              <Textarea
+                bind:ref={composerBox}
+                value={draft}
+                rows={1}
+                placeholder="メッセージを入力…"
+                aria-label="メッセージ"
+                class="max-h-32 min-h-8 flex-1 resize-none self-center border-0 bg-transparent px-2 py-1 text-base/6 shadow-none outline-none"
+                oninput={(event) => setDraft(event.currentTarget.value)}
+                onkeydown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+                    event.preventDefault()
+                    void send()
+                  }
+                }}
+              />
+              {#if activeTurns.length > 0}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon"
+                  class="shrink-0 rounded-full"
+                  aria-label="返信を停止"
+                  onclick={() => void stopAll()}
+                >
+                  <Square class="size-4" aria-hidden="true" strokeWidth={1.75} />
+                </Button>
+              {/if}
               <Button
-                type="button"
-                variant="secondary"
+                type="submit"
                 size="icon"
                 class="shrink-0 rounded-full"
-                aria-label="返信を停止"
-                onclick={() => void stopAll()}
+                aria-label="送信"
+                disabled={!canSend}
               >
-                <Square class="size-4" aria-hidden="true" strokeWidth={1.75} />
+                <Send class="size-4" aria-hidden="true" strokeWidth={1.75} />
               </Button>
-            {/if}
-            <Button
-              type="submit"
-              size="icon"
-              class="shrink-0 rounded-full"
-              aria-label="送信"
-              disabled={!canSend}
-            >
-              <Send class="size-4" aria-hidden="true" strokeWidth={1.75} />
-            </Button>
-          </form>
+            </form>
+          </div>
         {/if}
       </div>
     </div>
