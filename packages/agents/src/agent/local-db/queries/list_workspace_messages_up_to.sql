@@ -15,6 +15,7 @@ SELECT
   created_at AS createdAt
 FROM kodama_workspace_messages
 WHERE seq <= :upToSeq
+   OR reply_to_message_id = :triggerMessageId
    OR (
      actor_kind = 'agent'
      AND reply_to_message_id IN (
