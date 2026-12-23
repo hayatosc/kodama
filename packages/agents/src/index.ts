@@ -80,6 +80,7 @@ import type {
   WorkspaceSendResponse,
   WorkspaceStopRequest,
   WorkspaceStopResponse,
+  WorkspaceSubscribeOptions,
   WorkspaceSummary,
   WorkspaceView,
 } from './protocol.ts'
@@ -128,6 +129,7 @@ import {
   WorkspaceRetrySchema,
   WorkspaceSendSchema,
   WorkspaceStopSchema,
+  WorkspaceSubscribeSchema,
   UpdateConfigSchema,
   RollbackConfigSchema,
   ListFilterSchema,
@@ -635,6 +637,17 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       this.#call(),
       parseWorkspaceId(workspaceId),
       parseInput(WorkspaceRetrySchema, request),
+    )
+  }
+
+  async subscribeWorkspace(
+    workspaceId: string,
+    options: WorkspaceSubscribeOptions = {},
+  ): Promise<ReadableStream<Uint8Array>> {
+    return workspaceFlows.subscribeWorkspace(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(WorkspaceSubscribeSchema, options),
     )
   }
 

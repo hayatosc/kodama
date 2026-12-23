@@ -449,6 +449,25 @@ export interface WorkspaceReadPosition {
   lastReadSeq: number
 }
 
+export interface WorkspaceSubscribeOptions {
+  detail?: boolean
+}
+
+export type WorkspaceStreamEvent =
+  | { type: 'list'; workspaces: WorkspaceSummary[] }
+  | {
+      type: 'snapshot'
+      workspaceId: string
+      workspace: WorkspaceView
+      messages: WorkspaceMessageView[]
+      turns: WorkspaceTurnView[]
+      readPosition: number
+    }
+  | { type: 'summary'; workspaceId: string; workspace: WorkspaceSummary }
+  | { type: 'message'; workspaceId: string; message: WorkspaceMessageView }
+  | { type: 'turn'; workspaceId: string; turn: WorkspaceTurnView }
+  | { type: 'read'; workspaceId: string; readPosition: number }
+
 export interface AgentPresetSummary {
   id: string
   version: number

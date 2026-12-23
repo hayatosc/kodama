@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import type { AgentEvent, AgentSendEvent } from './protocol.ts'
+import type { AgentEvent, AgentSendEvent, WorkspaceStreamEvent } from './protocol.ts'
 export {
   attachedInput,
   outputArtifacts,
@@ -240,4 +240,90 @@ export function decodeAgentEvent(data: string): AgentEvent | undefined {
     return undefined
   }
   return isAgentEvent(value) ? value : undefined
+}
+
+const WorkspaceMember = v.looseObject({
+  agentId: v.string(),
+  displayName: v.string(),
+  status: v.string(),
+})
+const WorkspaceSummary = v.looseObject({
+  workspaceId: v.string(),
+  name: v.string(),
+  status: v.picklist(['active', 'archived']),
+  members: v.array(WorkspaceMember),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+})
+const WorkspaceView = v.looseObject({
+  workspaceId: v.string(),
+  name: v.string(),
+  status: v.picklist(['active', 'archived']),
+  members: v.array(WorkspaceMember),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+  instructions: v.string(),
+})
+const WorkspaceActor = v.variant('kind', [
+  v.looseObject({ kind: v.literal('operator') }),
+  v.looseObject({ kind: v.literal('system') }),
+  v.looseObject({
+    kind: v.literal('agent'),
+    agentId: v.string(),
+    displayName: v.string(),
+  }),
+])
+const WorkspaceMessage = v.looseObject({
+  seq: v.number(),
+  messageId: v.string(),
+  requestId: v.string(),
+  actor: WorkspaceActor,
+  content: v.string(),
+  mentions: v.array(v.string()),
+  createdAt: v.number(),
+})
+const WorkspaceTurn = v.looseObject({
+  turnId: v.string(),
+  messageId: v.string(),
+  agentId: v.string(),
+  state: v.picklist(['pending', 'running', 'completed', 'failed', 'cancelled']),
+  attempt: v.number(),
+  createdAt: v.number(),
+})
+const WorkspaceStreamEventSchema = v.variant('type', [
+  v.looseObject({ type: v.literal('list'), workspaces: v.array(WorkspaceSummary) }),
+  v.looseObject({
+    type: v.literal('snapshot'),
+    workspaceId: v.string(),
+    workspace: WorkspaceView,
+    messages: v.array(WorkspaceMessage),
+    turns: v.array(WorkspaceTurn),
+    readPosition: v.number(),
+  }),
+  v.looseObject({
+    type: v.literal('summary'),
+    workspaceId: v.string(),
+    workspace: WorkspaceSummary,
+  }),
+  v.looseObject({ type: v.literal('message'), workspaceId: v.string(), message: WorkspaceMessage }),
+  v.looseObject({ type: v.literal('turn'), workspaceId: v.string(), turn: WorkspaceTurn }),
+  v.looseObject({ type: v.literal('read'), workspaceId: v.string(), readPosition: v.number() }),
+])
+
+export function isWorkspaceStreamEvent(value: unknown): value is WorkspaceStreamEvent {
+  return v.is(WorkspaceStreamEventSchema, value)
+}
+
+export function encodeWorkspaceEvent(event: WorkspaceStreamEvent): string {
+  return `event: workspace\ndata: ${JSON.stringify(event)}\n\n`
+}
+
+export function decodeWorkspaceEvent(data: string): WorkspaceStreamEvent | undefined {
+  let value: unknown
+  try {
+    value = JSON.parse(data)
+  } catch {
+    return undefined
+  }
+  return isWorkspaceStreamEvent(value) ? value : undefined
 }

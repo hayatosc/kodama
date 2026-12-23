@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { agentFrame, mergeAgentEvents, sseFrames } from './events.server.js'
+import {
+  agentFrame,
+  mergeAgentEvents,
+  mergeEventStreams,
+  sseFrames,
+  workspaceFrame,
+} from './events.server.js'
 
 function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
@@ -153,5 +159,46 @@ describe('mergeAgentEvents', () => {
     await reader.cancel()
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(lasting.cancelled()).toBe(true)
+  })
+})
+
+describe('workspace frames', () => {
+  it('emits discriminated workspace frames alongside agent frames and an initial list', async () => {
+    const list = JSON.stringify({ type: 'list', workspaces: [] })
+    const summary = JSON.stringify({
+      type: 'summary',
+      workspaceId: 'ws-1',
+      workspace: { workspaceId: 'ws-1' },
+    })
+    const merged = mergeEventStreams(
+      [
+        {
+          label: 'a',
+          logPrefix: 'Agent event stream failed',
+          open: async () => streamOf('event: snapshot\ndata: {"type":"snapshot"}\n\n'),
+          encode: (frame) => agentFrame('a', frame.data),
+        },
+        {
+          label: 'ws-1',
+          logPrefix: 'Workspace event stream failed',
+          open: async () => streamOf(`event: workspace\ndata: ${summary}\n\n`),
+          encode: (frame) => workspaceFrame(frame.data),
+        },
+      ],
+      { heartbeatMs: 60_000, initialFrames: [workspaceFrame(list)] },
+    )
+    const frames = await Array.fromAsync(sseFrames(merged))
+    expect(frames.map((frame) => [frame.event, JSON.parse(frame.data)])).toEqual([
+      ['workspace', { type: 'list', workspaces: [] }],
+      ['agent', { agentId: 'a', event: { type: 'snapshot' } }],
+      ['workspace', { type: 'summary', workspaceId: 'ws-1', workspace: { workspaceId: 'ws-1' } }],
+    ])
+  })
+
+  it('keeps workspace JSON multiline data in one frame', async () => {
+    const data = '{"type":"message",\n"workspaceId":"ws-1"}'
+    const frame = workspaceFrame(data)
+    const frames = await Array.fromAsync(sseFrames(streamOf(frame)))
+    expect(frames).toEqual([{ event: 'workspace', data }])
   })
 })

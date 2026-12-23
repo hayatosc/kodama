@@ -1,9 +1,11 @@
 import { evictDurableObject, listDurableObjectIds } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
-import { beforeEach, describe, expect, it } from 'vite-plus/test'
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
+import { decodeWorkspaceEvent, sseFrames } from '../../events.ts'
+import { textResponse } from '../../testing/model.ts'
 import { management, newAgentId, seedOnce } from '../../testing/management.ts'
 import { updateAgentStatus } from '../../testing/test-db.repository.ts'
 import {
@@ -12,6 +14,25 @@ import {
   insertWorkspaceDirectory,
 } from '../workspace.repository.ts'
 import type { CreateWorkspaceRequest } from '../../protocol.ts'
+
+function streamReader(stream: ReadableStream<Uint8Array>) {
+  const abort = new AbortController()
+  const iterator = sseFrames(stream, abort.signal)
+  return {
+    async next() {
+      const next = await iterator.next()
+      if (next.done) throw new Error('Workspace stream ended unexpectedly')
+      if (next.value.event !== 'workspace') throw new Error(`Unexpected event ${next.value.event}`)
+      const event = decodeWorkspaceEvent(next.value.data)
+      if (event === undefined) throw new Error('Invalid workspace frame')
+      return event
+    },
+    async close() {
+      abort.abort()
+      await iterator.return(undefined)
+    },
+  }
+}
 
 async function hasStorage(name: string): Promise<boolean> {
   const id = env.AGENTS.idFromName(name)
@@ -746,6 +767,101 @@ describe('workspace messages and turns RPC', () => {
     expect(older.turns).toHaveLength(1)
   })
 
+  it('streams lightweight summaries and selected detail with ordered workspace frames', async () => {
+    const { first, workspace } = await setup('pair')
+    const held = Promise.withResolvers<Response>()
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => await held.promise)
+    const summaryStream = await exports.default.subscribeWorkspace(workspace.workspaceId, {
+      detail: false,
+    })
+    const detailStream = await exports.default.subscribeWorkspace(workspace.workspaceId, {
+      detail: true,
+    })
+    const summary = streamReader(summaryStream)
+    const detail = streamReader(detailStream)
+    try {
+      expect(await summary.next()).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { name: 'Room' },
+      })
+      expect(await detail.next()).toMatchObject({
+        type: 'snapshot',
+        workspaceId: workspace.workspaceId,
+        workspace: { name: 'Room' },
+        messages: [],
+        turns: [],
+        readPosition: 0,
+      })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'subscribe-send',
+        content: 'Hello room',
+        mentions: [first],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      expect(await detail.next()).toMatchObject({
+        type: 'message',
+        workspaceId: workspace.workspaceId,
+        message: { seq: 1, content: 'Hello room', actor: { kind: 'operator' } },
+      })
+      expect(await detail.next()).toMatchObject({
+        type: 'turn',
+        workspaceId: workspace.workspaceId,
+        turn: { turnId: turn.turnId, state: 'pending' },
+      })
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId: turn.turnId })
+      const stopped = []
+      for (;;) {
+        const event = await detail.next()
+        stopped.push(event)
+        if (
+          event.type === 'turn' &&
+          event.turn.turnId === turn.turnId &&
+          event.turn.state === 'cancelled'
+        ) {
+          break
+        }
+      }
+      expect(
+        stopped
+          .filter((event) => event.type === 'turn')
+          .every(
+            (event) =>
+              event.type === 'turn' &&
+              (event.turn.state === 'running' || event.turn.state === 'cancelled'),
+          ),
+      ).toBe(true)
+      await exports.default.updateWorkspace(workspace.workspaceId, {
+        requestId: 'subscribe-rename',
+        name: 'Renamed Room',
+      })
+      expect(await summary.next()).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { name: 'Renamed Room' },
+      })
+      expect(await detail.next()).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { name: 'Renamed Room' },
+      })
+      await exports.default.markWorkspaceRead(workspace.workspaceId, { lastReadSeq: 1 })
+      expect(await detail.next()).toMatchObject({
+        type: 'read',
+        workspaceId: workspace.workspaceId,
+        readPosition: 1,
+      })
+    } finally {
+      await detail.close()
+      await summary.close()
+      held.resolve(textResponse('Late reply'))
+      fetchSpy.mockRestore()
+    }
+  })
+
   it('rejects unknown workspaces for message commands without allocating storage', async () => {
     await seedOnce()
     const unknown = uuidv7()
@@ -763,6 +879,9 @@ describe('workspace messages and turns RPC', () => {
     ).toMatch(/Unknown workspace/)
     expect(await rejection(exports.default.workspaceTimeline(unknown))).toMatch(/Unknown workspace/)
     expect(await rejection(exports.default.markWorkspaceRead(unknown, { lastReadSeq: 1 }))).toMatch(
+      /Unknown workspace/,
+    )
+    expect(await rejection(exports.default.subscribeWorkspace(unknown))).toMatch(
       /Unknown workspace/,
     )
     expect(await hasStorage(name)).toBe(false)
