@@ -23,7 +23,6 @@ import {
   completeWorkspaceTurn,
   failWorkspaceTurn,
   recoverRunningWorkspaceTurns,
-  requeueWorkspaceTurn,
   resetWorkspaceTurnPartial,
   initializeWorkspace,
   markWorkspaceRead,
@@ -73,7 +72,6 @@ const PROJECTION_RETRY_MS = 5_000
 interface WorkspaceSubscriber {
   detail: boolean
   controller: ReadableStreamDefaultController<Uint8Array>
-  buffer: WorkspaceStreamEvent[] | undefined
 }
 
 export class WorkspaceObject extends DurableObject<AgentEnv> {
@@ -87,10 +85,16 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     void ctx.blockConcurrencyWhile(async () => {
       const db = await this.#local
       if (workspaceState(db) === undefined) return
-      recoverRunningWorkspaceTurns(db, Date.now())
-      if (activeWorkspaceTurns(db).some((turn) => turn.state === 'pending')) {
-        await this.ctx.storage.setAlarm(Date.now())
+      const recovered = recoverRunningWorkspaceTurns(db, Date.now())
+      const pending = activeWorkspaceTurns(db).some((turn) => turn.state === 'pending')
+      if (recovered.length > 0 || workspaceProjectionPendingRevision(db) > 0) {
+        try {
+          await this.#project(workspaceSnapshot(db))
+        } catch {
+          await this.ctx.storage.setAlarm(Date.now() + PROJECTION_RETRY_MS)
+        }
       }
+      if (pending) await this.ctx.storage.setAlarm(Date.now())
     })
   }
 
@@ -108,10 +112,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const encoded = new TextEncoder().encode(encodeWorkspaceEvent(event))
     for (const subscriber of this.#subscribers) {
       if (options.detailOnly === true && !subscriber.detail) continue
-      if (subscriber.buffer !== undefined) {
-        subscriber.buffer.push(event)
-        continue
-      }
       try {
         subscriber.controller.enqueue(encoded)
       } catch {
@@ -268,6 +268,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
     } finally {
       this.#runningTurns.delete(turnId)
+      if (activeWorkspaceTurns(db).some((turn) => turn.state === 'pending')) {
+        await this.ctx.storage.setAlarm(Date.now())
+      }
     }
   }
 
@@ -304,13 +307,38 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     }
     const state = workspaceSnapshot(db)
     if (state.status === 'active') {
+      let failedRunning = false
       for (const turn of activeWorkspaceTurns(db)) {
         if (turn.state === 'running' && !this.#runningTurns.has(turn.turnId)) {
-          requeueWorkspaceTurn(db, turn.turnId)
+          const failed = failWorkspaceTurn(
+            db,
+            turn.turnId,
+            'workspace_turn_interrupted',
+            Date.now(),
+          )
+          if (failed !== undefined) {
+            failedRunning = true
+            this.#publishTurn(state.workspaceId, failed)
+          }
         }
       }
+      if (failedRunning) {
+        try {
+          await this.#project(workspaceSnapshot(db))
+        } catch {
+          projectionFailed = true
+        }
+      }
+      const busyAgents = new Set(
+        activeWorkspaceTurns(db)
+          .filter((turn) => turn.state === 'running')
+          .map((turn) => turn.agentId),
+      )
       for (const turn of activeWorkspaceTurns(db)) {
-        if (turn.state === 'pending') this.ctx.waitUntil(this.#runTurn(turn.turnId))
+        if (turn.state === 'pending' && !busyAgents.has(turn.agentId)) {
+          busyAgents.add(turn.agentId)
+          this.ctx.waitUntil(this.#runTurn(turn.turnId))
+        }
       }
     }
     if (projectionFailed) await this.ctx.storage.setAlarm(Date.now() + PROJECTION_RETRY_MS)
@@ -374,6 +402,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async workspaceSend(request: SendWorkspaceMessageInput): Promise<WorkspaceSendState> {
+    await this.#beforeMutation()
     const db = await this.#local
     const mentions = request.mentions ?? []
     const replyToMessageId = request.replyToMessageId ?? null
@@ -445,6 +474,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async workspaceStop(input: StopWorkspaceInput): Promise<WorkspaceStopState> {
+    await this.#beforeMutation()
     const db = await this.#local
     const stopped = stopWorkspaceTurns(db, input, Date.now())
     const workspaceId = workspaceSnapshot(db).workspaceId
@@ -457,6 +487,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async workspaceRetry(input: RetryWorkspaceTurnInput): Promise<WorkspaceTurnRecord> {
+    await this.#beforeMutation()
     const db = await this.#local
     const replayed = workspaceRetryReplay(db, input)
     if (replayed !== undefined) return replayed
@@ -475,6 +506,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async workspaceMarkRead(input: MarkWorkspaceReadInput): Promise<number> {
+    await this.#beforeMutation()
     const db = await this.#local
     const before = workspaceSnapshot(db)
     const lastReadSeq = markWorkspaceRead(db, input, Date.now())
@@ -486,6 +518,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       await this.#project(workspaceSnapshot(db))
     }
     return lastReadSeq
+  }
+
+  async workspaceTurnActive(turnId: string): Promise<boolean> {
+    const db = await this.#local
+    const state = workspaceSnapshot(db)
+    if (state.status !== 'active') return false
+    const turn = workspaceTurn(db, turnId)
+    return turn !== undefined && turn.state === 'running' && state.memberIds.includes(turn.agentId)
   }
 
   async workspaceTurnDelta(
@@ -537,7 +577,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     let subscriber: WorkspaceSubscriber | undefined
     return new ReadableStream<Uint8Array>({
       start: (controller) => {
-        subscriber = { detail, controller, buffer: undefined }
+        subscriber = { detail, controller }
         this.#subscribers.add(subscriber)
         try {
           controller.enqueue(encoded)

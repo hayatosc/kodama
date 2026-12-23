@@ -1,7 +1,8 @@
-import { runInDurableObject } from 'cloudflare:test'
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
+import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb } from '../../memory/store/db.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
@@ -13,6 +14,7 @@ import { updateAgentStatus } from '../../testing/test-db.repository.ts'
 import { management } from '../../testing/management.ts'
 import { AgentObject } from '../../agent-object.ts'
 import { openLocalDb } from '../local-db/local.ts'
+import { sendWorkspaceMessage, startWorkspaceTurn } from '../local-db/workspace.repository.ts'
 
 beforeAll(seedOnce)
 afterEach(() => vi.restoreAllMocks())
@@ -395,5 +397,127 @@ describe('workspace short replies', () => {
     expect(
       archivedTimeline.messages.filter((message) => message.actor.kind === 'agent'),
     ).toHaveLength(0)
+  })
+
+  it('does not call the provider when a turn is no longer running', async () => {
+    const member = await newAgentId()
+    const held = Promise.withResolvers<string>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      return textResponse(await held.promise)
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'inactive-turn-create',
+      name: 'Inactive Turn Room',
+      memberIds: [member],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'inactive-turn-send',
+      content: 'Work',
+      mentions: [member],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+    await exports.default.stopWorkspace(workspace.workspaceId, { turnId: turn.turnId })
+    const response = await env.AGENTS.getByName(member).workspaceReply({
+      workspaceId: workspace.workspaceId,
+      turnId: turn.turnId,
+      workspaceName: workspace.name,
+      instructions: '',
+      actorKind: 'operator',
+      messages: [{ role: 'user', content: 'Late' }],
+    })
+    expect(response.stopReason).toBe('aborted')
+    expect(calls).toBe(1)
+    held.resolve('Late')
+  })
+
+  it('fails interrupted running turns on eviction without re-billing and reprojects', async () => {
+    const member = await newAgentId()
+    const calls = vi.fn()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls()
+      return textResponse('Unexpected')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'recover-turn-create',
+      name: 'Recover Turn Room',
+      memberIds: [member],
+    })
+    const turnId = await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const sent = sendWorkspaceMessage(local, {
+          requestId: 'recover-turn-send',
+          messageId: uuidv7(),
+          payloadHash: 'recover',
+          content: 'Work',
+          mentions: [member],
+          replyToMessageId: null,
+          targetAgentIds: [member],
+          createdAt: Date.now(),
+        })
+        const turn = sent.turns[0]
+        if (turn === undefined) throw new Error('Missing turn')
+        startWorkspaceTurn(local, turn.turnId, Date.now())
+        return turn.turnId
+      },
+    )
+    await evictDurableObject(env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)))
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.turns.find((item) => item.turnId === turnId)).toMatchObject({
+      state: 'failed',
+      error: 'workspace_turn_interrupted',
+    })
+    expect(calls).not.toHaveBeenCalled()
+    const listed = await exports.default.listWorkspaces()
+    expect(listed.find((item) => item.workspaceId === workspace.workspaceId)?.working).toBe(false)
+  })
+
+  it('runs turns for the same member in order with prior replies in context', async () => {
+    const member = await newAgentId()
+    const first = Promise.withResolvers<string>()
+    const bodies: string[] = []
+    let startedBeforeFirstFinished = false
+    let firstResolved = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      if (bodies.length === 1) return textResponse(await first.promise)
+      if (!firstResolved) startedBeforeFirstFinished = true
+      return textResponse('Second answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'ordered-create',
+      name: 'Ordered Room',
+      memberIds: [member],
+    })
+    const send1 = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'ordered-send-1',
+      content: 'First question',
+      mentions: [member],
+    })
+    const turn1 = send1.turns[0]
+    if (turn1 === undefined) throw new Error('Missing first turn')
+    await expect.poll(() => bodies.length, { timeout: 10_000 }).toBe(1)
+    const send2 = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'ordered-send-2',
+      content: 'Second question',
+      mentions: [member],
+    })
+    const turn2 = send2.turns[0]
+    if (turn2 === undefined) throw new Error('Missing second turn')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(bodies).toHaveLength(1)
+    firstResolved = true
+    first.resolve('First answer')
+    await waitForTurn(workspace.workspaceId, turn1.turnId, 'completed')
+    await waitForTurn(workspace.workspaceId, turn2.turnId, 'completed')
+    expect(startedBeforeFirstFinished).toBe(false)
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).toContain('First answer')
+    expect(bodies[1]).toContain('Second question')
   })
 })

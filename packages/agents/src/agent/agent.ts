@@ -1403,6 +1403,9 @@ export class Agent extends DurableObject<AgentEnv> {
       await workspace.workspaceTurnReset(request.turnId)
     }
     try {
+      if (controller.signal.aborted || !(await workspace.workspaceTurnActive(request.turnId))) {
+        return { text: '', stopReason: 'aborted' }
+      }
       const response = await runWorkspaceReply(
         {
           env: this.env,
