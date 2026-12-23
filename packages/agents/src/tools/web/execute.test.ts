@@ -626,12 +626,12 @@ it.each(['write-first', 'contact-first'] as const)(
 
 it.each([
   ['exhausted', 4, 'search_rate_limited'],
-  ['http500', 1, 'provider_failed'],
-  ['malformed', 1, 'provider_response_invalid'],
-  ['network', 1, 'web_failed'],
-  ['oversized', 1, 'response_too_large'],
+  ['http500', 4, 'provider_failed'],
+  ['malformed', 4, 'provider_response_invalid'],
+  ['network', 4, 'web_failed'],
+  ['oversized', 4, 'response_too_large'],
 ] as const)(
-  'records keyless failure in Pi transcript and rotates only on 429: %s',
+  'records keyless failure in Pi transcript after every provider: %s',
   async (mode, count, expectedError) => {
     const id = await newAgentId()
     await updateSettings(id, { webSearchRoute: 'keyless' })
