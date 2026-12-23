@@ -72,7 +72,11 @@ async function rows(id: string) {
   )
 }
 
-async function due(id: string, recurring = false) {
+async function due(
+  id: string,
+  recurring = false,
+  instruction = 'Read https://example.org/scheduled-only',
+) {
   return runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
     const local = await openLocalDb(state.storage)
     const start = Date.now() - 3_600_000
@@ -82,7 +86,7 @@ async function due(id: string, recurring = false) {
         sourceTask: crypto.randomUUID(),
         sourceEntry: 1,
         arguments: '{}',
-        instruction: 'Read https://example.org/scheduled-only',
+        instruction,
         rule: recurring ? { kind: 'interval', start, every: 60_000 } : { kind: 'once', start },
         nextDue: start,
       },
@@ -462,6 +466,21 @@ it.each(['kodama.agent-message', 'kodama.scheduled-message'])(
 )
 
 describe('scheduled dispatch and receipts', () => {
+  it('routes legacy transcript reviews to instruction approvals in Japanese', async () => {
+    const id = await enabled()
+    const task = await due(
+      id,
+      false,
+      'Run the transcript-healthcheck skill. Propose concrete improvements via send_outbox only if useful.',
+    )
+    await wake(id)
+    await waitForScheduledRun(id, task.id, task.rule.start)
+    const body = requestBody(vi.mocked(fetch).mock.calls[0]?.[1])
+    expect(body).not.toContain('Propose concrete improvements via send_outbox')
+    expect(body).toContain('update_agent_config with target, expectedVersion, reason and choices')
+    expect(body).toContain('in Japanese')
+  })
+
   it.each(['credentials', 'registry'] as const)(
     'immediately refuses a never-admitted occurrence after %s access is removed',
     async (reason) => {

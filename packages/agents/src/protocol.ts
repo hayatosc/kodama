@@ -535,7 +535,7 @@ export interface AgentSnapshot {
 export type SubmissionStatus = { id: number; requestId: string } & (
   | { status: Exclude<SubmissionRecord['status'], 'unanswered' | 'done'> }
   | { status: 'done'; answerEntryId?: number }
-  | { status: 'unanswered'; reason: string; detail?: string }
+  | { status: 'unanswered'; reason: string; detail?: string; entryId?: number }
 )
 
 export type ScheduleRule =

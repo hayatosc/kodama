@@ -142,13 +142,8 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
         }
       }
 
-      const dropWithdrawn = () => {
-        for (let i = sent.length - 1; i >= 0; i -= 1) {
-          const entry = sent[i]
-          if (!entry || entry.placed) continue
-          if (entry.intent === 'followUp') sent.splice(i, 1)
-          else entry.cutOff = true
-        }
+      const markCutOff = () => {
+        for (const entry of sent) if (!entry.placed) entry.cutOff = true
       }
 
       const checkInvariants = async (where: string): Promise<void> => {
@@ -350,7 +345,7 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           runningOps.stopWhileRunning += 1
           await markInterrupted()
           await page.getByRole('button', { name: '停止' }).click()
-          dropWithdrawn()
+          markCutOff()
         } else {
           fail('stop-exercise turn never ran')
         }
@@ -380,7 +375,7 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           await dialog.getByRole('button', { name: '一時停止', exact: true }).click()
           await expect(page.getByText(/を一時停止しました/)).toBeVisible()
           paused = true
-          dropWithdrawn()
+          markCutOff()
         } else {
           log('resume')
           await page.getByRole('button', { name: '再開', exact: true }).first().click()
@@ -477,7 +472,7 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
                 if (await stop.isVisible()) await stop.click({ timeout: 1_000 })
               }).toPass()
             }
-            dropWithdrawn()
+            markCutOff()
             await settle('stop')
           } else if (roll < 0.76) await togglePause()
           else if (roll < 0.86) await reload()

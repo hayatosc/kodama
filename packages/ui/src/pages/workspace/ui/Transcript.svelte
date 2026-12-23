@@ -14,6 +14,7 @@
   import { flushSync } from 'svelte'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
+  import { ArtifactDialog, type LoadArtifact } from '#features/preview-artifact/index.js'
   import {
     ApprovalRequest,
     bulkApprovable,
@@ -53,6 +54,7 @@
     live,
     agents,
     agentId = '',
+    loadArtifact,
     approvals = [],
     decisions = [],
     mcpTools,
@@ -67,6 +69,7 @@
     live: AgentLive
     agents: readonly SidebarAgent[]
     agentId?: string
+    loadArtifact?: LoadArtifact
     approvals?: readonly DeferredCallView[]
     decisions?: readonly ApprovalDecision[]
     mcpTools?: McpToolDisplayMap
@@ -130,7 +133,10 @@
     const row = {
       inputs,
       view: toolView(item, ...inputs),
-      files: progress?.state === 'done' ? createdFiles(item.name, item.args, progress.result) : [],
+      files:
+        progress?.state === 'done' && !progress.artifacts?.length
+          ? createdFiles(item.name, item.args, progress.result)
+          : [],
     }
     rows.set(item, row)
     return row
@@ -430,7 +436,15 @@
         {@render request(slot)}
       {:else}
         {@const row = rowOf(item, progress)}
-        <ToolCall class="w-full max-w-message" name={toolName} {...row.view} />
+        {@const cards = agentId && loadArtifact ? (progress?.artifacts ?? []) : []}
+        {#if item.name !== 'create_artifact' || cards.length === 0}
+          <ToolCall class="w-full max-w-message" name={toolName} {...row.view} />
+        {/if}
+        {#if loadArtifact}
+          {#each cards as file (file.artifactId)}
+            <ArtifactDialog {file} {agentId} load={loadArtifact} />
+          {/each}
+        {/if}
         {@render downloads(row.files)}
         {@const created = createdAgent(item)}
         {#if created}

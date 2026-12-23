@@ -31,6 +31,7 @@ import {
   workingCue,
   type AgentLive,
   type OptimisticSend,
+  unplacedSends,
 } from './transcript.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
 
@@ -928,10 +929,10 @@ describe('pendingEchoes', () => {
     const entry = { ...userEntry(1, 'hello'), data: { requestId: 'b' } }
     const items = play([event.messageEnd(entry)]).items
     expect(pendingEchoes(items, [first, second])).toEqual([first])
-    const pending = settleSends([first, second], 'agent', items, [], false)
+    const pending = settleSends([first, second], 'agent', items, [])
     expect(pending).toEqual([first])
     const restored = play([event.snapshot([entry])]).items
-    expect(reconcileRestored(pending, 'agent', restored, [], false)).toEqual([
+    expect(reconcileRestored(pending, 'agent', restored, [])).toEqual([
       { ...first, phase: 'failed' },
     ])
     expect(pendingFollowUps([], [{ ...first, whenBusy: 'followUp' }], restored)).toHaveLength(1)
@@ -940,18 +941,12 @@ describe('pendingEchoes', () => {
   test('does not spend an older entry twice across queue refreshes without request IDs', () => {
     const sends = [echo('same', [], 'a'), echo('same', [], 'b')]
     const items = [{ kind: 'user', key: 'e1', text: 'same' }]
-    const pending = settleSends(sends, 'agent', items, [], false)
+    const pending = settleSends(sends, 'agent', items, [])
     expect(pending.map((send) => send.requestId)).toEqual(['b'])
     expect(pendingEchoes(items, pending)).toEqual(pending)
-    expect(settleSends(pending, 'agent', items, [], false)).toEqual(pending)
+    expect(settleSends(pending, 'agent', items, [])).toEqual(pending)
     expect(
-      settleSends(
-        pending,
-        'agent',
-        [...items, { kind: 'user', key: 'e2', text: 'same' }],
-        [],
-        false,
-      ),
+      settleSends(pending, 'agent', [...items, { kind: 'user', key: 'e2', text: 'same' }], []),
     ).toEqual([])
   })
 })
@@ -971,26 +966,26 @@ describe('follow-up lifecycle', () => {
     { kind: 'user', key: 'e2', text: 'later' },
   ]
 
-  test('a queued follow-up is marked, then dropped once the inbox lets it go', () => {
+  test('a queued follow-up is marked, then hidden once the inbox lets it go until its entry lands', () => {
     const queued = settleSends(
       [follow('a', { submissionId: 4 })],
       'agent',
       [],
       [{ submissionId: 4 }],
-      false,
     )
     expect(queued).toEqual([follow('a', { submissionId: 4, seenQueued: true })])
     expect(pendingFollowUps([{ submissionId: 4 }], queued, [])).toEqual([])
-    expect(settleSends(queued, 'agent', [], [], false)).toEqual([])
+    expect(settleSends(queued, 'agent', [], [])).toEqual(queued)
+    expect(settleSends(queued, 'agent', hello, [])).toEqual([])
     expect(pendingFollowUps([], queued, [])).toEqual([])
   })
 
   test('an unacked follow-up whose entry landed does not return, and one the snapshot misses becomes a retry', () => {
     const waiting = follow('a')
-    expect(settleSends([waiting], 'agent', hello, [], false)).toEqual([])
+    expect(settleSends([waiting], 'agent', hello, [])).toEqual([])
     expect(pendingFollowUps([], [waiting], hello)).toEqual([])
     const missed = follow('b', { text: 'nowhere' })
-    expect(reconcileRestored([missed], 'agent', hello, [], false)).toEqual([
+    expect(reconcileRestored([missed], 'agent', hello, [])).toEqual([
       { ...missed, phase: 'failed' },
     ])
   })
@@ -1004,14 +999,12 @@ describe('follow-up lifecycle', () => {
       phase: 'sending',
       seenKeys: ['e1'],
     }
-    expect(reconcileRestored([restored], 'agent', hello, [], false)).toEqual([
+    expect(reconcileRestored([restored], 'agent', hello, [])).toEqual([
       { ...restored, phase: 'failed' },
     ])
     const session = { ...restored, requestId: 'now', session: true }
-    expect(reconcileRestored([session], 'agent', hello, [], false)).toEqual([session])
-    expect(reconcileRestored([{ ...restored, text: 'later' }], 'agent', hello, [], false)).toEqual(
-      [],
-    )
+    expect(reconcileRestored([session], 'agent', hello, [])).toEqual([session])
+    expect(reconcileRestored([{ ...restored, text: 'later' }], 'agent', hello, [])).toEqual([])
   })
 })
 
@@ -1039,21 +1032,23 @@ describe('settleSends', () => {
       { kind: 'user', key: 'e2', text: 'hello' },
     ]
     expect(
-      settleSends([steer('a'), follow], 'agent', landed, [], false).map((send) => send.requestId),
+      settleSends([steer('a'), follow], 'agent', landed, []).map((send) => send.requestId),
     ).toEqual(['later'])
     expect(
-      settleSends([steer('a', 'failed')], 'agent', landed, [], false).map((send) => send.requestId),
+      settleSends([steer('a', 'failed')], 'agent', landed, []).map((send) => send.requestId),
     ).toEqual([])
   })
 
-  test('turns a queued steer that a stopped run withdrew into a retry', () => {
-    const sent = { ...steer('a'), text: 'withdrawn', submissionId: 4 }
-    expect(settleSends([sent], 'agent', [], [], false)).toEqual([sent])
-    const queued = settleSends([sent], 'agent', [], [{ submissionId: 4 }], true)
-    expect(settleSends(queued, 'agent', [], [], true)).toEqual(queued)
-    expect(settleSends(queued, 'agent', [], [], false)).toMatchObject([
-      { requestId: 'a', phase: 'failed' },
-    ])
+  test('an accepted steer is unplaced only while the loaded agent is idle and not queueing it', () => {
+    const sent = { ...steer('a'), submissionId: 4 }
+    const idle = { loaded: true, running: false, inbox: [] }
+    expect(unplacedSends([sent, steer('unacked')], 'agent', idle)).toEqual([sent])
+    expect(unplacedSends([sent], 'other', idle)).toEqual([])
+    expect(unplacedSends([{ ...sent, phase: 'failed' }], 'agent', idle)).toEqual([])
+    expect(unplacedSends([sent], 'agent', { ...idle, loaded: false })).toEqual([])
+    expect(unplacedSends([sent], 'agent', { ...idle, running: true })).toEqual([])
+    const inbox = play([event.inbox(4)]).inbox
+    expect(unplacedSends([sent], 'agent', { ...idle, inbox })).toEqual([])
   })
 })
 

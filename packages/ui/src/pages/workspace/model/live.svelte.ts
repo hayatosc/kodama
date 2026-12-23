@@ -66,7 +66,7 @@ export function createLiveWorkspace(
   const lastAt: Record<string, number> = $state({})
   const labels: Record<string, Record<number, string>> = $state({})
   const lastObserved = new Map<string, number>()
-  const snapshots = new Map<string, number>()
+  const snapshots = new SvelteMap<string, number>()
   const checks = new Set<ReturnType<typeof setTimeout>>()
 
   function clearChecks(): void {
@@ -193,6 +193,9 @@ export function createLiveWorkspace(
       if (existing) return existing
       const row = registry().find((candidate) => candidate.agentId === agentId)
       return row && row.kind !== 'working' ? { ...emptyLive(), loaded: true } : emptyLive()
+    },
+    snapshotCount(agentId: string): number {
+      return snapshots.get(agentId) ?? 0
     },
     queue(agentId: string): QueuedMessage[] {
       return (lives.get(agentId)?.inbox ?? []).flatMap(({ id: submissionId, mode }) =>

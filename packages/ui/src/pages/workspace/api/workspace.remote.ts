@@ -162,6 +162,18 @@ export const agentApprovals = query(
     attempt(() => service().pendingApprovals(agentId, cursor ? { cursor } : {})),
 )
 
+export const downloadArtifact = command(
+  v.object({ agentId: AgentId, artifactId: v.pipe(v.string(), v.uuid()) }),
+  async ({ agentId, artifactId }) => {
+    try {
+      return (await service().downloadArtifact(agentId, artifactId)).bytes
+    } catch (error) {
+      if (error instanceof Error && error.message === 'artifact_unavailable') return null
+      throw error
+    }
+  },
+)
+
 export const uploadAttachment = command(
   v.object({
     agentId: AgentId,
@@ -216,7 +228,11 @@ export const wasWithdrawn = command(
   v.object({ agentId: AgentId, requestId: v.pipe(v.string(), v.uuid()) }),
   async ({ agentId, requestId }) => {
     const submission = (await service().submission(agentId, requestId))?.submission
-    return submission?.status === 'unanswered' && submission.reason === 'aborted'
+    return (
+      submission?.status === 'unanswered' &&
+      submission.reason === 'aborted' &&
+      submission.entryId === undefined
+    )
   },
 )
 

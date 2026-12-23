@@ -31,6 +31,7 @@
     forgetMemory,
     manageReservation,
     missingSeedProviders,
+    downloadArtifact,
     readNotifications,
     reviseMemory,
     resolveApproval,
@@ -841,6 +842,7 @@
       <Transcript
         bind:this={transcript}
         live={reports ? reportHistory : live.live(currentAgentId)}
+        loadArtifact={downloadArtifact}
         agents={rows}
         agentId={currentAgentId}
         optimistic={composerState.transcriptOptimistic}

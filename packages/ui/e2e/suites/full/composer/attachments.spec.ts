@@ -229,9 +229,9 @@ test('files the agent made and files the user sent can be downloaded', async ({ 
   await waitTranscriptLoaded(page)
   await waitIdle(page)
   const field = page.getByLabel(/にメッセージ/)
-  const save = async (name: RegExp) => {
+  const save = async (role: 'button' | 'link', name: RegExp) => {
     const download = page.waitForEvent('download')
-    await page.getByRole('link', { name }).last().click()
+    await page.getByRole(role, { name }).last().click()
     const file = await download
     return { name: file.suggestedFilename(), text: await readFile(await file.path(), 'utf8') }
   }
@@ -242,32 +242,24 @@ test('files the agent made and files the user sent can be downloaded', async ({ 
     buffer: Buffer.from('送った内容'),
   })
   await field.press('Enter')
-  expect(await save(/集計 結果\.csv\s*をダウンロード/)).toEqual({
+  expect(await save('button', /集計 結果\.csv\s*をダウンロード/)).toEqual({
     name: '集計 結果.csv',
     text: '月,売上',
   })
-  expect(await save(/元データ\.txt\s*をダウンロード/)).toEqual({
-    name: '元データ.txt',
-    text: '送った内容',
-  })
+  const sent = { name: '元データ.txt', text: '送った内容' }
+  expect(await save('link', /元データ\.txt\s*をダウンロード/)).toEqual(sent)
+  const links = page.getByRole('link', { name: /元データ\.txt/ })
   await page.route('**/files/*', (route) => route.fulfill({ status: 404 }), { times: 1 })
-  await page
-    .getByRole('link', { name: /集計 結果\.csv/ })
-    .last()
-    .click()
+  await links.last().click()
   await expect(page.getByText('ファイルの保存期限が切れたか、削除されています。')).toBeVisible()
   await waitIdle(page)
-  const links = page.getByRole('link', { name: /集計 結果\.csv/ })
   const count = await links.count()
   const href = await links.last().getAttribute('href')
   await field.fill(`[e2e:report-file] ${href?.split('/').at(-1)}`)
   await field.press('Enter')
   await expect(links).toHaveCount(count + 1)
   await expect(page.getByText('集計が終わりました').last()).toBeVisible()
-  expect(await save(/集計 結果\.csv\s*をダウンロード/)).toEqual({
-    name: '集計 結果.csv',
-    text: '月,売上',
-  })
+  expect(await save('link', /元データ\.txt\s*をダウンロード/)).toEqual(sent)
   await waitIdle(page)
 })
 

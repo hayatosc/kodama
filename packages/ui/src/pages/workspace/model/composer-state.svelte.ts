@@ -16,6 +16,7 @@ import {
   pendingFollowUps,
   userItemKeys,
   type OptimisticSend,
+  unplacedSends,
 } from './transcript.js'
 import type { createLiveWorkspace } from './live.svelte.js'
 import type { AttachmentRef } from '@kodama/agents/events'
@@ -65,10 +66,6 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   const loaded = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
     return agentId !== undefined && deps.live.live(agentId).loaded
-  })
-  const running = $derived.by(() => {
-    const agentId = deps.getCurrentAgentId()
-    return agentId !== undefined && deps.live.live(agentId).running
   })
   const echoed = $derived(
     `${deps.getCurrentAgentId() ?? ''}\n${userItemKeys(userItems).join('\n')}`,
@@ -215,15 +212,34 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     (id) => {
       if (!id || reconciled.has(id)) return
       reconciled.add(id)
-      const live = deps.live.live(id)
-      outgoing.reconcile(id, live.items, deps.live.queue(id), live.running)
+      outgoing.reconcile(id, deps.live.live(id).items, deps.live.queue(id))
     },
   )
 
-  watch(() => `${echoed}\0${queueSig}\0${running}\0${loaded}`, caughtUp)
+  watch(() => `${echoed}\0${queueSig}\0${loaded}`, caughtUp)
+
+  const unplaced = $derived.by(() => {
+    const agentId = deps.getCurrentAgentId()
+    return agentId ? unplacedSends(outgoing.all, agentId, deps.live.live(agentId)) : []
+  })
+  const unplacedSig = $derived(
+    `${deps.live.snapshotCount(deps.getCurrentAgentId() ?? '')}\n${unplaced.map((send) => send.requestId).join('\n')}`,
+  )
+
+  watch(
+    () => unplacedSig,
+    () => {
+      for (const send of unplaced) void failIfWithdrawn(send.agentId, send.requestId)
+    },
+  )
+
+  async function failIfWithdrawn(agentId: string, requestId: string): Promise<void> {
+    if (await wasWithdrawn({ agentId, requestId }).catch(() => true))
+      outgoing.patch(requestId, { phase: 'failed' })
+  }
 
   function caughtUp(): void {
-    if (loaded) outgoing.settle(deps.getCurrentAgentId(), userItems, serverQueue, running)
+    if (loaded) outgoing.settle(deps.getCurrentAgentId(), userItems, serverQueue)
   }
 
   const failedNow = $derived.by(() => {
