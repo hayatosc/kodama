@@ -1108,10 +1108,9 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       const owner = ownerText?.trim()
       if (name !== undefined && optional) {
         record.kind = 'text'
-        const excerpt = (owner ?? record.lastUserText).replace(/\s+/g, ' ').slice(0, 80)
         const reply = state.optionalDecline
           ? '[[no_add]]'
-          : `補足担当です。${excerpt} について、別の観点から確認しました。`
+          : '補足担当です。別の観点では、再現手順と評価データの前提を揃えると比較しやすくなります。'
         sse(res, reply, record.id)
         return
       }
@@ -1119,11 +1118,66 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
         record.kind = 'text'
         const excerpt = owner.replace(/\s+/g, ' ').slice(0, 80)
         const lower = name.toLowerCase()
-        const reply = lower.includes('review')
-          ? `レビュー担当です。${excerpt} について、前提と抜けを確認しました。次は評価指標を明文化しましょう。`
+        const exactReplies: Record<string, Record<string, string>> = {
+          '3本の論文を比較して、それぞれの強みを教えてください。': {
+            research:
+              '調査担当です。3本の比較では、Aが精度、Bが再現性、Cが計算コストで優れています。まずAを基準に、Bで再現性を確認するのが妥当です。',
+          },
+          '評価指標の面で弱点はありますか？': {
+            review:
+              'レビュー担当です。弱点は評価指標の定義が論文ごとに違う点です。精度だけでなく、再現手順とデータ分割を揃えて比較してください。',
+          },
+          '再現性の確認方法も教えてください。': {
+            research:
+              '調査担当です。再現性は同じデータ分割で3回試行し、平均と分散を併記すると確認できます。',
+            review:
+              'レビュー担当です。再現性は同じデータ分割で3回試行し、手順と乱数種を揃えて確認するのが確実です。',
+          },
+          '論文の比較で最初に確認すべき点は？': {
+            research:
+              '調査担当です。まず評価データと前提条件を揃えると、論文ごとの差が見えやすくなります。',
+          },
+          '論文の比較の弱点を挙げてください。': {
+            research:
+              '調査担当です。弱点は、論文ごとにデータセットと評価指標が異なり、単純比較しにくい点です。',
+            review:
+              'レビュー担当です。比較の弱点は計算条件の差です。精度だけでなく再現手順と計算コストも並べて確認してください。',
+          },
+          '論文の比較の進め方を確認してください。': {
+            research:
+              '調査担当です。同じデータ分割で再現性を確認し、精度と計算コストを表にまとめる手順が良さそうです。',
+            review:
+              'レビュー担当です。進め方は、評価指標を定義してから各論文の前提を揃え、再現手順を確認する順番が妥当です。',
+          },
+          '論文比較の前提で揃えるべきものは？': {
+            research:
+              '調査担当です。論文比較の前提では、データ分割・前処理・計算環境の3点を揃える必要があります。',
+          },
+          '論文比較の弱点はどこにある？': {
+            research:
+              '調査担当です。論文比較の弱点は、データセットと評価指標の違いで単純比較できない点です。',
+            review:
+              'レビュー担当です。論文比較の弱点は計算条件の差です。精度だけでなく再現手順と計算コストも並べて確認してください。',
+          },
+          '論文比較の進め方を教えてください。': {
+            research:
+              '調査担当です。同じデータ分割で再現性を確認し、精度と計算コストを表にまとめる手順が良さそうです。',
+            review:
+              'レビュー担当です。評価指標を定義してから各論文の前提を揃え、再現手順を確認する順番が妥当です。',
+          },
+        }
+        const role = lower.includes('review')
+          ? 'review'
           : lower.includes('research')
-            ? `調査担当です。${excerpt} について、根拠を確認して要点を整理しました。`
-            : `${name}です。${excerpt} を確認しました。`
+            ? 'research'
+            : lower
+        const reply =
+          exactReplies[owner]?.[role] ??
+          (role === 'review'
+            ? `レビュー担当です。${excerpt} について、前提と抜けを確認しました。次は評価指標を明文化しましょう。`
+            : role === 'research'
+              ? `調査担当です。${excerpt} について、根拠を確認して要点を整理しました。`
+              : `${name}です。${excerpt} を確認しました。`)
         sse(res, reply, record.id)
         return
       }

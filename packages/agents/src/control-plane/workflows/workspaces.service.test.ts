@@ -1841,12 +1841,14 @@ describe('workspace messages and turns RPC', () => {
     const second = await newAgentId()
     const third = await newAgentId()
     let calls = 0
+    const optionalHeld = Promise.withResolvers<string>()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
       calls += 1
       if (calls === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
       }
       if (calls === 2) return textResponse('Primary answer')
+      if (calls === 3) return textResponse(await optionalHeld.promise)
       return textResponse('New answer')
     })
     const workspace = await exports.default.createWorkspace({
@@ -1871,6 +1873,7 @@ describe('workspace messages and turns RPC', () => {
       if (primary === undefined || optional === undefined) throw new Error('Missing turns')
       await waitForTurn(workspace.workspaceId, primary.turnId, 'completed')
       await waitForTurn(workspace.workspaceId, optional.turnId, 'running')
+      await expect.poll(() => calls).toBe(3)
       const next = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'cancel-optional-next',
         content: 'Actually answer this new question.',
@@ -1878,6 +1881,16 @@ describe('workspace messages and turns RPC', () => {
       })
       const nextTurn = next.turns[0]
       if (nextTurn === undefined) throw new Error('Missing next turn')
+      await expect
+        .poll(
+          async () =>
+            (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.find(
+              (turn) => turn.turnId === optional.turnId,
+            )?.state,
+          { timeout: 10_000 },
+        )
+        .toBe('cancelled')
+      optionalHeld.resolve('Late optional answer')
       await waitForTurn(workspace.workspaceId, nextTurn.turnId, 'completed')
       const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
       expect(timeline.turns.find((turn) => turn.turnId === optional.turnId)).toMatchObject({
@@ -1893,8 +1906,9 @@ describe('workspace messages and turns RPC', () => {
           .filter((message) => message.actor.kind === 'agent')
           .map((message) => message.content),
       ).toEqual(['Primary answer', 'New answer'])
-      expect(calls).toBe(3)
+      expect(calls).toBe(4)
     } finally {
+      optionalHeld.resolve('Late optional answer')
       await exports.default.stopWorkspace(workspace.workspaceId, {})
       vi.restoreAllMocks()
     }

@@ -25,5 +25,5 @@ WHERE seq <= :upToSeq
        WHERE target.seq <= :upToSeq
      )
    )
-ORDER BY seq DESC
+ORDER BY CASE WHEN message_id = :triggerMessageId THEN 0 ELSE 1 END ASC, seq DESC
 LIMIT :limit;

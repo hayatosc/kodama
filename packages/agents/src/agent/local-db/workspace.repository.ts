@@ -669,6 +669,16 @@ export function retryableWorkspaceTurn(
   if (!state.memberIds.includes(turn.agentId)) {
     throw new TypeError(`workspace_member_unavailable: ${turn.agentId} is not a member`)
   }
+  if (turn.optional) {
+    if (latestPrimaryTurn(db, turn.messageId)?.state !== 'completed') {
+      throw new TypeError(`turn_not_retryable: ${turnId} has no completed primary`)
+    }
+    const message = workspaceMessageById(db, turn.messageId)
+    const latestOperatorSeq = queries.latestOperatorWorkspaceSeq.runSync(db.sql)?.seq ?? 0
+    if (message !== undefined && latestOperatorSeq > message.seq) {
+      throw new TypeError(`turn_not_retryable: ${turnId} was superseded`)
+    }
+  }
   return { state, turn }
 }
 
@@ -761,6 +771,9 @@ export function startWorkspaceTurn(
     if (state.status !== 'active') return undefined
     const turn = workspaceTurnById(db, turnId)
     if (turn === undefined || state.memberGenerations[turn.agentId] !== turn.memberGeneration) {
+      return undefined
+    }
+    if (turn.optional && latestPrimaryTurn(db, turn.messageId)?.state !== 'completed') {
       return undefined
     }
     const row = queries.startWorkspaceTurn.runSync(db.sql, { turnId, startedAt: now })
@@ -1033,6 +1046,22 @@ export function cancelOptionalTurnsForMessage(
   })
 }
 
+export function cancelOrphanOptionalTurns(db: LocalDb, now: number): WorkspaceTurnRecord[] {
+  return db.transactionSync(() => {
+    const turns = queries.cancelOptionalTurnsWithoutPrimary
+      .runSync(db.sql, { settledAt: now })
+      .map(parseTurn)
+    if (turns.length > 0) bumpRevision(db)
+    return turns
+  })
+}
+
+function latestPrimaryTurn(db: LocalDb, messageId: string): WorkspaceTurnRecord | undefined {
+  return turnsByMessage(db, messageId)
+    .filter((turn) => !turn.optional && turn.slot === 0)
+    .toSorted((left, right) => right.attempt - left.attempt || right.createdAt - left.createdAt)[0]
+}
+
 export function cancelWorkspaceRoute(db: LocalDb, messageId: string, now: number): boolean {
   return queries.cancelWorkspaceRoute.runSync(db.sql, { messageId, now }) !== null
 }
@@ -1062,6 +1091,7 @@ export function planWorkspaceRoute(
     ]
     const latestOperatorSeq = queries.latestOperatorWorkspaceSeq.runSync(db.sql)?.seq ?? message.seq
     const turns: WorkspaceTurnRecord[] = []
+    let primaryInserted = false
     for (const candidate of planned) {
       if (!state.memberIds.includes(candidate.agentId)) continue
       if (state.participations[candidate.agentId] === 'mentioned') continue
@@ -1082,7 +1112,16 @@ export function planWorkspaceRoute(
         optional: candidate.optional,
       })
       if (turnRow === null) throw new Error('workspace_turn_insert_failed')
+      if (candidate.optional === 0) primaryInserted = true
       turns.push(parseTurn(turnRow))
+    }
+    if (!primaryInserted) {
+      queries.cancelWorkspaceRoute.runSync(db.sql, {
+        messageId: input.messageId,
+        now: input.createdAt,
+      })
+      bumpRevision(db)
+      return []
     }
     queries.planWorkspaceRoute.runSync(db.sql, {
       messageId: input.messageId,

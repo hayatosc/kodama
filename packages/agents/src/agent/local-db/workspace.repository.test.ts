@@ -7,11 +7,14 @@ import { newAgentId, seedOnce } from '../../testing/management.ts'
 import { openLocalDb } from './local.ts'
 import {
   activeWorkspaceTurns,
+  cancelOrphanOptionalTurns,
   changeWorkspaceMembers,
   clearWorkspaceProjectionPending,
   completeWorkspaceTurn,
   markWorkspaceRead,
+  planWorkspaceRoute,
   recoverRunningWorkspaceTurns,
+  retryWorkspaceTurn,
   sendWorkspaceMessage,
   startWorkspaceTurn,
   stopWorkspaceTurns,
@@ -149,6 +152,111 @@ describe('workspace projection recovery', () => {
             (message) => message.content,
           ),
         ).toEqual(['First', 'First answer', 'Second'])
+        expect(
+          workspacePromptMessages(local, second.message.seq, first.message.messageId, 2).map(
+            (message) => message.content,
+          ),
+        ).toEqual(['First', 'First answer'])
+      },
+    )
+  })
+
+  it('cancels orphaned optional turns and rejects retrying superseded supplements', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-optional-create',
+      name: 'Optional Room',
+      memberIds: [first, second],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const createdAt = Date.now()
+        const sent = sendWorkspaceMessage(local, {
+          requestId: 'repo-optional-send',
+          messageId: uuidv7(),
+          payloadHash: 'optional',
+          content: 'Route this',
+          mentions: [],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [],
+          routingCandidates: [first, second],
+          createdAt,
+        })
+        const planned = planWorkspaceRoute(local, {
+          messageId: sent.message.messageId,
+          primaryAgentId: first,
+          optionalAgentId: second,
+          createdAt,
+        })
+        const primary = planned.find((turn) => turn.slot === 0)
+        const optional = planned.find((turn) => turn.slot === 1)
+        if (primary === undefined || optional === undefined) throw new Error('Missing turns')
+        expect(startWorkspaceTurn(local, primary.turnId, createdAt)).toBeDefined()
+        expect(startWorkspaceTurn(local, optional.turnId, createdAt)).toBeUndefined()
+        expect(recoverRunningWorkspaceTurns(local, createdAt + 1)).toEqual([primary.turnId])
+        expect(cancelOrphanOptionalTurns(local, createdAt + 2)).toEqual([
+          expect.objectContaining({ turnId: optional.turnId, state: 'cancelled' }),
+        ])
+
+        const retrySent = sendWorkspaceMessage(local, {
+          requestId: 'repo-optional-send-2',
+          messageId: uuidv7(),
+          payloadHash: 'optional-2',
+          content: 'Route this again',
+          mentions: [],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [],
+          routingCandidates: [first, second],
+          createdAt: createdAt + 3,
+        })
+        const retryPlanned = planWorkspaceRoute(local, {
+          messageId: retrySent.message.messageId,
+          primaryAgentId: first,
+          optionalAgentId: second,
+          createdAt: createdAt + 4,
+        })
+        const retryPrimary = retryPlanned.find((turn) => turn.slot === 0)
+        const retryOptional = retryPlanned.find((turn) => turn.slot === 1)
+        if (retryPrimary === undefined || retryOptional === undefined)
+          throw new Error('Missing turns')
+        expect(startWorkspaceTurn(local, retryPrimary.turnId, createdAt + 5)).toBeDefined()
+        const completed = completeWorkspaceTurn(local, {
+          turnId: retryPrimary.turnId,
+          messageId: uuidv7(),
+          requestId: `turn:${retryPrimary.turnId}`,
+          payloadHash: 'primary',
+          actorAgentId: first,
+          actorDisplayName: 'Primary',
+          actorAvatarJson: null,
+          content: 'Primary answer',
+          replyToMessageId: retrySent.message.messageId,
+          createdAt: createdAt + 6,
+        })
+        expect(completed).toBeDefined()
+        stopWorkspaceTurns(local, { turnId: retryOptional.turnId }, createdAt + 7)
+        sendWorkspaceMessage(local, {
+          requestId: 'repo-optional-send-3',
+          messageId: uuidv7(),
+          payloadHash: 'optional-3',
+          content: 'New question',
+          mentions: [first],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [first],
+          createdAt: createdAt + 8,
+        })
+        expect(() =>
+          retryWorkspaceTurn(
+            local,
+            { requestId: 'repo-optional-retry', turnId: retryOptional.turnId },
+            createdAt + 9,
+          ),
+        ).toThrow('was superseded')
       },
     )
   })

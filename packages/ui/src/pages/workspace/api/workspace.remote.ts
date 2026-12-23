@@ -376,9 +376,6 @@ export const setWorkspaceMemberParticipation = command(
     agentId: AgentId,
     participation: WorkspaceParticipation,
   }),
-  async ({ workspaceId, ...request }) => {
-    const updated = await service().setWorkspaceMemberParticipation(workspaceId, request)
-    void workspace().refresh()
-    return updated
-  },
+  async ({ workspaceId, ...request }) =>
+    service().setWorkspaceMemberParticipation(workspaceId, request),
 )

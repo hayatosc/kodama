@@ -64,7 +64,7 @@ test.describe.serial('Workspace acceptance', () => {
   let page: Page
   let phone: Page
   const errors: string[] = []
-  const workspaceName = '研究メンバー'
+  const workspaceName = '論文の比較'
   const secondWorkspaceName = '別室'
 
   function watch(target: Page, label: string): void {
@@ -109,19 +109,28 @@ test.describe.serial('Workspace acceptance', () => {
     await phone.screenshot({ path: test.info().outputPath('initial-phone.png') })
     await createAgent(page, 'research')
     await createAgent(page, 'reviewer')
-    await createWorkspace(page, workspaceName, ['research', 'reviewer'], '根拠を添えて簡潔に返す。')
-    await sendMessage(page, 'この計画の弱点を挙げてください。', 'research')
-    await expect(page.getByText(/調査担当です。/).first()).toBeVisible({ timeout: 60_000 })
+    await createWorkspace(page, workspaceName, ['research', 'reviewer'], '短く、根拠を添えて返す。')
+    await sendMessage(page, '論文の比較で最初に確認すべき点は？', 'research')
+    await expect(page.getByText(/評価データと前提条件を揃えると/).first()).toBeVisible({
+      timeout: 60_000,
+    })
     await waitIdle(page)
-    await sendMessage(page, 'では評価指標を具体的にしてください。', undefined, true)
+    await sendMessage(page, '論文の比較の弱点を挙げてください。', 'reviewer')
+    await expect(page.getByText(/比較の弱点は計算条件の差です/).first()).toBeVisible({
+      timeout: 60_000,
+    })
+    await waitIdle(page)
+    await page.getByRole('button', { name: 'このメッセージに返信' }).nth(1).click()
+    const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
+    await composer.fill('再現性の確認方法も教えてください。')
+    await page.getByRole('button', { name: '送信' }).click()
     await expect
-      .poll(async () => (await page.getByText(/調査担当です。/).count()) >= 2, { timeout: 60_000 })
+      .poll(async () => (await page.getByText(/再現性は同じデータ分割で3回試行/).count()) >= 1, {
+        timeout: 60_000,
+      })
       .toBe(true)
     await waitIdle(page)
-    await sendMessage(page, 'レビュー観点も追加してください。', 'reviewer')
-    await expect(page.getByText(/レビュー担当です。/).first()).toBeVisible({ timeout: 60_000 })
-    await waitIdle(page)
-    await expect(page.getByText('研究メンバー', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText(workspaceName, { exact: true }).first()).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('practical-desktop.png') })
     await phone
       .getByRole('link', { name: new RegExp(workspaceName) })
@@ -158,14 +167,13 @@ test.describe.serial('Workspace acceptance', () => {
       optionalDecline: true,
     })
     try {
-      await sendMessage(page, '次に確認すべき点は何ですか？')
-      await expect(
-        page.getByText(/調査担当です。次に確認すべき点は何ですか？/).first(),
-      ).toBeVisible({ timeout: 60_000 })
-      await expect(page.getByText('reviewer は追加の補足を辞退しました。')).toBeVisible({
+      await sendMessage(page, '論文比較の前提で揃えるべきものは？')
+      await expect(page.getByText(/データ分割・前処理・計算環境の3点/).first()).toBeVisible({
         timeout: 60_000,
       })
       await waitIdle(page)
+      await expect(page.getByText(/追加の補足を辞退/)).toHaveCount(0)
+      await expect(page.getByText(/補足担当です。/)).toHaveCount(0)
       const routed = await fakeState()
       expect(routed.calls.filter((call) => call.kind === 'selector')).toHaveLength(1)
 
@@ -173,29 +181,27 @@ test.describe.serial('Workspace acceptance', () => {
       const reviewerChip = page.getByRole('button', { name: 'reviewer', exact: true })
       await researchChip.click()
       await reviewerChip.click()
-      await sendMessage(page, 'この計画の弱点とレビュー観点をまとめて挙げてください。')
+      await sendMessage(page, '論文比較の弱点はどこにある？')
       await expect(page.getByText('宛先: @research @reviewer')).toBeVisible({ timeout: 60_000 })
       await expect(
-        page
-          .getByText(/調査担当です。この計画の弱点とレビュー観点をまとめて挙げてください。/)
-          .first(),
-      ).toBeVisible({ timeout: 60_000 })
-      await expect(
-        page
-          .getByText(/レビュー担当です。この計画の弱点とレビュー観点をまとめて挙げてください。/)
-          .first(),
-      ).toBeVisible({ timeout: 60_000 })
+        page.getByText(/データセットと評価指標の違いで単純比較できない/).first(),
+      ).toBeVisible({
+        timeout: 60_000,
+      })
+      await expect(page.getByText(/論文比較の弱点は計算条件の差です/).first()).toBeVisible({
+        timeout: 60_000,
+      })
       await waitIdle(page)
 
       await page.getByRole('button', { name: '全員', exact: true }).click()
-      await sendMessage(page, '全員で次の手順を確認してください。')
+      await sendMessage(page, '論文比較の進め方を教えてください。')
       await expect(page.getByText('宛先: 全員').first()).toBeVisible({ timeout: 60_000 })
-      await expect(
-        page.getByText(/調査担当です。全員で次の手順を確認してください。/).first(),
-      ).toBeVisible({ timeout: 60_000 })
-      await expect(
-        page.getByText(/レビュー担当です。全員で次の手順を確認してください。/).first(),
-      ).toBeVisible({ timeout: 60_000 })
+      await expect(page.getByText(/精度と計算コストを表にまとめる手順/).first()).toBeVisible({
+        timeout: 60_000,
+      })
+      await expect(page.getByText(/評価指標を定義してから各論文の前提を揃え/).first()).toBeVisible({
+        timeout: 60_000,
+      })
       await waitIdle(page)
       const latestDesktop = page.getByRole('button', { name: '最新へ' })
       if (await latestDesktop.isVisible().catch(() => false)) await latestDesktop.click()
@@ -210,6 +216,85 @@ test.describe.serial('Workspace acceptance', () => {
     } finally {
       await fakeControl({ reset: true }).catch(() => {})
     }
+  })
+
+  test('keeps destination and draft consistent and sends once from the picker', async () => {
+    test.setTimeout(300_000)
+    const membersPanel = page.getByRole('complementary')
+    const researchStyle = membersPanel.getByLabel('research の参加スタイル')
+    const reviewerStyle = membersPanel.getByLabel('reviewer の参加スタイル')
+    const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
+    const everyoneChip = page.getByRole('button', { name: '全員', exact: true })
+    if ((await everyoneChip.getAttribute('aria-pressed')) !== 'true') await everyoneChip.click()
+    await expect(everyoneChip).toHaveAttribute('aria-pressed', 'true')
+    await composer.fill('宛先切替の下書きです。')
+    await page.getByRole('button', { name: 'このメッセージに返信' }).nth(1).click()
+    await expect(everyoneChip).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.getByRole('button', { name: '返信先を解除' })).toBeVisible()
+    await expect(composer).toHaveValue('宛先切替の下書きです。')
+    const researchChip = page.getByRole('button', { name: 'research', exact: true })
+    await researchChip.click()
+    await expect(researchChip).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: '返信先を解除' })).toHaveCount(0)
+    await expect(composer).toHaveValue('宛先切替の下書きです。')
+
+    await everyoneChip.click()
+    await expect(everyoneChip).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'このメッセージに返信' }).nth(1).click()
+    await expect(everyoneChip).toHaveAttribute('aria-pressed', 'false')
+    const everyoneBefore = await page.getByText('宛先: 全員').count()
+    await composer.fill('返信先への確認です。')
+    await page.getByRole('button', { name: '送信' }).click()
+    await expect(page.getByText(/返信先: research/).last()).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText('宛先: 全員')).toHaveCount(everyoneBefore)
+    await waitIdle(page)
+
+    await researchStyle.selectOption('mentioned')
+    await expect(researchStyle).toHaveValue('mentioned')
+    await reviewerStyle.selectOption('mentioned')
+    await expect(reviewerStyle).toHaveValue('mentioned')
+    await composer.fill('ピッカー二重送信の確認です。')
+    await page.getByRole('button', { name: '送信' }).click()
+    await expect(page.getByText('誰に返信しますか？')).toBeVisible({ timeout: 60_000 })
+    const pickerChoice = page.getByRole('button', { name: 'research', exact: true })
+    await pickerChoice.evaluate((element) => {
+      const button = element as HTMLButtonElement
+      button.click()
+      button.click()
+    })
+    await expect
+      .poll(
+        async () =>
+          (await page
+            .locator('[data-slot="message"][data-role="user"]')
+            .filter({ hasText: 'ピッカー二重送信の確認です。' })
+            .count()) === 1,
+        {
+          timeout: 60_000,
+        },
+      )
+      .toBe(true)
+    await expect
+      .poll(
+        async () =>
+          (await page
+            .locator('[data-slot="message"][data-role="peer"]')
+            .filter({ hasText: /調査担当です。ピッカー二重送信の確認です。/ })
+            .count()) === 1,
+        { timeout: 60_000 },
+      )
+      .toBe(true)
+    await waitIdle(page)
+    const afterPicker = await fakeState()
+    expect(
+      afterPicker.calls.filter((call) =>
+        call.lastUserText.includes('ピッカー二重送信の確認です。'),
+      ),
+    ).toHaveLength(1)
+    await researchStyle.selectOption('proactive')
+    await expect(researchStyle).toHaveValue('proactive')
+    await reviewerStyle.selectOption('quiet')
+    await expect(reviewerStyle).toHaveValue('quiet')
   })
 
   test('shows composing state and stops a running reply', async () => {
@@ -288,8 +373,10 @@ test.describe.serial('Workspace acceptance', () => {
       .getByRole('link', { name: /Kodama/ })
       .first()
       .click()
-    await expect(page.getByText(/はじめまして、Kodamaです。/)).toBeVisible({ timeout: 60_000 })
-    await expect(page.getByText(/この計画の弱点/)).toHaveCount(0)
+    await expect(page.getByText(/はじめまして、Kodamaです。/).first()).toBeVisible({
+      timeout: 60_000,
+    })
+    await expect(page.getByText(/3本の論文を比較/)).toHaveCount(0)
     await expect(page.getByText(/WSROOM1/)).toHaveCount(0)
     await page
       .getByRole('link', { name: new RegExp(workspaceName) })

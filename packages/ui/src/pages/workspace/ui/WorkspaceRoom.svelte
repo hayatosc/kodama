@@ -260,16 +260,17 @@
     if (sending || archived || room.workspaceId !== id) return
     const content = draft.trim()
     if (content.length === 0) return
-    const mentions = everyone
+    const replyTarget = room.replyTarget(id)
+    const sendEveryone = everyone && replyTarget === undefined
+    const mentions = sendEveryone
       ? []
       : forcedMention === undefined
         ? room.mentions(id)
         : [forcedMention]
-    const replyTarget = everyone ? undefined : room.replyTarget(id)
     const replyToAgent = replyTarget?.actor.kind === 'agent'
     const eligibleMembers = activeMembers.filter((member) => member.participation !== 'mentioned')
     if (
-      !everyone &&
+      !sendEveryone &&
       forcedMention === undefined &&
       mentions.length === 0 &&
       !replyToAgent &&
@@ -279,8 +280,8 @@
       pickerOpen = true
       return
     }
-    const replyToMessageId = replyTarget?.messageId
-    const requestId = requestIdFor(content, mentions, replyToMessageId, everyone)
+    const replyToMessageId = mentions.length > 0 ? undefined : replyTarget?.messageId
+    const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
     sending = true
     pickerOpen = false
     try {
@@ -289,7 +290,7 @@
         requestId,
         content,
         ...(mentions.length > 0 ? { mentions } : {}),
-        ...(everyone ? { everyone: true } : {}),
+        ...(sendEveryone ? { everyone: true } : {}),
         ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
       })
       if (pendingSend?.requestId === requestId) pendingSend = undefined
@@ -298,12 +299,9 @@
       for (const turn of result.cancelledTurns ?? []) {
         room.applyEvent({ type: 'turn', workspaceId: id, turn })
       }
-      if (result.needsMemberSelection) {
-        pickerOpen = true
-        return
-      }
       room.setDraft(id, '')
       everyone = false
+      pickerOpen = false
       room.setMentions(id, [])
       room.setReplyTarget(id, undefined)
     } catch (error) {
@@ -359,12 +357,23 @@
   }
 
   function toggleMention(agentId: string): void {
+    const selected = room.mentions(workspaceId).includes(agentId)
+    if (!selected) {
+      everyone = false
+      room.setReplyTarget(workspaceId, undefined)
+    }
     room.toggleMention(workspaceId, agentId)
   }
 
   function replyTo(message: (typeof messages)[number]): void {
     const current = room.replyTarget(workspaceId)
-    room.setReplyTarget(workspaceId, current?.messageId === message.messageId ? undefined : message)
+    if (current?.messageId === message.messageId) {
+      room.setReplyTarget(workspaceId, undefined)
+    } else {
+      everyone = false
+      room.setMentions(workspaceId, [])
+      room.setReplyTarget(workspaceId, message)
+    }
     void tick().then(() => composerBox?.focus())
   }
 
@@ -445,29 +454,57 @@
     }
   }
 
+  function participationHint(participation: WorkspaceMemberView['participation']): string {
+    switch (participation) {
+      case 'proactive':
+        return '自発的に参加'
+      case 'normal':
+        return '標準'
+      case 'quiet':
+        return '関連する時のみ'
+      case 'mentioned':
+        return '指名時のみ返信'
+    }
+  }
+
   async function saveParticipation(
     agentId: string,
     participation: 'proactive' | 'normal' | 'quiet' | 'mentioned',
   ): Promise<void> {
     const id = workspaceId
-    if (workspace === undefined || saving) return
-    saving = true
+    if (workspace === undefined) return
+    const previous = workspace.members.find((member) => member.agentId === agentId)?.participation
+    if (previous === undefined || previous === participation) return
+    room.setWorkspace({
+      ...workspace,
+      members: workspace.members.map((member) =>
+        member.agentId === agentId ? { ...member, participation } : member,
+      ),
+    })
     try {
-      const updated = await setWorkspaceMemberParticipation({
+      await setWorkspaceMemberParticipation({
         workspaceId: id,
         requestId: crypto.randomUUID(),
         agentId,
         participation,
       })
-      room.setWorkspace(updated)
       onupdated?.()
     } catch (error) {
+      const current = room.workspace
+      if (current !== undefined) {
+        room.setWorkspace({
+          ...current,
+          members: current.members.map((member) =>
+            member.agentId === agentId && member.participation === participation
+              ? { ...member, participation: previous }
+              : member,
+          ),
+        })
+      }
       toast('参加スタイルを変更できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',
       })
-    } finally {
-      saving = false
     }
   }
 
@@ -542,53 +579,62 @@
 
       <section class="flex flex-col gap-2">
         <h2 class="text-xs font-normal text-muted-foreground">メンバー</h2>
-        <p class="px-1 text-xs/5 text-muted-foreground">
-          積極的は自発的に参加、通常は標準、控えめは明確に関連する時のみ、指名時のみは指名された時だけ返信します。
-        </p>
         <ul class="flex flex-col gap-1">
           {#each workspace.members as member (member.agentId)}
             {const info = $derived(agentLook(member.agentId))}
-            <li class="flex items-center gap-2.5 rounded-lg px-1 py-1.5">
+            <li class="flex items-start gap-2.5 rounded-lg px-1 py-1.5">
               <AgentAvatar {...info.look} size={32} badge={false} />
-              <span class="min-w-0 flex-1">
-                <span class="block truncate text-sm font-semibold">{member.displayName}</span>
-                <span class="block text-xs text-muted-foreground">
-                  {member.status === 'active'
-                    ? '参加中'
-                    : member.status === 'paused'
-                      ? '一時停止中'
-                      : '利用不可'}
-                </span>
-              </span>
-              <select
-                class="h-8 max-w-24 rounded-lg border bg-background px-2 text-xs text-muted-foreground disabled:opacity-50"
-                aria-label={`${member.displayName} の参加スタイル`}
-                value={member.participation}
-                disabled={saving || archived}
-                onchange={(event) =>
-                  void saveParticipation(
-                    member.agentId,
-                    event.currentTarget.value as 'proactive' | 'normal' | 'quiet' | 'mentioned',
-                  )
-                }
-              >
-                <option value="proactive">積極的</option>
-                <option value="normal">通常</option>
-                <option value="quiet">控えめ</option>
-                <option value="mentioned">指名時のみ</option>
-              </select>
-              {#if workspace.members.length > 1 && !archived}
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  class="rounded-full text-muted-foreground"
-                  aria-label={`${member.displayName} を外す`}
-                  disabled={saving}
-                  onclick={() => removeMember(member.agentId)}
-                >
-                  <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                </Button>
-              {/if}
+              <div class="flex min-w-0 flex-1 flex-col gap-1">
+                <div class="flex items-center gap-1">
+                  <span class="min-w-0 flex-1 truncate text-sm font-semibold">
+                    {member.displayName}
+                  </span>
+                  {#if workspace.members.length > 1 && !archived}
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      class="shrink-0 rounded-full text-muted-foreground"
+                      aria-label={`${member.displayName} を外す`}
+                      disabled={saving}
+                      onclick={() => removeMember(member.agentId)}
+                    >
+                      <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                    </Button>
+                  {/if}
+                </div>
+                {#if member.status === 'active'}
+                  {#key member.participation}
+                    <select
+                      class="h-7 w-full rounded-md border bg-background px-1.5 text-xs text-muted-foreground disabled:opacity-50"
+                      aria-label={`${member.displayName} の参加スタイル`}
+                      value={member.participation}
+                      disabled={saving || archived}
+                      onchange={(event) =>
+                        void saveParticipation(
+                          member.agentId,
+                          event.currentTarget.value as
+                            | 'proactive'
+                            | 'normal'
+                            | 'quiet'
+                            | 'mentioned',
+                        )
+                      }
+                    >
+                      <option value="proactive">積極的</option>
+                      <option value="normal">通常</option>
+                      <option value="quiet">控えめ</option>
+                      <option value="mentioned">指名時のみ</option>
+                    </select>
+                  {/key}
+                  <span class="text-[11px] leading-4 text-muted-foreground">
+                    {participationHint(member.participation)}
+                  </span>
+                {:else}
+                  <span class="block text-xs text-muted-foreground">
+                    {member.status === 'paused' ? '一時停止中' : '利用不可'}
+                  </span>
+                {/if}
+              </div>
             </li>
           {/each}
         </ul>
@@ -786,10 +832,6 @@
                             </Button>
                           {/if}
                         </div>
-                      {:else if turn.declined}
-                        <p class="text-xs text-muted-foreground">
-                          {info.member.displayName} は追加の補足を辞退しました。
-                        </p>
                       {:else if turn.state === 'failed'}
                         <div
                           class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
@@ -938,6 +980,7 @@
                     variant="secondary"
                     size="sm"
                     class="max-w-56 min-w-0 rounded-full"
+                    disabled={sending}
                     onclick={() => void send(member.agentId)}
                   >
                     <AgentAvatar {...info.look} size={20} badge={false} />
