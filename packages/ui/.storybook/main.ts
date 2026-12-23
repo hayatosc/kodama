@@ -32,6 +32,9 @@ const config: StorybookConfig = {
       },
     ],
   }),
+  storySorts: [
+    { order: ['Introduction', 'Foundations', 'Primitives', 'Patterns', 'Kodama', 'Screens'] },
+  ],
 }
 
 function standIn(file: string): string {

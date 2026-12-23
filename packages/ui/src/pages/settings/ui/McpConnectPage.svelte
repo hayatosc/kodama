@@ -100,9 +100,9 @@
       onretry={() => mcpCatalogReads.refresh()}
     />
   {:else if detail?.current}
-    {@const data = detail.current}
-    {@const server = data.server}
-    {@const status = mcpConnectionStatus(data.credentials)}
+    {const data = $derived(detail.current)}
+    {const server = $derived(data.server)}
+    {const status = $derived(mcpConnectionStatus(data.credentials))}
 
     <section
       class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5"

@@ -1,4 +1,4 @@
-<script lang="ts" generics="T extends {id:string; label:string}">
+<script lang="ts" generics="T extends { id: string; label: string }">
   import { cn } from '#shared/lib/utils.js'
   import Root from './ToggleGroup.svelte'
   import Item from './ToggleGroupItem.svelte'

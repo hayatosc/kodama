@@ -12,7 +12,7 @@
   } from '#features/manage-agent/api/agent-management.remote.js'
   import { AgentActions, AgentPresetCard, reportApplyPreset } from '#features/manage-agent/index.js'
   import { readAgain } from '#shared/api/read-again.js'
-  import { watch } from '#shared/lib/effects/index.js'
+  import { reconciled } from '#shared/lib/reconciled.svelte.js'
   import { issueOf } from '#shared/lib/validation.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -34,6 +34,7 @@
     olderHistoryBefore,
     olderHistoryCursors,
   } from '../model/admin.js'
+  import { editedConfig, reconcileName } from '../model/config-drafts.svelte.js'
   import { report, reportConfigWrite } from '../model/feedback.js'
   import {
     CONFIG_COMMENT_MAX_LENGTH,
@@ -59,7 +60,7 @@
     configDraft: ReturnType<typeof createConfigDrafts>
     onchanged: (id: string) => Promise<void>
   } = $props()
-  const { draft, name, avatar, writes } = untrack(() => configDraft(agentId))
+  const { draft, name, nameEdit, avatar, writes } = untrack(() => configDraft(agentId))
 
   const loaded = $derived(agentConfig(agentId))
   const agents = adminAgents()
@@ -96,44 +97,23 @@
     return last.current === undefined ? undefined : olderHistoryBefore(last.current)
   })
 
-  const nextName = $derived(changedName(name.base, name.displayName))
-  const displayNameError = $derived(
-    name.base === undefined ? undefined : issueOf(DisplayName, name.displayName),
-  )
+  const savedName = $derived(agent && newestAgent(agent, name.renamed)?.displayName)
+  const names = reconciled(() => savedName, reconcileName, nameEdit)
+  const displayName = $derived(names.current?.value ?? '')
+  const nextName = $derived(changedName(names.current?.base, displayName))
+  const displayNameError = $derived(names.current && issueOf(DisplayName, displayName))
 
-  function loadName(next: string, force: boolean): void {
-    if (force || nextName === undefined) name.displayName = next
-    name.base = next
+  function editName(value: string): void {
+    if (names.current) names.current = { ...names.current, value }
   }
 
-  watch(
-    () => agent?.displayName,
-    (next) => {
-      if (next !== undefined) loadName(next, false)
-    },
-  )
-
-  watch(
-    () => ({
-      config,
-      baseVersion: draft.base?.version,
-      hasEdits:
-        draft.base !== undefined && (draft.json !== draft.base.json || Boolean(draft.comment)),
-    }),
-    ({ config: current, baseVersion, hasEdits }) => {
-      if (!current || baseVersion === current.version || hasEdits) return
-      const json = JSON.stringify(current.settings, null, 2)
-      draft.json = json
-      draft.base = { version: current.version, json }
-    },
-  )
-
-  const dirty = $derived(draft.base !== undefined && draft.json !== draft.base.json)
-  const memoDirty = $derived(draft.base !== undefined && draft.comment !== '')
-  const parsed = $derived(v.safeParse(SettingsJson, draft.json))
+  const edit = $derived(editedConfig(draft.edit, config))
+  const dirty = $derived(edit !== undefined && edit.json !== edit.base.json)
+  const memoDirty = $derived(edit !== undefined && edit.comment !== '')
+  const parsed = $derived(v.safeParse(SettingsJson, edit?.json))
   const settings = $derived(parsed.success ? parsed.output : undefined)
   const jsonError = $derived.by(() => {
-    if (!draft.base) return undefined
+    if (!edit) return undefined
     if (!parsed.success) return parsed.issues[0].message
     const prompt = parsed.output.systemPrompt
     if (typeof prompt !== 'string') return 'systemPrompt に指示文を入力してください。'
@@ -141,15 +121,19 @@
       return `指示は${SYSTEM_PROMPT_MAX_LENGTH.toLocaleString('ja-JP')}文字以内にしてください。`
     return undefined
   })
+  const commentError = $derived(edit && issueOf(ConfigComment, edit.comment))
+  const stale = $derived(
+    edit !== undefined && config !== undefined && edit.base.version !== config.version,
+  )
+
+  function editConfig(change: { json: string } | { comment: string }): void {
+    if (edit) draft.edit = { ...edit, ...change }
+  }
 
   function changePrompt(systemPrompt: string): void {
     if (!settings || settings.systemPrompt === systemPrompt) return
-    draft.json = JSON.stringify({ ...settings, systemPrompt }, null, 2)
+    editConfig({ json: JSON.stringify({ ...settings, systemPrompt }, null, 2) })
   }
-  const commentError = $derived(issueOf(ConfigComment, draft.comment))
-  const stale = $derived(
-    draft.base !== undefined && config !== undefined && draft.base.version !== config.version,
-  )
 
   function identityOf({ kind, avatar: saved }: AgentSummary, choice?: AvatarChoice) {
     const main = mainAgentOf(registryRows ?? [], loaded.current?.mainAgentId) === agentId
@@ -178,8 +162,8 @@
 
   async function rename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    const displayName = nextName
-    if (name.saving || !displayName || displayNameError) return
+    const next = nextName
+    if (name.saving || !next || displayNameError) return
     const target = agentId
     name.saving = true
     try {
@@ -189,11 +173,13 @@
           refused: '名前を変更できませんでした',
           unknown: '名前を変更できたか分かりません',
         },
-        () => renameAgent({ agentId: target, displayName }),
+        () => renameAgent({ agentId: target, displayName: next }),
       )
       await onchanged(target)
-      const current = newestAgent(agent, receipt)
-      if (current) loadName(current.displayName, receipt !== undefined)
+      if (receipt) {
+        name.renamed = receipt
+        if (savedName !== undefined) names.current = reconcileName(savedName, undefined)
+      }
     } finally {
       name.saving = false
     }
@@ -205,8 +191,7 @@
       await configReads.refresh(agentId)
       if (!loaded.error) {
         writes.discard()
-        draft.base = undefined
-        draft.comment = ''
+        draft.edit = undefined
       }
     } finally {
       draft.reloading = false
@@ -214,14 +199,14 @@
   }
 
   async function save(): Promise<void> {
-    if (!draft.base || jsonError || commentError) return
+    if (!edit || jsonError || commentError) return
     draft.saving = true
     try {
       const inputs = {
         agentId,
-        expectedVersion: draft.base.version,
-        settingsJson: draft.json,
-        ...(draft.comment.trim() ? { comment: draft.comment.trim() } : {}),
+        expectedVersion: edit.base.version,
+        settingsJson: edit.json,
+        ...(edit.comment.trim() ? { comment: edit.comment.trim() } : {}),
       }
       const outcome = await reportConfigWrite(
         () => writeConfig({ requestId: writes.for(inputs), ...inputs }),
@@ -229,8 +214,7 @@
       )
       if (outcome !== 'unknown') writes.done(inputs)
       if (outcome === 'done') {
-        draft.base = undefined
-        draft.comment = ''
+        draft.edit = undefined
       }
     } finally {
       draft.saving = false
@@ -312,7 +296,7 @@
           <div class="flex items-center gap-2">
             <Input
               name="displayName"
-              bind:value={name.displayName}
+              bind:value={() => displayName, editName}
               required
               autocomplete="off"
               maxlength={DISPLAY_NAME_MAX_LENGTH}
@@ -331,13 +315,13 @@
         </Field.Root>
       </form>
 
-      {@const appliedPreset = config.settings.preset}
-      {@const currentPreset = appliedPreset
-        ? presets.find((item) => item.id === appliedPreset.id)
-        : undefined}
+      {const appliedPreset = $derived(config.settings.preset)}
+      {const currentPreset = $derived(
+        appliedPreset ? presets.find((item) => item.id === appliedPreset.id) : undefined,
+      )}
       {#if currentPreset}
-        {@const preset = currentPreset}
-        {@const hasUpdate = (appliedPreset?.version ?? 0) < preset.version}
+        {const preset = $derived(currentPreset)}
+        {const hasUpdate = $derived((appliedPreset?.version ?? 0) < preset.version)}
         <section class="flex flex-col gap-2">
           <div class="flex items-center gap-2">
             <Sparkles class="size-4" aria-hidden="true" strokeWidth={1.75} />
@@ -378,7 +362,7 @@
 
       <Card.Root>
         <Card.Header>
-          <Card.Title>設定（バージョン {draft.base?.version ?? config.version}）</Card.Title>
+          <Card.Title>設定（バージョン {edit?.base.version ?? config.version}）</Card.Title>
           <Card.Description>
             {agent.pending
               ? `バージョン ${agent.desiredVersion} の適用待ち（今はバージョン ${agent.appliedVersion} で動作中）`
@@ -390,12 +374,13 @@
             <Callout.Root>
               <Callout.Title>設定がバージョン {config.version} に更新されています</Callout.Title>
               <Callout.Description>
-                編集中の内容はバージョン {draft.base?.version} をもとにしています。読み込み直すと最新の設定に置き換わります。
+                編集中の内容はバージョン
+                {edit?.base.version} をもとにしています。読み込み直すと最新の設定に置き換わります。
               </Callout.Description>
             </Callout.Root>
           {/if}
-          {#if draft.base}
-            {@const advanced = draft.advanced || !settings}
+          {#if edit}
+            {const advanced = $derived(draft.advanced || !settings)}
             <Field.Root invalid={jsonError !== undefined}>
               <div class="flex flex-wrap items-center justify-between gap-1">
                 <Field.Label>{advanced ? '設定（JSON）' : 'エージェントへの指示'}</Field.Label>
@@ -412,7 +397,7 @@
               {#if advanced}
                 <Textarea
                   class="mono-sm max-h-[60dvh] min-h-48 scrollbar-thin"
-                  bind:value={draft.json}
+                  bind:value={() => edit?.json ?? '', (json) => editConfig({ json })}
                   spellcheck={false}
                   readonly={draft.saving || draft.reloading}
                 />
@@ -433,7 +418,7 @@
             <Input
               name="comment"
               placeholder="変更した理由など（任意）"
-              bind:value={draft.comment}
+              bind:value={() => edit?.comment ?? '', (comment) => editConfig({ comment })}
               maxlength={CONFIG_COMMENT_MAX_LENGTH}
               readonly={draft.saving || draft.reloading}
             />
@@ -442,11 +427,13 @@
           <div class="flex flex-wrap gap-2">
             <Button
               class="max-sm:whitespace-normal"
-              disabled={!dirty ||
+              disabled={
+                !dirty ||
                 jsonError !== undefined ||
                 commentError !== undefined ||
                 draft.saving ||
-                draft.reloading}
+                draft.reloading
+              }
               onclick={() => void save()}
             >
               新しいバージョンとして保存
@@ -487,7 +474,7 @@
       </Card.Root>
 
       {#if draft.rollback}
-        {@const retry = draft.rollback}
+        {const retry = $derived(draft.rollback)}
         <Callout.Root variant="destructive">
           <Callout.Title>バージョン {retry.toVersion} の内容に戻せたか分かりません</Callout.Title>
           <Callout.Description>通信が途切れ、結果を受け取れませんでした。</Callout.Description>
@@ -557,12 +544,13 @@
         {/each}
       </Table.Records>
       {#if agent.kind === 'working' && registryRows}
-        {@const saved = identityOf(agent)}
-        {@const identity = identityOf(agent, avatar.choice)}
-        {@const changed =
+        {const saved = $derived(identityOf(agent))}
+        {const identity = $derived(identityOf(agent, avatar.choice))}
+        {const changed = $derived(
           identity.color !== saved.color ||
-          identity.plumage !== saved.plumage ||
-          identity.accessory !== saved.accessory}
+            identity.plumage !== saved.plumage ||
+            identity.accessory !== saved.accessory,
+        )}
         <Card.Root>
           <Card.Header>
             <Card.Title>アバター</Card.Title>
@@ -604,7 +592,7 @@
         }
       >
         {#if restore}
-          {@const { from, to, changes } = restore}
+          {const { from, to, changes } = $derived(restore)}
           <AlertDialog.Content>
             <AlertDialog.Header>
               <AlertDialog.Title>バージョン {to} の設定に戻しますか？</AlertDialog.Title>

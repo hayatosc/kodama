@@ -49,7 +49,7 @@
       props.class,
     )}
   >
-    <span class="sr-only">あなた: </span>{@render props.children()}
+    <span class="sr-only">あなた:</span>{@render props.children()}
   </div>
 {:else if props.role === 'thinking'}
   <div

@@ -90,12 +90,12 @@
       <span aria-hidden="true" class="size-2 rounded-full bg-running"></span>実行中
     </Badge>
     <Badge>
-      <span aria-hidden="true" class="size-2 rounded-full border border-muted-foreground"
-      ></span>待機中
+      <span aria-hidden="true" class="size-2 rounded-full border border-muted-foreground"></span
+      >待機中
     </Badge>
     <Badge>
-      <span aria-hidden="true" class="size-2 rounded-xs border border-muted-foreground"
-      ></span>一時停止
+      <span aria-hidden="true" class="size-2 rounded-xs border border-muted-foreground"></span
+      >一時停止
     </Badge>
   </div>
 </Story>

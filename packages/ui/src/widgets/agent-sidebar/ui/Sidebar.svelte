@@ -102,7 +102,12 @@
 
   const manageable = $derived(new Set(summaries?.map((agent) => agent.agentId)))
   const pageSize = 30
-  let searchLimit = $state(pageSize)
+  const needle = $derived(searchKey(query))
+  let searchLimit = $derived.by(() => {
+    void needle
+    void searchOpen
+    return pageSize
+  })
 
   function limitFor(id: SidebarGroup): number {
     return searchOpen ? searchLimit : (view.limits[id] ?? pageSize)
@@ -124,7 +129,6 @@
     agents.find((agent) => agent.kind === 'working' && agent.agentId === mainAgentId),
   )
   const otherAgents = $derived(sortAgents(agents.filter((agent) => agent !== main)))
-  const needle = $derived(searchKey(query))
   const shownMain = $derived(searchOpen ? undefined : main)
   const visibleRows = $derived.by(() => {
     const rows = searchOpen && main ? [main, ...otherAgents] : otherAgents
@@ -141,7 +145,6 @@
   watch(
     () => [needle, searchOpen],
     () => {
-      searchLimit = pageSize
       const top = searchOpen ? 0 : view.top
       void tick().then(() => results?.scrollTo({ top }))
     },
@@ -282,7 +285,7 @@
     )}
   >
     {#each groups as group (group.id)}
-      {@const limit = limitFor(group.id)}
+      {const limit = $derived(limitFor(group.id))}
       <section aria-label={searchOpen ? '検索結果' : group.label} class="mt-3 first:mt-0">
         {#if !searchOpen}
           <h3 class="flex items-center gap-2 px-3 py-1 text-xs font-semibold text-muted-foreground">

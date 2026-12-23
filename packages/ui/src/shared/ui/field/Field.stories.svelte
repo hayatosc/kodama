@@ -129,7 +129,13 @@
   <Field.Set class="w-80 max-w-full">
     <Field.Legend id="plan-legend">プラン</Field.Legend>
     <RadioGroup.Root bind:value={plan} name="plan" aria-labelledby="plan-legend" class="gap-1">
-      {#each [{ value: 'free', label: '無料', note: 'エージェント 1 体まで' }, { value: 'pro', label: 'プロ', note: 'エージェント 10 体まで' }, { value: 'team', label: 'チーム', note: 'メンバーと共有できます' }] as option (option.value)}
+      {#each
+        [
+          { value: 'free', label: '無料', note: 'エージェント 1 体まで' },
+          { value: 'pro', label: 'プロ', note: 'エージェント 10 体まで' },
+          { value: 'team', label: 'チーム', note: 'メンバーと共有できます' },
+        ] as option (option.value)
+      }
         <Field.Root orientation="horizontal">
           <RadioGroup.Item value={option.value} />
           <Field.Content>

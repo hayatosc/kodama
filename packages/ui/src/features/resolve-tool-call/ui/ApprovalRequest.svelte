@@ -121,9 +121,8 @@
   {#snippet argumentsBlock()}
     <pre
       {@attach focusableWhileScrolling}
-      class="mono-sm m-0 max-h-44 scrollbar-thin overflow-auto overscroll-contain rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap">{formatArguments(
-        call.argumentsJson,
-      )}</pre>
+      class="mono-sm m-0 max-h-44 scrollbar-thin overflow-auto overscroll-contain rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap"
+      >{formatArguments(call.argumentsJson)}</pre>
   {/snippet}
   {#if message !== undefined}
     <div class="min-w-0 rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere">
@@ -215,7 +214,8 @@
     {/if}
     <div class="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
       <span class="me-auto text-xs text-muted-foreground">
-        承認期限 <time datetime={new Date(call.expiresAt).toISOString()}>
+        承認期限
+        <time datetime={new Date(call.expiresAt).toISOString()}>
           {formatDeadline(call.expiresAt)}
         </time>
       </span>
@@ -229,7 +229,8 @@
           void decide('approve', {
             ...(creating && { agentPermissions: permissions, agentAvatar }),
             ...(call.grantTarget && { scope }),
-          })}
+          })
+        }
       >
         {deciding === 'approve' ? '承認中…' : '承認'}
       </Button>

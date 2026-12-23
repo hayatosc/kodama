@@ -9,12 +9,14 @@ export function createAgentEventStream(
   onEvent: (agentId: string, event: AgentEvent) => void,
 ) {
   const snapshots = new SvelteSet<string>()
-  let disconnected = $state(false)
+  let disconnected = $derived.by(() => {
+    void getStreamKey()
+    return false
+  })
   let recoverStream: (() => void) | undefined
 
   watch(getStreamKey, (key) => {
     snapshots.clear()
-    disconnected = false
     if (!key) return
     let source: EventSource | undefined
     let retry: ReturnType<typeof setTimeout> | undefined

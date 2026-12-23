@@ -52,7 +52,8 @@
         toast('アップロードが完了しました', {
           description: 'report.pdf を「資料」フォルダに追加しました',
           variant: 'success',
-        })}
+        })
+      }
     >
       成功
     </Button>
@@ -62,7 +63,8 @@
         toast('送信できませんでした', {
           description: 'ネットワークに接続してから、もう一度お試しください',
           variant: 'destructive',
-        })}
+        })
+      }
     >
       エラー
     </Button>
@@ -88,7 +90,8 @@
       onclick={() =>
         toast('スレッドをアーカイブしました', {
           action: { label: '元に戻す', onclick: undo },
-        })}
+        })
+      }
     >
       アーカイブ
     </Button>

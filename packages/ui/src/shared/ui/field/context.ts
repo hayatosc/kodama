@@ -1,6 +1,4 @@
-import { getContext, setContext } from 'svelte'
-
-const key = Symbol('field')
+import { createContext } from 'svelte'
 
 type FieldState = {
   readonly id: string
@@ -9,12 +7,11 @@ type FieldState = {
   erred: boolean
 }
 
-export function setFieldState(state: FieldState): void {
-  setContext(key, state)
-}
+const [getState, setFieldState, hasState] = createContext<FieldState>()
+export { setFieldState }
 
 export function getFieldState(): FieldState | undefined {
-  return getContext<FieldState | undefined>(key)
+  return hasState() ? getState() : undefined
 }
 
 type FieldControlAttributes = {

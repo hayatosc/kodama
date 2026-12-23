@@ -67,10 +67,10 @@
 </script>
 
 {#snippet row(item: ActivityItem)}
-  {@const Icon = iconOf(item)}
-  {@const state = item.status ?? item.outcome}
-  {@const date = new Date(item.at)}
-  {@const today = formatActivityDay(item.at, now)}
+  {const Icon = $derived(iconOf(item))}
+  {const state = $derived(item.status ?? item.outcome)}
+  {const date = $derived(new Date(item.at))}
+  {const today = $derived(formatActivityDay(item.at, now))}
   <span
     aria-hidden="true"
     class={cn(
@@ -117,7 +117,7 @@
       <h4 class={cn('px-1 pb-1 text-sm font-semibold', index > 0 && 'pt-3')}>{label}</h4>
       <ol class="m-0 list-none p-0">
         {#each rows as item (item.id)}
-          {@const key = item.entryKey}
+          {const key = $derived(item.entryKey)}
           <li data-source={item.source}>
             {#if key && onrequest}
               <button

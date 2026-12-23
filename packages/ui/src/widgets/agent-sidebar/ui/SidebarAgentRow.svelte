@@ -93,9 +93,7 @@
     <Badge
       class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground @max-[14rem]/sidebar:self-start"
     >
-      <span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span class="sr-only">
-        件
-      </span>
+      <span class="sr-only">未読</span>{formatUnread(agent.unread)}<span class="sr-only">件</span>
     </Badge>
   {:else}
     <time datetime={agent.latestAt} class="shrink-0 text-xs text-muted-foreground">
@@ -138,7 +136,7 @@
     <span class="col-span-2 block truncate text-sm" title={agent.latest}>
       {#if agent.awaitingReply && !grouped}
         <span class="font-semibold text-running">確認待ち</span>
-        {#if agent.latest}<span class="text-muted-foreground"> · {agent.latest}</span>{/if}
+        {#if agent.latest}<span class="text-muted-foreground">· {agent.latest}</span>{/if}
       {:else}
         <AgentStatusLine status={agent.status} latest={agent.latest} compact={!main} />
       {/if}

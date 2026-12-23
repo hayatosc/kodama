@@ -109,16 +109,17 @@
     (visible) => (visible ? onmemoryopen?.() : undefined),
   )
 
-  let query = $state('')
+  let query = $derived.by(() => {
+    void agentId
+    return ''
+  })
   let memorySearch: HTMLInputElement | null = $state(null)
-  let renaming = $state(false)
-  let renameDraft = $state('')
-  let savingIdentity = $state<string>()
-  const renameSaving = $derived(savingIdentity !== undefined)
   let renameInput: HTMLInputElement | null = $state(null)
   let renameButton: HTMLButtonElement | null = $state(null)
-  let renameSession = 0
-  let allTasks = $state(false)
+  let allTasks = $derived.by(() => {
+    void agentId
+    return false
+  })
   let content: HTMLDivElement | undefined = $state()
   const short = new MediaQuery('(height < 34rem)')
   const compactHeader = $derived(sheet || short.current)
@@ -128,14 +129,6 @@
     'min-w-0 flex-1 justify-center px-1 pointer-coarse:h-10 data-[state=active]:bg-background data-[state=active]:shadow-sm data-[state=active]:after:border-0'
 
   watch(
-    () => agentId,
-    () => {
-      query = ''
-      allTasks = false
-    },
-  )
-
-  watch(
     () => [agentId, tab],
     () => {
       content?.scrollTo({ top: 0 })
@@ -143,30 +136,29 @@
   )
 
   const agentDisplayName = $derived(agent.displayName)
-  const agentIdentityKey = $derived(`${agentId}\u0000${agent.displayName}`)
+  const visible = $derived(presentation === 'inline' || open)
 
-  function clearRename(): void {
-    renameSession += 1
-    renaming = false
-    savingIdentity = undefined
+  function renameFrom(from: string) {
+    const started = $state<{ from: string; displayName: string; saving?: string | undefined }>({
+      from,
+      displayName: from,
+    })
+    return started
   }
 
-  watch(
-    () => agentIdentityKey,
-    (identity) => {
-      if (identity !== savingIdentity) clearRename()
-    },
+  let started = $derived.by((): ReturnType<typeof renameFrom> | undefined => {
+    void agentId
+    void visible
+    return undefined
+  })
+  const rename = $derived(
+    started && [started.from, started.saving].includes(agentDisplayName) ? started : undefined,
   )
-  watch(
-    () => open,
-    (visible) => {
-      if (!visible && presentation !== 'inline') clearRename()
-    },
-  )
+  const renameSaving = $derived(rename?.saving !== undefined)
 
   async function focusEditor(select = false): Promise<void> {
     await tick()
-    const input = renaming ? renameInput : memorySearch
+    const input = rename ? renameInput : memorySearch
     if (!input || (!select && input === document.activeElement)) return
     input.focus()
     if (select) input.select()
@@ -176,42 +168,39 @@
   watch(
     () => [presentation, compactHeader],
     () => {
-      if (open && (renaming || (tab === 'memory' && query))) void focusEditor()
+      if (open && (rename || (tab === 'memory' && query))) void focusEditor()
     },
   )
 
   function startRename(): void {
     if (!onrename) return
-    renameSession += 1
-    savingIdentity = undefined
-    renameDraft = agentDisplayName
-    renaming = true
+    started = renameFrom(agentDisplayName)
     void focusEditor(true)
   }
 
   async function cancelRename(): Promise<void> {
     if (renameSaving) return
-    clearRename()
+    started = undefined
     await tick()
     renameButton?.focus()
   }
 
   async function submitRename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    if (!onrename || renameSaving) return
-    const trimmed = renameDraft.trim()
+    const current = rename
+    if (!onrename || !current || current.saving !== undefined) return
+    const trimmed = current.displayName.trim()
     if (!trimmed || trimmed === agentDisplayName) return
-    const currentSession = renameSession
-    savingIdentity = `${agentId}\u0000${trimmed}`
+    current.saving = trimmed
     try {
       const ok = await onrename(trimmed)
-      if (ok && renameSession === currentSession) {
-        renaming = false
+      if (ok && started === current) {
+        started = undefined
         await tick()
         renameButton?.focus()
       }
     } finally {
-      if (renameSession === currentSession) savingIdentity = undefined
+      current.saving = undefined
     }
   }
 
@@ -265,14 +254,14 @@
     )}
   >
     {#snippet nameDisplay(centered: boolean)}
-      {#if renaming}
+      {#if rename}
         <form
           class={cn('flex items-center gap-1', centered ? 'w-full justify-center px-2' : 'w-full')}
           onsubmit={submitRename}
         >
           <Input
             bind:ref={renameInput}
-            bind:value={renameDraft}
+            bind:value={rename.displayName}
             aria-label="エージェント名"
             class="min-w-0 flex-1 text-sm pointer-coarse:text-base"
             autocomplete="off"
@@ -291,9 +280,11 @@
             size="icon-sm"
             class="shrink-0 rounded-full pointer-coarse:size-11"
             aria-label="名前を保存"
-            disabled={renameSaving ||
-              !renameDraft.trim() ||
-              renameDraft.trim() === agentDisplayName}
+            disabled={
+              renameSaving ||
+              !rename.displayName.trim() ||
+              rename.displayName.trim() === agentDisplayName
+            }
           >
             <Check class="size-4" aria-hidden="true" strokeWidth={1.75} />
           </Button>
@@ -331,7 +322,7 @@
 
     {#if compactHeader}
       <div class="mx-4 flex min-h-15 shrink-0 items-center gap-3 pt-1">
-        {#if renaming}
+        {#if rename}
           {@render nameDisplay(false)}
         {:else}
           <AgentAvatar {...agent.avatar} size={56} />

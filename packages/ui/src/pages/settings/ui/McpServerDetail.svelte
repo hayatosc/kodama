@@ -1,6 +1,5 @@
 <script lang="ts">
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
-  import { watch } from '#shared/lib/effects/index.js'
   import {
     formatMcpRejection,
     mcpConnectionStatus,
@@ -9,6 +8,7 @@
     MCP_CREDENTIAL_KIND_WORDS,
     type McpServerCredential,
   } from '#shared/lib/mcp.js'
+  import { reconciled } from '#shared/lib/reconciled.svelte.js'
   import { searchKey } from '#shared/lib/search.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -30,6 +30,13 @@
   } from '../api/settings.remote.js'
   import { formatTime } from '../model/admin.js'
   import { toastMcpFailure } from '../model/feedback.js'
+  import {
+    reconcileServerEdits,
+    sameTools,
+    selectableTools,
+    type ServerMeta,
+    type ToolSelection,
+  } from '../model/mcp-server-edits.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import CredentialStatus from './CredentialStatus.svelte'
   import McpConnectDialog from './McpConnectDialog.svelte'
@@ -52,88 +59,62 @@
   const detail = $derived(mcpServerDetail(serverId))
   const catalog = mcpCatalog()
 
-  let editName = $state('')
-  let editEndpoint = $state('')
-  let selectedToolIds: string[] = $state([])
-  let allowWrite = $state(false)
-  let toolQuery = $state('')
-  let syncedSignature = ''
+  const saved = $derived(detail.current)
+  const edits = reconciled(() => saved, reconcileServerEdits)
+  const editsKey = $derived(edits.current?.key)
+  let connectOpen = $derived.by(() => {
+    void editsKey
+    return false
+  })
+  let confirmMove = $derived.by(() => {
+    void editsKey
+    return false
+  })
+  let toolQuery = $derived.by(() => {
+    void editsKey
+    return ''
+  })
+  let toolSyncFailed = $derived.by(() => {
+    void editsKey
+    return false
+  })
 
-  let connectOpen = $state(false)
+  const meta = $derived(edits.current?.meta.value ?? { name: '', endpoint: '' })
+  const selection = $derived(edits.current?.tools.value ?? { ids: [], write: false })
+  const selectableToolIds = $derived(selectableTools(saved?.tools ?? []))
+
+  function editMeta(change: Partial<ServerMeta>): void {
+    const current = edits.current
+    if (!current) return
+    edits.current = { ...current, meta: { ...current.meta, value: { ...meta, ...change } } }
+  }
+
+  function editTools(change: Partial<ToolSelection>): void {
+    const current = edits.current
+    if (!current) return
+    edits.current = { ...current, tools: { ...current.tools, value: { ...selection, ...change } } }
+  }
+
   let toggling = $state(false)
   let savingMeta = $state(false)
   let removing = $state(false)
-  let confirmMove = $state(false)
-  let draftRevision = 0
   let discovering = $state(false)
   let syncingSelection = $state(false)
-  let toolSyncFailed = $state(false)
   let disconnectingId: string | undefined = $state()
 
-  // Metadata and tool drafts are tracked separately so saving or toggling one never discards
-  // unsaved edits in the other section.
-  let loadedServerId = ''
-  let baseMeta = $state.raw({ name: '', endpoint: '' })
-  const canSaveMetadata = $derived(
-    !savingMeta &&
+  const canSaveMetadata = $derived.by(() => {
+    const base = edits.current?.meta.base
+    const name = meta.name.trim()
+    const endpoint = meta.endpoint.trim()
+    return Boolean(
+      !savingMeta &&
       !removing &&
-      Boolean(editName.trim() && editEndpoint.trim()) &&
-      (editName.trim() !== baseMeta.name || editEndpoint.trim() !== baseMeta.endpoint),
-  )
-  let baseTools = $state.raw({ ids: '', write: false })
-
-  function sortedToolIds(ids: readonly string[]): string {
-    return [...ids].sort().join(',')
-  }
-
-  watch(
-    () => detail.current,
-    (data) => {
-      if (!data) return
-      const nextToolKey = sortedToolIds(data.enabledToolIds)
-      const sig = `${data.server.serverId}:${data.server.updatedAt}:${data.server.name}:${data.server.endpoint}:${nextToolKey}:${String(data.readOnly)}`
-      if (sig === syncedSignature) return
-      syncedSignature = sig
-
-      if (data.server.serverId !== loadedServerId || data.server.revision !== draftRevision) {
-        loadedServerId = data.server.serverId
-        draftRevision = data.server.revision
-        confirmMove = false
-        connectOpen = false
-        toolQuery = ''
-        toolSyncFailed = false
-        baseMeta = { name: data.server.name, endpoint: data.server.endpoint }
-        editName = data.server.name
-        editEndpoint = data.server.endpoint
-        baseTools = { ids: nextToolKey, write: !data.readOnly }
-        selectedToolIds = [...data.enabledToolIds]
-        allowWrite = !data.readOnly
-        return
-      }
-
-      const metaClean = editName === baseMeta.name && editEndpoint === baseMeta.endpoint
-      baseMeta = { name: data.server.name, endpoint: data.server.endpoint }
-      if (metaClean) {
-        editName = data.server.name
-        editEndpoint = data.server.endpoint
-      }
-
-      const toolsClean =
-        sortedToolIds(selectedToolIds) === baseTools.ids && allowWrite === baseTools.write
-      baseTools = { ids: nextToolKey, write: !data.readOnly }
-      if (toolsClean) {
-        selectedToolIds = [...data.enabledToolIds]
-        allowWrite = !data.readOnly
-      } else {
-        const selectableIds = new Set(
-          data.tools
-            .filter((tool) => tool.rejection === null && tool.present)
-            .map((tool) => tool.toolId),
-        )
-        selectedToolIds = selectedToolIds.filter((id) => selectableIds.has(id))
-      }
-    },
-  )
+      base &&
+      name &&
+      endpoint &&
+      (name !== base.name || endpoint !== base.endpoint),
+    )
+  })
 
   async function refreshAll(): Promise<void> {
     await Promise.all([mcpDetailReads.refresh(serverId), mcpCatalogReads.refresh()])
@@ -195,25 +176,24 @@
   function submitMetadata(event: SubmitEvent): void {
     event.preventDefault()
     if (!canSaveMetadata) return
-    if (editEndpoint.trim() !== baseMeta.endpoint) confirmMove = true
+    if (meta.endpoint.trim() !== edits.current?.meta.base.endpoint) confirmMove = true
     else void saveMetadata()
   }
 
   async function saveMetadata(): Promise<void> {
-    if (!canSaveMetadata) return
+    if (!saved || !canSaveMetadata) return
     const targetServerId = serverId
     savingMeta = true
     try {
       const updated = await updateMcpServer({
         serverId: targetServerId,
-        expectedRevision: draftRevision,
-        name: editName.trim(),
-        endpoint: editEndpoint.trim(),
+        expectedRevision: saved.server.revision,
+        name: meta.name.trim(),
+        endpoint: meta.endpoint.trim(),
       })
-      if (serverId === targetServerId) {
-        baseMeta = { name: updated.name, endpoint: updated.endpoint }
-        editName = updated.name
-        editEndpoint = updated.endpoint
+      if (serverId === targetServerId && edits.current) {
+        const value = { name: updated.name, endpoint: updated.endpoint }
+        edits.current = { ...edits.current, meta: { base: value, value } }
       }
       await refreshAll()
       await onchanged()
@@ -293,13 +273,12 @@
       const result = await syncMcpServer({
         serverId: targetServerId,
         discover: false,
-        toolIds: selectedToolIds,
-        readOnly: !allowWrite,
+        toolIds: selection.ids,
+        readOnly: !selection.write,
       })
-      if (serverId === targetServerId) {
-        baseTools = { ids: sortedToolIds(result.enabledToolIds), write: !result.readOnly }
-        selectedToolIds = [...result.enabledToolIds]
-        allowWrite = !result.readOnly
+      if (serverId === targetServerId && edits.current) {
+        const value = { ids: [...result.enabledToolIds], write: !result.readOnly }
+        edits.current = { ...edits.current, tools: { base: value, value } }
         toolSyncFailed = result.failedAgents > 0
       }
       await refreshAll()
@@ -375,30 +354,25 @@
   }
 
   function toggleTool(toolId: string, checked: boolean): void {
-    if (checked) {
-      if (!selectedToolIds.includes(toolId)) selectedToolIds = [...selectedToolIds, toolId]
-    } else {
-      selectedToolIds = selectedToolIds.filter((id) => id !== toolId)
-    }
+    const others = selection.ids.filter((id) => id !== toolId)
+    editTools({ ids: checked ? [...others, toolId] : others })
   }
 
   const toolsChanged = $derived(
-    sortedToolIds(selectedToolIds) !== baseTools.ids || allowWrite !== baseTools.write,
+    edits.current !== undefined && !sameTools(selection, edits.current.tools.base),
   )
   const toolNeedle = $derived(searchKey(toolQuery))
   const shownTools = $derived(
     (detail.current?.tools ?? []).filter((tool) => searchKey(tool.remoteName).includes(toolNeedle)),
   )
-  const shownToolIds = $derived(
-    shownTools.filter((tool) => !tool.rejection && tool.present).map((tool) => tool.toolId),
-  )
+  const shownToolIds = $derived(selectableTools(shownTools))
 
   function selectShown(): void {
-    selectedToolIds = [...new Set([...selectedToolIds, ...shownToolIds])]
+    editTools({ ids: [...new Set([...selection.ids, ...shownToolIds])] })
   }
 
   function clearShown(): void {
-    selectedToolIds = selectedToolIds.filter((id) => !shownToolIds.includes(id))
+    editTools({ ids: selection.ids.filter((id) => !shownToolIds.includes(id)) })
   }
 
   async function handleConnected(): Promise<void> {
@@ -415,11 +389,10 @@
       onretry={() => mcpDetailReads.refresh(serverId)}
     />
   {:else if detail.current}
-    {@const data = detail.current}
-    {@const server = data.server}
-    {@const status = mcpConnectionStatus(data.credentials)}
-    {@const connectionLabel = status === 'unconnected' ? '接続' : '再接続'}
-    {@const selectableTools = data.tools.filter((t) => !t.rejection && t.present)}
+    {const data = $derived(detail.current)}
+    {const server = $derived(data.server)}
+    {const status = $derived(mcpConnectionStatus(data.credentials))}
+    {const connectionLabel = $derived(status === 'unconnected' ? '接続' : '再接続')}
 
     <header class="flex flex-wrap items-start justify-between gap-4">
       <McpServerIdentity {server} {status} />
@@ -447,8 +420,8 @@
         <form class="flex flex-col gap-4 @xl:flex-row @xl:items-end" onsubmit={submitMetadata}>
           <McpServerFields
             editing
-            bind:name={editName}
-            bind:endpoint={editEndpoint}
+            bind:name={() => meta.name, (name) => editMeta({ name })}
+            bind:endpoint={() => meta.endpoint, (endpoint) => editMeta({ endpoint })}
             readonly={savingMeta}
           />
           <Button type="submit" variant="secondary" disabled={!canSaveMetadata}>
@@ -460,7 +433,9 @@
             <AlertDialog.Header>
               <AlertDialog.Title>接続先を変更しますか？</AlertDialog.Title>
               <AlertDialog.Description>
-                接続先を {editEndpoint.trim()} に変更すると、以前の認証情報とツールの割り当てが削除されます。変更後は再接続してください。
+                接続先を
+                {meta.endpoint.trim()}
+                に変更すると、以前の認証情報とツールの割り当てが削除されます。変更後は再接続してください。
               </AlertDialog.Description>
             </AlertDialog.Header>
             <AlertDialog.Footer>
@@ -538,7 +513,9 @@
                             「{server.name}」の認証を切断しますか？
                           </AlertDialog.Title>
                           <AlertDialog.Description>
-                            この認証情報を使うエージェントは「{server.name}」のツールを使えなくなります。もう一度使うには接続し直してください。
+                            この認証情報を使うエージェントは「{
+                              server.name
+                            }」のツールを使えなくなります。もう一度使うには接続し直してください。
                           </AlertDialog.Description>
                         </AlertDialog.Header>
                         <AlertDialog.Footer>
@@ -599,8 +576,8 @@
             <SettingsList.SwitchRow
               label="書き込み操作を許可"
               hint="オフにすると、すべてのエージェントが読み取り専用になります。"
-              bind:checked={allowWrite}
-              disabled={syncingSelection || selectableTools.length === 0}
+              bind:checked={() => selection.write, (write) => editTools({ write })}
+              disabled={syncingSelection || selectableToolIds.length === 0}
             />
           </SettingsList.Root>
 
@@ -624,8 +601,8 @@
               </Table.Record>
             {/if}
             {#each shownTools as tool (tool.toolId)}
-              {@const selectable = !tool.rejection && tool.present}
-              {@const isChecked = selectable && selectedToolIds.includes(tool.toolId)}
+              {const selectable = $derived(!tool.rejection && tool.present)}
+              {const isChecked = $derived(selectable && selection.ids.includes(tool.toolId))}
               <Table.Record>
                 <Table.RecordCell kind="title">
                   <label
@@ -670,21 +647,24 @@
                 type="button"
                 size="sm"
                 variant="ghost"
-                disabled={!shownToolIds.some((id) => selectedToolIds.includes(id)) ||
-                  syncingSelection}
+                disabled={
+                  !shownToolIds.some((id) => selection.ids.includes(id)) || syncingSelection
+                }
                 onclick={clearShown}
               >
                 {toolNeedle ? '表示中を解除' : 'すべて解除'}
               </Button>
               <span class="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                {selectedToolIds.length} / {selectableTools.length} 件を選択中
+                {selection.ids.length} / {selectableToolIds.length} 件を選択中
               </span>
             </div>
             <Button
               type="button"
-              disabled={(!toolsChanged && !toolSyncFailed && server.syncEnabled) ||
+              disabled={
+                (!toolsChanged && !toolSyncFailed && server.syncEnabled) ||
                 syncingSelection ||
-                discovering}
+                discovering
+              }
               onclick={() => void submitToolSync()}
             >
               {syncingSelection ? '反映中…' : '変更を反映'}
@@ -709,7 +689,8 @@
           <AlertDialog.Header>
             <AlertDialog.Title>「{server.name}」を削除しますか？</AlertDialog.Title>
             <AlertDialog.Description>
-              {server.endpoint} の登録、保存済みの認証情報、全エージェントへのツール割り当てを削除します。元に戻せません。外部サービス側の認可は別途取り消してください。
+              {server.endpoint}
+              の登録、保存済みの認証情報、全エージェントへのツール割り当てを削除します。元に戻せません。外部サービス側の認可は別途取り消してください。
             </AlertDialog.Description>
           </AlertDialog.Header>
           <AlertDialog.Footer>

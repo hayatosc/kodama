@@ -7,7 +7,7 @@ import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
 import { toast } from '#shared/ui/toast/index.js'
 import { cancelRun, sendInput, uploadAttachment, wasWithdrawn } from '../api/workspace.remote.js'
-import { readDrafts, writeDrafts } from './draft-storage.js'
+import { createDrafts } from './drafts.svelte.js'
 import { createOutbox, type Outgoing } from './outbox.js'
 import { createOutgoing, shownQueue } from './outgoing.svelte.js'
 import {
@@ -30,15 +30,15 @@ export interface WorkspaceComposerDeps {
 }
 
 export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
-  let drafts: Record<string, string> = $state({})
+  const drafts = createDrafts()
   const draft = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
-    return agentId ? (drafts[agentId] ?? '') : ''
+    return agentId ? drafts.of(agentId) : ''
   })
 
   function setDraft(text: string): void {
     const agentId = deps.getCurrentAgentId()
-    if (agentId) drafts[agentId] = text
+    if (agentId) drafts.set(agentId, text)
   }
 
   const files = new SvelteMap<string, DraftFile[]>()
@@ -188,26 +188,17 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
 
   let retrying: string[] = $state.raw<string[]>([])
   const renewals = new Map<string, string>()
-  let storageReady = $state(false)
   const reconciled = new SvelteSet<string>()
 
   useMount(() => {
     outgoing.load()
-    drafts = { ...readDrafts(), ...drafts }
-    storageReady = true
+    drafts.load()
   })
-
-  watch(
-    () => (storageReady ? { ...drafts } : undefined),
-    (stored) => {
-      if (stored) writeDrafts(stored)
-    },
-  )
 
   watch(
     () => {
       const agentId = deps.getCurrentAgentId()
-      return storageReady && agentId && deps.live.live(agentId).loaded ? agentId : undefined
+      return agentId && deps.live.live(agentId).loaded ? agentId : undefined
     },
     (id) => {
       if (!id || reconciled.has(id)) return
@@ -327,8 +318,8 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       outgoing.all.find((item) => item.requestId === requestId)?.attachments ?? attachments
     outgoing.remove(requestId)
     caughtUp()
-    if (!(drafts[agentId] ?? '').trim() && !files.get(agentId)?.length) {
-      drafts[agentId] = text
+    if (!drafts.of(agentId).trim() && !files.get(agentId)?.length) {
+      drafts.set(agentId, text)
       if (saved.length) files.set(agentId, saved)
     } else
       unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy, attachments: saved }]

@@ -43,8 +43,9 @@
       bind:checked
       {disabled}
       aria-labelledby={`${id}-label`}
-      aria-describedby={[hint && `${id}-hint`, badge && `${id}-badge`].filter(Boolean).join(' ') ||
-        undefined}
+      aria-describedby={
+        [hint && `${id}-hint`, badge && `${id}-badge`].filter(Boolean).join(' ') || undefined
+      }
     />
   </label>
   {#if children && checked}

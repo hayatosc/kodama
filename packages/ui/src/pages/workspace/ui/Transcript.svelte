@@ -24,6 +24,7 @@
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
+  import { reconciled } from '#shared/lib/reconciled.svelte.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
@@ -154,15 +155,19 @@
   const shown = $derived(
     withoutSupersededAttempts(items.filter((item) => !approvalRows.hidden.has(item.key))),
   )
-  let backlog = $state(Infinity)
-  const older = $derived(Math.min(backlog, Math.max(0, shown.length - FIRST_ITEMS)))
+  const excess = $derived(Math.max(0, shown.length - FIRST_ITEMS))
+  const backlog = reconciled(
+    () => (live.loaded ? excess : undefined),
+    (count, kept: number | undefined) => Math.min(kept ?? Infinity, count),
+  )
+  const older = $derived(Math.min(backlog.current ?? Infinity, excess))
   let root: HTMLDivElement | undefined
 
   function renderOlder(count: number): void {
     const anchor = root?.firstElementChild
     const scroller = root?.closest('[role="region"]')
     const top = anchor?.getBoundingClientRect().top ?? 0
-    backlog = Math.max(0, older - count)
+    backlog.current = Math.max(0, older - count)
     flushSync()
     if (anchor && scroller) scroller.scrollTop += anchor.getBoundingClientRect().top - top
   }
@@ -186,14 +191,18 @@
     live.draft?.some((block) => block?.type === 'text' && block.text) ||
       items.some((item) => item.kind === 'assistant' || item.kind === 'peer'),
   )
-  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'loading' | 'failed'>()
+  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
+  let loadingFormatting = false
 
   async function loadFormatting(): Promise<void> {
-    Streamdown = 'loading'
+    if (loadingFormatting) return
+    loadingFormatting = true
     try {
       Streamdown = await loadStreamdown()
     } catch {
       Streamdown = 'failed'
+    } finally {
+      loadingFormatting = false
     }
   }
 
@@ -211,7 +220,6 @@
     () => (live.loaded ? { count: older, formatted } : undefined),
     (next) => {
       if (!next) return
-      backlog = next.count
       if (next.count === 0 || !next.formatted) return
       if (typeof requestIdleCallback === 'function') {
         const idle = requestIdleCallback(() => renderOlder(BACKFILL_ITEMS), { timeout: 500 })
@@ -391,13 +399,15 @@
       </Message>
     {:else if item.kind === 'assistant'}
       <Message role="assistant" entryKey={item.key}>
-        {#if item.plain}<p class="whitespace-pre-wrap">{item.text}</p>{:else}{@render prose(
-            item.text,
-          )}{/if}
+        {#if item.plain}
+          <p class="whitespace-pre-wrap">{item.text}</p>
+        {:else}
+          {@render prose(item.text)}
+        {/if}
       </Message>
       {@render downloads(item.files ?? [])}
     {:else if item.kind === 'attempt-error' && live.retrying && item.key === live.items.at(-1)?.key}
-      {@const cause = formatFailureCause(item.detail)}
+      {const cause = $derived(formatFailureCause(item.detail))}
       <Callout.Root role="status" variant="neutral" class="max-w-message">
         <RotateCcw aria-hidden="true" />
         <Callout.Title>自動でやり直しています</Callout.Title>
@@ -421,11 +431,11 @@
         {/if}
       </Callout.Root>
     {:else}
-      {@const progress = live.tools[item.key]}
-      {@const toolName = formatToolDisplayName(item.name, mcpTools)}
-      {@const slot = approvalRows.slots.get(item.key)}
+      {const progress = $derived(live.tools[item.key])}
+      {const toolName = $derived(formatToolDisplayName(item.name, mcpTools))}
+      {const slot = $derived(approvalRows.slots.get(item.key))}
       {#if typeof slot === 'string'}
-        {@const report = approvalRows.reports.get(item.key)}
+        {const report = $derived(approvalRows.reports.get(item.key))}
         {#if report}
           <Message role="assistant"><p class="whitespace-pre-wrap">{report}</p></Message>
         {/if}
@@ -435,8 +445,8 @@
       {:else if slot}
         {@render request(slot)}
       {:else}
-        {@const row = rowOf(item, progress)}
-        {@const cards = agentId && loadArtifact ? (progress?.artifacts ?? []) : []}
+        {const row = $derived(rowOf(item, progress))}
+        {const cards = $derived(agentId && loadArtifact ? (progress?.artifacts ?? []) : [])}
         {#if item.name !== 'create_artifact' || cards.length === 0}
           <ToolCall class="w-full max-w-message" name={toolName} {...row.view} />
         {/if}
@@ -446,7 +456,7 @@
           {/each}
         {/if}
         {@render downloads(row.files)}
-        {@const created = createdAgent(item)}
+        {const created = $derived(createdAgent(item))}
         {#if created}
           <Button
             size="sm"
@@ -550,7 +560,9 @@
       <CircleAlert aria-hidden="true" />
       <Callout.Title>書式を読み込めないため、返信をテキストで表示しています</Callout.Title>
       <div class="col-start-2 mt-2">
-        <Button size="sm" variant="secondary" onclick={loadFormatting}>書式を再読み込み</Button>
+        <Button size="sm" variant="secondary" onclick={() => (Streamdown = undefined)}>
+          書式を再読み込み
+        </Button>
       </div>
     </Callout.Root>
   {/if}

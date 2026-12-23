@@ -2,7 +2,8 @@
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
-  import { watch } from '#shared/lib/effects/index.js'
+  import { useMount, watch } from '#shared/lib/effects/index.js'
+  import { held } from '#shared/lib/held.svelte.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { FilterPanel } from '#shared/ui/filter-panel/index.js'
@@ -39,20 +40,21 @@
   let source = $state<'' | 'operator' | 'system'>('')
   let targetId = $state('')
   let period = $state<PeriodId>('all')
-  let from = $state<number | undefined>(undefined)
   let search = $state('')
   let searchInput = $state('')
-  let refreshVersion = $state(0)
+  let searchTimer: ReturnType<typeof setTimeout> | undefined
 
-  watch(
-    () => searchInput,
-    (value) => {
-      const timer = setTimeout(() => {
-        search = value.trim()
-      }, 250)
-      return () => clearTimeout(timer)
-    },
-  )
+  useMount(() => () => clearTimeout(searchTimer))
+
+  function startOf(id: PeriodId): { from: number | undefined } {
+    const duration = PERIODS.find((option) => option.id === id)?.duration
+    return { from: duration === undefined ? undefined : Date.now() - duration }
+  }
+
+  const range = held(() => (visibleRevision === undefined ? undefined : startOf(period)), {
+    from: undefined,
+  })
+  const from = $derived(range.current.from)
 
   const filter = $derived(
     auditQueryOf({
@@ -71,7 +73,6 @@
     void visibleRevision
     void filterKey
     void period
-    void refreshVersion
     return [undefined]
   })
 
@@ -81,9 +82,6 @@
     () => visibleRevision,
     (revision) => {
       if (revision === undefined) return
-      const selected = PERIODS.find((option) => option.id === period)
-      if (selected?.duration !== undefined) from = Date.now() - selected.duration
-      refreshVersion += 1
       void firstReads.refresh(filter)
     },
   )
@@ -119,16 +117,23 @@
   const last = $derived(pages.at(-1))
   const failed = $derived(pages.find((page) => page.error !== undefined))
 
+  function scheduleSearch(value: string): void {
+    searchInput = value
+    clearTimeout(searchTimer)
+    searchTimer = setTimeout(() => {
+      search = value.trim()
+    }, 250)
+  }
+
   function applySearch(value: string): void {
+    clearTimeout(searchTimer)
     searchInput = value
     search = value.trim()
   }
 
   function choosePeriod(value: string): void {
     const next = PERIODS.find((option) => option.id === value)
-    if (!next) return
-    period = next.id
-    from = next.duration === undefined ? undefined : Date.now() - next.duration
+    if (next) period = next.id
   }
 
   function resetFilters(): void {
@@ -136,7 +141,6 @@
     source = ''
     targetId = ''
     period = 'all'
-    from = undefined
     applySearch('')
   }
 </script>
@@ -154,7 +158,7 @@
         }}
       >
         <SearchInput
-          bind:value={searchInput}
+          bind:value={() => searchInput, scheduleSearch}
           label="監査ログを検索"
           placeholder="操作・対象・内容を検索"
           clearLabel="監査ログの検索をクリア"
@@ -235,7 +239,7 @@
   >
     {#each pages as page, index (index)}
       {#each page.current?.entries ?? [] as entry (entry.seq)}
-        {@const actionWord = auditAction(entry.action)}
+        {const actionWord = $derived(auditAction(entry.action))}
         <Table.Record>
           <Table.RecordCell label="日時" class="tabular-nums">
             {formatTime(entry.at)}
@@ -259,7 +263,7 @@
       onretry={() => (failed === first ? firstReads.refresh(filter) : readAgain(failed))}
     />
   {:else if last?.current?.nextCursor}
-    {@const next = last.current.nextCursor}
+    {const next = $derived(last.current.nextCursor)}
     <div>
       <Button
         variant="secondary"

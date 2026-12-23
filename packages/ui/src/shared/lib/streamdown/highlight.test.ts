@@ -3,8 +3,7 @@ import { highlight, styleOf, type Highlighted } from './highlight.js'
 
 function highlighted(code: string, language: string, incomplete = false): Promise<Highlighted> {
   return new Promise((resolve) => {
-    const hit = highlight({ code, language, incomplete }, resolve)
-    if (hit) resolve(hit)
+    highlight({ code, language, incomplete }, resolve)
   })
 }
 
@@ -13,16 +12,14 @@ const text = (result: Highlighted) =>
 
 describe('languages', () => {
   test('any bundled grammar by name or alias; other languages stay plain', async () => {
-    let unknown = false
-    highlight({ code: 'x', language: 'kodama-script', incomplete: false }, () => {
-      unknown = true
-    })
+    const plain = vi.fn()
+    highlight({ code: 'x', language: 'kodama-script', incomplete: false }, plain)
+    highlight({ code: 'x', language: '', incomplete: false }, plain)
     expect(text(await highlighted('echo hi', 'Bash'))).toBe('echo hi')
     expect(text(await highlighted('IDENTIFICATION DIVISION.', 'cobol'))).toBe(
       'IDENTIFICATION DIVISION.',
     )
-    expect(unknown).toBe(false)
-    expect(highlight({ code: 'x', language: '', incomplete: false }, () => {})).toBeUndefined()
+    expect(plain).not.toHaveBeenCalled()
   })
 })
 
@@ -34,7 +31,9 @@ describe('highlight', () => {
     const colors = result.tokens.flat().map((token) => token.color)
     expect(colors).toContain('var(--shiki-token-keyword, var(--live))')
     expect(colors).toContain('var(--shiki-token-string-expression, var(--running))')
-    expect(highlight({ code, language: 'TS', incomplete: false }, () => {})).toBe(result)
+    const again = vi.fn()
+    highlight({ code, language: 'TS', incomplete: false }, again)
+    expect(again).toHaveBeenCalledExactlyOnceWith(result)
   })
 
   test('a growing block keeps its offsets and lines as it grows', async () => {

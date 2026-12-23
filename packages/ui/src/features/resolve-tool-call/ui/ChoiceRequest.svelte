@@ -65,7 +65,8 @@
         onchange={(event) =>
           (selected = event.currentTarget.checked
             ? [...selected, i]
-            : selected.filter((item) => item !== i))}
+            : selected.filter((item) => item !== i))
+        }
       />
     </ChoiceOption>
   {/each}

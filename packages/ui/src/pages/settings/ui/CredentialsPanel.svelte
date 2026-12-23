@@ -186,7 +186,7 @@
       class="@container grid w-full min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-2"
     >
       {#each visible as entry (entry.id)}
-        {@const connected = current.find((credential) => credential.provider === entry.id)}
+        {const connected = $derived(current.find((credential) => credential.provider === entry.id))}
         <article class="min-w-0" aria-label={entry.name} {@attach lists.item(entry.id)}>
           <ProviderSummary
             {entry}
@@ -284,28 +284,36 @@
                 <AlertDialog.Content>
                   <AlertDialog.Header>
                     <AlertDialog.Title>
-                      {providerName(credential.provider, providerNames)} の認証情報を失効させますか？
+                      {providerName(credential.provider, providerNames)}
+                      の認証情報を失効させますか？
                     </AlertDialog.Title>
                     <AlertDialog.Description>
                       {formatTime(credential.createdAt)} に登録した認証情報です。
                       {#if review.changed}
                         影響するエージェントが変わったため失効しませんでした。新しい対象を確認してください。
                       {/if}
-                      {#if review.credentialId !== credential.credentialId || (review.agents === undefined && review.failure === undefined)}
+                      {#if
+                        review.credentialId !== credential.credentialId ||
+                        (review.agents === undefined && review.failure === undefined)
+                      }
                         影響するエージェントを確認しています…
                       {:else if review.failure !== undefined}
                         影響するエージェントを確認できませんでした。
                       {:else if review.agents !== undefined && review.agents.length > 0}
-                        {providerName(credential.provider, providerNames)} を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：{nameList(
+                        {providerName(credential.provider, providerNames)}
+                        を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：{nameList(
                           review.agents,
                         )}。
                       {:else}
-                        {providerName(credential.provider, providerNames)} を使うエージェントはありません。
+                        {providerName(credential.provider, providerNames)}
+                        を使うエージェントはありません。
                       {/if}
                       暗号化されたキーは削除され、元に戻せません。
                     </AlertDialog.Description>
                   </AlertDialog.Header>
-                  {#if review.credentialId === credential.credentialId && review.failure !== undefined}
+                  {#if
+                    review.credentialId === credential.credentialId && review.failure !== undefined
+                  }
                     <ReadFailed
                       title="影響を確認できませんでした"
                       error={review.failure}
@@ -316,9 +324,11 @@
                     <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
                     <AlertDialog.Action
                       variant="destructive"
-                      disabled={revokingNow ||
+                      disabled={
+                        revokingNow ||
                         review.credentialId !== credential.credentialId ||
-                        review.agents === undefined}
+                        review.agents === undefined
+                      }
                       onclick={(event) => {
                         event.preventDefault()
                         void revoke(credential)

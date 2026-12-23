@@ -98,12 +98,14 @@
             <a
               {@attach lists.item(agent.agentId)}
               class="flex min-h-6 w-fit max-w-full items-center gap-1 rounded-md font-semibold wrap-anywhere underline-offset-4 hover:underline @max-2xl:w-full pointer-coarse:min-h-10 pointer-coarse:min-w-10"
-              href={page.route.id === '/(workspace)/agents/[id]' && page.params.id
-                ? resolve(
-                    `/(workspace)/agents/[id]${settingsHash({ section: 'agents', agentId: agent.agentId })}`,
-                    { id: page.params.id },
-                  )
-                : resolve(settingsHash({ section: 'agents', agentId: agent.agentId }))}
+              href={
+                page.route.id === '/(workspace)/agents/[id]' && page.params.id
+                  ? resolve(
+                      `/(workspace)/agents/[id]${settingsHash({ section: 'agents', agentId: agent.agentId })}`,
+                      { id: page.params.id },
+                    )
+                  : resolve(settingsHash({ section: 'agents', agentId: agent.agentId }))
+              }
               onclick={(event) => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
                 event.preventDefault()

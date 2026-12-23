@@ -142,7 +142,8 @@
       </div>
       <pre
         id={argsId}
-        class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap">{#each tokens as token (token.start)}<span
+        class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap"
+      >{#each tokens as token (token.start)}<span
             class={tokenVariants({ kind: token.kind }) || undefined}>{token.text}</span
           >{/each}</pre>
     {:else if props.state === 'pending'}
@@ -176,7 +177,8 @@
             class={cn(
               'mono-sm m-0 wrap-anywhere whitespace-pre-wrap text-muted-foreground',
               !body.expanded && 'max-h-[5lh] overflow-hidden',
-            )}>{props.result}</pre>
+            )}
+            >{props.result}</pre>
         </div>
         {#if body.clipped}
           <div class="relative flex justify-center pb-2">

@@ -134,8 +134,8 @@
       onretry={() => mcpCatalogReads.refresh()}
     />
   {:else if catalog.current}
-    {@const servers = catalog.current.servers}
-    {@const summaries = catalog.current.summaries}
+    {const servers = $derived(catalog.current.servers)}
+    {const summaries = $derived(catalog.current.summaries)}
     {#if servers.length}
       <section class="flex flex-col gap-2">
         <h3 class="text-sm font-semibold">登録済みのサーバー</h3>
@@ -149,7 +149,7 @@
           ]}
         >
           {#each servers as server (server.serverId)}
-            {@const summary = summaries[server.serverId]}
+            {const summary = $derived(summaries[server.serverId])}
             <Table.Record>
               <Table.RecordCell kind="full">
                 <button
@@ -206,7 +206,9 @@
                   >
                     編集
                   </Button>
-                  {#if summary?.authStatus === 'needs_reauth' || summary?.authStatus === 'unconnected'}
+                  {#if
+                    summary?.authStatus === 'needs_reauth' || summary?.authStatus === 'unconnected'
+                  }
                     <Button
                       type="button"
                       size="sm"
@@ -236,8 +238,10 @@
       <h3 class="text-sm font-semibold">コネクター</h3>
       <ul class="grid gap-2 @2xl:grid-cols-2">
         {#each MCP_PRESETS as preset (preset.id)}
-          {@const server = servers.find((item) => findMcpPreset(item.endpoint)?.id === preset.id)}
-          {@const status = server && summaries[server.serverId]?.authStatus}
+          {const server = $derived(
+            servers.find((item) => findMcpPreset(item.endpoint)?.id === preset.id),
+          )}
+          {const status = $derived(server && summaries[server.serverId]?.authStatus)}
           <li aria-label={preset.name} class="min-w-0">
             <ServiceCard name={preset.name} provider={preset.icon}>
               <p class="text-xs text-muted-foreground">{preset.description}</p>
@@ -255,7 +259,8 @@
                     aria-label={`${preset.name} に${status === 'needs_reauth' ? '再接続' : '接続'}`}
                     disabled={!!registeringId}
                     onclick={() =>
-                      server ? openServerConnect(server) : void registerConnector(preset)}
+                      server ? openServerConnect(server) : void registerConnector(preset)
+                    }
                   >
                     {registeringId === preset.id
                       ? '登録中…'

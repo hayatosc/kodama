@@ -67,7 +67,7 @@
   {#if shownTasks.length}
     <ul class="flex flex-col divide-y">
       {#each expanded ? shownTasks : shownTasks.slice(0, taskLimit) as task (task.taskId)}
-        {@const left = runsLeft(task)}
+        {const left = $derived(runsLeft(task))}
         <li class="flex items-start gap-2.5 py-2 text-sm">
           <CalendarClock
             class="mt-0.5 size-4 shrink-0 text-muted-foreground"
@@ -101,8 +101,12 @@
           </div>
           {#if onmanage}
             <div class="flex shrink-0">
-              {#each reservationMoves(task, now.getTime()) as move (move === 'cancel' ? move : 'toggle')}
-                {@const label = move === 'pause' ? '停止' : move === 'resume' ? '再開' : '取り消す'}
+              {#each
+                reservationMoves(task, now.getTime()) as move (move === 'cancel' ? move : 'toggle')
+              }
+                {const label = $derived(
+                  move === 'pause' ? '停止' : move === 'resume' ? '再開' : '取り消す',
+                )}
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -146,7 +150,7 @@
 
 <AlertDialog.Root bind:open={confirming}>
   {#if cancelling}
-    {@const task = cancelling}
+    {const task = $derived(cancelling)}
     <AlertDialog.Content onclose={() => (cancelling = undefined)}>
       <AlertDialog.Header>
         <AlertDialog.Title>この予約を取り消しますか？</AlertDialog.Title>

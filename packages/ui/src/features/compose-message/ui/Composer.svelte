@@ -224,7 +224,9 @@
         <ul class="flex flex-wrap gap-1.5" aria-label="添付ファイル">
           {#each attachments as item (item)}
             <li class="flex min-w-0 items-center gap-1.5 rounded-xl bg-muted ps-2 text-sm">
-              {#if 'file' in item && ['image/png', 'image/jpeg', 'image/webp'].includes(item.file.type)}
+              {#if
+                'file' in item && ['image/png', 'image/jpeg', 'image/webp'].includes(item.file.type)
+              }
                 <img {@attach preview(item.file)} alt="" class="size-8 rounded-md object-cover" />
               {:else}
                 <FileText class="size-4 shrink-0" aria-hidden="true" />
@@ -361,16 +363,19 @@
       data-agent-name={agentName}
       aria-label={label}
       aria-invalid={tooLong}
-      aria-describedby={unavailable
-        ? `${id}-unavailable`
-        : tooLong
-          ? `${id}-length`
-          : canQueue && !showQueueButton
-            ? hintId
-            : undefined}
+      aria-describedby={
+        unavailable
+          ? `${id}-unavailable`
+          : tooLong
+            ? `${id}-length`
+            : canQueue && !showQueueButton
+              ? hintId
+              : undefined
+      }
       disabled={unavailable !== undefined}
       class={promptInput}
-      {onkeydown}></textarea>
+      {onkeydown}
+    ></textarea>
     {#if !running || hasContent}
       <Button
         type="submit"

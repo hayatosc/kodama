@@ -83,11 +83,9 @@
   }
 </script>
 
-{#if memories.length || query}<SearchInput
-    label="記憶を検索"
-    bind:ref={searchInput}
-    bind:value={query}
-  />{/if}
+{#if memories.length || query}
+  <SearchInput label="記憶を検索" bind:ref={searchInput} bind:value={query} />
+{/if}
 {#if shownMemories.length > 0}
   <ul class="flex flex-col divide-y">
     {#each shownMemories as memory (memory.memoryId)}
@@ -198,7 +196,7 @@
 
 <AlertDialog.Root bind:open={confirming}>
   {#if forgetting}
-    {@const memory = forgetting}
+    {const memory = $derived(forgetting)}
     <AlertDialog.Content onclose={() => (forgetting = undefined)}>
       <AlertDialog.Header>
         <AlertDialog.Title>この記憶を削除しますか？</AlertDialog.Title>

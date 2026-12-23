@@ -278,11 +278,13 @@
                   name="callbackUrl"
                   type={provider === 'openai' ? 'url' : 'text'}
                   autocomplete="off"
-                  placeholder={provider === 'openai'
-                    ? 'http://127.0.0.1:1455/auth/callback?code=…'
-                    : provider === 'github-copilot'
-                      ? '空なら github.com'
-                      : 'URL またはコード'}
+                  placeholder={
+                    provider === 'openai'
+                      ? 'http://127.0.0.1:1455/auth/callback?code=…'
+                      : provider === 'github-copilot'
+                        ? '空なら github.com'
+                        : 'URL またはコード'
+                  }
                   bind:value={callbackUrl}
                   required={session.pending.prompt?.type !== 'text'}
                   readonly={busy}

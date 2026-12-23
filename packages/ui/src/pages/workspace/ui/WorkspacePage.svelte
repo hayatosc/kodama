@@ -18,6 +18,7 @@
   } from '#shared/config/settings-route.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
+  import { held } from '#shared/lib/held.svelte.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
   import {
     agentApprovals,
@@ -155,18 +156,14 @@
       ? agentMemories({ agentId: readable, pages: memoryPages })
       : undefined,
   )
-  let loadedMemory = $state.raw<{
-    agentId: string
-    page: { memories: MemoryView[]; moreMemories: boolean }
-  }>()
-  watch(
+  const loadedMemory = held<
+    { agentId: string; page: { memories: MemoryView[]; moreMemories: boolean } } | undefined
+  >(
     () => (readable && memory?.current ? { agentId: readable, page: memory.current } : undefined),
-    (next) => {
-      if (next) loadedMemory = next
-    },
+    undefined,
   )
   const memoryPage = $derived(
-    memory?.current ?? (loadedMemory?.agentId === readable ? loadedMemory?.page : undefined),
+    loadedMemory.current?.agentId === readable ? loadedMemory.current?.page : undefined,
   )
 
   async function revise(agentId: string, revision: MemoryRevision): Promise<boolean> {
