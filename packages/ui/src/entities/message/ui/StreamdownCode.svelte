@@ -14,7 +14,7 @@
     incomplete?: boolean
   } = $props()
 
-  let shown = $state<{ code: string; result: Highlighted }>()
+  let shown = $state.raw<{ code: string; result: Highlighted }>()
 
   const runs = $derived.by(() => {
     if (!shown || !code.startsWith(shown.code)) return [{ content: code, style: '' }]

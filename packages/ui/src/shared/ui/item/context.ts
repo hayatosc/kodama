@@ -1,11 +1,8 @@
-import { getContext, setContext } from 'svelte'
+import { createContext } from 'svelte'
 
-const key = Symbol('item-group')
+const [, setItemGroup, isInItemGroup] = createContext<true>()
+export { isInItemGroup }
 
 export function setInItemGroup(): void {
-  setContext(key, true)
-}
-
-export function isInItemGroup(): boolean {
-  return getContext<boolean | undefined>(key) === true
+  setItemGroup(true)
 }

@@ -52,7 +52,7 @@
   {max}
   {step}
   {...attributes}
-  style={`--slider-progress: ${progress}%`}
+  style:--slider-progress={`${progress}%`}
   class={cn(
     'm-0 h-6 w-full appearance-none bg-transparent p-0 pointer-coarse:h-10',
     controlDisabled,

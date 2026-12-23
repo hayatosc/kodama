@@ -68,7 +68,7 @@
   popover="auto"
   data-slot="popover-content"
   data-align={align}
-  style={`position-anchor: --${popover.id}`}
+  style:position-anchor={`--${popover.id}`}
   class={popoverVariants({ align, class: className })}
   {ontoggle}
   {@attach followOpen}
