@@ -6,9 +6,28 @@
     type PDFPageProxy,
     type RenderTask,
   } from 'pdfjs-dist'
+  import rendererUrl from 'pdfjs-dist/build/pdf.renderer.min.mjs?url'
   import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
 
+  const resources = import.meta.glob<string>(
+    [
+      '/node_modules/pdfjs-dist/cmaps/*.bcmap',
+      '/node_modules/pdfjs-dist/standard_fonts/*.{ttf,pfb}',
+    ],
+    { eager: true, query: '?url&no-inline', import: 'default' },
+  )
+  class PdfResources {
+    async fetch({ kind, filename }: { kind: string; filename: string }) {
+      const folder = kind === 'cMapUrl' ? 'cmaps' : 'standard_fonts'
+      const url = resources[`/node_modules/pdfjs-dist/${folder}/${filename}`]
+      if (!url) throw new Error('Unknown PDF resource')
+      const response = await fetch(url)
+      if (!response.ok) throw new Error('PDF resource unavailable')
+      return new Uint8Array(await response.arrayBuffer())
+    }
+  }
+  const pageLimit = 500
   let { bytes, zoom }: { bytes: Uint8Array; zoom: number } = $props()
   let pdf = $state.raw<PDFDocumentProxy>()
   let failure = $state('')
@@ -18,15 +37,23 @@
   function load(node: HTMLDivElement) {
     viewport = node
     GlobalWorkerOptions.workerSrc = workerUrl
+    GlobalWorkerOptions.rendererSrc = rendererUrl
     const task = getDocument({
       data: bytes.slice(),
       useWorkerFetch: false,
+      useSystemFonts: false,
+      BinaryDataFactory: PdfResources,
       useWasm: false,
       maxImageSize: 16_000_000,
     })
     let disposed = false
     void task.promise
       .then(async (doc) => {
+        if (disposed) return
+        if (doc.numPages > pageLimit) {
+          failure = `${pageLimit}ページを超えるPDFはダウンロードしてご覧ください`
+          return
+        }
         const first = await doc.getPage(1)
         if (disposed) return
         const size = first.getViewport({ scale: 1 })

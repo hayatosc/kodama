@@ -490,19 +490,20 @@ function samplePdf() {
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Count 4 /Kids [3 0 R 4 0 R 5 0 R 6 0 R] >>',
   ]
-  const paint = '0 0.5 0.4 rg 0 0 300 400 re f'
+  const paint = '0 0.5 0.4 rg 0 0 300 400 re f BT /F1 20 Tf 1 1 1 rg 30 300 Td (Report) Tj ET'
   for (let i = 0; i < 4; i++)
     objects.push(
-      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << >> /Contents 7 0 R >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 8 0 R >> >> /Contents 7 0 R >>',
     )
   objects.push(`<< /Length ${paint.length} >>\nstream\n${paint}\nendstream`)
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
   let pdf = '%PDF-1.4\n'
-  let xref = 'xref\n0 8\n0000000000 65535 f \n'
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
   for (const [index, object] of objects.entries()) {
     xref += `${String(pdf.length).padStart(10, '0')} 00000 n \n`
     pdf += `${index + 1} 0 obj\n${object}\nendobj\n`
   }
-  return `${pdf}${xref}trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF`
+  return `${pdf}${xref}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF`
 }
 
 function toolEmissionFor(

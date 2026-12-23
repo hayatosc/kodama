@@ -3,7 +3,6 @@
   import Download from '@lucide/svelte/icons/download'
   import Maximize from '@lucide/svelte/icons/maximize'
   import Minimize from '@lucide/svelte/icons/minimize'
-  import { untrack } from 'svelte'
   import {
     ArtifactCard,
     artifactFormat,
@@ -18,6 +17,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
+  import { displayImage } from './image.js'
   import type { LoadArtifact } from './index.js'
   import type { ArtifactMetadata } from '@kodama/agents/protocol'
 
@@ -35,39 +35,60 @@
   const limit = $derived(previewLimit(format))
   const oversized = $derived(file.size > limit)
   let thumbnail = $state<string>()
-  let visible = $state(false)
-  let imageRequest = $state.raw<Promise<Uint8Array | null>>()
+  let imageRequest: Promise<Uint8Array | null> | undefined
   let zoom = $state(1)
 
-  function observe(node: Element) {
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = entry?.isIntersecting ?? false
-    })
-    observer.observe(node)
-    return () => observer.disconnect()
-  }
-
-  function loadThumbnail() {
-    if (!visible || expired || unavailable || oversized || !isImage(format)) return
+  function loadThumbnail(node: Element) {
+    if (expired || unavailable || oversized || !isImage(format)) return
     const type = imageTypes[format]
     let disposed = false
     let url: string | undefined
-    const pending = untrack(read)
-    imageRequest = pending
-    void pending
-      .then((bytes) => {
-        if (disposed || !bytes || bytes.length > limit) return
-        url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }))
-        thumbnail = url
-      })
-      .catch(() => {
-        if (!disposed) imageRequest = undefined
-      })
+    const observer = new IntersectionObserver(([entry]) => {
+      if (disposed || !entry?.isIntersecting) return
+      observer.disconnect()
+      imageRequest = read()
+      void imageRequest
+        .then(async (bytes) => {
+          if (disposed || !bytes || bytes.length > limit) return
+          const blob = await displayImage(bytes, type, true)
+          if (disposed) return
+          url = URL.createObjectURL(blob)
+          thumbnail = url
+        })
+        .catch(() => {
+          if (!disposed) thumbnail = undefined
+        })
+        .finally(() => {
+          if (!disposed) imageRequest = undefined
+        })
+    })
+    observer.observe(node)
     return () => {
       disposed = true
+      observer.disconnect()
       if (url) URL.revokeObjectURL(url)
       thumbnail = undefined
       imageRequest = undefined
+    }
+  }
+
+  function showImage(bytes: Uint8Array, type: string) {
+    return (node: HTMLImageElement) => {
+      let disposed = false
+      let url: string | undefined
+      void displayImage(bytes, type)
+        .then((blob) => {
+          if (disposed) return
+          url = URL.createObjectURL(blob)
+          node.src = url
+        })
+        .catch(() => {
+          if (!disposed) error = '画像を表示できませんでした'
+        })
+      return () => {
+        disposed = true
+        if (url) URL.revokeObjectURL(url)
+      }
     }
   }
   let checkedAt = $state(Date.now())
@@ -135,11 +156,7 @@
   }
 </script>
 
-<div
-  class="w-full max-w-sm"
-  {@attach isImage(format) ? observe : undefined}
-  {@attach loadThumbnail}
->
+<div class="w-full max-w-sm" {@attach loadThumbnail}>
   <ArtifactCard
     {thumbnail}
     {file}
@@ -196,13 +213,7 @@
               style:width={`${zoom * 100}%`}
               style:height={`${zoom * 100}%`}
               alt={file.filename}
-              {@attach (node) => {
-                const url = URL.createObjectURL(
-                  new Blob([new Uint8Array(bytes)], { type: imageType }),
-                )
-                node.src = url
-                return () => URL.revokeObjectURL(url)
-              }}
+              {@attach showImage(bytes, imageType)}
               onerror={() => (error = '画像を表示できませんでした')}
             />
           </div>

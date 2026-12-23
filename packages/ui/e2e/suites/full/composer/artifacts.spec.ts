@@ -62,19 +62,28 @@ test('created files survive reload and preview without executing or fetching unt
   const svg = page.getByRole('button', { name: /プレビュー：\s*chart\.svg/ })
   await svg.scrollIntoViewIfNeeded()
   await expect(svg.locator('img')).toHaveJSProperty('naturalWidth', 80)
+  const imageType = async (img: HTMLImageElement) =>
+    (await fetch(img.src)).headers.get('content-type')
+  expect(await svg.locator('img').evaluate(imageType)).toBe('image/png')
   await svg.click()
-  await expect(page.getByRole('dialog').getByRole('img')).toHaveJSProperty('naturalWidth', 80)
+  const image = page.getByRole('dialog').getByRole('img')
+  await expect(image).toHaveJSProperty('naturalWidth', 80)
+  expect(await image.evaluate(imageType)).toBe('image/png')
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: /プレビュー：\s*data\.csv/ }).click()
   await expect(page.getByRole('cell', { name: 'A,B' })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.reload()
   await waitTranscriptLoaded(page)
+  const font = page.waitForResponse(
+    (response) => response.url().includes('LiberationSans-Regular') && response.ok(),
+  )
   await pdf.click()
   const pages = page.getByRole('region', { name: 'PDF' })
   const first = pages.getByRole('img', { name: '1 / 4 ページ' })
   const last = pages.getByRole('img', { name: '4 / 4 ページ' })
   await expect(first.locator('canvas')).toBeVisible()
+  await font
   await expect(last.locator('canvas')).toHaveCount(0)
   await last.scrollIntoViewIfNeeded()
   await expect
