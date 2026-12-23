@@ -4,7 +4,7 @@
   import { tick } from 'svelte'
   import { Button } from '../button/index.js'
   import * as Dialog from '../dialog/index.js'
-  import { clearToasts, Toaster, toast } from './index.js'
+  import { Toaster, toast } from './index.js'
 
   const { Story } = defineMeta({
     title: 'Patterns/Toast',
