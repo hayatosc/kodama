@@ -121,8 +121,9 @@ function synchronousWrites(context, callback) {
   function call(node, awaited) {
     const result = visitAll([node.callee, ...node.arguments], awaited)
     if (result) return result
-    const { type, object, property } = node.callee
-    if (type === 'MemberExpression' && ARRAY_MUTATORS.has(property.name)) write(object, result)
+    const { type, object, property, computed } = node.callee
+    const method = computed ? property.value : property?.name
+    if (type === 'MemberExpression' && ARRAY_MUTATORS.has(method)) write(object, result)
     const untracked = node.callee.type === 'Identifier' && node.callee.name === 'untrack'
     const fn = functionOf(context, untracked ? node.arguments[0] : node.callee)
     if (fn) enter(fn)

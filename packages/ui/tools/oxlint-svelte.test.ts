@@ -19,6 +19,10 @@ const written = (...names: string[]) =>
 tester.run('no-state-write-in-effect', plugin.rules['no-state-write-in-effect'], {
   valid: [
     {
+      name: 'a computed method that shares a name with a mutator',
+      code: `${effects}const push = 'at'; let list = $state([1]); useMount(() => { send(list[push](0)) })`,
+    },
+    {
       name: 'plain variables and side effects',
       code: `${effects}let seen = ''; let n = $state(0); watch(() => n, (next) => { seen = String(next); send(n) })`,
     },
@@ -84,7 +88,7 @@ tester.run('no-state-write-in-effect', plugin.rules['no-state-write-in-effect'],
     {
       name: 'array methods that change the array',
       code: `${effects}let list = $state([]); let form = $state({ tags: [] })
-        useMount(() => { list.push(1); form.tags.sort(); send(list.map(String), list.at(0)) })`,
+        useMount(() => { list.push(1); form.tags['sort'](); send(list.map(String), list.at(0)) })`,
       errors: written('list', 'form'),
     },
     {
