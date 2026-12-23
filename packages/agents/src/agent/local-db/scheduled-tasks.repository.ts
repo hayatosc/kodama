@@ -462,6 +462,8 @@ export function claimOccurrence(
       throw new Error('schedule_claim_changed')
     if (queries.getUnfinishedOccurrenceIdByTask.runSync(db.sql, { taskId: task.id }) !== null)
       throw new Error('schedule_already_running')
+    const limit = executionLimit(current.rule)
+    if (raw.executions >= limit) throw new Error('schedule_execution_limit')
     const result = parseScheduledOccurrence(
       queries.insertScheduledOccurrence.runSync(db.sql, {
         id: scheduledRequestId(task.id, at),
@@ -471,7 +473,7 @@ export function claimOccurrence(
         retryAt: now,
       }),
     )
-    const exhausted = raw.executions + 1 >= executionLimit(current.rule)
+    const exhausted = raw.executions + 1 >= limit
     queries.updateAdvanceScheduledTaskCursor.runSync(db.sql, {
       id: task.id,
       cursor: at,

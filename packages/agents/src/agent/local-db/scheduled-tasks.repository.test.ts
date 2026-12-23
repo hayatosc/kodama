@@ -30,7 +30,7 @@ import {
 } from './scheduled-tasks.repository.ts'
 import type { LocalDb } from './local.ts'
 
-function insert(local: LocalDb, sourceTask = crypto.randomUUID()) {
+function insert(local: LocalDb, sourceTask = crypto.randomUUID(), every = 60_000) {
   return insertReservation(
     local,
     {
@@ -38,7 +38,7 @@ function insert(local: LocalDb, sourceTask = crypto.randomUUID()) {
       sourceEntry: 1,
       arguments: '{}',
       instruction: 'Work',
-      rule: { kind: 'interval', start: 1000, every: 60_000 },
+      rule: { kind: 'interval', start: 1000, every },
       nextDue: 1000,
     },
     1,
@@ -46,6 +46,48 @@ function insert(local: LocalDb, sourceTask = crypto.randomUUID()) {
 }
 
 describe('reservation store', () => {
+  it.each([
+    [60_000, 100],
+    [86_400_000, 365],
+  ])('runs a reservation every %i ms exactly %i times', async (every, limit) => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+      const local = await openLocalDb(state.storage)
+      const { id } = insert(local, 'tool-1', every)
+      let runs = 0
+      for (let task = dueReservations(local, Infinity)[0]; task;) {
+        const at = task.nextDue ?? 0
+        settleOccurrence(local, claimOccurrence(local, task, at, at + every, at), 'done', at)
+        runs++
+        if (runs === limit - 1) expect(listAllNotifications(local.sql)).toEqual([])
+        task = dueReservations(local, Infinity)[0]
+      }
+      expect(runs).toBe(limit)
+      expect(listReservations(local).tasks).toMatchObject([
+        { taskId: id, state: 'completed', executions: limit, maxExecutions: limit },
+      ])
+      expect(listAllNotifications(local.sql)).toMatchObject([
+        { summary: 'Schedule reached its execution limit.' },
+      ])
+    })
+  })
+
+  it('applies the lower limit when a well-used daily reservation becomes frequent', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+      const local = await openLocalDb(state.storage)
+      const { id } = insert(local, 'tool-1', 86_400_000)
+      for (let run = 0; run < 100; run++) {
+        const [task] = dueReservations(local, Infinity)
+        if (!task?.nextDue) throw new Error('Missing next occurrence')
+        const at = task.nextDue
+        const claim = claimOccurrence(local, task, at, at + 86_400_000, at)
+        settleOccurrence(local, claim, 'done', at)
+      }
+      expect(() =>
+        updateReservation(local, id, { rule: { kind: 'interval', start: 1000, every: 60_000 } }),
+      ).toThrow('schedule_execution_limit')
+      expect(updateReservation(local, id, { instruction: 'Still daily' }).status).toBe('updated')
+    })
+  })
   it('preserves a replay identity and rejects changed arguments', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
