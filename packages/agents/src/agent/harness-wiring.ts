@@ -20,7 +20,7 @@ import { memoryDb } from '../memory/store/db.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import type { AgentSettings } from '../protocol.ts'
 import { statusTools } from '../tools/status.ts'
-import { artifactReadResult } from '../tools/artifacts.ts'
+import { readArtifactFile } from '../tools/artifacts.ts'
 import type { createCodeExecutor } from '../tools/code/execute.ts'
 import type { ContactAgent } from '../tools/contact.ts'
 import { executeWeb, type createWebState } from '../tools/web/execute.ts'
@@ -237,7 +237,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       ),
     async (call) => {
       await deps.harness()
-      return deps.serial(async () => {
+      const result = await deps.serial(async () => {
         assertAllowed(deps.refusal)
         const name = {
           create: 'create_artifact',
@@ -256,10 +256,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
             ),
           )
         if (call.operation === 'read')
-          return artifactReadResult(
-            await downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId),
-            call.offset,
-          )
+          return downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId)
         if (call.operation === 'list') {
           const { operation: _operation, ...page } = call
           return JSON.stringify(toolPage(readArtifacts(local, page)))
@@ -269,6 +266,8 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         )
         return JSON.stringify({ deleted: true })
       })
+      if (typeof result === 'string') return result
+      return readArtifactFile(result, call.operation === 'read' ? call.offset : undefined)
     },
     deps.registry,
     createMcpRegistrationCall(deps.env, deps.agentId(), deps.harness, deps.assertToolAllowed),

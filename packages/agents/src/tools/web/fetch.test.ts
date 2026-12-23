@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { samplePdf } from '../../testing/pdf.ts'
 import { fetchPage } from './fetch.ts'
 
 afterEach(() => vi.restoreAllMocks())
@@ -107,6 +108,25 @@ describe('fetchPage', () => {
       'https://example.org/doc',
       'https://other.org/x',
     ])
+  })
+  it('reads the text of a PDF', async () => {
+    const request = vi.spyOn(globalThis, 'fetch')
+    const headers = { 'content-type': 'application/pdf' }
+    request.mockResolvedValueOnce(
+      new Response(samplePdf(['First page', 'Second page']), { headers }),
+    )
+    expect(await fetchPage('https://example.org/paper.pdf')).toMatchObject({
+      text: '[p. 1]\nFirst page\n\n[p. 2]\nSecond page\n\n',
+      truncated: false,
+    })
+    request.mockResolvedValueOnce(
+      new Response(samplePdf(['a'.repeat(900), 'b'.repeat(900)]), { headers }),
+    )
+    expect(await fetchPage('https://example.org/paper.pdf', 1000)).toMatchObject({
+      truncated: true,
+    })
+    request.mockResolvedValueOnce(new Response('<html>', { headers }))
+    await expect(fetchPage('https://example.org/paper.pdf')).rejects.toThrow('unreadable_pdf')
   })
   it('rejects loops, unsupported types and transfer overflow', async () => {
     const request = vi

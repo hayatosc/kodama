@@ -181,6 +181,7 @@ const errors = new Set([
   'search_not_performed',
   'search_rate_limited',
   'unsupported_content_type',
+  'unreadable_pdf',
   'empty_extraction',
   'redirect_loop',
   'too_many_redirects',

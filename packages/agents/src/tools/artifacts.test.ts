@@ -9,6 +9,7 @@ import { newAgentId, updateSettings } from '../testing/management.ts'
 import { toolCallResponse } from '../testing/model.ts'
 import { invokeTool, useMockModel } from '../testing/rpc.ts'
 import { updateArtifactExpiresAt } from '../testing/test-db.repository.ts'
+import { samplePdf } from '../testing/pdf.ts'
 import { artifactReadResult, createArtifactTools } from './artifacts.ts'
 import { isRegisteredTool } from './index.ts'
 
@@ -267,6 +268,41 @@ it('reads a long file to the end in consecutive parts', async () => {
     offset = content.nextOffset
   }
   expect(joined).toBe(text)
+})
+
+it('reads a PDF page by page to the end and explains one without text', async () => {
+  const owner = await textOwner(['read_artifact'])
+  const upload = async (bytes: Uint8Array) =>
+    (
+      await exports.default.uploadArtifact(owner, {
+        filename: 'report.pdf',
+        mediaType: 'application/pdf',
+        bytes,
+      })
+    ).artifactId
+  type Part = { content: { status: string; text: string; nextOffset?: number } }
+  const read = async (artifactId: string, offset = 0): Promise<Part['content']> => {
+    const part: Part = JSON.parse(await invokeTool(owner, 'read_artifact', { artifactId, offset }))
+    return part.content
+  }
+  const pages = Array.from({ length: 30 }, (_, i) => `Page ${i + 1} ${'word '.repeat(500)}end`)
+  const long = await upload(samplePdf(pages))
+  let text = ''
+  let offset: number | undefined = 0
+  let calls = 0
+  while (offset !== undefined && calls < 10) {
+    const part = await read(long, offset)
+    text += part.text
+    offset = part.nextOffset
+    calls++
+  }
+  expect(calls).toBeGreaterThan(1)
+  const words = (value: string) => value.replaceAll(/\s+/gu, '')
+  expect(words(text)).toBe(words(pages.map((page, i) => `[p. ${i + 1}]${page}`).join('')))
+  expect(await read(await upload(samplePdf([''])))).toMatchObject({ status: 'pdf_without_text' })
+  expect(await read(await upload(new TextEncoder().encode('%PDF-broken')))).toMatchObject({
+    status: 'unreadable_pdf',
+  })
 })
 
 it.each(['../outside.txt', 'bad\nname.txt'])(
