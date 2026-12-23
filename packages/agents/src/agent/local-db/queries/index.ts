@@ -169,6 +169,7 @@ import updateStartMemoryJob from './update_start_memory_job.sql'
 import updateSuppressOutboxBySeqs from './update_suppress_outbox_by_seqs.sql'
 import updateUsageCredential from './update_usage_credential.sql'
 import cancelWorkspaceTurns from './cancel_workspace_turns.sql'
+import cancelWorkspaceTurnsForAgents from './cancel_workspace_turns_for_agents.sql'
 import getWorkspaceMessageByRequest from './get_workspace_message_by_request.sql'
 import getWorkspaceMessageById from './get_workspace_message_by_id.sql'
 import insertWorkspaceMessage from './insert_workspace_message.sql'
@@ -204,6 +205,7 @@ export const queries = {
   getWorkspaceMessageById,
   getWorkspaceMessageByRequest,
   cancelWorkspaceTurns,
+  cancelWorkspaceTurnsForAgents,
   clearWorkspaceProjectionPending,
   deleteArtifact,
   deleteWorkspaceMembers,
