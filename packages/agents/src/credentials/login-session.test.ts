@@ -181,6 +181,27 @@ it('shows the GitHub device code after a blank domain, and finishes once GitHub 
   }
 })
 
+it('signs in to OpenRouter from the pasted redirect', async () => {
+  await clear('openrouter')
+  const start = await startSubscriptionLogin(call(), env, 'openrouter')
+  expect(start).toMatchObject({ mode: 'redirect', prompt: { type: 'manual_code' } })
+  const redirect = new URL(new URL(start.authorizationUrl).searchParams.get('callback_url') ?? '')
+  expect(redirect.hostname).toBe('127.0.0.1')
+  redirect.searchParams.set('code', 'openrouter-code')
+  const original = globalThis.fetch
+  globalThis.fetch = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    return Response.json({ key: 'openrouter-api-key' })
+  }
+  try {
+    await expect(
+      finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: redirect.href }),
+    ).resolves.toMatchObject({ provider: 'openrouter', kind: 'oauth_subscription' })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 it('refuses a provider that has no Pi subscription login', async () => {
   await expect(startSubscriptionLogin(call(), env, 'groq')).rejects.toThrow(
     'credential_login: unsupported_provider',
