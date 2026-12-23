@@ -249,6 +249,7 @@ it('executes routine GitHub writes automatically but honors explicit ask on ever
     await instance.alarm()
   })
   await expect.poll(test.remoteCalls).toBe(2)
+  await waitForAssistantText(id, 'Finished')
   await send('docs', 'third')
   expect(test.remoteCalls()).toBe(2)
   expect((await exports.default.deferredCalls(id))[0]).toMatchObject({
