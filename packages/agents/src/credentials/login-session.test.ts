@@ -2,7 +2,9 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { managementDb } from '../control-plane/db.ts'
+import * as modelCatalog from '../control-plane/models.ts'
 import { createAgentModels } from '../control-plane/models.ts'
+import { LoginHost } from './login-session.ts'
 import { isRecord } from '../lib/record.ts'
 import { decryptCredential } from './encryption.ts'
 import { SEAL_INFO, seal } from './login-seal.ts'
@@ -331,4 +333,46 @@ it('requires a Google desktop client before starting AI Ultra', async () => {
   await expect(startSubscriptionLogin(call(), env, 'google-ai-ultra')).rejects.toThrow(
     'credential_login: missing_client',
   )
+})
+
+it('waits for the next prompt or credential when a manual answer reports progress', async () => {
+  await clear('anthropic')
+  const models = createAgentModels()
+  const provider = models.getProviders().find((item) => item.id === 'anthropic')
+  const oauth = provider?.auth.oauth
+  if (!oauth) throw new Error('Anthropic OAuth is unavailable')
+  vi.spyOn(modelCatalog, 'createAgentModels').mockReturnValue(models)
+  vi.spyOn(oauth, 'login').mockImplementation(async (interaction) => {
+    interaction.notify({ type: 'auth_url', url: 'https://claude.ai/authorize' })
+    const answer = await interaction.prompt({ type: 'manual_code', message: 'Paste code' })
+    expect(answer).toBe('manual-code')
+    interaction.notify({ type: 'progress', message: 'Exchanging the code' })
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    return {
+      type: 'oauth',
+      access: 'anthropic-access',
+      refresh: 'anthropic-refresh',
+      expires: Date.now() + 3_600_000,
+    }
+  })
+  const runtime = {
+    env,
+    waitUntil: (promise: Promise<unknown>) => {
+      void promise.catch(() => undefined)
+    },
+    setAlarm: async () => undefined,
+    deleteAlarm: async () => undefined,
+  }
+  const host = new LoginHost(runtime)
+  const started = await host.start({
+    provider: 'anthropic',
+    requestId: crypto.randomUUID(),
+    installId: 'install-test',
+    expectedCredentialId: null,
+  })
+  expect(started.prompt?.type).toBe('manual_code')
+  const submitted = await host.submit('manual-code')
+  expect(submitted.credential).toMatchObject({ provider: 'anthropic', kind: 'oauth_subscription' })
+  expect(submitted.prompt).toBeUndefined()
+  await clear('anthropic')
 })
