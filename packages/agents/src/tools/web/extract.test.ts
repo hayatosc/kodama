@@ -40,6 +40,18 @@ it('prioritizes BOM over HTTP over initial meta and fails unsupported or malform
   ).toThrow('response_too_large')
 })
 
+it('keeps a page readable around a few broken bytes but refuses one that is mostly unreadable', () => {
+  const text = new TextEncoder().encode('本文です。'.repeat(100))
+  const page = (broken: number) =>
+    new Uint8Array([...text, ...Array.from({ length: broken }, () => 0xff)])
+  expect(decodeDocument(page(1), 'text/html;charset=utf-8', true).decoded).toBe(
+    `${'本文です。'.repeat(100)}\uFFFD`,
+  )
+  expect(() => decodeDocument(page(100), 'text/html;charset=utf-8', true)).toThrow(
+    'invalid_encoding',
+  )
+})
+
 it('prefers main then body, preserves blocks and distinguishes inert empty HTML', async () => {
   const signal = new AbortController().signal
   expect(

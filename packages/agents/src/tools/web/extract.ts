@@ -23,6 +23,9 @@ function supportedEncoding(label: string): boolean {
   }
 }
 
+const REPLACEMENT_CHARACTER = '\uFFFD'
+const MAX_UNREADABLE_RATIO = 0.01
+
 export function decodeDocument(bytes: Uint8Array, contentType: string, html: boolean) {
   const bom =
     bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
@@ -37,15 +40,12 @@ export function decodeDocument(bytes: Uint8Array, contentType: string, html: boo
   const meta = html ? /<meta\b[^>]*charset\s*=\s*["']?([^\s;"'/>]+)/iu.exec(prefix)?.[1] : undefined
   const charset = (bom ?? header ?? meta ?? 'utf-8').toLowerCase()
   if (!supportedEncoding(charset)) throw new Error('unsupported_charset')
-  try {
-    const decoded = new TextDecoder(charset, { fatal: true, ignoreBOM: false }).decode(bytes)
-    if (new TextEncoder().encode(decoded).byteLength > 2 * 1_024 * 1_024)
-      throw new Error('response_too_large')
-    return { decoded, charset }
-  } catch (error) {
-    if (error instanceof Error && error.message === 'response_too_large') throw error
-    throw new Error('invalid_encoding')
-  }
+  const decoded = new TextDecoder(charset, { fatal: false, ignoreBOM: false }).decode(bytes)
+  const unreadable = decoded.split(REPLACEMENT_CHARACTER).length - 1
+  if (unreadable > decoded.length * MAX_UNREADABLE_RATIO) throw new Error('invalid_encoding')
+  if (new TextEncoder().encode(decoded).byteLength > 2 * 1_024 * 1_024)
+    throw new Error('response_too_large')
+  return { decoded, charset }
 }
 
 const HREF_LIMIT = 500
