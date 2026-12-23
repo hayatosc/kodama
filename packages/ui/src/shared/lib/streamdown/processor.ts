@@ -128,6 +128,7 @@ const processor = unified()
   .use(harden, {
     allowedImagePrefixes: [],
     imageBlockPolicy: 'text-only',
+    linkBlockPolicy: 'text-only',
     allowedLinkPrefixes: ['*'],
     allowedProtocols: ['*'],
     allowDataImages: true,

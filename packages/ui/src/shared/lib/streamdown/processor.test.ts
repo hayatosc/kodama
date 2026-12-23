@@ -152,6 +152,8 @@ describe('markdownToHast', () => {
       'user-content-bad',
     )
     expect(find(tree, 'a')).toHaveLength(0)
+    expect(JSON.stringify(tree)).not.toContain('[blocked]')
+    expect(JSON.stringify(tree)).toContain('Bad')
   })
 })
 
