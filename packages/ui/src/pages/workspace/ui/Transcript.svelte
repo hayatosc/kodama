@@ -8,6 +8,7 @@
   import { validate } from 'uuid'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
+  import { ArtifactDialog, type LoadArtifact } from '#features/preview-artifact/index.js'
   import { ApprovalRequest, ChoiceRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
@@ -41,6 +42,7 @@
     live,
     agents,
     agentId = '',
+    loadArtifact,
     approvals = [],
     decisions = [],
     mcpTools,
@@ -52,6 +54,7 @@
     live: AgentLive
     agents: readonly SidebarAgent[]
     agentId?: string
+    loadArtifact?: LoadArtifact
     approvals?: readonly DeferredCallView[]
     decisions?: readonly ApprovalDecision[]
     mcpTools?: McpToolDisplayMap
@@ -288,16 +291,22 @@
       {:else if slot}
         {@render request(slot)}
       {:else if progress?.state === 'done'}
-        {@const result = toolResultText(item.name, progress.result)}
-        <ToolCall
-          class="w-full max-w-message"
-          name={toolName}
-          summary={summaryOf(item, item.name === 'contact_agent' ? progress.result : result)}
-          state="done"
-          durationMs={progress.durationMs}
-          args={item.args}
-          {result}
-        />
+        {#if progress.artifacts?.length && loadArtifact}
+          {#each progress.artifacts as file (file.artifactId)}
+            <ArtifactDialog {file} {agentId} load={loadArtifact} />
+          {/each}
+        {:else}
+          {@const result = toolResultText(item.name, progress.result)}
+          <ToolCall
+            class="w-full max-w-message"
+            name={toolName}
+            summary={summaryOf(item, item.name === 'contact_agent' ? progress.result : result)}
+            state="done"
+            durationMs={progress.durationMs}
+            args={item.args}
+            {result}
+          />
+        {/if}
       {:else if !progress || progress.state === 'error' || !live.running}
         <ToolCall
           class="w-full max-w-message"

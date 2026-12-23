@@ -10,6 +10,9 @@ catalog:
   '@modelcontextprotocol/client': 2.6.0
   '@types/yargs-parser': '21'
   cf: 1.2.0
+  csv-parse: 7.0.3
+  parse5: 8.1.1
+  pdfjs-dist: 6.5.438
   vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vitest: 5.1.2
   vite-plus: 1.11.1

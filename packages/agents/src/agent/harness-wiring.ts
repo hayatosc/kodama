@@ -251,24 +251,30 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         if (!settings?.tools.includes(name) || settings.toolPolicy?.[name] === 'deny')
           throw new Error('artifacts_disabled')
         const local = await deps.local()
-        if (call.operation === 'create')
-          return JSON.stringify(
-            await uploadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.upload, (at) =>
-              deps.artifactWake(at),
-            ),
+        if (call.operation === 'create') {
+          const file = await uploadArtifact(
+            local,
+            deps.env.ARCHIVE,
+            deps.agentId(),
+            call.upload,
+            (at) => deps.artifactWake(at),
           )
+          return { text: JSON.stringify(file), artifacts: [file] }
+        }
         if (call.operation === 'read')
-          return artifactReadResult(
-            await downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId),
-          )
+          return {
+            text: artifactReadResult(
+              await downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId),
+            ),
+          }
         if (call.operation === 'list') {
           const { operation: _operation, ...page } = call
-          return JSON.stringify(toolPage(readArtifacts(local, page)))
+          return { text: JSON.stringify(toolPage(readArtifacts(local, page))) }
         }
         await deleteArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId, (at) =>
           deps.artifactWake(at),
         )
-        return JSON.stringify({ deleted: true })
+        return { text: JSON.stringify({ deleted: true }) }
       })
     },
     deps.registry,

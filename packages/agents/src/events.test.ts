@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { decodeAgentEvent, encodeAgentEvent, isAgentEvent, isAgentSendEvent } from './events.ts'
+import {
+  decodeAgentEvent,
+  encodeAgentEvent,
+  isAgentEvent,
+  isAgentSendEvent,
+  outputArtifacts,
+} from './events.ts'
 import type { AgentEvent } from './protocol.ts'
 
 function agentEvent(value: unknown): AgentEvent {
@@ -35,6 +41,35 @@ function frameData(frame: string): string {
 }
 
 describe('agent event contract', () => {
+  it('uses structured output metadata rather than arbitrary tool text and restores older text artifacts', () => {
+    const file = {
+      artifactId: crypto.randomUUID(),
+      filename: 'file.pdf',
+      mediaType: 'application/pdf',
+      size: 24,
+      createdAt: 1,
+      expiresAt: 2,
+    }
+    const message = {
+      role: 'toolResult',
+      toolName: 'execute_code',
+      isError: false,
+      content: [{ type: 'text', text: JSON.stringify({ files: [file] }) }],
+    }
+    expect(outputArtifacts(message)).toBeUndefined()
+    const details = { artifacts: [file, { ...file, artifactId: crypto.randomUUID() }] }
+    expect(outputArtifacts({ ...message, details })).toEqual(details.artifacts)
+    expect(outputArtifacts({ ...message, details, isError: true })).toBeUndefined()
+    expect(outputArtifacts({ ...message, details: { artifacts: [file, file] } })).toBeUndefined()
+    expect(
+      outputArtifacts({
+        ...message,
+        toolName: 'create_artifact',
+        content: [{ type: 'text', text: JSON.stringify(file) }],
+      }),
+    ).toEqual([file])
+  })
+
   it('round-trips encoded events and names each frame after its type', () => {
     for (const event of [snapshot, update, agentEvent({ type: 'run_end', inputs: [2] })]) {
       const frame = encodeAgentEvent(event)

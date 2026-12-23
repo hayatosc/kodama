@@ -48,7 +48,7 @@ function collectingExecutor(...args: Parameters<typeof createCodeExecutor>) {
     const receipt = await execute(source, beforeRun, signal, (chunk) =>
       chunks.push(new Uint8Array(chunk)),
     )
-    return receipt ?? new Blob(chunks).text()
+    return receipt?.text ?? new Blob(chunks).text()
   }
 }
 

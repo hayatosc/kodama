@@ -2,6 +2,7 @@ import * as v from 'valibot'
 import type { AgentEvent, AgentSendEvent } from './protocol.ts'
 export {
   attachedInput,
+  outputArtifacts,
   AttachmentIds,
   AttachmentRef,
   AttachmentFilename,

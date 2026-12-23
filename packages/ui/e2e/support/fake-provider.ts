@@ -485,6 +485,27 @@ function waitHold(req: IncomingMessage, res: ServerResponse): Promise<void> {
   })
 }
 
+function samplePdf() {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count 4 /Kids [3 0 R 4 0 R 5 0 R 6 0 R] >>',
+  ]
+  const paint = '0 0.5 0.4 rg 0 0 300 400 re f BT /F1 20 Tf 1 1 1 rg 30 300 Td (Report) Tj ET'
+  for (let i = 0; i < 4; i++)
+    objects.push(
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 8 0 R >> >> /Contents 7 0 R >>',
+    )
+  objects.push(`<< /Length ${paint.length} >>\nstream\n${paint}\nendstream`)
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+  let pdf = '%PDF-1.4\n'
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  for (const [index, object] of objects.entries()) {
+    xref += `${String(pdf.length).padStart(10, '0')} 00000 n \n`
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`
+  }
+  return `${pdf}${xref}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF`
+}
+
 function toolEmissionFor(
   text: string,
 ): { name: string; args: Record<string, unknown> } | undefined {
@@ -492,6 +513,36 @@ function toolEmissionFor(
     const at = text.indexOf(prefix)
     return at < 0 ? undefined : text.slice(at + prefix.length).trim()
   }
+  if (text.includes('[e2e:files]'))
+    return {
+      name: 'execute_code',
+      args: {
+        files: [],
+        code: `export default (input) => ({ result: 'ready', files: input.map(([filename, mediaType, text]) => ({ filename, mediaType, bytes: new TextEncoder().encode(text) })) })`,
+        input: [
+          ['report.pdf', 'application/pdf', samplePdf()],
+          ['data.csv', 'text/csv', 'item,total\n"A,B",42'],
+          [
+            'chart.svg',
+            'image/svg+xml',
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 60"><image href="https://example.org/tracker"/><rect width="80" height="60" fill="teal"/></svg>',
+          ],
+          ['raw.bin', 'application/octet-stream', 'raw'],
+        ],
+      },
+    }
+  const html = after('[e2e:html]')
+  if (html !== undefined)
+    return {
+      name: 'create_artifact',
+      args: { filename: 'report.html', mediaType: 'text/html', content: html },
+    }
+  const markdown = after('[e2e:markdown]')
+  if (markdown !== undefined)
+    return {
+      name: 'create_artifact',
+      args: { filename: 'report.md', mediaType: 'text/markdown', content: markdown },
+    }
   const createRest = after('[e2e:create]')
   if (createRest !== undefined) {
     const [displayName = 'Probe Agent', slug, ...promptParts] = createRest

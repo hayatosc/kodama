@@ -29,6 +29,7 @@
     catalog,
     createFirstAgent,
     missingSeedProviders,
+    downloadArtifact,
     readNotifications,
     resolveApproval,
     saveSettings,
@@ -598,6 +599,7 @@
     {#if currentAgentId}
       <Transcript
         live={reports ? reportHistory : live.live(currentAgentId)}
+        loadArtifact={downloadArtifact}
         agents={agentsNow}
         agentId={currentAgentId}
         optimistic={composerState.transcriptOptimistic}
