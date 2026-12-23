@@ -1,0 +1,5 @@
+UPDATE kodama_workspace_routes
+SET state = 'cancelled',
+    updated_at = :now
+WHERE state = 'selecting'
+RETURNING message_id AS messageId;

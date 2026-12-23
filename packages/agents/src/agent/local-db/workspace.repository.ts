@@ -59,6 +59,8 @@ interface WorkspaceTurnRow {
   roundId: string
   slot: number
   memberGeneration: number
+  optional: number
+  declined: number
 }
 
 function parseMessage(row: WorkspaceMessageRow): WorkspaceMessageRecord {
@@ -92,6 +94,8 @@ function parseTurn(row: WorkspaceTurnRow): WorkspaceTurnRecord {
   return {
     ...row,
     state: parseEnum(WORKSPACE_TURN_STATES, row.state, 'workspace turn state'),
+    optional: row.optional !== 0,
+    declined: row.declined !== 0,
   }
 }
 
@@ -460,7 +464,12 @@ function sendReplay(
     throw new TypeError('Request ID already used for a different workspace message')
   }
   const turns = turnsByMessage(db, existing.messageId)
-  return { message: existing, turns, needsMemberSelection: turns.length === 0 }
+  const route = workspaceRoute(db, existing.messageId)
+  return {
+    message: existing,
+    turns,
+    needsMemberSelection: turns.length === 0 && route === undefined,
+  }
 }
 
 export function workspaceSendReplay(
@@ -482,6 +491,8 @@ export function sendWorkspaceMessage(
     everyone: boolean
     replyToMessageId: string | null
     targetAgentIds: string[]
+    routingCandidates?: string[]
+    silence?: boolean
     createdAt: number
   },
 ): WorkspaceSendState {
@@ -495,6 +506,9 @@ export function sendWorkspaceMessage(
         throw new TypeError(`workspace_member_unavailable: ${agentId} is not a member`)
       }
     }
+    const cancelledTurns = queries.cancelPendingOptionalWorkspaceTurns
+      .runSync(db.sql, { settledAt: input.createdAt })
+      .map(parseTurn)
     const messageRow = queries.insertWorkspaceMessage.runSync(db.sql, {
       messageId: input.messageId,
       requestId: input.requestId,
@@ -512,6 +526,20 @@ export function sendWorkspaceMessage(
     })
     if (messageRow === null) throw new Error('workspace_message_insert_failed')
     const message = parseMessage(messageRow)
+    if (input.routingCandidates !== undefined) {
+      queries.insertWorkspaceRoute.runSync(db.sql, {
+        messageId: message.messageId,
+        candidatesJson: JSON.stringify(input.routingCandidates),
+        now: input.createdAt,
+      })
+      bumpRevision(db)
+      return {
+        message,
+        turns: [],
+        needsMemberSelection: false,
+        ...(cancelledTurns.length === 0 ? {} : { cancelledTurns }),
+      }
+    }
     const turns: WorkspaceTurnRecord[] = []
     for (const [index, agentId] of input.targetAgentIds.entries()) {
       const turnRow = queries.insertWorkspaceTurn.runSync(db.sql, {
@@ -525,12 +553,18 @@ export function sendWorkspaceMessage(
         roundId: message.messageId,
         slot: index,
         memberGeneration: state.memberGenerations[agentId] ?? 1,
+        optional: 0,
       })
       if (turnRow === null) throw new Error('workspace_turn_insert_failed')
       turns.push(parseTurn(turnRow))
     }
     bumpRevision(db)
-    return { message, turns, needsMemberSelection: turns.length === 0 }
+    return {
+      message,
+      turns,
+      needsMemberSelection: input.silence === true ? false : turns.length === 0,
+      ...(cancelledTurns.length === 0 ? {} : { cancelledTurns }),
+    }
   })
 }
 
@@ -569,7 +603,8 @@ export function stopWorkspaceTurns(
         (left, right) =>
           left.createdAt - right.createdAt || left.turnId.localeCompare(right.turnId),
       )
-    if (turns.length > 0) bumpRevision(db)
+    const cancelledRoutes = queries.cancelSelectingWorkspaceRoutes.runSync(db.sql, { now })
+    if (turns.length > 0 || cancelledRoutes.length > 0) bumpRevision(db)
     return { stoppedTurnIds: turns.map((turn) => turn.turnId), turns }
   })
 }
@@ -601,6 +636,7 @@ export function retryableWorkspaceTurn(
   if (turn.state !== 'failed' && turn.state !== 'cancelled') {
     throw new TypeError(`turn_not_retryable: ${turnId} is ${turn.state}`)
   }
+  if (turn.declined) throw new TypeError(`turn_not_retryable: ${turnId} was declined`)
   const latest = latestTurnForAgent(db, turn.messageId, turn.agentId)
   if (latest?.turnId !== turn.turnId) {
     throw new TypeError(`turn_not_retryable: ${turnId} is not the latest attempt`)
@@ -631,6 +667,7 @@ export function retryWorkspaceTurn(
       roundId: turn.roundId === '' ? turn.messageId : turn.roundId,
       slot: turn.slot,
       memberGeneration: state.memberGenerations[turn.agentId] ?? 1,
+      optional: turn.optional ? 1 : 0,
     })
     if (turnRow === null) throw new Error('workspace_turn_insert_failed')
     const created = parseTurn(turnRow)
@@ -868,4 +905,139 @@ export function resetWorkspaceTurnPartial(db: LocalDb, turnId: string): boolean 
     }
     return queries.clearWorkspaceTurnPartial.runSync(db.sql, { turnId }) !== null
   })
+}
+
+export interface WorkspaceRouteRecord {
+  messageId: string
+  state: 'selecting' | 'planned' | 'cancelled' | 'failed'
+  candidates: string[]
+  selected: { primaryAgentId: string; optionalAgentId?: string } | null
+  createdAt: number
+  updatedAt: number
+}
+
+function parseRoute(row: {
+  messageId: string
+  state: string
+  candidatesJson: string
+  selectedJson: string | null
+  createdAt: number
+  updatedAt: number
+}): WorkspaceRouteRecord {
+  const candidates = parseJsonValue(row.candidatesJson)
+  if (!Array.isArray(candidates) || candidates.some((item) => typeof item !== 'string')) {
+    throw new TypeError('workspace_route_candidates_invalid')
+  }
+  const selectedValue = row.selectedJson === null ? null : parseJsonValue(row.selectedJson)
+  const selected =
+    selectedValue === null || typeof selectedValue !== 'object' || selectedValue === undefined
+      ? null
+      : (() => {
+          if (
+            !('primaryAgentId' in selectedValue) ||
+            typeof selectedValue.primaryAgentId !== 'string'
+          ) {
+            throw new TypeError('workspace_route_selection_invalid')
+          }
+          const optionalAgentId =
+            'optionalAgentId' in selectedValue && typeof selectedValue.optionalAgentId === 'string'
+              ? selectedValue.optionalAgentId
+              : undefined
+          return {
+            primaryAgentId: selectedValue.primaryAgentId,
+            ...(optionalAgentId === undefined ? {} : { optionalAgentId }),
+          }
+        })()
+  return {
+    messageId: row.messageId,
+    state: parseEnum(
+      ['selecting', 'planned', 'cancelled', 'failed'] as const,
+      row.state,
+      'workspace route state',
+    ),
+    candidates,
+    selected,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+export function workspaceRoute(db: LocalDb, messageId: string): WorkspaceRouteRecord | undefined {
+  const row = queries.getWorkspaceRoute.runSync(db.sql, { messageId })
+  return row === null ? undefined : parseRoute(row)
+}
+
+export function selectingWorkspaceRoutes(db: LocalDb): string[] {
+  return queries.listSelectingWorkspaceRoutes.runSync(db.sql).map((row) => row.messageId)
+}
+
+export function cancelWorkspaceRoute(db: LocalDb, messageId: string, now: number): boolean {
+  return queries.cancelWorkspaceRoute.runSync(db.sql, { messageId, now }) !== null
+}
+
+export function planWorkspaceRoute(
+  db: LocalDb,
+  input: {
+    messageId: string
+    primaryAgentId: string
+    optionalAgentId?: string
+    createdAt: number
+  },
+): WorkspaceTurnRecord[] {
+  return db.transactionSync(() => {
+    const route = workspaceRoute(db, input.messageId)
+    if (route === undefined || route.state !== 'selecting') return []
+    const state = workspaceSnapshot(db)
+    if (state.status !== 'active') return []
+    const message = workspaceMessageById(db, input.messageId)
+    if (message === undefined) return []
+    const planned = [
+      { agentId: input.primaryAgentId, optional: 0, slot: 0 },
+      ...(input.optionalAgentId !== undefined && input.optionalAgentId !== input.primaryAgentId
+        ? [{ agentId: input.optionalAgentId, optional: 1, slot: 1 }]
+        : []),
+    ]
+    const latestOperatorSeq = queries.latestOperatorWorkspaceSeq.runSync(db.sql)?.seq ?? message.seq
+    const turns: WorkspaceTurnRecord[] = []
+    for (const candidate of planned) {
+      if (!state.memberIds.includes(candidate.agentId)) continue
+      if (candidate.optional === 1 && latestOperatorSeq > message.seq) continue
+      const turnRow = queries.insertWorkspaceTurn.runSync(db.sql, {
+        turnId: uuidv7(input.createdAt + candidate.slot),
+        messageId: input.messageId,
+        agentId: candidate.agentId,
+        state: 'pending',
+        attempt: 1,
+        createdAt: input.createdAt,
+        retryOfTurnId: null,
+        roundId: input.messageId,
+        slot: candidate.slot,
+        memberGeneration: state.memberGenerations[candidate.agentId] ?? 1,
+        optional: candidate.optional,
+      })
+      if (turnRow === null) throw new Error('workspace_turn_insert_failed')
+      turns.push(parseTurn(turnRow))
+    }
+    queries.planWorkspaceRoute.runSync(db.sql, {
+      messageId: input.messageId,
+      selectedJson: JSON.stringify({
+        primaryAgentId: input.primaryAgentId,
+        ...(input.optionalAgentId === undefined ? {} : { optionalAgentId: input.optionalAgentId }),
+      }),
+      now: input.createdAt,
+    })
+    bumpRevision(db)
+    return turns
+  })
+}
+
+export function declineWorkspaceTurn(
+  db: LocalDb,
+  turnId: string,
+  now: number,
+): WorkspaceTurnRecord | undefined {
+  const row = queries.declineWorkspaceTurn.runSync(db.sql, { turnId, settledAt: now })
+  if (row === null) return undefined
+  bumpRevision(db)
+  return parseTurn(row)
 }

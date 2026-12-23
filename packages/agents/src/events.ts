@@ -291,6 +291,8 @@ const WorkspaceTurn = v.looseObject({
   state: v.picklist(['pending', 'running', 'completed', 'failed', 'cancelled']),
   attempt: v.number(),
   partialText: v.optional(v.string()),
+  optional: v.optional(v.boolean()),
+  declined: v.optional(v.boolean()),
   createdAt: v.number(),
 })
 const WorkspaceStreamEventSchema = v.variant('type', [

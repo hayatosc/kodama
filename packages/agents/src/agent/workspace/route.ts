@@ -1,0 +1,126 @@
+import type { CredentialStore, Models } from '@earendil-works/pi-ai'
+import { managementDb } from '../../control-plane/db.ts'
+import { createAgentModels } from '../../control-plane/models.ts'
+import { admitAgent } from '../../control-plane/registry.service.ts'
+import { openaiBaseUrl, type AgentEnv } from '../../env.ts'
+import { errorText } from '../../lib/errors.ts'
+import type { LocalDb } from '../local-db/local.ts'
+import { appliedSettings, toolSettings } from '../runtime/config-apply.ts'
+import { assertAllowed, guardedModels } from '../runtime/restrictions.ts'
+import type { Refusal } from '../runtime/restrictions.ts'
+import { usageModels } from '../runtime/usage.ts'
+import type { WorkspaceRouteRequest, WorkspaceRouteResponse } from './types.ts'
+
+const ROUTE_TIMEOUT_MS = 2_000
+
+export interface WorkspaceRouteDeps {
+  env: AgentEnv
+  storage: DurableObjectStorage
+  agentId: () => string
+  local: () => Promise<LocalDb>
+  credentials: {
+    store: CredentialStore
+    scoped: (
+      observe: (selection: {
+        credentialId: string
+        kind: 'api_key' | 'oauth_subscription'
+      }) => void,
+    ) => CredentialStore
+  }
+  refusal: Refusal
+}
+
+function routeModels(deps: WorkspaceRouteDeps, local: LocalDb, agentId: string): Models {
+  const base = guardedModels(
+    createAgentModels(deps.credentials.store, openaiBaseUrl(deps.env)),
+    deps.refusal,
+  )
+  return guardedModels(
+    usageModels(
+      base,
+      local,
+      async () => ({ chargedAgentId: agentId, actorKind: 'system' }),
+      deps.credentials.scoped,
+      () => {
+        throw new Error('Agent usage storage failed')
+      },
+      openaiBaseUrl(deps.env),
+    ),
+    deps.refusal,
+  )
+}
+
+function selectorPrompt(): string {
+  return [
+    'You are a routing selector for a group Workspace conversation.',
+    'Choose exactly one primary member to answer the latest operator message.',
+    'Optionally choose at most one different optional contributor only if they would add a genuinely different perspective after seeing the primary answer.',
+    'Never choose an ID outside the provided candidates. Never choose an unavailable member. Never invent an ID.',
+    'Return only JSON with shape {"primaryAgentId": string, "optionalAgentId": string | null}.',
+    'Do not answer the operator message yourself.',
+  ].join('\n')
+}
+
+export async function runWorkspaceRoute(
+  deps: WorkspaceRouteDeps,
+  request: WorkspaceRouteRequest,
+): Promise<WorkspaceRouteResponse> {
+  const db = managementDb(deps.env.MANAGEMENT_DB)
+  const agentId = deps.agentId()
+  await admitAgent(db, agentId, 'chat')
+  assertAllowed(deps.refusal)
+  const applied = await appliedSettings(deps.storage)
+  if (applied === undefined) throw new Error('agent_settings_unavailable')
+  const settings = toolSettings(deps.storage) ?? applied
+  const local = await deps.local()
+  const models = routeModels(deps, local, agentId)
+  const model = models.getModel(settings.model.provider, settings.model.modelId)
+  if (model === undefined) {
+    throw new TypeError(`Unknown model: ${settings.model.provider}/${settings.model.modelId}`)
+  }
+  const input = JSON.stringify({
+    workspaceName: request.workspaceName,
+    instructions: request.instructions,
+    latestMessage: request.content,
+    recentMessages: request.recentMessages,
+    candidates: request.members,
+  })
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      setTimeout(
+        () => reject(new DOMException('Selector timed out', 'AbortError')),
+        ROUTE_TIMEOUT_MS,
+      )
+    })
+    const response = await Promise.race([
+      models.completeSimple(
+        model,
+        {
+          systemPrompt: selectorPrompt(),
+          messages: [{ role: 'user', content: input, timestamp: Date.now() }],
+        },
+        { signal: AbortSignal.timeout(ROUTE_TIMEOUT_MS) },
+      ),
+      timeout,
+    ])
+    if (response.stopReason === 'error' || response.stopReason === 'aborted') {
+      return {
+        text: '',
+        stopReason: response.stopReason,
+        ...(response.errorMessage === undefined ? {} : { errorMessage: response.errorMessage }),
+      }
+    }
+    const text = response.content
+      .filter((part) => part.type === 'text')
+      .map((part) => part.text)
+      .join('\n')
+      .trim()
+    return { text, stopReason: response.stopReason }
+  } catch (error) {
+    return {
+      text: '',
+      stopReason: error instanceof Error && error.name === 'AbortError' ? 'aborted' : 'error',
+      errorMessage: errorText(error),
+    }
+  }
+}

@@ -11,6 +11,8 @@ SELECT
   t.result_message_id AS resultMessageId,
   t.retry_of_turn_id AS retryOfTurnId,
   t.partial_text AS partialText,
+  optional,
+  declined,
   t.round_id AS roundId,
   t.slot,
   t.member_generation AS memberGeneration

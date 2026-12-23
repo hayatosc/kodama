@@ -88,12 +88,15 @@ export interface WorkspaceTurnRecord {
   roundId: string
   slot: number
   memberGeneration: number
+  optional: boolean
+  declined: boolean
 }
 
 export interface WorkspaceSendState {
   message: WorkspaceMessageRecord
   turns: WorkspaceTurnRecord[]
   needsMemberSelection: boolean
+  cancelledTurns?: WorkspaceTurnRecord[]
 }
 
 export interface WorkspaceStopState {
@@ -154,9 +157,41 @@ export interface WorkspaceReplyRequest {
   actorKind: WorkspaceActorKind
   messages: WorkspaceReplyMessage[]
   replyTo?: WorkspaceReplyReference
+  optional?: boolean
 }
 
 export interface WorkspaceReplyResponse {
+  text: string
+  stopReason: string
+  errorMessage?: string
+}
+
+export interface WorkspaceRouteMember {
+  agentId: string
+  displayName: string
+  description: string
+  participation: WorkspaceParticipation
+  status: string
+}
+
+export interface WorkspaceRouteMessage {
+  seq: number
+  actorKind: WorkspaceActorKind
+  actorName: string | null
+  content: string
+}
+
+export interface WorkspaceRouteRequest {
+  workspaceId: string
+  messageId: string
+  workspaceName: string
+  instructions: string
+  content: string
+  recentMessages: WorkspaceRouteMessage[]
+  members: WorkspaceRouteMember[]
+}
+
+export interface WorkspaceRouteResponse {
   text: string
   stopReason: string
   errorMessage?: string

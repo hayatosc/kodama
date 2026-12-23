@@ -1,3 +1,12 @@
+import latestOperatorWorkspaceSeq from './latest_operator_workspace_seq.sql'
+import listSelectingWorkspaceRoutes from './list_selecting_workspace_routes.sql'
+import cancelSelectingWorkspaceRoutes from './cancel_selecting_workspace_routes.sql'
+import cancelWorkspaceRoute from './cancel_workspace_route.sql'
+import planWorkspaceRoute from './plan_workspace_route.sql'
+import getWorkspaceRoute from './get_workspace_route.sql'
+import insertWorkspaceRoute from './insert_workspace_route.sql'
+import cancelPendingOptionalWorkspaceTurns from './cancel_pending_optional_workspace_turns.sql'
+import declineWorkspaceTurn from './decline_workspace_turn.sql'
 import bumpWorkspaceMembership from './bump_workspace_membership.sql'
 import updateWorkspaceMemberParticipation from './update_workspace_member_participation.sql'
 import setWorkspaceTurnPartial from './set_workspace_turn_partial.sql'
@@ -200,6 +209,15 @@ import cancelWorkspaceTurn from './cancel_workspace_turn.sql'
 import listWorkspaceMessagesBefore from './list_workspace_messages_before.sql'
 
 export const queries = {
+  latestOperatorWorkspaceSeq,
+  listSelectingWorkspaceRoutes,
+  cancelSelectingWorkspaceRoutes,
+  cancelWorkspaceRoute,
+  planWorkspaceRoute,
+  getWorkspaceRoute,
+  insertWorkspaceRoute,
+  cancelPendingOptionalWorkspaceTurns,
+  declineWorkspaceTurn,
   bumpWorkspaceMembership,
   updateWorkspaceMemberParticipation,
   setWorkspaceTurnPartial,

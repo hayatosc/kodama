@@ -152,6 +152,11 @@ function systemPromptFor(
   if (request.instructions.trim().length > 0) {
     sections.push(`Workspace instructions:\n${request.instructions.trim()}`)
   }
+  if (request.optional === true) {
+    sections.push(
+      'You are an optional contributor writing after another member answered. Add only a genuinely different perspective, correction, or useful missing fact. If there is nothing new to add, respond exactly [[no_add]] and nothing else.',
+    )
+  }
   if (memoryText.length > 0) sections.push(memoryText)
   if (skillReadAllowed && skills.length > 0) sections.push(skillsText(skills))
   if (hasTools) {

@@ -410,6 +410,10 @@ export interface WorkspaceTurnView {
   resultMessageId?: string
   retryOfTurnId?: string
   partialText?: string
+  optional?: boolean
+  declined?: boolean
+  slot?: number
+  roundId?: string
 }
 
 export interface WorkspaceSendRequest {
