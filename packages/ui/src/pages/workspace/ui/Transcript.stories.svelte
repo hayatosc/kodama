@@ -112,7 +112,15 @@
     0,
   )
 
-  const failed = applyEvent(attempt, event.unanswered(1, 'model_error'), 1)
+  const failed = applyEvent(attempt, event.unanswered(1, 'model_error', 1), 1)
+
+  const retrying = [
+    event.snapshot([userEntry(1, 'こんにちは')]),
+    event.runStart(2),
+    event.messageEnd(failedEntry(2, '529 {"error":{"type":"overloaded_error"}}')),
+    event.messageEnd(failedEntry(3, '529 {"error":{"type":"overloaded_error"}}')),
+    { type: 'auto_retry_start' as const, attempt: 2, at: 0, errorMessage: 'overloaded' },
+  ].reduce((live, next) => applyEvent(live, next, 0), emptyLive())
 
   const stopped = [
     event.snapshot([userEntry(1, 'やっぱりやめて')]),
@@ -297,8 +305,24 @@
 />
 
 <Story
+  name="Automatic retry in progress"
+  args={{ live: retrying }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getAllByText('自動でやり直しています')).toHaveLength(1)
+    await expect(canvas.getByText('プロバイダーが応答できませんでした。')).toBeVisible()
+    await expect(canvas.queryByText(/モデルの呼び出しでエラー/)).toBeNull()
+  }}
+/>
+
+<Story
   name="Failed reply"
-  args={{ live: failed }}
+  args={{ live: failed, onretry: retry }}
+  play={async ({ canvas }) => {
+    retry.mockClear()
+    await expect(canvas.queryByText('応答を停止しました')).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: '再試行' }))
+    expect(retry).toHaveBeenCalledWith('こんにちは。自己紹介して', undefined)
+  }}
   parameters={{
     docs: {
       description: {

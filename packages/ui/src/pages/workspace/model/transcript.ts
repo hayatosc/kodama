@@ -62,6 +62,7 @@ export type AgentLive = {
   tools: Record<string, ToolProgress>
   draft: DraftBlock[] | undefined
   running: boolean
+  retrying?: boolean
   inbox: SnapshotEvent['inbox']
   outcome: Outcome | undefined
   flash: Flash | undefined
@@ -449,6 +450,7 @@ function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): Ag
   )
   if (!live.running && live.items.at(-1)?.kind === 'failed')
     live.outcome = { status: 'unanswered', reason: 'model_error' }
+  if (event.generation?.retry) live.retrying = true
   const partial = event.generation?.message
   if (partial) live.draft = partial.content.map(draftBlock)
   return live
@@ -685,6 +687,7 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
       return {
         ...live,
         running: false,
+        retrying: false,
         draft: undefined,
         tools: Object.fromEntries(
           Object.entries(live.tools).map(([id, progress]) => [
@@ -695,6 +698,10 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
           ]),
         ),
       }
+    case 'auto_retry_start':
+      return { ...live, retrying: true }
+    case 'auto_retry_end':
+      return { ...live, retrying: false }
     case 'message_start':
       return event.message.role === 'assistant'
         ? { ...live, draft: event.message.content.map(draftBlock) }
@@ -798,8 +805,25 @@ export function failed(live: AgentLive): boolean {
   return live.outcome?.status === 'unanswered' && FAILURES.has(live.outcome.reason)
 }
 
-export function stoppedInput(live: AgentLive) {
-  if (live.running || live.outcome?.status !== 'unanswered' || live.outcome.reason !== 'aborted')
+const REPLIES = new Set<TurnItem['kind']>([
+  'thinking',
+  'assistant',
+  'tool',
+  'attempt-error',
+  'failed',
+])
+
+export function withoutSupersededAttempts<T extends TurnItem>(items: readonly T[]): T[] {
+  return items.filter((item, index) => {
+    const next = items[index + 1]
+    return item.kind !== 'attempt-error' || !next || !REPLIES.has(next.kind)
+  })
+}
+
+const RETRYABLE = new Set(['aborted', 'model_error'])
+
+export function unansweredInput(live: AgentLive) {
+  if (live.running || live.outcome?.status !== 'unanswered' || !RETRYABLE.has(live.outcome.reason))
     return undefined
   const inputEntryId = live.outcome.inputEntryId
   if (inputEntryId === undefined) return undefined
@@ -876,6 +900,7 @@ export function activityOf(
     const subject = toolSubject(call.name, call.args)
     return subject ? `${action} · ${subject}` : action
   }
+  if (live.retrying) return '自動でやり直しています'
   if (hasReplyText(live)) return '返答を作成しています'
   const request = live.items.findLast(
     ({ kind }) => kind === 'user' || kind === 'peer' || kind === 'scheduled' || kind === 'event',

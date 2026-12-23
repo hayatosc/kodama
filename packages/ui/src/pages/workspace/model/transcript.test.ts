@@ -26,7 +26,8 @@ import {
   reconcileRestored,
   replyAnnouncement,
   settleSends,
-  stoppedInput,
+  unansweredInput,
+  withoutSupersededAttempts,
   workingCue,
   type AgentLive,
   type OptimisticSend,
@@ -603,6 +604,38 @@ describe('a reply the provider failed to give', () => {
     expect(play([event.snapshot([entry, answer])]).items).toEqual(resolved.items)
   })
 
+  test('an automatic retry is announced until it ends, and only its latest attempt stays', () => {
+    const waiting = play([
+      event.runStart(1),
+      event.messageEnd(entry),
+      event.messageEnd(failedEntry(3, 'provider unavailable')),
+      { type: 'auto_retry_start', attempt: 2, at: 2000, errorMessage: 'provider unavailable' },
+    ])
+    expect(activityOf(waiting)).toBe('自動でやり直しています')
+    expect(withoutSupersededAttempts(waiting.items).map(({ entryId }) => entryId)).toEqual([3])
+    const resumed = applyEvent(waiting, { type: 'auto_retry_end', attempt: 2 }, 3000)
+    expect(activityOf(resumed)).not.toBe('自動でやり直しています')
+    const answered = applyEvent(
+      resumed,
+      event.messageEnd(assistantEntry(4, [block.text('復旧')])),
+      4000,
+    )
+    expect(withoutSupersededAttempts(answered.items).map(({ entryId }) => entryId)).toEqual([4])
+    const history = play([event.snapshot([entry, userEntry(5, 'もう一度')])])
+    expect(withoutSupersededAttempts(history.items)).toEqual(history.items)
+  })
+
+  test('offers the prompt again after the provider failed for good', () => {
+    const terminal = play([
+      event.snapshot([userEntry(1, 'こんにちは')]),
+      event.runStart(1),
+      event.messageEnd(entry),
+      event.runEnd(1),
+      event.unanswered(1, 'model_error', 1),
+    ])
+    expect(unansweredInput(terminal)?.text).toBe('こんにちは')
+  })
+
   test('only a confirmed model error marks the attempt as a terminal unanswered reply', () => {
     const history = event.snapshot([userEntry(1, 'こんにちは'), entry])
     const cold = play([history])
@@ -698,12 +731,12 @@ describe('lookOf', () => {
       event.unanswered(2, 'aborted', 1),
       event.runEnd(2),
     ])
-    expect(stoppedInput(stopped)?.text).toBe('やっぱりやめて')
+    expect(unansweredInput(stopped)?.text).toBe('やっぱりやめて')
     expect(
-      stoppedInput(play([event.runStart(1), event.unanswered(1, 'aborted', 1)])),
+      unansweredInput(play([event.runStart(1), event.unanswered(1, 'aborted', 1)])),
     ).toBeUndefined()
     expect(
-      stoppedInput(
+      unansweredInput(
         play([
           event.snapshot([userEntry(1, 'overflow')]),
           event.runStart(2),
@@ -719,13 +752,13 @@ describe('lookOf', () => {
       event.snapshot([userEntry(1, 'やっぱりやめて'), scheduledEntry(2, 'task-1', 0)]),
       event.unanswered(2, 'aborted', 2),
     ])
-    expect(stoppedInput(stopped)).toBeUndefined()
+    expect(unansweredInput(stopped)).toBeUndefined()
     const restored = play([
       event.snapshot([userEntry(1, '古い依頼')]),
       event.unanswered(2, 'aborted', 1),
     ])
-    expect(stoppedInput(restored)?.text).toBe('古い依頼')
-    expect(stoppedInput(applyEvent(restored, event.runStart(3), 1000))).toBeUndefined()
+    expect(unansweredInput(restored)?.text).toBe('古い依頼')
+    expect(unansweredInput(applyEvent(restored, event.runStart(3), 1000))).toBeUndefined()
   })
 
   test('stretches when a reservation wakes it, and a new run ends a passing pose', () => {

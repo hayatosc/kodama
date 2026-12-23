@@ -18,7 +18,7 @@
     bulkApprovable,
     ChoiceRequest,
   } from '#features/resolve-tool-call/index.js'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatFailureCause, formatFailureReason } from '#shared/api/failure.js'
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
@@ -35,7 +35,8 @@
     assistantReplyKeys,
     replyAnnouncement,
     resultObject,
-    stoppedInput,
+    unansweredInput,
+    withoutSupersededAttempts,
     transcriptView,
     workingCue,
     type AgentLive,
@@ -127,10 +128,15 @@
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
   const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
-  const stopped = $derived(awaitingEcho ? undefined : stoppedInput(live))
+  const unanswered = $derived(awaitingEcho ? undefined : unansweredInput(live))
+  const stopped = $derived(
+    live.outcome?.status === 'unanswered' && live.outcome.reason === 'aborted',
+  )
   const cue = $derived(workingCue(live, awaitingEcho))
   const items = $derived(transcriptView(live).items)
-  const shown = $derived(items.filter((item) => !approvalRows.hidden.has(item.key)))
+  const shown = $derived(
+    withoutSupersededAttempts(items.filter((item) => !approvalRows.hidden.has(item.key))),
+  )
   let backlog = $state(Infinity)
   const older = $derived(Math.min(backlog, Math.max(0, shown.length - FIRST_ITEMS)))
   let root: HTMLDivElement | undefined
@@ -342,6 +348,13 @@
             item.text,
           )}{/if}
       </Message>
+    {:else if item.kind === 'attempt-error' && live.retrying && item.key === live.items.at(-1)?.key}
+      {@const cause = formatFailureCause(item.detail)}
+      <Callout.Root role="status" variant="neutral" class="max-w-message">
+        <RotateCcw aria-hidden="true" />
+        <Callout.Title>自動でやり直しています</Callout.Title>
+        {#if cause}<Callout.Description>{cause}</Callout.Description>{/if}
+      </Callout.Root>
     {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
       <Callout.Root
         variant={item.kind === 'failed' ? 'destructive' : 'neutral'}
@@ -406,19 +419,21 @@
       {/each}
     </section>
   {/if}
-  {#if stopped !== undefined}
+  {#if unanswered !== undefined}
     <div class="flex flex-wrap items-center gap-2">
-      <p role="status" class="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <Square class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
-        応答を停止しました
-      </p>
+      {#if stopped}
+        <p role="status" class="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <Square class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+          応答を停止しました
+        </p>
+      {/if}
       {#if onretry && !failedEcho}
         <Button
           type="button"
           size="sm"
           variant="secondary"
           disabled={readOnly}
-          onclick={() => onretry(stopped.text, stopped.attachments)}
+          onclick={() => onretry(unanswered.text, unanswered.attachments)}
         >
           <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
           再試行
