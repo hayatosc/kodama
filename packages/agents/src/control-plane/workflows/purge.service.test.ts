@@ -5,6 +5,7 @@ import { Agent } from '../../agent/agent.ts'
 import { STATUS_KEY } from '../../agent/runtime/restrictions.ts'
 import { setAlarm } from '../../agent/runtime/alarms.ts'
 import { getWork } from '../work.repository.ts'
+import * as workRepository from '../work.repository.ts'
 import { isConstraintError } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
@@ -900,7 +901,21 @@ describe('purge', () => {
     const beforeRoom = await agentService().workspaceTimeline(workspace.workspaceId, { limit: 50 })
     expect(beforeRoom.messages.some((m) => m.content === 'purge work source')).toBe(true)
     await agentService().deleteAgent(research)
+    const originalDelete = workRepository.deleteWork
+    let failedOnce = false
+    const deleteSpy = vi
+      .spyOn(workRepository, 'deleteWork')
+      .mockImplementation(async (db, workId) => {
+        if (!failedOnce) {
+          failedOnce = true
+          throw new Error('delete row failed')
+        }
+        return originalDelete(db, workId)
+      })
+    await expect(Promise.resolve(purgeLater(research))).rejects.toThrow('delete row failed')
     const archived = await purgeLater(research)
+    deleteSpy.mockRestore()
+    expect(failedOnce).toBe(true)
     expect(archived.status).toBe('deleted')
     expect(await getWork(management, work.workId)).toBeUndefined()
     expect(

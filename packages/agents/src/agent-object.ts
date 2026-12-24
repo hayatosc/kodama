@@ -161,7 +161,7 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#work.resolveWorkDeferredCall(...args)
   }
 
-  fenceWork(...args: Parameters<WorkObject['fenceWork']>): ReturnType<WorkObject['fenceWork']> {
+  fenceWork(...args: Parameters<WorkObject['fenceWork']>): Promise<boolean> {
     if (this.#work === undefined)
       throw new Error('object_role_mismatch: work command on non-work object')
     return this.#work.fenceWork(...args)

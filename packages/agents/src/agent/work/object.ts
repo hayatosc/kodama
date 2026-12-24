@@ -86,7 +86,11 @@ export class WorkObject extends Agent {
     return this.ctx.storage.kv.get<boolean>('work:archiveFenced') !== true
   }
 
-  async fenceWork(): Promise<void> {
+  async fenceWork(): Promise<boolean> {
+    if (this.ctx.storage.kv.get<boolean>('work:storageWiped') === true) {
+      await this.ctx.storage.deleteAlarm()
+      return true
+    }
     const name = this.ctx.id.name
     if (name !== undefined) {
       const work = await getWork(this.#call().db, workObjectWorkId(name))
@@ -103,14 +107,17 @@ export class WorkObject extends Agent {
     await this.ctx.storage.deleteAlarm()
     await this.settleArchive()
     await this.cancel()
+    return false
   }
 
   async purgeWorkStorage(): Promise<void> {
+    if (this.ctx.storage.kv.get<boolean>('work:storageWiped') === true) return
     this.ctx.storage.kv.put('work:archiveFenced', true)
     await this.ctx.storage.deleteAlarm()
     await this.settleArchive()
     await this.ctx.storage.deleteAll()
     this.ctx.storage.kv.put('work:archiveFenced', true)
+    this.ctx.storage.kv.put('work:storageWiped', true)
     await this.ctx.storage.deleteAlarm()
   }
 
@@ -488,6 +495,7 @@ export class WorkObject extends Agent {
     if (next === undefined) throw new Error('work_conflict')
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     await this.submitWorkMessage(request.requestId, input.content, input.mode, input.data)
+    this.ctx.storage.kv.put(`work:submitted:${request.requestId}`, true)
     return (await getWork(this.#call().db, workId)) ?? next
   }
 
@@ -550,6 +558,7 @@ export class WorkObject extends Agent {
     if (target !== 'running') return next
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     await this.submitWorkMessage(requestId, input.content, input.mode, input.data)
+    this.ctx.storage.kv.put(`work:submitted:${requestId}`, true)
     return (await getWork(this.#call().db, workId)) ?? next
   }
 
@@ -569,6 +578,26 @@ export class WorkObject extends Agent {
   }
 
   async #configureForRetry(work: WorkRecord): Promise<void> {
+    try {
+      await this.#configureForRetryInner(work)
+    } catch (error) {
+      const current = await getWork(this.#call().db, work.workId)
+      if (current !== undefined && current.status === 'running') {
+        await updateWorkStatusGuarded(
+          this.#call().db,
+          work.workId,
+          current.revision,
+          'failed',
+          Date.now(),
+          undefined,
+          error instanceof Error ? error.message : String(error),
+        )
+      }
+      throw error
+    }
+  }
+
+  async #configureForRetryInner(work: WorkRecord): Promise<void> {
     const call = this.#call()
     const agentId = workObjectAgentId(this.ctx.id.name ?? '')
     const { row, config } = await currentConfig(call, agentId)
@@ -628,6 +657,7 @@ export class WorkObject extends Agent {
     await this.#configureForRetry(configured)
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     await this.submitWorkMessage(requestId, input.content, input.mode, input.data)
+    this.ctx.storage.kv.put(`work:submitted:${requestId}`, true)
     return (await getWork(this.#call().db, workId)) ?? configured
   }
 
@@ -825,51 +855,69 @@ export class WorkObject extends Agent {
       return stable === requestId
     })
     if (matchingOp !== undefined) {
-      const raw = this.ctx.storage.kv.get<string>('work:lastInput')
-      if (raw !== undefined) {
-        const input: unknown = JSON.parse(raw)
-        if (
-          typeof input === 'object' &&
-          input !== null &&
-          'requestId' in input &&
-          input.requestId === requestId &&
-          'content' in input &&
-          typeof input.content === 'string' &&
-          'mode' in input &&
-          (input.mode === 'followUp' || input.mode === 'steer') &&
-          'data' in input &&
-          typeof input.data === 'object' &&
-          input.data !== null
-        ) {
-          const data: Record<string, unknown> = {}
-          for (const [key, value] of Object.entries(input.data)) {
-            if (
-              typeof value === 'string' ||
-              typeof value === 'number' ||
-              typeof value === 'boolean'
-            ) {
-              data[key] = value
-            }
-          }
-          const content = input.content
-          const mode = input.mode
-          this.ctx.waitUntil(
-            (async () => {
-              const agentId = workObjectAgentId(this.ctx.id.name ?? '')
-              const agent = await findAgentById(this.#call().db, agentId)
-              const applied = await appliedVersion(this.ctx.storage)
-              if (agent === undefined || applied !== agent.appliedVersion) {
-                await this.#configureForRetry(work)
+      if (this.ctx.storage.kv.get<boolean>(`work:submitted:${requestId}`) === true) {
+        await finishWorkOperation(
+          this.#call().db,
+          workId,
+          matchingOp.requestId,
+          JSON.stringify({ workId, status: work.status, revision: work.revision }),
+        )
+      } else {
+        const raw = this.ctx.storage.kv.get<string>('work:lastInput')
+        if (raw !== undefined) {
+          const input: unknown = JSON.parse(raw)
+          if (
+            typeof input === 'object' &&
+            input !== null &&
+            'requestId' in input &&
+            input.requestId === requestId &&
+            'content' in input &&
+            typeof input.content === 'string' &&
+            'mode' in input &&
+            (input.mode === 'followUp' || input.mode === 'steer') &&
+            'data' in input &&
+            typeof input.data === 'object' &&
+            input.data !== null
+          ) {
+            const data: Record<string, unknown> = {}
+            for (const [key, value] of Object.entries(input.data)) {
+              if (
+                typeof value === 'string' ||
+                typeof value === 'number' ||
+                typeof value === 'boolean'
+              ) {
+                data[key] = value
               }
-              await this.submitWorkMessage(requestId, content, mode, data)
-              await finishWorkOperation(
-                this.#call().db,
-                workId,
-                matchingOp.requestId,
-                JSON.stringify({ workId, status: work.status, revision: work.revision }),
-              )
-            })(),
-          )
+            }
+            const content = input.content
+            const mode = input.mode
+            this.ctx.waitUntil(
+              (async () => {
+                const agentId = workObjectAgentId(this.ctx.id.name ?? '')
+                const agent = await findAgentById(this.#call().db, agentId)
+                const applied = await appliedVersion(this.ctx.storage)
+                if (agent === undefined || applied !== agent.appliedVersion) {
+                  await this.#configureForRetry(work)
+                }
+                try {
+                  await this.submitWorkMessage(requestId, content, mode, data)
+                  await finishWorkOperation(
+                    this.#call().db,
+                    workId,
+                    matchingOp.requestId,
+                    JSON.stringify({ workId, status: work.status, revision: work.revision }),
+                  )
+                } catch {
+                  await finishWorkOperation(
+                    this.#call().db,
+                    workId,
+                    matchingOp.requestId,
+                    JSON.stringify({ workId, status: 'failed', revision: work.revision }),
+                  )
+                }
+              })(),
+            )
+          }
         }
       }
       await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
@@ -1028,6 +1076,7 @@ export class WorkObject extends Agent {
         sourceMessageId: work.sourceMessageId,
         assigneeAgentId: work.assigneeAgentId,
       })
+      this.ctx.storage.kv.put(`work:submitted:work-${work.workId}`, true)
       const current = await getWork(db, workId)
       if (current === undefined) throw new TypeError(`Unknown work: ${workId}`)
       if (current.submissionId === submission.id) return current

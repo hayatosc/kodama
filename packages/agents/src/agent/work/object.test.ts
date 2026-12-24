@@ -20,6 +20,7 @@ import {
   updateWorkStatus,
 } from '../../control-plane/work.repository.ts'
 import { aggregateUsage } from '../../control-plane/workflows/usage-sync.service.ts'
+import { readUsage } from '../../control-plane/usage.service.ts'
 import { credentialCall } from '../../testing/credentials.ts'
 import { waitForAnswer } from '../../testing/rpc.ts'
 import { updateAgentVersions } from '../../testing/test-db.repository.ts'
@@ -1055,15 +1056,10 @@ describe('independent work runtime', () => {
     ).toHaveLength(1)
   }, 60_000)
 
-  it('reports incomplete usage after the first 20-work sweep and clears it on the next sweep', async () => {
-    await management.prepare('DELETE FROM works').run()
-    await management.prepare("DELETE FROM usage_ingestion WHERE agent_id LIKE 'work:%'").run()
-    await management
-      .prepare("DELETE FROM system_settings WHERE key = 'work_usage_sweep_cursor'")
-      .run()
+  it('clears usage freshness for 41 idle works after advancing daily sweeps', async () => {
     const research = await readyAgent()
     const now = Date.now()
-    for (let index = 0; index < 21; index++) {
+    for (let index = 0; index < 41; index++) {
       const workId = uuidv7()
       await insertWork(management, {
         workId,
@@ -1084,14 +1080,18 @@ describe('independent work runtime', () => {
         updatedAt: now + index,
       })
     }
-    const call = credentialCall()
-    await aggregateUsage(call)
-    const day = new Date(Date.now()).toISOString().slice(0, 10)
-    const next = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
-    const query = { from: day, to: next, groupBy: 'day' as const }
+    const base = credentialCall()
+    const day = new Date(now).toISOString().slice(0, 10)
+    const endDay = new Date(now + 4 * 86_400_000).toISOString().slice(0, 10)
+    const query = { from: day, to: endDay, groupBy: 'day' as const }
+    await aggregateUsage({ ...base, now })
     expect((await exports.default.usage(query)).freshness.incomplete).toBe(true)
-    await aggregateUsage(call)
+    await aggregateUsage({ ...base, now: now + 86_400_000 })
+    expect((await exports.default.usage(query)).freshness.incomplete).toBe(true)
+    await aggregateUsage({ ...base, now: now + 2 * 86_400_000 })
     expect((await exports.default.usage(query)).freshness.incomplete).toBe(false)
+    const stale = await readUsage(management, { ...query, limit: 20 }, now + 6 * 86_400_000)
+    expect(stale.freshness.incomplete).toBe(true)
   }, 60_000)
 
   it('approves two rooms independently across eviction, pause/resume, replay, and deny', async () => {
