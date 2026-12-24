@@ -95,6 +95,13 @@ export function createWorkspaceRoomState(
   let drafts = $state<Record<string, string>>({})
   let mentionMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
+  let pendingSends = $state<
+    Record<
+      string,
+      | { requestId: string; content: string; mentions: string[]; replyToMessageId?: string }
+      | undefined
+    >
+  >({})
 
   function select(id: string | undefined): void {
     if (id === workspaceId) return
@@ -382,6 +389,19 @@ export function createWorkspaceRoomState(
     },
     setReplyTarget(id: string, message: WorkspaceMessageView | undefined): void {
       replyTargets = { ...replyTargets, [id]: message }
+    },
+    pendingSend(id: string | undefined) {
+      return id === undefined ? undefined : pendingSends[id]
+    },
+    setPendingSend(
+      id: string,
+      value: { requestId: string; content: string; mentions: string[]; replyToMessageId?: string },
+    ): void {
+      pendingSends = { ...pendingSends, [id]: value }
+    },
+    clearPendingSend(id: string, requestId: string): void {
+      if (pendingSends[id]?.requestId !== requestId) return
+      pendingSends = { ...pendingSends, [id]: undefined }
     },
   }
 }
