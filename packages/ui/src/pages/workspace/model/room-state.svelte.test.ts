@@ -624,6 +624,15 @@ describe('workspace room state', () => {
         workspace: { ...workspace, lastMessageSeq: 100 },
         messages: [
           {
+            seq: 90,
+            messageId: 'm90',
+            requestId: 'r90',
+            actor: { kind: 'operator' },
+            content: 'Trigger',
+            mentions: [agentId],
+            createdAt: 90,
+          },
+          {
             seq: 100,
             messageId: 'm100',
             requestId: 'r100',
@@ -636,11 +645,11 @@ describe('workspace room state', () => {
         turns: [
           {
             turnId: 't1',
-            messageId: 'm100',
+            messageId: 'm90',
             agentId,
             state: 'running',
             attempt: 1,
-            createdAt: 100,
+            createdAt: 90,
           },
         ],
         readPosition: 100,
@@ -651,15 +660,25 @@ describe('workspace room state', () => {
     workspaceHistory.mockReturnValueOnce({
       refresh,
       current: {
-        messages: [],
+        messages: [
+          {
+            seq: 90,
+            messageId: 'm90',
+            requestId: 'r90',
+            actor: { kind: 'operator' },
+            content: 'Trigger',
+            mentions: [agentId],
+            createdAt: 90,
+          },
+        ],
         turns: [
           {
             turnId: 't1',
-            messageId: 'm100',
+            messageId: 'm90',
             agentId,
             state: 'running',
             attempt: 1,
-            createdAt: 100,
+            createdAt: 90,
             partialText: 'Hel',
           },
         ],
@@ -668,7 +687,51 @@ describe('workspace room state', () => {
     })
     await room.loadOlder()
     expect(refresh).toHaveBeenCalledTimes(1)
+    expect(room.messages.map((message) => message.seq)).toEqual([90, 100])
     expect(room.turns[0]?.partialText).toBe('Hello')
+  })
+
+  test('prunes only invalid selected mentions when workspace members change', () => {
+    const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
+    room.select(workspaceId)
+    const secondId = '019abf00-0000-7000-8000-000000000022'
+    const firstMember = { agentId, displayName: 'Research', status: 'active' as const }
+    const secondMember = { agentId: secondId, displayName: 'Reviewer', status: 'active' as const }
+    const twoMembers = [firstMember, secondMember]
+    room.applyEvent(
+      snapshot({
+        type: 'snapshot',
+        workspaceId,
+        workspace: { ...workspace, members: twoMembers, lastMessageSeq: 1 },
+        messages: [],
+        turns: [],
+        readPosition: 0,
+      }),
+    )
+    room.toggleMention(workspaceId, agentId)
+    room.toggleMention(workspaceId, secondId)
+    expect(room.mentions(workspaceId)).toEqual([agentId, secondId])
+    room.applyEvent({
+      type: 'summary',
+      workspaceId,
+      workspace: { ...workspace, revision: 2, members: [firstMember] },
+    })
+    expect(room.mentions(workspaceId)).toEqual([agentId])
+    room.toggleMention(workspaceId, secondId)
+    room.setWorkspace({ ...workspace, revision: 3, members: [firstMember] })
+    expect(room.mentions(workspaceId)).toEqual([agentId])
+    room.toggleMention(workspaceId, secondId)
+    room.applyEvent(
+      snapshot({
+        type: 'snapshot',
+        workspaceId,
+        workspace: { ...workspace, revision: 4, members: [firstMember] },
+        messages: [],
+        turns: [],
+        readPosition: 0,
+      }),
+    )
+    expect(room.mentions(workspaceId)).toEqual([agentId])
   })
 
   test('does not let a completed markRead from another room change the confirmed position', async () => {
@@ -717,5 +780,45 @@ describe('workspace room state', () => {
     await Promise.all([first, second])
     expect(room.readPosition).toBe(0)
     expect(room.workspace?.unreadCount).toBe(2)
+  })
+
+  test('does not retry a failed read receipt for the same sequence', async () => {
+    markWorkspaceRead.mockReset()
+    markWorkspaceRead.mockRejectedValueOnce(new Error('offline'))
+    markWorkspaceRead.mockResolvedValueOnce(undefined)
+    const room = loadedRoom()
+    room.applyEvent({
+      type: 'message',
+      workspaceId,
+      message: {
+        seq: 2,
+        messageId: 'm2',
+        requestId: 'r2',
+        actor: { kind: 'operator' },
+        content: 'Two',
+        mentions: [],
+        createdAt: 2,
+      },
+    })
+    await room.markRead(2)
+    expect(room.readPosition).toBe(0)
+    await room.markRead(2)
+    expect(markWorkspaceRead).toHaveBeenCalledTimes(1)
+    room.applyEvent({
+      type: 'message',
+      workspaceId,
+      message: {
+        seq: 3,
+        messageId: 'm3',
+        requestId: 'r3',
+        actor: { kind: 'operator' },
+        content: 'Three',
+        mentions: [],
+        createdAt: 3,
+      },
+    })
+    await room.markRead(3)
+    expect(markWorkspaceRead).toHaveBeenCalledTimes(2)
+    expect(room.readPosition).toBe(3)
   })
 })
