@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vite-plus/test'
-import { createWorkspaceRoomState, type WorkspaceRemote } from './room-state.svelte.js'
+import { createWorkspaceRoomState } from './room-state.svelte.js'
 import type { WorkspaceStreamEvent } from '@kodama/agents/protocol'
 
 const workspaceId = '019abf00-0000-7000-8000-000000000010'
@@ -32,13 +32,10 @@ const markWorkspaceRead = vi.fn()
 const workspaceHistory = vi.fn()
 
 function loadedRoom() {
-  const room = createWorkspaceRoomState(
-    async () =>
-      ({
-        markWorkspaceRead,
-        workspaceHistory,
-      }) as unknown as WorkspaceRemote,
-  )
+  const room = createWorkspaceRoomState(async () => ({
+    markWorkspaceRead,
+    workspaceHistory,
+  }))
   room.select(workspaceId)
   room.applyEvent(
     snapshot({
