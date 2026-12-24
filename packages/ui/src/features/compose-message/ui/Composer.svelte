@@ -23,6 +23,7 @@
     attachments = $bindable([]),
     agentName,
     running = false,
+    starting = false,
     queue = [],
     onsend,
     onqueue,
@@ -44,6 +45,7 @@
     attachments?: DraftFile[]
     agentName: string
     running?: boolean
+    starting?: boolean
     queue?: readonly QueuedMessage[]
     onsend: (text: string, attachments: DraftFile[]) => void
     onqueue: (text: string, attachments: DraftFile[]) => void
@@ -162,7 +164,7 @@
     return queue.filter((each) => each.mode !== 'steer').indexOf(item) + 1
   }
   const canSend = $derived(hasContent && !tooLong && unavailable === undefined)
-  const canQueue = $derived(running && canSend)
+  const canQueue = $derived((running || starting) && canSend)
   const queueOpen = $derived(queue.length > 0 || canQueue)
   const label = $derived(`${agentName}にメッセージ`)
 

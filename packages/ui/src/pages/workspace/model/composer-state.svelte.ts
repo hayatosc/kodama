@@ -439,7 +439,12 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     })),
   )
 
+  const starting = $derived(transcriptOptimistic.some((echo) => echo.phase === 'sending'))
+
   return {
+    get starting() {
+      return starting
+    },
     get draft() {
       return draft
     },

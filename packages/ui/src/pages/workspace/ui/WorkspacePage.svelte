@@ -744,6 +744,7 @@
     bind:attachments={() => composerState.attachments, composerState.setAttachments}
     agentName={current?.displayName ?? ''}
     running={running || composerState.uploading}
+    starting={composerState.starting}
     queue={composerState.queue}
     {mobile}
     focusToken={currentAgentId ? `${currentAgentId}:${starterPicks}` : ''}
