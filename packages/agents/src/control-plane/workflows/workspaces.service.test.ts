@@ -853,22 +853,14 @@ describe('workspace messages and turns RPC', () => {
   it('stops only the target and first attempts of later slots in its round', async () => {
     const { first, second, workspace } = await setup('pair')
     const held = Promise.withResolvers<Response>()
-<<<<<<< HEAD
+    const followHeld = Promise.withResolvers<Response>()
+    let calls = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       const requestText = requestBody(init)
       if (isMemoryAgentRequest(requestText)) return textResponse('')
-      return await held.promise
-    })
-||||||| 292a323f
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
-=======
-    const followHeld = Promise.withResolvers<Response>()
-    let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
       calls += 1
       return calls === 1 ? await held.promise : await followHeld.promise
     })
->>>>>>> workspace/memory-sources
     try {
       const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'stop-round-slots',
