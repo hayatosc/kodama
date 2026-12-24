@@ -16,6 +16,30 @@
   const workspaceId = '019abf00-0000-7000-8000-000000000010'
   const researchId = '019abf00-0000-7000-8000-000000000011'
   const reviewerId = '019abf00-0000-7000-8000-000000000012'
+  const storyAgents = [
+    {
+      agentId: researchId,
+      kind: 'working' as const,
+      displayName: 'research',
+      status: 'active' as const,
+      desiredVersion: 1,
+      appliedVersion: 1,
+      pending: false,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      agentId: reviewerId,
+      kind: 'working' as const,
+      displayName: 'reviewer',
+      status: 'active' as const,
+      desiredVersion: 1,
+      appliedVersion: 1,
+      pending: false,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ]
 
   function roomFor(status: 'active' | 'archived') {
     const room = createWorkspaceRoomState()
@@ -85,6 +109,18 @@
     })
     return room
   }
+
+  const limitAgents = Array.from({ length: 11 }, (_, index) => ({
+    agentId: `019abf00-0000-7000-8000-0000000001${String(index + 20)}`,
+    kind: 'working' as const,
+    displayName: `メンバー${index + 1}`,
+    status: 'active' as const,
+    desiredVersion: 1,
+    appliedVersion: 1,
+    pending: false,
+    createdAt: 1,
+    updatedAt: 1,
+  }))
 
   function limitRoom() {
     const room = createWorkspaceRoomState()
@@ -400,13 +436,13 @@
 
 <Story name="Default" asChild>
   <div class="h-dvh">
-    <WorkspaceRoom {workspaceId} room={activeRoom} agents={[]} />
+    <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} />
   </div>
 </Story>
 
 <Story name="Archived" asChild>
   <div class="h-dvh">
-    <WorkspaceRoom {workspaceId} room={archivedRoom} agents={[]} />
+    <WorkspaceRoom {workspaceId} room={archivedRoom} agents={storyAgents} />
   </div>
 </Story>
 
@@ -439,19 +475,19 @@
   }}
 >
   <div class="h-dvh">
-    <WorkspaceRoom {workspaceId} room={participation} agents={[]} />
+    <WorkspaceRoom {workspaceId} room={participation} agents={storyAgents} />
   </div>
 </Story>
 
 <Story name="ComposingAndStop" asChild>
   <div class="h-dvh">
-    <WorkspaceRoom {workspaceId} room={composing} agents={[]} />
+    <WorkspaceRoom {workspaceId} room={composing} agents={storyAgents} />
   </div>
 </Story>
 
 <Story name="DeclinedAndStopped" asChild>
   <div class="h-dvh">
-    <WorkspaceRoom {workspaceId} room={declined} agents={[]} />
+    <WorkspaceRoom {workspaceId} room={declined} agents={storyAgents} />
   </div>
 </Story>
 
@@ -474,6 +510,7 @@
       await userEvent.click(target)
       await waitFor(() => expect(target.getAttribute('aria-pressed')).toBe('true'))
     }
+    await waitFor(() => expect(screen.getByText(/選択できる宛先は最大10人/)).toBeVisible())
     const eleventh = chip('メンバー11')
     if (eleventh === undefined) throw new Error('Missing eleventh chip')
     expect(eleventh.hasAttribute('disabled')).toBe(true)
@@ -488,7 +525,7 @@
   }}
 >
   <div class="h-dvh">
-    <WorkspaceRoom {workspaceId} room={limit} agents={[]} />
+    <WorkspaceRoom {workspaceId} room={limit} agents={limitAgents} />
   </div>
 </Story>
 

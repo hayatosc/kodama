@@ -73,7 +73,9 @@
   const messages = $derived(room.messages)
   const turns = $derived(room.turns)
   const activeMembers = $derived(
-    workspace?.members.filter((member) => member.status === 'active') ?? [],
+    workspace?.members.filter((member) =>
+      memberActive(member.agentId, agents, workspace.members),
+    ) ?? [],
   )
   const memberMap = $derived(
     new SvelteMap((workspace?.members ?? []).map((member) => [member.agentId, member])),
@@ -363,15 +365,6 @@
   let pageVisible = $state(
     typeof document !== 'undefined' && document.visibilityState === 'visible',
   )
-  let pendingSend:
-    | {
-        requestId: string
-        content: string
-        mentions: string[]
-        everyone: boolean
-        replyToMessageId?: string
-      }
-    | undefined
 
   useMount(() => {
     const update = () => {
@@ -532,24 +525,25 @@
     replyToMessageId: string | undefined,
     everyone: boolean,
   ): string {
+    const pending = room.pendingSend(workspaceId)
     if (
-      pendingSend !== undefined &&
-      pendingSend.content === content &&
-      pendingSend.everyone === everyone &&
-      pendingSend.replyToMessageId === replyToMessageId &&
-      pendingSend.mentions.length === mentions.length &&
-      pendingSend.mentions.every((id, index) => id === mentions[index])
+      pending !== undefined &&
+      pending.content === content &&
+      (pending.everyone ?? false) === everyone &&
+      pending.replyToMessageId === replyToMessageId &&
+      pending.mentions.length === mentions.length &&
+      pending.mentions.every((id, index) => id === mentions[index])
     ) {
-      return pendingSend.requestId
+      return pending.requestId
     }
     const requestId = crypto.randomUUID()
-    pendingSend = {
+    room.setPendingSend(workspaceId, {
       requestId,
       content,
       mentions,
       everyone,
       ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
-    }
+    })
     return requestId
   }
 
@@ -559,25 +553,6 @@
     const content = draft.trim()
     if (content.length === 0) return
     const replyTarget = room.replyTarget(id)
-    if (activeMembers.length === 0) {
-      toast('メッセージを送信できません', {
-        description:
-          '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
-        variant: 'destructive',
-      })
-      return
-    }
-    if (replyTarget?.actor.kind === 'agent') {
-      const targetMember = memberMap.get(replyTarget.actor.agentId)
-      if (targetMember === undefined || targetMember.status !== 'active') {
-        toast('メッセージを送信できません', {
-          description:
-            '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。',
-          variant: 'destructive',
-        })
-        return
-      }
-    }
     const draftBefore = room.draft(id)
     const mentionsBefore = room.mentions(id)
     const everyoneBefore = everyoneEpoch
@@ -588,50 +563,67 @@
       : forcedMention === undefined
         ? mentionsBefore
         : [forcedMention]
-    const replyToMessageId = mentions.length > 0 ? undefined : replyTarget?.messageId
-    const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
+    const replyToMessageId = replyTarget?.messageId
     const routeEpoch = room.snapshotEpoch
+    const membershipBefore = room.membershipEpoch
     const pendingQueues = [...participationQueues.values()]
     sending = true
-    pickerOpen = false
     try {
       await Promise.allSettled(pendingQueues)
       if (room.workspaceId !== id) return
-      const needsRegistry = mentions.length > 0 || replyTarget?.actor.kind === 'agent'
-      if (needsRegistry) {
-        let latestAgents: readonly AgentSummary[]
-        try {
-          latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
-        } catch {
-          toast('メッセージを送信できません', {
-            description:
-              'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
-            variant: 'destructive',
-          })
-          return
-        }
-        if (room.workspaceId !== id) return
-        const currentMembers = room.workspace?.members ?? []
-        if (mentions.some((agentId) => !memberActive(agentId, latestAgents, currentMembers))) {
-          toast('メッセージを送信できません', {
-            description:
-              '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。',
-            variant: 'destructive',
-          })
-          return
-        }
-        if (
-          replyTarget?.actor.kind === 'agent' &&
-          !memberActive(replyTarget.actor.agentId, latestAgents, currentMembers)
-        ) {
-          toast('メッセージを送信できません', {
-            description:
-              '返信先のメンバーは現在利用できないため送信できません。返信先を解除してから送信してください。',
-            variant: 'destructive',
-          })
-          return
-        }
+      let latestAgents: readonly AgentSummary[]
+      try {
+        latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
+      } catch {
+        toast('メッセージを送信できません', {
+          description: 'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
+          variant: 'destructive',
+        })
+        return
       }
+      if (room.workspaceId !== id) return
+      if (sendEveryone && room.membershipEpoch !== membershipBefore) {
+        everyoneEpoch = null
+        toast('メッセージを送信できません', {
+          description:
+            '確認中にメンバーが変更されました。宛先を確認してからもう一度送信してください。',
+          variant: 'destructive',
+        })
+        return
+      }
+      const currentMembers = room.workspace?.members ?? []
+      if (
+        !currentMembers.some((member) => memberActive(member.agentId, latestAgents, currentMembers))
+      ) {
+        toast('メッセージを送信できません', {
+          description:
+            '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
+          variant: 'destructive',
+        })
+        return
+      }
+      if (mentions.some((agentId) => !memberActive(agentId, latestAgents, currentMembers))) {
+        toast('メッセージを送信できません', {
+          description:
+            '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。',
+          variant: 'destructive',
+        })
+        return
+      }
+      if (
+        mentions.length === 0 &&
+        replyTarget?.actor.kind === 'agent' &&
+        !memberActive(replyTarget.actor.agentId, latestAgents, currentMembers)
+      ) {
+        toast('メッセージを送信できません', {
+          description:
+            '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。',
+          variant: 'destructive',
+        })
+        return
+      }
+      const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
+      pickerOpen = false
       const result = await sendWorkspaceMessage({
         workspaceId: id,
         requestId,
@@ -640,7 +632,7 @@
         ...(sendEveryone ? { everyone: true } : {}),
         ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
       })
-      if (pendingSend?.requestId === requestId) pendingSend = undefined
+      room.clearPendingSend(id, requestId)
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
       for (const turn of result.cancelledTurns ?? []) {
@@ -735,7 +727,6 @@
     if (!selected && current.length >= WORKSPACE_MENTION_LIMIT) return
     if (!selected) {
       everyoneEpoch = null
-      room.setReplyTarget(workspaceId, undefined)
     }
     room.toggleMention(workspaceId, agentId)
   }
@@ -746,7 +737,6 @@
       room.setReplyTarget(workspaceId, undefined)
     } else {
       everyoneEpoch = null
-      room.setMentions(workspaceId, [])
       room.setReplyTarget(workspaceId, message)
     }
     void tick().then(() => composerBox?.focus())
@@ -1393,26 +1383,36 @@
               {#if !everyone}
                 {#each workspace.members as member (member.agentId)}
                   {const info = $derived(agentLook(member.agentId))}
+                  {const available = $derived(
+                    memberActive(member.agentId, agents, workspace.members),
+                  )}
+                  {const capped = $derived(
+                    !mentions.includes(member.agentId) &&
+                      mentions.length >= WORKSPACE_MENTION_LIMIT,
+                  )}
                   <button
                     type="button"
                     aria-pressed={mentions.includes(member.agentId)}
                     class={cn(
-                      'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
+                      'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40',
                       mentions.includes(member.agentId)
                         ? 'border-primary bg-primary text-primary-foreground'
                         : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
                     )}
-                    disabled={
-                      member.status !== 'active' ||
-                      (!room.mentions(workspaceId).includes(member.agentId) &&
-                        room.mentions(workspaceId).length >= WORKSPACE_MENTION_LIMIT)
-                    }
+                    disabled={!available || capped}
                     onclick={() => toggleMention(member.agentId)}
                   >
                     <AgentAvatar {...info.look} size={20} badge={false} />
                     <span class="truncate">{member.displayName}</span>
                   </button>
                 {/each}
+                {#if mentions.length >= WORKSPACE_MENTION_LIMIT}
+                  <p role="status" class="shrink-0 text-xs text-muted-foreground">
+                    選択できる宛先は最大{
+                      WORKSPACE_MENTION_LIMIT
+                    }人です。外すと別のメンバーを選べます。
+                  </p>
+                {/if}
               {/if}
             </div>
           {/if}

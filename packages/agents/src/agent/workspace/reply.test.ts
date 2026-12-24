@@ -102,12 +102,19 @@ describe('workspace short replies', () => {
   it('keeps a long trigger ahead of peer replies within the transcript budget', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
+    await updateSettings(first, { systemPrompt: 'FIRST_AGENT_MARKER' })
+    await updateSettings(second, { systemPrompt: 'PEER_AGENT_MARKER' })
     const bodies: string[] = []
-    let call = 0
+    let firstAttempts = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
-      call += 1
-      return textResponse(call === 1 ? 'Peer budget answer' : 'Answer')
+      const body = requestBody(init)
+      bodies.push(body)
+      if (body.includes('FIRST_AGENT_MARKER')) {
+        firstAttempts += 1
+        if (firstAttempts === 1) throw new Error('first attempt fails')
+        return textResponse('Answer')
+      }
+      return textResponse('Peer budget answer')
     })
     const workspace = await exports.default.createWorkspace({
       requestId: 'trigger-budget-create',
@@ -122,13 +129,28 @@ describe('workspace short replies', () => {
       content: longTrigger,
       mentions: [first, second],
     })
-    for (const turn of sent.turns) {
-      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
-    }
-    expect(bodies).toHaveLength(2)
-    expect(bodies[1]).toContain('LONGTRIGGEREND')
-    expect(bodies[1]).toContain('A'.repeat(15_980))
-    expect(bodies[1]).not.toContain('Peer budget answer')
+    const firstTurn = sent.turns.find((turn) => turn.agentId === first)
+    const peerTurn = sent.turns.find((turn) => turn.agentId === second)
+    if (firstTurn === undefined || peerTurn === undefined) throw new Error('Missing turns')
+    await waitForTurn(workspace.workspaceId, firstTurn.turnId, 'failed')
+    await waitForTurn(workspace.workspaceId, peerTurn.turnId, 'completed')
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.messages.some((message) => message.content === 'Peer budget answer')).toBe(true)
+    const beforeRetry = bodies.length
+    const retried = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+      requestId: 'trigger-budget-retry',
+      turnId: firstTurn.turnId,
+    })
+    await waitForTurn(workspace.workspaceId, retried.turn.turnId, 'completed')
+    const retryBodies = bodies
+      .slice(beforeRetry)
+      .filter((body) => body.includes('FIRST_AGENT_MARKER'))
+    expect(retryBodies).toHaveLength(1)
+    const triggerBody = retryBodies[0]
+    if (triggerBody === undefined) throw new Error('Missing retry request')
+    expect(triggerBody).toContain('LONGTRIGGEREND')
+    expect(triggerBody).toContain('A'.repeat(15_980))
+    expect(triggerBody).not.toContain('Peer budget answer')
   })
 
   it('includes peer replies when a short trigger leaves transcript budget', async () => {
@@ -859,7 +881,7 @@ describe('workspace short replies', () => {
       if (bodies.length === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
       }
-      if (bodies.length === 2) return textResponse('x'.repeat(18_000))
+      if (bodies.length === 2) return textResponse(`PRIMARY_ANSWER_START${'x'.repeat(18_000)}`)
       return textResponse('Optional answer')
     })
     const workspace = await exports.default.createWorkspace({
@@ -867,6 +889,24 @@ describe('workspace short replies', () => {
       name: 'Trigger Retain Room',
       memberIds: [first, second],
     })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        sendWorkspaceMessage(local, {
+          requestId: 'trigger-retain-older',
+          messageId: uuidv7(),
+          payloadHash: 'older',
+          content: 'OLDER_MESSAGE_SHOULD_NOT_APPEAR',
+          mentions: [],
+          everyone: false,
+          silence: true,
+          replyToMessageId: null,
+          targetAgentIds: [],
+          createdAt: Date.now(),
+        })
+      },
+    )
     const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: 'trigger-retain-send',
       content: 'Trigger question that must stay visible.',
@@ -876,5 +916,69 @@ describe('workspace short replies', () => {
     const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
     expect(timeline.turns.every((turn) => turn.state === 'completed')).toBe(true)
     expect(bodies[2]).toContain('Trigger question that must stay visible.')
+    expect(bodies[2]).toContain('Primary answer excerpt')
+    expect(bodies[2]).toContain('PRIMARY_ANSWER_START')
+    expect(bodies[2]).not.toContain('x'.repeat(5_000))
+    expect(bodies[2]).not.toContain('OLDER_MESSAGE_SHOULD_NOT_APPEAR')
+  })
+
+  it('keeps a bounded primary excerpt for an optional reply to a long ordinary question', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      if (bodies.length === 1) {
+        return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
+      }
+      if (bodies.length === 2) return textResponse(`PRIMARY_ANSWER_START${'x'.repeat(18_000)}`)
+      return textResponse('Optional answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'trigger-long-question-create',
+      name: 'Long Question Room',
+      memberIds: [first, second],
+    })
+    const question = `LONG_QUESTION_START${'q'.repeat(8_000)}LONG_QUESTION_END`
+    await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-long-question-send',
+      content: question,
+    })
+    await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    expect(bodies[2]).toContain('LONG_QUESTION_START')
+    expect(bodies[2]).toContain('LONG_QUESTION_END')
+    expect(bodies[2]).toContain('Primary answer excerpt')
+    expect(bodies[2]).toContain('PRIMARY_ANSWER_START')
+    expect(bodies[2]).not.toContain('x'.repeat(5_000))
+  })
+
+  it('includes the separate optional primary excerpt when the trigger fills the transcript budget', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      if (bodies.length === 1) {
+        return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
+      }
+      if (bodies.length === 2) return textResponse(`PRIMARY_ANSWER_START${'x'.repeat(18_000)}`)
+      return textResponse('Optional answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'trigger-full-question-create',
+      name: 'Full Question Room',
+      memberIds: [first, second],
+    })
+    const question = `${'q'.repeat(15_985)}FULLQUESTIONEND`
+    expect(question).toHaveLength(16_000)
+    await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-full-question-send',
+      content: question,
+    })
+    await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    expect(bodies[2]).toContain('FULLQUESTIONEND')
+    expect(bodies[2]).toContain('Primary answer excerpt')
+    expect(bodies[2]).toContain('PRIMARY_ANSWER_START')
+    expect(bodies[2]).not.toContain('x'.repeat(5_000))
   })
 })
