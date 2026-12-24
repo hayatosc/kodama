@@ -1109,10 +1109,40 @@ describe('workspace messages and turns RPC', () => {
         name: 'Fresh name',
         revision: latest.revision + 1,
       })
-      expect(await nextSummaryFor(directory, workspace.workspaceId)).toMatchObject({
+      const fresh = await nextSummaryFor(directory, workspace.workspaceId)
+      expect(fresh).toMatchObject({
         type: 'summary',
         workspaceId: workspace.workspaceId,
         workspace: { name: 'Fresh name' },
+      })
+      if (fresh.type !== 'summary') throw new Error('Expected summary')
+      const concurrentLatest = fresh.workspace
+      await Promise.all([
+        directoryObject.publishWorkspaceSummary({
+          ...concurrentLatest,
+          name: 'Concurrent high',
+          revision: concurrentLatest.revision + 2,
+        }),
+        directoryObject.publishWorkspaceSummary({
+          ...concurrentLatest,
+          name: 'Concurrent low',
+          revision: concurrentLatest.revision + 1,
+        }),
+      ])
+      expect(await nextSummaryFor(directory, workspace.workspaceId)).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { name: 'Concurrent high' },
+      })
+      await directoryObject.publishWorkspaceSummary({
+        ...concurrentLatest,
+        name: 'After concurrent',
+        revision: concurrentLatest.revision + 3,
+      })
+      expect(await nextSummaryFor(directory, workspace.workspaceId)).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { name: 'After concurrent' },
       })
     } finally {
       await directory.close()
