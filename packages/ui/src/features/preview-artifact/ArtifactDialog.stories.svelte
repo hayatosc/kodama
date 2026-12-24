@@ -52,13 +52,17 @@
     const canvas = within(canvasElement)
     await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
     const dialog = within(await canvas.findByRole('dialog'))
-    const image = await dialog.findByRole('img')
-    if (!(image instanceof HTMLImageElement)) throw new Error('Expected an image element')
-    await waitFor(() =>
-      expect(image.getAttribute('src')).toMatch(/^(?:blob:|data:image\/svg\+xml)/u),
-    )
+    let image: HTMLImageElement | undefined
+    await waitFor(() => {
+      const current = dialog.getByRole('img')
+      if (!(current instanceof HTMLImageElement)) throw new Error('Expected an image element')
+      expect(current.getAttribute('src')).toMatch(/^(?:blob:|data:image\/svg\+xml)/u)
+      expect(current.complete).toBe(true)
+      expect(current.naturalWidth).toBe(80)
+      image = current
+    })
+    if (image === undefined) throw new Error('Expected a decoded image element')
     await image.decode()
-    expect(image.naturalWidth).toBe(80)
   }}
 />
 <Story name="Unavailable" args={{ agentId, file, load: async () => null }} />
