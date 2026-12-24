@@ -37,7 +37,7 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
     test.setTimeout(600_000)
     const kodamaComposer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const transcript = page.locator('[data-slot="transcript"]')
-    const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
+    const sidebarNav = page.getByRole('navigation', { name: /Workspace/ })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
     const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'メモ鳥' })
     const agentsSectionHeading = sidebarNav.getByRole('heading', {
@@ -87,6 +87,16 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
         await page.keyboard.press('Escape')
         await expect(settingsDialog).toBeHidden()
       }
+    }
+    const dismissToasts = async (): Promise<void> => {
+      const close = page.getByRole('button', { name: '通知を閉じる' })
+      for (const button of await close.all()) await button.click().catch(() => {})
+      await expect(close).toHaveCount(0)
+    }
+    const capture = async (name: string, width: number, height: number): Promise<void> => {
+      await dismissToasts()
+      await page.setViewportSize({ width, height })
+      await page.screenshot({ path: test.info().outputPath(name) })
     }
     const pollSlugCell = async (bySlug: string): Promise<void> => {
       const otherSlug = bySlug === ORIGINAL_SLUG ? RENAMED_SLUG : ORIGINAL_SLUG
@@ -155,11 +165,84 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       await expect(agentsSectionHeading).toBeVisible()
       await expect(systemSectionHeading).toHaveCount(0)
       await expect(memorySidebarButton.first()).toBeVisible()
-      await page.setViewportSize({ width: 1440, height: 900 })
-      await page.screenshot({ path: '/tmp/kodama-review-phase4/identity/before-desktop.png' })
-      await page.setViewportSize({ width: 390, height: 844 })
-      await page.screenshot({ path: '/tmp/kodama-review-phase4/identity/before-phone.png' })
+      await dismissToasts()
+      await capture('initial-desktop.png', 1440, 900)
+      await capture('initial-phone.png', 390, 844)
       await page.setViewportSize({ width: 1280, height: 800 })
+      await page.getByRole('button', { name: '新しいエージェントを作成' }).click()
+      await page.getByRole('button', { name: 'マニュアルで作成' }).click()
+      const createDialog = page.getByRole('dialog', { name: '新しいエージェントを作成' })
+      await expect(createDialog).toBeVisible()
+      await createDialog.getByLabel('名前').fill('Helper')
+      await createDialog.getByRole('button', { name: '作成', exact: true }).click()
+      await expect(createDialog).toBeHidden({ timeout: 60_000 })
+      await expect(page.getByRole('link', { name: /Helper/ }).first()).toBeVisible({
+        timeout: 60_000,
+      })
+      await dismissToasts()
+      await closeSettings()
+      await openAgentsSection()
+      await agentsRegion.getByRole('link', { name: 'Helper', exact: true }).first().click()
+      await expect(
+        settingsDialog.getByRole('heading', { name: 'Helper', exact: true }),
+      ).toBeVisible({
+        timeout: 30_000,
+      })
+      const makeMain = settingsDialog.getByRole('button', { name: 'メインに設定', exact: true })
+      await expect(makeMain).toBeVisible({ timeout: 30_000 })
+      await dismissToasts()
+      await capture('settings-desktop.png', 1440, 900)
+      await capture('settings-phone.png', 390, 844)
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await makeMain.click()
+      await expect(makeMain).toHaveCount(0, { timeout: 30_000 })
+      await closeSettings()
+      await expect(page.getByRole('link', { name: /^メイン Helper/ }).first()).toBeVisible({
+        timeout: 30_000,
+      })
+      await page
+        .getByRole('link', { name: /^メイン Helper/ })
+        .first()
+        .click()
+      await expect(page.getByRole('main', { name: 'Helper との会話' })).toBeVisible()
+      await page.reload()
+      await waitTranscriptLoaded(page)
+      await waitIdle(page)
+      await expect(page.getByRole('link', { name: /^メイン Helper/ }).first()).toBeVisible({
+        timeout: 30_000,
+      })
+      await page
+        .getByRole('link', { name: /^メイン Helper/ })
+        .first()
+        .click()
+      await expect(page.getByRole('main', { name: 'Helper との会話' })).toBeVisible()
+      await capture('reassigned-desktop.png', 1440, 900)
+      await capture('reassigned-phone.png', 390, 844)
+      const backButton = page.locator('button[aria-label="戻る"]').first()
+      if ((await backButton.count()) > 0) {
+        await backButton.click({ timeout: 10_000 }).catch(() => {})
+        await expect(page.getByRole('navigation', { name: /Workspace/ })).toBeVisible({
+          timeout: 10_000,
+        })
+        await expect(page.getByRole('link', { name: /^メイン Helper/ }).first()).toBeVisible()
+        await capture('reassigned-phone-list.png', 390, 844)
+      }
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await openAgentsSection()
+      await agentsRegion.getByRole('link', { name: 'Kodama', exact: true }).first().click()
+      await expect(
+        settingsDialog.getByRole('heading', { name: 'Kodama', exact: true }),
+      ).toBeVisible({
+        timeout: 30_000,
+      })
+      await settingsDialog.getByRole('button', { name: 'メインに設定', exact: true }).click()
+      await expect(
+        settingsDialog.getByRole('button', { name: 'メインに設定', exact: true }),
+      ).toHaveCount(0, { timeout: 30_000 })
+      await closeSettings()
+      await expect(mainButton).toBeVisible({ timeout: 30_000 })
+      await mainButton.click()
+      await expect(page.getByRole('main', { name: 'Kodama との会話' })).toBeVisible()
       await openAgentsSection()
       await expect(kodamaRow).toHaveCount(1)
       await pollSlugCell(ORIGINAL_SLUG)
@@ -276,66 +359,6 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       expect(positionA).toBeLessThan(positionB)
       await openAgentsSection()
       await pollSlugCell(RENAMED_SLUG)
-      await closeSettings()
-      await page.getByRole('button', { name: '新しいエージェントを作成' }).click()
-      await page.getByRole('button', { name: 'マニュアルで作成' }).click()
-      const createDialog = page.getByRole('dialog', { name: '新しいエージェントを作成' })
-      await expect(createDialog).toBeVisible()
-      await createDialog.getByLabel('名前').fill('Helper')
-      await createDialog.getByRole('button', { name: '作成', exact: true }).click()
-      await expect(createDialog).toBeHidden({ timeout: 60_000 })
-      await expect(page.getByRole('link', { name: /Helper/ }).first()).toBeVisible({
-        timeout: 60_000,
-      })
-      await openAgentsSection()
-      await agentsRegion.getByRole('link', { name: 'Helper', exact: true }).first().click()
-      await expect(
-        settingsDialog.getByRole('heading', { name: 'Helper', exact: true }),
-      ).toBeVisible({
-        timeout: 30_000,
-      })
-      await settingsDialog.getByRole('button', { name: 'メインに設定', exact: true }).click()
-      await expect(
-        settingsDialog.getByRole('button', { name: 'メインに設定', exact: true }),
-      ).toHaveCount(0, { timeout: 30_000 })
-      await closeSettings()
-      await expect(page.getByRole('link', { name: /^メイン Helper/ }).first()).toBeVisible({
-        timeout: 30_000,
-      })
-      await page
-        .getByRole('link', { name: /^メイン Helper/ })
-        .first()
-        .click()
-      await expect(page.getByRole('main', { name: 'Helper との会話' })).toBeVisible()
-      await page.setViewportSize({ width: 1440, height: 900 })
-      await page.screenshot({ path: '/tmp/kodama-review-phase4/identity/after-desktop.png' })
-      await page.setViewportSize({ width: 390, height: 844 })
-      await page.screenshot({ path: '/tmp/kodama-review-phase4/identity/after-phone.png' })
-      await page.setViewportSize({ width: 1280, height: 800 })
-      await page.reload()
-      await waitTranscriptLoaded(page)
-      await waitIdle(page)
-      await expect(page.getByRole('link', { name: /^メイン Helper/ }).first()).toBeVisible({
-        timeout: 30_000,
-      })
-      await page
-        .getByRole('link', { name: /^メイン Helper/ })
-        .first()
-        .click()
-      await expect(page.getByRole('main', { name: 'Helper との会話' })).toBeVisible()
-      await openAgentsSection()
-      await agentsRegion.getByRole('link', { name: 'Kodama', exact: true }).first().click()
-      await expect(
-        settingsDialog.getByRole('heading', { name: 'Kodama', exact: true }),
-      ).toBeVisible({
-        timeout: 30_000,
-      })
-      await settingsDialog.getByRole('button', { name: 'メインに設定', exact: true }).click()
-      await expect(
-        settingsDialog.getByRole('button', { name: 'メインに設定', exact: true }),
-      ).toHaveCount(0, { timeout: 30_000 })
-      await closeSettings()
-      await expect(mainButton).toBeVisible({ timeout: 30_000 })
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
     } finally {
