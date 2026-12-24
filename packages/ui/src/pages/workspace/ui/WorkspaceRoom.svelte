@@ -145,6 +145,19 @@
     },
   )
 
+  watch(
+    () =>
+      agents
+        .filter((agent) => agent.status === 'active')
+        .map((agent) => agent.agentId)
+        .join('\u0000'),
+    () => {
+      room.setAgentRegistry(
+        agents.filter((agent) => agent.status === 'active').map((agent) => agent.agentId),
+      )
+    },
+  )
+
   function memberLook(member: Pick<WorkspaceMemberView, 'agentId' | 'avatar'>) {
     return agentIdentity(
       member.agentId,
