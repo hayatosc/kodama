@@ -116,6 +116,8 @@ function workspaceMemoryViewOf(
     origin: parseEnum(RECORD_ORIGINS, record.origin, 'record origin'),
     importance: record.importance,
     pinned: Boolean(record.pinned),
+    required: Boolean(record.required),
+    overrides: record.overrides !== null,
     observedAt: record.observedAt,
     createdAt: record.createdAt,
     revision: record.revision,
@@ -507,6 +509,7 @@ export async function openWorkspaceMemorySource(
   return {
     available: true,
     quote: quote.content.slice(0, 300),
+    conversationName: sourceState.name,
     seq: quote.seq,
     messageId: quote.messageId,
   }

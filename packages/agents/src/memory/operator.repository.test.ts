@@ -181,7 +181,12 @@ describe('workspace operator memories', () => {
       await exports.default.openWorkspaceMemorySource(roomA.workspaceId, {
         memoryId: valid.recordId ?? '',
       }),
-    ).toMatchObject({ available: true, quote: 'Room A decision', seq: 1 })
+    ).toMatchObject({
+      available: true,
+      quote: 'Room A decision',
+      conversationName: 'Room A',
+      seq: 1,
+    })
     expect(
       await exports.default.openWorkspaceMemorySource(roomA.workspaceId, {
         memoryId: mismatched.recordId ?? '',
@@ -534,6 +539,66 @@ describe('workspace operator memories', () => {
       memoryId: written.recordId,
     })
     expect(removed).toEqual({ available: false })
+  })
+
+  it('returns the source room name for a member memory quoted from another room and revokes it', async () => {
+    const research = await newAgentId()
+    const roomA = await exports.default.createWorkspace({
+      requestId: 'operator-cross-source-a',
+      name: '比較ルームA',
+      memberIds: [research],
+    })
+    const roomB = await exports.default.createWorkspace({
+      requestId: 'operator-cross-source-b',
+      name: '引用先ルームB',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(roomA.workspaceId, {
+      requestId: 'operator-cross-source-send',
+      content: '比較ルームAで決めた前提です。',
+      mentions: [research],
+    })
+    await exports.default.stopWorkspace(roomA.workspaceId, {})
+    const db = memoryDb(env.MEMORY_DB)
+    const written = await applyOperation(
+      db,
+      { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope(`agent:${research}`),
+          kind: 'instruction',
+          content: '比較ルームAの前提を別室でも守る',
+          origin: 'extraction',
+          sourceKind: 'workspace',
+          sourceAgentId: roomA.workspaceId,
+          sourceMeta: JSON.stringify({
+            actorKind: 'operator',
+            mentions: [research],
+            messageId: sent.message.messageId,
+          }),
+          sourceEntries: { from: 1, to: 1 },
+          observedAt: Date.now(),
+        },
+      },
+    )
+    if (written.status !== 'applied') throw new Error('seed failed')
+    const opened = await exports.default.openWorkspaceMemorySource(roomB.workspaceId, {
+      memoryId: written.recordId,
+    })
+    expect(opened).toMatchObject({
+      available: true,
+      conversationName: '比較ルームA',
+      quote: '比較ルームAで決めた前提です。',
+    })
+    await exports.default.archiveWorkspace(roomA.workspaceId, {
+      requestId: 'operator-cross-source-archive',
+    })
+    expect(
+      await exports.default.openWorkspaceMemorySource(roomB.workspaceId, {
+        memoryId: written.recordId,
+      }),
+    ).toEqual({ available: false })
   })
 })
 

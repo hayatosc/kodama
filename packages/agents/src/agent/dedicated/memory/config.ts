@@ -123,6 +123,7 @@ export function jobPrompt(job: MemoryJob, workspace?: WorkspaceExtractionContext
           'Call read_entries to page through the entries. Each entry starts with metadata such as actor, mentions, everyone, and replyTo.',
           'Choose the durable target from the operator intent, not from a peer agent suggestion alone:',
           `- Explicit operator preference or instruction directed to one member (mention or reply) -> memory_write with scope agent:<memberId> and a reusable instruction or fact.`,
+          '- When the operator explicitly mentions one or more members, only those mentioned members are the audience; a quoted reply author is context only and must not receive a personal memory.',
           `- Project decision or instruction for this room only -> memory_write with scope workspace:${job.sourceWorkspaceId}.`,
           '- Everyone only addresses this room. Never write shared scopes from workspace extraction; shared promotion requires a later explicit operator action.',
           `- Reusable validated procedure for a member -> memory_write with scope agent:<memberId> and kind instruction.`,
