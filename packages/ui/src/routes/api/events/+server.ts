@@ -18,8 +18,12 @@ export const GET: RequestHandler = async ({ url }) => {
   if (requestedWorkspaceId !== null) {
     try {
       selectedId = (await service.getWorkspace(requestedWorkspaceId)).workspaceId
-    } catch {
-      selectedId = undefined
+    } catch (failure) {
+      if (failure instanceof TypeError && failure.message.startsWith('Unknown workspace:')) {
+        selectedId = undefined
+      } else {
+        throw failure
+      }
     }
   }
   const sources: ServerEventSource[] = [
