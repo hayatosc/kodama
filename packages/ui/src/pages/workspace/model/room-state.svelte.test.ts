@@ -482,11 +482,12 @@ describe('workspace room state', () => {
         ...workspace,
         revision: 2,
         members: [
-          { agentId, displayName: 'Research', status: 'active' },
+          { agentId, displayName: 'Research', status: 'active', participation: 'normal' },
           {
             agentId: '019abf00-0000-7000-8000-000000000012',
             displayName: 'Reviewer',
             status: 'active',
+            participation: 'normal',
           },
         ],
       },
@@ -499,11 +500,12 @@ describe('workspace room state', () => {
         revision: 3,
         lastMessageSeq: 2,
         members: [
-          { agentId, displayName: 'Research', status: 'active' },
+          { agentId, displayName: 'Research', status: 'active', participation: 'normal' },
           {
             agentId: '019abf00-0000-7000-8000-000000000012',
             displayName: 'Reviewer',
             status: 'active',
+            participation: 'normal',
           },
         ],
       },
