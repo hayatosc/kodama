@@ -155,7 +155,6 @@ export interface AgentHarnessDeps {
   contactTool: ContactAgent
   permissions: PermissionDeps
   workTools?: ReadonlySet<string>
-  workExtensionTools?: ReadonlySet<string>
   onToolBlocked?: (toolName: string, reason: string) => void | Promise<void>
 }
 
@@ -197,7 +196,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         deps.workingMemory(),
         deps.harness,
         deps.permissions,
-        deps.workExtensionTools ?? deps.workTools,
+        deps.workTools,
       ),
       toolGuardExtension(deps.refusal, deps.toolSettings, 'working', deps.onToolBlocked),
     ],

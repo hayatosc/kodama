@@ -10,6 +10,7 @@ import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectAgentId, workObjectWorkId } from '../../lib/work-object-name.ts'
 import { appliedSettings, appliedVersion } from '../runtime/config-apply.ts'
+import type { Context } from '@earendil-works/pi-ai'
 import type { WorkView } from '../../protocol.ts'
 import { toolRefusal } from '../runtime/restrictions.ts'
 import { workingExtensionTools } from '../runtime/tool-permissions.ts'
@@ -59,25 +60,6 @@ export class WorkObject extends Agent {
 
   protected override workToolAllowlist(): ReadonlySet<string> {
     return WORK_ALLOWED_TOOLS
-  }
-
-  protected override async beforeHarnessOpen(): Promise<void> {
-    const name = this.ctx.id.name
-    if (name === undefined) return
-    const work = await getWork(this.#call().db, workObjectWorkId(name))
-    if (work?.allowedTools === undefined) return
-    this.ctx.storage.kv.put('work:allowedTools', JSON.stringify(work.allowedTools))
-  }
-
-  protected override workExtensionAllowlist(): ReadonlySet<string> | undefined {
-    const stored = this.ctx.storage.kv.get<string>('work:allowedTools')
-    if (stored === undefined) return WORK_ALLOWED_TOOLS
-    const parsed: unknown = JSON.parse(stored)
-    return new Set(
-      Array.isArray(parsed)
-        ? parsed.filter((item): item is string => typeof item === 'string')
-        : [],
-    )
   }
 
   protected override archiveAllowed(): boolean {
@@ -153,9 +135,37 @@ export class WorkObject extends Agent {
     await this.#failWork('work_tool_forbidden')
   }
 
-  protected override async beforeModelCall(): Promise<void> {
+  protected override async beforeModelCall(context: Context): Promise<void> {
     await this.invalidateCredentials()
     await this.#assertAuthority()
+    const allowed = await this.#effectiveAllowedTools()
+    if (context.tools !== undefined) {
+      context.tools = context.tools.filter((tool) => allowed.has(tool.name))
+    }
+    for (let index = 0; index < context.messages.length; index++) {
+      const message = context.messages[index]
+      if (message?.role !== 'system' || !Array.isArray(message.toolsAdded)) continue
+      context.messages[index] = {
+        ...message,
+        toolsAdded: message.toolsAdded.filter((tool) => allowed.has(tool.name)),
+      }
+    }
+  }
+
+  async #effectiveAllowedTools(): Promise<ReadonlySet<string>> {
+    const name = this.ctx.id.name
+    if (name !== undefined) {
+      const work = await getWork(this.#call().db, workObjectWorkId(name))
+      if (work?.allowedTools !== undefined) return new Set(work.allowedTools)
+    }
+    const stored = this.ctx.storage.kv.get<string>('work:allowedTools')
+    if (stored === undefined) return WORK_ALLOWED_TOOLS
+    const parsed: unknown = JSON.parse(stored)
+    return new Set(
+      Array.isArray(parsed)
+        ? parsed.filter((item): item is string => typeof item === 'string')
+        : [],
+    )
   }
 
   async #failWork(reason: string): Promise<void> {
