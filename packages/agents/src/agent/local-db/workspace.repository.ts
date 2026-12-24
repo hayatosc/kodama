@@ -4,6 +4,7 @@ import { uuidv7 } from '../../lib/uuid.ts'
 import type {
   ChangeWorkspaceMembersInput,
   WorkspaceExtractionPage,
+  WorkspaceEvidenceSource,
   InitializeWorkspaceInput,
   MarkWorkspaceReadInput,
   RetryWorkspaceTurnInput,
@@ -1303,4 +1304,34 @@ export function setWorkspaceExtractionEnqueued(
   through: number,
 ): void {
   queries.setWorkspaceExtractionEnqueued.runSync(db.sql, { workspaceId, through })
+}
+
+export function workspaceEvidenceMeta(
+  db: LocalDb,
+  request: { from: number; to: number },
+): WorkspaceEvidenceSource | undefined {
+  const rows = queries.listWorkspaceMessageMeta.runSync(db.sql, {
+    fromSeq: request.from,
+    toSeq: request.to,
+  })
+  if (rows.length !== 1) return undefined
+  const row = rows[0]
+  if (row === undefined || row.actorKind !== 'operator') return undefined
+  let mentions: string[] = []
+  try {
+    const parsed: unknown = JSON.parse(row.mentionsJson)
+    if (Array.isArray(parsed))
+      mentions = parsed.filter((item): item is string => typeof item === 'string')
+  } catch {
+    return undefined
+  }
+  return {
+    seq: row.seq,
+    messageId: row.messageId,
+    actorKind: 'operator',
+    actorAgentId: row.actorAgentId,
+    mentions,
+    everyone: row.everyone !== 0,
+    replyToMessageId: row.replyToMessageId,
+  }
 }

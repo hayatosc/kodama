@@ -86,6 +86,11 @@ export async function executeJobOperation(
       } else if (op.type === 'supersede') {
         const old = await findMemoryRecordById(db, op.oldId)
         if (old === undefined) throw new Error('Workspace curation supersede target is missing')
+        if (old.sourceKind !== 'workspace' || old.sourceAgentId !== job.sourceWorkspaceId) {
+          throw new Error(
+            'workspace_memory_scope_denied: supersede target belongs to another source',
+          )
+        }
         scope = old.scope
         if (op.record.scope !== scope) {
           throw new Error(`workspace_memory_scope_denied: ${op.record.scope}`)
@@ -93,10 +98,14 @@ export async function executeJobOperation(
       } else {
         const old = await findMemoryRecordById(db, op.id)
         if (old === undefined) throw new Error('Workspace curation invalidate target is missing')
+        if (old.sourceKind !== 'workspace' || old.sourceAgentId !== job.sourceWorkspaceId) {
+          throw new Error(
+            'workspace_memory_scope_denied: invalidate target belongs to another source',
+          )
+        }
         scope = old.scope
       }
-      const range =
-        op.type === 'invalidate' ? op.evidence.sourceEntries : op.record.sourceEntries
+      const range = op.type === 'invalidate' ? op.evidence.sourceEntries : op.record.sourceEntries
       if (range === undefined) throw new Error('Workspace curation needs cited entries')
       const through = await extractionReadThrough(deps, running)
       if (range.from <= job.afterEntry || range.to > through || range.to < range.from) {
@@ -109,6 +118,27 @@ export async function executeJobOperation(
         to: range.to,
       })
       if (!allowed) throw new Error(`workspace_memory_scope_denied: ${scope}`)
+      const evidence = await workspace.workspaceEvidenceMeta({
+        from: range.from,
+        to: range.to,
+      })
+      if (evidence === undefined) throw new Error(`workspace_memory_scope_denied: ${scope}`)
+      const sourceMeta = JSON.stringify({
+        actorKind: evidence.actorKind,
+        actorAgentId: evidence.actorAgentId,
+        mentions: evidence.mentions,
+        everyone: evidence.everyone,
+        replyToMessageId: evidence.replyToMessageId,
+        seq: evidence.seq,
+        messageId: evidence.messageId,
+      })
+      if (op.type === 'write') {
+        op.record.sourceMeta = sourceMeta
+      } else if (op.type === 'supersede') {
+        op.record.sourceMeta = sourceMeta
+      } else {
+        op.evidence.sourceMeta = sourceMeta
+      }
     }
     return applyOperation(memoryDb(deps.env.MEMORY_DB), context, op)
   }

@@ -2532,28 +2532,29 @@ describe('workspace memory curation', () => {
       memberIds: [research, reviewer],
     })
     try {
-      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'curation-send',
         content: 'Write reports in Japanese from now on.',
         mentions: [research],
       })
+      const seq = sent.message.seq
       const allowed = env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId))
       expect(
         await allowed.workspaceCurationAllowed({
           scope: `agent:${research}`,
-          from: 1,
-          to: 1,
+          from: seq,
+          to: seq,
         }),
       ).toBe(true)
       expect(
-        await allowed.workspaceCurationAllowed({ scope: 'shared:global', from: 1, to: 1 }),
+        await allowed.workspaceCurationAllowed({ scope: 'shared:global', from: seq, to: seq }),
       ).toBe(false)
       await env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
         kind: 'extract',
         sourceKind: 'workspace',
         sourceWorkspaceId: workspace.workspaceId,
         afterEntry: 0,
-        throughEntry: 1,
+        throughEntry: seq,
       })
       await runInDurableObject(env.AGENTS.getByName(MEMORY_AGENT_NAME), (_instance, state) =>
         state.storage.put('kodama:alarm:jobs', Date.now() - 1),
@@ -2570,18 +2571,128 @@ describe('workspace memory curation', () => {
           `workspace:${workspace.workspaceId}`,
         ),
       ).toEqual([])
-      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      const shared = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'curation-shared-send',
         content: 'Everyone should write reports in Japanese from now on.',
         everyone: true,
       })
+      const sharedSeq = shared.message.seq
       expect(
-        await allowed.workspaceCurationAllowed({ scope: 'shared:global', from: 2, to: 2 }),
+        await allowed.workspaceCurationAllowed({
+          scope: 'shared:global',
+          from: sharedSeq,
+          to: sharedSeq,
+        }),
       ).toBe(true)
       await updateSettings(reviewer, { sharedSpaces: [] })
       expect(
-        await allowed.workspaceCurationAllowed({ scope: 'shared:global', from: 2, to: 2 }),
+        await allowed.workspaceCurationAllowed({
+          scope: 'shared:global',
+          from: sharedSeq,
+          to: sharedSeq,
+        }),
       ).toBe(false)
+      await updateSettings(research, { memoryPolicy: { extract: false, remember: true } })
+      expect(
+        await allowed.workspaceCurationAllowed({
+          scope: `agent:${research}`,
+          from: seq,
+          to: seq,
+        }),
+      ).toBe(false)
+      expect(
+        await allowed.workspaceCurationAllowed({
+          scope: `workspace:${workspace.workspaceId}`,
+          from: seq,
+          to: seq,
+        }),
+      ).toBe(false)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('auto dispatches extraction and applies the learned preference in another room and DM', async () => {
+    const research = await newAgentId()
+    const reviewer = await newAgentId()
+    const bodies: string[] = []
+    let memorySeq = 1
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      bodies.push(body)
+      if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
+      const step = toolResults(body)
+      if (step === 0) return toolCallResponse({ name: 'read_entries', arguments: {} })
+      if (step === 1) {
+        return toolCallResponse({
+          name: 'memory_write',
+          arguments: {
+            kind: 'instruction',
+            content: 'Use bullet points in reports.',
+            sourceEntryFrom: memorySeq,
+            sourceEntryTo: memorySeq,
+            scope: `agent:${research}`,
+          },
+        })
+      }
+      if (step === 2) {
+        return toolCallResponse({
+          name: 'finish_extraction',
+          arguments: { lastEntryId: memorySeq },
+        })
+      }
+      return textResponse('Extracted.')
+    })
+    const roomA = await exports.default.createWorkspace({
+      requestId: 'auto-curation-a',
+      name: 'Room A',
+      memberIds: [research, reviewer],
+    })
+    const roomB = await exports.default.createWorkspace({
+      requestId: 'auto-curation-b',
+      name: 'Room B',
+      memberIds: [research],
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(roomA.workspaceId, {
+        requestId: 'auto-curation-a-send',
+        content: 'Use bullet points in reports from now on.',
+        mentions: [research],
+      })
+      memorySeq = sent.message.seq
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(roomA.workspaceId, turn.turnId, 'completed')
+      await runInDurableObject(
+        env.AGENTS.getByName(workspaceObjectName(roomA.workspaceId)),
+        async (instance, state) => {
+          const local = await openLocalDb(state.storage)
+          local.sql.exec(
+            'UPDATE kodama_workspace_extraction SET flush_after = 0 WHERE workspace_id = ?',
+            roomA.workspaceId,
+          )
+          await instance.alarm()
+        },
+      )
+      await runInDurableObject(env.AGENTS.getByName(MEMORY_AGENT_NAME), (_instance, state) =>
+        state.storage.put('kodama:alarm:jobs', Date.now() - 1),
+      )
+      await runDurableObjectAlarm(env.AGENTS.getByName(MEMORY_AGENT_NAME))
+      await expect
+        .poll(() => listActiveRecordContents(memoryDb(env.MEMORY_DB), `agent:${research}`), {
+          timeout: 10_000,
+        })
+        .toContain('Use bullet points in reports.')
+      const beforeB = bodies.length
+      const sentB = await exports.default.sendWorkspaceMessage(roomB.workspaceId, {
+        requestId: 'auto-curation-b-send',
+        content: 'Check the report format.',
+        mentions: [research],
+      })
+      const turnB = sentB.turns[0]
+      if (turnB === undefined) throw new Error('Missing turn')
+      await waitForTurn(roomB.workspaceId, turnB.turnId, 'completed')
+      expect(bodies[beforeB]).toContain('Use bullet points in reports.')
     } finally {
       vi.restoreAllMocks()
     }

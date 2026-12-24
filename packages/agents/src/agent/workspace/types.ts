@@ -234,5 +234,17 @@ export interface WorkspaceExtractionContext {
   workspaceId: string
   name: string
   instructions: string
+  sharedSpaces: string[]
   members: WorkspaceExtractionMember[]
 }
+
+export interface WorkspaceEvidenceSource {
+  seq: number
+  messageId: string
+  actorKind: 'operator'
+  actorAgentId: string | null
+  mentions: string[]
+  everyone: boolean
+  replyToMessageId: string | null
+}
+

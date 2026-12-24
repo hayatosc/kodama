@@ -4,6 +4,7 @@ import { encodeWorkspaceEvent } from '../../events.ts'
 import { WORKSPACE_DIRECTORY_OBJECT_NAME } from '../../lib/workspace-object-name.ts'
 import type { WorkspaceStreamEvent } from '../../protocol.ts'
 import { managementDb } from '../../control-plane/db.ts'
+import { parseStoredSettings } from '../../control-plane/config.ts'
 import {
   findWorkspaceById,
   projectWorkspaceDirectory,
@@ -68,6 +69,7 @@ import {
   readWorkspaceExtractionEntries,
   setWorkspaceExtractionEnqueued,
   workspaceExtractionState,
+  workspaceEvidenceMeta as readWorkspaceEvidenceMeta,
 } from '../local-db/workspace.repository.ts'
 import {
   workspaceMessageViewOf,
@@ -89,6 +91,7 @@ import type {
   WorkspaceHistoryState,
   WorkspaceExtractionContext,
   WorkspaceExtractionPage,
+  WorkspaceEvidenceSource,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -858,10 +861,18 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   async workspaceExtractionContext(): Promise<WorkspaceExtractionContext> {
     const state = workspaceSnapshot(await this.#local)
     const agents = await this.#agentMap()
+    const settings = await this.#memberSettings(state.memberIds)
+    const sharedSpaces = [...(settings.values().next().value?.sharedSpaces ?? [])].filter((space) =>
+      state.memberIds.every((agentId) => {
+        const entry = settings.get(agentId)
+        return entry !== undefined && entry.extract && entry.sharedSpaces.includes(space)
+      }),
+    )
     return {
       workspaceId: state.workspaceId,
       name: state.name,
       instructions: state.instructions,
+      sharedSpaces,
       members: state.memberIds.map((agentId) => {
         const row = agents.get(agentId)
         return {
@@ -881,35 +892,25 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const result = new Map<string, { sharedSpaces: string[]; extract: boolean }>()
     for (const agentId of memberIds) {
       const json = rows.get(agentId)
-      let sharedSpaces = ['global']
-      let extract = true
-      if (json !== undefined) {
-        try {
-          const parsed: unknown = JSON.parse(json)
-          if (typeof parsed === 'object' && parsed !== null) {
-            if ('sharedSpaces' in parsed && Array.isArray(parsed.sharedSpaces)) {
-              sharedSpaces = parsed.sharedSpaces.filter(
-                (space): space is string => typeof space === 'string',
-              )
-            }
-            if (
-              'memoryPolicy' in parsed &&
-              typeof parsed.memoryPolicy === 'object' &&
-              parsed.memoryPolicy !== null &&
-              'extract' in parsed.memoryPolicy &&
-              typeof parsed.memoryPolicy.extract === 'boolean'
-            ) {
-              extract = parsed.memoryPolicy.extract
-            }
-          }
-        } catch {
-          sharedSpaces = []
-          extract = false
-        }
+      if (json === undefined) continue
+      try {
+        const settings = parseStoredSettings(JSON.parse(json))
+        result.set(agentId, {
+          sharedSpaces: settings.sharedSpaces,
+          extract: settings.memoryPolicy.extract,
+        })
+      } catch {
+        continue
       }
-      result.set(agentId, { sharedSpaces, extract })
     }
     return result
+  }
+
+  async workspaceEvidenceMeta(request: {
+    from: number
+    to: number
+  }): Promise<WorkspaceEvidenceSource | undefined> {
+    return readWorkspaceEvidenceMeta(await this.#local, request)
   }
 
   async workspaceCurationAllowed(request: {
@@ -922,44 +923,66 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (state === undefined || state.status !== 'active') return false
     if (!Number.isSafeInteger(request.from) || !Number.isSafeInteger(request.to)) return false
     if (request.from <= 0 || request.to < request.from) return false
-    const page = readWorkspaceExtractionEntries(db, {
-      after: Math.max(0, request.from - 1),
-      limit: request.to - request.from + 1,
-      throughEntry: request.to,
-    })
-    const operatorEntries = page.entries.filter((entry) => entry.source.actorKind === 'operator')
-    if (operatorEntries.length !== 1) return false
-    const evidence = operatorEntries[0]
-    if (evidence === undefined || evidence.id < request.from || evidence.id > request.to) return false
-    const activeMembers = state.memberIds.filter((agentId) => state.memberGenerations[agentId] !== undefined)
-    if (request.scope === `workspace:${state.workspaceId}`) return true
-    if (request.scope.startsWith('shared:')) {
-      if (!evidence.source.everyone) return false
-      const space = request.scope.slice('shared:'.length)
-      const settings = await this.#memberSettings(activeMembers)
-      const allowed = activeMembers.filter((agentId) =>
-        settings.get(agentId)?.sharedSpaces.includes(space),
-      )
-      if (allowed.length !== activeMembers.length || allowed.length === 0) return false
-      if (activeMembers.some((agentId) => settings.get(agentId)?.extract === false)) return false
-      const common = [...(settings.get(activeMembers[0] ?? '')?.sharedSpaces ?? [])].filter((item) =>
-        activeMembers.every((agentId) => settings.get(agentId)?.sharedSpaces.includes(item)),
-      )
-      if (common.length > 1 && !evidence.text.toLowerCase().includes(space)) return false
-      return true
+    const evidence = readWorkspaceEvidenceMeta(db, request)
+    if (evidence === undefined) return false
+    const management = managementDb(this.env.MANAGEMENT_DB)
+    const activeIds = new Set(
+      (await listRegistryAgents(management, { kind: 'working', status: 'active' })).map(
+        (row) => row.agentId,
+      ),
+    )
+    const eligible = state.memberIds.filter(
+      (agentId) => activeIds.has(agentId) && state.memberGenerations[agentId] !== undefined,
+    )
+    if (eligible.length === 0) return false
+    const generations = new Map(
+      eligible.map((agentId) => [agentId, state.memberGenerations[agentId]]),
+    )
+    const scope = request.scope
+    const agentId = scope.startsWith('agent:') ? scope.slice('agent:'.length) : undefined
+    if (scope.startsWith('workspace:') && scope !== `workspace:${state.workspaceId}`) return false
+    if (scope.startsWith('shared:') && !evidence.everyone) return false
+    if (agentId !== undefined) {
+      if (!eligible.includes(agentId)) return false
+      if (!evidence.mentions.includes(agentId)) {
+        const replyId = evidence.replyToMessageId
+        if (replyId === null) return false
+        const target = workspaceMessageById(db, replyId)
+        if (target?.actorKind !== 'agent' || target.actorAgentId !== agentId) return false
+      }
+    } else if (!scope.startsWith('workspace:') && !scope.startsWith('shared:')) {
+      return false
     }
-    if (request.scope.startsWith('agent:')) {
-      const agentId = request.scope.slice('agent:'.length)
-      if (!state.memberIds.includes(agentId)) return false
-      const settings = await this.#memberSettings([agentId])
-      if (settings.get(agentId)?.extract === false) return false
-      if (evidence.source.mentions.includes(agentId)) return true
-      const replyId = evidence.source.replyToMessageId
-      if (replyId === null) return false
-      const target = workspaceMessageById(db, replyId)
-      return target?.actorKind === 'agent' && target.actorAgentId === agentId
+    const needsAll = agentId === undefined
+    const subjectIds = needsAll ? eligible : [agentId]
+    const settings = await this.#memberSettings(subjectIds)
+    const afterState = workspaceState(db)
+    if (afterState === undefined || afterState.status !== 'active') return false
+    const afterActiveIds = new Set(
+      (await listRegistryAgents(management, { kind: 'working', status: 'active' })).map(
+        (row) => row.agentId,
+      ),
+    )
+    const afterEligible = afterState.memberIds.filter(
+      (id) => afterActiveIds.has(id) && afterState.memberGenerations[id] !== undefined,
+    )
+    if (afterEligible.length !== eligible.length) return false
+    for (const id of eligible) {
+      if (!afterEligible.includes(id) || afterState.memberGenerations[id] !== generations.get(id)) {
+        return false
+      }
     }
-    return false
+    for (const id of subjectIds) {
+      const entry = settings.get(id)
+      if (entry === undefined || !entry.extract) return false
+      if (needsAll && !afterEligible.includes(id)) return false
+    }
+    if (scope.startsWith('workspace:')) return true
+    if (scope.startsWith('shared:')) {
+      const space = scope.slice('shared:'.length)
+      return subjectIds.every((id) => settings.get(id)?.sharedSpaces.includes(space) === true)
+    }
+    return true
   }
 
   async workspaceMemoryChangedFor(scopes: string[]): Promise<void> {
