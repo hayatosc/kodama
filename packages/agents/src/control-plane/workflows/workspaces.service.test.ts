@@ -2864,6 +2864,27 @@ describe('workspace memory curation', () => {
           to: everyoneSeq,
         }),
       ).toBe(false)
+      const everyoneReply = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'curation-audience-everyone-reply',
+        content: 'Everyone, follow up on this point.',
+        everyone: true,
+        replyToMessageId: researchReply.messageId,
+      })
+      const everyoneReplySeq = everyoneReply.message.seq
+      expect(
+        await stub.workspaceCurationAllowed({
+          scope: `agent:${research}`,
+          from: everyoneReplySeq,
+          to: everyoneReplySeq,
+        }),
+      ).toBe(false)
+      expect(
+        await stub.workspaceCurationAllowed({
+          scope: `workspace:${workspace.workspaceId}`,
+          from: everyoneReplySeq,
+          to: everyoneReplySeq,
+        }),
+      ).toBe(true)
       const peer = timeline.messages.find(
         (message) => message.actor.kind === 'agent' && message.actor.agentId === research,
       )
