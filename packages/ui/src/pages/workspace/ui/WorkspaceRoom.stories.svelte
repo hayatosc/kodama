@@ -492,6 +492,7 @@
 </Story>
 <Story
   name="MentionLimit"
+  parameters={{ layout: 'fullscreen' }}
   asChild
   play={async ({ canvas }) => {
     const screen = within(document.body)
@@ -509,7 +510,12 @@
       await userEvent.click(target)
       await waitFor(() => expect(target.getAttribute('aria-pressed')).toBe('true'))
     }
-    await waitFor(() => expect(screen.getByText(/選択できる宛先は最大10人/)).toBeVisible())
+    const hint = screen.getByText(/選択できる宛先は最大10人/)
+    await waitFor(() => expect(hint).toBeVisible())
+    expect(hint.closest('.overflow-x-auto')).toBeNull()
+    const hintBox = hint.getBoundingClientRect()
+    expect(hintBox.left).toBeGreaterThanOrEqual(0)
+    expect(hintBox.right).toBeLessThanOrEqual(window.innerWidth)
     const eleventh = chip('メンバー11')
     if (eleventh === undefined) throw new Error('Missing eleventh chip')
     expect(eleventh.hasAttribute('disabled')).toBe(true)
