@@ -57,6 +57,8 @@ export class WorkspaceDirectoryObject extends DurableObject<AgentEnv> {
     if (previous !== undefined && summary.revision <= previous) return
     const row = await findWorkspaceById(managementDb(this.env.MANAGEMENT_DB), summary.workspaceId)
     if (row !== undefined && summary.revision < row.projectionRevision) return
+    const latest = this.#revisions.get(summary.workspaceId)
+    if (latest !== undefined && summary.revision <= latest) return
     this.#revisions.set(summary.workspaceId, summary.revision)
     this.#publish({ type: 'summary', workspaceId: summary.workspaceId, workspace: summary })
   }
