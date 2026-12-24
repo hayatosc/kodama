@@ -129,10 +129,13 @@ export async function listWorkspaces(
 ): Promise<WorkspaceSummary[]> {
   const rows = await listWorkspaceDirectory(call.db, filter)
   if (rows.length === 0) return []
+  let currentRows = rows
   if (rows.some((row) => row.status === 'creating')) {
     for (const row of rows) if (row.status === 'creating') await ensureInitialized(call, row)
+    currentRows = (await listWorkspaceDirectory(call.db, filter)).filter(
+      (row) => row.status !== 'creating',
+    )
   }
-  const currentRows = await listWorkspaceDirectory(call.db, filter)
   const agents = await agentDirectory(call.db)
   return currentRows.map((row) => summaryOf(row, agents))
 }
