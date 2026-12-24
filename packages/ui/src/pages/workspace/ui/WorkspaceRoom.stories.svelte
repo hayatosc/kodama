@@ -86,6 +86,38 @@
     return room
   }
 
+  function limitRoom() {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    const members = Array.from({ length: 11 }, (_, index) => ({
+      agentId: `019abf00-0000-7000-8000-0000000001${String(index + 20)}`,
+      displayName: `メンバー${index + 1}`,
+      status: 'active' as const,
+      participation: 'normal' as const,
+    }))
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '上限メンバー',
+        status: 'active',
+        members,
+        revision: 1,
+        lastMessageSeq: 0,
+        unreadCount: 0,
+        working: false,
+        createdAt: 1,
+        updatedAt: 1,
+        instructions: '簡潔に返す。',
+      },
+      messages: [],
+      turns: [],
+      readPosition: 0,
+    })
+    return room
+  }
+
   function participationRoom() {
     const room = createWorkspaceRoomState()
     room.select(workspaceId)
@@ -361,6 +393,7 @@
   const activeRoom = roomFor('active')
   const archivedRoom = roomFor('archived')
   const participation = participationRoom()
+  const limit = limitRoom()
   const composing = composingRoom()
   const declined = declinedRoom()
 </script>
@@ -419,5 +452,41 @@
 <Story name="DeclinedAndStopped" asChild>
   <div class="h-dvh">
     <WorkspaceRoom {workspaceId} room={declined} agents={[]} />
+  </div>
+</Story>
+<Story
+  name="MentionLimit"
+  asChild
+  play={async ({ canvas }) => {
+    const screen = within(document.body)
+    const chip = (name: string): HTMLElement | undefined =>
+      screen
+        .getAllByRole('button', { name })
+        .find((element): element is HTMLElement => element.getClientRects().length > 0)
+    if (chip('メンバー1') === undefined) {
+      await userEvent.click(canvas.getByRole('button', { name: 'メンバーと詳細' }))
+      await waitFor(() => expect(chip('メンバー1')).toBeDefined())
+    }
+    for (let index = 1; index <= 10; index++) {
+      const target = chip(`メンバー${index}`)
+      if (target === undefined) throw new Error('Missing member chip')
+      await userEvent.click(target)
+      await waitFor(() => expect(target.getAttribute('aria-pressed')).toBe('true'))
+    }
+    const eleventh = chip('メンバー11')
+    if (eleventh === undefined) throw new Error('Missing eleventh chip')
+    expect(eleventh.hasAttribute('disabled')).toBe(true)
+    expect(eleventh.getAttribute('aria-pressed')).toBe('false')
+    const first = chip('メンバー1')
+    if (first === undefined) throw new Error('Missing first chip')
+    await userEvent.click(first)
+    await waitFor(() => expect(first.getAttribute('aria-pressed')).toBe('false'))
+    expect(eleventh.hasAttribute('disabled')).toBe(false)
+    await userEvent.click(eleventh)
+    await waitFor(() => expect(eleventh.getAttribute('aria-pressed')).toBe('true'))
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={limit} agents={[]} />
   </div>
 </Story>
