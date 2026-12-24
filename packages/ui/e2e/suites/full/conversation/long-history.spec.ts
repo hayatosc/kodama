@@ -6,7 +6,8 @@ import {
   waitTranscriptLoaded,
 } from '../../../support/boot.ts'
 
-const TURNS = 20
+const TURNS = 24
+const TALL_TURNS = 9
 const KEPT_TURNS = 80
 
 test('An activity opens its message before a long history has finished rendering', async ({
@@ -23,7 +24,9 @@ test('An activity opens its message before a long history has finished rendering
   const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
   const transcript = page.locator('[data-slot="transcript"]')
   for (let turn = 1; turn <= TURNS; turn++) {
-    await composer.fill(`Long history ${turn}.`)
+    await composer.fill(
+      `Long history ${turn}.${turn <= TALL_TURNS ? '\nMore detail.'.repeat(60) : ''}`,
+    )
     await composer.press('Enter')
     await expect(transcript.getByText(`fake-answer[Long history ${turn}.`)).toBeVisible()
     await waitIdle(page)
@@ -31,17 +34,23 @@ test('An activity opens its message before a long history has finished rendering
 
   await page.reload()
   await waitTranscriptLoaded(page)
-  const first = transcript.locator('[data-role="user"]').filter({ hasText: 'Long history 1.' })
+  const hidden = transcript
+    .locator('[data-role="user"]')
+    .filter({ hasText: `Long history ${TALL_TURNS}.` })
   await expect(
     transcript.locator('[data-role="user"]').filter({ hasText: `Long history ${TURNS}.` }),
   ).toBeVisible()
-  await expect(first).toHaveCount(0)
+  await expect(hidden).toHaveCount(0)
 
   const activity = page.locator('[data-slot="activity-feed"]')
   await activity.getByRole('button', { name: /^ほか\d+件を表示$/ }).click()
-  await activity.getByRole('button', { name: 'Long history 1.' }).first().click()
-  await expect(first).toBeInViewport()
-  await expect(first).toBeFocused()
+  await activity
+    .getByRole('button', { name: `Long history ${TALL_TURNS}.` })
+    .first()
+    .click()
+  await expect(hidden).toBeFocused()
+  await page.waitForTimeout(300)
+  await expect(hidden).toBeInViewport()
 })
 
 test('A reload keeps every message of a conversation longer than one delivery', async ({

@@ -118,6 +118,7 @@
   let scroller: HTMLElement | undefined
   let followingLatest = $state(true)
   let resumeFollowing: (() => void) | undefined
+  let followIfAtLatest: (() => void) | undefined
   let requestedMessage: HTMLElement | undefined
 
   function flight(item: Flight): Attachment<HTMLElement> {
@@ -169,9 +170,10 @@
       viewport.scrollTop = viewport.scrollHeight
       followedTop = viewport.scrollTop
     }
-    const onscroll = () => {
-      if (following && viewport.scrollTop >= followedTop) return
+    const settle = () =>
       publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
+    const onscroll = () => {
+      if (!following || viewport.scrollTop < followedTop) settle()
     }
     const observer = new ResizeObserver(updatePosition)
     observer.observe(content)
@@ -182,11 +184,13 @@
       updatePosition()
     }
     resumeFollowing = resume
+    followIfAtLatest = settle
     updatePosition()
     content.classList.remove('invisible')
     return () => {
       if (scroller === viewport) scroller = undefined
       if (resumeFollowing === resume) resumeFollowing = undefined
+      if (followIfAtLatest === settle) followIfAtLatest = undefined
       stopScroll()
       observer.disconnect()
     }
@@ -199,6 +203,7 @@
     request.scrollIntoView({
       block: request.offsetHeight > scroller.clientHeight ? 'start' : 'center',
     })
+    followIfAtLatest?.()
     request.tabIndex = -1
     on(request, 'blur', () => request.removeAttribute('tabindex'), { once: true })
     request.focus({ preventScroll: true })
