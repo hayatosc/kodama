@@ -15,7 +15,7 @@
   import { on } from 'svelte/events'
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
-  import { Message } from '#entities/message/index.js'
+  import { loadStreamdown, Message } from '#entities/message/index.js'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
@@ -362,6 +362,29 @@
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
   let followingLatest = $state(true)
+  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
+  let loadingFormatting = false
+  const hasAgentProse = $derived(
+    messages.some((message) => message.actor.kind === 'agent') ||
+      turns.some((turn) => (turn.partialText?.length ?? 0) > 0),
+  )
+  async function loadFormatting(): Promise<void> {
+    if (loadingFormatting || Streamdown !== undefined) return
+    loadingFormatting = true
+    try {
+      Streamdown = await loadStreamdown()
+    } catch {
+      Streamdown = 'failed'
+    } finally {
+      loadingFormatting = false
+    }
+  }
+  watch(
+    () => hasAgentProse,
+    (needed) => {
+      if (needed) void loadFormatting()
+    },
+  )
   let pageVisible = $state(
     typeof document !== 'undefined' && document.visibilityState === 'visible',
   )
@@ -416,6 +439,15 @@
       `${room.loaded}:${workspace?.lastMessageSeq ?? 0}:${room.readPosition}:${followingLatest}:${pageVisible}`,
     () => {
       if (!room.loaded || workspace === undefined || !followingLatest || !pageVisible) return
+      if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
+    },
+  )
+
+  watch(
+    () => pageVisible,
+    (visible) => {
+      if (!visible || !room.loaded || workspace === undefined || !followingLatest) return
+      room.retryBlockedRead()
       if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
     },
   )
@@ -554,10 +586,11 @@
     if (content.length === 0) return
     const replyTarget = room.replyTarget(id)
     const draftBefore = room.draft(id)
-    const mentionsBefore = room.mentions(id)
     const everyoneBefore = everyoneEpoch
     const replyBefore = replyTarget
     const sendEveryone = everyone && replyTarget === undefined
+    if (forcedMention !== undefined && !sendEveryone) room.setMentions(id, [forcedMention])
+    const mentionsBefore = room.mentions(id)
     const mentions = sendEveryone
       ? []
       : forcedMention === undefined
@@ -567,60 +600,66 @@
     const routeEpoch = room.snapshotEpoch
     const membershipBefore = room.membershipEpoch
     const pendingQueues = [...participationQueues.values()]
+    const needsRegistry = sendEveryone || mentions.length > 0 || replyTarget?.actor.kind === 'agent'
     sending = true
     try {
       await Promise.allSettled(pendingQueues)
       if (room.workspaceId !== id) return
-      let latestAgents: readonly AgentSummary[]
-      try {
-        latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
-      } catch {
-        toast('メッセージを送信できません', {
-          description: 'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
-          variant: 'destructive',
-        })
-        return
-      }
-      if (room.workspaceId !== id) return
-      if (sendEveryone && room.membershipEpoch !== membershipBefore) {
-        everyoneEpoch = null
-        toast('メッセージを送信できません', {
-          description:
-            '確認中にメンバーが変更されました。宛先を確認してからもう一度送信してください。',
-          variant: 'destructive',
-        })
-        return
-      }
-      const currentMembers = room.workspace?.members ?? []
-      if (
-        !currentMembers.some((member) => memberActive(member.agentId, latestAgents, currentMembers))
-      ) {
-        toast('メッセージを送信できません', {
-          description:
-            '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
-          variant: 'destructive',
-        })
-        return
-      }
-      if (mentions.some((agentId) => !memberActive(agentId, latestAgents, currentMembers))) {
-        toast('メッセージを送信できません', {
-          description:
-            '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。',
-          variant: 'destructive',
-        })
-        return
-      }
-      if (
-        mentions.length === 0 &&
-        replyTarget?.actor.kind === 'agent' &&
-        !memberActive(replyTarget.actor.agentId, latestAgents, currentMembers)
-      ) {
-        toast('メッセージを送信できません', {
-          description:
-            '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。',
-          variant: 'destructive',
-        })
-        return
+      if (needsRegistry) {
+        let latestAgents: readonly AgentSummary[]
+        try {
+          latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
+        } catch {
+          toast('メッセージを送信できません', {
+            description:
+              'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
+            variant: 'destructive',
+          })
+          return
+        }
+        if (room.workspaceId !== id) return
+        if (sendEveryone && room.membershipEpoch !== membershipBefore) {
+          everyoneEpoch = null
+          toast('メッセージを送信できません', {
+            description:
+              '確認中にメンバーが変更されました。宛先を確認してからもう一度送信してください。',
+            variant: 'destructive',
+          })
+          return
+        }
+        const currentMembers = room.workspace?.members ?? []
+        if (
+          !currentMembers.some((member) =>
+            memberActive(member.agentId, latestAgents, currentMembers),
+          )
+        ) {
+          toast('メッセージを送信できません', {
+            description:
+              '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
+            variant: 'destructive',
+          })
+          return
+        }
+        if (mentions.some((agentId) => !memberActive(agentId, latestAgents, currentMembers))) {
+          toast('メッセージを送信できません', {
+            description:
+              '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。',
+            variant: 'destructive',
+          })
+          return
+        }
+        if (
+          mentions.length === 0 &&
+          replyTarget?.actor.kind === 'agent' &&
+          !memberActive(replyTarget.actor.agentId, latestAgents, currentMembers)
+        ) {
+          toast('メッセージを送信できません', {
+            description:
+              '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。',
+            variant: 'destructive',
+          })
+          return
+        }
       }
       const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
       pickerOpen = false
@@ -632,6 +671,7 @@
         ...(sendEveryone ? { everyone: true } : {}),
         ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
       })
+      const ownsRequest = room.pendingSend(id)?.requestId === requestId
       room.clearPendingSend(id, requestId)
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
@@ -646,6 +686,15 @@
           active: result.routing === true,
         })
       }
+      if (result.needsMemberSelection) {
+        if (ownsRequest && room.draft(id) === draftBefore) room.setDraft(id, '')
+        toast('メッセージの宛先を確定できませんでした', {
+          description: '送信済みのメッセージに返信して宛先を選んでください。',
+          variant: 'destructive',
+        })
+        return
+      }
+      if (!ownsRequest) return
       if (room.draft(id) === draftBefore) room.setDraft(id, '')
       if (everyoneEpoch === everyoneBefore) everyoneEpoch = null
       pickerOpen = false
@@ -947,6 +996,14 @@
   const canSend = $derived(draft.trim().length > 0 && !sending && !archived)
 </script>
 
+{#snippet prose(content: string, streaming = false)}
+  {#if typeof Streamdown === 'function'}
+    <Streamdown {content} {streaming} />
+  {:else}
+    <p class="whitespace-pre-wrap">{content}</p>
+  {/if}
+{/snippet}
+
 {#snippet memberPanel()}
   {#if workspace !== undefined}
     <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
@@ -1199,7 +1256,7 @@
                             role="peer"
                             from={{ ...info.look, name: message.actor.displayName, pose: 'idle' }}
                           >
-                            {message.content}
+                            {@render prose(message.content)}
                           </Message>
                           <Button
                             variant="ghost"
@@ -1235,7 +1292,7 @@
                               from={{ ...info.look, name: info.member.displayName, pose: 'idle' }}
                               streaming
                             >
-                              {turn.partialText}
+                              {@render prose(turn.partialText, true)}
                             </Message>
                           {:else if turn.state === 'running'}
                             <Message role="thinking" typing>

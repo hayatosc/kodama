@@ -7,8 +7,8 @@ export function memberActive(
 ): boolean {
   const member = members.find((candidate) => candidate.agentId === agentId)
   if (member === undefined) return false
-  const status = agents.find((agent) => agent.agentId === agentId)?.status
-  return status === 'active'
+  const agent = agents.find((candidate) => candidate.agentId === agentId)
+  return agent === undefined ? member.status === 'active' : agent.status === 'active'
 }
 
 export function singleMemberReplacementNeeded(

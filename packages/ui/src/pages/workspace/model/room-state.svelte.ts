@@ -348,6 +348,7 @@ export function createWorkspaceRoomState(
   async function markRead(lastSeq: number): Promise<void> {
     const id = workspaceId
     const generation = selectionGeneration
+    const readSnapshotEpoch = snapshotEpoch
     if (id === undefined || lastSeq <= readPosition || lastSeq <= blockedReadSeq) return
     readPosition = lastSeq
     if (workspace !== undefined) {
@@ -361,6 +362,7 @@ export function createWorkspaceRoomState(
       }
     } catch {
       if (workspaceId !== id || selectionGeneration !== generation) return
+      if (snapshotEpoch !== readSnapshotEpoch) return
       blockedReadSeq = Math.max(blockedReadSeq, lastSeq)
       if (readPosition !== lastSeq) return
       readPosition = confirmedReadPosition
@@ -373,8 +375,13 @@ export function createWorkspaceRoomState(
     }
   }
 
+  function retryBlockedRead(): void {
+    if (blockedReadSeq > 0) blockedReadSeq = 0
+  }
+
   return {
     select,
+    retryBlockedRead,
     setAgentRegistry,
     setWorkspace,
     applyEvent,
