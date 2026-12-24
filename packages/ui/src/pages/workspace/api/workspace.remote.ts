@@ -5,7 +5,9 @@ import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
 import { MessageContent } from '#shared/config/message-limit.js'
 import { McpServerSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
+import { readSnapshot } from '#shared/server/events.server.js'
 import { applyEdit } from '../model/connect.js'
+import { openingTranscriptOf } from '../model/opening.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 
 const service = (): AgentServiceRpc => agentService()
@@ -70,6 +72,10 @@ export const agentDetails = query(AgentId, async (agentId) => {
     : []
   return { config, mcpServers: servers.map(({ serverId, name }) => ({ serverId, name })) }
 })
+
+export const openingTranscript = query(AgentId, async (agentId) =>
+  openingTranscriptOf(await readSnapshot(await service().subscribe(agentId)), Date.now()),
+)
 
 export const memoryReports = query(() => service().memoryReports())
 

@@ -2,7 +2,7 @@
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
   import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
@@ -29,6 +29,7 @@
     catalog,
     createFirstAgent,
     missingSeedProviders,
+    openingTranscript,
     downloadArtifact,
     readNotifications,
     resolveApproval,
@@ -55,16 +56,26 @@
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
-  import { memoryTranscript } from '../model/transcript.js'
+  import { emptyLive, memoryTranscript } from '../model/transcript.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
   import WorkspaceStatusCallouts from './WorkspaceStatusCallouts.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
+  import type { InitialReads, Registry } from '../api/initial-reads.js'
   import type { AgentSummary, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
-  let { onsettingssaved, routeAgentId }: { onsettingssaved: () => void; routeAgentId?: string } =
-    $props()
+  let {
+    onsettingssaved,
+    routeAgentId,
+    initialRegistry,
+    initial = {},
+  }: {
+    onsettingssaved: () => void
+    routeAgentId?: string
+    initialRegistry?: Registry | undefined
+    initial?: InitialReads | undefined
+  } = $props()
 
   const REGISTRY_REFRESH_MS = 30_000
   const SAVE_DELAY_MS = 600
@@ -77,14 +88,16 @@
   const catalogReads = createQueryRefresh<void>(() => tools)
   const detailReads = createQueryRefresh(agentDetails)
 
-  const summaries = $derived(registry.current?.agents ?? [])
+  const known = $derived(registry.current ?? initialRegistry)
+  const catalogNow = $derived(tools.current ?? initial.catalog)
+  const summaries = $derived(known?.agents ?? [])
   const mainAgentId = $derived(mainAgentOf(summaries))
-  const rows = $derived(sidebarRows(summaries, registry.current?.unread ?? {}, mainAgentId))
+  const rows = $derived(sidebarRows(summaries, known?.unread ?? {}, mainAgentId))
   const routeAgentFound = $derived(
     routeAgentId !== undefined && rows.some((row) => row.agentId === routeAgentId),
   )
   const agentNotFound = $derived(
-    Boolean(registry.current && mainAgentId && routeAgentId !== undefined && !routeAgentFound),
+    Boolean(known && mainAgentId && routeAgentId !== undefined && !routeAgentFound),
   )
   const currentAgentId = $derived(
     routeAgentId !== undefined
@@ -113,9 +126,10 @@
     selected?.kind === 'working' && isReadable(selected.status) ? selected.agentId : undefined,
   )
   const approvals = $derived(readable ? agentApprovals({ agentId: readable }) : undefined)
+  const approvalPage = $derived(approvals?.current ?? initial.approvals)
   let approvalsCheckedAt = $state(Date.now())
   const pendingApprovals = $derived(
-    approvals?.current?.calls.filter((call) => call.expiresAt > approvalsCheckedAt) ?? [],
+    approvalPage?.calls.filter((call) => call.expiresAt > approvalsCheckedAt) ?? [],
   )
   useTimeout(
     () => {
@@ -129,10 +143,23 @@
     },
   )
   const operations = $derived(readable ? agentOperations(readable) : undefined)
+  const operationsNow = $derived(operations?.current ?? initial.operations)
   const reports = $derived(
     selected?.kind === 'dedicated' && isReadable(selected.status) ? memoryReports() : undefined,
   )
-  const reportHistory = $derived(memoryTranscript(reports?.current, Boolean(reports?.error)))
+  const reportsNow = $derived(reports?.current ?? initial.reports)
+  const reportHistory = $derived(memoryTranscript(reportsNow, Boolean(reports?.error)))
+  let shownAgentId = untrack(() => currentAgentId)
+  watch(
+    () => currentAgentId,
+    (agentId) => {
+      if (!agentId || agentId === shownAgentId) return
+      shownAgentId = agentId
+      if (details?.ready) void detailReads.refresh(agentId)
+      if (approvals?.ready) void readAgain(approvals)
+      if (operations?.ready) void readAgain(operations)
+    },
+  )
   const ackInFlight = new SvelteSet<string>()
   watch(
     () => {
@@ -169,7 +196,19 @@
   )
   useMount(() => () => live.dispose())
 
+  const openedAgentId = untrack(() => readable)
+  const opened = openedAgentId ? openingTranscript(openedAgentId) : undefined
+  const opening = $derived(
+    currentAgentId === openedAgentId ? (opened?.current ?? initial.transcript) : undefined,
+  )
+  const conversation = $derived.by(() => {
+    if (reports) return reportHistory
+    const current = currentAgentId ? live.live(currentAgentId) : emptyLive()
+    return current.loaded ? current : (opening?.live ?? current)
+  })
+
   const details = $derived(currentAgentId ? agentDetails(currentAgentId) : undefined)
+  const detailsNow = $derived(details?.current ?? initial.details)
   const agentsNow = $derived(live.agents)
   const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
   const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
@@ -178,6 +217,28 @@
   type Edit = { provider: string; modelId: string; tools: AgentTool[] }
   const editors = new SvelteMap<string, ReturnType<typeof createSettingsEditor<Edit>>>()
   const editing = $derived(currentAgentId ? editors.get(currentAgentId) : undefined)
+  const stored = $derived(
+    detailsNow && catalogNow
+      ? versionOf(detailsNow, catalogNow, selected?.kind === 'working')
+      : undefined,
+  )
+  const draft = $derived(editing?.draft ?? stored?.edit)
+  const saved = $derived(editing?.base.edit ?? stored?.edit)
+
+  function versionOf(
+    { config, mcpServers }: NonNullable<InitialReads['details']>,
+    available: NonNullable<InitialReads['catalog']>,
+    working: boolean,
+  ): { version: number; edit: Edit } {
+    return {
+      version: config.version,
+      edit: {
+        provider: config.settings.model.provider,
+        modelId: config.settings.model.modelId,
+        tools: working ? toolRows(available, config.settings, mcpServers) : [],
+      },
+    }
+  }
 
   watch(
     () => summaries,
@@ -209,58 +270,50 @@
   watch(
     () => ({
       loaded: details?.current,
-      catalogNow: tools.current,
+      available: tools.current,
       agentId: currentAgentId,
       working: selected?.kind === 'working',
     }),
-    ({ loaded, catalogNow, agentId, working }) => {
-      if (!loaded || !catalogNow || !agentId) return
-      const versionOf = ({ config, mcpServers }: typeof loaded) => ({
-        version: config.version,
-        edit: {
-          provider: config.settings.model.provider,
-          modelId: config.settings.model.modelId,
-          tools: working ? toolRows(catalogNow, config.settings, mcpServers) : [],
-        },
-      })
-      const initial = versionOf(loaded)
+    ({ loaded, available, agentId, working }) => {
+      if (!loaded || !available || !agentId) return
+      const first = versionOf(loaded, available, working)
       const existing = editors.get(agentId)
       if (existing) {
-        existing.loaded(initial)
+        existing.loaded(first)
         return
       }
       editors.set(
         agentId,
         createSettingsEditor<Edit>(
-          initial,
+          first,
           sameEdit,
           rebaseEdit,
           async (expectedVersion, edit, requestId) => {
-            const stored = await saveSettings({ agentId, requestId, expectedVersion, ...edit })
-            if (stored === 'conflict') return stored
-            if (stored === 'invalid-assignment') {
+            const result = await saveSettings({ agentId, requestId, expectedVersion, ...edit })
+            if (result === 'conflict') return result
+            if (result === 'invalid-assignment') {
               toast('MCP ツールの割り当てが無効です', {
                 description: '無効な選択を解除するか、ツールを再度割り当ててください。',
                 variant: 'destructive',
               })
               return 'rejected'
             }
-            if (stored === 'rejected') {
+            if (result === 'rejected') {
               toast('設定を保存できませんでした', { variant: 'destructive' })
-              return stored
+              return result
             }
             const applyFailed =
-              stored.apply.state === 'failed' && stored.apply.appliedVersion < stored.version
-            applies.saved(agentId, stored.version, applyFailed)
+              result.apply.state === 'failed' && result.apply.appliedVersion < result.version
+            applies.saved(agentId, result.version, applyFailed)
             onsettingssaved()
             if (applyFailed) toast('設定を反映できませんでした', { variant: 'destructive' })
             void detailReads.refresh(agentId)
-            return { version: stored.version, result: applyFailed ? 'unapplied' : 'saved' }
+            return { version: result.version, result: applyFailed ? 'unapplied' : 'saved' }
           },
           async () => {
             const query = agentDetails(agentId)
             await detailReads.refresh(agentId)
-            return versionOf(await query)
+            return versionOf(await query, available, working)
           },
           (error) =>
             toast('設定を保存できませんでした', {
@@ -472,28 +525,24 @@
           status: 'live' as const,
           avatar: { ...DEDICATED_IDENTITY, pose: 'idle' as const },
         },
-    tasks: operations?.current?.tasks ?? [],
+    tasks: operationsNow?.tasks ?? [],
     operationsState: !readable
       ? ('unsupported' as const)
       : operations?.error
         ? ('error' as const)
-        : operations?.current
+        : operationsNow
           ? ('ready' as const)
           : ('loading' as const),
     retryOperations: () => {
       if (operations) void readAgain(operations)
     },
-    moreMemories: operations?.current?.moreMemories ?? false,
-    providers:
-      tools.current && editing ? providerOptions(tools.current, editing.base.edit.provider) : [],
-    models:
-      tools.current && editing
-        ? modelOptions(tools.current, editing.draft.provider, editing.base.edit)
-        : [],
-    activity: (operations?.current?.notifications ?? []).map((notification) =>
-      activityOf(notification, { agents: summaries, mcpTools: tools.current?.mcpTools }),
+    moreMemories: operationsNow?.moreMemories ?? false,
+    providers: catalogNow && saved ? providerOptions(catalogNow, saved.provider) : [],
+    models: catalogNow && draft ? modelOptions(catalogNow, draft.provider, saved) : [],
+    activity: (operationsNow?.notifications ?? []).map((notification) =>
+      activityOf(notification, { agents: summaries, mcpTools: catalogNow?.mcpTools }),
     ),
-    memories: operations?.current?.memories ?? [],
+    memories: operationsNow?.memories ?? [],
     disabled: !editing || reloads.locked(currentAgentId),
     modelUnavailable: Boolean(tools.current && editing && !isSavable(tools.current, editing.draft)),
     saveConflict: editing?.conflict ?? false,
@@ -539,10 +588,10 @@
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
   />
-{:else if registry.current && !mainAgentId}
+{:else if known && !mainAgentId}
   <WorkspaceEmptyStates
     mode="onboarding"
-    missingProviders={firstAgent.current}
+    missingProviders={firstAgent.current ?? initial.missingProviders}
     seedError={Boolean(firstAgent.error)}
     {creatingFirst}
     onretryregistry={() => void registryReads.refresh()}
@@ -550,7 +599,7 @@
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
   />
-{:else if !registry.current}
+{:else if !known}
   <WorkspaceEmptyStates
     mode="loading"
     onretryregistry={() => void registryReads.refresh()}
@@ -571,19 +620,19 @@
   <Workspace
     agents={agentsNow}
     {mainAgentId}
-    account={{ name: registry.current?.operator.email ?? '' }}
+    account={{ name: known?.operator.email ?? '' }}
     bind:currentAgentId={() => currentAgentId, choose}
     linkAgents
     {profile}
-    bind:provider={() => editing?.draft.provider ?? '', chooseProvider}
+    bind:provider={() => draft?.provider ?? '', chooseProvider}
     bind:model={
-      () => editing?.draft.modelId ?? '',
+      () => draft?.modelId ?? '',
       (modelId) => {
         if (editing) change({ ...editing.draft, modelId })
       }
     }
     bind:tools={
-      () => refreshMcpLabels(editing?.draft.tools ?? [], details?.current?.mcpServers),
+      () => refreshMcpLabels(draft?.tools ?? [], detailsNow?.mcpServers),
       (next) => {
         if (editing) change({ ...editing.draft, tools: next })
       }
@@ -598,24 +647,25 @@
   >
     {#if currentAgentId}
       <Transcript
-        live={reports ? reportHistory : live.live(currentAgentId)}
+        live={conversation}
+        prose={opening?.prose}
         loadArtifact={downloadArtifact}
         agents={agentsNow}
         agentId={currentAgentId}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}
-        decisions={approvals?.current?.decisions}
-        mcpTools={tools.current?.mcpTools}
+        decisions={approvalPage?.decisions}
+        mcpTools={catalogNow?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
         onretry={(text, files) => void composerState.send(text, 'steer', files)}
       />
       {#if reports?.error}
         <p role="alert">整理結果を読み込めませんでした。</p>
-      {:else if reports?.current?.length === 0}
+      {:else if reportsNow?.length === 0}
         <p class="text-sm text-muted-foreground">記憶を整理すると、ここに結果が表示されます。</p>
       {/if}
-      {#if approvals?.current?.nextCursor}
+      {#if approvalPage?.nextCursor}
         <p class="mt-3 text-sm text-muted-foreground">
           ほかにも承認待ちの操作があります。表示中の操作に応答すると続きが表示されます。
         </p>

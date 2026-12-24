@@ -18,7 +18,13 @@
   <title>Kodama</title>
 </svelte:head>
 
-<WorkspacePage bind:this={workspace} {routeAgentId} onsettingssaved={() => workspaceSaves++} />
+<WorkspacePage
+  bind:this={workspace}
+  {routeAgentId}
+  initialRegistry={page.data.registry}
+  initial={page.data.initial}
+  onsettingssaved={() => workspaceSaves++}
+/>
 <SettingsDialog
   observedAgents={workspace?.observedAgents()}
   {workspaceSaves}

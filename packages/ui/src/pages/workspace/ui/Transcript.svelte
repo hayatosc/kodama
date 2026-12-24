@@ -7,7 +7,13 @@
   import Square from '@lucide/svelte/icons/square'
   import { validate } from 'uuid'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
-  import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
+  import {
+    loadStreamdown,
+    Message,
+    ProseTree,
+    ToolCall,
+    type PeerSender,
+  } from '#entities/message/index.js'
   import { ArtifactDialog, type LoadArtifact } from '#features/preview-artifact/index.js'
   import { ApprovalRequest, ChoiceRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
@@ -35,11 +41,13 @@
     type TurnItem,
   } from '../model/transcript.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
+  import type { OpeningTranscript } from '../model/opening.js'
   import type { AttachmentRef } from '@kodama/agents/events'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let {
     live,
+    prose: parsed = {},
     agents,
     agentId = '',
     loadArtifact,
@@ -52,6 +60,7 @@
     onretry,
   }: {
     live: AgentLive
+    prose?: OpeningTranscript['prose'] | undefined
     agents: readonly SidebarAgent[]
     agentId?: string
     loadArtifact?: LoadArtifact
@@ -80,6 +89,12 @@
   const hasProse = $derived(
     live.draft?.some((block) => block?.type === 'text' && block.text) ||
       items.some((item) => item.kind === 'assistant' || item.kind === 'peer'),
+  )
+  const hasPlainProse = $derived(
+    live.draft?.some((block) => block?.type === 'text' && block.text) ||
+      items.some(
+        (item) => (item.kind === 'assistant' || item.kind === 'peer') && !(item.key in parsed),
+      ),
   )
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
@@ -217,8 +232,13 @@
   {/if}
 {/snippet}
 
-{#snippet prose(content: string, streaming = false)}
-  {#if typeof Streamdown === 'function'}
+{#snippet prose(content: string, streaming = false, key?: string)}
+  {const trees = $derived(key === undefined ? undefined : parsed[key])}
+  {#if trees}
+    {#each trees as tree, index (index)}
+      <ProseTree {tree} />
+    {/each}
+  {:else if typeof Streamdown === 'function'}
     <Streamdown {content} {streaming} />
   {:else}
     <p class="whitespace-pre-wrap">{content}</p>
@@ -239,7 +259,7 @@
       <Message role="user">{@render userContent(item)}</Message>
     {:else if item.kind === 'peer'}
       <Message role="peer" from={senderOf(item)}>
-        {@render prose(item.text)}
+        {@render prose(item.text, false, item.key)}
       </Message>
     {:else if item.kind === 'scheduled'}
       <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
@@ -263,7 +283,7 @@
         {#if item.plain}
           <p class="whitespace-pre-wrap">{item.text}</p>
         {:else}
-          {@render prose(item.text)}
+          {@render prose(item.text, false, item.key)}
         {/if}
       </Message>
     {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
@@ -380,7 +400,7 @@
       <Message role="thinking" typing>考えています</Message>
     </div>
   {/if}
-  {#if Streamdown === 'failed' && hasProse}
+  {#if Streamdown === 'failed' && hasPlainProse}
     <Callout.Root role="status">
       <CircleAlert aria-hidden="true" />
       <Callout.Title>書式を読み込めないため、返信をテキストで表示しています</Callout.Title>
