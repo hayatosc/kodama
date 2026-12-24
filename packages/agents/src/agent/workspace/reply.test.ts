@@ -164,6 +164,7 @@ describe('workspace short replies', () => {
     const now = Date.now()
     for (const [scope, content] of [
       [parseScope(`workspace:${workspace.workspaceId}`), 'ROOM_DECISION: cite primary papers'],
+      [parseScope(`workspace:${otherRoom}`), 'ROOM_DECISION: exclude secondary sources'],
       [parseScope(`workspace:${otherRoom}`), 'OTHER_ROOM_SECRET'],
       [parseScope(`agent:${member}`), 'AGENT_PRIVATE_FACT'],
     ] as const) {
@@ -191,17 +192,101 @@ describe('workspace short replies', () => {
       if (bodies.length === 1) {
         expect(body).toContain('ROOM_DECISION: cite primary papers')
         expect(body).toContain('AGENT_PRIVATE_FACT')
+        expect(body).not.toContain('ROOM_DECISION: exclude secondary sources')
         expect(body).not.toContain('OTHER_ROOM_SECRET')
         return toolCallResponse({ name: 'memory_search', arguments: { query: 'ROOM_DECISION' } })
       }
       const outputs = toolOutputs(body).join('\n')
       expect(outputs).toContain('ROOM_DECISION: cite primary papers')
+      expect(outputs).not.toContain('ROOM_DECISION: exclude secondary sources')
       expect(outputs).not.toContain('OTHER_ROOM_SECRET')
       return textResponse('Scoped answer')
     })
     const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: 'scope-send',
       content: 'What is the room decision?',
+      mentions: [member],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect(bodies).toHaveLength(2)
+  })
+
+  it('stops before another provider call when a turn becomes inactive during a tool call', async () => {
+    const member = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'inactive-tool-create',
+      name: 'Inactive Tool Room',
+      memberIds: [member],
+    })
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      if (bodies.length === 1) {
+        await exports.default.stopWorkspace(workspace.workspaceId, {})
+        return toolCallResponse({ name: 'memory_search', arguments: { query: 'anything' } })
+      }
+      return textResponse('Unexpected second answer')
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'inactive-tool-send',
+      content: 'Search after cancellation.',
+      mentions: [member],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await expect
+      .poll(
+        async () =>
+          (await exports.default.workspaceTimeline(workspace.workspaceId)).turns[0]?.state,
+        {
+          timeout: 10_000,
+        },
+      )
+      .toMatch(/cancelled|failed/)
+    expect(bodies).toHaveLength(1)
+  })
+
+  it('applies shared space revocation before running a short reply tool', async () => {
+    const member = await newAgentId()
+    await updateSettings(member, { sharedSpaces: ['global'] })
+    const now = Date.now()
+    await applyOperation(
+      memory,
+      { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope('shared:global'),
+          kind: 'instruction',
+          content: 'SHARED_SECRET: keep citations brief.',
+          origin: 'remember',
+          sourceAgentId: member,
+          sourceEntries: { from: 1, to: 1 },
+          observedAt: now,
+        },
+      },
+    )
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'revoke-create',
+      name: 'Revoke Room',
+      memberIds: [member],
+    })
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      bodies.push(body)
+      if (bodies.length === 1) {
+        await updateSettings(member, { sharedSpaces: [] })
+        return toolCallResponse({ name: 'memory_search', arguments: { query: 'SHARED_SECRET' } })
+      }
+      expect(toolOutputs(body).join('\n')).not.toContain('SHARED_SECRET')
+      return textResponse('Revoked answer')
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'revoke-send',
+      content: 'Search the shared space.',
       mentions: [member],
     })
     const turn = sent.turns[0]
