@@ -106,6 +106,15 @@ function replayRequest(db: LocalDb, requestId: string, kind: string, payloadHash
   return true
 }
 
+export function workspaceMembersReplay(
+  db: LocalDb,
+  input: ChangeWorkspaceMembersInput,
+): WorkspaceState | undefined {
+  const payloadHash = stableArgsJson({ memberIds: input.memberIds })
+  if (!replayRequest(db, input.requestId, 'members', payloadHash)) return undefined
+  return workspaceSnapshot(db)
+}
+
 function assertActive(state: WorkspaceState): void {
   if (state.status !== 'active') {
     throw new Error(`workspace_unavailable: ${state.workspaceId} is ${state.status}`)

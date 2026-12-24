@@ -244,7 +244,16 @@ describe('workspace lifecycle RPC', () => {
       name: 'Active',
       memberIds: [active],
     })
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'members-replay',
+      memberIds: [active],
+    })
     await updateAgentStatus(management, { agentId: active, status: 'provisioning' })
+    const replayedMembers = await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'members-replay',
+      memberIds: [active],
+    })
+    expect(replayedMembers.members.map((member) => member.agentId)).toEqual([active])
     expect(
       await rejection(
         exports.default.changeWorkspaceMembers(workspace.workspaceId, {
@@ -285,7 +294,10 @@ describe('workspace lifecycle RPC', () => {
       createdAt: Date.now(),
     })
     expect((await findWorkspaceById(management, workspaceId))?.status).toBe('creating')
-    expect(await exports.default.listWorkspaces()).toEqual([])
+    const listed = await exports.default.listWorkspaces()
+    expect(listed.map((workspace) => workspace.workspaceId)).toEqual([workspaceId])
+    expect(listed[0]?.status).toBe('active')
+    expect((await findWorkspaceById(management, workspaceId))?.status).toBe('active')
     const recovered = await exports.default.createWorkspace(request)
     expect(recovered.workspaceId).toBe(workspaceId)
     expect(recovered.status).toBe('active')
