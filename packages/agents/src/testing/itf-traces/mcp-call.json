@@ -13,86 +13,6 @@
         }
       },
       {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "none",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "none",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "none",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "reauth",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "reauth",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "unpin",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "reauth",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
         "action": "grantActive",
         "picks": {},
         "vars": {
@@ -130,6 +50,86 @@
           "grant": "active",
           "illegal": false,
           "pinned": true
+        }
+      },
+      {
+        "action": "reauth",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
         }
       }
     ]
@@ -148,17 +148,27 @@
         }
       },
       {
-        "action": "grantActive",
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "calls": 0,
-          "grant": "active",
+          "grant": "none",
           "illegal": false,
-          "pinned": true
+          "pinned": false
         }
       },
       {
         "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "none",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
         "picks": {},
         "vars": {
           "calls": 0,
@@ -175,36 +185,6 @@
           "grant": "revoked",
           "illegal": false,
           "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
         }
       },
       {
@@ -248,7 +228,7 @@
         }
       },
       {
-        "action": "revoke",
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "calls": 0,
@@ -265,6 +245,26 @@
           "grant": "revoked",
           "illegal": false,
           "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "reauth",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": true
         }
       }
     ]
@@ -293,36 +293,6 @@
         }
       },
       {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "none",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "reauth",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "reauth",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
         "action": "grantActive",
         "picks": {},
         "vars": {
@@ -343,13 +313,13 @@
         }
       },
       {
-        "action": "unpin",
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "calls": 1,
           "grant": "active",
           "illegal": false,
-          "pinned": false
+          "pinned": true
         }
       },
       {
@@ -359,7 +329,17 @@
           "calls": 1,
           "grant": "reauth",
           "illegal": false,
-          "pinned": false
+          "pinned": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": true
         }
       },
       {
@@ -370,6 +350,16 @@
           "grant": "active",
           "illegal": false,
           "pinned": true
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
         }
       },
       {
@@ -401,6 +391,16 @@
           "illegal": false,
           "pinned": true
         }
+      },
+      {
+        "action": "unpin",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": false
+        }
       }
     ]
   },
@@ -409,6 +409,26 @@
     "steps": [
       {
         "action": "init",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "none",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "none",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "calls": 0,
@@ -438,47 +458,17 @@
         }
       },
       {
-        "action": "revoke",
+        "action": "reauth",
         "picks": {},
         "vars": {
           "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
+          "grant": "reauth",
           "illegal": false,
           "pinned": false
         }
       },
       {
         "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "unchanged",
         "picks": {},
         "vars": {
           "calls": 0,
@@ -498,6 +488,26 @@
         }
       },
       {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "unpin",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
         "action": "revoke",
         "picks": {},
         "vars": {
@@ -509,16 +519,6 @@
       },
       {
         "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "revoke",
         "picks": {},
         "vars": {
           "calls": 0,
@@ -553,132 +553,17 @@
         }
       },
       {
-        "action": "grantActive",
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "call",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "reauth",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "reauth",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "unpin",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "reauth",
+          "grant": "none",
           "illegal": false,
           "pinned": false
-        }
-      },
-      {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
         }
       },
       {
         "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "call",
-        "picks": {},
-        "vars": {
-          "calls": 2,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 2,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 2,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "reauth",
-        "picks": {},
-        "vars": {
-          "calls": 2,
-          "grant": "reauth",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 2,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      }
-    ]
-  },
-  {
-    "seed": 6,
-    "steps": [
-      {
-        "action": "init",
         "picks": {},
         "vars": {
           "calls": 0,
@@ -708,6 +593,46 @@
         }
       },
       {
+        "action": "reauth",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
         "action": "revoke",
         "picks": {},
         "vars": {
@@ -728,50 +653,10 @@
         }
       },
       {
-        "action": "call",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
         "action": "unpin",
         "picks": {},
         "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 1,
+          "calls": 0,
           "grant": "active",
           "illegal": false,
           "pinned": false
@@ -781,8 +666,33 @@
         "action": "revoke",
         "picks": {},
         "vars": {
-          "calls": 1,
+          "calls": 0,
           "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 6,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "none",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "none",
           "illegal": false,
           "pinned": false
         }
@@ -791,7 +701,7 @@
         "action": "grantActive",
         "picks": {},
         "vars": {
-          "calls": 1,
+          "calls": 0,
           "grant": "active",
           "illegal": false,
           "pinned": true
@@ -801,8 +711,98 @@
         "action": "unpin",
         "picks": {},
         "vars": {
-          "calls": 1,
+          "calls": 0,
           "grant": "active",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "reauth",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
           "illegal": false,
           "pinned": false
         }
@@ -833,11 +833,81 @@
         }
       },
       {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
         "action": "unchanged",
         "picks": {},
         "vars": {
           "calls": 0,
-          "grant": "none",
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
           "illegal": false,
           "pinned": false
         }
@@ -870,76 +940,6 @@
           "grant": "reauth",
           "illegal": false,
           "pinned": false
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "unpin",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "reauth",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "reauth",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "reauth",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "reauth",
-          "illegal": false,
-          "pinned": true
         }
       }
     ]
@@ -958,16 +958,6 @@
         }
       },
       {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "none",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
         "action": "grantActive",
         "picks": {},
         "vars": {
@@ -978,10 +968,20 @@
         }
       },
       {
+        "action": "call",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "calls": 0,
+          "calls": 1,
           "grant": "active",
           "illegal": false,
           "pinned": true
@@ -991,7 +991,7 @@
         "action": "reauth",
         "picks": {},
         "vars": {
-          "calls": 0,
+          "calls": 1,
           "grant": "reauth",
           "illegal": false,
           "pinned": true
@@ -1001,37 +1001,17 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "calls": 0,
+          "calls": 1,
           "grant": "reauth",
           "illegal": false,
           "pinned": true
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
         }
       },
       {
         "action": "grantActive",
         "picks": {},
         "vars": {
-          "calls": 0,
+          "calls": 1,
           "grant": "active",
           "illegal": false,
           "pinned": true
@@ -1041,7 +1021,7 @@
         "action": "revoke",
         "picks": {},
         "vars": {
-          "calls": 0,
+          "calls": 1,
           "grant": "revoked",
           "illegal": false,
           "pinned": false
@@ -1051,17 +1031,7 @@
         "action": "revoke",
         "picks": {},
         "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
+          "calls": 1,
           "grant": "revoked",
           "illegal": false,
           "pinned": false
@@ -1071,7 +1041,37 @@
         "action": "grantActive",
         "picks": {},
         "vars": {
-          "calls": 0,
+          "calls": 1,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "reauth",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "unpin",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 1,
           "grant": "active",
           "illegal": false,
           "pinned": true
@@ -1113,13 +1113,23 @@
         }
       },
       {
+        "action": "unpin",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
         "action": "reauth",
         "picks": {},
         "vars": {
           "calls": 0,
           "grant": "reauth",
           "illegal": false,
-          "pinned": true
+          "pinned": false
         }
       },
       {
@@ -1133,11 +1143,21 @@
         }
       },
       {
-        "action": "call",
+        "action": "reauth",
         "picks": {},
         "vars": {
-          "calls": 1,
-          "grant": "active",
+          "calls": 0,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "reauth",
           "illegal": false,
           "pinned": true
         }
@@ -1146,68 +1166,48 @@
         "action": "unpin",
         "picks": {},
         "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "reauth",
-        "picks": {},
-        "vars": {
-          "calls": 1,
+          "calls": 0,
           "grant": "reauth",
           "illegal": false,
           "pinned": false
-        }
-      },
-      {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
         }
       },
       {
         "action": "revoke",
         "picks": {},
         "vars": {
-          "calls": 1,
+          "calls": 0,
           "grant": "revoked",
           "illegal": false,
           "pinned": false
         }
       },
       {
-        "action": "grantActive",
+        "action": "unchanged",
         "picks": {},
         "vars": {
-          "calls": 1,
-          "grant": "active",
+          "calls": 0,
+          "grant": "revoked",
           "illegal": false,
-          "pinned": true
+          "pinned": false
         }
       },
       {
-        "action": "reauth",
+        "action": "unchanged",
         "picks": {},
         "vars": {
-          "calls": 1,
-          "grant": "reauth",
+          "calls": 0,
+          "grant": "revoked",
           "illegal": false,
-          "pinned": true
+          "pinned": false
         }
       },
       {
-        "action": "unpin",
+        "action": "revoke",
         "picks": {},
         "vars": {
-          "calls": 1,
-          "grant": "reauth",
+          "calls": 0,
+          "grant": "revoked",
           "illegal": false,
           "pinned": false
         }
@@ -1228,41 +1228,11 @@
         }
       },
       {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
         "action": "unchanged",
         "picks": {},
         "vars": {
           "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
+          "grant": "none",
           "illegal": false,
           "pinned": false
         }
@@ -1278,13 +1248,13 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "unpin",
         "picks": {},
         "vars": {
           "calls": 0,
           "grant": "active",
           "illegal": false,
-          "pinned": true
+          "pinned": false
         }
       },
       {
@@ -1294,41 +1264,71 @@
           "calls": 0,
           "grant": "reauth",
           "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
           "pinned": true
         }
       },
       {
-        "action": "revoke",
+        "action": "unpin",
         "picks": {},
         "vars": {
           "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
+          "grant": "active",
           "illegal": false,
           "pinned": false
         }
       },
       {
         "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
         "picks": {},
         "vars": {
           "calls": 0,
@@ -1363,30 +1363,10 @@
         }
       },
       {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "none",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
         "action": "grantActive",
         "picks": {},
         "vars": {
           "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "call",
-        "picks": {},
-        "vars": {
-          "calls": 1,
           "grant": "active",
           "illegal": false,
           "pinned": true
@@ -1396,27 +1376,7 @@
         "action": "unpin",
         "picks": {},
         "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 1,
+          "calls": 0,
           "grant": "active",
           "illegal": false,
           "pinned": false
@@ -1426,7 +1386,7 @@
         "action": "reauth",
         "picks": {},
         "vars": {
-          "calls": 1,
+          "calls": 0,
           "grant": "reauth",
           "illegal": false,
           "pinned": false
@@ -1436,7 +1396,47 @@
         "action": "revoke",
         "picks": {},
         "vars": {
-          "calls": 1,
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
           "grant": "revoked",
           "illegal": false,
           "pinned": false
@@ -1446,40 +1446,40 @@
         "action": "grantActive",
         "picks": {},
         "vars": {
-          "calls": 1,
+          "calls": 0,
           "grant": "active",
           "illegal": false,
           "pinned": true
         }
       },
       {
-        "action": "reauth",
+        "action": "revoke",
         "picks": {},
         "vars": {
-          "calls": 1,
-          "grant": "reauth",
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
           "illegal": false,
           "pinned": true
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
         }
       }
     ]
@@ -1498,16 +1498,6 @@
         }
       },
       {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "none",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
         "action": "grantActive",
         "picks": {},
         "vars": {
@@ -1518,31 +1508,11 @@
         }
       },
       {
-        "action": "reauth",
+        "action": "revoke",
         "picks": {},
         "vars": {
           "calls": 0,
-          "grant": "reauth",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "unpin",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "reauth",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "reauth",
+          "grant": "revoked",
           "illegal": false,
           "pinned": false
         }
@@ -1578,31 +1548,11 @@
         }
       },
       {
-        "action": "call",
+        "action": "revoke",
         "picks": {},
         "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "call",
-        "picks": {},
-        "vars": {
-          "calls": 2,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "unpin",
-        "picks": {},
-        "vars": {
-          "calls": 2,
-          "grant": "active",
+          "calls": 0,
+          "grant": "revoked",
           "illegal": false,
           "pinned": false
         }
@@ -1611,8 +1561,58 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "calls": 2,
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 0,
           "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "reauth",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "unpin",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
           "illegal": false,
           "pinned": false
         }
@@ -1643,6 +1643,16 @@
         }
       },
       {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "none",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
         "action": "grantActive",
         "picks": {},
         "vars": {
@@ -1653,10 +1663,60 @@
         }
       },
       {
-        "action": "reauth",
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "call",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "reauth",
+        "picks": {},
+        "vars": {
+          "calls": 1,
           "grant": "reauth",
           "illegal": false,
           "pinned": true
@@ -1666,28 +1726,8 @@
         "action": "unpin",
         "picks": {},
         "vars": {
-          "calls": 0,
+          "calls": 1,
           "grant": "reauth",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
           "illegal": false,
           "pinned": false
         }
@@ -1696,7 +1736,7 @@
         "action": "grantActive",
         "picks": {},
         "vars": {
-          "calls": 0,
+          "calls": 1,
           "grant": "active",
           "illegal": false,
           "pinned": true
@@ -1706,48 +1746,8 @@
         "action": "unpin",
         "picks": {},
         "vars": {
-          "calls": 0,
+          "calls": 1,
           "grant": "active",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "reauth",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "reauth",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "reauth",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "reauth",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
           "illegal": false,
           "pinned": false
         }
@@ -1778,7 +1778,27 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "unpin",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "reauth",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
         "picks": {},
         "vars": {
           "calls": 0,
@@ -1808,41 +1828,11 @@
         }
       },
       {
-        "action": "revoke",
+        "action": "unpin",
         "picks": {},
         "vars": {
           "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
+          "grant": "reauth",
           "illegal": false,
           "pinned": false
         }
@@ -1868,23 +1858,33 @@
         }
       },
       {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
         "action": "unchanged",
         "picks": {},
         "vars": {
           "calls": 0,
-          "grant": "active",
+          "grant": "revoked",
           "illegal": false,
-          "pinned": true
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
         }
       }
     ]
@@ -1913,40 +1913,10 @@
         }
       },
       {
-        "action": "reauth",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "reauth",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "call",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
         "action": "unpin",
         "picks": {},
         "vars": {
-          "calls": 1,
+          "calls": 0,
           "grant": "active",
           "illegal": false,
           "pinned": false
@@ -1956,27 +1926,47 @@
         "action": "reauth",
         "picks": {},
         "vars": {
-          "calls": 1,
+          "calls": 0,
           "grant": "reauth",
           "illegal": false,
           "pinned": false
-        }
-      },
-      {
-        "action": "grantActive",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "active",
-          "illegal": false,
-          "pinned": true
         }
       },
       {
         "action": "revoke",
         "picks": {},
         "vars": {
-          "calls": 1,
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
           "grant": "revoked",
           "illegal": false,
           "pinned": false
@@ -1986,18 +1976,8 @@
         "action": "grantActive",
         "picks": {},
         "vars": {
-          "calls": 1,
+          "calls": 0,
           "grant": "active",
-          "illegal": false,
-          "pinned": true
-        }
-      },
-      {
-        "action": "reauth",
-        "picks": {},
-        "vars": {
-          "calls": 1,
-          "grant": "reauth",
           "illegal": false,
           "pinned": true
         }
@@ -2006,20 +1986,40 @@
         "action": "unpin",
         "picks": {},
         "vars": {
-          "calls": 1,
-          "grant": "reauth",
+          "calls": 0,
+          "grant": "active",
           "illegal": false,
           "pinned": false
         }
       },
       {
-        "action": "grantActive",
+        "action": "revoke",
         "picks": {},
         "vars": {
-          "calls": 1,
-          "grant": "active",
+          "calls": 0,
+          "grant": "revoked",
           "illegal": false,
-          "pinned": true
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
         }
       }
     ]
@@ -2048,7 +2048,132 @@
         }
       },
       {
+        "action": "reauth",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
         "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "unpin",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 53,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "none",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
         "picks": {},
         "vars": {
           "calls": 0,
@@ -2068,6 +2193,141 @@
         }
       },
       {
+        "action": "reauth",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "call",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "call",
+        "picks": {},
+        "vars": {
+          "calls": 2,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "unpin",
+        "picks": {},
+        "vars": {
+          "calls": 2,
+          "grant": "active",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 2,
+          "grant": "active",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "reauth",
+        "picks": {},
+        "vars": {
+          "calls": 2,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 2,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      }
+    ]
+  },
+  {
+    "seed": 81,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "none",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "none",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 0,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
         "action": "revoke",
         "picks": {},
         "vars": {
@@ -2078,31 +2338,81 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "grantActive",
         "picks": {},
         "vars": {
           "calls": 0,
-          "grant": "revoked",
+          "grant": "active",
           "illegal": false,
-          "pinned": false
+          "pinned": true
+        }
+      },
+      {
+        "action": "call",
+        "picks": {},
+        "vars": {
+          "calls": 1,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "call",
+        "picks": {},
+        "vars": {
+          "calls": 2,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "reauth",
+        "picks": {},
+        "vars": {
+          "calls": 2,
+          "grant": "reauth",
+          "illegal": false,
+          "pinned": true
         }
       },
       {
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "calls": 0,
-          "grant": "revoked",
+          "calls": 2,
+          "grant": "reauth",
           "illegal": false,
-          "pinned": false
+          "pinned": true
         }
       },
       {
         "action": "revoke",
         "picks": {},
         "vars": {
-          "calls": 0,
+          "calls": 2,
           "grant": "revoked",
+          "illegal": false,
+          "pinned": false
+        }
+      },
+      {
+        "action": "grantActive",
+        "picks": {},
+        "vars": {
+          "calls": 2,
+          "grant": "active",
+          "illegal": false,
+          "pinned": true
+        }
+      },
+      {
+        "action": "unpin",
+        "picks": {},
+        "vars": {
+          "calls": 2,
+          "grant": "active",
           "illegal": false,
           "pinned": false
         }
@@ -2111,48 +2421,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "revoke",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
-          "illegal": false,
-          "pinned": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "calls": 0,
-          "grant": "revoked",
+          "calls": 2,
+          "grant": "active",
           "illegal": false,
           "pinned": false
         }
