@@ -22,6 +22,7 @@ import {
 } from '../../testing/model.ts'
 import { management, newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { listAllUsage, updateAgentStatus } from '../../testing/test-db.repository.ts'
+import { waitForAnswer } from '../../testing/rpc.ts'
 import {
   projectWorkspaceDirectory,
   findWorkspaceById,
@@ -2766,6 +2767,28 @@ describe('workspace memory curation', () => {
       if (turnB === undefined) throw new Error('Missing turn')
       await waitForTurn(roomB.workspaceId, turnB.turnId, 'completed')
       expect(bodies[beforeB]).toContain('Use bullet points in reports.')
+
+      const beforeResearchDm = bodies.length
+      await exports.default.sendMessage(research, {
+        requestId: 'auto-curation-research-dm',
+        content: 'Summarize your reporting preference.',
+      })
+      await waitForAnswer(research, 'auto-curation-research-dm')
+      const researchDm = bodies.slice(beforeResearchDm).join('\n')
+      expect(researchDm).toContain('Use bullet points in reports.')
+      expect(researchDm).not.toContain('Room A')
+      expect(researchDm).not.toContain('Use bullet points in reports from now on.')
+
+      const beforeReviewerDm = bodies.length
+      await exports.default.sendMessage(reviewer, {
+        requestId: 'auto-curation-reviewer-dm',
+        content: 'Summarize your reporting preference.',
+      })
+      await waitForAnswer(reviewer, 'auto-curation-reviewer-dm')
+      const reviewerDm = bodies.slice(beforeReviewerDm).join('\n')
+      expect(reviewerDm).not.toContain('Use bullet points in reports.')
+      expect(reviewerDm).not.toContain('Room A')
+      expect(reviewerDm).not.toContain('Use bullet points in reports from now on.')
     } finally {
       vi.restoreAllMocks()
     }
