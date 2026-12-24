@@ -59,6 +59,7 @@ import type {
   WorkspaceRetryRequest,
   WorkspaceRetryResponse,
   WorkspaceSendRequest,
+  SetMainAgentRequest,
   SetWorkspaceMemberParticipationRequest,
   WorkspaceSendResponse,
   WorkspaceStopRequest,
@@ -75,11 +76,9 @@ export interface AgentServiceRpc {
   }): Promise<AgentSummary[]>
   getAgent(agentId: string): Promise<AgentSummary>
   getMainAgent(): Promise<{ agentId?: string; generation: number; updatedAt?: number }>
-  setMainAgent(request: {
-    agentId: string
-    expectedAgentId?: string
-    expectedGeneration: number
-  }): Promise<{ agentId?: string; generation: number; updatedAt?: number }>
+  setMainAgent(
+    request: SetMainAgentRequest,
+  ): Promise<{ agentId?: string; generation: number; updatedAt?: number }>
   diagnostics(agentId: string, submissionId?: number): Promise<ChatDiagnostics>
   getConfig(agentId: string): Promise<ConfigVersion>
   updateConfig(agentId: string, request: UpdateConfigRequest): Promise<ConfigWriteResult>

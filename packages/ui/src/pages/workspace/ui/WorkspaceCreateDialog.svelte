@@ -24,6 +24,10 @@
   let instructions = $state('')
   let selected = $state<string[]>([])
   let saving = $state(false)
+  let pendingCreate: { key: string; requestId: string } | undefined
+  const activeSelected = $derived(
+    selected.filter((id) => candidates.some((agent) => agent.agentId === id)),
+  )
 
   const candidates = $derived(
     agents.filter(
@@ -32,21 +36,30 @@
   )
 
   function toggle(agentId: string): void {
-    selected = selected.includes(agentId)
-      ? selected.filter((id) => id !== agentId)
-      : [...selected, agentId]
+    selected = activeSelected.includes(agentId)
+      ? activeSelected.filter((id) => id !== agentId)
+      : [...activeSelected, agentId]
   }
 
   async function submit(): Promise<void> {
-    if (saving || name.trim().length === 0 || selected.length === 0) return
+    if (saving || name.trim().length === 0 || activeSelected.length === 0) return
     saving = true
+    const payload = {
+      name: name.trim(),
+      instructions: instructions.trim(),
+      memberIds: [...activeSelected].sort(),
+    }
+    const key = JSON.stringify(payload)
+    const requestId = pendingCreate?.key === key ? pendingCreate.requestId : crypto.randomUUID()
+    pendingCreate = { key, requestId }
     try {
       const created = await createWorkspace({
-        requestId: crypto.randomUUID(),
-        name,
-        ...(instructions.trim().length > 0 ? { instructions } : {}),
-        memberIds: selected,
+        requestId,
+        name: payload.name,
+        ...(payload.instructions.length > 0 ? { instructions: payload.instructions } : {}),
+        memberIds: payload.memberIds,
       })
+      pendingCreate = undefined
       open = false
       name = ''
       instructions = ''
@@ -64,7 +77,7 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content>
+  <Dialog.Content closedby={saving ? 'none' : 'any'} showCloseButton={!saving}>
     <Dialog.Header>
       <Dialog.Title>Workspace を作成</Dialog.Title>
     </Dialog.Header>
@@ -80,6 +93,7 @@
         <input
           class="h-9 rounded-lg border bg-background px-3 text-sm"
           bind:value={name}
+          disabled={saving}
           maxlength={100}
           placeholder="例: 研究メンバー"
           required
@@ -89,6 +103,7 @@
         指示（任意）
         <Textarea
           bind:value={instructions}
+          disabled={saving}
           rows={4}
           maxlength={8000}
           placeholder="この Workspace で守る指示"
@@ -111,7 +126,8 @@
             >
               <input
                 type="checkbox"
-                checked={selected.includes(agent.agentId)}
+                disabled={saving}
+                checked={activeSelected.includes(agent.agentId)}
                 onchange={() => toggle(agent.agentId)}
               />
               <AgentAvatar {...look} size={32} badge={false} />
@@ -124,10 +140,10 @@
         </div>
       </fieldset>
       <Dialog.Footer>
-        <Dialog.Close variant="secondary">キャンセル</Dialog.Close>
+        <Dialog.Close variant="secondary" disabled={saving}>キャンセル</Dialog.Close>
         <Button
           type="submit"
-          disabled={saving || name.trim().length === 0 || selected.length === 0}
+          disabled={saving || name.trim().length === 0 || activeSelected.length === 0}
         >
           作成
         </Button>

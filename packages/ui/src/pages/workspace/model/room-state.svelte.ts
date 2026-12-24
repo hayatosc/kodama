@@ -98,6 +98,19 @@ export function createWorkspaceRoomState(
   let drafts = $state<Record<string, string>>({})
   let mentionMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
+  let pendingSends = $state<
+    Record<
+      string,
+      | {
+          requestId: string
+          content: string
+          mentions: string[]
+          everyone?: boolean
+          replyToMessageId?: string
+        }
+      | undefined
+    >
+  >({})
 
   function select(id: string | undefined): void {
     if (id === workspaceId) return
@@ -289,6 +302,7 @@ export function createWorkspaceRoomState(
     if (before === undefined || before <= 1) return
     const selection = selectionGeneration
     const generation = ++historyGeneration
+    const historySnapshotEpoch = snapshotEpoch
     loadingOlder = true
     try {
       const { workspaceHistory } = await loadRemote()
@@ -312,8 +326,12 @@ export function createWorkspaceRoomState(
           return true
         })
         .toSorted((a, b) => a.seq - b.seq)
-      turns = page.turns.reduce((current, turn) => upsertTurn(current, turn), turns)
-      if (page.routingMessageIds !== undefined) {
+      const snapshotChanged = snapshotEpoch !== historySnapshotEpoch
+      const historyTurns = snapshotChanged
+        ? page.turns.filter((turn) => turn.state !== 'pending' && turn.state !== 'running')
+        : page.turns
+      turns = historyTurns.reduce((current, turn) => upsertTurn(current, turn), turns)
+      if (!snapshotChanged && page.routingMessageIds !== undefined) {
         routingMessageIds = [
           ...new Set([
             ...routingMessageIds,
@@ -335,6 +353,7 @@ export function createWorkspaceRoomState(
   async function markRead(lastSeq: number): Promise<void> {
     const id = workspaceId
     const generation = selectionGeneration
+    const readSnapshotEpoch = snapshotEpoch
     if (id === undefined || lastSeq <= readPosition || lastSeq <= blockedReadSeq) return
     readPosition = lastSeq
     if (workspace !== undefined) {
@@ -348,6 +367,7 @@ export function createWorkspaceRoomState(
       }
     } catch {
       if (workspaceId !== id || selectionGeneration !== generation) return
+      if (snapshotEpoch !== readSnapshotEpoch) return
       blockedReadSeq = Math.max(blockedReadSeq, lastSeq)
       if (readPosition !== lastSeq) return
       readPosition = confirmedReadPosition
@@ -360,8 +380,13 @@ export function createWorkspaceRoomState(
     }
   }
 
+  function retryBlockedRead(): void {
+    if (blockedReadSeq > 0) blockedReadSeq = 0
+  }
+
   return {
     select,
+    retryBlockedRead,
     setAgentRegistry,
     setWorkspace,
     applyEvent,
@@ -430,6 +455,25 @@ export function createWorkspaceRoomState(
     },
     setReplyTarget(id: string, message: WorkspaceMessageView | undefined): void {
       replyTargets = { ...replyTargets, [id]: message }
+    },
+    pendingSend(id: string | undefined) {
+      return id === undefined ? undefined : pendingSends[id]
+    },
+    setPendingSend(
+      id: string,
+      value: {
+        requestId: string
+        content: string
+        mentions: string[]
+        everyone?: boolean
+        replyToMessageId?: string
+      },
+    ): void {
+      pendingSends = { ...pendingSends, [id]: value }
+    },
+    clearPendingSend(id: string, requestId: string): void {
+      if (pendingSends[id]?.requestId !== requestId) return
+      pendingSends = { ...pendingSends, [id]: undefined }
     },
   }
 }
