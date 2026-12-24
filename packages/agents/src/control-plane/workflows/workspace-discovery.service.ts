@@ -24,6 +24,7 @@ import {
 } from '../workspace.repository.ts'
 import { listRegistryAgentsByIds } from '../registry.repository.ts'
 import type { ManagementDb } from '../db.ts'
+import { LARGE_TOOL_OUTPUT_BYTES } from '../../lib/tool-output.ts'
 
 export interface WorkspaceDiscoveryEnv {
   AGENTS: AgentEnv['AGENTS']
@@ -187,12 +188,50 @@ export async function discoverWorkspaces(
       }
     }),
   )
-  const visible = workspaces.filter((item): item is WorkspaceDiscoveryItem => item !== undefined)
-  const last = pageRows[pageRows.length - 1]
+  const hasMoreRows = rows.length > limit
+  const included: WorkspaceDiscoveryItem[] = []
+  let lastIncludedRow: WorkspaceDirectoryRow | undefined
+  let stoppedEarly = false
+  for (let index = 0; index < pageRows.length; index++) {
+    const row = pageRows[index]
+    const item = workspaces[index]
+    if (row === undefined) continue
+    if (item === undefined) continue
+    const hasFollowingRows = index < pageRows.length - 1 || hasMoreRows
+    const candidate = {
+      workspaces: [...included, item],
+      ...(hasFollowingRows ? { nextCursor: encodeCursor(row.updatedAt, row.workspaceId) } : {}),
+    }
+    if (
+      included.length > 0 &&
+      new TextEncoder().encode(JSON.stringify(candidate)).byteLength > LARGE_TOOL_OUTPUT_BYTES
+    ) {
+      stoppedEarly = true
+      break
+    }
+    included.push(item)
+    lastIncludedRow = row
+  }
+  if (included.length === 0) {
+    if (pageRows.length > 0 && hasMoreRows) {
+      const last = pageRows[pageRows.length - 1]
+      if (last !== undefined) {
+        return {
+          workspaces: [],
+          nextCursor: encodeCursor(last.updatedAt, last.workspaceId),
+        }
+      }
+    }
+    return { workspaces: [] }
+  }
+  const moreAfterLast =
+    stoppedEarly ||
+    hasMoreRows ||
+    (lastIncludedRow !== undefined && pageRows[pageRows.length - 1] !== lastIncludedRow)
   return {
-    workspaces: visible,
-    ...(rows.length > limit && last !== undefined
-      ? { nextCursor: encodeCursor(last.updatedAt, last.workspaceId) }
+    workspaces: included,
+    ...(moreAfterLast && lastIncludedRow !== undefined
+      ? { nextCursor: encodeCursor(lastIncludedRow.updatedAt, lastIncludedRow.workspaceId) }
       : {}),
   }
 }

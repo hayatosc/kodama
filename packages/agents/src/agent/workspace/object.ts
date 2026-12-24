@@ -94,7 +94,6 @@ import type {
   WorkspaceHistoryState,
   WorkspaceExtractionContext,
   WorkspaceExtractionPage,
-  WorkspaceEvidenceQuote,
   WorkspaceEvidenceSource,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
@@ -935,12 +934,63 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     return readWorkspaceEvidenceMeta(await this.#local, request)
   }
 
-  async workspaceEvidenceQuote(request: {
+  async workspaceMemorySourceQuote(request: {
+    scope: string
     from: number
     to: number
-    messageId: string
-  }): Promise<WorkspaceEvidenceQuote | undefined> {
-    return readWorkspaceEvidenceQuote(await this.#local, request)
+    messageId?: string
+  }): Promise<
+    { quote: string; conversationName: string; seq: number; messageId: string } | undefined
+  > {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined || state.status !== 'active') return undefined
+    const scope = request.scope
+    if (scope.startsWith('agent:')) {
+      const ownerId = scope.slice('agent:'.length)
+      if (!state.memberIds.includes(ownerId)) return undefined
+      const active = await listRegistryAgents(managementDb(this.env.MANAGEMENT_DB), {
+        kind: 'working',
+        status: 'active',
+      })
+      if (!active.some((row) => row.agentId === ownerId)) return undefined
+    } else if (scope.startsWith('shared:')) {
+      const extraction = await this.workspaceExtractionContext()
+      if (!extraction.sharedSpaces.includes(scope.slice('shared:'.length))) return undefined
+    } else if (scope !== `workspace:${state.workspaceId}`) {
+      return undefined
+    }
+    const current = workspaceState(db)
+    if (
+      current === undefined ||
+      current.status !== 'active' ||
+      current.workspaceId !== state.workspaceId ||
+      current.revision !== state.revision
+    ) {
+      return undefined
+    }
+    if (scope.startsWith('agent:') && !current.memberIds.includes(scope.slice('agent:'.length))) {
+      return undefined
+    }
+    const meta = readWorkspaceEvidenceMeta(db, { from: request.from, to: request.to })
+    if (
+      meta === undefined ||
+      (request.messageId !== undefined && meta.messageId !== request.messageId)
+    ) {
+      return undefined
+    }
+    const quote = readWorkspaceEvidenceQuote(db, {
+      from: request.from,
+      to: request.to,
+      messageId: meta.messageId,
+    })
+    if (quote === undefined) return undefined
+    return {
+      quote: quote.content.slice(0, 300),
+      conversationName: current.name,
+      seq: quote.seq,
+      messageId: quote.messageId,
+    }
   }
 
   async workspaceCurationAllowed(request: {

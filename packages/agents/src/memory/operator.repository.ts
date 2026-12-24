@@ -472,44 +472,20 @@ export async function openWorkspaceMemorySource(
   }
   if ((record.sourceKind ?? 'agent') !== 'workspace') return unavailable
   const sourceStub = workspaceStub(env, record.sourceAgentId)
-  const sourceState = await sourceStub.workspaceState().catch(() => undefined)
-  if (sourceState === undefined || sourceState.status !== 'active') return unavailable
-  const scope = record.scope
-  if (scope.startsWith('agent:')) {
-    if (!sourceState.memberIds.includes(scope.slice('agent:'.length))) return unavailable
-  } else if (scope.startsWith('shared:')) {
-    const extraction = await sourceStub.workspaceExtractionContext().catch(() => undefined)
-    if (
-      extraction === undefined ||
-      !extraction.sharedSpaces.includes(scope.slice('shared:'.length))
-    ) {
-      return unavailable
-    }
-  } else if (scope !== `workspace:${record.sourceAgentId}`) {
-    return unavailable
-  }
   const meta = parseSourceMeta(record.sourceMeta)
-  const evidence = await sourceStub
-    .workspaceEvidenceMeta({ from: record.sourceEntryFrom, to: record.sourceEntryTo })
-    .catch(() => undefined)
-  if (
-    evidence === undefined ||
-    (meta.messageId !== undefined && evidence.messageId !== meta.messageId)
-  ) {
-    return unavailable
-  }
   const quote = await sourceStub
-    .workspaceEvidenceQuote({
+    .workspaceMemorySourceQuote({
+      scope: record.scope,
       from: record.sourceEntryFrom,
       to: record.sourceEntryTo,
-      messageId: evidence.messageId,
+      ...(meta.messageId === undefined ? {} : { messageId: meta.messageId }),
     })
     .catch(() => undefined)
   if (quote === undefined) return unavailable
   return {
     available: true,
-    quote: quote.content.slice(0, 300),
-    conversationName: sourceState.name,
+    quote: quote.quote,
+    conversationName: quote.conversationName,
     seq: quote.seq,
     messageId: quote.messageId,
   }

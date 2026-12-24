@@ -22,7 +22,6 @@ import type {
   WorkspaceHistoryState,
   WorkspaceExtractionContext,
   WorkspaceExtractionPage,
-  WorkspaceEvidenceQuote,
   WorkspaceEvidenceSource,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
@@ -399,12 +398,15 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceEvidenceMeta(request)
   }
 
-  workspaceEvidenceQuote(request: {
+  workspaceMemorySourceQuote(request: {
+    scope: string
     from: number
     to: number
-    messageId: string
-  }): Promise<WorkspaceEvidenceQuote | undefined> {
-    return this.#requireWorkspace().workspaceEvidenceQuote(request)
+    messageId?: string
+  }): Promise<
+    { quote: string; conversationName: string; seq: number; messageId: string } | undefined
+  > {
+    return this.#requireWorkspace().workspaceMemorySourceQuote(request)
   }
 
   updateWorkspace(input: UpdateWorkspaceInput): Promise<WorkspaceState> {
