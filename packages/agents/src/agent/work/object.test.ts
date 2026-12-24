@@ -1487,13 +1487,6 @@ describe('independent work runtime', () => {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
 
       const baseWork = await getWork(management, workId)
-      console.log(
-        'BASEWORK',
-        workId,
-        baseWork?.memberGeneration,
-        baseWork?.workspaceRevision,
-        sent.message.messageId,
-      )
       const failedWorkId = uuidv7()
       const now = Date.now()
       await insertWork(management, {
