@@ -92,6 +92,75 @@ function deferredFetch() {
 }
 
 describe('workspace short replies', () => {
+  it('keeps a long trigger ahead of peer replies within the transcript budget', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    let call = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      call += 1
+      return textResponse(call === 1 ? 'Peer budget answer' : 'Answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'trigger-budget-create',
+      name: 'Budget Room',
+      instructions: 'Keep answers brief.',
+      memberIds: [first, second],
+    })
+    const longTrigger = `${'A'.repeat(15_986)}LONGTRIGGEREND`
+    expect(longTrigger).toHaveLength(16_000)
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-budget-send',
+      content: longTrigger,
+      mentions: [first, second],
+    })
+    for (const turn of sent.turns) {
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    }
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).toContain('LONGTRIGGEREND')
+    expect(bodies[1]).toContain('A'.repeat(15_980))
+    expect(bodies[1]).not.toContain('Peer budget answer')
+  })
+
+  it('includes peer replies when a short trigger leaves transcript budget', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    let call = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      call += 1
+      return textResponse(call === 1 ? 'Peer budget answer' : 'Answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'trigger-short-create',
+      name: 'Short Budget Room',
+      instructions: 'Keep answers brief.',
+      memberIds: [first, second],
+    })
+    const peerSent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-short-peer',
+      content: 'Share a short note.',
+      mentions: [second],
+    })
+    const peerTurn = peerSent.turns[0]
+    if (peerTurn === undefined) throw new Error('Missing peer turn')
+    await waitForTurn(workspace.workspaceId, peerTurn.turnId, 'completed')
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-short-send',
+      content: 'SHORTTRIGGER',
+      mentions: [first],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).toContain('SHORTTRIGGER')
+    expect(bodies[1]).toContain('Peer budget answer')
+  })
+
   it('replies with the member own config, memory, skills and workspace transcript only', async () => {
     const first = await newAgentId()
     const second = await newAgentId()

@@ -97,6 +97,7 @@ export interface WorkspaceSendState {
   message: WorkspaceMessageRecord
   turns: WorkspaceTurnRecord[]
   needsMemberSelection: boolean
+  created: boolean
   routing: boolean
   cancelledTurns?: WorkspaceTurnRecord[]
 }
