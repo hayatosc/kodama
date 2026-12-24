@@ -1036,6 +1036,33 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     )
   }
 
+  async workspaceTurnEligible(turnId: string, agentId: string): Promise<boolean> {
+    const db = await this.#local
+    const state = workspaceSnapshot(db)
+    const turn = workspaceTurn(db, turnId)
+    if (
+      state.status !== 'active' ||
+      turn === undefined ||
+      turn.state !== 'running' ||
+      turn.agentId !== agentId ||
+      !state.memberIds.includes(agentId) ||
+      state.memberGenerations[agentId] !== turn.memberGeneration
+    ) {
+      return false
+    }
+    const trigger = workspaceMessageById(db, turn.messageId)
+    if (trigger === undefined) return false
+    const replyTarget =
+      trigger.replyToMessageId === null
+        ? undefined
+        : workspaceMessageById(db, trigger.replyToMessageId)
+    const explicit =
+      trigger.mentions.includes(agentId) ||
+      trigger.everyone ||
+      (replyTarget?.actorKind === 'agent' && replyTarget.actorAgentId === agentId)
+    return explicit || state.participations[agentId] !== 'mentioned'
+  }
+
   async workspaceTurnDelta(
     turnId: string,
     input: { delta: string; offset: number; text: string },

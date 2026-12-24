@@ -20,7 +20,9 @@ export async function extractionReadThrough(
 
 export async function executeSharedWrite(deps: MemoryJobDeps, callId: string, input: SharedWrite) {
   const running = await deps.runningJob()
-  if (running?.job.kind !== 'consolidate') throw new Error('shared_write needs a consolidate job')
+  if (running?.job.kind !== 'consolidate' || running.job.scope.startsWith('workspace:')) {
+    throw new Error('shared_write needs a consolidate job')
+  }
   return writeShared(
     memoryDb(deps.env.MEMORY_DB),
     await jobOperationContext(running, callId, deps.now?.() ?? Date.now()),

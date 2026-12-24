@@ -16,6 +16,7 @@ import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
 import { openaiBaseUrl, type AgentEnv } from '../../env.ts'
 import { errorText } from '../../lib/errors.ts'
+import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { memoryDb, readableScopes } from '../../memory/store/db.ts'
 import { searchMemory } from '../../memory/store/search.service.ts'
@@ -75,7 +76,7 @@ function memorySearchToolDefinition(): Tool {
   return {
     name: 'memory_search',
     description:
-      'Search your long-term memory and the shared memory for facts, instructions, and events saved earlier.',
+      'Search your long-term memory, the shared memory, and this Workspace memory for facts, instructions, and events saved earlier.',
     parameters: {
       type: 'object',
       properties: { query: { type: 'string', minLength: 1, maxLength: 500 } },
@@ -226,15 +227,22 @@ async function executeShortReplyTool(
   deps: WorkspaceReplyDeps,
   settings: AgentSettings,
   agentId: string,
+  workspaceId: string,
+  turnId: string,
   call: ToolCall,
 ): Promise<string> {
+  const current = toolSettings(deps.storage) ?? settings
   if (call.name === 'memory_search') {
-    if (!shortReplyToolAllowed(settings, 'memory_search')) throw new Error('tool_disabled')
+    if (!shortReplyToolAllowed(current, 'memory_search')) throw new Error('tool_disabled')
+    const workspace = deps.env.AGENTS.getByName(workspaceObjectName(workspaceId))
+    if (!(await workspace.workspaceTurnEligible(turnId, agentId))) {
+      throw new Error('workspace_turn_inactive')
+    }
     const query = stringArgument(call.arguments, 'query')
     const records = (
       await searchMemory(memoryDb(deps.env.MEMORY_DB), {
         query,
-        scopes: readableScopes(agentId, settings.sharedSpaces),
+        scopes: readableScopes(agentId, current.sharedSpaces, workspaceId),
         forAgent: agentId,
         now: Date.now(),
         limit: 20,
@@ -249,7 +257,7 @@ async function executeShortReplyTool(
     )
   }
   if (call.name === 'skill_read') {
-    if (!shortReplyToolAllowed(settings, 'skill_read')) throw new Error('tool_disabled')
+    if (!shortReplyToolAllowed(current, 'skill_read')) throw new Error('tool_disabled')
     const name = stringArgument(call.arguments, 'name')
     const offsetValue = call.arguments['offset']
     const offset =
@@ -334,10 +342,15 @@ export async function runWorkspaceReply(
   if (model === undefined) {
     throw new TypeError(`Unknown model: ${settings.model.provider}/${settings.model.modelId}`)
   }
+  const workspace = deps.env.AGENTS.getByName(workspaceObjectName(request.workspaceId))
+  if (!(await workspace.workspaceTurnEligible(request.turnId, agentId))) {
+    return { text: '', stopReason: 'aborted' }
+  }
   const memory = await renderAlwaysLoaded(
     memoryDb(deps.env.MEMORY_DB),
     agentId,
     settings.sharedSpaces,
+    request.workspaceId,
   )
   const memorySearchAllowed = shortReplyToolAllowed(settings, 'memory_search')
   const skillReadAllowed = shortReplyToolAllowed(settings, 'skill_read')
@@ -386,7 +399,14 @@ export async function runWorkspaceReply(
       let output: string
       let isError = false
       try {
-        output = await executeShortReplyTool(deps, settings, agentId, call)
+        output = await executeShortReplyTool(
+          deps,
+          settings,
+          agentId,
+          request.workspaceId,
+          request.turnId,
+          call,
+        )
       } catch (error) {
         output = errorText(error)
         isError = true

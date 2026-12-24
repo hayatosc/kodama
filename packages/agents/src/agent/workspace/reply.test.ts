@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { applyOperation } from '../../memory/store/records.service.ts'
-import { memoryDb } from '../../memory/store/db.ts'
+import { memoryDb, parseScope } from '../../memory/store/db.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
 import { requestBody, textResponse, toolCallResponse, toolOutputs } from '../../testing/model.ts'
 import { newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
@@ -147,6 +147,63 @@ describe('workspace short replies', () => {
       actorKind: 'user',
       status: 'succeeded',
     })
+  })
+
+  it('includes only the current workspace scope in prompt and memory search', async () => {
+    const member = await newAgentId()
+    const otherRoom = uuidv7()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'scope-create',
+      name: 'Scoped Room',
+      memberIds: [member],
+    })
+    const now = Date.now()
+    for (const [scope, content] of [
+      [parseScope(`workspace:${workspace.workspaceId}`), 'ROOM_DECISION: cite primary papers'],
+      [parseScope(`workspace:${otherRoom}`), 'OTHER_ROOM_SECRET'],
+      [parseScope(`agent:${member}`), 'AGENT_PRIVATE_FACT'],
+    ] as const) {
+      await applyOperation(
+        memory,
+        { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+        {
+          type: 'write',
+          record: {
+            scope,
+            kind: 'instruction',
+            content,
+            origin: 'remember',
+            sourceAgentId: member,
+            sourceEntries: { from: 1, to: 1 },
+            observedAt: now,
+          },
+        },
+      )
+    }
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      bodies.push(body)
+      if (bodies.length === 1) {
+        expect(body).toContain('ROOM_DECISION: cite primary papers')
+        expect(body).toContain('AGENT_PRIVATE_FACT')
+        expect(body).not.toContain('OTHER_ROOM_SECRET')
+        return toolCallResponse({ name: 'memory_search', arguments: { query: 'ROOM_DECISION' } })
+      }
+      const outputs = toolOutputs(body).join('\n')
+      expect(outputs).toContain('ROOM_DECISION: cite primary papers')
+      expect(outputs).not.toContain('OTHER_ROOM_SECRET')
+      return textResponse('Scoped answer')
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'scope-send',
+      content: 'What is the room decision?',
+      mentions: [member],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect(bodies).toHaveLength(2)
   })
 
   it('allows only memory_search and skill_read lookups and deduplicates replayed sends', async () => {
