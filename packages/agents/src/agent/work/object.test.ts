@@ -1087,4 +1087,166 @@ describe('independent work runtime', () => {
     await aggregateUsage(call)
     expect((await exports.default.usage(query)).freshness.incomplete).toBe(false)
   }, 60_000)
+
+  it('approves two rooms independently across eviction, pause/resume, replay, and deny', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, {
+      tools: ['current_time', 'create_artifact', 'send_outbox'],
+      toolPolicy: { create_artifact: 'ask' },
+    })
+    await waitApplied(research)
+    const roomA = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '承認A室',
+      instructions: '',
+      memberIds: [research],
+    })
+    const roomB = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '承認B室',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sentA = await exports.default.sendWorkspaceMessage(roomA.workspaceId, {
+      requestId: uuidv7(),
+      content: 'A室承認を開始',
+    })
+    const sentB = await exports.default.sendWorkspaceMessage(roomB.workspaceId, {
+      requestId: uuidv7(),
+      content: 'B室承認を開始',
+    })
+    for (const workspaceId of [roomA.workspaceId, roomB.workspaceId]) {
+      await expect
+        .poll(
+          async () =>
+            (await exports.default.workspaceTimeline(workspaceId, { limit: 50 })).messages.some(
+              (message) => message.actor.kind === 'agent',
+            ),
+          { timeout: 15_000 },
+        )
+        .toBe(true)
+    }
+    const original = vi.mocked(fetch).getMockImplementation()
+    const calls = { A: 0, B: 0 }
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (body.includes('A室承認を開始') || body.includes('approved-a.txt')) {
+        calls.A += 1
+        if (calls.A <= 2) {
+          return toolCallResponse({
+            name: 'create_artifact',
+            arguments: { filename: 'approved-a.txt', content: 'A' },
+          })
+        }
+        return textResponse('A室の承認後に完了')
+      }
+      if (body.includes('B室承認を開始') || body.includes('denied-b.txt')) {
+        calls.B += 1
+        if (body.includes('B室承認を開始') && calls.B === 1) {
+          return toolCallResponse({
+            name: 'create_artifact',
+            arguments: { filename: 'denied-b.txt', content: 'B' },
+          })
+        }
+        return textResponse('B室の拒否を了解')
+      }
+      return textResponse('DM answer')
+    })
+    try {
+      const workA = await exports.default.startWork({
+        requestId: 'room-a-work',
+        workspaceId: roomA.workspaceId,
+        sourceMessageId: sentA.message.messageId,
+        assigneeAgentId: research,
+        title: 'A室作業',
+        context: 'A室承認',
+        allowedTools: ['create_artifact'],
+      })
+      const workB = await exports.default.startWork({
+        requestId: 'room-b-work',
+        workspaceId: roomB.workspaceId,
+        sourceMessageId: sentB.message.messageId,
+        assigneeAgentId: research,
+        title: 'B室作業',
+        context: 'B室承認',
+        allowedTools: ['create_artifact'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, workA.workId))?.status, { timeout: 20_000 })
+        .toBe('waiting_approval')
+      await expect
+        .poll(async () => (await getWork(management, workB.workId))?.status, { timeout: 20_000 })
+        .toBe('waiting_approval')
+      const pendingA = await exports.default.workDeferredCalls(roomA.workspaceId, workA.workId)
+      const pendingB = await exports.default.workDeferredCalls(roomB.workspaceId, workB.workId)
+      expect(pendingA).toHaveLength(1)
+      expect(pendingB).toHaveLength(1)
+
+      const stubA = env.AGENTS.getByName(workObjectName(research, workA.workId))
+      await evictDurableObject(stubA)
+      const paused = await exports.default.pauseWork(roomA.workspaceId, workA.workId, {
+        requestId: 'pause-room-a',
+      })
+      expect(paused.status).toBe('paused')
+      const resumed = await exports.default.resumeWork(roomA.workspaceId, workA.workId, {
+        requestId: 'resume-room-a',
+      })
+      expect(resumed.status).toBe('waiting_approval')
+
+      const approved = await exports.default.resolveWorkApproval(roomA.workspaceId, workA.workId, {
+        requestId: 'approve-room-a',
+        approvalId: pendingA[0]?.approvalId ?? '',
+        decision: 'approve',
+      })
+      expect(approved.state).toBe('approved')
+      await expect
+        .poll(async () => (await getWork(management, workA.workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+      const replay = await exports.default.resolveWorkApproval(roomA.workspaceId, workA.workId, {
+        requestId: 'approve-room-a',
+        approvalId: pendingA[0]?.approvalId ?? '',
+        decision: 'approve',
+      })
+      expect(replay.state).toBe('approved')
+      const artifactsAfterApprove = await env.AGENTS.getByName(
+        workObjectName(research, workA.workId),
+      ).listArtifacts({})
+      expect(
+        artifactsAfterApprove.filter((item) => item.filename === 'approved-a.txt'),
+      ).toHaveLength(1)
+      expect(artifactsAfterApprove.filter((item) => item.filename === 'denied-b.txt')).toHaveLength(
+        0,
+      )
+      expect((await getWork(management, workB.workId))?.status).toBe('waiting_approval')
+      expect(
+        (await exports.default.workDeferredCalls(roomB.workspaceId, workB.workId)).find(
+          (call) => call.approvalId === pendingB[0]?.approvalId,
+        )?.state,
+      ).toBe('pending')
+
+      const denied = await exports.default.resolveWorkApproval(roomB.workspaceId, workB.workId, {
+        requestId: 'deny-room-b',
+        approvalId: pendingB[0]?.approvalId ?? '',
+        decision: 'deny',
+      })
+      expect(denied.state).toBe('denied')
+      await expect
+        .poll(async () => (await getWork(management, workB.workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+      const artifactsAfterDeny = await env.AGENTS.getByName(
+        workObjectName(research, workA.workId),
+      ).listArtifacts({})
+      expect(artifactsAfterDeny.filter((item) => item.filename === 'approved-a.txt')).toHaveLength(
+        1,
+      )
+      expect(artifactsAfterDeny.filter((item) => item.filename === 'denied-b.txt')).toHaveLength(0)
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+      const dmRequest = uuidv7()
+      await exports.default.sendMessage(research, { requestId: dmRequest, content: 'DM確認' })
+      await waitForAnswer(research, dmRequest)
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 90_000)
 })

@@ -231,26 +231,32 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireAgent().resolveDeferredCall(...args)
   }
 
+  #artifactOwner(): Agent {
+    if (this.#agent !== undefined) return this.#agent
+    if (this.#work !== undefined) return this.#work
+    throw new Error('object_role_mismatch: artifact command outside agent or work object')
+  }
+
   uploadArtifact(
     ...args: Parameters<Agent['uploadArtifact']>
   ): ReturnType<Agent['uploadArtifact']> {
-    return this.#requireAgent().uploadArtifact(...args)
+    return this.#artifactOwner().uploadArtifact(...args)
   }
 
   listArtifacts(...args: Parameters<Agent['listArtifacts']>): ReturnType<Agent['listArtifacts']> {
-    return this.#requireAgent().listArtifacts(...args)
+    return this.#artifactOwner().listArtifacts(...args)
   }
 
   downloadArtifact(
     ...args: Parameters<Agent['downloadArtifact']>
   ): ReturnType<Agent['downloadArtifact']> {
-    return this.#requireAgent().downloadArtifact(...args)
+    return this.#artifactOwner().downloadArtifact(...args)
   }
 
   deleteArtifact(
     ...args: Parameters<Agent['deleteArtifact']>
   ): ReturnType<Agent['deleteArtifact']> {
-    return this.#requireAgent().deleteArtifact(...args)
+    return this.#artifactOwner().deleteArtifact(...args)
   }
 
   getConfig(...args: Parameters<Agent['getConfig']>): ReturnType<Agent['getConfig']> {

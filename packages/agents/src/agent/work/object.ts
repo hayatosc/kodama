@@ -500,7 +500,7 @@ export class WorkObject extends Agent {
     this.ctx.storage.kv.put('work:pausedFrom', work.status)
     const paused = await this.#transition(work, 'paused')
     if (paused === undefined) throw new Error('work_conflict')
-    await this.cancel()
+    if (work.status === 'running') await this.cancel()
     return paused
   }
 
