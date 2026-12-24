@@ -182,7 +182,20 @@
     return undefined
   }
 
+  const HANDOFF_TOOLS = new Set(['propose_handoff', 'confirm_handoff', 'list_handoffs'])
+
+  function toolArgs(item: Extract<TurnItem, { kind: 'tool' }>) {
+    return HANDOFF_TOOLS.has(item.name) ? {} : item.args
+  }
+
+  function toolResult(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
+    return HANDOFF_TOOLS.has(item.name) ? '内容はカードで確認できます。' : result
+  }
+
   function summaryOf(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
+    if (item.name === 'propose_handoff') return '提案を作成しました'
+    if (item.name === 'confirm_handoff') return '提案を確定しました'
+    if (item.name === 'list_handoffs') return '提案と受領を確認しました'
     const target = 'target' in item.args ? item.args['target'] : undefined
     if (item.name === 'contact_agent' && typeof target === 'string') {
       const recipient = contactRecipient(result)
@@ -347,8 +360,8 @@
             summary={summaryOf(item, item.name === 'contact_agent' ? progress.result : result)}
             state="done"
             durationMs={progress.durationMs}
-            args={item.args}
-            {result}
+            args={toolArgs(item)}
+            result={toolResult(item, result)}
           />
         {/if}
       {:else if !progress || progress.state === 'error' || !live.running}
@@ -358,7 +371,7 @@
           summary={summaryOf(item, '')}
           state="error"
           durationMs={progress?.durationMs ?? 0}
-          args={item.args}
+          args={toolArgs(item)}
           error={progress?.result ? mcpFailureWords(progress.result) : '結果がありません'}
         />
       {:else}
@@ -369,7 +382,7 @@
           state={progress.state}
           startedAt={progress.startedAt}
           durationMs={progress.durationMs}
-          args={item.args}
+          args={toolArgs(item)}
         />
       {/if}
     {/if}

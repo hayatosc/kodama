@@ -570,11 +570,17 @@ const MCP_MODEL_NAME = /^mcp_[a-f0-9]{20}_[a-f0-9]{20}$/u
 
 export type McpToolDisplayMap = Readonly<Record<string, { serverName: string; remoteName: string }>>
 
+const TOOL_DISPLAY_NAMES: Record<string, string> = {
+  propose_handoff: 'ワークスペースへの提案',
+  confirm_handoff: '提案の確定',
+  list_handoffs: '提案と受領の確認',
+}
+
 export function formatToolDisplayName(name: string, mcpTools?: McpToolDisplayMap): string {
   const mapped = mcpTools?.[name]
   if (mapped) return `${mapped.serverName} / ${mapped.remoteName}`
   if (MCP_MODEL_NAME.test(name)) return 'MCP ツール'
-  return name
+  return TOOL_DISPLAY_NAMES[name] ?? name
 }
 
 const MCP_TOOL_REJECTION_WORDS: Record<string, string> = {

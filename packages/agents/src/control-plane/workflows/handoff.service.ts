@@ -539,7 +539,7 @@ async function executeHandoff(
     const sent = await sendWorkspaceMessage(call, workspaceId, {
       requestId: `handoff-send-${record.handoffKey}`,
       content: record.requestText,
-      ...(record.summary === undefined ? {} : { context: `Summary: ${record.summary}` }),
+      ...(record.summary === undefined ? {} : { context: record.summary }),
     })
     const final: HandoffRecord = {
       ...record,
