@@ -27,6 +27,8 @@ import getWorkByRequest from './get_work_by_request.sql'
 import getWork from './get_work.sql'
 import listWorkIdsByAssignee from './list_work_ids_by_assignee.sql'
 import insertWork from './insert_work.sql'
+import deleteWork from './delete_work.sql'
+import listWorkIdsByAssigneePage from './list_work_ids_by_assignee_page.sql'
 import countWorkspacesByName from './count_workspaces_by_name.sql'
 import insertWorkspace from './insert_workspace.sql'
 import listWorkspaces from './list_workspaces.sql'
@@ -128,6 +130,8 @@ export const queries = {
   getWorkByRequest,
   getWork,
   insertWork,
+  deleteWork,
+  listWorkIdsByAssigneePage,
   listWorkIdsByAssignee,
   countWorkspacesByName,
   insertWorkspace,

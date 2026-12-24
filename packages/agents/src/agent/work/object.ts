@@ -61,10 +61,18 @@ export class WorkObject extends Agent {
     return WORK_ALLOWED_TOOLS
   }
 
+  protected override async beforeHarnessOpen(): Promise<void> {
+    const name = this.ctx.id.name
+    if (name === undefined) return
+    const work = await getWork(this.#call().db, workObjectWorkId(name))
+    if (work?.allowedTools === undefined) return
+    this.ctx.storage.kv.put('work:allowedTools', JSON.stringify(work.allowedTools))
+  }
+
   protected override workExtensionAllowlist(): ReadonlySet<string> | undefined {
-    const stored = this.ctx.storage.kv.get<string[]>('work:allowedTools')
+    const stored = this.ctx.storage.kv.get<string>('work:allowedTools')
     if (stored === undefined) return WORK_ALLOWED_TOOLS
-    return new Set(stored)
+    return new Set(JSON.parse(stored) as string[])
   }
 
   protected override archiveAllowed(): boolean {
@@ -74,13 +82,17 @@ export class WorkObject extends Agent {
   async fenceWork(): Promise<void> {
     this.ctx.storage.kv.put('work:archiveFenced', true)
     await this.ctx.storage.deleteAlarm()
-    await this.cancel().catch(() => undefined)
+    await this.settleArchive()
+    await this.cancel()
   }
 
   async purgeWorkStorage(): Promise<void> {
     this.ctx.storage.kv.put('work:archiveFenced', true)
     await this.ctx.storage.deleteAlarm()
+    await this.settleArchive()
     await this.ctx.storage.deleteAll()
+    this.ctx.storage.kv.put('work:archiveFenced', true)
+    await this.ctx.storage.deleteAlarm()
   }
 
   protected override allowRegistryCatchUp(): boolean {
@@ -245,6 +257,7 @@ export class WorkObject extends Agent {
     }
     const allowedTools =
       work.allowedTools === undefined ? WORK_ALLOWED_TOOLS : new Set(work.allowedTools)
+    this.ctx.storage.kv.put('work:allowedTools', JSON.stringify([...allowedTools]))
     const tools = config.settings.tools.filter((tool) => allowedTools.has(tool))
     const toolPolicy = Object.fromEntries(
       Object.entries(config.settings.toolPolicy ?? {}).filter(

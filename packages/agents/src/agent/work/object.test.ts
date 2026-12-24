@@ -471,9 +471,17 @@ describe('independent work runtime', () => {
     const zero = await exports.default.startWork({
       ...request,
       requestId: 'allowed-tools-zero',
+      context: 'ゼロ制限確認',
       allowedTools: [],
     })
     expect(zero.allowedTools).toEqual([])
+    await expect
+      .poll(() => bodies.some((body) => body.includes('ゼロ制限確認')), { timeout: 15_000 })
+      .toBe(true)
+    const zeroBody = bodies.find((body) => body.includes('ゼロ制限確認')) ?? ''
+    expect(zeroBody).not.toContain('"name":"memory_search"')
+    expect(zeroBody).not.toContain('"name":"skill_read"')
+    expect(zeroBody).not.toContain('"name":"list_skills"')
   })
 
   it('runs a real memory_search tool call and sends only own and room memory to the next model', async () => {

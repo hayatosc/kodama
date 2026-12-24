@@ -316,6 +316,7 @@ export class Agent extends DurableObject<AgentEnv> {
             this.#permissions(),
           )
         : defineExtension({ name: 'kodama-mcp' })
+      await this.beforeHarnessOpen()
       const harness = await this.#openLocal()
       await this.#prepareOpen(harness)
       await this.#refreshRecovery(harness)
@@ -508,6 +509,10 @@ export class Agent extends DurableObject<AgentEnv> {
     return true
   }
 
+  protected async settleArchive(): Promise<void> {
+    await this.#archivingChat
+  }
+
   protected harnessOptions(): HarnessOptions {
     return buildAgentHarnessOptions({
       env: this.env,
@@ -531,6 +536,9 @@ export class Agent extends DurableObject<AgentEnv> {
       contactTool: this.#contacts.handleToolCall,
       permissions: this.#permissions(),
       ...(this.workToolAllowlist() === undefined ? {} : { workTools: this.workToolAllowlist() }),
+      ...(this.workExtensionAllowlist() === undefined
+        ? {}
+        : { workExtensionTools: this.workExtensionAllowlist() }),
       onToolBlocked: (toolName, reason) => this.onToolBlocked(toolName, reason),
     })
   }
@@ -554,6 +562,8 @@ export class Agent extends DurableObject<AgentEnv> {
   protected workToolAllowlist(): ReadonlySet<string> | undefined {
     return undefined
   }
+
+  protected async beforeHarnessOpen(): Promise<void> {}
 
   protected defaultConfig(): AgentConfig {
     return defaultAgentConfig(this.env)

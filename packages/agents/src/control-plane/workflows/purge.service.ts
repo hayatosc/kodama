@@ -1,5 +1,5 @@
 import { isConstraintError, safeFailure } from '../../lib/errors.ts'
-import { listWorkIdsByAssignee } from '../work.repository.ts'
+import { deleteWork, listWorkIdsByAssigneePage } from '../work.repository.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { MEMORY_AGENT_NAME } from '../../memory/jobs.ts'
@@ -137,15 +137,10 @@ async function drainPrefix(call: PurgeCall, prefix: string): Promise<boolean> {
 }
 
 async function purgeArchive(run: PurgeRun, row: AgentRow): Promise<StepOutcome> {
-  const workIds = await listWorkIdsByAssignee(run.call.db, row.agentId)
-  const objects = workIds.map((workId) =>
-    run.call.env.AGENTS.getByName(workObjectName(row.agentId, workId)),
-  )
-  for (const object of objects) await object.fenceWork()
-  const agentUsage = await drainUsage(run.call, row, USAGE_PAGES)
-  if (agentUsage === 'held') return 'usage'
-  if (agentUsage === 'more') return 'more'
+  const workIds = await listWorkIdsByAssigneePage(run.call.db, row.agentId, '', 20)
   for (const workId of workIds) {
+    const object = run.call.env.AGENTS.getByName(workObjectName(row.agentId, workId))
+    await object.fenceWork()
     const usage = await drainUsage(
       run.call,
       { agentId: `work:${workId}`, objectName: workObjectName(row.agentId, workId) },
@@ -153,8 +148,13 @@ async function purgeArchive(run: PurgeRun, row: AgentRow): Promise<StepOutcome> 
     )
     if (usage === 'held') return 'usage'
     if (usage === 'more') return 'more'
+    await object.purgeWorkStorage()
+    await deleteWork(run.call.db, workId)
   }
-  for (const object of objects) await object.purgeWorkStorage()
+  if (workIds.length === 20) return 'more'
+  const agentUsage = await drainUsage(run.call, row, USAGE_PAGES)
+  if (agentUsage === 'held') return 'usage'
+  if (agentUsage === 'more') return 'more'
   let drained = true
   for (const prefix of agentR2Prefixes(row.agentId)) {
     if (!(await drainPrefix(run.call, prefix))) drained = false
