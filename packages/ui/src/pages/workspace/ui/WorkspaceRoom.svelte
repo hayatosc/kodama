@@ -68,6 +68,10 @@
   )
   const archived = $derived(workspace?.status === 'archived')
 
+  $effect(() => {
+    if ((workspace?.members.length ?? 0) <= 1) everyone = false
+  })
+
   const draft = $derived(room.draft(workspaceId))
   let sending = $state(false)
   let pickerOpen = $state(false)
@@ -858,11 +862,30 @@
                             </Message>
                           {/if}
                           {#if turn.state === 'running'}
+                            {const stopsRound =
+                              turn.slot === 0 &&
+                              messageTurns(turn.messageId).some(
+                                (other) =>
+                                  other.turnId !== turn.turnId &&
+                                  other.roundId === turn.roundId &&
+                                  (other.slot ?? 0) > (turn.slot ?? 0) &&
+                                  other.attempt === 1 &&
+                                  (other.state === 'pending' || other.state === 'running'),
+                              )}
                             <Button
                               variant="ghost"
                               size="icon-sm"
                               class="rounded-full text-muted-foreground"
-                              aria-label={`${info.member.displayName} の返信を停止`}
+                              aria-label={
+                                stopsRound
+                                  ? 'このラウンドの返信を停止'
+                                  : `${info.member.displayName} の返信を停止`
+                              }
+                              title={
+                                stopsRound
+                                  ? 'このラウンドの返信を停止'
+                                  : `${info.member.displayName} の返信を停止`
+                              }
                               onclick={() => void stopTurn(turn.turnId)}
                             >
                               <Square class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
