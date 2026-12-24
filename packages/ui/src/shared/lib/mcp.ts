@@ -571,6 +571,9 @@ const MCP_MODEL_NAME = /^mcp_[a-f0-9]{20}_[a-f0-9]{20}$/u
 export type McpToolDisplayMap = Readonly<Record<string, { serverName: string; remoteName: string }>>
 
 const TOOL_DISPLAY_NAMES: Record<string, string> = {
+  discover_workspaces: 'ワークスペースを探す',
+  workspace_overview: 'ワークスペースの概要',
+  workspace_status: 'ワークスペースの状態',
   propose_handoff: 'ワークスペースへの提案',
   confirm_handoff: '提案の確定',
   list_handoffs: '提案と受領の確認',

@@ -192,10 +192,31 @@
     return HANDOFF_TOOLS.has(item.name) ? '内容はカードで確認できます。' : result
   }
 
-  function summaryOf(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
-    if (item.name === 'propose_handoff') return '提案を作成しました'
-    if (item.name === 'confirm_handoff') return '提案を確定しました'
-    if (item.name === 'list_handoffs') return '提案と受領を確認しました'
+  function summaryOf(
+    item: Extract<TurnItem, { kind: 'tool' }>,
+    result: string,
+    state: 'running' | 'error' | 'done' = 'done',
+  ): string {
+    const handoffSummary = (running: string, failed: string, done: string) =>
+      state === 'running' ? running : state === 'error' ? failed : done
+    if (item.name === 'propose_handoff')
+      return handoffSummary(
+        '提案を作成しています',
+        '提案を作成できませんでした',
+        '提案を作成しました',
+      )
+    if (item.name === 'confirm_handoff')
+      return handoffSummary(
+        '提案を確定しています',
+        '提案を確定できませんでした',
+        '提案を確定しました',
+      )
+    if (item.name === 'list_handoffs')
+      return handoffSummary(
+        '提案と受領を確認しています',
+        '提案と受領を確認できませんでした',
+        '提案と受領を確認しました',
+      )
     const target = 'target' in item.args ? item.args['target'] : undefined
     if (item.name === 'contact_agent' && typeof target === 'string') {
       const recipient = contactRecipient(result)
@@ -357,7 +378,11 @@
           <ToolCall
             class="w-full max-w-message"
             name={toolName}
-            summary={summaryOf(item, item.name === 'contact_agent' ? progress.result : result)}
+            summary={summaryOf(
+              item,
+              item.name === 'contact_agent' ? progress.result : result,
+              'done',
+            )}
             state="done"
             durationMs={progress.durationMs}
             args={toolArgs(item)}
@@ -368,7 +393,7 @@
         <ToolCall
           class="w-full max-w-message"
           name={toolName}
-          summary={summaryOf(item, '')}
+          summary={summaryOf(item, '', 'error')}
           state="error"
           durationMs={progress?.durationMs ?? 0}
           args={toolArgs(item)}
@@ -378,7 +403,7 @@
         <ToolCall
           class="w-full max-w-message"
           name={toolName}
-          summary={summaryOf(item, '')}
+          summary={summaryOf(item, '', 'running')}
           state={progress.state}
           startedAt={progress.startedAt}
           durationMs={progress.durationMs}

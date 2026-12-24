@@ -646,7 +646,7 @@ test.describe.serial('Workspace acceptance', () => {
 
   test('offers, edits, dismisses and follows natural handoff cards with receipts and deep links', async () => {
     test.setTimeout(300_000)
-    const shot = (name: string) => `/tmp/kodama-review-phase4/continuation/final/${name}`
+    const shot = (name: string) => test.info().outputPath(name)
     await page.goto('/')
     await waitTranscriptLoaded(page)
     await waitIdle(page)
@@ -701,14 +701,22 @@ test.describe.serial('Workspace acceptance', () => {
       .fill('前回の比較の続きとして、評価指標と計算条件を確認してください。')
     await card.getByLabel('引き継ぐ要約').fill('比較の前提・評価指標・計算条件の確認')
     await scrollShot(page, card, shot('edit-desktop.png'))
-    await card.getByRole('button', { name: '投稿する' }).click()
+    await card.getByRole('button', { name: '投稿する' }).evaluate((element: HTMLElement) => {
+      element.click()
+      element.click()
+    })
     await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}\\?message=`), {
       timeout: 60_000,
     })
-    const posted = page
-      .getByText('前回の比較の続きとして、評価指標と計算条件を確認してください。')
-      .first()
+    const postedText = '前回の比較の続きとして、評価指標と計算条件を確認してください。'
+    const posted = page.getByText(postedText).first()
     await expect(posted).toBeVisible({ timeout: 60_000 })
+    await expect(
+      page
+        .locator('li[data-message-id]')
+        .filter({ hasText: postedText })
+        .filter({ has: page.locator('.items-end') }),
+    ).toHaveCount(1)
     await expect(page.getByText('比較の前提・評価指標・計算条件の確認').first()).toBeVisible()
     await expect(page.getByText(/^Summary:/)).toHaveCount(0)
     await page.screenshot({ path: shot('destination-desktop.png') })
