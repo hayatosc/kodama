@@ -346,6 +346,7 @@ export class WorkObject extends Agent {
     ) {
       throw new Error('work_conflict')
     }
+    await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     const before = await getWork(db, workId)
     if (before === undefined) throw new TypeError(`Unknown work: ${workId}`)
     if (existing?.resultJson !== undefined && existing.resultJson !== '') return before
@@ -485,6 +486,7 @@ export class WorkObject extends Agent {
     const next =
       recovering && work.status === 'running' ? work : await this.#transition(work, 'running')
     if (next === undefined) throw new Error('work_conflict')
+    await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     await this.submitWorkMessage(request.requestId, input.content, input.mode, input.data)
     return (await getWork(this.#call().db, workId)) ?? next
   }
@@ -532,6 +534,7 @@ export class WorkObject extends Agent {
       recovering && work.status === 'running' ? work : await this.#transition(work, target)
     if (next === undefined) throw new Error('work_conflict')
     if (target !== 'running') return next
+    await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     await this.submitWorkMessage(requestId, input.content, input.mode, input.data)
     return (await getWork(this.#call().db, workId)) ?? next
   }
@@ -558,18 +561,20 @@ export class WorkObject extends Agent {
     const work = await this.#memberWork(workId)
     if (work.status !== 'failed' && !(recovering && work.status === 'running'))
       throw new Error('work_not_failed')
-    const next =
-      recovering && work.status === 'running' ? work : await this.#transition(work, 'running')
-    if (next === undefined) throw new Error('work_conflict')
     const requestId = `retry-${request.requestId}`
-    this.ctx.storage.kv.put('work:lastRequestId', requestId)
     const input = {
       content:
         '[Retry the failed work. Continue from the persisted conversation; do not repeat completed side effects.]',
       mode: 'followUp' as const,
       data: { workId: work.workId, workspaceId: work.workspaceId, operation: 'retry' },
     }
+    this.ctx.storage.kv.put('work:lastRequestId', requestId)
     this.ctx.storage.kv.put('work:lastInput', JSON.stringify({ requestId, ...input }))
+    const next =
+      recovering && work.status === 'running' ? work : await this.#transition(work, 'running')
+    if (next === undefined) throw new Error('work_conflict')
+    await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+    await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     await this.submitWorkMessage(requestId, input.content, input.mode, input.data)
     return (await getWork(this.#call().db, workId)) ?? next
   }

@@ -931,6 +931,7 @@ describe('independent work runtime', () => {
     vi.mocked(fetch).mockImplementation(async (_input, init) => {
       const body = requestBody(init)
       if (isMemoryAgentRequest(body)) return textResponse('')
+      bodies.push(body)
       if (body.includes('質問確認を開始')) {
         calls += 1
         if (calls === 1) {
@@ -974,6 +975,16 @@ describe('independent work runtime', () => {
           }),
         ),
       ).rejects.toThrow('work_question_required')
+      await expect(
+        Promise.resolve(
+          exports.default.answerWork(workspace.workspaceId, work.workId, {
+            requestId: 'bad-answer',
+            approvalId: pending[0]?.approvalId ?? '',
+            selected: [99],
+          }),
+        ),
+      ).rejects.toThrow()
+      expect((await getWork(management, work.workId))?.status).toBe('waiting_input')
       const answered = await exports.default.answerWork(workspace.workspaceId, work.workId, {
         requestId: 'answer-1',
         approvalId: pending[0]?.approvalId ?? '',
@@ -983,6 +994,7 @@ describe('independent work runtime', () => {
       await expect
         .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
         .toBe('completed')
+      expect(bodies.some((body) => body.includes('A案'))).toBe(true)
     } finally {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }
