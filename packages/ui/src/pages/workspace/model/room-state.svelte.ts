@@ -112,7 +112,20 @@ export function createWorkspaceRoomState(
     return (members ?? []).map((member) => member.agentId).join('\u0000')
   }
 
-  function syncMembership(next: { members: readonly { agentId: string }[] }): void {
+  function pruneMentions(members: readonly { agentId: string; status: string }[]): void {
+    if (workspaceId === undefined) return
+    const selected = mentionMap[workspaceId]
+    if (selected === undefined) return
+    const valid = new Set(
+      members.filter((member) => member.status === 'active').map((member) => member.agentId),
+    )
+    const next = selected.filter((agentId) => valid.has(agentId))
+    if (next.length !== selected.length) {
+      mentionMap = { ...mentionMap, [workspaceId]: next }
+    }
+  }
+
+  function syncMembership(next: { members: readonly { agentId: string; status: string }[] }): void {
     if (workspace === undefined) return
     if (membershipSignature(workspace.members) !== membershipSignature(next.members)) {
       membershipEpoch += 1
@@ -124,6 +137,7 @@ export function createWorkspaceRoomState(
     if (workspace !== undefined && view.revision < workspace.revision) return
     syncMembership(view)
     workspace = view
+    pruneMentions(view.members)
     if (!loaded) loaded = true
   }
 
@@ -132,6 +146,7 @@ export function createWorkspaceRoomState(
     if (summary.revision < workspace.revision) return
     syncMembership(summary)
     workspace = { ...workspace, ...summary }
+    pruneMentions(summary.members)
   }
 
   function applyEvent(event: WorkspaceStreamEvent): void {
@@ -166,6 +181,7 @@ export function createWorkspaceRoomState(
       if (workspace === undefined || event.workspace.revision >= workspace.revision) {
         syncMembership(event.workspace)
         workspace = event.workspace
+        pruneMentions(event.workspace.members)
       }
       messages = nextMessages
       turns = [...retained, ...event.turns.filter((turn) => messageIds.has(turn.messageId))]
