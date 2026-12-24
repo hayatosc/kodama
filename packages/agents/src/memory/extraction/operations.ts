@@ -2,7 +2,7 @@ import { extractionProgress } from '../../agent/local-db/memory.repository.ts'
 import { jobOperationContext, requireMemoryJob } from './context.ts'
 import type { MemoryJobDeps, RunningJob } from './context.ts'
 import type { MemoryJob } from '../jobs.ts'
-import { memoryDb } from '../store/db.ts'
+import { memoryDb, parseScope } from '../store/db.ts'
 import { isWorkspaceExtract } from '../jobs.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { findMemoryRecordById } from '../store/records.repository.ts'
@@ -92,9 +92,9 @@ export async function executeJobOperation(
           )
         }
         scope = old.scope
-        if (op.record.scope !== scope) {
-          throw new Error(`workspace_memory_scope_denied: ${op.record.scope}`)
-        }
+        op.record.scope = parseScope(old.scope)
+        op.record.sourceKind = 'workspace'
+        op.record.sourceAgentId = job.sourceWorkspaceId
       } else {
         const old = await findMemoryRecordById(db, op.id)
         if (old === undefined) throw new Error('Workspace curation invalidate target is missing')
@@ -104,6 +104,9 @@ export async function executeJobOperation(
           )
         }
         scope = old.scope
+        op.evidence.scope = parseScope(old.scope)
+        op.evidence.sourceKind = 'workspace'
+        op.evidence.sourceAgentId = job.sourceWorkspaceId
       }
       const range = op.type === 'invalidate' ? op.evidence.sourceEntries : op.record.sourceEntries
       if (range === undefined) throw new Error('Workspace curation needs cited entries')

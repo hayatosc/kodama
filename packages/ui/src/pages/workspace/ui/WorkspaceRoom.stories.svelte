@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, within } from 'storybook/test'
+  import { expect, userEvent, waitFor, within } from 'storybook/test'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
 
@@ -377,7 +377,34 @@
   </div>
 </Story>
 
-<Story name="ParticipationAndMentions" asChild>
+<Story
+  name="ParticipationAndMentions"
+  asChild
+  play={async ({ canvas }) => {
+    const findFocusable = (): HTMLSelectElement | undefined => {
+      const selects = canvas
+        .getAllByLabelText('research の参加スタイル')
+        .filter((element): element is HTMLSelectElement => element instanceof HTMLSelectElement)
+      for (const candidate of selects) {
+        candidate.focus()
+        if (document.activeElement === candidate) return candidate
+      }
+      return undefined
+    }
+    let select = findFocusable()
+    if (select === undefined) {
+      await userEvent.click(canvas.getByRole('button', { name: 'メンバーと詳細' }))
+      await waitFor(() => expect(findFocusable()).toBeDefined())
+      select = findFocusable()
+    }
+    if (select === undefined) throw new Error('Expected a focusable select element')
+    select.focus()
+    await userEvent.selectOptions(select, 'proactive')
+    await userEvent.selectOptions(select, 'quiet')
+    await waitFor(() => expect(select.value).toBe('quiet'))
+    expect(document.activeElement).toBe(select)
+  }}
+>
   <div class="h-dvh">
     <WorkspaceRoom {workspaceId} room={participation} agents={[]} />
   </div>

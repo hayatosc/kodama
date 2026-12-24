@@ -1329,6 +1329,7 @@ export function workspaceEvidenceMeta(
   return {
     seq: row.seq,
     messageId: row.messageId,
+    content: row.content,
     actorKind: 'operator',
     actorAgentId: row.actorAgentId,
     mentions,

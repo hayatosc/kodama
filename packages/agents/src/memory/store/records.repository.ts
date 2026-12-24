@@ -23,15 +23,18 @@ export async function memoryRevisions(
 
 export function pageMemories(
   db: MemoryDb,
-  agentId: string,
+  scopes: readonly Scope[],
+  sourceKind: 'agent' | 'workspace' | 'memory',
+  sourceId: string,
   readable: readonly Scope[],
   afterEntry: number,
   throughEntry: number,
   limit: number,
 ) {
   return queries.listPageMemories.run(db, {
-    scope: agentScope(agentId),
-    agentId,
+    scopesJson: JSON.stringify(scopes),
+    sourceKind,
+    sourceId,
     readableJson: JSON.stringify(readable),
     afterEntry,
     throughEntry,
@@ -111,6 +114,7 @@ export function insertMemoryRecordStatement(
     sourceEntryTo: number | null
     runId: string
     importance: number
+    pinned?: boolean
     required: boolean
     overrides: string | null
     observedAt: number
@@ -122,6 +126,7 @@ export function insertMemoryRecordStatement(
     ...params,
     sourceKind: params.sourceKind ?? 'agent',
     sourceMetaJson: params.sourceMetaJson ?? null,
+    pinned: params.pinned ?? false,
   })
 }
 
@@ -136,6 +141,21 @@ export function updateMemoryRecordImportanceStatement(
   },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updateMemoryRecordImportance, params)
+}
+
+export function updateMemoryRecordOperatorStatement(
+  db: MemoryDb,
+  params: {
+    id: string
+    revision: number
+    importance: number
+    sourceMetaJson: string | null
+    observedAt: number
+    nextRevision: number
+    updatedAt: number
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateMemoryRecordOperator, params)
 }
 
 export function supersedeMemoryRecordStatement(

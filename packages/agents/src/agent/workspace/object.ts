@@ -951,7 +951,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const scope = request.scope
     const agentId = scope.startsWith('agent:') ? scope.slice('agent:'.length) : undefined
     if (scope.startsWith('workspace:') && scope !== `workspace:${state.workspaceId}`) return false
-    if (scope.startsWith('shared:') && !evidence.everyone) return false
+    if (scope.startsWith('shared:')) return false
     if (agentId !== undefined) {
       if (!eligible.includes(agentId)) return false
       if (!evidence.mentions.includes(agentId)) {
@@ -966,13 +966,13 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const needsAll = agentId === undefined
     const subjectIds = needsAll ? eligible : [agentId]
     const settings = await this.#memberSettings(subjectIds)
-    const afterState = workspaceState(db)
-    if (afterState === undefined || afterState.status !== 'active') return false
     const afterActiveIds = new Set(
       (await listRegistryAgents(management, { kind: 'working', status: 'active' })).map(
         (row) => row.agentId,
       ),
     )
+    const afterState = workspaceState(db)
+    if (afterState === undefined || afterState.status !== 'active') return false
     const afterEligible = afterState.memberIds.filter(
       (id) => afterActiveIds.has(id) && afterState.memberGenerations[id] !== undefined,
     )
@@ -987,12 +987,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       if (entry === undefined || !entry.extract) return false
       if (needsAll && !afterEligible.includes(id)) return false
     }
-    if (scope.startsWith('workspace:')) return true
-    if (scope.startsWith('shared:')) {
-      const space = scope.slice('shared:'.length)
-      return subjectIds.every((id) => settings.get(id)?.sharedSpaces.includes(space) === true)
-    }
-    return true
+    return scope.startsWith('workspace:') || agentId !== undefined
   }
 
   async workspaceMemoryChangedFor(scopes: string[]): Promise<void> {

@@ -18,10 +18,7 @@ export async function purgeAgentMemoryBatch(
     prepareQuery(db, queries.deletePurgeArchiveSegments, { agentId, limit }),
     prepareQuery(db, queries.deletePurgeSkills, { agentId, limit }),
     prepareQuery(db, queries.deletePurgeTaskProgress, { agentId, limit }),
-    prepareQuery(db, queries.deletePurgeExtractionCheckpoint, {
-      sourceKind: 'agent',
-      sourceId: agentId,
-    }),
+    prepareQuery(db, queries.deletePurgeExtractionCheckpoint, { agentId }),
     prepareQuery(db, queries.deletePurgeScopeRevision, { scope }),
   ])
   return results.reduce((sum, result) => sum + (result.meta.changes ?? 0), 0)

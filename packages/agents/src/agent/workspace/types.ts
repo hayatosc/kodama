@@ -241,6 +241,7 @@ export interface WorkspaceExtractionContext {
 export interface WorkspaceEvidenceSource {
   seq: number
   messageId: string
+  content: string
   actorKind: 'operator'
   actorAgentId: string | null
   mentions: string[]

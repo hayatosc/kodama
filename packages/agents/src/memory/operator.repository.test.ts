@@ -4,6 +4,7 @@ import { uuidv7 } from '../lib/uuid.ts'
 import { newAgentId, seedOnce } from '../testing/management.ts'
 import { memoryDb, parseScope } from './store/db.ts'
 import { applyOperation } from './store/records.service.ts'
+import { findMemoryRecordById, listActiveRecordContents } from './store/records.repository.ts'
 
 beforeAll(seedOnce)
 
@@ -258,5 +259,229 @@ describe('workspace operator memories', () => {
       revision: 1,
     })
     expect(unavailableDelete.status).toBe('applied')
+  })
+
+  it('handles importance edits, historical id collisions, preserved fields and request races', async () => {
+    const research = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'operator-collision-create',
+      name: 'Collision Room',
+      memberIds: [research],
+    })
+    const db = memoryDb(env.MEMORY_DB)
+    const seed = async (input: {
+      scope: string
+      content: string
+      required?: boolean
+      pinned?: boolean
+      overrides?: string
+      kind?: 'fact' | 'instruction'
+    }) => {
+      const result = await applyOperation(
+        db,
+        { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+        {
+          type: 'write',
+          record: {
+            scope: parseScope(input.scope),
+            kind: input.kind ?? 'fact',
+            content: input.content,
+            origin: 'extraction',
+            sourceKind: input.scope.startsWith('workspace:') ? 'workspace' : 'agent',
+            sourceAgentId: input.scope.startsWith('workspace:') ? workspace.workspaceId : research,
+            ...(input.required === undefined ? {} : { required: input.required }),
+            ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
+            ...(input.overrides === undefined ? {} : { overrides: input.overrides }),
+            observedAt: Date.now(),
+          },
+        },
+      )
+      if (result.status !== 'applied') throw new Error('seed failed')
+      return result.recordId
+    }
+    const sharedId = await seed({
+      scope: 'shared:global',
+      content: 'Shared required rule',
+      required: true,
+      pinned: true,
+    })
+    const roomId = await seed({
+      scope: `workspace:${workspace.workspaceId}`,
+      content: 'Room fact',
+      pinned: true,
+    })
+    const importanceOnly = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+      requestId: 'collision-importance',
+      action: 'correct',
+      memoryId: roomId,
+      revision: 1,
+      importance: 0.9,
+    })
+    expect(importanceOnly).toMatchObject({ status: 'applied', memoryId: roomId })
+    const staleImportance = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+      requestId: 'collision-importance-stale',
+      action: 'correct',
+      memoryId: roomId,
+      revision: 1,
+      importance: 0.2,
+    })
+    expect(staleImportance.status).toBe('conflict')
+    const afterImportance = await findMemoryRecordById(db, roomId)
+    expect(afterImportance).toMatchObject({
+      importance: 0.9,
+      pinned: true,
+      revision: 2,
+    })
+    const contentChange = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+      requestId: 'collision-content',
+      action: 'correct',
+      memoryId: roomId,
+      revision: 2,
+      content: 'Room fact updated',
+    })
+    expect(contentChange.status).toBe('applied')
+    const changedId = contentChange.memoryId ?? ''
+    expect(changedId).not.toBe(roomId)
+    expect(await findMemoryRecordById(db, changedId)).toMatchObject({ pinned: true })
+    const movedAway = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+      requestId: 'collision-move-away',
+      action: 'move',
+      memoryId: changedId,
+      revision: 1,
+      scope: `agent:${research}`,
+    })
+    expect(movedAway.status).toBe('applied')
+    const movedBack = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+      requestId: 'collision-move-back',
+      action: 'move',
+      memoryId: movedAway.memoryId ?? '',
+      revision: 1,
+      scope: `workspace:${workspace.workspaceId}`,
+    })
+    expect(movedBack.status).toBe('applied')
+    const returnedId = movedBack.memoryId ?? ''
+    expect(returnedId).not.toBe(roomId)
+    expect(returnedId).not.toBe(changedId)
+    expect(await listActiveRecordContents(db, `workspace:${workspace.workspaceId}`)).toEqual([
+      'Room fact updated',
+    ])
+    const returnedImportance = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+      requestId: 'collision-returned-importance',
+      action: 'correct',
+      memoryId: returnedId,
+      revision: 1,
+      importance: 0.3,
+    })
+    expect(returnedImportance).toMatchObject({ status: 'applied', memoryId: returnedId })
+    const sharedCorrect = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+      requestId: 'collision-shared-correct',
+      action: 'correct',
+      memoryId: sharedId,
+      revision: 1,
+      content: 'Shared required rule updated',
+    })
+    expect(sharedCorrect.status).toBe('applied')
+    expect(await findMemoryRecordById(db, sharedCorrect.memoryId ?? '')).toMatchObject({
+      required: true,
+      pinned: true,
+    })
+    const overrideId = await seed({
+      scope: `agent:${research}`,
+      content: 'Agent override',
+      overrides: sharedId,
+    })
+    const overrideCorrect = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+      requestId: 'collision-override-correct',
+      action: 'correct',
+      memoryId: overrideId,
+      revision: 1,
+      content: 'Agent override updated',
+    })
+    expect(overrideCorrect.status).toBe('applied')
+    expect(await findMemoryRecordById(db, overrideCorrect.memoryId ?? '')).toMatchObject({
+      overrides: sharedId,
+    })
+    const overrideMove = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+      requestId: 'collision-override-move',
+      action: 'move',
+      memoryId: overrideCorrect.memoryId ?? '',
+      revision: 1,
+      scope: 'shared:global',
+    })
+    expect(overrideMove).toEqual({ status: 'conflict', reason: 'target_changed' })
+    const duplicateSeed = await seed({
+      scope: `workspace:${workspace.workspaceId}`,
+      content: 'Duplicate source fact',
+      kind: 'fact',
+    })
+    const duplicateOther = await applyOperation(
+      db,
+      { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope(`agent:${research}`),
+          kind: 'fact',
+          content: 'Duplicate source fact',
+          origin: 'extraction',
+          sourceKind: 'workspace',
+          sourceAgentId: workspace.workspaceId,
+          observedAt: Date.now(),
+        },
+      },
+    )
+    expect(duplicateOther.status).toBe('applied')
+    const moveDuplicate = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+      requestId: 'collision-duplicate-move',
+      action: 'move',
+      memoryId: duplicateSeed,
+      revision: 1,
+      scope: `agent:${research}`,
+    })
+    expect(moveDuplicate.status).toBe('conflict')
+    const raceSeed = await seed({
+      scope: `workspace:${workspace.workspaceId}`,
+      content: 'Race seed',
+    })
+    const [first, second] = await Promise.all([
+      exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+        requestId: 'collision-race',
+        action: 'correct',
+        memoryId: raceSeed,
+        revision: 1,
+        content: 'Race A',
+      }),
+      exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+        requestId: 'collision-race',
+        action: 'correct',
+        memoryId: raceSeed,
+        revision: 1,
+        content: 'Race B',
+      }),
+    ])
+    const applied = [first, second].find((item) => item.status === 'applied')
+    const conflict = [first, second].find((item) => item.status === 'conflict')
+    expect(applied?.status).toBe('applied')
+    expect(conflict).toEqual({ status: 'conflict', reason: 'request_conflict' })
+    const winnerContent = first.status === 'applied' ? 'Race A' : 'Race B'
+    const loserContent = first.status === 'applied' ? 'Race B' : 'Race A'
+    expect(
+      await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+        requestId: 'collision-race',
+        action: 'correct',
+        memoryId: raceSeed,
+        revision: 1,
+        content: winnerContent,
+      }),
+    ).toEqual(applied)
+    expect(
+      await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+        requestId: 'collision-race',
+        action: 'correct',
+        memoryId: raceSeed,
+        revision: 1,
+        content: loserContent,
+      }),
+    ).toEqual({ status: 'conflict', reason: 'request_conflict' })
   })
 })

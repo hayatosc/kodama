@@ -243,20 +243,38 @@ export async function mutateWorkspaceMemory(
   if (old.revision !== request.revision) return { status: 'conflict', reason: 'target_changed' }
   const now = Date.now()
   const opContext = contextFor(workspaceId, request.requestId, payloadHash, now)
-  if (request.action === 'delete') {
-    const result = await applyOperation(db, opContext, {
-      type: 'invalidate',
-      id: old.id,
-      revision: old.revision,
-      reason: 'operator deleted',
-      evidence: {
-        scope: old.scope,
-        origin: old.origin,
-        sourceKind: old.sourceKind ?? 'agent',
-        sourceAgentId: old.sourceAgentId,
-        operatorEdit: true,
-      },
+  const replayAfterRace = async (error: unknown): Promise<WorkspaceMemoryMutationResult> => {
+    const raced = await queries.getWorkspaceMemoryRequest.run(db, {
+      workspaceId,
+      requestId: request.requestId,
     })
+    if (raced === null) throw error
+    if (raced.payloadHash !== payloadHash) {
+      return { status: 'conflict', reason: 'request_conflict' }
+    }
+    const parsed = parseStoredResult(raced.resultJson)
+    if (parsed === undefined) return { status: 'conflict', reason: 'target_changed' }
+    return mutationResult(parsed, request.memoryId)
+  }
+  if (request.action === 'delete') {
+    let result
+    try {
+      result = await applyOperation(db, opContext, {
+        type: 'invalidate',
+        id: old.id,
+        revision: old.revision,
+        reason: 'operator deleted',
+        evidence: {
+          scope: old.scope,
+          origin: old.origin,
+          sourceKind: old.sourceKind ?? 'agent',
+          sourceAgentId: old.sourceAgentId,
+          operatorEdit: true,
+        },
+      })
+    } catch (error) {
+      return replayAfterRace(error)
+    }
     if (result.status === 'applied') await notifyMemoryChanged(env, workspaceId, [old.scope])
     return mutationResult(result, old.id)
   }
@@ -293,14 +311,22 @@ export async function mutateWorkspaceMemory(
         ? {}
         : { sourceEntries: { from: old.sourceEntryFrom, to: old.sourceEntryTo } }),
       importance: request.importance ?? old.importance,
+      pinned: old.pinned,
+      required: old.required,
+      ...(old.overrides === null ? {} : { overrides: old.overrides }),
       observedAt: now,
     }
-    const result = await applyOperation(db, opContext, {
-      type: 'supersede',
-      oldId: old.id,
-      oldRevision: old.revision,
-      record,
-    })
+    let result
+    try {
+      result = await applyOperation(db, opContext, {
+        type: 'supersede',
+        oldId: old.id,
+        oldRevision: old.revision,
+        record,
+      })
+    } catch (error) {
+      return replayAfterRace(error)
+    }
     if (result.status === 'applied') await notifyMemoryChanged(env, workspaceId, [old.scope])
     return mutationResult(result, result.status === 'applied' ? result.recordId : old.id)
   }
@@ -309,6 +335,12 @@ export async function mutateWorkspaceMemory(
     throw new TypeError('workspace_memory_denied: target scope is outside this workspace')
   }
   if (target === old.scope) return { status: 'conflict', reason: 'target_changed' }
+  if (old.required && !target.startsWith('shared:')) {
+    return { status: 'conflict', reason: 'target_changed' }
+  }
+  if (old.overrides !== null && !target.startsWith('agent:')) {
+    return { status: 'conflict', reason: 'target_changed' }
+  }
   const record: NewRecord = {
     scope: target,
     kind: request.kind ?? old.kind,
@@ -318,18 +350,26 @@ export async function mutateWorkspaceMemory(
     sourceAgentId: old.sourceAgentId,
     sourceMeta: operatorMeta(workspaceId, old, { action: 'move', fromScope: old.scope }),
     importance: request.importance ?? old.importance,
+    pinned: old.pinned,
+    required: old.required,
+    ...(old.overrides === null ? {} : { overrides: old.overrides }),
     ...(old.sourceEntryFrom === null || old.sourceEntryTo === null
       ? {}
       : { sourceEntries: { from: old.sourceEntryFrom, to: old.sourceEntryTo } }),
     observedAt: now,
   }
-  const moved = await applyOperation(db, opContext, {
-    type: 'move',
-    oldId: old.id,
-    oldRevision: old.revision,
-    record,
-    reason: `moved to ${target}`,
-  })
+  let moved
+  try {
+    moved = await applyOperation(db, opContext, {
+      type: 'move',
+      oldId: old.id,
+      oldRevision: old.revision,
+      record,
+      reason: `moved to ${target}`,
+    })
+  } catch (error) {
+    return replayAfterRace(error)
+  }
   if (moved.status === 'applied') await notifyMemoryChanged(env, workspaceId, [old.scope, target])
   return mutationResult(moved, old.id)
 }

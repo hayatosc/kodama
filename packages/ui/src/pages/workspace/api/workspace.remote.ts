@@ -368,8 +368,15 @@ export const retryWorkspaceTurn = command(
     attempt(() => service().retryWorkspaceTurn(workspaceId, { requestId, turnId })),
 )
 
-export const workspaceMemories = query(WorkspaceId, async (workspaceId) =>
-  attempt(() => service().workspaceMemories(workspaceId)),
+export const workspaceMemories = query(
+  v.object({
+    workspaceId: WorkspaceId,
+    before: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  }),
+  async ({ workspaceId, before }) =>
+    attempt(() =>
+      service().workspaceMemories(workspaceId, before === undefined ? undefined : { before }),
+    ),
 )
 
 export const openWorkspaceMemorySource = command(
