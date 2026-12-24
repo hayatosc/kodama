@@ -108,6 +108,7 @@ describe('workspace short replies', () => {
     let firstAttempts = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
       bodies.push(body)
       if (body.includes('FIRST_AGENT_MARKER')) {
         firstAttempts += 1
@@ -159,7 +160,9 @@ describe('workspace short replies', () => {
     const bodies: string[] = []
     let call = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
       call += 1
       return textResponse(call === 1 ? 'Peer budget answer' : 'Answer')
     })
@@ -399,7 +402,9 @@ describe('workspace short replies', () => {
     })
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
       if (bodies.length === 1) {
         await exports.default.stopWorkspace(workspace.workspaceId, {})
         return toolCallResponse({ name: 'memory_search', arguments: { query: 'anything' } })
@@ -453,6 +458,7 @@ describe('workspace short replies', () => {
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
       bodies.push(body)
       if (bodies.length === 1) {
         await updateSettings(member, { sharedSpaces: [] })
@@ -925,9 +931,12 @@ describe('workspace short replies', () => {
   it('keeps a bounded primary excerpt for an optional reply to a long ordinary question', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
+    await updateSettings(second, { systemPrompt: 'OPTIONAL_AGENT_MARKER' })
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
       if (bodies.length === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
       }
@@ -945,6 +954,29 @@ describe('workspace short replies', () => {
       content: question,
     })
     await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    await expect
+      .poll(
+        async () => {
+          const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, {
+            limit: 50,
+          })
+          return (
+            timeline.turns.length === 2 &&
+            timeline.turns.every((turn) => turn.state === 'completed') &&
+            timeline.messages.some((message) => message.content.includes('PRIMARY_ANSWER_START')) &&
+            timeline.messages.some((message) => message.content === 'Optional answer')
+          )
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.turns.map((turn) => turn.agentId).toSorted()).toEqual(
+      [first, second].toSorted(),
+    )
+    expect(bodies).toHaveLength(3)
+    expect(bodies[1]).toContain('LONG_QUESTION_START')
+    expect(bodies[2]).toContain('OPTIONAL_AGENT_MARKER')
     expect(bodies[2]).toContain('LONG_QUESTION_START')
     expect(bodies[2]).toContain('LONG_QUESTION_END')
     expect(bodies[2]).toContain('Primary answer excerpt')
@@ -955,9 +987,12 @@ describe('workspace short replies', () => {
   it('includes the separate optional primary excerpt when the trigger fills the transcript budget', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
+    await updateSettings(second, { systemPrompt: 'OPTIONAL_AGENT_MARKER' })
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
       if (bodies.length === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
       }
@@ -976,6 +1011,29 @@ describe('workspace short replies', () => {
       content: question,
     })
     await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    await expect
+      .poll(
+        async () => {
+          const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, {
+            limit: 50,
+          })
+          return (
+            timeline.turns.length === 2 &&
+            timeline.turns.every((turn) => turn.state === 'completed') &&
+            timeline.messages.some((message) => message.content.includes('PRIMARY_ANSWER_START')) &&
+            timeline.messages.some((message) => message.content === 'Optional answer')
+          )
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.turns.map((turn) => turn.agentId).toSorted()).toEqual(
+      [first, second].toSorted(),
+    )
+    expect(bodies).toHaveLength(3)
+    expect(bodies[1]).toContain('FULLQUESTIONEND')
+    expect(bodies[2]).toContain('OPTIONAL_AGENT_MARKER')
     expect(bodies[2]).toContain('FULLQUESTIONEND')
     expect(bodies[2]).toContain('Primary answer excerpt')
     expect(bodies[2]).toContain('PRIMARY_ANSWER_START')
