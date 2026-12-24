@@ -643,4 +643,88 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(dialog.getByText(/^「/u)).toHaveCount(0)
     await expect(dialog.getByRole('button', { name: '出典を閉じる' })).toHaveCount(0)
   })
+
+  test('offers, edits, dismisses and follows handoff cards with real receipts and deep links', async () => {
+    test.setTimeout(300_000)
+    const shot = (name: string) => `/tmp/kodama-review-phase4/continuation/${name}`
+    await page.goto('/')
+    await waitTranscriptLoaded(page)
+    await waitIdle(page)
+    const workspaceHref = await page
+      .getByRole('link', { name: new RegExp(workspaceName) })
+      .first()
+      .getAttribute('href')
+    const workspaceId = workspaceHref?.match(/\/workspaces\/([^/?#]+)/)?.[1] ?? ''
+    expect(workspaceId).not.toBe('')
+    const sendDm = async (content: string) => {
+      const composer = page.getByRole('textbox').first()
+      await composer.fill(content)
+      await composer.press('Enter')
+      await waitIdle(page)
+    }
+    const proposal = {
+      action: 'send',
+      requestText: '前回の比較の続きとして、評価指標の定義を確認してください。',
+      summary: '比較の前提と評価指標の確認',
+      workspaceIds: workspaceId,
+      selectedWorkspaceId: workspaceId,
+    }
+    await sendDm(`[e2e:handoff-propose]${JSON.stringify(proposal)}`)
+    const card = page.getByRole('region', { name: 'ワークスペースへの投稿提案' }).last()
+    await expect(card).toBeVisible({ timeout: 60_000 })
+    await page.screenshot({ path: shot('proposal-desktop.png') })
+    await card.getByRole('button', { name: '編集' }).click()
+    await card
+      .getByLabel('依頼内容')
+      .fill('前回の比較の続きとして、評価指標と計算条件を確認してください。')
+    await card.getByLabel('引き継ぐ要約').fill('比較の前提・評価指標・計算条件の確認')
+    await page.screenshot({ path: shot('edit-desktop.png') })
+    await card.getByRole('button', { name: '投稿する' }).click()
+    await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}\\?message=`), {
+      timeout: 60_000,
+    })
+    await expect(
+      page.getByText('前回の比較の続きとして、評価指標と計算条件を確認してください。').first(),
+    ).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText('比較の前提・評価指標・計算条件の確認').first()).toBeVisible()
+    await page.screenshot({ path: shot('destination-desktop.png') })
+    await page.goto('/')
+    await waitTranscriptLoaded(page)
+    const receipt = page.getByRole('region', { name: 'ワークスペースへの投稿提案' }).last()
+    await expect(receipt.getByText(/に投稿しました/)).toBeVisible({ timeout: 60_000 })
+    await expect(page).toHaveURL(/\/agents\//)
+    await page.screenshot({ path: shot('receipt-desktop.png') })
+    await receipt.getByRole('link', { name: '投稿を開く' }).click()
+    await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}\\?message=`), {
+      timeout: 60_000,
+    })
+    await page.goto('/')
+    await waitTranscriptLoaded(page)
+    const newName = '比較の次ステップ'
+    await sendDm(
+      `[e2e:handoff-propose]${JSON.stringify({
+        action: 'open',
+        requestText: '次の比較を進める',
+        newWorkspaceName: newName,
+        newWorkspaceInstructions: '評価指標の比較を続ける',
+      })}`,
+    )
+    const newCard = page.getByRole('region', { name: 'ワークスペースを開く提案' }).last()
+    await expect(newCard).toBeVisible({ timeout: 60_000 })
+    await expect(newCard.getByRole('button', { name: '作成して開く' })).toBeVisible()
+    await page.screenshot({ path: shot('new-desktop.png') })
+    await newCard.getByRole('button', { name: 'ここに残る' }).click()
+    await expect(newCard.getByText('ここに残りました')).toBeVisible({ timeout: 60_000 })
+    await expect(page.locator('a[href^="/workspaces/"]').filter({ hasText: newName })).toHaveCount(
+      0,
+    )
+    await page.getByRole('button', { name: /待ち一覧/ }).click()
+    await expect(page.getByRole('region', { name: '待ち一覧' })).toBeVisible()
+    await page.screenshot({ path: shot('waiting-desktop.png') })
+    await phone.goto('/')
+    await expect(phone.getByRole('textbox').first()).toBeVisible({ timeout: 120_000 })
+    const phoneCard = phone.getByRole('region', { name: 'ワークスペースへの投稿提案' }).last()
+    await expect(phoneCard.getByText(/に投稿しました/)).toBeVisible({ timeout: 60_000 })
+    await phone.screenshot({ path: shot('receipt-phone.png') })
+  })
 })

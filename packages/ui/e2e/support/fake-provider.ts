@@ -560,6 +560,17 @@ function toolEmissionFor(
       name: 'create_artifact',
       args: { filename: 'report.md', mediaType: 'text/markdown', content: markdown },
     }
+  const handoffPropose = after('[e2e:handoff-propose]')
+  if (handoffPropose !== undefined) {
+    try {
+      const parsed: unknown = JSON.parse(handoffPropose)
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        const args: Record<string, unknown> = {}
+        for (const [key, value] of Object.entries(parsed)) args[key] = value
+        return { name: 'propose_handoff', args }
+      }
+    } catch {}
+  }
   const createRest = after('[e2e:create]')
   if (createRest !== undefined) {
     const [displayName = 'Probe Agent', slug, ...promptParts] = createRest

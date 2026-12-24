@@ -1289,6 +1289,14 @@
                         </p>
                       {/if}
                     </div>
+                    {#if message.context}
+                      <p
+                        class="max-w-message rounded-xl border border-dashed bg-muted/50 px-3 py-2 text-xs text-muted-foreground"
+                      >
+                        <span class="font-semibold">引き継ぎメモ（参考）</span>
+                        <span class="mt-1 block whitespace-pre-wrap">{message.context}</span>
+                      </p>
+                    {/if}
 
                     {#if room.routingMessageIds.includes(message.messageId)}
                       <div class="flex items-center gap-1.5 text-sm text-muted-foreground">

@@ -32,6 +32,7 @@
     createFirstAgent,
     missingSeedProviders,
     downloadArtifact,
+    handoffsForRequests,
     readNotifications,
     resolveApproval,
     saveSettings,
@@ -59,12 +60,13 @@
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
-  import { memoryTranscript } from '../model/transcript.js'
+  import { memoryTranscript, transcriptItems } from '../model/transcript.js'
   import {
     mergeWorkspaceLists,
     replaceWorkspaceOverrides,
     upsertWorkspaceOverride,
   } from '../model/workspace-list.js'
+  import HandoffCards from './HandoffCards.svelte'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import WorkspaceCreateDialog from './WorkspaceCreateDialog.svelte'
@@ -307,6 +309,48 @@
   const agentsNow = $derived(live.agents)
   const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
   const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
+  const currentTranscript = $derived(
+    reports ? reportHistory : currentAgentId ? live.live(currentAgentId) : undefined,
+  )
+  const handoffRequestIds = $derived(
+    currentTranscript
+      ? [
+          ...new Set(
+            transcriptItems(currentTranscript)
+              .filter(
+                (item): item is Extract<typeof item, { kind: 'user' }> & { requestId: string } =>
+                  item.kind === 'user' && item.requestId !== undefined,
+              )
+              .map((item) => item.requestId),
+          ),
+        ]
+      : [],
+  )
+  const handoffRevision = $derived(
+    currentTranscript
+      ? transcriptItems(currentTranscript).length * 1000 +
+          (currentTranscript.running ? 1 : 0) +
+          (currentTranscript.draft?.length ?? 0)
+      : 0,
+  )
+  const handoffQuery = $derived(
+    currentAgentId && handoffRequestIds.length > 0
+      ? handoffsForRequests({
+          agentId: currentAgentId,
+          requestIds: handoffRequestIds,
+          revision: handoffRevision,
+        })
+      : undefined,
+  )
+  const handoffGroups = $derived.by(() => {
+    const groups = new SvelteMap<string, import('@kodama/agents/protocol').HandoffView[]>()
+    for (const handoff of handoffQuery?.current ?? []) {
+      const group = groups.get(handoff.sourceRequestId) ?? []
+      group.push(handoff)
+      groups.set(handoff.sourceRequestId, group)
+    }
+    return groups
+  })
   const refusal = $derived(sendRefusal(selected))
 
   type Edit = { provider: string; modelId: string; tools: AgentTool[] }
@@ -876,6 +920,9 @@
         agentSummaries={summaries}
         agentId={currentAgentId}
         workspaces={liveWorkspaces}
+        {handoffGroups}
+        HandoffComponent={HandoffCards}
+        onhandoffchanged={() => handoffQuery?.refresh()}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}
         decisions={approvals?.current?.decisions}
