@@ -478,6 +478,7 @@ describe('workspace room state', () => {
     const before = room.membershipEpoch
     room.applyEvent({
       type: 'summary',
+      workspaceId,
       workspace: {
         ...workspace,
         revision: 2,
@@ -495,6 +496,7 @@ describe('workspace room state', () => {
     expect(room.membershipEpoch).toBe(before + 1)
     room.applyEvent({
       type: 'summary',
+      workspaceId,
       workspace: {
         ...workspace,
         revision: 3,
