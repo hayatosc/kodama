@@ -13,10 +13,11 @@ export function upsertWorkspaceOverride(
   summary: WorkspaceSummary,
   registry: readonly WorkspaceSummary[] = [],
 ): Record<string, WorkspaceSummary> {
-  const existing =
-    overrides[summary.workspaceId] ??
-    registry.find((workspace) => workspace.workspaceId === summary.workspaceId)
-  return { ...overrides, [summary.workspaceId]: newest(existing, summary) }
+  const override = overrides[summary.workspaceId]
+  const registryRow = registry.find((workspace) => workspace.workspaceId === summary.workspaceId)
+  let next = newest(override, summary)
+  if (registryRow !== undefined) next = newest(next, registryRow)
+  return { ...overrides, [summary.workspaceId]: next }
 }
 
 export function replaceWorkspaceOverrides(
