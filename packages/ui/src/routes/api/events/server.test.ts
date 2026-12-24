@@ -59,7 +59,13 @@ describe('GET /api/events', () => {
   })
 
   it('skips workspace lookup for invalid or empty workspace ids', async () => {
-    for (const workspaceId of ['', 'missing', 'not-a-uuid']) {
+    for (const workspaceId of [
+      '',
+      'missing',
+      'not-a-uuid',
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-7000-8000-00000000000A',
+    ]) {
       const getWorkspace = vi.fn(async (id: string) => ({ workspaceId: id }))
       const subscribeWorkspaceDirectory = vi.fn(async () => closedStream())
       const subscribeWorkspace = vi.fn(async () => closedStream())

@@ -18,7 +18,7 @@ export interface EventsService {
   ): Promise<ReadableStream<Uint8Array>>
 }
 
-const WORKSPACE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
+const WORKSPACE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 const STREAM_HEADERS = {
   'content-type': 'text/event-stream',
