@@ -34,6 +34,7 @@ import { workingExtensionTools } from '../runtime/tool-permissions.ts'
 export class WorkObject extends Agent {
   #workspaceId: string | undefined
   #startSerial: Promise<void> = Promise.resolve()
+  #operationSerial: Promise<void> = Promise.resolve()
 
   #call(): ManagementCall {
     return {
@@ -157,7 +158,7 @@ export class WorkObject extends Agent {
     )
     if (ok) {
       const current = await getWork(db, workId)
-      if (current !== undefined) await this.#link(current, 'failed', current.revision)
+      if (current !== undefined) await this.#link(current)
     }
   }
 
@@ -182,14 +183,14 @@ export class WorkObject extends Agent {
     }
   }
 
-  async #link(work: WorkView, status: WorkStatus, revision: number): Promise<void> {
+  async #link(work: WorkView): Promise<void> {
     await this.env.AGENTS.getByName(workspaceObjectName(work.workspaceId)).workspaceLinkWork({
       workId: work.workId,
       workspaceId: work.workspaceId,
       assigneeAgentId: work.assigneeAgentId,
       title: work.title,
-      status,
-      revision,
+      status: work.status,
+      revision: work.revision,
       updatedAt: Date.now(),
     })
   }
@@ -212,7 +213,7 @@ export class WorkObject extends Agent {
     if (!ok) return undefined
     const current = await getWork(this.#call().db, work.workId)
     if (current === undefined) return undefined
-    await this.#link(current, status, current.revision)
+    await this.#link(current)
     return current
   }
 
@@ -242,75 +243,135 @@ export class WorkObject extends Agent {
   }
 
   async #operate(
-    work: WorkView,
+    workId: string,
     requestId: string,
     action: string,
     payload: unknown,
+    stableRequestId: string | undefined,
+    run: () => Promise<WorkView>,
+  ): Promise<WorkView> {
+    const queued = this.#operationSerial.then(() =>
+      this.#operateSerialized(workId, requestId, action, payload, stableRequestId, run),
+    )
+    this.#operationSerial = queued.then(
+      () => undefined,
+      () => undefined,
+    )
+    return queued
+  }
+
+  async #operateSerialized(
+    workId: string,
+    requestId: string,
+    action: string,
+    payload: unknown,
+    stableRequestId: string | undefined,
     run: () => Promise<WorkView>,
   ): Promise<WorkView> {
     const db = this.#call().db
     const payloadHash = stableArgsJson(payload)
-    const existing = await getWorkOperation(db, work.workId, requestId)
+    const existing = await getWorkOperation(db, workId, requestId)
+    if (
+      existing !== undefined &&
+      (existing.action !== action || existing.payloadHash !== payloadHash)
+    ) {
+      throw new Error('work_conflict')
+    }
+    const before = await getWork(db, workId)
+    if (before === undefined) throw new TypeError(`Unknown work: ${workId}`)
+    if (existing?.resultJson !== undefined && existing.resultJson !== '') return before
     if (existing !== undefined) {
-      if (existing.action !== action || existing.payloadHash !== payloadHash) {
-        throw new Error('work_conflict')
-      }
-      if (existing.resultJson !== '') {
-        const current = await getWork(db, work.workId)
-        if (current !== undefined) return current
+      const already =
+        (action === 'pause' && before.status === 'paused') ||
+        (action === 'stop' && before.status === 'cancelled') ||
+        (stableRequestId !== undefined && (await this.submission(stableRequestId)) !== undefined)
+      if (already) {
+        await finishWorkOperation(
+          db,
+          workId,
+          requestId,
+          JSON.stringify({
+            workId: before.workId,
+            status: before.status,
+            revision: before.revision,
+          }),
+        )
+        return before
       }
     } else if (
       !(await reserveWorkOperation(db, {
-        workId: work.workId,
+        workId,
         requestId,
         action,
         payloadHash,
         resultJson: '',
       }))
     ) {
-      const raced = await getWorkOperation(db, work.workId, requestId)
-      if (raced !== undefined && raced.resultJson !== '') {
-        const current = await getWork(db, work.workId)
-        if (current !== undefined) return current
+      const raced = await getWorkOperation(db, workId, requestId)
+      if (raced !== undefined && (raced.action !== action || raced.payloadHash !== payloadHash)) {
+        throw new Error('work_conflict')
       }
+      const current = await getWork(db, workId)
+      if (current === undefined) throw new TypeError(`Unknown work: ${workId}`)
+      return current
     }
     const result = await run()
-    await finishWorkOperation(db, work.workId, requestId, JSON.stringify(result))
+    await finishWorkOperation(
+      db,
+      workId,
+      requestId,
+      JSON.stringify({ workId: result.workId, status: result.status, revision: result.revision }),
+    )
     return result
   }
 
   async followUpWork(workId: string, request: WorkFollowUpRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
-    return this.#operate(work, request.requestId, 'followup', request, () =>
-      this.#followUpWorkInner(workId, request),
+    return this.#operate(
+      work.workId,
+      request.requestId,
+      'followup',
+      request,
+      request.requestId,
+      () => this.#followUpWorkInner(workId, request),
     )
   }
 
   async pauseWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
-    return this.#operate(work, request.requestId, 'pause', request, () =>
+    return this.#operate(work.workId, request.requestId, 'pause', request, undefined, () =>
       this.#pauseWorkInner(workId, request),
     )
   }
 
   async resumeWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
-    return this.#operate(work, request.requestId, 'resume', request, () =>
-      this.#resumeWorkInner(workId, request),
+    return this.#operate(
+      work.workId,
+      request.requestId,
+      'resume',
+      request,
+      `resume-${request.requestId}`,
+      () => this.#resumeWorkInner(workId, request),
     )
   }
 
   async stopWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
-    return this.#operate(work, request.requestId, 'stop', request, () =>
+    return this.#operate(work.workId, request.requestId, 'stop', request, undefined, () =>
       this.#stopWorkInner(workId, request),
     )
   }
 
   async retryWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
-    return this.#operate(work, request.requestId, 'retry', request, () =>
-      this.#retryWorkInner(workId, request),
+    return this.#operate(
+      work.workId,
+      request.requestId,
+      'retry',
+      request,
+      `retry-${request.requestId}`,
+      () => this.#retryWorkInner(workId, request),
     )
   }
 
@@ -442,7 +503,9 @@ export class WorkObject extends Agent {
     if (name === undefined) return
     const workId = workObjectWorkId(name)
     const work = await getWork(this.#call().db, workId)
-    if (work === undefined || work.status !== 'running') return
+    if (work === undefined) return
+    await this.#link(work)
+    if (work.status !== 'running') return
     const pending = (await this.deferredCalls()).filter((call) => call.state === 'pending')
     if (pending.length > 0) {
       const status = pending.some((call) => call.prompt?.kind === 'question')
@@ -594,7 +657,7 @@ export class WorkObject extends Agent {
     const started = await updateWorkStatusGuarded(db, workId, work.revision, 'running', Date.now())
     if (started) {
       const linked = await getWork(db, workId)
-      if (linked !== undefined) await this.#link(linked, linked.status, linked.revision)
+      if (linked !== undefined) await this.#link(linked)
     }
     if (!started) {
       const current = await getWork(db, workId)
@@ -653,7 +716,7 @@ export class WorkObject extends Agent {
     }
     const final = await getWork(db, workId)
     if (final === undefined) throw new TypeError(`Unknown work: ${workId}`)
-    await this.#link(final, final.status, final.revision)
+    await this.#link(final)
     return final
   }
 }

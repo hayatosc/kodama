@@ -25,7 +25,11 @@ import getHandoff from './get_handoff.sql'
 import updateWorkStatus from './update_work_status.sql'
 import getWorkByRequest from './get_work_by_request.sql'
 import getWork from './get_work.sql'
+import getWorkOperation from './get_work_operation.sql'
 import insertWork from './insert_work.sql'
+import finishWorkOperation from './finish_work_operation.sql'
+import reserveWorkOperation from './reserve_work_operation.sql'
+
 import updateWorkStatusGuarded from './update_work_status_guarded.sql'
 import countWorkspacesByName from './count_workspaces_by_name.sql'
 import insertWorkspace from './insert_workspace.sql'
@@ -128,6 +132,9 @@ export const queries = {
   getWorkByRequest,
   getWork,
   insertWork,
+  finishWorkOperation,
+  reserveWorkOperation,
+  getWorkOperation,
   updateWorkStatusGuarded,
   countWorkspacesByName,
   insertWorkspace,

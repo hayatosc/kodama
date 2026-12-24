@@ -183,12 +183,7 @@ export async function getWorkOperation(
   workId: string,
   requestId: string,
 ): Promise<WorkOperationRow | undefined> {
-  const row = await db
-    .prepare(
-      'SELECT work_id AS workId, request_id AS requestId, action, payload_hash AS payloadHash, result_json AS resultJson FROM work_operations WHERE work_id = ? AND request_id = ?',
-    )
-    .bind(workId, requestId)
-    .first<WorkOperationRow>()
+  const row = await queries.getWorkOperation.run(db, { workId, requestId })
   return row ?? undefined
 }
 
@@ -196,18 +191,13 @@ export async function reserveWorkOperation(
   db: ManagementDb,
   operation: WorkOperationRow,
 ): Promise<boolean> {
-  const result = await db
-    .prepare(
-      "INSERT OR IGNORE INTO work_operations (work_id, request_id, action, payload_hash, result_json, created_at) VALUES (?, ?, ?, ?, '', ?)",
-    )
-    .bind(
-      operation.workId,
-      operation.requestId,
-      operation.action,
-      operation.payloadHash,
-      Date.now(),
-    )
-    .run()
+  const result = await prepareQuery(db, queries.reserveWorkOperation, {
+    workId: operation.workId,
+    requestId: operation.requestId,
+    action: operation.action,
+    payloadHash: operation.payloadHash,
+    createdAt: Date.now(),
+  }).run()
   return result.meta.changes === 1
 }
 
@@ -217,8 +207,5 @@ export async function finishWorkOperation(
   requestId: string,
   resultJson: string,
 ): Promise<void> {
-  await db
-    .prepare('UPDATE work_operations SET result_json = ? WHERE work_id = ? AND request_id = ?')
-    .bind(resultJson, workId, requestId)
-    .run()
+  await queries.finishWorkOperation.run(db, { workId, requestId, resultJson })
 }
