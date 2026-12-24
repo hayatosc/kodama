@@ -500,7 +500,7 @@
   async function send(forcedMention?: string): Promise<void> {
     const id = workspaceId
     if (sending || archived || room.workspaceId !== id) return
-    await Promise.allSettled([...participationQueues.values()])
+    await Promise.allSettled(participationQueues.values())
     const content = draft.trim()
     if (content.length === 0) return
     const replyTarget = room.replyTarget(id)
