@@ -69,7 +69,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     void ctx.blockConcurrencyWhile(async () => {
       const db = await this.#local
       if (workspaceState(db) === undefined) return
-      recoverRunningWorkspaceTurns(db, Date.now())
+      for (const turn of recoverRunningWorkspaceTurns(db, Date.now())) {
+        await this.#abortMemberReply(turn.agentId, turn.turnId)
+      }
       if (activeWorkspaceTurns(db).some((turn) => turn.state === 'pending')) {
         await this.ctx.storage.setAlarm(Date.now())
       }

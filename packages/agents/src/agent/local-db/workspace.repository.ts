@@ -700,8 +700,12 @@ export function activeWorkspaceTurns(db: LocalDb): WorkspaceTurnRecord[] {
   return queries.listWorkspaceActiveTurns.runSync(db.sql).map(parseTurn)
 }
 
-export function recoverRunningWorkspaceTurns(db: LocalDb, now: number): string[] {
-  return queries.recoverRunningWorkspaceTurns
-    .runSync(db.sql, { settledAt: now, error: 'workspace_turn_interrupted' })
-    .map((row) => row.turnId)
+export function recoverRunningWorkspaceTurns(
+  db: LocalDb,
+  now: number,
+): { turnId: string; agentId: string }[] {
+  return queries.recoverRunningWorkspaceTurns.runSync(db.sql, {
+    settledAt: now,
+    error: 'workspace_turn_interrupted',
+  })
 }
