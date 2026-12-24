@@ -265,17 +265,18 @@ function extractionEmissionFor(
   toolNames: string[],
   lastUserText: string,
   parsed: unknown,
+  step = 0,
 ): { name: string; args: Record<string, unknown> } | undefined {
   if (!toolNames.includes('read_entries') || !lastUserText.includes('Job: extract,')) {
     return undefined
   }
   const calls = functionCallNamesAfterLastUser(parsed)
-  if (calls.includes('finish_extraction')) return undefined
-  if (!calls.includes('read_entries')) return { name: 'read_entries', args: {} }
   const joined = allDecodedStrings(parsed).join('\n')
   const markers = [...joined.matchAll(/\((?:end of entries, through|more after) #(\d+)\)/g)]
   const lastMarker = markers.at(-1)
-  if (calls.includes('memory_write')) {
+  if (calls.includes('finish_extraction')) return undefined
+  if (step === 0 && !calls.includes('read_entries')) return { name: 'read_entries', args: {} }
+  if (calls.includes('memory_write') || calls.includes('memory_decline') || step >= 3) {
     return {
       name: 'finish_extraction',
       args: { lastEntryId: lastMarker?.[1] === undefined ? 0 : Number(lastMarker[1]) },
@@ -290,19 +291,31 @@ function extractionEmissionFor(
     text: match[3] ?? '',
   }))
   const cited = entries.filter(
-    (entry) => /EXTRACT\d+TOKEN/.test(entry.text) && entry.id > afterEntry,
+    (entry) => /(?:EXTRACT\d+TOKEN|企業向け専用製品)/.test(entry.text) && entry.id > afterEntry,
   )
   const first = cited[0]
-  if (first === undefined) return { name: 'memory_decline', args: { reason: 'Nothing lasting' } }
-  const maxId = Math.max(...cited.map((entry) => entry.id))
+  if (first === undefined) {
+    if (calls.includes('memory_decline') || step >= 2) {
+      return {
+        name: 'finish_extraction',
+        args: { lastEntryId: lastMarker?.[1] === undefined ? 0 : Number(lastMarker[1]) },
+      }
+    }
+    return { name: 'memory_decline', args: { reason: 'Nothing lasting' } }
+  }
+  const workspaceId = /from workspace ([0-9a-f-]{36})/.exec(lastUserText)?.[1]
   return {
     name: 'memory_write',
     args: {
       kind: 'fact',
-      content: first.text.trim().slice(0, 2_000),
+      content: first.text
+        .replace(/^\[[^\]]*\]\s*/u, '')
+        .trim()
+        .slice(0, 2_000),
       importance: 0.5,
       sourceEntryFrom: first.id,
-      sourceEntryTo: maxId,
+      sourceEntryTo: first.id,
+      ...(workspaceId === undefined ? {} : { scope: `workspace:${workspaceId}` }),
     },
   }
 }
@@ -1058,12 +1071,12 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     let emission =
       step === 0
         ? (curatedEmissionFor(toolNames, record.lastUserText) ??
-          extractionEmissionFor(toolNames, record.lastUserText, parsed) ??
+          extractionEmissionFor(toolNames, record.lastUserText, parsed, step) ??
           sharedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
           consolidatedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
           toolEmissionFor(record.lastUserText))
         : (sharedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
-          extractionEmissionFor(toolNames, record.lastUserText, parsed) ??
+          extractionEmissionFor(toolNames, record.lastUserText, parsed, step) ??
           consolidatedEmissionFor(step, toolNames, record.lastUserText, parsed, raw))
     if (
       emission === undefined &&

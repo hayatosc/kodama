@@ -486,26 +486,49 @@ test.describe.serial('Workspace acceptance', () => {
       .getByRole('link', { name: new RegExp(workspaceName) })
       .first()
       .click()
-    await sendMessage(page, 'EXTRACT1TOKEN この比較では企業向け専用製品を除外する。', 'research')
+    await sendMessage(page, 'この比較では企業向け専用製品を除外する。', 'research')
     await waitIdle(page)
-    await page.waitForTimeout(70_000)
-    await page.reload()
-    await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
-      timeout: 60_000,
-    })
-    await page.getByRole('button', { name: 'メモリ' }).click()
+    await expect
+      .poll(
+        async () => {
+          await page.reload()
+          await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+            timeout: 60_000,
+          })
+          await page.getByRole('button', { name: 'メモリ' }).click()
+          const current = page.getByRole('dialog', { name: 'Workspace のメモリ' })
+          await expect(current).toBeVisible()
+          const visible = await current
+            .getByText(/企業向け専用製品/)
+            .isVisible()
+            .catch(() => false)
+          if (!visible) await current.getByLabel('閉じる').click()
+          return visible
+        },
+        { timeout: 180_000, intervals: [15_000] },
+      )
+      .toBe(true)
     const dialog = page.getByRole('dialog', { name: 'Workspace のメモリ' })
     await expect(dialog).toBeVisible()
-    await expect(dialog.getByText(/EXTRACT1TOKEN/)).toBeVisible({ timeout: 30_000 })
     await expect(dialog.getByText(/発言 #/)).toBeVisible()
+    await dialog.getByRole('button', { name: '出典を開く' }).click()
+    await expect(dialog.getByText(/「この比較では企業向け専用製品/)).toBeVisible({
+      timeout: 30_000,
+    })
+    await dialog.getByRole('button', { name: '出典を閉じる' }).click()
     await dialog.getByRole('button', { name: '編集' }).click()
     await dialog.getByLabel('メモリの内容').fill('比較では企業向け専用製品を除外する。')
+    await dialog.getByLabel('移動先').selectOption({ label: 'メンバー: reviewer' })
+    await expect(
+      dialog.getByText('移動後: reviewer とこのルームのオペレーターが利用できます。'),
+    ).toBeVisible()
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog.getByText('比較では企業向け専用製品を除外する。')).toBeVisible({
       timeout: 30_000,
     })
+    await expect(dialog.getByText('メンバー: reviewer')).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('memory-desktop.png') })
-    await dialog.getByRole('button', { name: '閉じる' }).click()
+    await dialog.getByRole('button', { name: '閉じる', exact: true }).click()
   })
 
   test('phone layout supports list, detail drawer and conversation', async () => {
@@ -539,15 +562,19 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(drawer.getByLabel('reviewer の参加スタイル')).toHaveValue('mentioned')
     await drawer.getByLabel('reviewer の参加スタイル').selectOption('quiet')
     await expect(drawer.getByLabel('reviewer の参加スタイル')).toHaveValue('quiet')
-    await phone.getByRole('button', { name: '閉じる' }).click()
     await phone.getByRole('button', { name: 'メモリ' }).click()
     const memoryDialog = phone.getByRole('dialog', { name: 'Workspace のメモリ' })
     await expect(memoryDialog).toBeVisible()
     await expect(memoryDialog.getByText('比較では企業向け専用製品を除外する。')).toBeVisible({
       timeout: 30_000,
     })
+    await memoryDialog.getByRole('button', { name: '出典を開く' }).click()
+    await expect(memoryDialog.getByText(/「この比較では企業向け専用製品/)).toBeVisible({
+      timeout: 30_000,
+    })
     await phone.screenshot({ path: test.info().outputPath('memory-phone.png') })
-    await memoryDialog.getByRole('button', { name: '閉じる' }).click()
+    await memoryDialog.getByRole('button', { name: '閉じる', exact: true }).click()
+    await drawer.getByRole('button', { name: '閉じる' }).click()
     await sendMessage(phone, 'スマホからの確認です。', 'research')
     await expect
       .poll(async () => (await phone.getByText(/スマホからの確認です/).count()) >= 1, {
@@ -569,8 +596,10 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 30_000,
     })
     await dialog.getByRole('button', { name: 'メモリを削除' }).click()
+    await expect(dialog.getByText('このメモリを削除しますか？')).toBeVisible()
+    await dialog.getByRole('button', { name: '削除する' }).click()
     await expect(dialog.getByText('まだメモリはありません。')).toBeVisible({ timeout: 30_000 })
     await page.screenshot({ path: test.info().outputPath('memory-deleted.png') })
-    await dialog.getByRole('button', { name: '閉じる' }).click()
+    await dialog.getByRole('button', { name: '閉じる', exact: true }).click()
   })
 })

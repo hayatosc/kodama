@@ -103,6 +103,7 @@
   let sourceQuote = $state<string | undefined>(undefined)
   let sourceError = $state<string | undefined>(undefined)
   let confirmDeleteMemory = $state<string | undefined>(undefined)
+  let participationFlush: Promise<void> = Promise.resolve()
   const memoryDisplay = $derived([...memoryList, ...memoryMore])
   const memoryBusy = $derived(memorySaving || memoryLoadingMore)
 
@@ -488,6 +489,7 @@
   async function send(forcedMention?: string): Promise<void> {
     const id = workspaceId
     if (sending || archived || room.workspaceId !== id) return
+    await participationFlush
     const content = draft.trim()
     if (content.length === 0) return
     const replyTarget = room.replyTarget(id)
@@ -739,33 +741,37 @@
         member.agentId === agentId ? { ...member, participation } : member,
       ),
     })
-    try {
-      await setWorkspaceMemberParticipation({
-        workspaceId: id,
-        requestId: crypto.randomUUID(),
-        agentId,
-        participation,
-      })
-      onupdated?.()
-    } catch (error) {
-      const current = room.workspace
-      if (current?.workspaceId === id) {
-        room.setWorkspace({
-          ...current,
-          members: current.members.map((member) =>
-            member.agentId === agentId && member.participation === participation
-              ? { ...member, participation: previous }
-              : member,
-          ),
+    const task = (async () => {
+      try {
+        await setWorkspaceMemberParticipation({
+          workspaceId: id,
+          requestId: crypto.randomUUID(),
+          agentId,
+          participation,
         })
+        onupdated?.()
+      } catch (error) {
+        const current = room.workspace
+        if (current?.workspaceId === id) {
+          room.setWorkspace({
+            ...current,
+            members: current.members.map((member) =>
+              member.agentId === agentId && member.participation === participation
+                ? { ...member, participation: previous }
+                : member,
+            ),
+          })
+        }
+        toast('参加スタイルを変更できませんでした', {
+          description: formatFailureReason(error),
+          variant: 'destructive',
+        })
+      } finally {
+        pendingParticipation.delete(agentId)
       }
-      toast('参加スタイルを変更できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
-    } finally {
-      pendingParticipation.delete(agentId)
-    }
+    })()
+    participationFlush = participationFlush.then(() => task)
+    await task
   }
 
   function removeMember(agentId: string): void {
@@ -1376,7 +1382,7 @@
       {#each memoryDisplay as memory (memory.memoryId)}
         <div class="flex flex-col gap-2 rounded-lg border p-3">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-semibold text-xs">{memoryScopeLabel(memory)}</span>
+            <span class="text-xs font-semibold">{memoryScopeLabel(memory)}</span>
             <span class="text-xs text-muted-foreground">{memoryKindLabel(memory.kind)}</span>
           </div>
           {#if editingMemory === memory.memoryId}
@@ -1503,9 +1509,6 @@
         </Button>
       {/if}
     </div>
-    <Dialog.Footer>
-      <Dialog.Close variant="secondary">閉じる</Dialog.Close>
-    </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
 
