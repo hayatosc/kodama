@@ -4,14 +4,23 @@ import {
   replaceWorkspaceOverrides,
   upsertWorkspaceOverride,
 } from './workspace-list.js'
-import type { WorkspaceSummary } from '@kodama/agents/protocol'
+import type { WorkspaceMemberView, WorkspaceSummary } from '@kodama/agents/protocol'
 
-function summary(revision: number, unreadCount = 0): WorkspaceSummary {
+function member(displayName: string): WorkspaceMemberView {
+  return {
+    agentId: '01915945-42bc-7579-a70c-566f8273dabf',
+    displayName,
+    status: 'active',
+    participation: 'normal',
+  }
+}
+
+function summary(revision: number, unreadCount = 0, displayName = 'Research'): WorkspaceSummary {
   return {
     workspaceId: '01915945-42bc-7579-a70c-566f8273dabe',
     name: `Room ${revision}`,
     status: 'active',
-    members: [],
+    members: [member(displayName)],
     revision,
     lastMessageSeq: unreadCount,
     unreadCount,
@@ -57,5 +66,29 @@ describe('workspace sidebar summaries', () => {
     expect(
       upsertWorkspaceOverride({ [current.workspaceId]: current }, summary(4, 9), [registry]),
     ).toEqual({ [current.workspaceId]: summary(4, 9) })
+  })
+
+  test('uses current member profiles over a delayed stale summary at the same revision', () => {
+    const old = summary(1, 0, 'Old')
+    const renamed = summary(1, 0, 'Renamed')
+    const result = upsertWorkspaceOverride(
+      { [old.workspaceId]: renamed },
+      old,
+      [renamed],
+      [member('Renamed')],
+    )
+    expect(result[old.workspaceId]?.members[0]?.displayName).toBe('Renamed')
+  })
+
+  test('keeps a live renamed member profile over an older registry row', () => {
+    const old = summary(1, 0, 'Old')
+    const renamed = summary(1, 0, 'Renamed')
+    const result = upsertWorkspaceOverride(
+      { [old.workspaceId]: old },
+      renamed,
+      [old],
+      [member('Renamed')],
+    )
+    expect(result[old.workspaceId]?.members[0]?.displayName).toBe('Renamed')
   })
 })
