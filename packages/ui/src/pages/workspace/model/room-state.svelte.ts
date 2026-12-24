@@ -95,6 +95,7 @@ export function createWorkspaceRoomState(
   let selectionGeneration = 0
   let activeAgentIds: Set<string> | undefined
   let blockedReadSeq = 0
+  let snapshotEpoch = 0
   let drafts = $state<Record<string, string>>({})
   let mentionMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
@@ -185,6 +186,7 @@ export function createWorkspaceRoomState(
     }
     if (event.workspaceId !== workspaceId) return
     if (event.type === 'snapshot') {
+      snapshotEpoch += 1
       blockedReadSeq = 0
       const snapshotMessages = event.messages
       const snapshotMin = snapshotMessages[0]?.seq
@@ -336,6 +338,7 @@ export function createWorkspaceRoomState(
   async function markRead(lastSeq: number): Promise<void> {
     const id = workspaceId
     const generation = selectionGeneration
+    const readSnapshotEpoch = snapshotEpoch
     if (id === undefined || lastSeq <= readPosition || lastSeq <= blockedReadSeq) return
     readPosition = lastSeq
     if (workspace !== undefined) {
@@ -349,6 +352,7 @@ export function createWorkspaceRoomState(
       }
     } catch {
       if (workspaceId !== id || selectionGeneration !== generation) return
+      if (snapshotEpoch !== readSnapshotEpoch) return
       blockedReadSeq = Math.max(blockedReadSeq, lastSeq)
       if (readPosition !== lastSeq) return
       readPosition = confirmedReadPosition
@@ -361,8 +365,13 @@ export function createWorkspaceRoomState(
     }
   }
 
+  function retryBlockedRead(): void {
+    if (blockedReadSeq > 0) blockedReadSeq = 0
+  }
+
   return {
     select,
+    retryBlockedRead,
     setAgentRegistry,
     setWorkspace,
     applyEvent,
