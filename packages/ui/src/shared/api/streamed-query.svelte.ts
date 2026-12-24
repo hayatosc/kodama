@@ -14,6 +14,22 @@ export type StreamedQuery<T> = {
   catch: <Fallback>(onrejected: (reason: unknown) => Fallback) => Promise<T | Fallback>
 }
 
+export function createStreamedValue<T>(first: Streamed<T>): { readonly current: T | undefined } {
+  let current = $state.raw(first && 'value' in first ? first.value : undefined)
+  if (browser && first && 'arriving' in first)
+    void first.arriving.then(
+      (value) => {
+        current = value
+      },
+      () => undefined,
+    )
+  return {
+    get current() {
+      return current
+    },
+  }
+}
+
 export function createStreamedQuery<T>(
   open: () => StreamedQuery<T> & Pick<RemoteQuery<T>, 'set'>,
   first: Streamed<T>,

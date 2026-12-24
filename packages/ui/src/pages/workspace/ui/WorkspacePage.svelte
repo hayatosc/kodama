@@ -197,7 +197,7 @@
   useMount(() => () => live.dispose())
 
   const opening = $derived(
-    readable && readable === reads.openedAgentId ? reads.transcript(readable).current : undefined,
+    readable && readable === reads.openedAgentId ? reads.transcript.current : undefined,
   )
   const received = $derived(
     reports ? reportHistory : currentAgentId ? live.live(currentAgentId) : emptyLive(),

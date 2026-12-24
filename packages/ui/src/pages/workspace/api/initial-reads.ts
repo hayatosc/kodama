@@ -1,6 +1,7 @@
 import { isReadable, mainAgentOf } from '#entities/agent/index.js'
 import {
   createStreamedQuery,
+  createStreamedValue,
   STREAM_DEADLINE_MS,
   type Streamed,
   type StreamedQuery,
@@ -141,7 +142,7 @@ export function createWorkspaceReads(initial: InitialReads) {
     details: forAgent(agentDetails, initial.details),
     approvals: forAgent((agentId) => agentApprovals({ agentId }), initial.approvals),
     operations: forAgent(agentOperations, initial.operations),
-    transcript: forAgent(openingTranscript, initial.transcript),
+    transcript: createStreamedValue(initial.transcript),
   }
 }
 

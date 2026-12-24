@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/tes
 const env = vi.hoisted(() => ({ browser: true }))
 vi.mock('$app/env', () => env)
 
-const { createStreamedQuery, STREAM_DEADLINE_MS } = await import('./streamed-query.svelte.js')
+const { createStreamedQuery, createStreamedValue, STREAM_DEADLINE_MS } =
+  await import('./streamed-query.svelte.js')
 
 function fakeQuery() {
   let value: string | undefined
@@ -108,5 +109,23 @@ describe('createStreamedQuery', () => {
     resolve('streamed')
     await vi.advanceTimersByTimeAsync(0)
     expect(streamed.current).toBe('fetched')
+  })
+})
+
+describe('createStreamedValue', () => {
+  test('holds a rendered value, or one that arrives later', async () => {
+    expect(createStreamedValue({ value: 'rendered' }).current).toBe('rendered')
+    const { promise, resolve } = Promise.withResolvers<string | undefined>()
+    const streamed = createStreamedValue({ arriving: promise })
+    expect(streamed.current).toBeUndefined()
+    resolve('streamed')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(streamed.current).toBe('streamed')
+  })
+
+  test('stays empty when the stream breaks', async () => {
+    const streamed = createStreamedValue({ arriving: Promise.reject(new Error('cut')) })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(streamed.current).toBeUndefined()
   })
 })
