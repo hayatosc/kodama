@@ -15,6 +15,7 @@ import {
   pageMemories,
   listScopeMemories,
   memoryRevisions,
+  recordScopesByRun,
 } from './records.repository.ts'
 import type { OperationContext } from './statements.repository.ts'
 
@@ -520,4 +521,48 @@ it('preserves source metadata when consolidation inherits evidence', async () =>
     content: 'Consolidated fact',
     sourceMeta: meta,
   })
+})
+
+it('reports the changed scope for an invalidation run', async () => {
+  const id = uuidv7()
+  const scope = workspaceScope(id)
+  const written = await applyOperation(
+    db,
+    { ...context(uuidv7()), runId: 'original-run' },
+    {
+      type: 'write',
+      record: {
+        scope,
+        kind: 'fact',
+        content: 'Room decision to retire',
+        origin: 'extraction',
+        sourceKind: 'workspace',
+        sourceAgentId: id,
+        sourceEntries: { from: 1, to: 1 },
+        observedAt: NOW,
+      },
+    },
+  )
+  if (written.status !== 'applied') throw new Error('write failed')
+  const old = await findMemoryRecordById(db, written.recordId)
+  if (old === undefined) throw new Error('Missing record')
+  const invalidated = await applyOperation(
+    db,
+    { ...context(uuidv7()), runId: 'invalidate-run' },
+    {
+      type: 'invalidate',
+      id: old.id,
+      revision: old.revision,
+      reason: 'Replaced by a newer decision',
+      evidence: {
+        scope,
+        origin: 'extraction',
+        sourceKind: 'workspace',
+        sourceAgentId: id,
+        sourceEntries: { from: 2, to: 2 },
+      },
+    },
+  )
+  expect(invalidated.status).toBe('applied')
+  expect(await recordScopesByRun(db, 'invalidate-run')).toContain(scope)
 })
