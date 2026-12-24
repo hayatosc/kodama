@@ -232,12 +232,12 @@ async function executeShortReplyTool(
   call: ToolCall,
 ): Promise<string> {
   const current = toolSettings(deps.storage) ?? settings
+  const workspace = deps.env.AGENTS.getByName(workspaceObjectName(workspaceId))
+  if (!(await workspace.workspaceTurnEligible(turnId, agentId))) {
+    throw new Error('workspace_turn_inactive')
+  }
   if (call.name === 'memory_search') {
     if (!shortReplyToolAllowed(current, 'memory_search')) throw new Error('tool_disabled')
-    const workspace = deps.env.AGENTS.getByName(workspaceObjectName(workspaceId))
-    if (!(await workspace.workspaceTurnEligible(turnId, agentId))) {
-      throw new Error('workspace_turn_inactive')
-    }
     const query = stringArgument(call.arguments, 'query')
     const records = (
       await searchMemory(memoryDb(deps.env.MEMORY_DB), {
