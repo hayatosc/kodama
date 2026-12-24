@@ -297,6 +297,50 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(reviewerStyle).toHaveValue('quiet')
   })
 
+  test('clears everyone selection when membership drops to one', async () => {
+    test.setTimeout(300_000)
+    await page.getByRole('button', { name: '全員' }).click()
+    await expect(page.getByRole('button', { name: '全員' })).toHaveAttribute('aria-pressed', 'true')
+    const aside = page.getByRole('complementary')
+    await aside.getByRole('button', { name: 'reviewer を外す' }).click()
+    await expect(aside.getByText('reviewer', { exact: true })).toHaveCount(0, { timeout: 60_000 })
+    await expect(page.getByRole('button', { name: '全員' })).toHaveCount(0)
+    await aside.getByRole('button', { name: /reviewer/ }).click()
+    await expect(aside.getByText('reviewer', { exact: true }).first()).toBeVisible({
+      timeout: 60_000,
+    })
+    await expect(page.getByRole('button', { name: '全員' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+
+  test('stops a multi-member round from the primary stop control', async () => {
+    test.setTimeout(300_000)
+    await fakeControl({ reset: true, hold: true })
+    try {
+      await page.getByRole('button', { name: 'research', exact: true }).click()
+      await page.getByRole('button', { name: 'reviewer', exact: true }).click()
+      await page
+        .getByRole('textbox', { name: 'メッセージ', exact: true })
+        .fill('ラウンド停止テストです。')
+      await page.getByRole('button', { name: '送信' }).click()
+      await expect(page.getByRole('button', { name: 'このラウンドの返信を停止' })).toBeVisible({
+        timeout: 60_000,
+      })
+      await page.getByRole('button', { name: 'このラウンドの返信を停止' }).click()
+      await expect(page.getByText(/の返信を停止しました。/).first()).toBeVisible({
+        timeout: 60_000,
+      })
+      await fakeControl({ hold: false })
+      await waitIdle(page)
+      await expect(page.getByText(/調査担当です。ラウンド停止テストです。/)).toHaveCount(0)
+      await expect(page.getByText(/レビュー担当です。ラウンド停止テストです。/)).toHaveCount(0)
+    } finally {
+      await fakeControl({ reset: true }).catch(() => {})
+    }
+  })
+
   test('shows composing state and stops a running reply', async () => {
     test.setTimeout(300_000)
     await fakeControl({ reset: true, hold: true })
