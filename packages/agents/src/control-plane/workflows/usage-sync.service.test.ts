@@ -17,6 +17,8 @@ import { PURGE_GRACE_MS } from './lifecycle.service.ts'
 import { upsertSetting } from '../settings.repository.ts'
 import { purgeAgent } from './purge.service.ts'
 import { aggregateUsage, drainUsage } from './usage-sync.service.ts'
+import { insertWork } from '../work.repository.ts'
+import { workObjectName } from '../../lib/work-object-name.ts'
 
 function toInsertParams(row: ReturnType<typeof usageRecord>) {
   return {
@@ -126,3 +128,59 @@ it.each([
     expect((await usageCheckpoint(call.db, id))?.lastSeq ?? 0).toBe(ingested)
   },
 )
+
+it('bounds work usage sweeps and reaches every work across two sweeps while keeping DM usage', async () => {
+  const call = credentialCall()
+  const research = await newAgentId()
+  const workspaceId = crypto.randomUUID()
+  const dmRow = usageRecord({ chargedAgentId: research })
+  await runInDurableObject(env.AGENTS.getByName(research), async (_, state) => {
+    const local = await openLocalDb(state.storage)
+    insertFullUsage(local.sql, toInsertParams(dmRow))
+  })
+  const workIds: string[] = []
+  for (let index = 0; index < 21; index++) {
+    const workId = crypto.randomUUID()
+    workIds.push(workId)
+    const now = Date.now() + index
+    await insertWork(call.db, {
+      workId,
+      workspaceId,
+      sourceAgentId: research,
+      sourceMessageId: `message-${index}`,
+      sourceRequestId: `request-${index}`,
+      assigneeAgentId: research,
+      title: `work-${index}`,
+      context: 'usage test',
+      sourceContent: 'usage test',
+      workspaceRevision: 1,
+      memberGeneration: 1,
+      inputIds: [],
+      status: 'completed',
+      revision: 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workObjectName(research, workId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        insertFullUsage(
+          local.sql,
+          toInsertParams(usageRecord({ chargedAgentId: research, seq: 1 })),
+        )
+      },
+    )
+  }
+  await aggregateUsage(call)
+  const firstCheckpointed = await Promise.all(
+    workIds.map(async (workId) => (await usageCheckpoint(call.db, `work:${workId}`))?.lastSeq ?? 0),
+  )
+  expect(firstCheckpointed.filter((seq) => seq === 1)).toHaveLength(20)
+  await aggregateUsage(call)
+  const allCheckpointed = await Promise.all(
+    workIds.map(async (workId) => (await usageCheckpoint(call.db, `work:${workId}`))?.lastSeq ?? 0),
+  )
+  expect(allCheckpointed.every((seq) => seq === 1)).toBe(true)
+  expect((await usageCheckpoint(call.db, research))?.lastSeq).toBe(1)
+})

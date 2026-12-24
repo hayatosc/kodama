@@ -61,37 +61,28 @@ async function aggregateWorkUsage(call: ManagementCall): Promise<void> {
   const rawCursor = await findSettingJson(call.db, 'work_usage_sweep_cursor')
   const initial: unknown = rawCursor !== undefined ? JSON.parse(rawCursor) : ''
   if (typeof initial !== 'string') throw new Error('Invalid work usage sweep cursor')
-  let cursor = initial
-  for (;;) {
-    const after = await listWorksForUsageAfter(call.db, cursor, 20)
-    const wrapped =
-      after.length < 20 && cursor !== ''
-        ? await listWorksForUsageWrap(call.db, cursor, 20 - after.length)
-        : []
-    const rows = [...after, ...wrapped]
-    for (const work of rows) {
-      try {
-        await drainUsage(
-          call,
-          {
-            agentId: `work:${work.workId}`,
-            objectName: workObjectName(work.assigneeAgentId, work.workId),
-          },
-          5,
-        )
-      } catch (error) {
-        console.error(
-          'Work usage aggregation failed',
-          work.workId,
-          error instanceof Error ? error.message : safeFailure(error),
-        )
-      }
+  const after = await listWorksForUsageAfter(call.db, initial, 20)
+  const wrapped =
+    after.length < 20 && initial !== ''
+      ? await listWorksForUsageWrap(call.db, initial, 20 - after.length)
+      : []
+  const rows = [...after, ...wrapped]
+  for (const work of rows) {
+    try {
+      await drainUsage(
+        call,
+        {
+          agentId: `work:${work.workId}`,
+          objectName: workObjectName(work.assigneeAgentId, work.workId),
+        },
+        5,
+      )
+    } catch (error) {
+      console.error('Work usage aggregation failed', work.workId, safeFailure(error))
     }
-    const last = rows.at(-1)
-    if (last !== undefined) {
-      cursor = last.workId
-      await upsertSetting(call.db, 'work_usage_sweep_cursor', JSON.stringify(cursor))
-    }
-    if (rows.length < 20 || cursor === initial) break
+  }
+  const last = rows.at(-1)
+  if (last !== undefined) {
+    await upsertSetting(call.db, 'work_usage_sweep_cursor', JSON.stringify(last.workId))
   }
 }
