@@ -83,9 +83,7 @@ export function jobId(job: MemoryJob): Promise<string> {
               job.throughEntry,
             ]),
           )
-        : sha256Hex(
-            JSON.stringify([job.kind, job.sourceAgentId, job.afterEntry, job.throughEntry]),
-          )
+        : sha256Hex(JSON.stringify([job.kind, job.sourceAgentId, job.afterEntry, job.throughEntry]))
     case 'consolidate':
       return sha256Hex(JSON.stringify([job.kind, job.scope, job.day]))
   }
