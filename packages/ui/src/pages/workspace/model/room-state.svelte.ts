@@ -290,6 +290,7 @@ export function createWorkspaceRoomState(
     if (before === undefined || before <= 1) return
     const selection = selectionGeneration
     const generation = ++historyGeneration
+    const historySnapshotEpoch = snapshotEpoch
     loadingOlder = true
     try {
       const { workspaceHistory } = await loadRemote()
@@ -313,8 +314,12 @@ export function createWorkspaceRoomState(
           return true
         })
         .toSorted((a, b) => a.seq - b.seq)
-      turns = page.turns.reduce((current, turn) => upsertTurn(current, turn), turns)
-      if (page.routingMessageIds !== undefined) {
+      const snapshotChanged = snapshotEpoch !== historySnapshotEpoch
+      const historyTurns = snapshotChanged
+        ? page.turns.filter((turn) => turn.state !== 'pending' && turn.state !== 'running')
+        : page.turns
+      turns = historyTurns.reduce((current, turn) => upsertTurn(current, turn), turns)
+      if (!snapshotChanged && page.routingMessageIds !== undefined) {
         routingMessageIds = [
           ...new Set([
             ...routingMessageIds,
