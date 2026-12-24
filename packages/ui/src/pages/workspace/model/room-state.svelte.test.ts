@@ -1029,4 +1029,44 @@ describe('workspace room state', () => {
     room.clearPendingSend(workspaceId, 'request-1')
     expect(room.pendingSend(workspaceId)).toBeUndefined()
   })
+
+  test('does not reblock a read when a snapshot replaces state during its failed request', async () => {
+    const pending = Promise.withResolvers<void>()
+    markWorkspaceRead.mockReset()
+    markWorkspaceRead.mockReturnValueOnce(pending.promise)
+    const room = loadedRoom()
+    const read = room.markRead(2)
+    room.applyEvent(
+      snapshot({
+        type: 'snapshot',
+        workspaceId,
+        workspace: { ...workspace, lastMessageSeq: 2, unreadCount: 2 },
+        messages: [],
+        turns: [],
+        readPosition: 0,
+      }),
+    )
+    pending.reject(new Error('offline'))
+    await read
+    expect(room.readPosition).toBe(0)
+    markWorkspaceRead.mockResolvedValueOnce(2)
+    await room.markRead(2)
+    expect(markWorkspaceRead).toHaveBeenCalledTimes(2)
+    expect(room.readPosition).toBe(2)
+  })
+
+  test('recovers a failed read receipt when visibility returns', async () => {
+    markWorkspaceRead.mockReset()
+    markWorkspaceRead.mockRejectedValueOnce(new Error('offline'))
+    markWorkspaceRead.mockResolvedValueOnce(undefined)
+    const room = loadedRoom()
+    await room.markRead(2)
+    expect(room.readPosition).toBe(0)
+    await room.markRead(2)
+    expect(markWorkspaceRead).toHaveBeenCalledTimes(1)
+    room.retryBlockedRead()
+    await room.markRead(2)
+    expect(markWorkspaceRead).toHaveBeenCalledTimes(2)
+    expect(room.readPosition).toBe(2)
+  })
 })

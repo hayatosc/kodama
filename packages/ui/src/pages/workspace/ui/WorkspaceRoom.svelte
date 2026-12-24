@@ -14,7 +14,7 @@
   import { on } from 'svelte/events'
   import { MediaQuery } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
-  import { Message } from '#entities/message/index.js'
+  import { loadStreamdown, Message } from '#entities/message/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
@@ -88,6 +88,29 @@
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
   let followingLatest = $state(true)
+  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
+  let loadingFormatting = false
+  const hasAgentProse = $derived(
+    messages.some((message) => message.actor.kind === 'agent') ||
+      turns.some((turn) => (turn.partialText?.length ?? 0) > 0),
+  )
+  async function loadFormatting(): Promise<void> {
+    if (loadingFormatting || Streamdown !== undefined) return
+    loadingFormatting = true
+    try {
+      Streamdown = await loadStreamdown()
+    } catch {
+      Streamdown = 'failed'
+    } finally {
+      loadingFormatting = false
+    }
+  }
+  watch(
+    () => hasAgentProse,
+    (needed) => {
+      if (needed) void loadFormatting()
+    },
+  )
   let pageVisible = $state(
     typeof document !== 'undefined' && document.visibilityState === 'visible',
   )
@@ -142,6 +165,15 @@
       `${room.loaded}:${workspace?.lastMessageSeq ?? 0}:${room.readPosition}:${followingLatest}:${pageVisible}`,
     () => {
       if (!room.loaded || workspace === undefined || !followingLatest || !pageVisible) return
+      if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
+    },
+  )
+
+  watch(
+    () => pageVisible,
+    (visible) => {
+      if (!visible || !room.loaded || workspace === undefined || !followingLatest) return
+      room.retryBlockedRead()
       if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
     },
   )
@@ -322,17 +354,19 @@
         ...(mentions.length > 0 ? { mentions } : {}),
         ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
       })
+      const ownsRequest = room.pendingSend(id)?.requestId === requestId
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
       room.clearPendingSend(id, requestId)
       if (result.needsMemberSelection) {
-        if (room.draft(id) === draftBefore) room.setDraft(id, '')
+        if (ownsRequest && room.draft(id) === draftBefore) room.setDraft(id, '')
         toast('メッセージの宛先を確定できませんでした', {
           description: '送信済みのメッセージに返信して宛先を選んでください。',
           variant: 'destructive',
         })
         return
       }
+      if (!ownsRequest) return
       if (room.draft(id) === draftBefore) room.setDraft(id, '')
       const mentionsNow = room.mentions(id)
       if (
@@ -528,6 +562,14 @@
   const mentions = $derived(room.mentions(workspaceId))
   const canSend = $derived(draft.trim().length > 0 && !sending && !archived)
 </script>
+
+{#snippet prose(content: string, streaming = false)}
+  {#if typeof Streamdown === 'function'}
+    <Streamdown {content} {streaming} />
+  {:else}
+    <p class="whitespace-pre-wrap">{content}</p>
+  {/if}
+{/snippet}
 
 {#snippet memberPanel()}
   {#if workspace !== undefined}
@@ -747,7 +789,7 @@
                             role="peer"
                             from={{ ...info.look, name: message.actor.displayName, pose: 'idle' }}
                           >
-                            {message.content}
+                            {@render prose(message.content)}
                           </Message>
                           <Button
                             variant="ghost"
@@ -775,7 +817,7 @@
                             from={{ ...info.look, name: info.member.displayName, pose: 'idle' }}
                             streaming
                           >
-                            {turn.partialText}
+                            {@render prose(turn.partialText, true)}
                           </Message>
                         {:else if turn.state === 'running'}
                           <Message role="thinking" typing>
