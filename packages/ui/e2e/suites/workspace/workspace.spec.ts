@@ -1,4 +1,11 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Response,
+} from '@playwright/test'
 import {
   ensureWorkspace,
   fakeControl,
@@ -65,6 +72,19 @@ test.describe.serial('Workspace acceptance', () => {
   let phone: Page
   const errors: string[] = []
   const workspaceName = '論文の比較'
+
+  function containsRouteStop(value: unknown): boolean {
+    if (Array.isArray(value)) return value.some(containsRouteStop)
+    if (typeof value !== 'object' || value === null) return false
+    if ('cancelledRouteMessageIds' in value) {
+      const ids = value.cancelledRouteMessageIds
+      const turns = 'turns' in value ? value.turns : undefined
+      if (Array.isArray(ids) && ids.length > 0 && Array.isArray(turns) && turns.length === 0) {
+        return true
+      }
+    }
+    return Object.values(value).some(containsRouteStop)
+  }
   const secondWorkspaceName = '別室'
 
   function watch(target: Page, label: string): void {
@@ -317,15 +337,30 @@ test.describe.serial('Workspace acceptance', () => {
   test('shows pending recipient selection and stops it before replies start', async () => {
     test.setTimeout(300_000)
     await fakeControl({ reset: true, hold: true, selectorPrimary: 'research' })
+    const bodies: unknown[] = []
+    const onResponse = async (response: Response): Promise<void> => {
+      if (response.request().method() !== 'POST') return
+      try {
+        const body: unknown = JSON.parse(await response.text())
+        bodies.push(body)
+      } catch {
+        return
+      }
+    }
+    page.on('response', onResponse)
     try {
       await sendMessage(page, '宛先検討の停止テストです。')
       await expect(page.getByText('宛先を検討中…')).toBeVisible({ timeout: 60_000 })
       await page.getByRole('button', { name: '返信を停止', exact: true }).click()
       await expect(page.getByText('宛先を検討中…')).toHaveCount(0, { timeout: 60_000 })
+      await expect.poll(() => bodies.some(containsRouteStop), { timeout: 30_000 }).toBe(true)
       await fakeControl({ hold: false })
       await waitIdle(page)
       await expect(page.getByText(/調査担当です。宛先検討の停止テストです。/)).toHaveCount(0)
+      const calls = (await fakeState()).calls
+      expect(calls.filter((call) => call.kind === 'text')).toHaveLength(0)
     } finally {
+      page.off('response', onResponse)
       await fakeControl({ reset: true }).catch(() => {})
     }
   })
