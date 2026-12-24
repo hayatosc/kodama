@@ -12,7 +12,7 @@
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
-  import { MediaQuery, SvelteSet } from 'svelte/reactivity'
+  import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
   import { Message } from '#entities/message/index.js'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
@@ -61,7 +61,7 @@
     workspace?.members.filter((member) => member.status === 'active') ?? [],
   )
   const memberMap = $derived(
-    new Map((workspace?.members ?? []).map((member) => [member.agentId, member])),
+    new SvelteMap((workspace?.members ?? []).map((member) => [member.agentId, member])),
   )
   const activeTurns = $derived(
     turns.filter((turn) => turn.state === 'pending' || turn.state === 'running'),
@@ -79,7 +79,7 @@
   let editInstructions = $state('')
   let saving = $state(false)
   const pendingParticipation = new SvelteSet<string>()
-  const participationQueues = new Map<string, Promise<void>>()
+  const participationQueues = new SvelteMap<string, Promise<void>>()
   let scrollBox: HTMLDivElement | null = $state(null)
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
