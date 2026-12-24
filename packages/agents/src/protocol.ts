@@ -832,6 +832,7 @@ export interface WorkspaceMemoryQuery {
 export interface WorkspaceMemoryPage {
   memories: WorkspaceMemoryView[]
   nextBefore?: string
+  sharedScopes?: string[]
 }
 
 export interface WorkspaceMemoryMutation {

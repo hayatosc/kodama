@@ -520,8 +520,9 @@ test.describe.serial('Workspace acceptance', () => {
     await dialog.getByLabel('メモリの内容').fill('比較では企業向け専用製品を除外する。')
     await dialog.getByLabel('移動先').selectOption({ label: 'メンバー: reviewer' })
     await expect(
-      dialog.getByText('移動後: reviewer とこのルームのオペレーターが利用できます。'),
+      dialog.getByText('移動後: reviewer が他のルームやDMでも使えるようになります。'),
     ).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('memory-move.png') })
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog.getByText('比較では企業向け専用製品を除外する。')).toBeVisible({
       timeout: 30_000,
@@ -597,6 +598,7 @@ test.describe.serial('Workspace acceptance', () => {
     })
     await dialog.getByRole('button', { name: 'メモリを削除' }).click()
     await expect(dialog.getByText('このメモリを削除しますか？')).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('memory-delete-confirm.png') })
     await dialog.getByRole('button', { name: '削除する' }).click()
     await expect(dialog.getByText('まだメモリはありません。')).toBeVisible({ timeout: 30_000 })
     await page.screenshot({ path: test.info().outputPath('memory-deleted.png') })

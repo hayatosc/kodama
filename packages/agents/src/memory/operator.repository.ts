@@ -82,6 +82,7 @@ export async function listWorkspaceMemoryViews(
   )
   return {
     memories,
+    sharedScopes: context.sharedSpaces.map((space) => `shared:${space}`),
     ...(rows.length > (query.limit ?? 50) ? { nextBefore: memories.at(-1)?.memoryId } : {}),
   }
 }

@@ -83,9 +83,7 @@
       [
         `workspace:${workspaceId}`,
         ...activeMembers.map((member) => `agent:${member.agentId}`),
-        ...memoryList
-          .filter((memory) => memory.scopeKind === 'shared')
-          .map((memory) => memory.scope),
+        ...(memoriesQuery.current?.sharedScopes ?? []),
       ].map((scope) => [scope, scope]),
     ).keys(),
   ])
@@ -102,6 +100,7 @@
   let sourceLoading = $state(false)
   let sourceQuote = $state<string | undefined>(undefined)
   let sourceError = $state<string | undefined>(undefined)
+  let sourceRequest = 0
   let confirmDeleteMemory = $state<string | undefined>(undefined)
   let participationFlush: Promise<void> = Promise.resolve()
   const memoryDisplay = $derived([...memoryList, ...memoryMore])
@@ -142,7 +141,7 @@
     const via = actor.length > 0 ? `・${actor}の発言` : ''
     const mentions =
       memory.source.mentions && memory.source.mentions.length > 0
-        ? `・宛先 ${memory.source.mentions.map((id) => memberMap.get(id)?.displayName ?? id).join(', ')}`
+        ? `・宛先 ${memory.source.mentions.map((id) => memberMap.get(id)?.displayName ?? '元メンバー').join(', ')}`
         : ''
     return `出典${via}${entries}${mentions}`
   }
@@ -152,10 +151,10 @@
     if (editMemoryScope.startsWith('workspace:'))
       return 'このルームのオペレーターと全メンバーが利用できます。'
     if (editMemoryScope.startsWith('shared:'))
-      return '共有スペースを利用するメンバーが利用できます。'
+      return `共有スペース「${editMemoryScope.slice('shared:'.length)}」を利用するメンバーが利用できます。`
     const member = memberMap.get(editMemoryScope.slice('agent:'.length))
     if (member === undefined) return '利用できるメンバーを確認できません。'
-    return `${member.displayName} とこのルームのオペレーターが利用できます。`
+    return `${member.displayName} が他のルームやDMでも使えるようになります。`
   }
 
   async function openMemoryPanel(): Promise<void> {
@@ -169,6 +168,12 @@
     } catch (error) {
       memoryError = formatFailureReason(error)
     }
+  }
+
+  async function refreshMemoryList(): Promise<void> {
+    await memoriesQuery.refresh()
+    memoryMore = []
+    memoryNext = memoriesQuery.current?.nextBefore
   }
 
   async function loadMoreMemories(): Promise<void> {
@@ -187,8 +192,12 @@
   }
 
   async function openMemorySource(memory: WorkspaceMemoryView): Promise<void> {
+    const request = ++sourceRequest
     if (sourceOpen === memory.memoryId) {
       sourceOpen = undefined
+      sourceQuote = undefined
+      sourceError = undefined
+      sourceLoading = false
       return
     }
     sourceOpen = memory.memoryId
@@ -197,15 +206,17 @@
     sourceLoading = true
     try {
       const result = await openWorkspaceMemorySource({ workspaceId, memoryId: memory.memoryId })
+      if (sourceRequest !== request || sourceOpen !== memory.memoryId) return
       if (result.available && result.quote !== undefined) {
         sourceQuote = result.quote
       } else {
         sourceError = '出典は現在利用できません。'
       }
     } catch (error) {
+      if (sourceRequest !== request || sourceOpen !== memory.memoryId) return
       sourceError = formatFailureReason(error)
     } finally {
-      sourceLoading = false
+      if (sourceRequest === request && sourceOpen === memory.memoryId) sourceLoading = false
     }
   }
 
@@ -239,12 +250,12 @@
               : '別の更新と競合しました。最新の内容を確認してください。',
           variant: 'destructive',
         })
-        await memoriesQuery.refresh()
+        await refreshMemoryList()
         return
       }
       toast('メモリを更新しました')
       editingMemory = undefined
-      await memoriesQuery.refresh()
+      await refreshMemoryList()
     } catch (error) {
       toast('メモリを更新できませんでした', {
         description: formatFailureReason(error),
@@ -276,11 +287,11 @@
           description: '別の更新と競合しました。最新の内容を確認してください。',
           variant: 'destructive',
         })
-        await memoriesQuery.refresh()
+        await refreshMemoryList()
         return
       }
       toast('メモリを削除しました')
-      await memoriesQuery.refresh()
+      await refreshMemoryList()
     } catch (error) {
       toast('メモリを削除できませんでした', {
         description: formatFailureReason(error),
