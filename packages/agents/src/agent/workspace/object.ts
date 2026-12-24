@@ -792,7 +792,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const pendingRoutes = pendingWorkspaceRoutes(db)
     const state = changeWorkspaceMembers(db, input, Date.now())
     for (const messageId of pendingRoutes) {
-      if (workspaceRoute(db, messageId) === undefined) {
+      const route = workspaceRoute(db, messageId)
+      if (route === undefined || (route.state !== 'selecting' && route.state !== 'planning')) {
         this.#publishRoute(state.workspaceId, messageId, false)
       }
     }
