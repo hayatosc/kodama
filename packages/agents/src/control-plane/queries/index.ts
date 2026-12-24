@@ -15,6 +15,8 @@ import deletePurgeMcpRequests from './delete_purge_mcp_requests.sql'
 import deleteProviderSearchModel from './delete_provider_search_model.sql'
 import getWorkspaceByCreateRequestId from './get_workspace_by_create_request_id.sql'
 import getWorkspaceById from './get_workspace_by_id.sql'
+import listWorksForUsageWrap from './list_works_for_usage_wrap.sql'
+import listWorksForUsageAfter from './list_works_for_usage_after.sql'
 import updateHandoff from './update_handoff.sql'
 import insertHandoff from './insert_handoff.sql'
 import listHandoffsBySource from './list_handoffs_by_source.sql'
@@ -114,6 +116,8 @@ export const queries = {
   deleteProviderSearchModel,
   getWorkspaceByCreateRequestId,
   getWorkspaceById,
+  listWorksForUsageWrap,
+  listWorksForUsageAfter,
   updateHandoff,
   insertHandoff,
   listHandoffsBySource,

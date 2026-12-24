@@ -1,5 +1,7 @@
 import { safeFailure } from '../../lib/errors.ts'
 import { listAgentsAfterCursor, listAgentsWrap } from '../registry.repository.ts'
+import { listWorksForUsageAfter, listWorksForUsageWrap } from '../work.repository.ts'
+import { workObjectName } from '../../lib/work-object-name.ts'
 import { agentRow } from '../registry.service.ts'
 import { findSettingJson, upsertSetting } from '../settings.repository.ts'
 import { ingestUsage, usageCheckpoint } from '../usage.service.ts'
@@ -51,5 +53,41 @@ export async function aggregateUsage(call: ManagementCall): Promise<void> {
   const last = rows.at(-1)
   if (last) {
     await upsertSetting(call.db, 'usage_sweep_cursor', JSON.stringify(last.agentId))
+  }
+  await aggregateWorkUsage(call)
+}
+
+async function aggregateWorkUsage(call: ManagementCall): Promise<void> {
+  const rawCursor = await findSettingJson(call.db, 'work_usage_sweep_cursor')
+  const initial: unknown = rawCursor !== undefined ? JSON.parse(rawCursor) : ''
+  if (typeof initial !== 'string') throw new Error('Invalid work usage sweep cursor')
+  let cursor = initial
+  for (;;) {
+    const after = await listWorksForUsageAfter(call.db, cursor, 20)
+    const wrapped =
+      after.length < 20 && cursor !== ''
+        ? await listWorksForUsageWrap(call.db, cursor, 20 - after.length)
+        : []
+    const rows = [...after, ...wrapped]
+    for (const work of rows) {
+      try {
+        await drainUsage(
+          call,
+          {
+            agentId: `work:${work.workId}`,
+            objectName: workObjectName(work.assigneeAgentId, work.workId),
+          },
+          5,
+        )
+      } catch (error) {
+        console.error('Work usage aggregation failed', work.workId, error instanceof Error ? error.message : safeFailure(error))
+      }
+    }
+    const last = rows.at(-1)
+    if (last !== undefined) {
+      cursor = last.workId
+      await upsertSetting(call.db, 'work_usage_sweep_cursor', JSON.stringify(cursor))
+    }
+    if (rows.length < 20 || cursor === initial) break
   }
 }

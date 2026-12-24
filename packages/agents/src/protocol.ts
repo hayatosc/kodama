@@ -1252,10 +1252,12 @@ export interface WorkStartRequest {
   title: string
   context: string
   inputIds?: string[]
+  allowedTools?: string[]
 }
 
 export interface WorkView {
   workId: string
+  allowedTools?: string[]
   workspaceId: string
   sourceAgentId: string
   sourceMessageId: string
@@ -1265,8 +1267,6 @@ export interface WorkView {
   context: string
   inputIds: string[]
   status: WorkStatus
-  workspaceStatus?: WorkspaceStatus
-  workspaceLink?: string
   submissionId?: number
   error?: string
   revision: number

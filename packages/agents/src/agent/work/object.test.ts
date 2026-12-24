@@ -3,12 +3,15 @@ import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId } from '../../testing/management.ts'
 import { isMemoryAgentRequest, requestBody, textResponse } from '../../testing/model.ts'
+import { applyOperation } from '../../memory/store/records.service.ts'
+import { memoryDb, workspaceScope } from '../../memory/store/db.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
 import { insertWork, getWork } from '../../control-plane/work.repository.ts'
+import { aggregateUsage } from '../../control-plane/workflows/usage-sync.service.ts'
+import { credentialCall } from '../../testing/credentials.ts'
+import { waitForAnswer } from '../../testing/rpc.ts'
 import { updateAgentVersions } from '../../testing/test-db.repository.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
-import { memoryDb, workspaceScope } from '../../memory/store/db.ts'
-import { applyOperation } from '../../memory/store/records.service.ts'
 
 const bodies: string[] = []
 
@@ -26,6 +29,18 @@ beforeAll(() => {
     return textResponse('Work answer')
   })
 })
+
+async function waitApplied(agentId: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const agent = await exports.default.getAgent(agentId)
+        return agent.desiredVersion === agent.appliedVersion
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true)
+}
 
 describe('independent work runtime', () => {
   it('starts from an operator message idempotently and keeps work objects separate', async () => {
@@ -226,6 +241,7 @@ describe('independent work runtime', () => {
       workspaceRevision: workspace.revision,
       memberGeneration: 1,
       inputIds: [],
+      allowedTools: [],
       status: 'queued',
       revision: 1,
       createdAt: now,
@@ -313,6 +329,7 @@ describe('independent work runtime', () => {
       requestId: uuidv7(),
       content: '利用量を計測B',
     })
+    await waitApplied(research)
     const first = await exports.default.startWork({
       requestId: 'usage-work-a',
       workspaceId: workspaceA.workspaceId,
@@ -329,37 +346,51 @@ describe('independent work runtime', () => {
       title: '利用量B',
       context: '計測B',
     })
+    const dmRequest = crypto.randomUUID()
+    await exports.default.sendMessage(research, { requestId: dmRequest, content: 'DM利用量' })
+    await waitForAnswer(research, dmRequest)
+    const workA = env.AGENTS.getByName(workObjectName(research, first.workId))
+    const workB = env.AGENTS.getByName(workObjectName(research, second.workId))
+    const dm = env.AGENTS.getByName(research)
+    const terminal = async (stub: typeof dm) => {
+      const page = await stub.usageSince(0, 20)
+      if (page.more || page.rows.length === 0) throw new Error('usage not terminal yet')
+      return page
+    }
     await expect
-      .poll(
-        async () => {
-          const page = await env.AGENTS.getByName(
-            workObjectName(research, first.workId),
-          ).usageSince(0, 20)
-          return page.rows.length
-        },
-        { timeout: 20_000 },
-      )
+      .poll(async () => (await terminal(workA)).rows.length, { timeout: 20_000 })
       .toBeGreaterThan(0)
-    const pageA = await env.AGENTS.getByName(workObjectName(research, first.workId)).usageSince(
-      0,
-      20,
+    await expect
+      .poll(async () => (await terminal(workB)).rows.length, { timeout: 20_000 })
+      .toBeGreaterThan(0)
+    await expect
+      .poll(async () => (await terminal(dm)).rows.length, { timeout: 20_000 })
+      .toBeGreaterThan(0)
+    const pages = [await terminal(workA), await terminal(workB), await terminal(dm)]
+    const rows = pages.flatMap((page) => page.rows)
+    expect(rows.every((row) => row.chargedAgentId === research)).toBe(true)
+    const expectedAttempts = rows.length
+    const expectedTokens = rows.reduce((sum, row) => sum + (row.totalTokens ?? 0), 0)
+    const call = { ...credentialCall(), source: 'system' as const }
+    await aggregateUsage(call)
+    const day = new Date().toISOString().slice(0, 10)
+    const next = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    const query = { from: day, to: next, groupBy: 'agent' as const, agentId: research, limit: 200 }
+    const firstReport = await exports.default.usage(query)
+    expect(firstReport.groups.reduce((sum, group) => sum + group.attempts, 0)).toBe(
+      expectedAttempts,
     )
-    const pageB = await env.AGENTS.getByName(workObjectName(research, second.workId)).usageSince(
-      0,
-      20,
+    expect(firstReport.groups.reduce((sum, group) => sum + group.reported.totalTokens, 0)).toBe(
+      expectedTokens,
     )
-    expect(pageA.rows.every((row) => row.chargedAgentId === research)).toBe(true)
-    expect(pageB.rows.every((row) => row.chargedAgentId === research)).toBe(true)
-    const cursorA = pageA.through
-    await env.AGENTS.getByName(workObjectName(research, first.workId)).acknowledgeUsage(cursorA)
-    expect(
-      (await env.AGENTS.getByName(workObjectName(research, first.workId)).usageSince(cursorA, 20))
-        .rows,
-    ).toEqual([])
-    expect(
-      (await env.AGENTS.getByName(workObjectName(research, second.workId)).usageSince(0, 20)).rows
-        .length,
-    ).toBeGreaterThan(0)
+    await aggregateUsage(call)
+    const secondReport = await exports.default.usage(query)
+    expect(secondReport.groups.reduce((sum, group) => sum + group.attempts, 0)).toBe(
+      expectedAttempts,
+    )
+    expect(secondReport.groups.reduce((sum, group) => sum + group.reported.totalTokens, 0)).toBe(
+      expectedTokens,
+    )
   })
 
   it('stops returning work content after the assignee leaves the room', async () => {
@@ -383,8 +414,6 @@ describe('independent work runtime', () => {
       title: '退会',
       context: '退会確認',
     })
-    expect(work.workspaceStatus).toBe('active')
-    expect(work.workspaceLink).toBe(`/workspaces/${workspace.workspaceId}`)
     await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
       requestId: uuidv7(),
       memberIds: [other],
@@ -392,5 +421,53 @@ describe('independent work runtime', () => {
     await expect(
       Promise.resolve(exports.default.readWork(workspace.workspaceId, work.workId)),
     ).rejects.toThrow('Unknown work')
+  })
+
+  it('narrows allowedTools per work request and includes them in replay payload comparison', async () => {
+    const research = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'ツール制限',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '制限作業',
+    })
+    const request = {
+      requestId: 'allowed-tools-work',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: '制限',
+      context: '制限確認',
+      allowedTools: ['web_search'],
+    }
+    await waitApplied(research)
+    const work = await exports.default.startWork(request)
+    expect(work.status).toBe('running')
+    await expect(
+      Promise.resolve(
+        exports.default.startWork({ ...request, allowedTools: ['current_time', 'web_search'] }),
+      ),
+    ).rejects.toThrow('work_conflict')
+    let forbidden = ''
+    try {
+      await exports.default.startWork({
+        ...request,
+        requestId: 'allowed-tools-forbidden',
+        allowedTools: ['propose_handoff'],
+      })
+    } catch (error) {
+      forbidden = String(error)
+    }
+    expect(forbidden).toContain('work_tool_forbidden')
+    const zero = await exports.default.startWork({
+      ...request,
+      requestId: 'allowed-tools-zero',
+      allowedTools: [],
+    })
+    expect(zero.allowedTools).toEqual([])
   })
 })

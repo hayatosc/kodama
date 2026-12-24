@@ -27,6 +27,7 @@ interface WorkRow {
   workspaceRevision: number
   memberGeneration: number
   inputIdsJson: string
+  allowedToolsJson: string | null
   status: string
   submissionId: number | null
   error: string | null
@@ -40,6 +41,7 @@ export interface WorkRecord extends WorkView {
   sourceContent: string
   workspaceRevision: number
   memberGeneration: number
+  allowedTools?: string[]
 }
 
 function parseRow(row: WorkRow): WorkRecord {
@@ -47,6 +49,11 @@ function parseRow(row: WorkRow): WorkRecord {
   const inputIds = Array.isArray(parsed)
     ? parsed.filter((item): item is string => typeof item === 'string')
     : []
+  const allowedParsed: unknown =
+    row.allowedToolsJson === null ? undefined : JSON.parse(row.allowedToolsJson)
+  const allowedTools = Array.isArray(allowedParsed)
+    ? allowedParsed.filter((item): item is string => typeof item === 'string')
+    : undefined
   return {
     workId: row.workId,
     workspaceId: row.workspaceId,
@@ -60,6 +67,7 @@ function parseRow(row: WorkRow): WorkRecord {
     workspaceRevision: row.workspaceRevision,
     memberGeneration: row.memberGeneration,
     inputIds,
+    ...(allowedTools === undefined ? {} : { allowedTools }),
     status: parseEnum(WORK_STATUSES, row.status, 'work status'),
     ...(row.submissionId === null ? {} : { submissionId: row.submissionId }),
     ...(row.error === null ? {} : { error: row.error }),
@@ -97,6 +105,7 @@ export async function insertWork(db: ManagementDb, work: WorkRecord): Promise<bo
     workspaceRevision: work.workspaceRevision,
     memberGeneration: work.memberGeneration,
     inputIdsJson: JSON.stringify(work.inputIds),
+    allowedToolsJson: work.allowedTools === undefined ? null : JSON.stringify(work.allowedTools),
     createdAt: work.createdAt,
     updatedAt: work.updatedAt,
   }).run()
@@ -121,4 +130,12 @@ export async function updateWorkStatus(
     updatedAt: now,
   }).run()
   return result.meta.changes === 1
+}
+
+export async function listWorksForUsageAfter(db: ManagementDb, cursor: string, limit: number) {
+  return queries.listWorksForUsageAfter.run(db, { cursor, limit })
+}
+
+export async function listWorksForUsageWrap(db: ManagementDb, cursor: string, limit: number) {
+  return queries.listWorksForUsageWrap.run(db, { cursor, limit })
 }

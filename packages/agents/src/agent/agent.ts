@@ -308,12 +308,14 @@ export class Agent extends DurableObject<AgentEnv> {
     this.#harness = ctx.blockConcurrencyWhile(async () => {
       await this.#local
       await this.#refuseIfPurged()
-      this.#mcpExtension = await mcpExtension(
-        managementDb(this.env.MANAGEMENT_DB),
-        await appliedSettings(this.ctx.storage),
-        this.#mcpCall,
-        this.#permissions(),
-      )
+      this.#mcpExtension = this.allowMcp()
+        ? await mcpExtension(
+            managementDb(this.env.MANAGEMENT_DB),
+            await appliedSettings(this.ctx.storage),
+            this.#mcpCall,
+            this.#permissions(),
+          )
+        : defineExtension({ name: 'kodama-mcp' })
       const harness = await this.#openLocal()
       await this.#prepareOpen(harness)
       await this.#refreshRecovery(harness)
@@ -483,7 +485,11 @@ export class Agent extends DurableObject<AgentEnv> {
       recordChat: this.#recordChat,
       toolSettings: () => this.#toolSettings(),
     })
-    return { ...deps, beforeTool: (toolName) => this.beforeToolCall(toolName) }
+    return {
+      ...deps,
+      beforeTool: (toolName) => this.beforeToolCall(toolName),
+      beforeConsume: (toolName) => this.beforeToolCall(toolName),
+    }
   }
 
   protected harness(): Promise<Harness> {

@@ -610,4 +610,11 @@ export const WorkStartSchema = v.strictObject({
   inputIds: v.optional(
     v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100))), v.maxLength(50)),
   ),
+  allowedTools: v.optional(
+    v.pipe(
+      v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
+      v.maxLength(32),
+      v.check((tools) => new Set(tools).size === tools.length),
+    ),
+  ),
 }) satisfies v.GenericSchema<unknown, WorkStartRequest>

@@ -54,6 +54,7 @@ export interface PermissionDeps {
   configVersion?: () => number
   toolDigest?: string
   beforeTool?: (toolName: string) => Promise<void>
+  beforeConsume?: (toolName: string) => Promise<void>
   automaticMcpWrite?: (args: unknown) => Promise<boolean>
   precheck?: (
     toolName: string,
@@ -309,6 +310,7 @@ export function wrapToolWithPermissions(
             ...(overrides && { overrides }),
           },
           async () => {
+            await deps.beforeConsume?.(tool.name)
             assertExecutionPermission(await deps.settings())
             consume?.()
             return tool.execute(args, api, context)

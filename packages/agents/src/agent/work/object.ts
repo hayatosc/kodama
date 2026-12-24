@@ -11,9 +11,11 @@ import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectAgentId, workObjectWorkId } from '../../lib/work-object-name.ts'
 import { appliedSettings, appliedVersion } from '../runtime/config-apply.ts'
 import type { WorkView } from '../../protocol.ts'
+import { toolRefusal } from '../runtime/restrictions.ts'
 
 export class WorkObject extends Agent {
   #workspaceId: string | undefined
+  #startSerial: Promise<void> = Promise.resolve()
 
   #call(): ManagementCall {
     return {
@@ -105,15 +107,23 @@ export class WorkObject extends Agent {
     }
   }
 
-  protected override beforeModelCall(): Promise<void> {
-    return this.#assertAuthority()
+  protected override async beforeModelCall(): Promise<void> {
+    await this.invalidateCredentials()
+    await this.#assertAuthority()
   }
 
   protected override async beforeToolCall(toolName: string): Promise<void> {
     await this.#assertAuthority()
     if (!WORK_ALLOWED_TOOLS.has(toolName)) throw new Error('work_tool_forbidden')
+    const name = this.ctx.id.name
+    if (name === undefined) throw new Error('work_tool_forbidden')
+    const work = await getWork(this.#call().db, workObjectWorkId(name))
+    if (work === undefined) throw new Error('work_tool_forbidden')
+    if (work.allowedTools !== undefined && !work.allowedTools.includes(toolName)) {
+      throw new Error('work_tool_forbidden')
+    }
     const applied = await appliedSettings(this.ctx.storage)
-    if (applied === undefined || !applied.tools.includes(toolName)) {
+    if (toolRefusal(applied, toolName, 'working') !== undefined) {
       throw new Error('work_tool_forbidden')
     }
   }
@@ -126,6 +136,15 @@ export class WorkObject extends Agent {
   }
 
   async startWork(workId: string): Promise<WorkView> {
+    const run = this.#startSerial.then(() => this.#startWork(workId))
+    this.#startSerial = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
+  async #startWork(workId: string): Promise<WorkView> {
     await this.invalidateCredentials()
     const db = managementDb(this.env.MANAGEMENT_DB)
     const name = this.ctx.id.name
@@ -180,13 +199,13 @@ export class WorkObject extends Agent {
       if (failed === undefined) throw new TypeError(`Unknown work: ${workId}`)
       return failed
     }
-    const tools = config.settings.tools.filter((tool) => WORK_ALLOWED_TOOLS.has(tool))
+    const allowedTools =
+      work.allowedTools === undefined ? WORK_ALLOWED_TOOLS : new Set(work.allowedTools)
+    const tools = config.settings.tools.filter((tool) => allowedTools.has(tool))
     const toolPolicy = Object.fromEntries(
-      Object.entries(config.settings.toolPolicy ?? {}).filter(([tool]) =>
-        WORK_ALLOWED_TOOLS.has(tool),
-      ),
+      Object.entries(config.settings.toolPolicy ?? {}).filter(([tool]) => allowedTools.has(tool)),
     )
-    const targetSettings = { ...config.settings, tools, toolPolicy }
+    const targetSettings = { ...config.settings, tools, toolPolicy, mcp: [] }
     const applied = await this.applyConfig({
       agentId,
       version: config.version,
@@ -209,6 +228,8 @@ export class WorkObject extends Agent {
       if (failed === undefined) throw new TypeError(`Unknown work: ${workId}`)
       return failed
     }
+    const saveMemory = await this.prepareMemory(targetSettings)
+    saveMemory?.()
     const started = await updateWorkStatus(db, workId, work.revision, 'running', Date.now())
     if (!started) {
       const current = await getWork(db, workId)
@@ -233,7 +254,18 @@ export class WorkObject extends Agent {
       const current = await getWork(db, workId)
       if (current === undefined) throw new TypeError(`Unknown work: ${workId}`)
       if (current.submissionId === submission.id) return current
-      await updateWorkStatus(db, workId, current.revision, 'running', Date.now(), submission.id)
+      const saved = await updateWorkStatus(
+        db,
+        workId,
+        current.revision,
+        'running',
+        Date.now(),
+        submission.id,
+      )
+      const latest = await getWork(db, workId)
+      if (latest === undefined) throw new TypeError(`Unknown work: ${workId}`)
+      if (latest.submissionId !== undefined) return latest
+      if (!saved) throw new Error('work_conflict')
     } catch (error) {
       const current = await getWork(db, workId)
       if (
@@ -255,10 +287,6 @@ export class WorkObject extends Agent {
     }
     const final = await getWork(db, workId)
     if (final === undefined) throw new TypeError(`Unknown work: ${workId}`)
-    return {
-      ...final,
-      workspaceStatus: source.status,
-      workspaceLink: `/workspaces/${work.workspaceId}`,
-    }
+    return final
   }
 }

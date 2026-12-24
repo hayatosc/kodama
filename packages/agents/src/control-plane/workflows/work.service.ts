@@ -4,6 +4,7 @@ import { getWork, getWorkByRequest, insertWork, type WorkRecord } from '../work.
 import { uuidv7 } from '../../lib/uuid.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
+import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
 import type { WorkStartRequest, WorkView } from '../../protocol.ts'
 import type { ManagementCall } from './agents.service.ts'
 
@@ -27,28 +28,25 @@ function sameWorkPayload(
     record.context === input.context &&
     record.sourceContent === sourceContent &&
     record.memberGeneration === memberGeneration &&
+    JSON.stringify(record.allowedTools) ===
+      JSON.stringify(
+        input.allowedTools === undefined ? undefined : [...new Set(input.allowedTools)].sort(),
+      ) &&
     JSON.stringify(record.inputIds) === JSON.stringify(input.inputIds ?? [])
   )
 }
 
-async function startExisting(
-  call: ManagementCall,
-  assigneeAgentId: string,
-  workId: string,
-  workspaceId: string,
-) {
-  const result = await call.env.AGENTS.getByName(workObjectName(assigneeAgentId, workId)).startWork(
-    workId,
-  )
-  return {
-    ...result,
-    workspaceStatus: 'active' as const,
-    workspaceLink: `/workspaces/${workspaceId}`,
-  }
+function startExisting(call: ManagementCall, assigneeAgentId: string, workId: string) {
+  return call.env.AGENTS.getByName(workObjectName(assigneeAgentId, workId)).startWork(workId)
 }
 
 export async function startWork(call: ManagementCall, input: WorkStartRequest): Promise<WorkView> {
   if ((input.inputIds?.length ?? 0) > 0) throw new TypeError('work_inputs_unavailable')
+  const allowedTools =
+    input.allowedTools === undefined ? undefined : [...new Set(input.allowedTools)].sort()
+  if (allowedTools?.some((tool) => !WORK_ALLOWED_TOOLS.has(tool))) {
+    throw new TypeError('work_tool_forbidden')
+  }
   const workspace = await findWorkspaceById(call.db, input.workspaceId)
   const assignee = await findAgentById(call.db, input.assigneeAgentId)
   if (workspace === undefined || workspace.status !== 'active') {
@@ -78,7 +76,7 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
     if (!sameWorkPayload(existing, input, source.message.content, memberGeneration)) {
       throw new Error('work_conflict')
     }
-    return startExisting(call, input.assigneeAgentId, existing.workId, input.workspaceId)
+    return startExisting(call, input.assigneeAgentId, existing.workId)
   }
   const workId = uuidv7(call.now)
   const created = await insertWork(call.db, {
@@ -94,6 +92,7 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
     workspaceRevision: source.revision,
     memberGeneration,
     inputIds: input.inputIds ?? [],
+    ...(allowedTools === undefined ? {} : { allowedTools }),
     status: 'queued',
     revision: 1,
     createdAt: call.now,
@@ -105,9 +104,9 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
       throw new Error('work_conflict')
     }
     if (raced === undefined) throw new Error('work_conflict')
-    return startExisting(call, input.assigneeAgentId, raced.workId, input.workspaceId)
+    return startExisting(call, input.assigneeAgentId, raced.workId)
   }
-  return startExisting(call, input.assigneeAgentId, workId, input.workspaceId)
+  return startExisting(call, input.assigneeAgentId, workId)
 }
 
 export async function readWork(
@@ -128,9 +127,5 @@ export async function readWork(
   ) {
     throw new TypeError(`Unknown work: ${workId}`)
   }
-  return {
-    ...row,
-    workspaceStatus: source.status,
-    workspaceLink: `/workspaces/${workspaceId}`,
-  }
+  return row
 }
