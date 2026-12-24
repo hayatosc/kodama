@@ -94,7 +94,6 @@ import type {
   WorkspaceHistoryState,
   WorkspaceExtractionContext,
   WorkspaceExtractionPage,
-  WorkspaceEvidenceQuote,
   WorkspaceEvidenceSource,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
@@ -927,14 +926,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     return readWorkspaceEvidenceMeta(await this.#local, request)
   }
 
-  async workspaceEvidenceQuote(request: {
-    from: number
-    to: number
-    messageId: string
-  }): Promise<WorkspaceEvidenceQuote | undefined> {
-    return readWorkspaceEvidenceQuote(await this.#local, request)
-  }
-
   async workspaceMemorySourceQuote(request: {
     scope: string
     from: number
@@ -961,6 +952,18 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     } else if (scope !== `workspace:${state.workspaceId}`) {
       return undefined
     }
+    const current = workspaceState(db)
+    if (
+      current === undefined ||
+      current.status !== 'active' ||
+      current.workspaceId !== state.workspaceId ||
+      current.revision !== state.revision
+    ) {
+      return undefined
+    }
+    if (scope.startsWith('agent:') && !current.memberIds.includes(scope.slice('agent:'.length))) {
+      return undefined
+    }
     const meta = readWorkspaceEvidenceMeta(db, { from: request.from, to: request.to })
     if (
       meta === undefined ||
@@ -976,7 +979,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (quote === undefined) return undefined
     return {
       quote: quote.content.slice(0, 300),
-      conversationName: state.name,
+      conversationName: current.name,
       seq: quote.seq,
       messageId: quote.messageId,
     }
