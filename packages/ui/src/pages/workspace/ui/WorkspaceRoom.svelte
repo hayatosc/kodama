@@ -667,7 +667,7 @@
     const needsRegistry = sendEveryone || mentions.length > 0 || replyTarget?.actor.kind === 'agent'
     sending = true
     try {
-      await Promise.allSettled(pendingQueues)
+      if (!needsRegistry) await Promise.allSettled(pendingQueues)
       if (room.workspaceId !== id) return
       if (needsRegistry) {
         let latestAgents: readonly AgentSummary[]

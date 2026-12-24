@@ -911,7 +911,7 @@
         {handoffGroups}
         HandoffComponent={HandoffCards}
         onhandoffchanged={async () => {
-          await Promise.all(handoffQueries.map((query) => query.refresh()))
+          await Promise.allSettled(handoffQueries.map((query) => query.refresh()))
         }}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}

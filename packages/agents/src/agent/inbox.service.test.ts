@@ -90,25 +90,34 @@ describe('event inbox', () => {
   it('fast-acks into event_inbox, deduplicates requestId, and coalesces bursts into one turn', async () => {
     const id = await newAgentId()
     await updateSettings(id, { memoryPolicy: { remember: true, extract: false } })
-
-    const first = await exports.default.ingestEvent(id, {
-      requestId: 'wh-1',
-      source: 'webhook',
-      content: 'CI workflow failed on main',
-      metadata: { label: 'github' },
+    const bodies: string[] = []
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse('Handled both webhook events.')
     })
-    const replay = await exports.default.ingestEvent(id, {
-      requestId: 'wh-1',
-      source: 'webhook',
-      content: 'CI workflow failed on main',
-      metadata: { label: 'github' },
-    })
-    const second = await exports.default.ingestEvent(id, {
-      requestId: 'wh-2',
-      source: 'webhook',
-      content: 'Deploy preview failed',
-      metadata: { label: 'cloudflare' },
-    })
+    const [first, replay, second] = await runInDurableObject(
+      env.AGENTS.getByName(id),
+      async (instance) => [
+        await instance.ingestEvent({
+          requestId: 'wh-1',
+          source: 'webhook',
+          content: 'CI workflow failed on main',
+          metadata: { label: 'github' },
+        }),
+        await instance.ingestEvent({
+          requestId: 'wh-1',
+          source: 'webhook',
+          content: 'CI workflow failed on main',
+          metadata: { label: 'github' },
+        }),
+        await instance.ingestEvent({
+          requestId: 'wh-2',
+          source: 'webhook',
+          content: 'Deploy preview failed',
+          metadata: { label: 'cloudflare' },
+        }),
+      ],
+    )
 
     expect(first).toEqual({
       agentId: id,
@@ -125,19 +134,15 @@ describe('event inbox', () => {
       expect(listAllEventInbox(local.sql)).toHaveLength(2)
     })
 
-    vi.mocked(fetch).mockImplementationOnce(async (_input, init) => {
-      const body = requestBody(init)
-      expect(body).toContain('[Coalesced 2 queued events]')
-      expect(body).toContain('CI workflow failed on main')
-      expect(body).toContain('Deploy preview failed')
-      return textResponse('Handled both webhook events.')
-    })
-
     await wakeInbox(id)
     await waitForAnswer(id, 'wh-1')
     await waitForAnswer(id, 'wh-2')
     using secondSubmission = await exports.default.submission(id, 'wh-2')
     expect(secondSubmission?.submission.status).toBe('done')
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toContain('[Coalesced 2 queued events]')
+    expect(bodies[0]).toContain('CI workflow failed on main')
+    expect(bodies[0]).toContain('Deploy preview failed')
     expect(fetch).toHaveBeenCalledTimes(1)
 
     await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {

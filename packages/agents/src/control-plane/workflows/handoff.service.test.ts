@@ -325,6 +325,9 @@ describe('workspace handoff service', () => {
         expectedRevision: failed.revision,
       })
       expect(retried.state).toBe('sent')
+      const persisted = await getHandoff(management, proposal.handoffKey)
+      expect(persisted?.state).toBe('sent')
+      expect(persisted?.error).toBeUndefined()
       const timeline = await exports.default.workspaceTimeline(destinationId, {})
       expect(
         timeline.messages.filter((message) => message.content === '一度だけ届く'),
@@ -332,6 +335,30 @@ describe('workspace handoff service', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+
+  it('clears a previous failure error when a retry opens an existing destination', async () => {
+    const proposal = await propose(uuidv7(), {
+      action: 'open',
+      requestText: '失敗後の再オープン',
+      workspaceIds: [destinationId],
+      selectedWorkspaceId: destinationId,
+    })
+    await management
+      .prepare(
+        "UPDATE handoffs SET state = 'failed', error = 'old-open-error' WHERE handoff_key = ?",
+      )
+      .bind(proposal.handoffKey)
+      .run()
+    const failed = await getHandoff(management, proposal.handoffKey)
+    if (failed === undefined) throw new Error('missing handoff')
+    const opened = await exports.default.retryHandoff(proposal.handoffKey, {
+      expectedRevision: failed.revision,
+    })
+    expect(opened.state).toBe('opened')
+    const persisted = await getHandoff(management, proposal.handoffKey)
+    expect(persisted?.state).toBe('opened')
+    expect(persisted?.error).toBeUndefined()
   })
 
   it('does not duplicate or redirect when two tabs confirm different candidates concurrently', async () => {
