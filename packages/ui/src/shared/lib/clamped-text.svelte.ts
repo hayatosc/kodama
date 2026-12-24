@@ -1,3 +1,4 @@
+import { untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
 
 export function useClampedText() {
@@ -6,12 +7,14 @@ export function useClampedText() {
 
   const measure: Attachment<HTMLElement> = (node) => {
     let frame = 0
+    const update = () => {
+      if (!expanded) clipped = node.scrollHeight > node.clientHeight
+    }
+    untrack(update)
     const observer = new ResizeObserver(() => {
       // Showing the disclosure changes the text width. Defer layout changes to the next frame.
       cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
-        if (!expanded) clipped = node.scrollHeight > node.clientHeight
-      })
+      frame = requestAnimationFrame(update)
     })
     observer.observe(node)
     return () => {

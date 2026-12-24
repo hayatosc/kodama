@@ -66,7 +66,9 @@ test('A reload keeps every message of a conversation longer than one delivery', 
   const sent = (turn: number) =>
     transcript.locator('[data-role="user"]').filter({ hasText: `Kept message ${turn}.` })
   for (let turn = 1; turn <= KEPT_TURNS; turn++) {
-    await composer.fill(`Kept message ${turn}.`)
+    await composer.fill(
+      `Kept message ${turn}.${turn <= TALL_TURNS ? '\nMore detail.'.repeat(60) : ''}`,
+    )
     await composer.press('Enter')
     await expect(transcript.getByText(`fake-answer[Kept message ${turn}.`)).toBeVisible()
     await waitIdle(page)
@@ -96,5 +98,6 @@ test('A reload keeps every message of a conversation longer than one delivery', 
   await more.click()
   await expect(sent(1)).toHaveCount(1)
   await expect(more).toHaveCount(0)
+  await expect(sent(1).getByRole('button', { name: '全文を表示' })).toBeVisible()
   expect(Math.abs((await top()) - before)).toBeLessThan(60)
 })
