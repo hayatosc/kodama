@@ -209,7 +209,7 @@
           <AgentAvatar {...current.avatar} size={32} />
         </span>
         <div class="flex min-w-0 flex-1 flex-col">
-          <h1 class="truncate font-display text-base/snug font-semibold">
+          <h1 class="truncate text-base/snug font-semibold">
             {current.displayName}
           </h1>
           <p class="truncate text-xs text-muted-foreground">

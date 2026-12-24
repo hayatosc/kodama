@@ -75,7 +75,6 @@ html {
 
   --font-*: initial;
   --font-sans: var(--font-sans);
-  --font-display: var(--font-display);
   --font-mono: var(--font-mono);
 
   --font-weight-*: initial;
