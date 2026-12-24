@@ -35,6 +35,7 @@
     readNotifications,
     resolveApproval,
     saveSettings,
+    waitingWorkspaces,
     workspace,
   } from '../api/workspace.remote.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
@@ -105,6 +106,17 @@
   let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
   let pinnedWorkspaces = $state<Record<string, boolean>>({})
   let createWorkspaceOpen = $state(false)
+  let waitingOpen = $state(false)
+  const waitingList = waitingWorkspaces()
+  const waitingWorking = $derived(
+    waitingList.current?.workspaces.filter((item) => item.working).length ?? 0,
+  )
+  const waitingUnread = $derived(
+    waitingList.current?.workspaces.reduce((total, item) => {
+      const summary = liveWorkspaces.find((workspace) => workspace.workspaceId === item.workspaceId)
+      return total + (summary?.unreadCount ?? 0)
+    }, 0) ?? 0,
+  )
   let pinsLoaded = false
   function loadWorkspacePins(): void {
     if (pinsLoaded) return
@@ -796,11 +808,58 @@
     ontoggleworkspacepin={toggleWorkspacePin}
   >
     {#if currentAgentId}
+      {#if currentAgentId === mainAgentId}
+        <div class="mb-2 flex justify-end">
+          <Button size="sm" variant="ghost" onclick={() => (waitingOpen = !waitingOpen)}>
+            待ち一覧{waitingList.current
+              ? `（返信中 ${waitingWorking}・未読 ${waitingUnread}）`
+              : ''}
+          </Button>
+        </div>
+        {#if waitingOpen}
+          <section class="mb-3 rounded-2xl border bg-card p-3 text-sm" aria-label="待ち一覧">
+            {#if waitingList.current?.workspaces.length}
+              <ul class="flex flex-col gap-2">
+                {#each waitingList.current.workspaces as item (item.workspaceId)}
+                  <li class="flex items-start justify-between gap-2">
+                    <span>
+                      <span class="font-semibold">{item.name}</span>
+                      {#if item.goals}
+                        <span class="block text-xs text-muted-foreground">{item.goals}</span>
+                      {/if}
+                      <span class="mt-1 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
+                        {#if item.working}<span>返信中</span>{/if}
+                        {const unread = $derived(
+                          liveWorkspaces.find(
+                            (workspace) => workspace.workspaceId === item.workspaceId,
+                          )?.unreadCount ?? 0,
+                        )}
+                        {#if unread > 0}<span>未読 {unread}</span>{/if}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      class="shrink-0 text-primary underline"
+                      onclick={() => chooseWorkspace(item.workspaceId)}
+                    >
+                      開く
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="text-muted-foreground">いま待っているワークスペースはありません。</p>
+            {/if}
+          </section>
+        {/if}
+      {/if}
       <Transcript
         live={reports ? reportHistory : live.live(currentAgentId)}
         loadArtifact={downloadArtifact}
         agents={agentsNow}
+        agentSummaries={summaries}
         agentId={currentAgentId}
+        workspaces={liveWorkspaces}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}
         decisions={approvals?.current?.decisions}

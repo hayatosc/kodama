@@ -89,6 +89,20 @@ export async function listHandoffsBySource(
   return rows.map(parseRow)
 }
 
+export async function listHandoffsBySourceRequests(
+  db: ManagementDb,
+  sourceAgentId: string,
+  requestIds: readonly string[],
+): Promise<HandoffRecord[]> {
+  if (requestIds.length === 0) return []
+  const rows = await queries.listHandoffsBySourceRequests.run(db, {
+    sourceAgentId,
+    requestIdsJson: JSON.stringify(requestIds),
+    limit: 100,
+  })
+  return rows.map(parseRow)
+}
+
 export async function insertHandoff(db: ManagementDb, record: HandoffRecord): Promise<boolean> {
   const result = await prepareQuery(db, queries.insertHandoff, {
     handoffKey: record.handoffKey,

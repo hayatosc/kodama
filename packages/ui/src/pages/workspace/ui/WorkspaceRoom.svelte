@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from '$app/state'
   import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
@@ -69,8 +70,62 @@
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
+  const targetMessageId = $derived(page.url.searchParams.get('message') ?? undefined)
+  let deepLinkLoading = false
+  let scrolledTarget: string | undefined
+
+  async function followMessageLink(): Promise<void> {
+    const target = targetMessageId
+    if (
+      target === undefined ||
+      deepLinkLoading ||
+      room.workspace === undefined ||
+      scrolledTarget === target
+    )
+      return
+    deepLinkLoading = true
+    try {
+      let guard = 0
+      while (!messages.some((message) => message.messageId === target) && guard < 20) {
+        const before = messages.length
+        await room.loadOlder()
+        guard += 1
+        if (messages.length === before) break
+      }
+      if (!messages.some((message) => message.messageId === target)) return
+      scrolledTarget = target
+      await tick()
+      const element = document.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
+      element?.scrollIntoView({ block: 'center' })
+    } finally {
+      deepLinkLoading = false
+    }
+  }
+
+  watch(
+    () => ({
+      target: targetMessageId,
+      loaded: room.loaded,
+      workspaceId: room.workspace?.workspaceId,
+    }),
+    (next) => {
+      if (next.workspaceId !== workspaceId) {
+        scrolledTarget = undefined
+        return
+      }
+      if (next.target !== scrolledTarget) {
+        void followMessageLink()
+      }
+    },
+  )
   const workspace = $derived(room.workspace)
   const messages = $derived(room.messages)
+  const highlightedMessageId = $derived(
+    targetMessageId !== undefined &&
+      messages.some((message) => message.messageId === targetMessageId)
+      ? targetMessageId
+      : undefined,
+  )
   const turns = $derived(room.turns)
   const activeMembers = $derived(
     workspace?.members.filter((member) => member.status === 'active') ?? [],
@@ -1167,7 +1222,14 @@
                 {#each messages as message (message.messageId)}
                   {const target = $derived(messageById(message.replyToMessageId))}
                   {const turnItems = $derived(messageTurns(message.messageId))}
-                  <li class="flex flex-col gap-2">
+                  <li
+                    data-message-id={message.messageId}
+                    class={cn(
+                      'flex flex-col gap-2',
+                      highlightedMessageId === message.messageId &&
+                        'rounded-2xl ring-2 ring-primary/40',
+                    )}
+                  >
                     <div
                       class={cn(
                         'group flex flex-col gap-1',

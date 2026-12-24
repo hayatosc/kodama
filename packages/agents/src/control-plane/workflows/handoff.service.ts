@@ -18,6 +18,7 @@ import {
   getHandoff,
   insertHandoff,
   listHandoffsBySource,
+  listHandoffsBySourceRequests,
   updateHandoff,
   type HandoffRecord,
 } from '../handoff.repository.ts'
@@ -255,6 +256,15 @@ export async function getHandoffView(db: ManagementDb, key: string): Promise<Han
   const record = await getHandoff(db, key)
   if (record === undefined) throw new TypeError(`Unknown handoff: ${key}`)
   return viewOf(record)
+}
+
+export async function handoffReceiptsForRequests(
+  db: ManagementDb,
+  sourceAgentId: string,
+  requestIds: readonly string[],
+): Promise<HandoffView[]> {
+  const unique = [...new Set(requestIds)].slice(0, 20)
+  return (await listHandoffsBySourceRequests(db, sourceAgentId, unique)).map(viewOf)
 }
 
 export async function handoffReceipts(

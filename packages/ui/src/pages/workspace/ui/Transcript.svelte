@@ -5,6 +5,7 @@
   import Paperclip from '@lucide/svelte/icons/paperclip'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import Square from '@lucide/svelte/icons/square'
+  import { SvelteMap } from 'svelte/reactivity'
   import { validate } from 'uuid'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
@@ -20,6 +21,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
+  import { handoffsForRequests } from '../api/workspace.remote.js'
   import {
     approvalSlots,
     type ApprovalDecision,
@@ -34,14 +36,22 @@
     type AgentLive,
     type TurnItem,
   } from '../model/transcript.js'
+  import HandoffCards from './HandoffCards.svelte'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import type { AttachmentRef } from '@kodama/agents/events'
-  import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
+  import type {
+    AgentSummary,
+    DeferredCallView,
+    HandoffView,
+    ResolveDeferredCallRequest,
+  } from '@kodama/agents/protocol'
 
   let {
     live,
     agents,
     agentId = '',
+    agentSummaries = [],
+    workspaces = [],
     loadArtifact,
     approvals = [],
     decisions = [],
@@ -54,6 +64,8 @@
     live: AgentLive
     agents: readonly SidebarAgent[]
     agentId?: string
+    agentSummaries?: readonly AgentSummary[]
+    workspaces?: readonly import('@kodama/agents/protocol').WorkspaceSummary[]
     loadArtifact?: LoadArtifact
     approvals?: readonly DeferredCallView[]
     decisions?: readonly ApprovalDecision[]
@@ -75,6 +87,37 @@
   const stopped = $derived(awaitingEcho ? undefined : stoppedInput(live))
   const cue = $derived(workingCue(live, awaitingEcho))
   const items = $derived(transcriptItems(live))
+  const handoffRequestIds = $derived(
+    [
+      ...new Set(
+        items
+          .filter(
+            (item): item is Extract<typeof item, { kind: 'user' }> & { requestId: string } =>
+              item.kind === 'user' &&
+              item.requestId !== undefined &&
+              !approvalRows.hidden.has(item.key),
+          )
+          .map((item) => item.requestId),
+      ),
+    ].slice(-20),
+  )
+  const handoffRevision = $derived(
+    items.length * 1000 + (live.running ? 1 : 0) + (live.draft?.length ?? 0),
+  )
+  const handoffQuery = $derived(
+    agentId !== '' && handoffRequestIds.length > 0
+      ? handoffsForRequests({ agentId, requestIds: handoffRequestIds, revision: handoffRevision })
+      : undefined,
+  )
+  const handoffsByRequest = $derived.by(() => {
+    const groups = new SvelteMap<string, HandoffView[]>()
+    for (const handoff of handoffQuery?.current ?? []) {
+      const group = groups.get(handoff.sourceRequestId) ?? []
+      group.push(handoff)
+      groups.set(handoff.sourceRequestId, group)
+    }
+    return groups
+  })
   const replyMark = $derived(live.loaded ? assistantReplyKeys(items) : '')
 
   const hasProse = $derived(
@@ -237,6 +280,19 @@
   {#each items.filter((item) => !approvalRows.hidden.has(item.key)) as item (item.key)}
     {#if item.kind === 'user'}
       <Message role="user">{@render userContent(item)}</Message>
+      {#if item.requestId && agentId}
+        {const handoffItems = $derived(handoffsByRequest.get(item.requestId) ?? [])}
+        {#if handoffItems.length > 0}
+          <HandoffCards
+            {agentId}
+            requestId={item.requestId}
+            items={handoffItems}
+            {workspaces}
+            agents={agentSummaries}
+            onchanged={() => handoffQuery?.refresh()}
+          />
+        {/if}
+      {/if}
     {:else if item.kind === 'peer'}
       <Message role="peer" from={senderOf(item)}>
         {@render prose(item.text)}

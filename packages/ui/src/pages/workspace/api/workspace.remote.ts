@@ -451,3 +451,85 @@ export const setWorkspaceMemberParticipation = command(
   async ({ workspaceId, ...request }) =>
     attempt(() => service().setWorkspaceMemberParticipation(workspaceId, request)),
 )
+
+export const handoffsForRequests = query(
+  v.object({
+    agentId: AgentId,
+    requestIds: v.pipe(v.array(RequestId), v.maxLength(20)),
+    revision: v.number(),
+  }),
+  async ({ agentId, requestIds }) =>
+    attempt(async () => {
+      return service().workspaceHandoffReceiptsForRequests(
+        agentId,
+        [...new Set(requestIds)].slice(0, 20),
+      )
+    }),
+)
+
+export const handoffDestinations = query(
+  v.object({ workspaceIds: v.pipe(v.array(WorkspaceId), v.maxLength(5)) }),
+  async ({ workspaceIds }) =>
+    attempt(async () => {
+      const unique = [...new Set(workspaceIds)].slice(0, 5)
+      const views = await Promise.all(
+        unique.map(async (workspaceId) => {
+          try {
+            return await service().getWorkspace(workspaceId)
+          } catch {
+            return null
+          }
+        }),
+      )
+      return views.filter((view): view is NonNullable<typeof view> => view !== null)
+    }),
+)
+
+const HandoffKey = v.pipe(v.string(), v.minLength(1), v.maxLength(500))
+const HandoffSummary = v.optional(v.pipe(v.string(), v.maxLength(1000)))
+const HandoffRevision = v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1)))
+
+export const updateHandoff = command(
+  v.object({
+    handoffKey: HandoffKey,
+    expectedRevision: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    action: v.optional(v.picklist(['open', 'send'])),
+    requestText: v.optional(MessageContent),
+    summary: HandoffSummary,
+    workspaceIds: v.optional(v.array(WorkspaceId)),
+    selectedWorkspaceId: v.optional(WorkspaceId),
+    newWorkspace: v.optional(
+      v.object({
+        name: WorkspaceName,
+        instructions: v.optional(WorkspaceInstructions),
+        memberIds: v.optional(WorkspaceMemberIds),
+      }),
+    ),
+  }),
+  async ({ handoffKey, ...request }) => attempt(() => service().updateHandoff(handoffKey, request)),
+)
+
+export const confirmHandoff = command(
+  v.object({
+    handoffKey: HandoffKey,
+    expectedRevision: HandoffRevision,
+    selectedWorkspaceId: v.optional(WorkspaceId),
+  }),
+  async ({ handoffKey, ...request }) =>
+    attempt(() => service().confirmHandoff(handoffKey, request)),
+)
+
+export const dismissHandoff = command(
+  v.object({ handoffKey: HandoffKey, expectedRevision: HandoffRevision }),
+  async ({ handoffKey, ...request }) =>
+    attempt(() => service().dismissHandoff(handoffKey, request)),
+)
+
+export const retryHandoff = command(
+  v.object({ handoffKey: HandoffKey, expectedRevision: HandoffRevision }),
+  async ({ handoffKey, ...request }) => attempt(() => service().retryHandoff(handoffKey, request)),
+)
+
+export const waitingWorkspaces = query(async () =>
+  attempt(() => service().discoverWorkspaces({ waiting: true })),
+)

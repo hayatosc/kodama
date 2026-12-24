@@ -18,6 +18,7 @@ import getWorkspaceById from './get_workspace_by_id.sql'
 import updateHandoff from './update_handoff.sql'
 import insertHandoff from './insert_handoff.sql'
 import listHandoffsBySource from './list_handoffs_by_source.sql'
+import listHandoffsBySourceRequests from './list_handoffs_by_source_requests.sql'
 import getHandoff from './get_handoff.sql'
 import countWorkspacesByName from './count_workspaces_by_name.sql'
 import insertWorkspace from './insert_workspace.sql'
@@ -112,6 +113,7 @@ export const queries = {
   updateHandoff,
   insertHandoff,
   listHandoffsBySource,
+  listHandoffsBySourceRequests,
   getHandoff,
   countWorkspacesByName,
   insertWorkspace,
