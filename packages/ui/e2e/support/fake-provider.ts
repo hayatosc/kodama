@@ -1211,6 +1211,11 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
         return
       }
     }
+    if (record.lastUserText.includes('覚えて')) {
+      record.kind = 'text'
+      sse(res, '承知しました。レポートは箇条書きで書きます。', record.id)
+      return
+    }
     record.kind = 'text'
     sse(res, `fake-answer[${record.lastUserText.slice(0, 4_000)}]#${record.id}`, record.id)
     return
