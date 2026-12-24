@@ -2910,7 +2910,7 @@ describe('workspace memory curation', () => {
     }
     const old = await findMemoryRecordById(memoryDb(env.MEMORY_DB), oldWritten.recordId)
     if (old === undefined) throw new Error('Missing old record')
-    let jobCalls = 0
+    const toolSequence: string[] = []
     const outputs: string[] = []
     let secondSeq = 2
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
@@ -2919,16 +2919,21 @@ describe('workspace memory curation', () => {
       if (!body.includes(`Job: extract, from workspace ${workspace.workspaceId}`)) {
         return textResponse('')
       }
-      if (body.includes('entries after 0')) jobCalls += 1
       const step = toolResults(body)
-      if (step === 0) return toolCallResponse({ name: 'read_entries', arguments: {} })
+      const track = body.includes('entries after 0')
+      if (step === 0) {
+        if (track) toolSequence.push('read_entries')
+        return toolCallResponse({ name: 'read_entries', arguments: {} })
+      }
       if (step === 1) {
+        if (track) toolSequence.push('memory_search')
         return toolCallResponse({
           name: 'memory_search',
           arguments: { query: 'table preference' },
         })
       }
       if (step === 2) {
+        if (track) toolSequence.push('memory_supersede')
         outputs.push(toolOutputs(body).join('\n'))
         return toolCallResponse({
           name: 'memory_supersede',
@@ -2944,6 +2949,7 @@ describe('workspace memory curation', () => {
         })
       }
       if (step === 3) {
+        if (track) toolSequence.push('finish_extraction')
         return toolCallResponse({
           name: 'finish_extraction',
           arguments: { lastEntryId: secondSeq },
@@ -2997,7 +3003,12 @@ describe('workspace memory curation', () => {
       expect(output).toContain(`scope=agent:${research}`)
       expect(output).not.toContain(dmWritten.recordId)
       expect(output).not.toContain('DM secret')
-      expect(jobCalls).toBe(4)
+      expect(toolSequence).toEqual([
+        'read_entries',
+        'memory_search',
+        'memory_supersede',
+        'finish_extraction',
+      ])
     } finally {
       vi.restoreAllMocks()
     }
