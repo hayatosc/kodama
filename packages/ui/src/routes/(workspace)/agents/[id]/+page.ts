@@ -8,6 +8,7 @@ import type { PageLoad } from './$types'
 export const load: PageLoad = ({ params }) => {
   const agentId = decodeAgentId(params.id)
   if (!agentId) error(404, 'エージェントが見つかりません')
-  if (browser && page.route.id !== null) warmAgent(agentId)
+  if (browser && page.route.id !== null)
+    warmAgent(agentId, page.params.id === undefined ? undefined : decodeAgentId(page.params.id))
   return { agentId }
 }

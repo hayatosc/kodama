@@ -48,7 +48,7 @@ export async function readInitial(routeAgentId: string | undefined): Promise<Ini
   const deadline = after(STREAM_DEADLINE_MS)
 
   async function read<T>(
-    query: PromiseLike<T>,
+    query: PromiseLike<T | undefined>,
     patience: Promise<unknown> = budget,
   ): Promise<Streamed<T>> {
     const value = Promise.race([
@@ -66,53 +66,78 @@ export async function readInitial(routeAgentId: string | undefined): Promise<Ini
     return first
   }
 
-  async function readAgent(agentId: string): Promise<AgentReads> {
-    const [details, approvals, operations, transcript] = await Promise.all([
-      read(agentDetails(agentId)),
-      read(agentApprovals({ agentId })),
-      read(agentOperations(agentId)),
-      read(openingTranscript(agentId)),
-    ])
-    return { details, approvals, operations, transcript }
-  }
+  const agents = workspace().then((registry) => registry.agents)
+  const opened =
+    routeAgentId === undefined ? agents.then(mainAgentOf) : Promise.resolve(routeAgentId)
+  const readOpened = <T>(query: (agentId: string) => PromiseLike<T>): Promise<Streamed<T>> =>
+    read(opened.then((agentId) => (agentId === undefined ? undefined : query(agentId))))
 
-  async function readOpened(): Promise<InitialReads> {
-    const routed = routeAgentId === undefined ? undefined : readAgent(routeAgentId)
-    const registry = await read(workspace())
-    const agents = registry && 'value' in registry ? registry.value.agents : undefined
-    const mainAgentId = agents && mainAgentOf(agents)
-    const agentId = routeAgentId ?? mainAgentId
-    const agent = agents?.find((candidate) => candidate.agentId === agentId)
-    const [opened, missingProviders, reports] = await Promise.all([
-      routed ?? (agentId === undefined ? {} : readAgent(agentId)),
-      agents && !mainAgentId ? read(missingSeedProviders()) : undefined,
-      agent?.kind === 'dedicated' && isReadable(agent.status) ? read(memoryReports()) : undefined,
-    ])
-    return { ...opened, agentId, registry, missingProviders, reports }
+  const shown = Promise.all([
+    read(workspace()),
+    read(catalog()),
+    readOpened(agentDetails),
+    readOpened((agentId) => agentApprovals({ agentId })),
+    readOpened(agentOperations),
+    readOpened(openingTranscript),
+    read(agents.then((rows) => (mainAgentOf(rows) ? undefined : missingSeedProviders()))),
+    read(
+      agents.then((rows) => {
+        const agent = rows.find((candidate) => candidate.agentId === routeAgentId)
+        return agent?.kind === 'dedicated' && isReadable(agent.status) ? memoryReports() : undefined
+      }),
+    ),
+  ])
+  const [
+    [registry, tools, details, approvals, operations, transcript, missingProviders, reports],
+    unread,
+  ] = await Promise.all([shown, read(unreadCounts(), shown)])
+  return {
+    agentId:
+      routeAgentId ??
+      (registry && 'value' in registry ? mainAgentOf(registry.value.agents) : undefined),
+    registry,
+    unread,
+    catalog: tools,
+    details,
+    approvals,
+    operations,
+    transcript,
+    missingProviders,
+    reports,
   }
-
-  const shown = Promise.all([readOpened(), read(catalog())])
-  const [[opened, tools], unread] = await Promise.all([shown, read(unreadCounts(), shown)])
-  return { ...opened, catalog: tools, unread }
 }
 
 export function createWorkspaceReads(initial: InitialReads) {
+  let openedAgentId = initial.agentId
+  if (initial.registry && 'arriving' in initial.registry)
+    void initial.registry.arriving.then(
+      (registry) => {
+        openedAgentId ??= registry && mainAgentOf(registry.agents)
+      },
+      () => undefined,
+    )
+
   function forAgent<T>(
     query: (agentId: string) => RemoteQuery<T>,
     first: Streamed<T>,
   ): (agentId: string) => StreamedQuery<T> {
-    const { agentId: openedId } = initial
-    if (openedId === undefined) return query
-    const opened = createStreamedQuery(query(openedId), first)
-    return (agentId) => (agentId === openedId ? opened : query(agentId))
+    if (!first) return query
+    const opened = createStreamedQuery(() => {
+      if (openedAgentId === undefined) throw new Error('No agent was opened')
+      return query(openedAgentId)
+    }, first)
+    return (agentId) => (agentId === openedAgentId ? opened : query(agentId))
   }
 
   return {
-    registry: createStreamedQuery(workspace(), initial.registry),
-    unread: createStreamedQuery(unreadCounts(), initial.unread),
-    catalog: createStreamedQuery(catalog(), initial.catalog),
-    missingProviders: createStreamedQuery(missingSeedProviders(), initial.missingProviders),
-    reports: createStreamedQuery(memoryReports(), initial.reports),
+    get openedAgentId() {
+      return openedAgentId
+    },
+    registry: createStreamedQuery(workspace, initial.registry),
+    unread: createStreamedQuery(unreadCounts, initial.unread),
+    catalog: createStreamedQuery(catalog, initial.catalog),
+    missingProviders: createStreamedQuery(missingSeedProviders, initial.missingProviders),
+    reports: createStreamedQuery(memoryReports, initial.reports),
     details: forAgent(agentDetails, initial.details),
     approvals: forAgent((agentId) => agentApprovals({ agentId }), initial.approvals),
     operations: forAgent(agentOperations, initial.operations),
@@ -120,9 +145,11 @@ export function createWorkspaceReads(initial: InitialReads) {
   }
 }
 
-export function warmAgent(agentId: string): void {
-  const agent = workspace().current?.agents.find((candidate) => candidate.agentId === agentId)
-  if (!agent) return
+export function warmAgent(agentId: string, routeAgentId: string | undefined): void {
+  const agents = workspace().current?.agents ?? []
+  const shownAgentId = routeAgentId ?? mainAgentOf(agents)
+  const agent = agents.find((candidate) => candidate.agentId === agentId)
+  if (!agent || agentId === shownAgentId) return
   void Promise.allSettled([
     agentDetails(agentId),
     ...(agent.kind === 'working' && isReadable(agent.status)

@@ -13,7 +13,7 @@ const remote = vi.hoisted(() => ({
 }))
 vi.mock('./workspace.remote.js', () => remote)
 
-const { readInitial } = await import('./initial-reads.js')
+const { readInitial, warmAgent } = await import('./initial-reads.js')
 
 const MAIN = { agentId: 'main', kind: 'working', status: 'active', slug: 'assistant' }
 const MEMORY = { agentId: 'memory', kind: 'dedicated', status: 'active' }
@@ -67,6 +67,16 @@ describe('readInitial', () => {
     expect(result).toMatchObject({ agentId: 'main', transcript: { value: 'openingTranscript' } })
   })
 
+  test('streams the main agent once a slow registry names it', async () => {
+    remote.workspace.mockImplementation(() => later({ agents: [MAIN] }, 1_000))
+    const { result, ms } = await timed(readInitial(undefined))
+    expect(ms).toBe(500)
+    expect(result.agentId).toBeUndefined()
+    if (!result.transcript || !('arriving' in result.transcript)) throw new Error('not streamed')
+    await expect(result.transcript.arriving).resolves.toBe('openingTranscript')
+    expect(remote.openingTranscript).toHaveBeenCalledWith('main')
+  })
+
   test('never waits for unread counts, and streams them instead', async () => {
     remote.unreadCounts.mockImplementation(() => later({ main: 2 }, 1_000))
     const { result, ms } = await timed(readInitial('main'))
@@ -100,5 +110,17 @@ describe('readInitial', () => {
     const { result } = await timed(readInitial(undefined))
     expect(result).toMatchObject({ missingProviders: { value: 'missingSeedProviders' } })
     expect(result.agentId).toBeUndefined()
+  })
+})
+
+describe('warmAgent', () => {
+  test('warms another agent, not the one already on screen', () => {
+    const other = { ...MAIN, agentId: 'other', slug: 'other' }
+    remote.workspace.mockReturnValue({ current: { agents: [MAIN, other] } })
+    warmAgent('main', undefined)
+    warmAgent('other', 'other')
+    expect(remote.agentDetails).not.toHaveBeenCalled()
+    warmAgent('other', undefined)
+    expect(remote.agentDetails).toHaveBeenCalledWith('other')
   })
 })

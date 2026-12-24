@@ -15,10 +15,10 @@ export type StreamedQuery<T> = {
 }
 
 export function createStreamedQuery<T>(
-  query: StreamedQuery<T> & Pick<RemoteQuery<T>, 'set'>,
+  open: () => StreamedQuery<T> & Pick<RemoteQuery<T>, 'set'>,
   first: Streamed<T>,
 ): StreamedQuery<T> {
-  if (!first) return query
+  if (!first) return open()
   if (!browser) {
     const ready = 'value' in first
     return {
@@ -26,15 +26,18 @@ export function createStreamedQuery<T>(
       error: undefined,
       loading: !ready,
       ready,
-      refresh: () => query.refresh(),
-      catch: (onrejected) => query.catch(onrejected),
+      refresh: () => open().refresh(),
+      catch: (onrejected) => open().catch(onrejected),
     }
   }
   if ('value' in first) {
+    const query = open()
     query.set(first.value)
     return query
   }
 
+  let opened: ReturnType<typeof open> | undefined
+  const query = () => (opened ??= open())
   let arriving = $state(true)
   const arrived = Promise.race([
     first.arriving,
@@ -44,27 +47,27 @@ export function createStreamedQuery<T>(
   ])
     .catch(() => undefined)
     .then((value) => {
-      if (arriving && value !== undefined && !query.ready) query.set(value)
+      if (arriving && value !== undefined && !query().ready) query().set(value)
       arriving = false
     })
 
   return {
     get current() {
-      return arriving ? undefined : query.current
+      return arriving ? undefined : query().current
     },
     get error() {
-      return arriving ? undefined : query.error
+      return arriving ? undefined : query().error
     },
     get loading() {
-      return arriving || query.loading
+      return arriving || query().loading
     },
     get ready() {
-      return !arriving && query.ready
+      return !arriving && query().ready
     },
     refresh() {
       arriving = false
-      return query.refresh()
+      return query().refresh()
     },
-    catch: (onrejected) => arrived.then(() => query.catch(onrejected)),
+    catch: (onrejected) => arrived.then(() => query().catch(onrejected)),
   }
 }

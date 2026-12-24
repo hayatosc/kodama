@@ -24,7 +24,6 @@
   import {
     agentDetails,
     agentVersions,
-    catalog,
     createFirstAgent,
     downloadArtifact,
     readNotifications,
@@ -148,12 +147,14 @@
     selected?.kind === 'dedicated' && isReadable(selected.status) ? reads.reports : undefined,
   )
   const reportHistory = $derived(memoryTranscript(reports?.current, Boolean(reports?.error)))
-  let shownAgentId = untrack(() => currentAgentId ?? initial.agentId)
+  let shownAgentId = untrack(() => currentAgentId)
   watch(
     () => currentAgentId,
     (agentId) => {
       if (!agentId || agentId === shownAgentId) return
+      const firstShown = shownAgentId === undefined && agentId === reads.openedAgentId
       shownAgentId = agentId
+      if (firstShown) return
       if (details?.ready) void detailReads.refresh(agentId)
       if (approvals?.ready) void readAgain(approvals)
       if (operations?.ready) void readAgain(operations)
@@ -195,9 +196,8 @@
   )
   useMount(() => () => live.dispose())
 
-  const openedAgentId = untrack(() => initial.agentId)
   const opening = $derived(
-    readable && readable === openedAgentId ? reads.transcript(readable).current : undefined,
+    readable && readable === reads.openedAgentId ? reads.transcript(readable).current : undefined,
   )
   const received = $derived(
     reports ? reportHistory : currentAgentId ? live.live(currentAgentId) : emptyLive(),
@@ -458,7 +458,10 @@
     live,
     beforeSend: async (agentId) => {
       if (!editors.has(agentId)) {
-        await Promise.all([agentDetails(agentId), catalog()])
+        await Promise.all([
+          reads.details(agentId).catch(() => undefined),
+          tools.catch(() => undefined),
+        ])
         await tick()
       }
       const editor = editors.get(agentId)
