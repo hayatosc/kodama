@@ -1,10 +1,11 @@
-import { env, exports } from 'cloudflare:workers'
+import { exports } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../lib/uuid.ts'
 import { agentService, management, seedOnce } from '../testing/management.ts'
 import { auditByOpId } from './audit.service.ts'
 import {
   ensureMainAgent,
+  isMainAgent,
   mainAgentRow,
   mainAgentState,
   resolveMainAgent,
@@ -49,11 +50,14 @@ describe('main agent identity', () => {
     expect(
       (await exports.default.listAgents()).filter((agent) => agent.slug === 'assistant'),
     ).toHaveLength(1)
+    expect(await isMainAgent(management, main, Date.now())).toBe(true)
     await agentService().pauseAgent(main)
     expect(await resolveMainAgent(management, Date.now())).toBe(main)
+    expect(await isMainAgent(management, main, Date.now())).toBe(false)
     await agentService().resumeAgent(main)
     await agentService().archiveAgent(main)
     expect(await resolveMainAgent(management, Date.now())).toBe(main)
+    expect(await isMainAgent(management, main, Date.now())).toBe(false)
     await agentService().restoreAgent(main)
   })
 

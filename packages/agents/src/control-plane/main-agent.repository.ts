@@ -1,5 +1,6 @@
 import type { ManagementDb } from './db.ts'
 import type { MainAgentState } from '../protocol.ts'
+import { prepareQuery } from '../lib/reylo.ts'
 import { auditByOpId } from './audit.service.ts'
 import { queries } from './queries/index.ts'
 import { findAgentById } from './registry.repository.ts'
@@ -56,14 +57,20 @@ export async function isMainAgent(
   agentId: string,
   now: number,
 ): Promise<boolean> {
-  const row = await mainAgentRow(db)
-  if (row === undefined || row.agentId !== agentId) {
+  let row = await queries.getMainAgentPermission.run(db, { agentId })
+  if (row === null) {
     await ensureMainAgent(db, now)
+    row = await queries.getMainAgentPermission.run(db, { agentId })
   }
-  const current = await mainAgentRow(db)
-  if (current === undefined || current.agentId !== agentId) return false
-  const agent = await findAgentById(db, agentId)
-  return agent !== undefined && agent.kind === 'working' && agent.status === 'active'
+  return row !== null && row.kind === 'working' && row.status === 'active'
+}
+
+export function insertMainAgentIfAbsentStatement(
+  db: ManagementDb,
+  agentId: string,
+  updatedAt: number,
+): D1PreparedStatement {
+  return prepareQuery(db, queries.insertMainAgentIfAbsent, { agentId, updatedAt })
 }
 
 export async function setMainAgent(

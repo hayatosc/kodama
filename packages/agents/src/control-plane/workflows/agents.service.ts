@@ -23,7 +23,7 @@ import type {
 import { VersionSchema } from '../../validation.ts'
 import { auditByOpId, auditStatement } from '../audit.service.ts'
 import {
-  ensureMainAgent,
+  insertMainAgentIfAbsentStatement,
   isMainAgent,
   mainAgentState,
   setMainAgent,
@@ -48,8 +48,6 @@ import {
 } from '../registry.repository.ts'
 import { agentRow, listAgentRows, resolveAgentRef, summaryOf } from '../registry.service.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
-import { queries } from '../queries/index.ts'
-import { prepareQuery } from '../../lib/reylo.ts'
 import { syncObject } from './lifecycle.service.ts'
 import {
   reportApplied,
@@ -183,7 +181,6 @@ export async function createAgent(
   approvedMcp?: string[],
 ): Promise<AgentSummary> {
   const opId = seed ? 'agent.create:installation:seed' : `agent.create:${request.requestId}`
-  if (seed) await ensureMainAgent(call.db, call.now)
   const earlier = await auditByOpId(call.db, opId)
   if (earlier !== undefined) {
     const existing = await agentRow(call.db, earlier.targetId)
@@ -238,14 +235,7 @@ export async function createAgent(
           ...(approvedMcp?.length ? { approvedMcp } : {}),
         },
       }),
-      ...(seed
-        ? [
-            prepareQuery(call.db, queries.insertMainAgentIfAbsent, {
-              agentId,
-              updatedAt: call.now,
-            }),
-          ]
-        : []),
+      ...(seed ? [insertMainAgentIfAbsentStatement(call.db, agentId, call.now)] : []),
     ])
   } catch (error) {
     if (!isConstraintError(error)) throw error

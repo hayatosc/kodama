@@ -1,4 +1,5 @@
 import getMainAgent from './get_main_agent.sql'
+import getMainAgentPermission from './get_main_agent_permission.sql'
 import insertMainAgentIfAbsent from './insert_main_agent_if_absent.sql'
 import updateMainAgent from './update_main_agent.sql'
 import insertMainAgentInitial from './insert_main_agent_initial.sql'
@@ -173,6 +174,7 @@ export const queries = {
   updateStopAttempted,
   updateUsageIngestion,
   getMainAgent,
+  getMainAgentPermission,
   insertMainAgentIfAbsent,
   updateMainAgent,
   insertMainAgentInitial,

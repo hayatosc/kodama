@@ -322,7 +322,7 @@
     {/if}
 
     <div class="flex flex-wrap gap-2">
-      {#if agent.kind === 'working' && registryRows && !isMain}
+      {#if canMakeMain}
         <Button size="sm" variant="secondary" disabled={mainSaving} onclick={() => void makeMain()}>
           メインに設定
         </Button>

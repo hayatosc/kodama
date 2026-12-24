@@ -696,13 +696,11 @@
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
   />
-{:else if registry.current && !mainAgentId}
+{:else if
+  registry.current && !mainAgentId && routeAgentId === undefined && routeWorkspaceId === undefined
+}
   <WorkspaceEmptyStates
-    mode={
-      summaries.some((agent) => agent.kind === 'working' && isListed(agent))
-        ? 'choose-main'
-        : 'onboarding'
-    }
+    mode={summaries.length > 0 ? 'choose-main' : 'onboarding'}
     missingProviders={firstAgent.current}
     seedError={Boolean(firstAgent.error)}
     {creatingFirst}
