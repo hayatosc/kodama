@@ -738,9 +738,11 @@
     onretryseed={() => void seedReads.refresh()}
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
-    mainMissing={mainAgentId === undefined}
+    mainMissing={agentRoute.mainMissing}
     onopenmain={() =>
-      mainAgentId === undefined ? void openSettings({ section: 'agents' }) : choose(mainAgentId)
+      agentRoute.recovery === 'settings'
+        ? void openSettings({ section: 'agents' })
+        : choose(mainAgentId)
     }
   />
 {:else if routeWorkspaceId !== undefined}
