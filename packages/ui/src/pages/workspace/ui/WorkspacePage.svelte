@@ -128,8 +128,16 @@
     }
   }
 
+  const memberProfiles = $derived(
+    (registry.current?.agents ?? []).map((agent) => ({
+      agentId: agent.agentId,
+      displayName: agent.displayName,
+      ...(agent.avatar === undefined ? {} : { avatar: agent.avatar }),
+      status: agent.status,
+    })),
+  )
   const liveWorkspaces = $derived(
-    mergeWorkspaceLists(registry.current?.workspaces ?? [], workspaceOverrides),
+    mergeWorkspaceLists(registry.current?.workspaces ?? [], workspaceOverrides, memberProfiles),
   )
 
   function upsertWorkspace(summary: WorkspaceSummary): void {
@@ -137,6 +145,7 @@
       workspaceOverrides,
       summary,
       registry.current?.workspaces ?? [],
+      memberProfiles,
     )
   }
 
@@ -246,7 +255,11 @@
       getWorkspaceId: () => routeWorkspaceId,
       onWorkspaceEvent: (event) => {
         if (event.type === 'list') {
-          workspaceOverrides = replaceWorkspaceOverrides(workspaceOverrides, event.workspaces)
+          workspaceOverrides = replaceWorkspaceOverrides(
+            workspaceOverrides,
+            event.workspaces,
+            memberProfiles,
+          )
           return
         }
         if (event.type === 'summary') {

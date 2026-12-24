@@ -231,11 +231,11 @@ async function executeShortReplyTool(
   turnId: string,
   call: ToolCall,
 ): Promise<string> {
-  const current = toolSettings(deps.storage) ?? settings
   const workspace = deps.env.AGENTS.getByName(workspaceObjectName(workspaceId))
   if (!(await workspace.workspaceTurnEligible(turnId, agentId))) {
     throw new Error('workspace_turn_inactive')
   }
+  const current = toolSettings(deps.storage) ?? settings
   if (call.name === 'memory_search') {
     if (!shortReplyToolAllowed(current, 'memory_search')) throw new Error('tool_disabled')
     const query = stringArgument(call.arguments, 'query')
@@ -250,6 +250,9 @@ async function executeShortReplyTool(
     )
       .filter((record) => record.kind !== 'task')
       .slice(0, 10)
+    if (!(await workspace.workspaceTurnEligible(turnId, agentId))) {
+      throw new Error('workspace_turn_inactive')
+    }
     return boundedToolResult(
       records.length === 0
         ? 'No matching memory.'
@@ -268,6 +271,9 @@ async function executeShortReplyTool(
       ? await useSkill(memoryDb(deps.env.MEMORY_DB), agentId, name, Date.now())
       : undefined
     if (body === undefined) throw new Error(`No skill named ${name}`)
+    if (!(await workspace.workspaceTurnEligible(turnId, agentId))) {
+      throw new Error('workspace_turn_inactive')
+    }
     return boundedToolResult(skillText(body, offset))
   }
   throw new Error(`tool_not_available: ${call.name}`)
@@ -374,6 +380,9 @@ export async function runWorkspaceReply(
   for (let step = 0; step < MAX_TOOL_STEPS; step++) {
     if (signal.aborted) return { text: '', stopReason: 'aborted' }
     assertAllowed(deps.refusal)
+    if (!(await workspace.workspaceTurnEligible(request.turnId, agentId))) {
+      return { text: '', stopReason: 'aborted' }
+    }
     const response = await completeReply(models, model, context, signal, onDelta)
     if (response.stopReason === 'error' || response.stopReason === 'aborted') {
       return {
@@ -395,6 +404,7 @@ export async function runWorkspaceReply(
     context.messages.push(response)
     const allowed = toolCalls.slice(0, MAX_TOOL_CALLS_PER_STEP)
     const overflow = toolCalls.slice(MAX_TOOL_CALLS_PER_STEP)
+    let turnInactive = false
     for (const call of allowed) {
       let output: string
       let isError = false
@@ -408,6 +418,10 @@ export async function runWorkspaceReply(
           call,
         )
       } catch (error) {
+        if (error instanceof Error && error.message === 'workspace_turn_inactive') {
+          turnInactive = true
+          break
+        }
         output = errorText(error)
         isError = true
       }
@@ -421,6 +435,7 @@ export async function runWorkspaceReply(
       }
       context.messages.push(result)
     }
+    if (turnInactive) return { text: '', stopReason: 'aborted' }
     for (const call of overflow) {
       const result: ToolResultMessage = {
         role: 'toolResult',
