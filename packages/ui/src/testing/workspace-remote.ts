@@ -174,12 +174,32 @@ export const workspaceMemories = fn(() => ({
 }))
 export const mutateWorkspaceMemory = fn(async () => ({ status: 'applied' as const }))
 
-export const openWorkspaceMemorySource = fn(async () => ({
-  available: true,
-  quote: '企業向け専用製品は対象外です。',
-  conversationName: 'research とのDM',
-  seq: 1,
-  messageId: 'mem-source-1',
-}))
+export const openWorkspaceMemorySource = fn(async ({ memoryId }: { memoryId: string }) => {
+  if (memoryId === 'mem-agent-1') {
+    return {
+      available: true,
+      quote: '企業向け専用製品は対象外です。',
+      conversationName: 'research とのDM',
+      seq: 3,
+      messageId: 'mem-agent-source',
+    }
+  }
+  if (memoryId === 'mem-shared-1') {
+    return {
+      available: true,
+      quote: '全員が日本語で報告する。',
+      conversationName: '研究ルーム',
+      seq: 1,
+      messageId: 'mem-shared-source',
+    }
+  }
+  return {
+    available: true,
+    quote: 'この比較では企業向け専用製品を除外する。',
+    conversationName: '研究ルーム',
+    seq: 1,
+    messageId: 'mem-workspace-source',
+  }
+})
 
 export const loadWorkspaceMemories = fn(async () => ({ memories: [] }))
