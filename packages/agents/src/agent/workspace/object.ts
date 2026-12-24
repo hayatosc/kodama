@@ -7,7 +7,7 @@ import { managementDb } from '../../control-plane/db.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { projectWorkspaceDirectory } from '../../control-plane/workspace.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
-import { listRegistryAgents } from '../../control-plane/registry.repository.ts'
+import { listAgentStatuses } from '../../control-plane/consistency.repository.ts'
 import { errorText } from '../../lib/errors.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
@@ -34,6 +34,7 @@ import {
   stopWorkspaceTurns,
   updateWorkspace,
   workspaceHistory as readWorkspaceHistory,
+  workspaceMembersReplay,
   workspaceMessageById,
   workspaceProjectionPendingRevision,
   workspacePromptMessages,
@@ -86,6 +87,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       const db = await this.#local
       if (workspaceState(db) === undefined) return
       const recovered = recoverRunningWorkspaceTurns(db, Date.now())
+      for (const turn of recovered) await this.#abortMemberReply(turn.agentId, turn.turnId)
       const pending = activeWorkspaceTurns(db).some((turn) => turn.state === 'pending')
       if (recovered.length > 0 || workspaceProjectionPendingRevision(db) > 0) {
         try {
@@ -93,6 +95,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         } catch {
           await this.ctx.storage.setAlarm(Date.now() + PROJECTION_RETRY_MS)
         }
+      }
       }
       if (pending) await this.ctx.storage.setAlarm(Date.now())
     })
@@ -352,6 +355,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async workspaceState(): Promise<WorkspaceState> {
+    await this.#beforeMutation()
     const state = workspaceSnapshot(await this.#local)
     await this.#project(state)
     return state
@@ -362,6 +366,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const state = updateWorkspace(await this.#local, input, Date.now())
     await this.#project(state)
     return state
+  }
+
+  async workspaceMembersReplay(input: ChangeWorkspaceMembersInput): Promise<WorkspaceState | null> {
+    return workspaceMembersReplay(await this.#local, input) ?? null
   }
 
   async changeWorkspaceMembers(input: ChangeWorkspaceMembersInput): Promise<WorkspaceState> {
@@ -430,9 +438,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     else if (replyTargetAgentId !== null) targetAgentIds = [replyTargetAgentId]
     else {
       const active = new Set(
-        (
-          await listRegistryAgents(this.env.MANAGEMENT_DB, { kind: 'working', status: 'active' })
-        ).map((agent) => agent.agentId),
+        (await listAgentStatuses(this.env.MANAGEMENT_DB, state.memberIds))
+          .filter((row) => row.status === 'active')
+          .map((row) => row.agentId),
       )
       const eligible = state.memberIds.filter((agentId) => active.has(agentId))
       if (eligible.length === 1) {

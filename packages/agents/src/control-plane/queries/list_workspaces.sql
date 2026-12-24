@@ -20,8 +20,7 @@ SELECT
   w.updated_at AS updatedAt
 FROM workspaces w
 CROSS JOIN input
-WHERE w.status IN ('active', 'archived')
-  AND (input.status IS NULL OR w.status = input.status)
+WHERE (input.status IS NULL OR w.status = input.status OR (w.status = 'creating' AND input.status = 'active'))
   AND (input.query IS NULL OR instr(lower(w.name), lower(input.query)) > 0)
   AND (
     input.memberAgentId IS NULL

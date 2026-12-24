@@ -204,6 +204,15 @@ function replayRequest(db: LocalDb, requestId: string, kind: string, payloadHash
   return true
 }
 
+export function workspaceMembersReplay(
+  db: LocalDb,
+  input: ChangeWorkspaceMembersInput,
+): WorkspaceState | undefined {
+  const payloadHash = stableArgsJson({ memberIds: input.memberIds })
+  if (!replayRequest(db, input.requestId, 'members', payloadHash)) return undefined
+  return workspaceSnapshot(db)
+}
+
 export function assertActive(state: WorkspaceState): void {
   if (state.status !== 'active') {
     throw new Error(`workspace_unavailable: ${state.workspaceId} is ${state.status}`)
@@ -432,6 +441,9 @@ export function sendWorkspaceMessage(
   return db.transactionSync(() => {
     const replayed = sendReplay(db, input.requestId, input.payloadHash)
     if (replayed !== undefined) return replayed
+    if (queries.getWorkspaceRequest.runSync(db.sql, { requestId: input.requestId }) !== null) {
+      throw new TypeError('Request ID already used for a different workspace edit')
+    }
     const state = workspaceSnapshot(db)
     assertActive(state)
     for (const agentId of input.targetAgentIds) {
@@ -454,6 +466,12 @@ export function sendWorkspaceMessage(
       createdAt: input.createdAt,
     })
     if (messageRow === null) throw new Error('workspace_message_insert_failed')
+    queries.insertWorkspaceRequest.runSync(db.sql, {
+      requestId: input.requestId,
+      kind: 'send',
+      payloadHash: input.payloadHash,
+      createdAt: input.createdAt,
+    })
     const message = parseMessage(messageRow)
     const turns: WorkspaceTurnRecord[] = []
     for (const [index, agentId] of input.targetAgentIds.entries()) {
@@ -722,13 +740,16 @@ export function activeWorkspaceTurns(db: LocalDb): WorkspaceTurnRecord[] {
   return queries.listWorkspaceActiveTurns.runSync(db.sql).map(parseTurn)
 }
 
-export function recoverRunningWorkspaceTurns(db: LocalDb, now: number): string[] {
+export function recoverRunningWorkspaceTurns(
+  db: LocalDb,
+  now: number,
+): { turnId: string; agentId: string }[] {
   return db.transactionSync(() => {
-    const ids = queries.recoverRunningWorkspaceTurns
+    const recovered = queries.recoverRunningWorkspaceTurns
       .runSync(db.sql, { settledAt: now, error: 'workspace_turn_interrupted' })
-      .map((row) => row.turnId)
-    if (ids.length > 0) bumpRevision(db)
-    return ids
+      .map((row) => ({ turnId: row.turnId, agentId: row.agentId }))
+    if (recovered.length > 0) bumpRevision(db)
+    return recovered
   })
 }
 
@@ -774,4 +795,19 @@ export function resetWorkspaceTurnPartial(db: LocalDb, turnId: string): boolean 
     if (state.status !== 'active' || !state.memberIds.includes(turn.agentId)) return false
     return queries.clearWorkspaceTurnPartial.runSync(db.sql, { turnId }) !== null
   })
+||||||| c431f0b9
+export function recoverRunningWorkspaceTurns(db: LocalDb, now: number): string[] {
+  return queries.recoverRunningWorkspaceTurns
+    .runSync(db.sql, { settledAt: now, error: 'workspace_turn_interrupted' })
+    .map((row) => row.turnId)
+=======
+export function recoverRunningWorkspaceTurns(
+  db: LocalDb,
+  now: number,
+): { turnId: string; agentId: string }[] {
+  return queries.recoverRunningWorkspaceTurns.runSync(db.sql, {
+    settledAt: now,
+    error: 'workspace_turn_interrupted',
+  })
+>>>>>>> workspace/replies
 }
