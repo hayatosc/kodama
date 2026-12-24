@@ -853,7 +853,11 @@ describe('workspace messages and turns RPC', () => {
   it('stops only the target and first attempts of later slots in its round', async () => {
     const { first, second, workspace } = await setup('pair')
     const held = Promise.withResolvers<Response>()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      return await held.promise
+    })
     try {
       const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'stop-round-slots',
@@ -931,9 +935,11 @@ describe('workspace messages and turns RPC', () => {
   it('streams lightweight summaries and selected detail with ordered workspace frames', async () => {
     const { first, workspace } = await setup('pair')
     const held = Promise.withResolvers<Response>()
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(async () => await held.promise)
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      return await held.promise
+    })
     const summaryStream = await exports.default.subscribeWorkspace(workspace.workspaceId, {
       detail: false,
     })
@@ -1024,7 +1030,9 @@ describe('workspace messages and turns RPC', () => {
   it('streams real reply text deltas without tool arguments or thinking', async () => {
     const { first, workspace } = await setup('pair')
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       if (calls === 1) {
         return toolCallResponse({ name: 'memory_search', arguments: { query: 'missing' } })
@@ -1079,7 +1087,11 @@ describe('workspace messages and turns RPC', () => {
   it('replays partial text on reconnect and clears it when stopped', async () => {
     const { first, workspace } = await setup('pair')
     const held = Promise.withResolvers<Response>()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      return await held.promise
+    })
     const detailStream = await exports.default.subscribeWorkspace(workspace.workspaceId, {
       detail: true,
     })
@@ -1144,7 +1156,11 @@ describe('workspace messages and turns RPC', () => {
   it('streams directory summaries for new rooms and send, stop and read updates', async () => {
     const { first, workspace } = await setup('pair')
     const held = Promise.withResolvers<Response>()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      return await held.promise
+    })
     const directoryStream = await exports.default.subscribeWorkspaceDirectory()
     const directory = streamReader(directoryStream)
     try {
@@ -1333,9 +1349,11 @@ describe('workspace messages and turns RPC', () => {
     expect(sent.message.mentions).toEqual([second, first])
     await exports.default.stopWorkspace(workspace.workspaceId, {})
 
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(async () => textResponse('Agent reply'))
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      return textResponse('Agent reply')
+    })
     try {
       const thirdSend = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'routing-third',
@@ -1461,6 +1479,8 @@ describe('workspace messages and turns RPC', () => {
     let calls = 0
     const bodies: string[] = []
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       bodies.push(requestBody(init))
       return textResponse(calls === 1 ? 'First answer' : 'Second answer')
@@ -1484,7 +1504,9 @@ describe('workspace messages and turns RPC', () => {
           .map((message) => message.content),
       ).toEqual(['First answer', 'Second answer'])
       calls = 0
-      vi.mocked(fetch).mockImplementation(async () => {
+      vi.mocked(fetch).mockImplementation(async (_input, init) => {
+        const requestText = requestBody(init)
+        if (isMemoryAgentRequest(requestText)) return textResponse('')
         calls += 1
         if (calls === 1) return new Response('fail', { status: 500 })
         return textResponse('Recovered')
@@ -1511,7 +1533,9 @@ describe('workspace messages and turns RPC', () => {
   it('resumes pending round slots after eviction and fails the interrupted running slot', async () => {
     const { first, second, workspace } = await setup('pair')
     let calls = 0
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       return textResponse('Second after eviction')
     })
@@ -1552,7 +1576,11 @@ describe('workspace messages and turns RPC', () => {
   it('stops every remaining slot of the same round when stopping one turn', async () => {
     const { first, second, workspace } = await setup('pair')
     const held = Promise.withResolvers<Response>()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      return await held.promise
+    })
     try {
       const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'stop-round-send',
@@ -1588,7 +1616,11 @@ describe('workspace messages and turns RPC', () => {
   it('treats a delayed stop of an already settled turn as a no-op for retries', async () => {
     const { first, workspace } = await setup('pair')
     const held = Promise.withResolvers<Response>()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      return await held.promise
+    })
     try {
       const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'stale-stop-send',
@@ -1674,7 +1706,11 @@ describe('workspace messages and turns RPC', () => {
         }),
       ),
     ).toMatch(/agent_unavailable/)
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Agent post'))
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      return textResponse('Agent post')
+    })
     try {
       const posted = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'mixed-post',
@@ -1716,6 +1752,8 @@ describe('workspace messages and turns RPC', () => {
     const bodies: string[] = []
     let calls = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       bodies.push(requestBody(init))
       if (calls === 1) {
@@ -1793,7 +1831,9 @@ describe('workspace messages and turns RPC', () => {
     const first = await newAgentId()
     const second = await newAgentId()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       if (calls === 1) return textResponse('not-json')
       return textResponse('Fallback answer')
@@ -1831,6 +1871,8 @@ describe('workspace messages and turns RPC', () => {
 
     calls = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       if (calls === 1) {
         return await new Promise<Response>((_resolve, reject) => {
@@ -1875,6 +1917,8 @@ describe('workspace messages and turns RPC', () => {
     const bodies: string[] = []
     let calls = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       bodies.push(requestBody(init))
       return textResponse('Reply')
@@ -1927,7 +1971,9 @@ describe('workspace messages and turns RPC', () => {
     const second = await newAgentId()
     const selector = Promise.withResolvers<Response>()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       if (calls === 1) return await selector.promise
       return textResponse('Primary answer')
@@ -1980,7 +2026,9 @@ describe('workspace messages and turns RPC', () => {
     const third = await newAgentId()
     let calls = 0
     const optionalHeld = Promise.withResolvers<string>()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       if (calls === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
@@ -2128,7 +2176,9 @@ describe('workspace messages and turns RPC', () => {
     const second = await newAgentId()
     const third = await newAgentId()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       if (calls === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
@@ -2173,7 +2223,9 @@ describe('workspace messages and turns RPC', () => {
     const third = await newAgentId()
     const held = Promise.withResolvers<string>()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       if (calls === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
@@ -2227,7 +2279,9 @@ describe('workspace messages and turns RPC', () => {
     const held = Promise.withResolvers<string>()
     const selectorSpy = vi.spyOn(AgentObject.prototype, 'workspaceRoute')
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       return textResponse(await held.promise)
     })
@@ -2271,7 +2325,9 @@ describe('workspace messages and turns RPC', () => {
     const { second, workspace } = await setup('pair')
     const held = Promise.withResolvers<string>()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       return textResponse(await held.promise)
     })
@@ -2314,7 +2370,9 @@ describe('workspace messages and turns RPC', () => {
     const second = await newAgentId()
     const held = Promise.withResolvers<string>()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       if (calls === 1) return textResponse(await held.promise)
       return textResponse('Recovered answer')
@@ -2361,7 +2419,9 @@ describe('workspace messages and turns RPC', () => {
     const third = await newAgentId()
     const held = Promise.withResolvers<string>()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       if (calls === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
@@ -2457,7 +2517,9 @@ it('continues a route when a departed candidate leaves another valid candidate',
   const second = await newAgentId()
   let calls = 0
   const selector = Promise.withResolvers<Response>()
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    const requestText = requestBody(init)
+    if (isMemoryAgentRequest(requestText)) return textResponse('')
     calls += 1
     if (calls === 1) return await selector.promise
     return textResponse('Remaining answer')

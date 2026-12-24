@@ -7,7 +7,13 @@ import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb, parseScope } from '../../memory/store/db.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
 import { renderAlwaysLoaded } from '../../memory/working/always-loaded.service.ts'
-import { requestBody, textResponse, toolCallResponse, toolOutputs } from '../../testing/model.ts'
+import {
+  isMemoryAgentRequest,
+  requestBody,
+  textResponse,
+  toolCallResponse,
+  toolOutputs,
+} from '../../testing/model.ts'
 import { newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { waitForAnswer } from '../../testing/rpc.ts'
 import { listAllUsage } from '../../testing/test-db.repository.ts'
@@ -104,6 +110,8 @@ describe('workspace short replies', () => {
     await seedSkill(first)
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       return textResponse('Research answer')
     })
@@ -187,6 +195,8 @@ describe('workspace short replies', () => {
     }
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       const body = requestBody(init)
       bodies.push(body)
       if (bodies.length === 1) {
@@ -251,6 +261,8 @@ describe('workspace short replies', () => {
     }
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       return textResponse('Scoped answer')
     })
@@ -290,6 +302,8 @@ describe('workspace short replies', () => {
     await seedSkill(member)
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       const body = requestBody(init)
       bodies.push(body)
       if (bodies.length === 1) {
@@ -342,6 +356,8 @@ describe('workspace short replies', () => {
     await seedSkill(member)
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       if (bodies.length === 1) return textResponse('DM answer')
       if (bodies.length === 2) return textResponse('Other room answer')
@@ -402,6 +418,8 @@ describe('workspace short replies', () => {
     const signals: AbortSignal[] = []
     let calls = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       const signal = init?.signal
       if (signal !== undefined && signal !== null) signals.push(signal)
@@ -445,7 +463,9 @@ describe('workspace short replies', () => {
     const second = await newAgentId()
     const replies = trackReplies()
     const late = deferredFetch()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       late.entered.resolve()
       return await late.response.promise
     })
@@ -484,7 +504,9 @@ describe('workspace short replies', () => {
     const paused = deferredFetch()
     const archived = deferredFetch()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       if (calls === 1) {
         paused.entered.resolve()
@@ -538,7 +560,9 @@ describe('workspace short replies', () => {
     const member = await newAgentId()
     const held = Promise.withResolvers<string>()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       return textResponse(await held.promise)
     })
@@ -572,7 +596,9 @@ describe('workspace short replies', () => {
   it('fails interrupted running turns on eviction without re-billing and reprojects', async () => {
     const member = await newAgentId()
     const calls = vi.fn()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls()
       return textResponse('Unexpected')
     })
@@ -623,6 +649,8 @@ describe('workspace short replies', () => {
     let startedBeforeFirstFinished = false
     let firstResolved = false
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       if (bodies.length === 1) return textResponse(await first.promise)
       if (!firstResolved) startedBeforeFirstFinished = true
@@ -665,6 +693,8 @@ describe('workspace short replies', () => {
     const second = await newAgentId()
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       if (bodies.length === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
