@@ -342,6 +342,7 @@ export async function runWorkspaceReply(
   const applied = await appliedSettings(deps.storage)
   if (applied === undefined) throw new Error('agent_settings_unavailable')
   const settings = toolSettings(deps.storage) ?? applied
+  const initialSharedSpaces = [...settings.sharedSpaces]
   const local = await deps.local()
   const models = replyModels(deps, local, agentId, request.actorKind)
   const model = models.getModel(settings.model.provider, settings.model.modelId)
@@ -381,6 +382,10 @@ export async function runWorkspaceReply(
     if (signal.aborted) return { text: '', stopReason: 'aborted' }
     assertAllowed(deps.refusal)
     if (!(await workspace.workspaceTurnEligible(request.turnId, agentId))) {
+      return { text: '', stopReason: 'aborted' }
+    }
+    const latestSettings = toolSettings(deps.storage) ?? settings
+    if (initialSharedSpaces.some((space) => !latestSettings.sharedSpaces.includes(space))) {
       return { text: '', stopReason: 'aborted' }
     }
     const response = await completeReply(models, model, context, signal, onDelta)

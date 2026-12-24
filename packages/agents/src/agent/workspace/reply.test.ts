@@ -248,7 +248,7 @@ describe('workspace short replies', () => {
     expect(bodies).toHaveLength(1)
   })
 
-  it('applies shared space revocation before running a short reply tool', async () => {
+  it('aborts before the next provider call when shared access narrows', async () => {
     const member = await newAgentId()
     await updateSettings(member, { sharedSpaces: ['global'] })
     const now = Date.now()
@@ -281,8 +281,7 @@ describe('workspace short replies', () => {
         await updateSettings(member, { sharedSpaces: [] })
         return toolCallResponse({ name: 'memory_search', arguments: { query: 'SHARED_SECRET' } })
       }
-      expect(toolOutputs(body).join('\n')).not.toContain('SHARED_SECRET')
-      return textResponse('Revoked answer')
+      return textResponse('Unexpected second provider call')
     })
     const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: 'revoke-send',
@@ -291,8 +290,15 @@ describe('workspace short replies', () => {
     })
     const turn = sent.turns[0]
     if (turn === undefined) throw new Error('Missing turn')
-    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
-    expect(bodies).toHaveLength(2)
+    await expect
+      .poll(
+        async () =>
+          (await exports.default.workspaceTimeline(workspace.workspaceId)).turns[0]?.state,
+        { timeout: 10_000 },
+      )
+      .toBe('failed')
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toContain('SHARED_SECRET: keep citations brief.')
   })
 
   it('allows only memory_search and skill_read lookups and deduplicates replayed sends', async () => {
