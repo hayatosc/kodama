@@ -535,3 +535,87 @@ describe('workspace operator memories', () => {
     expect(removed).toEqual({ available: false })
   })
 })
+
+it('replays a concurrent operator receipt race deterministically', async () => {
+  const research = await newAgentId()
+  const workspace = await exports.default.createWorkspace({
+    requestId: 'receipt-race-create',
+    name: 'Receipt Race Room',
+    memberIds: [research],
+  })
+  const db = memoryDb(env.MEMORY_DB)
+  const now = Date.now()
+  const seeded = await applyOperation(
+    db,
+    { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now },
+    {
+      type: 'write',
+      record: {
+        scope: parseScope(`workspace:${workspace.workspaceId}`),
+        kind: 'fact',
+        content: 'Receipt race seed',
+        origin: 'extraction',
+        sourceKind: 'workspace',
+        sourceAgentId: workspace.workspaceId,
+        observedAt: now,
+      },
+    },
+  )
+  if (seeded.status !== 'applied') throw new Error('seed failed')
+  const old = await findMemoryRecordById(db, seeded.recordId)
+  if (old === undefined) throw new Error('Missing seed')
+  const started = Promise.withResolvers<void>()
+  const releaseFirst = Promise.withResolvers<void>()
+  const releaseSecond = Promise.withResolvers<void>()
+  let entered = 0
+  const operatorContext = (hash: string, gate: Promise<void>) => ({
+    opId: `${workspace.workspaceId}:receipt-race`,
+    jobId: `operator:${workspace.workspaceId}`,
+    runId: 'receipt-race',
+    actor: 'operator',
+    now,
+    operatorRequest: {
+      workspaceId: workspace.workspaceId,
+      requestId: 'receipt-race',
+      payloadHash: hash,
+    },
+    beforeBatch: () => {
+      entered += 1
+      if (entered === 2) started.resolve()
+      return gate
+    },
+  })
+  const operation = (content: string) => ({
+    type: 'supersede' as const,
+    oldId: old.id,
+    oldRevision: old.revision,
+    record: {
+      scope: old.scope,
+      kind: old.kind,
+      content,
+      origin: old.origin,
+      sourceKind: 'workspace' as const,
+      sourceAgentId: old.sourceAgentId,
+      sourceMeta: old.sourceMeta ?? undefined,
+      operatorEdit: true,
+      observedAt: now,
+    },
+  })
+  const first = applyOperation(
+    db,
+    operatorContext('hash-a', releaseFirst.promise),
+    operation('Receipt A'),
+  )
+  const second = applyOperation(
+    db,
+    operatorContext('hash-b', releaseSecond.promise),
+    operation('Receipt B'),
+  )
+  await started.promise
+  releaseFirst.resolve()
+  const winner = await first
+  expect(winner.status).toBe('applied')
+  releaseSecond.resolve()
+  const loser = await second
+  expect(loser).toMatchObject({ status: 'conflict', reason: 'request_conflict', replayed: true })
+})
