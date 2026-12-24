@@ -36,7 +36,6 @@
     readNotifications,
     resolveApproval,
     saveSettings,
-    waitingWorkspaces,
     workspace,
   } from '../api/workspace.remote.js'
   import { resolveAgentRoute } from '../model/agent-route.js'
@@ -56,6 +55,7 @@
     toolRows,
   } from '../model/connect.js'
   import { createAgentEventStream } from '../model/event-stream.svelte.js'
+  import { handoffRequestBatches } from '../model/handoff-requests.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
@@ -66,6 +66,7 @@
     mergeWorkspaceLists,
     replaceWorkspaceOverrides,
     upsertWorkspaceOverride,
+    waitingWorkspacesFromSummaries,
   } from '../model/workspace-list.js'
   import HandoffCards from './HandoffCards.svelte'
   import Transcript from './Transcript.svelte'
@@ -111,16 +112,6 @@
   let pinnedWorkspaces = $state<Record<string, boolean>>({})
   let createWorkspaceOpen = $state(false)
   let waitingOpen = $state(false)
-  const waitingList = waitingWorkspaces()
-  const waitingWorking = $derived(
-    waitingList.current?.workspaces.filter((item) => item.working).length ?? 0,
-  )
-  const waitingUnread = $derived(
-    waitingList.current?.workspaces.reduce((total, item) => {
-      const summary = liveWorkspaces.find((workspace) => workspace.workspaceId === item.workspaceId)
-      return total + (summary?.unreadCount ?? 0)
-    }, 0) ?? 0,
-  )
   let pinsLoaded = false
   function loadWorkspacePins(): void {
     if (pinsLoaded) return
@@ -159,6 +150,11 @@
   )
   const liveWorkspaces = $derived(
     mergeWorkspaceLists(registry.current?.workspaces ?? [], workspaceOverrides, memberProfiles),
+  )
+  const waitingRooms = $derived(waitingWorkspacesFromSummaries(liveWorkspaces))
+  const waitingWorking = $derived(waitingRooms.filter((workspace) => workspace.working).length)
+  const waitingUnread = $derived(
+    waitingRooms.reduce((total, workspace) => total + workspace.unreadCount, 0),
   )
 
   function upsertWorkspace(summary: WorkspaceSummary): void {
@@ -320,7 +316,7 @@
   const currentTranscript = $derived(
     reports ? reportHistory : currentAgentId ? live.live(currentAgentId) : undefined,
   )
-  const handoffRequestIds = $derived(
+  const handoffRequestKey = $derived(
     currentTranscript
       ? [
           ...new Set(
@@ -331,31 +327,36 @@
               )
               .map((item) => item.requestId),
           ),
-        ]
-      : [],
+        ].join('\u0000')
+      : '',
+  )
+  const handoffRequestIds = $derived(
+    handoffRequestKey.length === 0 ? [] : handoffRequestKey.split('\u0000'),
   )
   const handoffRevision = $derived(
     currentTranscript
-      ? transcriptItems(currentTranscript).length * 1000 +
-          (currentTranscript.running ? 1 : 0) +
-          (currentTranscript.draft?.length ?? 0)
+      ? transcriptItems(currentTranscript).length * 1000 + (currentTranscript.running ? 1 : 0)
       : 0,
   )
-  const handoffQuery = $derived(
-    currentAgentId && handoffRequestIds.length > 0
-      ? handoffsForRequests({
-          agentId: currentAgentId,
-          requestIds: handoffRequestIds,
-          revision: handoffRevision,
-        })
-      : undefined,
+  const handoffQueries = $derived(
+    currentAgentId
+      ? handoffRequestBatches(handoffRequestIds).map((requestIds) =>
+          handoffsForRequests({
+            agentId: currentAgentId,
+            requestIds,
+            revision: handoffRevision,
+          }),
+        )
+      : [],
   )
   const handoffGroups = $derived.by(() => {
     const groups = new SvelteMap<string, import('@kodama/agents/protocol').HandoffView[]>()
-    for (const handoff of handoffQuery?.current ?? []) {
-      const group = groups.get(handoff.sourceRequestId) ?? []
-      group.push(handoff)
-      groups.set(handoff.sourceRequestId, group)
+    for (const query of handoffQueries) {
+      for (const handoff of query.current ?? []) {
+        const group = groups.get(handoff.sourceRequestId) ?? []
+        group.push(handoff)
+        groups.set(handoff.sourceRequestId, group)
+      }
     }
     return groups
   })
@@ -872,48 +873,33 @@
             variant="ghost"
             onclick={() => {
               waitingOpen = !waitingOpen
-              if (waitingOpen) void waitingList.refresh()
             }}
           >
-            待ち一覧{waitingList.current
-              ? `（返信中 ${waitingWorking}・未読 ${waitingUnread}）`
-              : ''}
+            待ち一覧（返信中 {waitingWorking}・未読 {waitingUnread}）
           </Button>
         </div>
         {#if waitingOpen}
-          <section class="mb-3 rounded-2xl border bg-card p-3 text-sm" aria-label="待ち一覧">
-            {#if waitingList.error}
-              <div class="flex items-center justify-between gap-2">
-                <p class="text-muted-foreground">待ち一覧を取得できませんでした。</p>
-                <Button size="sm" variant="secondary" onclick={() => void waitingList.refresh()}>
-                  再読み込み
-                </Button>
-              </div>
-            {:else if !waitingList.current}
-              <p class="text-muted-foreground">待ち一覧を読み込み中…</p>
-            {:else if waitingList.current.workspaces.length}
+          <section
+            class="mb-3 max-h-56 overflow-y-auto rounded-2xl border bg-card p-3 text-sm"
+            aria-label="待ち一覧"
+          >
+            {#if waitingRooms.length}
               <ul class="flex flex-col gap-2">
-                {#each waitingList.current.workspaces as item (item.workspaceId)}
+                {#each waitingRooms as workspace (workspace.workspaceId)}
                   <li class="flex items-start justify-between gap-2">
-                    <span>
-                      <span class="font-semibold">{item.name}</span>
-                      {#if item.goals}
-                        <span class="block text-xs text-muted-foreground">{item.goals}</span>
-                      {/if}
+                    <span class="min-w-0">
+                      <span class="block font-semibold wrap-break-word">{workspace.name}</span>
                       <span class="mt-1 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
-                        {#if item.working}<span>返信中</span>{/if}
-                        {const unread = $derived(
-                          liveWorkspaces.find(
-                            (workspace) => workspace.workspaceId === item.workspaceId,
-                          )?.unreadCount ?? 0,
-                        )}
-                        {#if unread > 0}<span>未読 {unread}</span>{/if}
+                        {#if workspace.working}<span>返信中</span>{/if}
+                        {#if workspace.unreadCount > 0}
+                          <span>未読 {workspace.unreadCount}</span>
+                        {/if}
                       </span>
                     </span>
                     <button
                       type="button"
                       class="shrink-0 text-primary underline"
-                      onclick={() => chooseWorkspace(item.workspaceId)}
+                      onclick={() => chooseWorkspace(workspace.workspaceId)}
                     >
                       開く
                     </button>
@@ -935,7 +921,9 @@
         workspaces={liveWorkspaces}
         {handoffGroups}
         HandoffComponent={HandoffCards}
-        onhandoffchanged={() => handoffQuery?.refresh()}
+        onhandoffchanged={async () => {
+          await Promise.all(handoffQueries.map((query) => query.refresh()))
+        }}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}
         decisions={approvals?.current?.decisions}

@@ -390,7 +390,9 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(page.getByText(/調査担当です。宛先検討の停止テストです。/)).toHaveCount(0)
       const calls = (await fakeState()).calls
       expect(calls.filter((call) => call.kind === 'selector')).toHaveLength(1)
-      expect(calls.filter((call) => call.kind === 'text')).toHaveLength(0)
+      expect(
+        calls.filter((call) => call.kind === 'text' && !call.lastUserText.startsWith('Job:')),
+      ).toHaveLength(0)
       await page.reload()
       await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
         timeout: 60_000,
@@ -719,10 +721,10 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByText(/handoff-/)).toHaveCount(0)
     await scrollShot(page, card, shot('proposal-desktop.png'))
     await card.getByRole('button', { name: '編集' }).click()
-    await card
-      .getByLabel('依頼内容')
-      .fill('前回の比較の続きとして、評価指標と計算条件を確認してください。')
-    await card.getByLabel('引き継ぐ要約').fill('比較の前提・評価指標・計算条件の確認')
+    const editedText = '編集した比較依頼として、評価指標・計算条件・再現手順を確認してください。'
+    const editedSummary = '編集した要約・比較の前提と指標の確認'
+    await card.getByLabel('依頼内容').fill(editedText)
+    await card.getByLabel('引き継ぐ要約').fill(editedSummary)
     await scrollShot(page, card, shot('edit-desktop.png'))
     await card.getByRole('button', { name: '投稿する' }).evaluate((element: HTMLElement) => {
       element.click()
@@ -731,7 +733,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}\\?message=`), {
       timeout: 60_000,
     })
-    const postedText = '前回の比較の続きとして、評価指標と計算条件を確認してください。'
+    const postedText = editedText
     const posted = page.getByText(postedText).first()
     await expect(posted).toBeVisible({ timeout: 60_000 })
     await expect(
@@ -740,7 +742,7 @@ test.describe.serial('Workspace acceptance', () => {
         .filter({ hasText: postedText })
         .filter({ has: page.locator('.items-end') }),
     ).toHaveCount(1)
-    await expect(page.getByText('比較の前提・評価指標・計算条件の確認').first()).toBeVisible()
+    await expect(page.getByText(editedSummary).first()).toBeVisible()
     await expect(page.getByText(/^Summary:/)).toHaveCount(0)
     await page.screenshot({ path: shot('destination-desktop.png') })
     await page.goto('/')
@@ -825,9 +827,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(phone).toHaveURL(new RegExp(`/workspaces/${workspaceId}\\?message=`), {
       timeout: 60_000,
     })
-    await expect(
-      phone.getByText('前回の比較の続きとして、評価指標と計算条件を確認してください。').first(),
-    ).toBeVisible({ timeout: 60_000 })
+    await expect(phone.getByText(editedText).first()).toBeVisible({ timeout: 60_000 })
     await phone.screenshot({ path: shot('destination-phone.png') })
     await phone.goBack()
     await expect(

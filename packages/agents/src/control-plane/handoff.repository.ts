@@ -98,7 +98,6 @@ export async function listHandoffsBySourceRequests(
   const rows = await queries.listHandoffsBySourceRequests.run(db, {
     sourceAgentId,
     requestIdsJson: JSON.stringify(requestIds),
-    limit: 200,
   })
   return rows.map(parseRow)
 }

@@ -264,7 +264,3 @@ export const retryHandoff = fn(async () => ({
   resultMessageId: 'm1',
   destinationLink: `/workspaces/${workspaceId}?message=m1`,
 }))
-export const waitingWorkspaces = fn(() => ({
-  current: { workspaces: [] },
-  refresh: fn(async () => undefined),
-}))

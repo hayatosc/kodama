@@ -3,6 +3,7 @@ import {
   mergeWorkspaceLists,
   replaceWorkspaceOverrides,
   upsertWorkspaceOverride,
+  waitingWorkspacesFromSummaries,
 } from './workspace-list.js'
 import type { WorkspaceMemberView, WorkspaceSummary } from '@kodama/agents/protocol'
 
@@ -90,5 +91,31 @@ describe('workspace sidebar summaries', () => {
       [member('Renamed')],
     )
     expect(result[old.workspaceId]?.members[0]?.displayName).toBe('Renamed')
+  })
+})
+
+describe('waiting workspaces from live summaries', () => {
+  test('keeps more than ten waiting rooms and updates when work finishes', () => {
+    const summaries = Array.from({ length: 11 }, (_, index) => ({
+      workspaceId: `w-${index + 1}`,
+      name: `ルーム${index + 1}`,
+      status: 'active' as const,
+      members: [],
+      revision: 1,
+      lastMessageSeq: index + 1,
+      unreadCount: 0,
+      working: true,
+      createdAt: 1,
+      updatedAt: 1,
+    }))
+    const waiting = waitingWorkspacesFromSummaries(summaries)
+    expect(waiting).toHaveLength(11)
+    expect(waiting.at(-1)?.workspaceId).toBe('w-11')
+    const finished = summaries.map((item) =>
+      item.workspaceId === 'w-11' ? { ...item, working: false, unreadCount: 0 } : item,
+    )
+    expect(waitingWorkspacesFromSummaries(finished)).toHaveLength(10)
+    const unread = summaries.map((item) => ({ ...item, working: false, unreadCount: 1 }))
+    expect(waitingWorkspacesFromSummaries(unread)).toHaveLength(11)
   })
 })

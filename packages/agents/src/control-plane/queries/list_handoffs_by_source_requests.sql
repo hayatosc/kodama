@@ -23,5 +23,4 @@ SELECT
 FROM handoffs
 WHERE source_agent_id = :sourceAgentId
   AND source_request_id IN (SELECT value FROM json_each(:requestIdsJson))
-ORDER BY updated_at DESC, handoff_key DESC
-LIMIT :limit;
+ORDER BY updated_at DESC, handoff_key DESC;

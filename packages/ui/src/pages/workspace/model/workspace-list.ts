@@ -80,3 +80,12 @@ export function mergeWorkspaceLists(
   }
   return Object.values(merged).map((workspace) => withMemberProfiles(workspace, profiles))
 }
+
+export function waitingWorkspacesFromSummaries(
+  summaries: readonly WorkspaceSummary[],
+): WorkspaceSummary[] {
+  return summaries.filter(
+    (workspace) =>
+      workspace.status === 'active' && (workspace.working || workspace.unreadCount > 0),
+  )
+}

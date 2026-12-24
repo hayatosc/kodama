@@ -455,15 +455,12 @@ export const setWorkspaceMemberParticipation = command(
 export const handoffsForRequests = query(
   v.object({
     agentId: AgentId,
-    requestIds: v.pipe(v.array(RequestId), v.maxLength(200)),
+    requestIds: v.pipe(v.array(RequestId), v.minLength(1), v.maxLength(20)),
     revision: v.number(),
   }),
   async ({ agentId, requestIds }) =>
     attempt(async () => {
-      return service().workspaceHandoffReceiptsForRequests(
-        agentId,
-        [...new Set(requestIds)].slice(0, 20),
-      )
+      return service().workspaceHandoffReceiptsForRequests(agentId, [...new Set(requestIds)])
     }),
 )
 
@@ -528,8 +525,4 @@ export const dismissHandoff = command(
 export const retryHandoff = command(
   v.object({ handoffKey: HandoffKey, expectedRevision: HandoffRevision }),
   async ({ handoffKey, ...request }) => attempt(() => service().retryHandoff(handoffKey, request)),
-)
-
-export const waitingWorkspaces = query(async () =>
-  attempt(() => service().discoverWorkspaces({ waiting: true })),
 )

@@ -179,7 +179,12 @@
     try {
       const nextText = editing ? text.trim() : item.requestText
       if (nextText.length === 0) throw new Error('依頼内容を入力してください')
-      const nextSummary = editing ? summary.trim() : (item.summary ?? '')
+      const nextSummary =
+        item.action === 'send'
+          ? editing
+            ? summary.trim()
+            : (item.summary ?? '')
+          : (item.summary ?? '')
       const nextNew =
         item.newWorkspace === undefined
           ? undefined
@@ -213,7 +218,7 @@
             handoffKey: item.handoffKey,
             expectedRevision: revision,
             requestText: nextText,
-            summary: nextSummary,
+            ...(item.action === 'send' ? { summary: nextSummary } : {}),
             ...(item.newWorkspace === undefined
               ? choice === undefined
                 ? {}
@@ -388,15 +393,17 @@
             </span>
             <Textarea bind:value={text} rows={2} aria-label="依頼内容" />
           </label>
-          <label class="mt-2 flex flex-col gap-1">
-            <span class="text-xs text-muted-foreground">
-              引き継ぐ要約（任意・別枠で渡されます）
-            </span>
-            <Textarea bind:value={summary} rows={2} aria-label="引き継ぐ要約" />
-          </label>
+          {#if item.action === 'send'}
+            <label class="mt-2 flex flex-col gap-1">
+              <span class="text-xs text-muted-foreground">
+                引き継ぐ要約（任意・別枠で渡されます）
+              </span>
+              <Textarea bind:value={summary} rows={2} aria-label="引き継ぐ要約" />
+            </label>
+          {/if}
         {:else}
           <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
-          {#if item.summary}
+          {#if item.action === 'send' && item.summary}
             <p class="mt-1 text-xs text-muted-foreground">要約: {item.summary}</p>
           {/if}
         {/if}
