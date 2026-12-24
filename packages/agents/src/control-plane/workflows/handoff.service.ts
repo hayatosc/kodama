@@ -516,6 +516,7 @@ async function executeHandoff(
         updatedAt: call.now,
       }
       if (final.selectedWorkspaceId === undefined) delete final.selectedWorkspaceId
+      delete final.error
       if (!(await updateHandoff(call.db, final, record.revision))) {
         const current = await getHandoff(call.db, record.handoffKey)
         if (current !== undefined) return viewOf(current)
@@ -552,6 +553,7 @@ async function executeHandoff(
       updatedAt: call.now,
     }
     if (final.selectedWorkspaceId === undefined) delete final.selectedWorkspaceId
+    delete final.error
     if (!(await updateHandoff(call.db, final, record.revision))) {
       const current = await getHandoff(call.db, record.handoffKey)
       if (current !== undefined) return viewOf(current)
