@@ -47,4 +47,15 @@ describe('workspace sidebar summaries', () => {
       summary(3),
     ])
   })
+
+  test('compares incoming summaries with both overrides and registry rows', () => {
+    const current = summary(1, 1)
+    const registry = summary(3, 1)
+    expect(
+      upsertWorkspaceOverride({ [current.workspaceId]: current }, summary(2, 9), [registry]),
+    ).toEqual({ [current.workspaceId]: registry })
+    expect(
+      upsertWorkspaceOverride({ [current.workspaceId]: current }, summary(4, 9), [registry]),
+    ).toEqual({ [current.workspaceId]: summary(4, 9) })
+  })
 })
