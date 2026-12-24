@@ -85,7 +85,9 @@ describe('workspace projection recovery', () => {
         startWorkspaceTurn(local, turn2, Date.now())
         clear()
 
-        expect(recoverRunningWorkspaceTurns(local, Date.now())).toEqual([turn2])
+        expect(recoverRunningWorkspaceTurns(local, Date.now())).toEqual([
+          { turnId: turn2, agentId },
+        ])
         expect(workspaceProjectionPendingRevision(local)).toBeGreaterThan(0)
         expect(workspaceTurn(local, turn2)).toMatchObject({
           state: 'failed',
