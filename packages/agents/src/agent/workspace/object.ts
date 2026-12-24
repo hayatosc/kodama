@@ -21,6 +21,7 @@ import {
   stopWorkspaceTurns,
   updateWorkspace,
   workspaceHistory as readWorkspaceHistory,
+  workspaceMembersReplay,
   workspaceMessageById,
   workspaceProjectionPendingRevision,
   workspaceRetryReplay,
@@ -85,6 +86,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async workspaceState(): Promise<WorkspaceState> {
+    await this.#beforeMutation()
     const state = workspaceSnapshot(await this.#local)
     await this.#project(state)
     return state
@@ -95,6 +97,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const state = updateWorkspace(await this.#local, input, Date.now())
     await this.#project(state)
     return state
+  }
+
+  async workspaceMembersReplay(input: ChangeWorkspaceMembersInput): Promise<WorkspaceState | null> {
+    return workspaceMembersReplay(await this.#local, input) ?? null
   }
 
   async changeWorkspaceMembers(input: ChangeWorkspaceMembersInput): Promise<WorkspaceState> {

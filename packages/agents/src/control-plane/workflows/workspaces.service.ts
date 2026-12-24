@@ -196,8 +196,12 @@ export async function listWorkspaces(
 ): Promise<WorkspaceSummary[]> {
   const rows = await listWorkspaceDirectory(call.db, filter)
   if (rows.length === 0) return []
+  if (rows.some((row) => row.status === 'creating')) {
+    for (const row of rows) if (row.status === 'creating') await ensureInitialized(call, row)
+  }
+  const currentRows = await listWorkspaceDirectory(call.db, filter)
   const agents = await agentDirectory(call.db)
-  return rows.map((row) => summaryOf(row, agents))
+  return currentRows.map((row) => summaryOf(row, agents))
 }
 
 export async function getWorkspace(
@@ -275,8 +279,11 @@ export async function changeWorkspaceMembers(
   request: ChangeWorkspaceMembersRequest,
 ): Promise<WorkspaceView> {
   const row = await initializedRow(call, workspaceId)
+  const stub = stubOf(call, row)
+  const replayed = await stub.workspaceMembersReplay(request)
+  if (replayed !== null) return workspaceViewOf(call, replayed)
   await validateMembers(call.db, request.memberIds)
-  const state = await stubOf(call, row).changeWorkspaceMembers(request)
+  const state = await stub.changeWorkspaceMembers(request)
   return workspaceViewOf(call, state)
 }
 
