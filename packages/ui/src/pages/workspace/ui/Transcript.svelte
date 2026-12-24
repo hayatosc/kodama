@@ -87,20 +87,18 @@
   const stopped = $derived(awaitingEcho ? undefined : stoppedInput(live))
   const cue = $derived(workingCue(live, awaitingEcho))
   const items = $derived(transcriptItems(live))
-  const handoffRequestIds = $derived(
-    [
-      ...new Set(
-        items
-          .filter(
-            (item): item is Extract<typeof item, { kind: 'user' }> & { requestId: string } =>
-              item.kind === 'user' &&
-              item.requestId !== undefined &&
-              !approvalRows.hidden.has(item.key),
-          )
-          .map((item) => item.requestId),
-      ),
-    ].slice(-20),
-  )
+  const handoffRequestIds = $derived([
+    ...new Set(
+      items
+        .filter(
+          (item): item is Extract<typeof item, { kind: 'user' }> & { requestId: string } =>
+            item.kind === 'user' &&
+            item.requestId !== undefined &&
+            !approvalRows.hidden.has(item.key),
+        )
+        .map((item) => item.requestId),
+    ),
+  ])
   const handoffRevision = $derived(
     items.length * 1000 + (live.running ? 1 : 0) + (live.draft?.length ?? 0),
   )

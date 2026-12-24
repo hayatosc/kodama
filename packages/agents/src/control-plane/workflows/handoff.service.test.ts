@@ -4,7 +4,11 @@ import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId } from '../../testing/management.ts'
 import { credentialCall } from '../../testing/credentials.ts'
 import { activeMainAgent } from '../main-agent.repository.ts'
-import { confirmHandoff as confirmService, proposeHandoff } from './handoff.service.ts'
+import {
+  confirmHandoff as confirmService,
+  handoffReceiptsForRequests,
+  proposeHandoff,
+} from './handoff.service.ts'
 import { mainAgentState, setMainAgent } from '../main-agent.repository.ts'
 import * as handoffRepository from '../handoff.repository.ts'
 import { getHandoff } from '../handoff.repository.ts'
@@ -524,5 +528,19 @@ describe('workspace handoff service', () => {
         }),
       ),
     ).rejects.toThrow('handoff_too_many_members')
+  })
+
+  it('finds receipts across more than twenty request ids in one bounded query', async () => {
+    const ids = Array.from({ length: 21 }, () => uuidv7())
+    const last = ids.at(-1)
+    if (last === undefined) throw new Error('missing request id')
+    const proposal = await propose(last, {
+      action: 'open',
+      requestText: '古い依頼',
+      workspaceIds: [destinationId],
+      selectedWorkspaceId: destinationId,
+    })
+    const receipts = await handoffReceiptsForRequests(management, main, ids)
+    expect(receipts.map((item) => item.handoffKey)).toContain(proposal.handoffKey)
   })
 })

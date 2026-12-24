@@ -810,7 +810,14 @@
     {#if currentAgentId}
       {#if currentAgentId === mainAgentId}
         <div class="mb-2 flex justify-end">
-          <Button size="sm" variant="ghost" onclick={() => (waitingOpen = !waitingOpen)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onclick={() => {
+              waitingOpen = !waitingOpen
+              if (waitingOpen) void waitingList.refresh()
+            }}
+          >
             待ち一覧{waitingList.current
               ? `（返信中 ${waitingWorking}・未読 ${waitingUnread}）`
               : ''}
@@ -818,7 +825,16 @@
         </div>
         {#if waitingOpen}
           <section class="mb-3 rounded-2xl border bg-card p-3 text-sm" aria-label="待ち一覧">
-            {#if waitingList.current?.workspaces.length}
+            {#if waitingList.error}
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-muted-foreground">待ち一覧を取得できませんでした。</p>
+                <Button size="sm" variant="secondary" onclick={() => void waitingList.refresh()}>
+                  再読み込み
+                </Button>
+              </div>
+            {:else if !waitingList.current}
+              <p class="text-muted-foreground">待ち一覧を読み込み中…</p>
+            {:else if waitingList.current.workspaces.length}
               <ul class="flex flex-col gap-2">
                 {#each waitingList.current.workspaces as item (item.workspaceId)}
                   <li class="flex items-start justify-between gap-2">

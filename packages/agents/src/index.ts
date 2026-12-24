@@ -631,7 +631,7 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     requestIds: readonly string[],
   ): Promise<HandoffView[]> {
     const ids = parseInput(
-      v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(200))), v.maxLength(20)),
+      v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(200))), v.maxLength(200)),
       requestIds,
     )
     return handoffFlows.handoffReceiptsForRequests(

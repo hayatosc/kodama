@@ -3,6 +3,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { decodeAgentId } from '#shared/lib/agent-id-url.js'
   import { useMount } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Input } from '#shared/ui/input/index.js'
@@ -55,7 +56,7 @@
   let name = $state('')
   let instructions = $state('')
   let memberIds = $state<string[]>([])
-  let selectedWorkspaceId = $state<string | undefined>()
+  let selectedChoices = $state<Record<string, string | undefined>>({})
   let busy = $state<string | undefined>()
   let error = $state<string | undefined>()
   let active = true
@@ -99,9 +100,12 @@
     name = item.newWorkspace?.name ?? ''
     instructions = item.newWorkspace?.instructions ?? ''
     memberIds = [...(item.newWorkspace?.memberIds ?? [])]
-    selectedWorkspaceId =
-      item.selectedWorkspaceId ??
-      (item.candidateWorkspaceIds.length === 1 ? item.candidateWorkspaceIds[0] : undefined)
+    selectedChoices = {
+      ...selectedChoices,
+      [item.handoffKey]:
+        item.selectedWorkspaceId ??
+        (item.candidateWorkspaceIds.length === 1 ? item.candidateWorkspaceIds[0] : undefined),
+    }
     error = undefined
   }
 
@@ -146,12 +150,21 @@
     return item.sourceAgentId === agentId && item.sourceRequestId === requestId
   }
 
-  function stillOnConversation(): boolean {
-    return active && page.url.pathname.includes(encodeURIComponent(agentId)) && sameSourcePath()
+  function sameSourcePath(): boolean {
+    if (page.params.id !== undefined) return decodeAgentId(page.params.id) === agentId
+    return page.url.pathname === '/' && agentId !== ''
   }
 
-  function sameSourcePath(): boolean {
-    return page.params.id !== undefined && decodeURIComponent(page.params.id) === agentId
+  function stillOnConversation(): boolean {
+    return active && sameSourcePath()
+  }
+
+  function choiceFor(item: HandoffView): string | undefined {
+    return (
+      selectedChoices[item.handoffKey] ??
+      item.selectedWorkspaceId ??
+      (item.candidateWorkspaceIds.length === 1 ? item.candidateWorkspaceIds[0] : undefined)
+    )
   }
 
   async function refresh(): Promise<void> {
@@ -177,13 +190,7 @@
                 memberIds,
               }
             : item.newWorkspace
-      const choice =
-        item.newWorkspace !== undefined
-          ? undefined
-          : editing
-            ? selectedWorkspaceId
-            : (item.selectedWorkspaceId ??
-              (item.candidateWorkspaceIds.length === 1 ? item.candidateWorkspaceIds[0] : undefined))
+      const choice = item.newWorkspace !== undefined ? undefined : choiceFor(item)
       if (item.newWorkspace === undefined && choice === undefined) {
         throw new Error('続けるワークスペースを選択してください')
       }
@@ -335,14 +342,9 @@
                   <input
                     type="radio"
                     name={`handoff-${item.handoffKey}`}
-                    checked={
-                      (editingKey === item.handoffKey
-                        ? selectedWorkspaceId
-                        : item.selectedWorkspaceId) === id
-                    }
+                    checked={choiceFor(item) === id}
                     onchange={() => {
-                      if (editingKey !== item.handoffKey) startEdit(item)
-                      selectedWorkspaceId = id
+                      selectedChoices = { ...selectedChoices, [item.handoffKey]: id }
                     }}
                   />
                   <span>
@@ -408,13 +410,17 @@
               busy === item.handoffKey ||
               (item.newWorkspace === undefined &&
                 item.candidateWorkspaceIds.length > 1 &&
-                (editingKey === item.handoffKey
-                  ? selectedWorkspaceId === undefined
-                  : item.selectedWorkspaceId === undefined))
+                choiceFor(item) === undefined)
             }
             onclick={() => void saveAndConfirm(item)}
           >
-            {item.action === 'open' ? '開く' : '投稿する'}
+            {item.newWorkspace !== undefined
+              ? item.action === 'open'
+                ? '作成して開く'
+                : '作成して投稿'
+              : item.action === 'open'
+                ? '開く'
+                : '投稿する'}
           </Button>
           {#if editingKey === item.handoffKey}
             <Button

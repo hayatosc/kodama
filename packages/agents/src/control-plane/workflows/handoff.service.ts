@@ -263,7 +263,7 @@ export async function handoffReceiptsForRequests(
   sourceAgentId: string,
   requestIds: readonly string[],
 ): Promise<HandoffView[]> {
-  const unique = [...new Set(requestIds)].slice(0, 20)
+  const unique = [...new Set(requestIds)].slice(0, 200)
   return (await listHandoffsBySourceRequests(db, sourceAgentId, unique)).map(viewOf)
 }
 

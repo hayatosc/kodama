@@ -455,7 +455,7 @@ export const setWorkspaceMemberParticipation = command(
 export const handoffsForRequests = query(
   v.object({
     agentId: AgentId,
-    requestIds: v.pipe(v.array(RequestId), v.maxLength(20)),
+    requestIds: v.pipe(v.array(RequestId), v.maxLength(200)),
     revision: v.number(),
   }),
   async ({ agentId, requestIds }) =>
