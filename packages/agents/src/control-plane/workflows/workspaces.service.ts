@@ -287,6 +287,9 @@ export async function sendWorkspaceMessage(
     turns: result.turns.map(turnViewOf),
     needsMemberSelection: result.needsMemberSelection,
     routing: result.routing,
+    ...(result.cancelledTurns === undefined
+      ? {}
+      : { cancelledTurns: result.cancelledTurns.map(turnViewOf) }),
   }
 }
 

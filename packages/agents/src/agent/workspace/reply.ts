@@ -171,18 +171,23 @@ function transcriptMessages(
   model: Model<Api>,
   transcript: readonly WorkspaceReplyMessage[],
 ): Message[] {
-  const selected: WorkspaceReplyMessage[] = []
-  let characters = 0
+  const trigger = transcript.find((message) => message.trigger === true)
+  const selected: { message: WorkspaceReplyMessage; index: number }[] = []
+  let characters = trigger?.content.length ?? 0
+  if (trigger !== undefined) {
+    selected.push({ message: trigger, index: transcript.indexOf(trigger) })
+  }
   for (let index = transcript.length - 1; index >= 0; index--) {
     const message = transcript[index]
-    if (message === undefined) continue
-    if (selected.length > 0 && characters + message.content.length > TRANSCRIPT_CHAR_LIMIT) break
-    selected.push(message)
+    if (message === undefined || message === trigger) continue
+    const hasContext = selected.some((entry) => entry.message !== trigger)
+    if (hasContext && characters + message.content.length > TRANSCRIPT_CHAR_LIMIT) break
+    selected.push({ message, index })
     characters += message.content.length
   }
-  selected.reverse()
+  selected.sort((left, right) => left.index - right.index)
   const now = Date.now()
-  return selected.map((message, index): Message => {
+  return selected.map(({ message }, index): Message => {
     if (message.role === 'user') {
       return { role: 'user', content: message.content, timestamp: now + index }
     }

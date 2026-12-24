@@ -521,4 +521,32 @@ describe('workspace short replies', () => {
     expect(bodies[1]).toContain('First answer')
     expect(bodies[1]).toContain('Second question')
   })
+
+  it('keeps the trigger message in an optional reply after a very long primary answer', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      if (bodies.length === 1) {
+        return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
+      }
+      if (bodies.length === 2) return textResponse('x'.repeat(18_000))
+      return textResponse('Optional answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'trigger-retain-create',
+      name: 'Trigger Retain Room',
+      memberIds: [first, second],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-retain-send',
+      content: 'Trigger question that must stay visible.',
+    })
+    expect(sent.routing).toBe(true)
+    await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.turns.every((turn) => turn.state === 'completed')).toBe(true)
+    expect(bodies[2]).toContain('Trigger question that must stay visible.')
+  })
 })

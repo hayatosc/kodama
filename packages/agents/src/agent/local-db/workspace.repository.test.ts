@@ -20,6 +20,7 @@ import {
   startWorkspaceTurn,
   stopWorkspaceTurns,
   workspaceProjectionPendingRevision,
+  workspaceRoute,
   workspacePromptMessages,
   workspaceSnapshot,
   workspaceTurn,
@@ -354,6 +355,81 @@ describe('workspace membership generations', () => {
         )
         expect(readded.memberGenerations[first]).toBe(3)
         expect(readded.participations[first]).toBe('normal')
+      },
+    )
+  })
+  it('clears legacy rollback backups at the end of member edits and invalidates stale route candidates', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-legacy-route-create',
+      name: 'Legacy Route Room',
+      memberIds: [first, second],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const now = Date.now()
+        setWorkspaceMemberParticipation(
+          local,
+          { requestId: 'repo-legacy-route-mention', agentId: first, participation: 'mentioned' },
+          now,
+        )
+        local.sql.exec('DELETE FROM kodama_workspace_members')
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_members (agent_id, position, added_at) VALUES ('${second}', 0, ${now})`,
+        )
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_requests (request_id, kind, payload_hash, created_at) VALUES ('repo-legacy-remove', 'members', 'legacy', ${now + 1})`,
+        )
+        const [backup] = local.sql
+          .exec('SELECT COUNT(*) AS count FROM kodama_workspace_member_rollback')
+          .toArray()
+        expect(backup?.count).toBe(0)
+        local.sql.exec('DELETE FROM kodama_workspace_members')
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_members (agent_id, position, added_at) VALUES ('${first}', 0, ${now + 2}), ('${second}', 1, ${now + 2})`,
+        )
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_requests (request_id, kind, payload_hash, created_at) VALUES ('repo-legacy-readd', 'members', 'legacy', ${now + 3})`,
+        )
+        const readded = workspaceSnapshot(local)
+        expect(readded.participations[first]).toBe('normal')
+        expect(readded.memberGenerations[first]).toBe(1)
+        const kept = sendWorkspaceMessage(local, {
+          requestId: 'repo-legacy-route-keep',
+          messageId: uuidv7(),
+          payloadHash: 'keep',
+          content: 'Keep route',
+          mentions: [],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [],
+          routingCandidates: [second],
+          createdAt: now + 4,
+        })
+        const dropped = sendWorkspaceMessage(local, {
+          requestId: 'repo-legacy-route-drop',
+          messageId: uuidv7(),
+          payloadHash: 'drop',
+          content: 'Drop route',
+          mentions: [],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [],
+          routingCandidates: [first],
+          createdAt: now + 5,
+        })
+        local.sql.exec('DELETE FROM kodama_workspace_members')
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_members (agent_id, position, added_at) VALUES ('${second}', 0, ${now + 2})`,
+        )
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_requests (request_id, kind, payload_hash, created_at) VALUES ('repo-legacy-route-edit', 'members', 'legacy', ${now + 6})`,
+        )
+        expect(workspaceRoute(local, kept.message.messageId)?.state).toBe('selecting')
+        expect(workspaceRoute(local, dropped.message.messageId)?.state).toBe('cancelled')
       },
     )
   })

@@ -306,6 +306,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
       const transcript = workspacePromptMessages(db, trigger.seq, trigger.messageId, 40).map(
         (message) => {
+          const triggerFlag = message.messageId === trigger.messageId ? { trigger: true } : {}
           if (message.actorKind === 'agent' && message.actorAgentId === started?.agentId) {
             return { role: 'assistant' as const, content: message.content }
           }
@@ -329,7 +330,11 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
               })}`,
             }
           }
-          return { role: 'user' as const, content: `Operator message (owner):\n${message.content}` }
+          return {
+            role: 'user' as const,
+            content: `Operator message (owner):\n${message.content}`,
+            ...triggerFlag,
+          }
         },
       )
       const response = await this.env.AGENTS.getByName(started.agentId).workspaceReply({
@@ -564,7 +569,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       )
       const currentRoute = workspaceRoute(db, messageId)
       const latest = workspaceSnapshot(db)
-      if (currentRoute?.state !== 'planning' || latest.status !== 'active') return
+      if (currentRoute?.state !== 'planning' || latest.status !== 'active') {
+        this.#publishRoute(latest.workspaceId, messageId, false)
+        return
+      }
       const eligibleCandidates = route.candidates.filter(
         (agentId) =>
           latestActive.has(agentId) &&
@@ -756,7 +764,13 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#beforeMutation()
     const db = await this.#local
     const active = activeWorkspaceTurns(db)
+    const pendingRoutes = pendingWorkspaceRoutes(db)
     const state = changeWorkspaceMembers(db, input, Date.now())
+    for (const messageId of pendingRoutes) {
+      if (workspaceRoute(db, messageId) === undefined) {
+        this.#publishRoute(state.workspaceId, messageId, false)
+      }
+    }
     for (const turn of active) {
       if (!input.memberIds.includes(turn.agentId)) {
         const updated = workspaceTurn(db, turn.turnId)
@@ -897,7 +911,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       everyone,
       replyToMessageId,
       targetAgentIds,
-      ...(routingCandidates === undefined ? {} : { routingCandidates }),
+      ...(routingCandidates === undefined
+        ? {}
+        : {
+            routingCandidates,
+            routingGenerations: Object.fromEntries(
+              routingCandidates.map((agentId) => [agentId, state.memberGenerations[agentId] ?? 1]),
+            ),
+          }),
       ...(silence ? { silence: true } : {}),
       createdAt: now,
     })

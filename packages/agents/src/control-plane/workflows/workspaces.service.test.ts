@@ -23,6 +23,7 @@ import {
   workspaceRoute,
 } from '../../agent/local-db/workspace.repository.ts'
 import { currentSettingsByAgentIds } from '../registry.repository.ts'
+import { AgentObject } from '../../agent-object.ts'
 import type { CreateWorkspaceRequest, WorkspaceStreamEvent } from '../../protocol.ts'
 
 function streamReader(stream: ReadableStream<Uint8Array>) {
@@ -1879,6 +1880,7 @@ describe('workspace messages and turns RPC', () => {
         content: 'Actually answer this new question.',
         mentions: [third],
       })
+      expect(next.cancelledTurns?.map((turn) => turn.turnId)).toEqual([optional.turnId])
       const nextTurn = next.turns[0]
       if (nextTurn === undefined) throw new Error('Missing next turn')
       await expect
@@ -2086,6 +2088,7 @@ describe('workspace messages and turns RPC', () => {
   it('exposes and cancels a pending selector route through history and stop-all', async () => {
     const { first, workspace } = await setup('pair')
     const held = Promise.withResolvers<string>()
+    const selectorSpy = vi.spyOn(AgentObject.prototype, 'workspaceRoute')
     let calls = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
       calls += 1
@@ -2103,7 +2106,12 @@ describe('workspace messages and turns RPC', () => {
       expect(pending.routingMessageIds).toEqual([sent.message.messageId])
       const stopped = await exports.default.stopWorkspace(workspace.workspaceId, {})
       expect(stopped.cancelledRouteMessageIds).toEqual([sent.message.messageId])
+      await expect.poll(() => selectorSpy.mock.results.length, { timeout: 10_000 }).toBe(1)
+      const selectorResult = selectorSpy.mock.results[0]
       held.resolve(JSON.stringify({ primaryAgentId: first, optionalAgentId: null }))
+      if (selectorResult?.type === 'return' && selectorResult.value instanceof Promise) {
+        await selectorResult.value.catch(() => undefined)
+      }
       await expect
         .poll(
           async () =>

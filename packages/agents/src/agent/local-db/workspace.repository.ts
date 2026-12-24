@@ -503,6 +503,7 @@ export function sendWorkspaceMessage(
     replyToMessageId: string | null
     targetAgentIds: string[]
     routingCandidates?: string[]
+    routingGenerations?: Record<string, number>
     createdAt: number
   },
 ): WorkspaceSendState {
@@ -552,7 +553,7 @@ export function sendWorkspaceMessage(
           Object.fromEntries(
             input.routingCandidates.map((agentId) => [
               agentId,
-              state.memberGenerations[agentId] ?? 1,
+              input.routingGenerations?.[agentId] ?? state.memberGenerations[agentId] ?? 1,
             ]),
           ),
         ),

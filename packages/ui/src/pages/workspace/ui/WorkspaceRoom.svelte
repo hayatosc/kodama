@@ -290,6 +290,7 @@
     const replyToAgent = replyTarget?.actor.kind === 'agent'
     const replyToMessageId = mentions.length > 0 ? undefined : replyTarget?.messageId
     const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
+    const routeEpoch = room.snapshotEpoch
     sending = true
     pickerOpen = false
     try {
@@ -311,7 +312,7 @@
         type: 'route',
         workspaceId: id,
         messageId: result.message.messageId,
-        active: result.routing === true,
+        active: result.routing === true && room.snapshotEpoch === routeEpoch,
       })
       room.setDraft(id, '')
       everyone = false
@@ -336,6 +337,9 @@
     try {
       const stopped = await stopWorkspace({ workspaceId, turnId })
       for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId, turn })
+      for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
+        room.applyEvent({ type: 'route', workspaceId, messageId, active: false })
+      }
     } catch (error) {
       toast('返信を停止できませんでした', {
         description: formatFailureReason(error),
@@ -349,6 +353,9 @@
     try {
       const stopped = await stopWorkspace({ workspaceId: id })
       for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
+      for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
+        room.applyEvent({ type: 'route', workspaceId: id, messageId, active: false })
+      }
     } catch (error) {
       toast('返信を停止できませんでした', {
         description: formatFailureReason(error),
