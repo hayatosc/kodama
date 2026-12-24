@@ -797,13 +797,20 @@ describe('independent work runtime', () => {
     const day = new Date(now).toISOString().slice(0, 10)
     const endDay = new Date(now + 4 * 86_400_000).toISOString().slice(0, 10)
     const query = { from: day, to: endDay, groupBy: 'day' as const }
-    await aggregateUsage({ ...base, now })
-    expect((await exports.default.usage(query)).freshness.incomplete).toBe(true)
-    await aggregateUsage({ ...base, now: now + 86_400_000 })
-    expect((await exports.default.usage(query)).freshness.incomplete).toBe(true)
-    await aggregateUsage({ ...base, now: now + 2 * 86_400_000 })
-    expect((await exports.default.usage(query)).freshness.incomplete).toBe(false)
-    const stale = await readUsage(management, { ...query, limit: 20 }, now + 6 * 86_400_000)
+    const sweepTimes = [now, now + 86_400_000, now + 2 * 86_400_000]
+    for (const [index, time] of sweepTimes.entries()) {
+      await aggregateUsage({ ...base, now: time })
+      const report = await readUsage(management, { ...query, limit: 20 }, time)
+      expect(report.freshness.incomplete).toBe(index < 2)
+    }
+    const staleTime = now + 2 * 86_400_000 + 27 * 3_600_000
+    await management
+      .prepare(
+        "UPDATE usage_ingestion SET updated_at = ?, caught_up = 1 WHERE agent_id NOT LIKE 'work:%'",
+      )
+      .bind(staleTime)
+      .run()
+    const stale = await readUsage(management, { ...query, limit: 20 }, staleTime)
     expect(stale.freshness.incomplete).toBe(true)
   }, 60_000)
 })
