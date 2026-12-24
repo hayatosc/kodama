@@ -1,5 +1,6 @@
 import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
+import { insertWorkspaceMemoryRequestStatement } from './records.repository.ts'
 import type { MemoryDb, RecordKind, RecordOrigin, Scope } from './db.ts'
 import { planCheckpoint, planDecline } from './progress-plans.ts'
 import { planInvalidate, planMove, planSupersede, planWrite } from './record-plans.ts'
@@ -116,6 +117,17 @@ export async function applyPlan(
   const plan = await makePlan()
   const pending = context.beforeBatch?.()
   if (pending) await pending
+  if (context.operatorRequest !== undefined) {
+    plan.statements.push(
+      insertWorkspaceMemoryRequestStatement(db, {
+        workspaceId: context.operatorRequest.workspaceId,
+        requestId: context.operatorRequest.requestId,
+        payloadHash: context.operatorRequest.payloadHash,
+        resultJson: JSON.stringify(plan.result),
+        createdAt: context.now,
+      }),
+    )
+  }
   try {
     return { ...(await commitPlan(db, context, plan)), replayed: false }
   } catch (error) {

@@ -203,3 +203,16 @@ export async function recordScopesByRun(db: MemoryDb, runId: string): Promise<st
   const rows = await queries.listMemoryRecordScopesByRun.run(db, { runId })
   return rows.map((row) => row.scope)
 }
+
+export function insertWorkspaceMemoryRequestStatement(
+  db: MemoryDb,
+  params: {
+    workspaceId: string
+    requestId: string
+    payloadHash: string
+    resultJson: string
+    createdAt: number
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.insertWorkspaceMemoryRequest, params)
+}
