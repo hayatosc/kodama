@@ -1185,10 +1185,7 @@
                 {/if}
               </div>
               {#if !everyone && mentions.length >= WORKSPACE_MENTION_LIMIT}
-                <p
-                  role="status"
-                  class="min-w-0 text-xs leading-5 break-words text-muted-foreground"
-                >
+                <p role="status" class="min-w-0 text-xs/5 wrap-break-word text-muted-foreground">
                   選択できる宛先は最大{
                     WORKSPACE_MENTION_LIMIT
                   }人です。外すと別のメンバーを選べます。
