@@ -5,10 +5,20 @@ import { management, newAgentId } from '../../testing/management.ts'
 import { isMemoryAgentRequest, requestBody, textResponse } from '../../testing/model.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
 import { insertWork, getWork } from '../../control-plane/work.repository.ts'
+import { updateAgentVersions } from '../../testing/test-db.repository.ts'
+
+const bodies: string[] = []
+
+async function readyAgent(): Promise<string> {
+  const id = await newAgentId()
+  await updateAgentVersions(management, { agentId: id, currentVersion: 1, appliedVersion: 1 })
+  return id
+}
 
 beforeAll(() => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
     const body = requestBody(init)
+    if (!isMemoryAgentRequest(body)) bodies.push(body)
     if (isMemoryAgentRequest(body)) return textResponse('')
     return textResponse('Work answer')
   })
@@ -16,7 +26,7 @@ beforeAll(() => {
 
 describe('independent work runtime', () => {
   it('starts from an operator message idempotently and keeps work objects separate', async () => {
-    const research = await newAgentId()
+    const research = await readyAgent()
     const workspaceA = await exports.default.createWorkspace({
       requestId: uuidv7(),
       name: '研究A',
@@ -44,11 +54,19 @@ describe('independent work runtime', () => {
       assigneeAgentId: research,
       title: '比較A',
       context: '前回の比較の続き',
-      inputIds: ['input-1'],
     })
     expect(first.status).toBe('running')
     expect(first.workspaceId).toBe(workspaceA.workspaceId)
     expect(first.submissionId).toBeTypeOf('number')
+    await expect
+      .poll(() => bodies.some((body) => body.includes('比較を開始してください')), {
+        timeout: 15_000,
+      })
+      .toBe(true)
+    const workBody = bodies.find((body) => body.includes('比較を開始してください')) ?? ''
+    expect(workBody).toContain('前回の比較の続き')
+    expect(workBody).not.toContain('propose_handoff')
+    expect(workBody).not.toContain('discover_workspaces')
     const replay = await exports.default.startWork({
       requestId: 'work-request-a',
       workspaceId: workspaceA.workspaceId,
@@ -56,7 +74,6 @@ describe('independent work runtime', () => {
       assigneeAgentId: research,
       title: '比較A',
       context: '前回の比較の続き',
-      inputIds: ['input-1'],
     })
     expect(replay.workId).toBe(first.workId)
     const second = await exports.default.startWork({
@@ -69,6 +86,16 @@ describe('independent work runtime', () => {
     })
     expect(second.workId).not.toBe(first.workId)
     expect(second.status).toBe('running')
+    expect((await exports.default.readWork(workspaceA.workspaceId, first.workId)).workId).toBe(
+      first.workId,
+    )
+    let wrongRoom = ''
+    try {
+      await exports.default.readWork(workspaceB.workspaceId, first.workId)
+    } catch (error) {
+      wrongRoom = String(error)
+    }
+    expect(wrongRoom).toContain('Unknown work')
     let conflict = ''
     try {
       await exports.default.startWork({
@@ -87,7 +114,7 @@ describe('independent work runtime', () => {
   })
 
   it('rejects peer-authored source messages and fails closed when archived before execution', async () => {
-    const research = await newAgentId()
+    const research = await readyAgent()
     const workspace = await exports.default.createWorkspace({
       requestId: uuidv7(),
       name: '安全確認',
@@ -98,7 +125,7 @@ describe('independent work runtime', () => {
       requestId: uuidv7(),
       content: '作業をお願いします',
     })
-    const reply = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+    await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: uuidv7(),
       content: '進めます',
       mentions: [research],
@@ -131,6 +158,21 @@ describe('independent work runtime', () => {
       peerError = String(error)
     }
     expect(peerError).toContain('work_source_not_operator')
+    let inputsError = ''
+    try {
+      await exports.default.startWork({
+        requestId: 'non-empty-inputs',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '入力不可',
+        context: '入力不可',
+        inputIds: ['input-1'],
+      })
+    } catch (error) {
+      inputsError = String(error)
+    }
+    expect(inputsError).toContain('work_inputs_unavailable')
     const workId = uuidv7()
     const now = Date.now()
     await insertWork(management, {
@@ -142,6 +184,9 @@ describe('independent work runtime', () => {
       assigneeAgentId: research,
       title: '停止確認',
       context: '停止確認',
+      sourceContent: sent.message.content,
+      workspaceRevision: workspace.revision,
+      memberGeneration: 1,
       inputIds: [],
       status: 'queued',
       revision: 1,
@@ -153,6 +198,58 @@ describe('independent work runtime', () => {
     expect(result.status).toBe('failed')
     expect(result.error).toBe('work_unauthorized')
     expect((await getWork(management, workId))?.status).toBe('failed')
-    expect(reply.turns.length).toBeGreaterThanOrEqual(0)
+  })
+
+  it('converges parallel starts for the same request onto one work and submission', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '並列開始',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '並列で開始',
+    })
+    const request = {
+      requestId: 'parallel-start',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: '並列作業',
+      context: '並列確認',
+    }
+    const [left, right] = await Promise.all([
+      exports.default.startWork(request),
+      exports.default.startWork(request),
+    ])
+    expect(left.workId).toBe(right.workId)
+    expect(left.submissionId).toBeTypeOf('number')
+    expect(right.submissionId).toBe(left.submissionId)
+  })
+
+  it('fails closed when the source agent configuration is not applied', async () => {
+    const research = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '未適用設定',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '開始しないでください',
+    })
+    const work = await exports.default.startWork({
+      requestId: 'unapplied-config',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: '未適用',
+      context: '未適用',
+    })
+    expect(work.status).toBe('failed')
+    expect(work.error).toBe('work_agent_unavailable')
   })
 })

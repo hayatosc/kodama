@@ -95,6 +95,7 @@ import type {
   WorkspaceExtractionContext,
   WorkspaceExtractionPage,
   WorkspaceEvidenceSource,
+  WorkspaceWorkSource,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -1324,6 +1325,31 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#project(state)
     await this.ctx.storage.setAlarm(Date.now())
     return created
+  }
+
+  async workspaceWorkSource(request: {
+    messageId: string
+  }): Promise<WorkspaceWorkSource | undefined> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined) return undefined
+    const message = workspaceMessageById(db, request.messageId)
+    if (message === undefined) return undefined
+    return {
+      workspaceId: state.workspaceId,
+      status: state.status,
+      revision: state.revision,
+      membershipGeneration: state.membershipGeneration,
+      memberIds: state.memberIds,
+      memberGenerations: state.memberGenerations,
+      message: {
+        messageId: message.messageId,
+        content: message.content,
+        actorKind: message.actorKind,
+        actorAgentId: message.actorAgentId,
+        createdAt: message.createdAt,
+      },
+    }
   }
 
   async workspaceHistory(input: WorkspaceHistoryInput): Promise<WorkspaceHistoryState> {

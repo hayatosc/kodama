@@ -17,3 +17,6 @@ CREATE TABLE works (
   UNIQUE (workspace_id, source_request_id)
 );
 CREATE INDEX works_workspace ON works (workspace_id, created_at);
+ALTER TABLE works ADD COLUMN source_content TEXT NOT NULL DEFAULT '';
+ALTER TABLE works ADD COLUMN workspace_revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE works ADD COLUMN member_generation INTEGER NOT NULL DEFAULT 0;

@@ -23,6 +23,9 @@ interface WorkRow {
   assigneeAgentId: string
   title: string
   context: string
+  sourceContent: string
+  workspaceRevision: number
+  memberGeneration: number
   inputIdsJson: string
   status: string
   submissionId: number | null
@@ -34,6 +37,9 @@ interface WorkRow {
 
 export interface WorkRecord extends WorkView {
   submissionId?: number
+  sourceContent: string
+  workspaceRevision: number
+  memberGeneration: number
 }
 
 function parseRow(row: WorkRow): WorkRecord {
@@ -50,6 +56,9 @@ function parseRow(row: WorkRow): WorkRecord {
     assigneeAgentId: row.assigneeAgentId,
     title: row.title,
     context: row.context,
+    sourceContent: row.sourceContent,
+    workspaceRevision: row.workspaceRevision,
+    memberGeneration: row.memberGeneration,
     inputIds,
     status: parseEnum(WORK_STATUSES, row.status, 'work status'),
     ...(row.submissionId === null ? {} : { submissionId: row.submissionId }),
@@ -84,6 +93,9 @@ export async function insertWork(db: ManagementDb, work: WorkRecord): Promise<bo
     assigneeAgentId: work.assigneeAgentId,
     title: work.title,
     context: work.context,
+    sourceContent: work.sourceContent,
+    workspaceRevision: work.workspaceRevision,
+    memberGeneration: work.memberGeneration,
     inputIdsJson: JSON.stringify(work.inputIds),
     createdAt: work.createdAt,
     updatedAt: work.updatedAt,

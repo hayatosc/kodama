@@ -446,7 +446,7 @@ export class Agent extends DurableObject<AgentEnv> {
         }
       },
       report: async (agentId, version) => {
-        await reportApplied(managementDb(this.env.MANAGEMENT_DB), agentId, version)
+        await this.reportAppliedConfig(agentId, version)
       },
     }
   }
@@ -505,7 +505,16 @@ export class Agent extends DurableObject<AgentEnv> {
       artifactWake: (at) => this.#artifactWake(at),
       contactTool: this.#contacts.handleToolCall,
       permissions: this.#permissions(),
+      ...(this.workToolAllowlist() === undefined ? {} : { workTools: this.workToolAllowlist() }),
     })
+  }
+
+  protected async reportAppliedConfig(agentId: string, version: number): Promise<void> {
+    await reportApplied(managementDb(this.env.MANAGEMENT_DB), agentId, version)
+  }
+
+  protected workToolAllowlist(): ReadonlySet<string> | undefined {
+    return undefined
   }
 
   protected defaultConfig(): AgentConfig {
@@ -567,7 +576,7 @@ export class Agent extends DurableObject<AgentEnv> {
           (operation) => this.#serial(operation),
           (source) => this.#prepareInbox(source),
           (draft, actorKind, options) => this.admit(draft, actorKind, options),
-          (id) => this.#archivedEntry(id),
+          (id) => this.archivedEntry(id),
         ))().finally(() => {
         this.#inboxDispatch = undefined
       })
@@ -648,7 +657,7 @@ export class Agent extends DurableObject<AgentEnv> {
     return true
   }
 
-  #archivedEntry(id: number) {
+  protected archivedEntry(id: number) {
     return archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id)
   }
 
@@ -713,7 +722,7 @@ export class Agent extends DurableObject<AgentEnv> {
       current,
       managementDb(this.env.MANAGEMENT_DB),
       (sender) => this.#contacts.isReceivingFrom(sender),
-      (id) => this.#archivedEntry(id),
+      (id) => this.archivedEntry(id),
     )
     if (
       this.#admissions ||
@@ -991,7 +1000,7 @@ export class Agent extends DurableObject<AgentEnv> {
     return { submissionId: submission.id, sessionReset }
   }
 
-  protected submitOperatorInput(
+  protected submitWorkInput(
     requestId: string,
     content: string,
     data: Record<string, unknown> = {},
@@ -1005,7 +1014,6 @@ export class Agent extends DurableObject<AgentEnv> {
         entry: { kind: 'kodama.operator-message', data: { requestId, ...data } },
       },
       'user',
-      { directMessage: 'public' },
     )
   }
 
@@ -1075,7 +1083,7 @@ export class Agent extends DurableObject<AgentEnv> {
       await this.#harness,
       message.requestId,
       () => this.onSendMessage(message),
-      (id) => this.#archivedEntry(id),
+      (id) => this.archivedEntry(id),
     )
   }
 
