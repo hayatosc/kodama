@@ -684,6 +684,25 @@ describe('workspace room state', () => {
     expect(room.turns[0]?.partialText).toBe('Hello')
   })
 
+  test('keeps a valid mention through a delayed paused summary while the agent registry is active', () => {
+    const room = loadedRoom()
+    room.setAgentRegistry([agentId])
+    room.toggleMention(workspaceId, agentId)
+    expect(room.mentions(workspaceId)).toEqual([agentId])
+    room.applyEvent({
+      type: 'summary',
+      workspaceId,
+      workspace: {
+        ...workspace,
+        revision: 2,
+        members: [{ agentId, displayName: 'Research', status: 'paused' }],
+      },
+    })
+    expect(room.mentions(workspaceId)).toEqual([agentId])
+    room.setAgentRegistry([])
+    expect(room.mentions(workspaceId)).toEqual([])
+  })
+
   test('prunes only invalid selected mentions when workspace members change', () => {
     const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
     room.select(workspaceId)

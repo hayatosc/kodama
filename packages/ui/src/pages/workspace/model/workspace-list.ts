@@ -16,12 +16,14 @@ function withMemberProfiles(
     members: summary.members.map((member) => {
       const profile = byId.get(member.agentId)
       if (profile === undefined) return member
-      return {
+      const next = {
         ...member,
         displayName: profile.displayName,
-        ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
         status: profile.status,
       }
+      if (profile.avatar === undefined) delete next.avatar
+      else next.avatar = profile.avatar
+      return next
     }),
   }
 }
