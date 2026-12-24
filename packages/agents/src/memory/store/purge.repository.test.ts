@@ -84,3 +84,23 @@ it('repairs identifiable legacy skill conflicts so orphan discovery and purge re
     { target: 'skill', targetId: `${other}/deploy` },
   ])
 })
+
+it('excludes workspace checkpoint claims from memory agent inventory', async () => {
+  const agentId = uuidv7()
+  const workspaceId = uuidv7()
+  await applyOperation(db, context(), {
+    type: 'checkpoint',
+    agentId,
+    lastEntryId: 2,
+  })
+  await applyOperation(db, context(), {
+    type: 'checkpoint',
+    sourceKind: 'workspace',
+    agentId: workspaceId,
+    lastEntryId: 3,
+  })
+  const ids = await listMemoryAgentIds(db, { cursor: '', limit: 100 })
+  expect(ids).toContain(agentId)
+  expect(ids).not.toContain(workspaceId)
+  expect(ids).not.toContain(`workspace:${workspaceId}`)
+})
