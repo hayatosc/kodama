@@ -435,6 +435,20 @@
     await expect(screen.getByText('共有: global')).toBeVisible()
     await expect(screen.getByText('この比較では企業向け専用製品を除外する。')).toBeVisible()
     expect(screen.getAllByText(/発言 #1/).length).toBeGreaterThan(0)
+    await expect(screen.getByText('出典・research とのDM')).toBeVisible()
+    const dmCard = screen.getByText('レポートは箇条書きで簡潔に書く。').parentElement
+    if (dmCard === null) throw new Error('Missing DM memory card')
+    await userEvent.click(within(dmCard).getByRole('button', { name: '出典を開く' }))
+    await expect(await screen.findByText('research とのDM')).toBeVisible()
+    await expect(screen.getByText('「企業向け専用製品は対象外です。」')).toBeVisible()
+    const memoryDialog = within(screen.getByRole('dialog', { name: 'Workspace のメモリ' }))
+    await userEvent.click(memoryDialog.getByLabelText('閉じる'))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Workspace のメモリ' })).toBeNull(),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'メモリ' }))
+    await expect(await screen.findByText('Workspace のメモリ')).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole('button', { name: '出典を閉じる' })).toBeNull())
   }}
 >
   <div class="h-dvh">

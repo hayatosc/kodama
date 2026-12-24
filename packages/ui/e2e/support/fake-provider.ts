@@ -613,6 +613,16 @@ function toolEmissionFor(
   if (rememberRest !== undefined) {
     return { name: 'remember', args: { content: (rememberRest || 'probe memory').slice(0, 2_000) } }
   }
+  const rememberAt = text.lastIndexOf('覚えて')
+  if (rememberAt >= 0) {
+    const rest = text
+      .slice(rememberAt + 3)
+      .replace(/^[\s:：]+/u, '')
+      .trim()
+    if (rest.length > 0) {
+      return { name: 'remember', args: { content: rest.slice(0, 2_000) } }
+    }
+  }
   const contactRest = after('[e2e:contact]')
   if (contactRest !== undefined) {
     const [target = '', ...messageParts] = contactRest.split('|')

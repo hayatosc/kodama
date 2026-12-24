@@ -177,6 +177,7 @@ export const mutateWorkspaceMemory = fn(async () => ({ status: 'applied' as cons
 export const openWorkspaceMemorySource = fn(async () => ({
   available: true,
   quote: '企業向け専用製品は対象外です。',
+  conversationName: 'research とのDM',
   seq: 1,
   messageId: 'mem-source-1',
 }))

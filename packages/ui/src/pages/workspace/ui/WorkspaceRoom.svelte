@@ -188,6 +188,7 @@
   }
 
   async function openMemoryPanel(): Promise<void> {
+    resetMemoryDialog()
     memoryOpen = true
     memoryMore = []
     memoryNext = undefined
