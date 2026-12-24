@@ -16,7 +16,7 @@
   import { on } from 'svelte/events'
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
-  import { Message } from '#entities/message/index.js'
+  import { loadStreamdown, Message } from '#entities/message/index.js'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
@@ -40,6 +40,7 @@
     workspaceMemories,
   } from '../api/workspace.remote.js'
   import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
+  import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type {
@@ -128,7 +129,9 @@
   )
   const turns = $derived(room.turns)
   const activeMembers = $derived(
-    workspace?.members.filter((member) => member.status === 'active') ?? [],
+    workspace?.members.filter((member) =>
+      memberActive(member.agentId, agents, workspace.members),
+    ) ?? [],
   )
   const memberMap = $derived(
     new SvelteMap((workspace?.members ?? []).map((member) => [member.agentId, member])),
@@ -167,6 +170,7 @@
   let confirmDeleteMemory = $state<string | undefined>(undefined)
   const memoryDisplay = $derived([...memoryList, ...memoryMore])
   const memoryBusy = $derived(memorySaving || memoryLoadingMore)
+  const memoryEpoch = createMemoryListEpoch()
 
   function resetMemoryDialog(): void {
     sourceRequest += 1
@@ -249,6 +253,8 @@
   }
 
   async function openMemoryPanel(): Promise<void> {
+    memoryEpoch.invalidate()
+    memoryLoadingMore = false
     resetMemoryDialog()
     memoryOpen = true
     memoryMore = []
@@ -263,6 +269,8 @@
   }
 
   async function refreshMemoryList(): Promise<void> {
+    memoryEpoch.invalidate()
+    memoryLoadingMore = false
     await memoriesQuery.refresh()
     memoryMore = []
     memoryNext = memoriesQuery.current?.nextBefore
@@ -270,16 +278,19 @@
 
   async function loadMoreMemories(): Promise<void> {
     if (memoryLoadingMore || memoryNext === undefined) return
+    const token = memoryEpoch.begin()
     memoryLoadingMore = true
     memoryError = undefined
     try {
       const page = await loadWorkspaceMemories({ workspaceId, before: memoryNext })
+      if (!memoryEpoch.current(token)) return
       memoryMore = [...memoryMore, ...page.memories]
       memoryNext = page.nextBefore
     } catch (error) {
+      if (!memoryEpoch.current(token)) return
       memoryError = formatFailureReason(error)
     } finally {
-      memoryLoadingMore = false
+      if (memoryEpoch.current(token)) memoryLoadingMore = false
     }
   }
 
@@ -415,18 +426,32 @@
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
   let followingLatest = $state(true)
+  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
+  let loadingFormatting = false
+  const hasAgentProse = $derived(
+    messages.some((message) => message.actor.kind === 'agent') ||
+      turns.some((turn) => (turn.partialText?.length ?? 0) > 0),
+  )
+  async function loadFormatting(): Promise<void> {
+    if (loadingFormatting || Streamdown !== undefined) return
+    loadingFormatting = true
+    try {
+      Streamdown = await loadStreamdown()
+    } catch {
+      Streamdown = 'failed'
+    } finally {
+      loadingFormatting = false
+    }
+  }
+  watch(
+    () => hasAgentProse,
+    (needed) => {
+      if (needed) void loadFormatting()
+    },
+  )
   let pageVisible = $state(
     typeof document !== 'undefined' && document.visibilityState === 'visible',
   )
-  let pendingSend:
-    | {
-        requestId: string
-        content: string
-        mentions: string[]
-        everyone: boolean
-        replyToMessageId?: string
-      }
-    | undefined
 
   useMount(() => {
     const update = () => {
@@ -478,6 +503,15 @@
       `${room.loaded}:${workspace?.lastMessageSeq ?? 0}:${room.readPosition}:${followingLatest}:${pageVisible}`,
     () => {
       if (!room.loaded || workspace === undefined || !followingLatest || !pageVisible) return
+      if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
+    },
+  )
+
+  watch(
+    () => pageVisible,
+    (visible) => {
+      if (!visible || !room.loaded || workspace === undefined || !followingLatest) return
+      room.retryBlockedRead()
       if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
     },
   )
@@ -587,24 +621,25 @@
     replyToMessageId: string | undefined,
     everyone: boolean,
   ): string {
+    const pending = room.pendingSend(workspaceId)
     if (
-      pendingSend !== undefined &&
-      pendingSend.content === content &&
-      pendingSend.everyone === everyone &&
-      pendingSend.replyToMessageId === replyToMessageId &&
-      pendingSend.mentions.length === mentions.length &&
-      pendingSend.mentions.every((id, index) => id === mentions[index])
+      pending !== undefined &&
+      pending.content === content &&
+      (pending.everyone ?? false) === everyone &&
+      pending.replyToMessageId === replyToMessageId &&
+      pending.mentions.length === mentions.length &&
+      pending.mentions.every((id, index) => id === mentions[index])
     ) {
-      return pendingSend.requestId
+      return pending.requestId
     }
     const requestId = crypto.randomUUID()
-    pendingSend = {
+    room.setPendingSend(workspaceId, {
       requestId,
       content,
       mentions,
       everyone,
       ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
-    }
+    })
     return requestId
   }
 
@@ -614,45 +649,26 @@
     const content = draft.trim()
     if (content.length === 0) return
     const replyTarget = room.replyTarget(id)
-    if (activeMembers.length === 0) {
-      toast('メッセージを送信できません', {
-        description:
-          '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
-        variant: 'destructive',
-      })
-      return
-    }
-    if (replyTarget?.actor.kind === 'agent') {
-      const targetMember = memberMap.get(replyTarget.actor.agentId)
-      if (targetMember === undefined || targetMember.status !== 'active') {
-        toast('メッセージを送信できません', {
-          description:
-            '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。',
-          variant: 'destructive',
-        })
-        return
-      }
-    }
     const draftBefore = room.draft(id)
-    const mentionsBefore = room.mentions(id)
     const everyoneBefore = everyoneEpoch
     const replyBefore = replyTarget
     const sendEveryone = everyone && replyTarget === undefined
+    if (forcedMention !== undefined && !sendEveryone) room.setMentions(id, [forcedMention])
+    const mentionsBefore = room.mentions(id)
     const mentions = sendEveryone
       ? []
       : forcedMention === undefined
         ? mentionsBefore
         : [forcedMention]
-    const replyToMessageId = mentions.length > 0 ? undefined : replyTarget?.messageId
-    const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
+    const replyToMessageId = replyTarget?.messageId
     const routeEpoch = room.snapshotEpoch
+    const membershipBefore = room.membershipEpoch
     const pendingQueues = [...participationQueues.values()]
+    const needsRegistry = sendEveryone || mentions.length > 0 || replyTarget?.actor.kind === 'agent'
     sending = true
-    pickerOpen = false
     try {
       await Promise.allSettled(pendingQueues)
       if (room.workspaceId !== id) return
-      const needsRegistry = mentions.length > 0 || replyTarget?.actor.kind === 'agent'
       if (needsRegistry) {
         let latestAgents: readonly AgentSummary[]
         try {
@@ -666,7 +682,28 @@
           return
         }
         if (room.workspaceId !== id) return
+        if (sendEveryone && room.membershipEpoch !== membershipBefore) {
+          everyoneEpoch = null
+          toast('メッセージを送信できません', {
+            description:
+              '確認中にメンバーが変更されました。宛先を確認してからもう一度送信してください。',
+            variant: 'destructive',
+          })
+          return
+        }
         const currentMembers = room.workspace?.members ?? []
+        if (
+          !currentMembers.some((member) =>
+            memberActive(member.agentId, latestAgents, currentMembers),
+          )
+        ) {
+          toast('メッセージを送信できません', {
+            description:
+              '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
+            variant: 'destructive',
+          })
+          return
+        }
         if (mentions.some((agentId) => !memberActive(agentId, latestAgents, currentMembers))) {
           toast('メッセージを送信できません', {
             description:
@@ -676,17 +713,20 @@
           return
         }
         if (
+          mentions.length === 0 &&
           replyTarget?.actor.kind === 'agent' &&
           !memberActive(replyTarget.actor.agentId, latestAgents, currentMembers)
         ) {
           toast('メッセージを送信できません', {
             description:
-              '返信先のメンバーは現在利用できないため送信できません。返信先を解除してから送信してください。',
+              '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。',
             variant: 'destructive',
           })
           return
         }
       }
+      const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
+      pickerOpen = false
       const result = await sendWorkspaceMessage({
         workspaceId: id,
         requestId,
@@ -695,7 +735,8 @@
         ...(sendEveryone ? { everyone: true } : {}),
         ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
       })
-      if (pendingSend?.requestId === requestId) pendingSend = undefined
+      const ownsRequest = room.pendingSend(id)?.requestId === requestId
+      room.clearPendingSend(id, requestId)
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
       for (const turn of result.cancelledTurns ?? []) {
@@ -709,6 +750,15 @@
           active: result.routing === true,
         })
       }
+      if (result.needsMemberSelection) {
+        if (ownsRequest && room.draft(id) === draftBefore) room.setDraft(id, '')
+        toast('メッセージの宛先を確定できませんでした', {
+          description: '送信済みのメッセージに返信して宛先を選んでください。',
+          variant: 'destructive',
+        })
+        return
+      }
+      if (!ownsRequest) return
       if (room.draft(id) === draftBefore) room.setDraft(id, '')
       if (everyoneEpoch === everyoneBefore) everyoneEpoch = null
       pickerOpen = false
@@ -790,7 +840,6 @@
     if (!selected && current.length >= WORKSPACE_MENTION_LIMIT) return
     if (!selected) {
       everyoneEpoch = null
-      room.setReplyTarget(workspaceId, undefined)
     }
     room.toggleMention(workspaceId, agentId)
   }
@@ -801,7 +850,6 @@
       room.setReplyTarget(workspaceId, undefined)
     } else {
       everyoneEpoch = null
-      room.setMentions(workspaceId, [])
       room.setReplyTarget(workspaceId, message)
     }
     void tick().then(() => composerBox?.focus())
@@ -1011,6 +1059,14 @@
   const mentions = $derived(room.mentions(workspaceId))
   const canSend = $derived(draft.trim().length > 0 && !sending && !archived)
 </script>
+
+{#snippet prose(content: string, streaming = false)}
+  {#if typeof Streamdown === 'function'}
+    <Streamdown {content} {streaming} />
+  {:else}
+    <p class="whitespace-pre-wrap">{content}</p>
+  {/if}
+{/snippet}
 
 {#snippet memberPanel()}
   {#if workspace !== undefined}
@@ -1271,7 +1327,7 @@
                             role="peer"
                             from={{ ...info.look, name: message.actor.displayName, pose: 'idle' }}
                           >
-                            {message.content}
+                            {@render prose(message.content)}
                           </Message>
                           <Button
                             variant="ghost"
@@ -1315,7 +1371,7 @@
                               from={{ ...info.look, name: info.member.displayName, pose: 'idle' }}
                               streaming
                             >
-                              {turn.partialText}
+                              {@render prose(turn.partialText, true)}
                             </Message>
                           {:else if turn.state === 'running'}
                             <Message role="thinking" typing>
@@ -1438,51 +1494,63 @@
             </div>
           {/if}
           {#if workspace !== undefined && workspace.members.length > 1 && !pickerOpen}
-            <div class="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              <button
-                type="button"
-                aria-pressed={everyone}
-                class={cn(
-                  'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
-                  everyone
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
-                )}
-                onclick={() => {
-                  const next = !everyone
-                  everyoneEpoch = next ? room.membershipEpoch : null
-                  if (next) {
-                    room.setMentions(workspaceId, [])
-                    room.setReplyTarget(workspaceId, undefined)
-                  }
-                }}
-              >
-                <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                全員
-              </button>
-              {#if !everyone}
-                {#each workspace.members as member (member.agentId)}
-                  {const info = $derived(agentLook(member.agentId))}
-                  <button
-                    type="button"
-                    aria-pressed={mentions.includes(member.agentId)}
-                    class={cn(
-                      'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
-                      mentions.includes(member.agentId)
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
-                    )}
-                    disabled={
-                      member.status !== 'active' ||
-                      (!room.mentions(workspaceId).includes(member.agentId) &&
-                        room.mentions(workspaceId).length >= WORKSPACE_MENTION_LIMIT)
+            <div class="mb-2 flex min-w-0 flex-col gap-1">
+              <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <button
+                  type="button"
+                  aria-pressed={everyone}
+                  class={cn(
+                    'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
+                    everyone
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                  )}
+                  onclick={() => {
+                    const next = !everyone
+                    everyoneEpoch = next ? room.membershipEpoch : null
+                    if (next) {
+                      room.setMentions(workspaceId, [])
+                      room.setReplyTarget(workspaceId, undefined)
                     }
-                    onclick={() => toggleMention(member.agentId)}
-                  >
-                    <AgentAvatar {...info.look} size={20} badge={false} />
-                    <span class="truncate">{member.displayName}</span>
-                  </button>
-                {/each}
+                  }}
+                >
+                  <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                  全員
+                </button>
+                {#if !everyone}
+                  {#each workspace.members as member (member.agentId)}
+                    {const info = $derived(agentLook(member.agentId))}
+                    {const available = $derived(
+                      memberActive(member.agentId, agents, workspace.members),
+                    )}
+                    {const capped = $derived(
+                      !mentions.includes(member.agentId) &&
+                        mentions.length >= WORKSPACE_MENTION_LIMIT,
+                    )}
+                    <button
+                      type="button"
+                      aria-pressed={mentions.includes(member.agentId)}
+                      class={cn(
+                        'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+                        mentions.includes(member.agentId)
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                      )}
+                      disabled={!available || capped}
+                      onclick={() => toggleMention(member.agentId)}
+                    >
+                      <AgentAvatar {...info.look} size={20} badge={false} />
+                      <span class="truncate">{member.displayName}</span>
+                    </button>
+                  {/each}
+                {/if}
+              </div>
+              {#if !everyone && mentions.length >= WORKSPACE_MENTION_LIMIT}
+                <p role="status" class="min-w-0 text-xs/5 wrap-break-word text-muted-foreground">
+                  選択できる宛先は最大{
+                    WORKSPACE_MENTION_LIMIT
+                  }人です。外すと別のメンバーを選べます。
+                </p>
               {/if}
             </div>
           {/if}
@@ -1624,7 +1692,7 @@
               value={editMemoryScope}
               onchange={(event) => (editMemoryScope = event.currentTarget.value)}
             >
-              {#each memoryScopeOptions as scope (scope)}
+              {#each memoryMoveTargets(memory, memoryScopeOptions) as scope (scope)}
                 <option value={scope}>{memoryScopeOptionLabel(scope)}</option>
               {/each}
             </select>

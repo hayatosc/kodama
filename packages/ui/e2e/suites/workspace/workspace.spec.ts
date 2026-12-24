@@ -236,8 +236,16 @@ test.describe.serial('Workspace acceptance', () => {
     const researchChip = page.getByRole('button', { name: 'research', exact: true })
     await researchChip.click()
     await expect(researchChip).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByRole('button', { name: '返信先を解除' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '返信先を解除' })).toBeVisible()
     await expect(composer).toHaveValue('宛先切替の下書きです。')
+    await composer.fill('明示宛先と返信先の併用です。')
+    await page.getByRole('button', { name: '送信' }).click()
+    await expect(page.getByText('明示宛先と返信先の併用です。').first()).toBeVisible({
+      timeout: 60_000,
+    })
+    await expect(page.getByText(/返信先: research/).last()).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(/宛先: @research/).last()).toBeVisible({ timeout: 60_000 })
+    await waitIdle(page)
 
     await everyoneChip.click()
     await expect(everyoneChip).toHaveAttribute('aria-pressed', 'true')
@@ -436,8 +444,10 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
         timeout: 60_000,
       })
-      await expect(page.getByText(/chunk-two/).first()).toBeVisible({ timeout: 60_000 })
-      await expect(page.getByText(/fake-stream\[WSRECONNECT\]/).first()).toBeVisible({
+      await expect(
+        page.getByText(/fake-stream\[WSRECONNECT\] chunk-one chunk-two/).first(),
+      ).toBeVisible({ timeout: 60_000 })
+      await expect(page.getByRole('button', { name: '返信を停止' })).toHaveCount(0, {
         timeout: 60_000,
       })
       await waitIdle(page)
@@ -452,9 +462,12 @@ test.describe.serial('Workspace acceptance', () => {
       .getByRole('link', { name: /Kodama/ })
       .first()
       .click()
-    await expect(page.getByText(/はじめまして、Kodamaです。/).first()).toBeVisible({
-      timeout: 60_000,
-    })
+    await expect(
+      page
+        .getByRole('region', { name: '会話履歴' })
+        .getByText(/はじめまして、Kodamaです。/)
+        .first(),
+    ).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText(/3本の論文を比較/)).toHaveCount(0)
     await expect(page.getByText(/WSROOM1/)).toHaveCount(0)
     await page
@@ -477,7 +490,12 @@ test.describe.serial('Workspace acceptance', () => {
     })
     await sendMessage(page, '再開後の確認です。', 'research')
     await expect(page.getByText(/再開後の確認です/).first()).toBeVisible({ timeout: 60_000 })
-    await waitIdle(page)
+    await expect(
+      page.getByText(/再開後の確認です。[\s\S]*根拠を確認して要点を整理/).last(),
+    ).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole('button', { name: '返信を停止', exact: true })).toHaveCount(0, {
+      timeout: 60_000,
+    })
   })
 
   test('curates and edits workspace memory from the operator panel', async () => {
@@ -583,7 +601,12 @@ test.describe.serial('Workspace acceptance', () => {
         timeout: 60_000,
       })
       .toBe(true)
-    await waitIdle(phone)
+    await expect(
+      phone.getByText(/スマホからの確認です。[\s\S]*根拠を確認して要点を整理/).last(),
+    ).toBeVisible({ timeout: 60_000 })
+    await expect(phone.getByRole('button', { name: '返信を停止', exact: true })).toHaveCount(0, {
+      timeout: 60_000,
+    })
   })
 
   test('deletes workspace memory and shows the empty state', async () => {

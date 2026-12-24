@@ -910,6 +910,8 @@ export interface WorkspaceMemoryView {
   origin: MemoryView['origin']
   importance: number
   pinned: boolean
+  required: boolean
+  overrides: boolean
   observedAt: number
   createdAt: number
   revision: number

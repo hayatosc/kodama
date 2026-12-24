@@ -94,7 +94,8 @@
   const registryReads = createQueryRefresh<void>(() => registry)
 
   async function refreshAgents(): Promise<AgentSummary[]> {
-    await registryReads.refresh()
+    await registry.refresh()
+    if (registry.error) throw registry.error
     return registry.current?.agents ?? []
   }
   const firstAgent = missingSeedProviders()
@@ -199,7 +200,7 @@
     routeAgentId !== undefined && rows.some((row) => row.agentId === routeAgentId),
   )
   const agentNotFound = $derived(
-    Boolean(registry.current && mainAgentId && routeAgentId !== undefined && !routeAgentFound),
+    Boolean(registry.current && routeAgentId !== undefined && !routeAgentFound),
   )
   const currentAgentId = $derived(
     routeWorkspaceId !== undefined
@@ -786,7 +787,10 @@
     onretryseed={() => void seedReads.refresh()}
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
-    onopenmain={() => choose(mainAgentId)}
+    mainMissing={mainAgentId === undefined}
+    onopenmain={() =>
+      mainAgentId === undefined ? void openSettings({ section: 'agents' }) : choose(mainAgentId)
+    }
   />
 {:else if routeWorkspaceId !== undefined}
   <div class="flex h-dvh w-full overflow-hidden bg-background">
