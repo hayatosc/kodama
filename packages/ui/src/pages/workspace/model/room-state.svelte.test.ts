@@ -752,6 +752,25 @@ describe('workspace room state', () => {
     expect(room.turns[0]?.partialText).toBe('Hello')
   })
 
+  test('keeps a valid mention through a delayed paused summary while the agent registry is active', () => {
+    const room = loadedRoom()
+    room.setAgentRegistry([agentId])
+    room.toggleMention(workspaceId, agentId)
+    expect(room.mentions(workspaceId)).toEqual([agentId])
+    room.applyEvent({
+      type: 'summary',
+      workspaceId,
+      workspace: {
+        ...workspace,
+        revision: 2,
+        members: [{ agentId, displayName: 'Research', status: 'paused', participation: 'normal' }],
+      },
+    })
+    expect(room.mentions(workspaceId)).toEqual([agentId])
+    room.setAgentRegistry([])
+    expect(room.mentions(workspaceId)).toEqual([])
+  })
+
   test('prunes only invalid selected mentions when workspace members change', () => {
     const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
     room.select(workspaceId)
@@ -891,25 +910,6 @@ describe('workspace room state', () => {
     await room.markRead(3)
     expect(markWorkspaceRead).toHaveBeenCalledTimes(2)
     expect(room.readPosition).toBe(3)
-  })
-
-  test('keeps a valid mention through a delayed paused summary while the agent registry is active', () => {
-    const room = loadedRoom()
-    room.setAgentRegistry([agentId])
-    room.toggleMention(workspaceId, agentId)
-    expect(room.mentions(workspaceId)).toEqual([agentId])
-    room.applyEvent({
-      type: 'summary',
-      workspaceId,
-      workspace: {
-        ...workspace,
-        revision: 2,
-        members: [{ agentId, displayName: 'Research', status: 'paused', participation: 'normal' }],
-      },
-    })
-    expect(room.mentions(workspaceId)).toEqual([agentId])
-    room.setAgentRegistry([])
-    expect(room.mentions(workspaceId)).toEqual([])
   })
 
   test('keeps markRead rollback working when loadOlder advances its own generation', async () => {
