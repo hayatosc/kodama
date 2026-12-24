@@ -1034,6 +1034,46 @@
 </Story>
 
 <Story
+  name="Device code after the domain question"
+  asChild
+  beforeEach={() => {
+    useSettings({ credentials: [] })
+    finishSubscriptionLogin.mockClear()
+    return () => finishSubscriptionLogin.mockReset()
+  }}
+  parameters={{
+    ...at({ section: 'credentials', provider: 'github-copilot' }),
+    docs: {
+      description: {
+        story:
+          'GitHub Copilot asks for an Enterprise domain first. Leaving it empty means github.com, and the device code follows.',
+      },
+    },
+  }}
+  play={async ({ canvas }) => {
+    finishSubscriptionLogin.mockResolvedValueOnce({
+      provider: 'github-copilot',
+      mode: 'device',
+      authorizationUrl: 'https://github.com/login/device',
+      userCode: 'COPI-1234',
+      login: 'sealed-login',
+      expiresAt: Date.now() + 60_000,
+    })
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await canvas.findByRole('textbox', { name: 'Enterprise ドメイン' })
+    await userEvent.click(canvas.getByRole('button', { name: 'ログインを完了' }))
+    await canvas.findByText('COPI-1234')
+    await expect(finishSubscriptionLogin.mock.lastCall?.[0].callbackUrl).toBe('')
+    await expect(canvas.queryByRole('textbox', { name: 'Enterprise ドメイン' })).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'ログインを確認' }))
+    await canvas.findByText(/にログインしました/)
+    await expect(finishSubscriptionLogin.mock.lastCall?.[0].callbackUrl).toBe('device')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Credential needs login"
   asChild
   beforeEach={data({ credentials: reauthCredentialRows })}

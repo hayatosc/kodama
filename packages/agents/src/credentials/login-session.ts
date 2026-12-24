@@ -22,6 +22,7 @@ import { isOAuthProvider } from './provider-catalog.ts'
 
 const LOGIN_TTL_MS = 15 * 60_000
 const SEAL_KIND = 'pi'
+const DEVICE_CHECK = 'device'
 const RADIUS_DEFAULT_GATEWAY = 'https://radius.pi.dev'
 export const LOGIN_OBJECT_PREFIX = 'login:'
 
@@ -209,13 +210,15 @@ export class LoginHost {
     if (this.#view.credential) return this.#view
     if (this.#view.error) throw new Error(`credential_login: ${this.#view.error}`)
     const before = this.#step
-    if (this.#pending && answer !== '' && answer !== 'device') {
-      const pending = this.#pending
+    const pending = this.#pending
+    const checking =
+      answer === DEVICE_CHECK || (answer === '' && this.#view.prompt?.type !== 'text')
+    if (pending && !checking) {
       this.#pending = undefined
       this.#view = { ...this.#view, prompt: undefined }
       pending.resolve(answer)
     }
-    const view = await this.#wait(before, answer === '' || answer === 'device' ? 400 : 20_000)
+    const view = await this.#wait(before, checking ? 400 : 20_000)
     if (view.error) throw new Error(`credential_login: ${view.error}`)
     return view
   }
@@ -410,8 +413,8 @@ export async function advancePiSubscriptionLogin(
 ): Promise<CredentialMetadata | SubscriptionLoginStart> {
   const view = await session(env, loginId).submitLogin(answer)
   if (view.credential) return view.credential
-  if (view.mode === 'device' && !view.prompt) throw new Error('credential_login: pending')
-  if (!view.prompt) throw new Error('credential_login: in_progress')
+  if (!view.prompt && view.mode !== 'device') throw new Error('credential_login: in_progress')
+  if (!view.prompt && answer === DEVICE_CHECK) throw new Error('credential_login: pending')
   const login = await seal(
     JSON.stringify({ kind: SEAL_KIND, loginId }),
     SEAL_INFO,

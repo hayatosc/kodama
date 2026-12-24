@@ -156,6 +156,66 @@ it('keeps an xAI device login pending in the browser until Pi receives tokens', 
   }
 })
 
+it.each([
+  ['', 'github.com'],
+  ['company.ghe.com', 'company.ghe.com'],
+])('signs in to GitHub Copilot after the domain answer "%s"', async (answer, domain) => {
+  await clear('github-copilot')
+  let authorized = false
+  const original = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    if (url.href === `https://${domain}/login/device/code`)
+      return Response.json({
+        device_code: 'copilot-device',
+        user_code: 'COPI-1234',
+        verification_uri: `https://${domain}/login/device`,
+        expires_in: 60,
+        interval: 1,
+      })
+    if (url.href === `https://${domain}/login/oauth/access_token`)
+      return Response.json(
+        authorized ? { access_token: 'github-token' } : { error: 'authorization_pending' },
+      )
+    if (url.pathname === '/copilot_internal/v2/token')
+      return Response.json({
+        token: 'copilot-access-token',
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+      })
+    if (url.pathname === '/models') return Response.json({ data: [] })
+    return new Response('', { status: 404 })
+  }
+  try {
+    const start = await startSubscriptionLogin(call(), env, 'github-copilot')
+    expect(start).toMatchObject({ mode: 'prompt', prompt: { type: 'text' } })
+    const step = await finishSubscriptionLogin(call(), env, {
+      login: start.login,
+      callbackUrl: answer,
+    })
+    if (!isLogin(step)) throw new Error('GitHub Copilot login skipped the device code')
+    expect(step).toMatchObject({
+      mode: 'device',
+      userCode: 'COPI-1234',
+      authorizationUrl: `https://${domain}/login/device`,
+    })
+    expect(step.prompt).toBeUndefined()
+    const check = () =>
+      finishSubscriptionLogin(call(), env, { login: step.login, callbackUrl: 'device' })
+    await expect(check()).rejects.toThrow('credential_login: pending')
+    authorized = true
+    await vi.waitFor(
+      async () =>
+        expect(await check()).toMatchObject({
+          provider: 'github-copilot',
+          kind: 'oauth_subscription',
+        }),
+      { timeout: 10_000, interval: 200 },
+    )
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 it('refuses a provider that has no Pi subscription login', async () => {
   await expect(startSubscriptionLogin(call(), env, 'groq')).rejects.toThrow(
     'credential_login: unsupported_provider',
