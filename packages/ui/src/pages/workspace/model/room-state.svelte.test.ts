@@ -9,7 +9,14 @@ const workspace = {
   workspaceId,
   name: 'Room',
   status: 'active' as const,
-  members: [{ agentId, displayName: 'Research', status: 'active' as const }],
+  members: [
+    {
+      agentId,
+      displayName: 'Research',
+      status: 'active' as const,
+      participation: 'normal' as const,
+    },
+  ],
   revision: 1,
   lastMessageSeq: 1,
   unreadCount: 0,

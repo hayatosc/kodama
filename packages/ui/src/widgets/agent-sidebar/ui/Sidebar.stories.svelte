@@ -40,8 +40,18 @@
       updatedAt: new Date().toISOString(),
       pinned: false,
       members: [
-        { agentId: 'a1', displayName: 'research', status: 'active' as const },
-        { agentId: 'a2', displayName: 'reviewer', status: 'active' as const },
+        {
+          agentId: 'a1',
+          displayName: 'research',
+          status: 'active' as const,
+          participation: 'normal' as const,
+        },
+        {
+          agentId: 'a2',
+          displayName: 'reviewer',
+          status: 'active' as const,
+          participation: 'normal' as const,
+        },
       ],
     },
   ]

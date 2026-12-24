@@ -9,6 +9,7 @@ SELECT
   actor_avatar_json AS actorAvatarJson,
   content,
   mentions_json AS mentionsJson,
+  everyone,
   reply_to_message_id AS replyToMessageId,
   turn_id AS turnId,
   created_at AS createdAt

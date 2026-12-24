@@ -10,7 +10,10 @@ SELECT
   error,
   result_message_id AS resultMessageId,
   retry_of_turn_id AS retryOfTurnId,
-  partial_text AS partialText
+  partial_text AS partialText,
+  round_id AS roundId,
+  slot,
+  member_generation AS memberGeneration
 FROM kodama_workspace_turns
 WHERE message_id = :messageId AND agent_id = :agentId
 ORDER BY attempt DESC

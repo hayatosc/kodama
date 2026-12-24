@@ -7,6 +7,7 @@ import { newAgentId, seedOnce } from '../../testing/management.ts'
 import { openLocalDb } from './local.ts'
 import {
   activeWorkspaceTurns,
+  changeWorkspaceMembers,
   clearWorkspaceProjectionPending,
   completeWorkspaceTurn,
   markWorkspaceRead,
@@ -45,6 +46,7 @@ describe('workspace projection recovery', () => {
           payloadHash: 'send',
           content: 'Hello',
           mentions: [agentId],
+          everyone: false,
           replyToMessageId: null,
           targetAgentIds: [agentId],
           createdAt: Date.now(),
@@ -68,6 +70,7 @@ describe('workspace projection recovery', () => {
           payloadHash: 'send-2',
           content: 'Again',
           mentions: [agentId],
+          everyone: false,
           replyToMessageId: null,
           targetAgentIds: [agentId],
           createdAt: Date.now(),
@@ -105,6 +108,7 @@ describe('workspace projection recovery', () => {
           payloadHash: 'order-1',
           content: 'First',
           mentions: [agentId],
+          everyone: false,
           replyToMessageId: null,
           targetAgentIds: [agentId],
           createdAt,
@@ -115,6 +119,7 @@ describe('workspace projection recovery', () => {
           payloadHash: 'order-2',
           content: 'Second',
           mentions: [agentId],
+          everyone: false,
           replyToMessageId: null,
           targetAgentIds: [agentId],
           createdAt,
@@ -142,6 +147,60 @@ describe('workspace projection recovery', () => {
         expect(
           workspacePromptMessages(local, second.message.seq, 40).map((message) => message.content),
         ).toEqual(['First', 'First answer', 'Second'])
+      },
+    )
+  })
+})
+
+describe('workspace membership generations', () => {
+  it('defaults participation and generations and keeps rejoined members distinct', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-generation-create',
+      name: 'Generation Room',
+      memberIds: [first, second],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const initial = workspaceSnapshot(local)
+        expect(initial.membershipGeneration).toBe(1)
+        expect(initial.participations).toEqual({ [first]: 'normal', [second]: 'normal' })
+        expect(initial.memberGenerations).toEqual({ [first]: 1, [second]: 1 })
+        const sent = sendWorkspaceMessage(local, {
+          requestId: 'repo-generation-send',
+          messageId: uuidv7(),
+          payloadHash: 'generation',
+          content: 'Work',
+          mentions: [first],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [first],
+          createdAt: Date.now(),
+        })
+        const turn = sent.turns[0]
+        if (turn === undefined) throw new Error('Missing turn')
+        expect(turn.memberGeneration).toBe(1)
+        expect(startWorkspaceTurn(local, turn.turnId, Date.now())).toBeDefined()
+        const removed = changeWorkspaceMembers(
+          local,
+          { requestId: 'repo-generation-remove', memberIds: [second] },
+          Date.now(),
+        )
+        expect(removed.membershipGeneration).toBe(2)
+        expect(workspaceTurn(local, turn.turnId)?.state).toBe('cancelled')
+        expect(startWorkspaceTurn(local, turn.turnId, Date.now())).toBeUndefined()
+        const rejoined = changeWorkspaceMembers(
+          local,
+          { requestId: 'repo-generation-rejoin', memberIds: [first, second] },
+          Date.now(),
+        )
+        expect(rejoined.membershipGeneration).toBe(3)
+        expect(rejoined.memberGenerations[first]).toBe(3)
+        expect(rejoined.participations[first]).toBe('normal')
+        expect(workspaceTurn(local, turn.turnId)?.state).toBe('cancelled')
       },
     )
   })

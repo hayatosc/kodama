@@ -26,6 +26,7 @@ import type {
   WorkspaceRetryRequest,
   WorkspaceRetryResponse,
   WorkspaceSendRequest,
+  SetWorkspaceMemberParticipationRequest,
   WorkspaceSendResponse,
   WorkspaceStopRequest,
   WorkspaceSubscribeOptions,
@@ -64,7 +65,7 @@ function summaryOf(
     workspaceId: row.workspaceId,
     name: row.name,
     status: row.status,
-    members: workspaceMemberViews(row.memberIds, agents),
+    members: workspaceMemberViews(row.memberIds, agents, row.participations),
     revision: row.projectionRevision,
     lastMessageSeq: row.lastMessageSeq,
     unreadCount: Math.max(0, row.lastMessageSeq - row.readPosition),
@@ -167,6 +168,7 @@ export async function createWorkspace(
     name: request.name,
     status: 'creating',
     memberIds: [],
+    participations: {},
     projectionRevision: 0,
     lastMessageSeq: 0,
     readPosition: 0,
@@ -213,6 +215,16 @@ export async function changeWorkspaceMembers(
   const row = await initializedRow(call, workspaceId)
   await validateMembers(call.db, request.memberIds)
   const state = await stubOf(call, row).changeWorkspaceMembers(request)
+  return workspaceViewOf(call, state)
+}
+
+export async function setWorkspaceMemberParticipation(
+  call: ManagementCall,
+  workspaceId: string,
+  request: SetWorkspaceMemberParticipationRequest,
+): Promise<WorkspaceView> {
+  const row = await initializedRow(call, workspaceId)
+  const state = await stubOf(call, row).setWorkspaceMemberParticipation(request)
   return workspaceViewOf(call, state)
 }
 
@@ -264,6 +276,7 @@ export async function sendWorkspaceMessage(
     requestId: request.requestId,
     content: request.content,
     ...(request.mentions === undefined ? {} : { mentions: request.mentions }),
+    ...(request.everyone === true ? { everyone: true } : {}),
     ...(request.replyToMessageId === undefined
       ? {}
       : { replyToMessageId: request.replyToMessageId }),

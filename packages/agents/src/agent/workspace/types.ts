@@ -1,4 +1,4 @@
-import type { WorkspaceStatus } from '../../protocol.ts'
+import type { WorkspaceParticipation, WorkspaceStatus } from '../../protocol.ts'
 
 export interface WorkspaceState {
   workspaceId: string
@@ -12,6 +12,9 @@ export interface WorkspaceState {
   createdAt: number
   updatedAt: number
   archivedAt: number | null
+  membershipGeneration: number
+  participations: Record<string, WorkspaceParticipation>
+  memberGenerations: Record<string, number>
   lastMessageSeq: number
   readPosition: number
   activeTurnCount: number
@@ -38,6 +41,12 @@ export interface ChangeWorkspaceMembersInput {
   memberIds: string[]
 }
 
+export interface SetWorkspaceMemberParticipationInput {
+  requestId: string
+  agentId: string
+  participation: WorkspaceParticipation
+}
+
 export interface WorkspaceLifecycleInput {
   requestId: string
 }
@@ -55,6 +64,7 @@ export interface WorkspaceMessageRecord {
   actorAvatarJson: string | null
   content: string
   mentions: string[]
+  everyone: boolean
   replyToMessageId: string | null
   turnId: string | null
   createdAt: number
@@ -75,6 +85,9 @@ export interface WorkspaceTurnRecord {
   resultMessageId: string | null
   retryOfTurnId: string | null
   partialText: string
+  roundId: string
+  slot: number
+  memberGeneration: number
 }
 
 export interface WorkspaceSendState {
@@ -99,6 +112,7 @@ export interface SendWorkspaceMessageInput {
   requestId: string
   content: string
   mentions?: string[]
+  everyone?: boolean
   replyToMessageId?: string
 }
 

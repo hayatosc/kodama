@@ -316,12 +316,14 @@ export interface CreateAgentRequest {
 }
 
 export type WorkspaceStatus = 'active' | 'archived'
+export type WorkspaceParticipation = 'proactive' | 'normal' | 'quiet' | 'mentioned'
 
 export interface WorkspaceMemberView {
   agentId: string
   displayName: string
   avatar?: AvatarChoice
   status: AgentStatus
+  participation: WorkspaceParticipation
 }
 
 export interface WorkspaceSummary {
@@ -365,6 +367,12 @@ export interface ChangeWorkspaceMembersRequest {
   memberIds: string[]
 }
 
+export interface SetWorkspaceMemberParticipationRequest {
+  requestId: string
+  agentId: string
+  participation: WorkspaceParticipation
+}
+
 export interface WorkspaceLifecycleRequest {
   requestId: string
 }
@@ -381,6 +389,7 @@ export interface WorkspaceMessageView {
   actor: WorkspaceMessageActor
   content: string
   mentions: string[]
+  everyone?: boolean
   replyToMessageId?: string
   turnId?: string
   createdAt: number
@@ -407,6 +416,7 @@ export interface WorkspaceSendRequest {
   requestId: string
   content: string
   mentions?: string[]
+  everyone?: boolean
   replyToMessageId?: string
 }
 

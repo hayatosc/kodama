@@ -28,6 +28,7 @@ import {
   markWorkspaceRead,
   restoreWorkspace,
   retryWorkspaceTurn,
+  setWorkspaceMemberParticipation,
   retryableWorkspaceTurn,
   sendWorkspaceMessage,
   startWorkspaceTurn,
@@ -56,6 +57,7 @@ import type {
   MarkWorkspaceReadInput,
   RetryWorkspaceTurnInput,
   SendWorkspaceMessageInput,
+  SetWorkspaceMemberParticipationInput,
   StopWorkspaceInput,
   UpdateWorkspaceInput,
   WorkspaceHistoryInput,
@@ -150,6 +152,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       if (!state.memberIds.includes(started.agentId)) {
         throw new TypeError(`workspace_member_unavailable: ${started.agentId} is not a member`)
       }
+      if (state.memberGenerations[started.agentId] !== started.memberGeneration) {
+        throw new Error(`workspace_membership_changed: ${started.agentId}`)
+      }
       await admitAgent(this.env.MANAGEMENT_DB, started.agentId, 'chat')
       const current = workspaceTurn(db, turnId)
       const currentState = workspaceSnapshot(db)
@@ -157,7 +162,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         current === undefined ||
         current.state !== 'running' ||
         currentState.status !== 'active' ||
-        !currentState.memberIds.includes(started.agentId)
+        !currentState.memberIds.includes(started.agentId) ||
+        currentState.memberGenerations[started.agentId] !== started.memberGeneration
       ) {
         return
       }
@@ -217,7 +223,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       const content = response.text.trim()
       if (content.length === 0) throw new Error('workspace_reply_empty')
       const latest = workspaceSnapshot(db)
-      if (latest.status !== 'active' || !latest.memberIds.includes(started.agentId)) return
+      if (
+        latest.status !== 'active' ||
+        latest.memberGenerations[started.agentId] !== started.memberGeneration
+      ) {
+        return
+      }
       await admitAgent(this.env.MANAGEMENT_DB, started.agentId, 'chat')
       const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), started.agentId)
       if (agent === undefined) {
@@ -329,16 +340,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           projectionFailed = true
         }
       }
-      const busyAgents = new Set(
-        activeWorkspaceTurns(db)
-          .filter((turn) => turn.state === 'running')
-          .map((turn) => turn.agentId),
-      )
-      for (const turn of activeWorkspaceTurns(db)) {
-        if (turn.state === 'pending' && !busyAgents.has(turn.agentId)) {
-          busyAgents.add(turn.agentId)
-          this.ctx.waitUntil(this.#runTurn(turn.turnId))
-        }
+      const active = activeWorkspaceTurns(db)
+      if (!active.some((turn) => turn.state === 'running')) {
+        const next = active.find((turn) => turn.state === 'pending')
+        if (next !== undefined) this.ctx.waitUntil(this.#runTurn(next.turnId))
       }
     }
     if (projectionFailed) await this.ctx.storage.setAlarm(Date.now() + PROJECTION_RETRY_MS)
@@ -380,6 +385,15 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     return state
   }
 
+  async setWorkspaceMemberParticipation(
+    input: SetWorkspaceMemberParticipationInput,
+  ): Promise<WorkspaceState> {
+    await this.#beforeMutation()
+    const state = setWorkspaceMemberParticipation(await this.#local, input, Date.now())
+    await this.#project(state)
+    return state
+  }
+
   async archiveWorkspace(input: WorkspaceLifecycleInput): Promise<WorkspaceState> {
     await this.#beforeMutation()
     const db = await this.#local
@@ -405,10 +419,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#beforeMutation()
     const db = await this.#local
     const mentions = request.mentions ?? []
+    const everyone = request.everyone === true
     const replyToMessageId = request.replyToMessageId ?? null
     const payloadHash = stableArgsJson({
       content: request.content,
       mentions,
+      ...(everyone ? { everyone: true } : {}),
       replyToMessageId,
     })
     const replayed = workspaceSendReplay(db, request.requestId, payloadHash)
@@ -425,28 +441,44 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         replyTargetAgentId = target.actorAgentId
       }
     }
+    const uniqueMentions = [...new Set(mentions)]
+    const active = new Set(
+      (await listRegistryAgents(this.env.MANAGEMENT_DB, { kind: 'working', status: 'active' })).map(
+        (agent) => agent.agentId,
+      ),
+    )
     let targetAgentIds: string[] = []
-    if (mentions.length > 0) targetAgentIds = [...mentions]
-    else if (replyTargetAgentId !== null) targetAgentIds = [replyTargetAgentId]
-    else {
-      const active = new Set(
-        (
-          await listRegistryAgents(this.env.MANAGEMENT_DB, { kind: 'working', status: 'active' })
-        ).map((agent) => agent.agentId),
+    if (uniqueMentions.length > 0) {
+      for (const agentId of uniqueMentions) {
+        if (!state.memberIds.includes(agentId)) {
+          throw new TypeError(`workspace_member_unavailable: ${agentId} is not a member`)
+        }
+      }
+      targetAgentIds = uniqueMentions.filter((agentId) => active.has(agentId))
+      if (targetAgentIds.length === 0) {
+        const [firstMention] = uniqueMentions
+        if (firstMention !== undefined) {
+          await admitAgent(this.env.MANAGEMENT_DB, firstMention, 'chat')
+        }
+      }
+    } else if (everyone) {
+      targetAgentIds = state.memberIds.filter((agentId) => active.has(agentId))
+    } else if (replyTargetAgentId !== null) {
+      if (!state.memberIds.includes(replyTargetAgentId)) {
+        throw new TypeError(`workspace_member_unavailable: ${replyTargetAgentId} is not a member`)
+      }
+      if (!active.has(replyTargetAgentId)) {
+        await admitAgent(this.env.MANAGEMENT_DB, replyTargetAgentId, 'chat')
+      }
+      targetAgentIds = [replyTargetAgentId]
+    } else {
+      const eligible = state.memberIds.filter(
+        (agentId) => active.has(agentId) && state.participations[agentId] !== 'mentioned',
       )
-      const eligible = state.memberIds.filter((agentId) => active.has(agentId))
       if (eligible.length === 1) {
         const [sole] = eligible
         if (sole !== undefined) targetAgentIds = [sole]
       }
-    }
-    for (const agentId of targetAgentIds) {
-      if (!state.memberIds.includes(agentId)) {
-        throw new TypeError(`workspace_member_unavailable: ${agentId} is not a member`)
-      }
-    }
-    for (const agentId of targetAgentIds) {
-      await admitAgent(this.env.MANAGEMENT_DB, agentId, 'chat')
     }
     const now = Date.now()
     const result = sendWorkspaceMessage(db, {
@@ -454,7 +486,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       messageId: uuidv7(now),
       payloadHash,
       content: request.content,
-      mentions,
+      mentions: everyone ? [] : uniqueMentions,
+      everyone,
       replyToMessageId,
       targetAgentIds,
       createdAt: now,
@@ -525,7 +558,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const state = workspaceSnapshot(db)
     if (state.status !== 'active') return false
     const turn = workspaceTurn(db, turnId)
-    return turn !== undefined && turn.state === 'running' && state.memberIds.includes(turn.agentId)
+    return (
+      turn !== undefined &&
+      turn.state === 'running' &&
+      state.memberIds.includes(turn.agentId) &&
+      state.memberGenerations[turn.agentId] === turn.memberGeneration
+    )
   }
 
   async workspaceTurnDelta(
