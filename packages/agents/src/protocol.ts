@@ -1274,6 +1274,16 @@ export interface WorkStartRequest {
   allowedTools?: string[]
 }
 
+export interface WorkspaceWorkSummary {
+  workId: string
+  workspaceId: string
+  assigneeAgentId: string
+  title: string
+  status: WorkStatus
+  revision: number
+  updatedAt: number
+}
+
 export interface WorkView {
   workId: string
   allowedTools?: string[]

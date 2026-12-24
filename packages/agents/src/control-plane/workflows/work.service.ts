@@ -1,4 +1,4 @@
-import { findAgentById } from '../registry.repository.ts'
+import { findAgentById, listRegistryAgentsByIds } from '../registry.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
 import {
   getWork,
@@ -8,6 +8,7 @@ import {
   type WorkRecord,
 } from '../work.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import { parseEnum } from '../../lib/reylo.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
 import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
@@ -17,6 +18,7 @@ import type {
   WorkControlRequest,
   WorkFollowUpRequest,
   WorkStartRequest,
+  WorkspaceWorkSummary,
   WorkView,
 } from '../../protocol.ts'
 import { drainUsage } from './usage-sync.service.ts'
@@ -152,12 +154,44 @@ async function workObject(call: ManagementCall, workspaceId: string, workId: str
   return call.env.AGENTS.getByName(workObjectName(row.assigneeAgentId, workId))
 }
 
-export async function listWorks(call: ManagementCall, workspaceId: string): Promise<WorkView[]> {
-  const links = await call.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceWorks()
-  const rows = await Promise.all(links.map((link) => getWork(call.db, link.workId)))
-  return rows.filter(
-    (row): row is NonNullable<typeof row> => row !== undefined && row.workspaceId === workspaceId,
+export async function listWorks(
+  call: ManagementCall,
+  workspaceId: string,
+): Promise<WorkspaceWorkSummary[]> {
+  const links = (
+    await call.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceWorks()
+  ).filter((link) => link.workspaceId === workspaceId)
+  const assignees = [...new Set(links.map((link) => link.assigneeAgentId))]
+  const agents = await listRegistryAgentsByIds(call.db, assignees)
+  const visible = new Set(
+    agents
+      .filter((agent) => agent.kind === 'working' && agent.status === 'active')
+      .map((a) => a.agentId),
   )
+  return links
+    .filter((link) => visible.has(link.assigneeAgentId))
+    .map((link) => ({
+      workId: link.workId,
+      workspaceId: link.workspaceId,
+      assigneeAgentId: link.assigneeAgentId,
+      title: link.title,
+      status: parseEnum(
+        [
+          'queued',
+          'running',
+          'waiting_input',
+          'waiting_approval',
+          'paused',
+          'completed',
+          'failed',
+          'cancelled',
+        ] as const,
+        link.status,
+        'work status',
+      ),
+      revision: link.revision,
+      updatedAt: link.updatedAt,
+    }))
 }
 
 export async function followUpWork(
@@ -233,12 +267,12 @@ export async function stopWorksForAgent(call: ManagementCall, agentId: string): 
     if (work === undefined) continue
     const object = call.env.AGENTS.getByName(workObjectName(agentId, workId))
     if (work.status !== 'completed' && work.status !== 'failed' && work.status !== 'cancelled') {
-      await object.stopWork(workId, { requestId: `delete-${workId}` }).catch(() => undefined)
+      await object.forceStopWork(workId, { requestId: `delete-${workId}` })
     }
     await drainUsage(
       call,
       { agentId: `work:${workId}`, objectName: workObjectName(agentId, workId) },
       5,
-    ).catch(() => undefined)
+    )
   }
 }

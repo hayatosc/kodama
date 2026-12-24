@@ -137,6 +137,13 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#work.resumeWork(...args)
   }
 
+  forceStopWork(
+    ...args: Parameters<WorkObject['forceStopWork']>
+  ): ReturnType<WorkObject['forceStopWork']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.forceStopWork(...args)
+  }
+
   stopWork(...args: Parameters<WorkObject['stopWork']>): ReturnType<WorkObject['stopWork']> {
     if (!this.#work) throw new Error('object_role_mismatch')
     return this.#work.stopWork(...args)
