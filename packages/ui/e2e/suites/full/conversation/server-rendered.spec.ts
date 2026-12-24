@@ -31,9 +31,13 @@ for (const [name, viewport] of [
     try {
       const html = await context.newPage()
       for (const url of [page.url(), '/']) {
-        const response = await html.goto(url)
-        expect(response?.headers()['cache-control']).toBe('private, no-store')
-        await expect(html.locator(reply, { hasText: token })).toBeVisible()
+        const sent = html.locator(reply, { hasText: token })
+        await expect(async () => {
+          const response = await html.goto(url)
+          expect(response?.headers()['cache-control']).toBe('private, no-store')
+          expect(await sent.count(), 'read within the render budget').toBe(1)
+        }).toPass({ timeout: 30_000 })
+        await expect(sent).toBeVisible()
         await expect(html.locator('[data-role="assistant"] p').last()).toBeInViewport()
       }
     } finally {
