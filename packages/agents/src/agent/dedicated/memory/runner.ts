@@ -208,11 +208,7 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   } satisfies FailedJobAudit)
 }
 
-async function notifySource(
-  ctx: MemoryAgentContext,
-  job: MemoryJob,
-  jobId: string,
-): Promise<void> {
+async function notifySource(ctx: MemoryAgentContext, job: MemoryJob, jobId: string): Promise<void> {
   if (isWorkspaceExtract(job)) {
     try {
       const scopes = await recordScopesByRun(memoryDb(ctx.env.MEMORY_DB), jobId)

@@ -247,4 +247,3 @@ export interface WorkspaceEvidenceSource {
   everyone: boolean
   replyToMessageId: string | null
 }
-
