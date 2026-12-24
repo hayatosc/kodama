@@ -148,7 +148,8 @@ export async function applyPlan(
 ): Promise<OperationResult & { replayed: boolean }> {
   const prior = await priorOperatorResult(db, context)
   if (prior !== undefined) return prior
-  const earlier = await appliedResult(db, context.opId)
+  const earlier =
+    context.operatorRequest === undefined ? await appliedResult(db, context.opId) : undefined
   if (earlier !== undefined) return { ...earlier, replayed: true }
 
   const plan = await makePlan()
@@ -165,7 +166,7 @@ export async function applyPlan(
     ) {
       const raced = await priorOperatorResult(db, context)
       if (raced !== undefined) return raced
-      if (key === 'memory_ops.op_id') {
+      if (key === 'memory_ops.op_id' && context.operatorRequest === undefined) {
         const applied = await appliedResult(db, context.opId)
         if (applied !== undefined) return { ...applied, replayed: true }
       }
