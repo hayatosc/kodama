@@ -10,6 +10,7 @@ import {
 } from '../../../memory/store/db.ts'
 import { promptRecords } from '../../../memory/store/records.repository.ts'
 import { extractSourceId, isWorkspaceExtract } from '../../../memory/jobs.ts'
+import { workspaceObjectName } from '../../../lib/workspace-object-name.ts'
 import type { MemoryJob } from '../../../memory/jobs.ts'
 import type { SearchOptions } from '../../../memory/store/search.service.ts'
 import { searchMemory } from '../../../memory/store/search.service.ts'
@@ -34,13 +35,22 @@ import { MIN_SOURCE_AGENTS } from '../../../memory/shared.service.ts'
 async function searchVisibility(
   deps: MemoryJobDeps,
   job: MemoryJob,
-): Promise<Pick<SearchOptions, 'scopes' | 'forAgent'>> {
+): Promise<Pick<SearchOptions, 'scopes' | 'forAgent' | 'sourceKind' | 'sourceId'>> {
   if (job.kind === 'consolidate') {
     return { scopes: job.scope === 'shared:global' ? [job.scope] : [job.scope, 'shared:global'] }
   }
   if (isWorkspaceExtract(job)) {
     const id = job.sourceWorkspaceId
-    return { scopes: [workspaceScope(id)], forAgent: id }
+    const room = await deps.env.AGENTS.getByName(
+      workspaceObjectName(id),
+    ).workspaceExtractionContext()
+    const scopes = [
+      workspaceScope(id),
+      ...room.members
+        .filter((member) => member.status === 'active')
+        .map((member) => `agent:${member.agentId}` as const),
+    ]
+    return { scopes, sourceKind: 'workspace', sourceId: id }
   }
   using config = await deps.env.AGENTS.getByName(job.sourceAgentId).getConfig()
   return {
@@ -65,7 +75,7 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
         now: deps.now?.() ?? Date.now(),
         countUse: false,
       })
-      if (job.kind === 'consolidate') return text(formatRecords(records))
+      if (job.kind === 'consolidate' || isWorkspaceExtract(job)) return text(formatRecords(records))
       // Translations need not share a single search term. Include a bounded
       // comparison set without changing user-facing search or counting uses.
       const sourceId =
