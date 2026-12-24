@@ -236,3 +236,28 @@ export function insertWorkspaceMemoryRequestStatement(
 ): D1PreparedStatement {
   return prepareQuery(db, queries.insertWorkspaceMemoryRequest, params)
 }
+
+export async function findWorkspaceMemoryRequest(
+  db: MemoryDb,
+  workspaceId: string,
+  requestId: string,
+): Promise<{ payloadHash: string; resultJson: string } | undefined> {
+  const row = await queries.getWorkspaceMemoryRequest.run(db, { workspaceId, requestId })
+  return row === null ? undefined : { payloadHash: row.payloadHash, resultJson: row.resultJson }
+}
+
+export async function findActiveDuplicateMemoryRecord(
+  db: MemoryDb,
+  record: {
+    scope: string
+    kind: string
+    content: string
+    sourceKind: string
+    sourceAgentId: string
+    sourceEntryFrom: number | null
+    sourceEntryTo: number | null
+  },
+): Promise<string | undefined> {
+  const row = await queries.findActiveDuplicateMemoryRecord.run(db, record)
+  return row?.id
+}
