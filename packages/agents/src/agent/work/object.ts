@@ -6,7 +6,10 @@ import type { ManagementCall } from '../../control-plane/workflows/agents.servic
 import { readWork } from '../../control-plane/workflows/work.service.ts'
 import type { WorkRecord } from '../../control-plane/work.repository.ts'
 import {
+  finishWorkOperation,
   getWork,
+  getWorkOperation,
+  reserveWorkOperation,
   updateWorkStatus,
   updateWorkStatusGuarded,
 } from '../../control-plane/work.repository.ts'
@@ -23,6 +26,7 @@ import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectAgentId, workObjectWorkId } from '../../lib/work-object-name.ts'
 import { appliedSettings, appliedVersion } from '../runtime/config-apply.ts'
+import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import type { WorkView } from '../../protocol.ts'
 import { toolRefusal } from '../runtime/restrictions.ts'
 import { workingExtensionTools } from '../runtime/tool-permissions.ts'
@@ -237,7 +241,80 @@ export class WorkObject extends Agent {
     return work
   }
 
+  async #operate(
+    work: WorkView,
+    requestId: string,
+    action: string,
+    payload: unknown,
+    run: () => Promise<WorkView>,
+  ): Promise<WorkView> {
+    const db = this.#call().db
+    const payloadHash = stableArgsJson(payload)
+    const existing = await getWorkOperation(db, work.workId, requestId)
+    if (existing !== undefined) {
+      if (existing.action !== action || existing.payloadHash !== payloadHash) {
+        throw new Error('work_conflict')
+      }
+      if (existing.resultJson !== '') {
+        const current = await getWork(db, work.workId)
+        if (current !== undefined) return current
+      }
+    } else if (
+      !(await reserveWorkOperation(db, {
+        workId: work.workId,
+        requestId,
+        action,
+        payloadHash,
+        resultJson: '',
+      }))
+    ) {
+      const raced = await getWorkOperation(db, work.workId, requestId)
+      if (raced !== undefined && raced.resultJson !== '') {
+        const current = await getWork(db, work.workId)
+        if (current !== undefined) return current
+      }
+    }
+    const result = await run()
+    await finishWorkOperation(db, work.workId, requestId, JSON.stringify(result))
+    return result
+  }
+
   async followUpWork(workId: string, request: WorkFollowUpRequest): Promise<WorkView> {
+    const work = await this.#memberWork(workId)
+    return this.#operate(work, request.requestId, 'followup', request, () =>
+      this.#followUpWorkInner(workId, request),
+    )
+  }
+
+  async pauseWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
+    const work = await this.#memberWork(workId)
+    return this.#operate(work, request.requestId, 'pause', request, () =>
+      this.#pauseWorkInner(workId, request),
+    )
+  }
+
+  async resumeWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
+    const work = await this.#memberWork(workId)
+    return this.#operate(work, request.requestId, 'resume', request, () =>
+      this.#resumeWorkInner(workId, request),
+    )
+  }
+
+  async stopWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
+    const work = await this.#memberWork(workId)
+    return this.#operate(work, request.requestId, 'stop', request, () =>
+      this.#stopWorkInner(workId, request),
+    )
+  }
+
+  async retryWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
+    const work = await this.#memberWork(workId)
+    return this.#operate(work, request.requestId, 'retry', request, () =>
+      this.#retryWorkInner(workId, request),
+    )
+  }
+
+  async #followUpWorkInner(workId: string, request: WorkFollowUpRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
     if (work.status === 'paused') throw new Error('work_paused')
     if (work.status === 'waiting_approval') throw new Error('work_waiting_approval')
@@ -255,7 +332,7 @@ export class WorkObject extends Agent {
     return (await getWork(this.#call().db, workId)) ?? next
   }
 
-  async pauseWork(workId: string, _request: WorkControlRequest): Promise<WorkView> {
+  async #pauseWorkInner(workId: string, _request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
     if (work.status === 'paused') return work
     if (work.status === 'completed' || work.status === 'failed' || work.status === 'cancelled') {
@@ -268,7 +345,7 @@ export class WorkObject extends Agent {
     return paused
   }
 
-  async resumeWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
+  async #resumeWorkInner(workId: string, request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
     if (work.status === 'running') return work
     if (work.status !== 'paused') throw new Error('work_not_paused')
@@ -294,7 +371,7 @@ export class WorkObject extends Agent {
     return (await getWork(this.#call().db, workId)) ?? next
   }
 
-  async stopWork(workId: string, _request: WorkControlRequest): Promise<WorkView> {
+  async #stopWorkInner(workId: string, _request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
     if (work.status === 'cancelled') return work
     if (work.status === 'completed' || work.status === 'failed') throw new Error('work_terminal')
@@ -308,7 +385,7 @@ export class WorkObject extends Agent {
     return cancelled
   }
 
-  async retryWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
+  async #retryWorkInner(workId: string, request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
     if (work.status !== 'failed') throw new Error('work_not_failed')
     const next = await this.#transition(work, 'running')

@@ -169,3 +169,56 @@ export async function listWorksByAssignee(db: ManagementDb, assigneeAgentId: str
     .all<{ workId: string }>()
   return result.results.map((row) => row.workId)
 }
+
+export interface WorkOperationRow {
+  workId: string
+  requestId: string
+  action: string
+  payloadHash: string
+  resultJson: string
+}
+
+export async function getWorkOperation(
+  db: ManagementDb,
+  workId: string,
+  requestId: string,
+): Promise<WorkOperationRow | undefined> {
+  const row = await db
+    .prepare(
+      'SELECT work_id AS workId, request_id AS requestId, action, payload_hash AS payloadHash, result_json AS resultJson FROM work_operations WHERE work_id = ? AND request_id = ?',
+    )
+    .bind(workId, requestId)
+    .first<WorkOperationRow>()
+  return row ?? undefined
+}
+
+export async function reserveWorkOperation(
+  db: ManagementDb,
+  operation: WorkOperationRow,
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      "INSERT OR IGNORE INTO work_operations (work_id, request_id, action, payload_hash, result_json, created_at) VALUES (?, ?, ?, ?, '', ?)",
+    )
+    .bind(
+      operation.workId,
+      operation.requestId,
+      operation.action,
+      operation.payloadHash,
+      Date.now(),
+    )
+    .run()
+  return result.meta.changes === 1
+}
+
+export async function finishWorkOperation(
+  db: ManagementDb,
+  workId: string,
+  requestId: string,
+  resultJson: string,
+): Promise<void> {
+  await db
+    .prepare('UPDATE work_operations SET result_json = ? WHERE work_id = ? AND request_id = ?')
+    .bind(resultJson, workId, requestId)
+    .run()
+}
