@@ -7,7 +7,10 @@ import { managementDb } from '../../control-plane/db.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { projectWorkspaceDirectory } from '../../control-plane/workspace.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
-import { listRegistryAgents } from '../../control-plane/registry.repository.ts'
+import {
+  currentSettingsByAgentIds,
+  listRegistryAgents,
+} from '../../control-plane/registry.repository.ts'
 import { errorText } from '../../lib/errors.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
@@ -20,8 +23,19 @@ import {
   assertActive,
   changeWorkspaceMembers,
   clearWorkspaceProjectionPending,
+  cancelOptionalTurnsForMessage,
+  cancelOrphanOptionalTurns,
+  cancelWorkspaceRoute,
+  cancelWorkspaceTurn,
+  claimWorkspaceRoute,
   completeWorkspaceTurn,
+  declineWorkspaceTurn,
   failWorkspaceTurn,
+  pendingWorkspaceRoutes,
+  planWorkspaceRoute,
+  planningWorkspaceRoutes,
+  selectingWorkspaceRoutes,
+  workspaceRoute,
   recoverRunningWorkspaceTurns,
   resetWorkspaceTurnPartial,
   initializeWorkspace,
@@ -70,6 +84,63 @@ import type {
 } from './types.ts'
 
 const PROJECTION_RETRY_MS = 5_000
+const ROUTE_RETRY_MS = 5_000
+const TRIVIAL_ACK =
+  /^(?:ok|okay|thanks|thank you|thx|ありがとう|ありがとうございます|了解|りょうかい|わかった|分かった|承知|承知しました|うん|はい|yes|yep|sure|こんにちは|こんばんは|おはよう|おはようございます|hello|hi|hey|よろしく|よろしくお願いします)(?:\s+(?:all|everyone|team))?[!！。.\s]*$/iu
+
+function isTrivialAcknowledgement(content: string): boolean {
+  const text = content.trim()
+  return text.length <= 32 && TRIVIAL_ACK.test(text)
+}
+
+function descriptionFromSettings(json: string): string {
+  try {
+    const parsed: unknown = JSON.parse(json)
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'description' in parsed &&
+      typeof parsed.description === 'string'
+    ) {
+      return parsed.description.slice(0, 500)
+    }
+  } catch {
+    return ''
+  }
+  return ''
+}
+
+function parseRouteSelection(
+  text: string,
+  candidates: readonly string[],
+): { primaryAgentId: string; optionalAgentId?: string } | undefined {
+  const match = text.match(/\{[\s\S]*\}/u)
+  if (match === null) return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(match[0])
+  } catch {
+    return undefined
+  }
+  if (typeof parsed !== 'object' || parsed === null || !('primaryAgentId' in parsed)) {
+    return undefined
+  }
+  if (typeof parsed.primaryAgentId !== 'string' || !candidates.includes(parsed.primaryAgentId)) {
+    return undefined
+  }
+  const optionalValue = 'optionalAgentId' in parsed ? parsed.optionalAgentId : null
+  if (optionalValue !== null && optionalValue !== undefined) {
+    if (
+      typeof optionalValue !== 'string' ||
+      optionalValue === parsed.primaryAgentId ||
+      !candidates.includes(optionalValue)
+    ) {
+      return undefined
+    }
+    return { primaryAgentId: parsed.primaryAgentId, optionalAgentId: optionalValue }
+  }
+  return { primaryAgentId: parsed.primaryAgentId }
+}
 
 interface WorkspaceSubscriber {
   detail: boolean
@@ -79,6 +150,7 @@ interface WorkspaceSubscriber {
 export class WorkspaceObject extends DurableObject<AgentEnv> {
   readonly #local: Promise<LocalDb>
   readonly #runningTurns = new Set<string>()
+  readonly #runningRoutes = new Set<string>()
   readonly #subscribers = new Set<WorkspaceSubscriber>()
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
@@ -88,15 +160,22 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       const db = await this.#local
       if (workspaceState(db) === undefined) return
       const recovered = recoverRunningWorkspaceTurns(db, Date.now())
+      const cancelledOptional = cancelOrphanOptionalTurns(db, Date.now())
       const pending = activeWorkspaceTurns(db).some((turn) => turn.state === 'pending')
-      if (recovered.length > 0 || workspaceProjectionPendingRevision(db) > 0) {
+      const selecting =
+        selectingWorkspaceRoutes(db).length > 0 || planningWorkspaceRoutes(db).length > 0
+      if (
+        recovered.length > 0 ||
+        cancelledOptional.length > 0 ||
+        workspaceProjectionPendingRevision(db) > 0
+      ) {
         try {
           await this.#project(workspaceSnapshot(db))
         } catch {
           await this.ctx.storage.setAlarm(Date.now() + PROJECTION_RETRY_MS)
         }
       }
-      if (pending) await this.ctx.storage.setAlarm(Date.now())
+      if (pending || selecting) await this.ctx.storage.setAlarm(Date.now())
     })
   }
 
@@ -129,12 +208,36 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     )
   }
 
+  #publishRoute(workspaceId: string, messageId: string, active: boolean): void {
+    this.#publish({ type: 'route', workspaceId, messageId, active }, { detailOnly: true })
+  }
+
   async #abortMemberReply(agentId: string, turnId: string): Promise<void> {
     try {
       await this.env.AGENTS.getByName(agentId).cancelWorkspaceReply(turnId)
     } catch {
       return
     }
+  }
+
+  async #settleCancelledTurn(
+    db: LocalDb,
+    turnId: string,
+    messageId: string,
+    slot: number,
+    optional: boolean,
+  ): Promise<void> {
+    const cancelled = cancelWorkspaceTurn(db, turnId, Date.now())
+    if (cancelled === undefined) return
+    const state = workspaceSnapshot(db)
+    this.#publishTurn(state.workspaceId, cancelled)
+    if (!optional && slot === 0) {
+      for (const turn of cancelOptionalTurnsForMessage(db, messageId, Date.now())) {
+        this.#publishTurn(state.workspaceId, turn)
+        await this.#abortMemberReply(turn.agentId, turn.turnId)
+      }
+    }
+    await this.#project(workspaceSnapshot(db))
   }
 
   async #runTurn(turnId: string): Promise<void> {
@@ -147,34 +250,63 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       const state = workspaceSnapshot(db)
       if (state.status !== 'active') return
       started = startWorkspaceTurn(db, turnId, Date.now())
-      if (started === undefined) return
-      this.#publishTurn(state.workspaceId, started)
-      if (!state.memberIds.includes(started.agentId)) {
-        throw new TypeError(`workspace_member_unavailable: ${started.agentId} is not a member`)
-      }
-      if (state.memberGenerations[started.agentId] !== started.memberGeneration) {
-        throw new Error(`workspace_membership_changed: ${started.agentId}`)
-      }
-      await admitAgent(this.env.MANAGEMENT_DB, started.agentId, 'chat')
-      const current = workspaceTurn(db, turnId)
-      const currentState = workspaceSnapshot(db)
-      if (
-        current === undefined ||
-        current.state !== 'running' ||
-        currentState.status !== 'active' ||
-        !currentState.memberIds.includes(started.agentId) ||
-        currentState.memberGenerations[started.agentId] !== started.memberGeneration
-      ) {
+      if (started === undefined) {
+        const pendingTurn = workspaceTurn(db, turnId)
+        if (pendingTurn?.optional === true && pendingTurn.state === 'pending') {
+          const cancelled = cancelWorkspaceTurn(db, turnId, Date.now())
+          if (cancelled !== undefined) {
+            this.#publishTurn(state.workspaceId, cancelled)
+            await this.#project(workspaceSnapshot(db))
+          }
+        }
         return
       }
+      this.#publishTurn(state.workspaceId, started)
       const trigger = workspaceMessageById(db, started.messageId)
       if (trigger === undefined) throw new TypeError('workspace_message_missing')
       const replyTarget =
         trigger.replyToMessageId === null
           ? undefined
           : workspaceMessageById(db, trigger.replyToMessageId)
+      const agentId = started.agentId
+      const memberGeneration = started.memberGeneration
+      const explicit =
+        trigger.mentions.includes(agentId) ||
+        trigger.everyone ||
+        (replyTarget?.actorKind === 'agent' && replyTarget.actorAgentId === agentId)
+      const eligible = (snapshot: WorkspaceState): boolean =>
+        snapshot.status === 'active' &&
+        snapshot.memberIds.includes(agentId) &&
+        snapshot.memberGenerations[agentId] === memberGeneration &&
+        (explicit || snapshot.participations[agentId] !== 'mentioned')
+      if (!eligible(workspaceSnapshot(db))) {
+        await this.#settleCancelledTurn(
+          db,
+          turnId,
+          started.messageId,
+          started.slot,
+          started.optional,
+        )
+        settled = true
+        return
+      }
+      await admitAgent(this.env.MANAGEMENT_DB, started.agentId, 'chat')
+      const current = workspaceTurn(db, turnId)
+      if (current === undefined || current.state !== 'running') return
+      if (!eligible(workspaceSnapshot(db))) {
+        await this.#settleCancelledTurn(
+          db,
+          turnId,
+          started.messageId,
+          started.slot,
+          started.optional,
+        )
+        settled = true
+        return
+      }
       const transcript = workspacePromptMessages(db, trigger.seq, trigger.messageId, 40).map(
         (message) => {
+          const triggerFlag = message.messageId === trigger.messageId ? { trigger: true } : {}
           if (message.actorKind === 'agent' && message.actorAgentId === started?.agentId) {
             return { role: 'assistant' as const, content: message.content }
           }
@@ -198,7 +330,11 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
               })}`,
             }
           }
-          return { role: 'user' as const, content: `Operator message (owner):\n${message.content}` }
+          return {
+            role: 'user' as const,
+            content: `Operator message (owner):\n${message.content}`,
+            ...triggerFlag,
+          }
         },
       )
       const response = await this.env.AGENTS.getByName(started.agentId).workspaceReply({
@@ -208,6 +344,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         instructions: state.instructions,
         actorKind: trigger.actorKind,
         messages: transcript,
+        ...(started.optional ? { optional: true } : {}),
         ...(replyTarget === undefined
           ? {}
           : {
@@ -222,19 +359,46 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       if (response.stopReason === 'error' || response.stopReason === 'aborted') {
         throw new Error(response.errorMessage ?? `workspace_reply_${response.stopReason}`)
       }
+      const currentTurn = workspaceTurn(db, turnId)
+      if (currentTurn === undefined || currentTurn.state !== 'running') return
+      if (started.optional && response.text.trim() === '[[no_add]]') {
+        settled = true
+        const declined = declineWorkspaceTurn(db, turnId, Date.now())
+        if (declined !== undefined) {
+          const declinedState = workspaceSnapshot(db)
+          this.#publishTurn(declinedState.workspaceId, declined)
+          await this.#project(declinedState)
+        }
+        return
+      }
       const content = response.text.trim()
       if (content.length === 0) throw new Error('workspace_reply_empty')
-      const latest = workspaceSnapshot(db)
-      if (
-        latest.status !== 'active' ||
-        latest.memberGenerations[started.agentId] !== started.memberGeneration
-      ) {
+      if (!eligible(workspaceSnapshot(db))) {
+        await this.#settleCancelledTurn(
+          db,
+          turnId,
+          started.messageId,
+          started.slot,
+          started.optional,
+        )
+        settled = true
         return
       }
       await admitAgent(this.env.MANAGEMENT_DB, started.agentId, 'chat')
       const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), started.agentId)
       if (agent === undefined) {
         throw new TypeError(`workspace_member_unavailable: ${started.agentId} is not a member`)
+      }
+      if (!eligible(workspaceSnapshot(db))) {
+        await this.#settleCancelledTurn(
+          db,
+          turnId,
+          started.messageId,
+          started.slot,
+          started.optional,
+        )
+        settled = true
+        return
       }
       const now = Date.now()
       const completed = completeWorkspaceTurn(db, {
@@ -273,7 +437,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         if (failed !== undefined) {
           const failedState = workspaceSnapshot(db)
           this.#publishTurn(failedState.workspaceId, failed)
-          await this.#project(failedState)
+          if (!failed.optional && failed.slot === 0) {
+            const cancelled = cancelOptionalTurnsForMessage(db, failed.messageId, Date.now())
+            for (const turn of cancelled) {
+              this.#publishTurn(failedState.workspaceId, turn)
+              await this.#abortMemberReply(turn.agentId, turn.turnId)
+            }
+          }
+          await this.#project(workspaceSnapshot(db))
         }
       } catch (failError) {
         await this.ctx.storage.setAlarm(Date.now())
@@ -284,6 +455,211 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       if (activeWorkspaceTurns(db).some((turn) => turn.state === 'pending')) {
         await this.ctx.storage.setAlarm(Date.now())
       }
+    }
+  }
+
+  async #runRoute(messageId: string): Promise<void> {
+    if (this.#runningRoutes.has(messageId)) return
+    this.#runningRoutes.add(messageId)
+    const db = await this.#local
+    try {
+      const route = workspaceRoute(db, messageId)
+      if (route === undefined || route.state !== 'selecting') return
+      const state = workspaceSnapshot(db)
+      if (state.status !== 'active') return
+      const trigger = workspaceMessageById(db, messageId)
+      if (trigger === undefined) return
+      if (!claimWorkspaceRoute(db, messageId, Date.now())) return
+      const management = managementDb(this.env.MANAGEMENT_DB)
+      const activeRows = await listRegistryAgents(management, {
+        kind: 'working',
+        status: 'active',
+      })
+      const activeById = new Map(activeRows.map((row) => [row.agentId, row]))
+      const candidates = route.candidates.filter(
+        (agentId) =>
+          state.memberIds.includes(agentId) &&
+          activeById.has(agentId) &&
+          state.participations[agentId] !== 'mentioned' &&
+          route.generations[agentId] === state.memberGenerations[agentId],
+      )
+      const [firstCandidate] = candidates
+      if (firstCandidate === undefined) {
+        cancelWorkspaceRoute(db, messageId, Date.now())
+        this.#publishRoute(state.workspaceId, messageId, false)
+        return
+      }
+      let selection: { primaryAgentId: string; optionalAgentId?: string } = {
+        primaryAgentId: firstCandidate,
+      }
+      try {
+        const settingsByAgent = await currentSettingsByAgentIds(management, candidates)
+        const handoffRows = await listRegistryAgents(management, {
+          kind: 'working',
+          status: 'active',
+        })
+        const handoffActive = new Map(handoffRows.map((row) => [row.agentId, row]))
+        const handoffRoute = workspaceRoute(db, messageId)
+        const handoffState = workspaceSnapshot(db)
+        if (handoffRoute?.state !== 'planning' || handoffState.status !== 'active') {
+          this.#publishRoute(state.workspaceId, messageId, false)
+          return
+        }
+        const handoffCandidates = handoffRoute.candidates.filter(
+          (agentId) =>
+            handoffState.memberIds.includes(agentId) &&
+            handoffActive.has(agentId) &&
+            handoffState.participations[agentId] !== 'mentioned' &&
+            handoffRoute.generations[agentId] === handoffState.memberGenerations[agentId],
+        )
+        const handoffExecutor = handoffCandidates.includes(firstCandidate)
+          ? firstCandidate
+          : handoffCandidates[0]
+        if (handoffExecutor === undefined) {
+          cancelWorkspaceRoute(db, messageId, Date.now())
+          this.#publishRoute(state.workspaceId, messageId, false)
+          return
+        }
+        const handoffTrigger = workspaceMessageById(db, messageId) ?? trigger
+        const members = handoffCandidates.map((agentId) => {
+          const row = handoffActive.get(agentId)
+          if (row === undefined) throw new Error('Missing route candidate')
+          const settingsJson = settingsByAgent.get(agentId)
+          return {
+            agentId,
+            displayName: row.displayName,
+            description: settingsJson === undefined ? '' : descriptionFromSettings(settingsJson),
+            participation: handoffState.participations[agentId] ?? 'normal',
+            status: row.status,
+          }
+        })
+        const recentMessages = workspacePromptMessages(
+          db,
+          handoffTrigger.seq,
+          handoffTrigger.messageId,
+          8,
+        ).map((message) => ({
+          seq: message.seq,
+          actorKind: message.actorKind,
+          actorName: message.actorDisplayName,
+          content: message.content.slice(0, 500),
+        }))
+        const response = await this.env.AGENTS.getByName(handoffExecutor).workspaceRoute({
+          workspaceId: handoffState.workspaceId,
+          messageId,
+          workspaceName: handoffState.name,
+          instructions: handoffState.instructions,
+          content: handoffTrigger.content,
+          recentMessages,
+          members,
+        })
+        if (response.stopReason !== 'error' && response.stopReason !== 'aborted') {
+          const parsed = parseRouteSelection(response.text, handoffCandidates)
+          selection = parsed ?? { primaryAgentId: handoffExecutor }
+        } else {
+          selection = { primaryAgentId: handoffExecutor }
+        }
+      } catch {
+        selection = { primaryAgentId: firstCandidate }
+      }
+      const latestActive = new Set(
+        (await listRegistryAgents(management, { kind: 'working', status: 'active' })).map(
+          (row) => row.agentId,
+        ),
+      )
+      const currentRoute = workspaceRoute(db, messageId)
+      const latest = workspaceSnapshot(db)
+      if (currentRoute?.state !== 'planning' || latest.status !== 'active') {
+        this.#publishRoute(latest.workspaceId, messageId, false)
+        return
+      }
+      const eligibleCandidates = route.candidates.filter(
+        (agentId) =>
+          latestActive.has(agentId) &&
+          latest.memberIds.includes(agentId) &&
+          latest.participations[agentId] !== 'mentioned' &&
+          route.generations[agentId] === latest.memberGenerations[agentId],
+      )
+      const primary = eligibleCandidates.includes(selection.primaryAgentId)
+        ? selection.primaryAgentId
+        : eligibleCandidates[0]
+      if (primary === undefined) {
+        cancelWorkspaceRoute(db, messageId, Date.now())
+        this.#publishRoute(latest.workspaceId, messageId, false)
+        return
+      }
+      const optional =
+        selection.optionalAgentId !== undefined &&
+        selection.optionalAgentId !== primary &&
+        eligibleCandidates.includes(selection.optionalAgentId)
+          ? selection.optionalAgentId
+          : undefined
+      const turns = planWorkspaceRoute(db, {
+        messageId,
+        primaryAgentId: primary,
+        ...(optional === undefined ? {} : { optionalAgentId: optional }),
+        createdAt: Date.now(),
+      })
+      for (const turn of turns) this.#publishTurn(latest.workspaceId, turn)
+      this.#publishRoute(latest.workspaceId, messageId, false)
+      await this.#project(workspaceSnapshot(db))
+      if (turns.length > 0) await this.ctx.storage.setAlarm(Date.now())
+    } catch (error) {
+      const retryAt = Date.now() + ROUTE_RETRY_MS
+      const scheduled = await this.ctx.storage.getAlarm()
+      if (scheduled === null || scheduled > retryAt) await this.ctx.storage.setAlarm(retryAt)
+      throw error
+    } finally {
+      this.#runningRoutes.delete(messageId)
+    }
+  }
+
+  async #recoverPlanningRoute(messageId: string): Promise<void> {
+    if (this.#runningRoutes.has(messageId)) return
+    this.#runningRoutes.add(messageId)
+    try {
+      const db = await this.#local
+      const route = workspaceRoute(db, messageId)
+      if (route === undefined || route.state !== 'planning') return
+      const active = new Set(
+        (
+          await listRegistryAgents(this.env.MANAGEMENT_DB, { kind: 'working', status: 'active' })
+        ).map((row) => row.agentId),
+      )
+      const currentRoute = workspaceRoute(db, messageId)
+      const state = workspaceSnapshot(db)
+      if (currentRoute?.state !== 'planning' || state.status !== 'active') {
+        this.#publishRoute(state.workspaceId, messageId, false)
+        return
+      }
+      const primary = currentRoute.candidates.find(
+        (agentId) =>
+          state.memberIds.includes(agentId) &&
+          active.has(agentId) &&
+          state.participations[agentId] !== 'mentioned' &&
+          currentRoute.generations[agentId] === state.memberGenerations[agentId],
+      )
+      if (primary === undefined) {
+        cancelWorkspaceRoute(db, messageId, Date.now())
+        this.#publishRoute(state.workspaceId, messageId, false)
+        return
+      }
+      const turns = planWorkspaceRoute(db, {
+        messageId,
+        primaryAgentId: primary,
+        createdAt: Date.now(),
+      })
+      for (const turn of turns) this.#publishTurn(state.workspaceId, turn)
+      this.#publishRoute(state.workspaceId, messageId, false)
+      await this.#project(workspaceSnapshot(db))
+      if (turns.length > 0) await this.ctx.storage.setAlarm(Date.now())
+    } catch (error) {
+      const retryAt = Date.now() + ROUTE_RETRY_MS
+      const scheduled = await this.ctx.storage.getAlarm()
+      if (scheduled === null || scheduled > retryAt) await this.ctx.storage.setAlarm(retryAt)
+      throw error
+    } finally {
+      this.#runningRoutes.delete(messageId)
     }
   }
 
@@ -320,6 +696,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     }
     const state = workspaceSnapshot(db)
     if (state.status === 'active') {
+      for (const messageId of selectingWorkspaceRoutes(db)) {
+        this.ctx.waitUntil(this.#runRoute(messageId))
+      }
+      for (const messageId of planningWorkspaceRoutes(db)) {
+        if (!this.#runningRoutes.has(messageId)) {
+          this.ctx.waitUntil(this.#recoverPlanningRoute(messageId))
+        }
+      }
       let failedRunning = false
       for (const turn of activeWorkspaceTurns(db)) {
         if (turn.state === 'running' && !this.#runningTurns.has(turn.turnId)) {
@@ -335,7 +719,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           }
         }
       }
-      if (failedRunning) {
+      const cancelledOptional = cancelOrphanOptionalTurns(db, Date.now())
+      for (const turn of cancelledOptional) {
+        this.#publishTurn(state.workspaceId, turn)
+        await this.#abortMemberReply(turn.agentId, turn.turnId)
+      }
+      if (failedRunning || cancelledOptional.length > 0) {
         try {
           await this.#project(workspaceSnapshot(db))
         } catch {
@@ -375,7 +764,13 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#beforeMutation()
     const db = await this.#local
     const active = activeWorkspaceTurns(db)
+    const pendingRoutes = pendingWorkspaceRoutes(db)
     const state = changeWorkspaceMembers(db, input, Date.now())
+    for (const messageId of pendingRoutes) {
+      if (workspaceRoute(db, messageId) === undefined) {
+        this.#publishRoute(state.workspaceId, messageId, false)
+      }
+    }
     for (const turn of active) {
       if (!input.memberIds.includes(turn.agentId)) {
         const updated = workspaceTurn(db, turn.turnId)
@@ -383,8 +778,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         await this.#abortMemberReply(turn.agentId, turn.turnId)
       }
     }
-    await this.#project(state)
-    return state
+    const cancelledOptional = cancelOrphanOptionalTurns(db, Date.now())
+    for (const turn of cancelledOptional) {
+      this.#publishTurn(state.workspaceId, turn)
+      await this.#abortMemberReply(turn.agentId, turn.turnId)
+    }
+    const finalState = cancelledOptional.length > 0 ? workspaceSnapshot(db) : state
+    await this.#project(finalState)
+    return finalState
   }
 
   async setWorkspaceMemberParticipation(
@@ -400,12 +801,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#beforeMutation()
     const db = await this.#local
     const active = activeWorkspaceTurns(db)
+    const pendingRoutes = pendingWorkspaceRoutes(db)
     const state = archiveWorkspace(db, input, Date.now())
     for (const turn of active) {
       const updated = workspaceTurn(db, turn.turnId)
       if (updated !== undefined) this.#publishTurn(state.workspaceId, updated)
       await this.#abortMemberReply(turn.agentId, turn.turnId)
     }
+    for (const messageId of pendingRoutes) this.#publishRoute(state.workspaceId, messageId, false)
     await this.#project(state)
     return state
   }
@@ -450,6 +853,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       ),
     )
     let targetAgentIds: string[] = []
+    let routingCandidates: string[] | undefined
+    let silence = false
     if (uniqueMentions.length > 0) {
       for (const agentId of uniqueMentions) {
         if (!state.memberIds.includes(agentId)) {
@@ -461,10 +866,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         const [firstMention] = uniqueMentions
         if (firstMention !== undefined) {
           await admitAgent(this.env.MANAGEMENT_DB, firstMention, 'chat')
+          targetAgentIds = [firstMention]
         }
       }
     } else if (everyone) {
       targetAgentIds = state.memberIds.filter((agentId) => active.has(agentId))
+      if (targetAgentIds.length === 0) {
+        throw new TypeError('workspace_no_available_members: no active workspace members')
+      }
     } else if (replyTargetAgentId !== null) {
       if (!state.memberIds.includes(replyTargetAgentId)) {
         throw new TypeError(`workspace_member_unavailable: ${replyTargetAgentId} is not a member`)
@@ -474,12 +883,22 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
       targetAgentIds = [replyTargetAgentId]
     } else {
-      const eligible = state.memberIds.filter(
-        (agentId) => active.has(agentId) && state.participations[agentId] !== 'mentioned',
+      const activeMembers = state.memberIds.filter((agentId) => active.has(agentId))
+      if (activeMembers.length === 0) {
+        throw new TypeError('workspace_no_available_members: no active workspace members')
+      }
+      const eligible = activeMembers.filter(
+        (agentId) => state.participations[agentId] !== 'mentioned',
       )
-      if (eligible.length === 1) {
+      if (isTrivialAcknowledgement(request.content)) {
+        silence = true
+      } else if (eligible.length === 1) {
         const [sole] = eligible
         if (sole !== undefined) targetAgentIds = [sole]
+      } else if (eligible.length > 1) {
+        routingCandidates = eligible
+      } else {
+        throw new TypeError('workspace_member_selection_required: no eligible recipients')
       }
     }
     const now = Date.now()
@@ -492,8 +911,21 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       everyone,
       replyToMessageId,
       targetAgentIds,
+      ...(routingCandidates === undefined
+        ? {}
+        : {
+            routingCandidates,
+            routingGenerations: Object.fromEntries(
+              routingCandidates.map((agentId) => [agentId, state.memberGenerations[agentId] ?? 1]),
+            ),
+          }),
+      ...(silence ? { silence: true } : {}),
       createdAt: now,
     })
+    for (const turn of result.cancelledTurns ?? []) {
+      this.#publishTurn(state.workspaceId, turn)
+      await this.#abortMemberReply(turn.agentId, turn.turnId)
+    }
     this.#publish(
       {
         type: 'message',
@@ -503,8 +935,13 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       { detailOnly: true },
     )
     for (const turn of result.turns) this.#publishTurn(state.workspaceId, turn)
+    if (result.routing) this.#publishRoute(state.workspaceId, result.message.messageId, true)
     await this.#project(workspaceSnapshot(db))
-    if (result.turns.length > 0) await this.ctx.storage.setAlarm(Date.now())
+    if (routingCandidates !== undefined)
+      this.ctx.waitUntil(this.#runRoute(result.message.messageId))
+    if (result.turns.length > 0 || routingCandidates !== undefined) {
+      await this.ctx.storage.setAlarm(Date.now())
+    }
     return result
   }
 
@@ -517,7 +954,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       this.#publishTurn(workspaceId, turn)
       await this.#abortMemberReply(turn.agentId, turn.turnId)
     }
-    if (stopped.turns.length > 0) await this.#project(workspaceSnapshot(db))
+    for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
+      this.#publishRoute(workspaceId, messageId, false)
+    }
+    if (stopped.turns.length > 0 || (stopped.cancelledRouteMessageIds?.length ?? 0) > 0) {
+      await this.#project(workspaceSnapshot(db))
+    }
     return stopped
   }
 
@@ -573,6 +1015,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     input: { delta: string; offset: number; text: string },
   ): Promise<void> {
     const db = await this.#local
+    const turn = workspaceTurn(db, turnId)
+    if (turn?.optional === true) return
     const applied = applyWorkspaceTurnDelta(db, turnId, input.delta, input.offset, input.text)
     if (applied === undefined || applied.delta.length === 0) return
     const state = workspaceSnapshot(db)
@@ -584,6 +1028,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
 
   async workspaceTurnReset(turnId: string): Promise<void> {
     const db = await this.#local
+    const turn = workspaceTurn(db, turnId)
+    if (turn?.optional === true) return
     if (!resetWorkspaceTurnPartial(db, turnId)) return
     const state = workspaceSnapshot(db)
     this.#publish(
@@ -606,6 +1052,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
             workspace: workspaceViewOf(state, agents),
             messages: history.messages.map(workspaceMessageViewOf),
             turns: history.turns.map(workspaceTurnViewOf),
+            routingMessageIds: history.routingMessageIds,
             readPosition: history.readPosition,
           }
         : {

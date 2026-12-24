@@ -1,7 +1,9 @@
 import { command, getRequestEvent, query } from '$app/server'
 import { AttachmentFilename, AttachmentIds, MAX_ATTACHMENT_BYTES } from '@kodama/agents/events'
+import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
+import { isServiceRefusal } from '#shared/api/failure.js'
 import { MessageContent } from '#shared/config/message-limit.js'
 import { McpServerSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
@@ -10,11 +12,24 @@ import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 
 const service = (): AgentServiceRpc => agentService()
 
+function messageOf(failure: unknown): string {
+  return failure instanceof Error ? failure.message : String(failure)
+}
+
+async function attempt<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call()
+  } catch (failure) {
+    error(isServiceRefusal(failure) ? 400 : 502, messageOf(failure))
+  }
+}
+
 const AgentId = v.pipe(v.string(), v.uuid())
 const WorkspaceId = v.pipe(v.string(), v.uuid())
 const RequestId = v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.regex(/^[A-Za-z0-9_-]+$/))
 const WorkspaceName = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100))
 const WorkspaceInstructions = v.pipe(v.string(), v.maxLength(8_000))
+const WorkspaceParticipation = v.picklist(['proactive', 'normal', 'quiet', 'mentioned'])
 const WorkspaceMemberIds = v.pipe(
   v.array(AgentId),
   v.minLength(1),
@@ -267,11 +282,12 @@ export const createWorkspace = command(
     instructions: v.optional(WorkspaceInstructions),
     memberIds: WorkspaceMemberIds,
   }),
-  async (input) => {
-    const created = await service().createWorkspace(input)
-    void workspace().refresh()
-    return created
-  },
+  async (input) =>
+    attempt(async () => {
+      const created = await service().createWorkspace(input)
+      void workspace().refresh()
+      return created
+    }),
 )
 
 export const updateWorkspace = command(
@@ -281,11 +297,12 @@ export const updateWorkspace = command(
     name: v.optional(WorkspaceName),
     instructions: v.optional(WorkspaceInstructions),
   }),
-  async ({ workspaceId, ...change }) => {
-    const updated = await service().updateWorkspace(workspaceId, change)
-    void workspace().refresh()
-    return updated
-  },
+  async ({ workspaceId, ...change }) =>
+    attempt(async () => {
+      const updated = await service().updateWorkspace(workspaceId, change)
+      void workspace().refresh()
+      return updated
+    }),
 )
 
 export const changeWorkspaceMembers = command(
@@ -294,29 +311,32 @@ export const changeWorkspaceMembers = command(
     requestId: RequestId,
     memberIds: WorkspaceMemberIds,
   }),
-  async ({ workspaceId, ...change }) => {
-    const updated = await service().changeWorkspaceMembers(workspaceId, change)
-    void workspace().refresh()
-    return updated
-  },
+  async ({ workspaceId, ...change }) =>
+    attempt(async () => {
+      const updated = await service().changeWorkspaceMembers(workspaceId, change)
+      void workspace().refresh()
+      return updated
+    }),
 )
 
 export const archiveWorkspace = command(
   v.object({ workspaceId: WorkspaceId, requestId: RequestId }),
-  async ({ workspaceId, requestId }) => {
-    const archived = await service().archiveWorkspace(workspaceId, { requestId })
-    void workspace().refresh()
-    return archived
-  },
+  async ({ workspaceId, requestId }) =>
+    attempt(async () => {
+      const archived = await service().archiveWorkspace(workspaceId, { requestId })
+      void workspace().refresh()
+      return archived
+    }),
 )
 
 export const restoreWorkspace = command(
   v.object({ workspaceId: WorkspaceId, requestId: RequestId }),
-  async ({ workspaceId, requestId }) => {
-    const restored = await service().restoreWorkspace(workspaceId, { requestId })
-    void workspace().refresh()
-    return restored
-  },
+  async ({ workspaceId, requestId }) =>
+    attempt(async () => {
+      const restored = await service().restoreWorkspace(workspaceId, { requestId })
+      void workspace().refresh()
+      return restored
+    }),
 )
 
 export const sendWorkspaceMessage = command(
@@ -325,15 +345,17 @@ export const sendWorkspaceMessage = command(
     requestId: RequestId,
     content: MessageContent,
     mentions: v.optional(v.array(AgentId)),
+    everyone: v.optional(v.boolean()),
     replyToMessageId: v.optional(v.string()),
   }),
-  async ({ workspaceId, ...request }) => service().sendWorkspaceMessage(workspaceId, request),
+  async ({ workspaceId, ...request }) =>
+    attempt(() => service().sendWorkspaceMessage(workspaceId, request)),
 )
 
 export const stopWorkspace = command(
   v.object({ workspaceId: WorkspaceId, turnId: v.optional(v.string()) }),
   async ({ workspaceId, turnId }) =>
-    service().stopWorkspace(workspaceId, turnId === undefined ? {} : { turnId }),
+    attempt(() => service().stopWorkspace(workspaceId, turnId === undefined ? {} : { turnId })),
 )
 
 export const retryWorkspaceTurn = command(
@@ -343,7 +365,7 @@ export const retryWorkspaceTurn = command(
     turnId: v.pipe(v.string(), v.minLength(1)),
   }),
   async ({ workspaceId, requestId, turnId }) =>
-    service().retryWorkspaceTurn(workspaceId, { requestId, turnId }),
+    attempt(() => service().retryWorkspaceTurn(workspaceId, { requestId, turnId })),
 )
 
 export const markWorkspaceRead = command(
@@ -351,7 +373,8 @@ export const markWorkspaceRead = command(
     workspaceId: WorkspaceId,
     lastReadSeq: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
   }),
-  async ({ workspaceId, lastReadSeq }) => service().markWorkspaceRead(workspaceId, { lastReadSeq }),
+  async ({ workspaceId, lastReadSeq }) =>
+    attempt(() => service().markWorkspaceRead(workspaceId, { lastReadSeq })),
 )
 
 export const workspaceHistory = query(
@@ -365,4 +388,15 @@ export const workspaceHistory = query(
       ...(before === undefined ? {} : { before }),
       limit: limit ?? 50,
     }),
+)
+
+export const setWorkspaceMemberParticipation = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    agentId: AgentId,
+    participation: WorkspaceParticipation,
+  }),
+  async ({ workspaceId, ...request }) =>
+    attempt(() => service().setWorkspaceMemberParticipation(workspaceId, request)),
 )

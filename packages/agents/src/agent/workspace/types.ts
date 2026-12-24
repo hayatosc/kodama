@@ -65,6 +65,7 @@ export interface WorkspaceMessageRecord {
   content: string
   mentions: string[]
   everyone: boolean
+  silence: boolean
   replyToMessageId: string | null
   turnId: string | null
   createdAt: number
@@ -88,22 +89,28 @@ export interface WorkspaceTurnRecord {
   roundId: string
   slot: number
   memberGeneration: number
+  optional: boolean
+  declined: boolean
 }
 
 export interface WorkspaceSendState {
   message: WorkspaceMessageRecord
   turns: WorkspaceTurnRecord[]
   needsMemberSelection: boolean
+  routing: boolean
+  cancelledTurns?: WorkspaceTurnRecord[]
 }
 
 export interface WorkspaceStopState {
   stoppedTurnIds: string[]
   turns: WorkspaceTurnRecord[]
+  cancelledRouteMessageIds?: string[]
 }
 
 export interface WorkspaceHistoryState {
   messages: WorkspaceMessageRecord[]
   turns: WorkspaceTurnRecord[]
+  routingMessageIds: string[]
   nextBefore?: number
   readPosition: number
 }
@@ -137,6 +144,7 @@ export interface MarkWorkspaceReadInput {
 export interface WorkspaceReplyMessage {
   role: 'user' | 'assistant'
   content: string
+  trigger?: boolean
 }
 
 export interface WorkspaceReplyReference {
@@ -154,9 +162,41 @@ export interface WorkspaceReplyRequest {
   actorKind: WorkspaceActorKind
   messages: WorkspaceReplyMessage[]
   replyTo?: WorkspaceReplyReference
+  optional?: boolean
 }
 
 export interface WorkspaceReplyResponse {
+  text: string
+  stopReason: string
+  errorMessage?: string
+}
+
+export interface WorkspaceRouteMember {
+  agentId: string
+  displayName: string
+  description: string
+  participation: WorkspaceParticipation
+  status: string
+}
+
+export interface WorkspaceRouteMessage {
+  seq: number
+  actorKind: WorkspaceActorKind
+  actorName: string | null
+  content: string
+}
+
+export interface WorkspaceRouteRequest {
+  workspaceId: string
+  messageId: string
+  workspaceName: string
+  instructions: string
+  content: string
+  recentMessages: WorkspaceRouteMessage[]
+  members: WorkspaceRouteMember[]
+}
+
+export interface WorkspaceRouteResponse {
   text: string
   stopReason: string
   errorMessage?: string

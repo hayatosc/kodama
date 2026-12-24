@@ -8,7 +8,8 @@ INSERT INTO kodama_workspace_turns (
   retry_of_turn_id,
   round_id,
   slot,
-  member_generation
+  member_generation,
+  optional
 ) VALUES (
   :turnId,
   :messageId,
@@ -19,7 +20,8 @@ INSERT INTO kodama_workspace_turns (
   :retryOfTurnId,
   :roundId,
   :slot,
-  :memberGeneration
+  :memberGeneration,
+  :optional
 )
 RETURNING
   turn_id AS turnId,
@@ -34,6 +36,8 @@ RETURNING
   result_message_id AS resultMessageId,
   retry_of_turn_id AS retryOfTurnId,
   partial_text AS partialText,
+  optional,
+  declined,
   round_id AS roundId,
   slot,
   member_generation AS memberGeneration;

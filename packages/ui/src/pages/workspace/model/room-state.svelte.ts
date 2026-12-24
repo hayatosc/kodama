@@ -45,6 +45,9 @@ export function createWorkspaceRoomState() {
   let workspace = $state<WorkspaceView>()
   let messages = $state<WorkspaceMessageView[]>([])
   let turns = $state<WorkspaceTurnView[]>([])
+  let routingMessageIds = $state<string[]>([])
+  let closedRouteMessageIds = $state<string[]>([])
+  let snapshotEpoch = $state(0)
   let readPosition = $state(0)
   let loaded = $state(false)
   let loadError = $state<string>()
@@ -59,6 +62,9 @@ export function createWorkspaceRoomState() {
     workspace = undefined
     messages = []
     turns = []
+    routingMessageIds = []
+    closedRouteMessageIds = []
+    snapshotEpoch = 0
     readPosition = 0
     loaded = false
     loadError = undefined
@@ -86,6 +92,15 @@ export function createWorkspaceRoomState() {
       workspace = event.workspace
       messages = event.messages
       turns = event.turns
+      const previousRouting = routingMessageIds
+      routingMessageIds = event.routingMessageIds ?? []
+      closedRouteMessageIds = [
+        ...new Set([
+          ...closedRouteMessageIds.filter((messageId) => !routingMessageIds.includes(messageId)),
+          ...previousRouting.filter((messageId) => !routingMessageIds.includes(messageId)),
+        ]),
+      ]
+      snapshotEpoch += 1
       readPosition = event.readPosition
       loaded = true
       loadError = undefined
@@ -105,6 +120,17 @@ export function createWorkspaceRoomState() {
     }
     if (event.type === 'turn') {
       turns = upsertTurn(turns, event.turn)
+      return
+    }
+    if (event.type === 'route') {
+      if (event.active) {
+        if (!closedRouteMessageIds.includes(event.messageId)) {
+          routingMessageIds = [...new Set([...routingMessageIds, event.messageId])]
+        }
+      } else {
+        routingMessageIds = routingMessageIds.filter((messageId) => messageId !== event.messageId)
+        closedRouteMessageIds = [...new Set([...closedRouteMessageIds, event.messageId])]
+      }
       return
     }
     if (event.type === 'turn_delta') {
@@ -154,6 +180,16 @@ export function createWorkspaceRoomState() {
         })
         .toSorted((a, b) => a.seq - b.seq)
       turns = page.turns.reduce((current, turn) => upsertTurn(current, turn), turns)
+      if (page.routingMessageIds !== undefined) {
+        routingMessageIds = [
+          ...new Set([
+            ...routingMessageIds,
+            ...page.routingMessageIds.filter(
+              (messageId) => !closedRouteMessageIds.includes(messageId),
+            ),
+          ]),
+        ]
+      }
     } catch {
       return
     } finally {
@@ -193,6 +229,12 @@ export function createWorkspaceRoomState() {
     },
     get turns() {
       return turns
+    },
+    get routingMessageIds() {
+      return routingMessageIds
+    },
+    get snapshotEpoch() {
+      return snapshotEpoch
     },
     get readPosition() {
       return readPosition

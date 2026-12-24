@@ -150,6 +150,30 @@ describe('workspace room state', () => {
     expect(room.draft(otherId)).toBe('draft B')
   })
 
+  test('keeps terminal routes closed across delayed responses and snapshots', () => {
+    const room = loadedRoom()
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm1', active: true })
+    expect(room.routingMessageIds).toEqual(['m1'])
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm1', active: false })
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm1', active: true })
+    expect(room.routingMessageIds).toEqual([])
+    const epoch = room.snapshotEpoch
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace,
+      messages: [],
+      turns: [],
+      routingMessageIds: [],
+      readPosition: 1,
+    })
+    expect(room.snapshotEpoch).toBe(epoch + 1)
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm1', active: true })
+    expect(room.routingMessageIds).toEqual([])
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm2', active: true })
+    expect(room.routingMessageIds).toEqual(['m2'])
+  })
+
   test('keeps the newer summary revision', () => {
     const room = loadedRoom()
     room.applyEvent({

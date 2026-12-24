@@ -229,3 +229,14 @@ export function agentWriteFence(
     prepareQuery(db, queries.deleteAgentWriteFence, { operationId }),
   ] as const
 }
+
+export async function currentSettingsByAgentIds(
+  db: ManagementDb,
+  agentIds: readonly string[],
+): Promise<Map<string, string>> {
+  if (agentIds.length === 0) return new Map()
+  const rows = await queries.listCurrentConfigVersionsByAgentIds.run(db, {
+    agentIdsJson: JSON.stringify(agentIds),
+  })
+  return new Map(rows.map((row) => [row.agentId, row.settingsJson]))
+}
