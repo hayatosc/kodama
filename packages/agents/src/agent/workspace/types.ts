@@ -124,6 +124,7 @@ export interface MarkWorkspaceReadInput {
 export interface WorkspaceReplyMessage {
   role: 'user' | 'assistant'
   content: string
+  trigger?: boolean
 }
 
 export interface WorkspaceReplyReference {
