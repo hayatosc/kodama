@@ -600,6 +600,64 @@ describe('workspace operator memories', () => {
       }),
     ).toEqual({ available: false })
   })
+  it('revokes a cross-room quote when the memory owner leaves the source room', async () => {
+    const research = await newAgentId()
+    const other = await newAgentId()
+    const roomA = await exports.default.createWorkspace({
+      requestId: 'operator-member-source-a',
+      name: '比較ルームA',
+      memberIds: [research, other],
+    })
+    const roomB = await exports.default.createWorkspace({
+      requestId: 'operator-member-source-b',
+      name: '引用先ルームB',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(roomA.workspaceId, {
+      requestId: 'operator-member-source-send',
+      content: '研究メンバーの前提です。',
+      mentions: [research],
+    })
+    await exports.default.stopWorkspace(roomA.workspaceId, {})
+    const db = memoryDb(env.MEMORY_DB)
+    const written = await applyOperation(
+      db,
+      { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope(`agent:${research}`),
+          kind: 'instruction',
+          content: '比較ルームAの前提を守る',
+          origin: 'extraction',
+          sourceKind: 'workspace',
+          sourceAgentId: roomA.workspaceId,
+          sourceMeta: JSON.stringify({
+            actorKind: 'operator',
+            mentions: [research],
+            messageId: sent.message.messageId,
+          }),
+          sourceEntries: { from: 1, to: 1 },
+          observedAt: Date.now(),
+        },
+      },
+    )
+    if (written.status !== 'applied') throw new Error('seed failed')
+    expect(
+      await exports.default.openWorkspaceMemorySource(roomB.workspaceId, {
+        memoryId: written.recordId,
+      }),
+    ).toMatchObject({ available: true, conversationName: '比較ルームA' })
+    await exports.default.changeWorkspaceMembers(roomA.workspaceId, {
+      requestId: 'operator-member-source-remove',
+      memberIds: [other],
+    })
+    expect(
+      await exports.default.openWorkspaceMemorySource(roomB.workspaceId, {
+        memoryId: written.recordId,
+      }),
+    ).toEqual({ available: false })
+  })
 })
 
 it('replays a concurrent operator receipt race deterministically', async () => {
