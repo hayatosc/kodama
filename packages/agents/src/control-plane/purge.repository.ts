@@ -80,6 +80,7 @@ export function purgeManagementStatements(
     prepareQuery(db, queries.deletePurgeMcpProposals, { agentId }),
     prepareQuery(db, queries.deletePurgeMcpRequests, { agentId }),
     prepareQuery(db, queries.deletePurgeConfigVersions, { agentId }),
+    prepareQuery(db, queries.deletePurgeHandoffs, { agentId }),
   ]
 }
 

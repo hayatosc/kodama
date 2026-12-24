@@ -26,6 +26,7 @@ import listWorkspacesPage from './list_workspaces_page.sql'
 import listAgentsByIds from './list_agents_by_ids.sql'
 import upsertWorkspaceProjection from './upsert_workspace_projection.sql'
 import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
+import deletePurgeHandoffs from './delete_purge_handoffs.sql'
 import getAgentById from './get_agent_by_id.sql'
 import getAgentByObjectName from './get_agent_by_object_name.sql'
 import getAgentBySlug from './get_agent_by_slug.sql'
@@ -119,6 +120,7 @@ export const queries = {
   listAgentsByIds,
   upsertWorkspaceProjection,
   deletePurgeUsageIngestion,
+  deletePurgeHandoffs,
   getAgentById,
   getAgentByObjectName,
   getAgentBySlug,
