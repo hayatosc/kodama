@@ -1,5 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
+import { setAlarm } from '../runtime/alarms.ts'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../../testing/management.ts'
@@ -820,6 +821,11 @@ describe('independent work runtime', () => {
       (item) => item.workId === work.workId,
     )
     expect(linked?.status).toBe('completed')
+    await expect(
+      Promise.resolve(
+        exports.default.pauseWork(workspace.workspaceId, work.workId, { requestId: 'pause-1' }),
+      ),
+    ).rejects.toThrow('work_terminal')
     await expect(
       Promise.resolve(
         exports.default.pauseWork(workspace.workspaceId, work.workId, { requestId: 'pause-1' }),
@@ -1688,5 +1694,65 @@ describe('independent work runtime', () => {
     ).rejects.toThrow('Unknown work')
     await exports.default.archiveWorkspace(workspace.workspaceId, { requestId: uuidv7() })
     expect(await exports.default.listWorks(workspace.workspaceId)).toEqual([])
+  }, 60_000)
+
+  it('rejects ordinary outbox alerts in work before writing a receipt while DM alerts stay available', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, { tools: ['current_time', 'send_outbox'] })
+    await waitApplied(research)
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'アラート拒否',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '通常アラート確認を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    let calls = 0
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (body.includes('通常アラート確認を開始')) {
+        calls += 1
+        if (calls === 1) {
+          return toolCallResponse({
+            name: 'send_outbox',
+            arguments: { summary: '通常アラートのみ' },
+          })
+        }
+      }
+      return textResponse('Work answer')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'alert-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: 'アラート作業',
+        context: '通常アラート確認',
+        allowedTools: ['send_outbox'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .not.toBe('running')
+      expect(await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)).toEqual(
+        [],
+      )
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
   }, 60_000)
 })
