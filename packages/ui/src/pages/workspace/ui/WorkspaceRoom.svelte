@@ -68,14 +68,11 @@
   )
   const archived = $derived(workspace?.status === 'archived')
 
-  $effect(() => {
-    if ((workspace?.members.length ?? 0) <= 1) everyone = false
-  })
-
   const draft = $derived(room.draft(workspaceId))
   let sending = $state(false)
   let pickerOpen = $state(false)
-  let everyone = $state(false)
+  let everyoneEpoch = $state<number | null>(null)
+  const everyone = $derived(everyoneEpoch === room.membershipEpoch && activeMembers.length > 1)
   let detailsOpen = $state(false)
   let editOpen = $state(false)
   let editName = $state('')
@@ -321,7 +318,7 @@
         })
       }
       room.setDraft(id, '')
-      everyone = false
+      everyoneEpoch = null
       pickerOpen = false
       room.setMentions(id, [])
       room.setReplyTarget(id, undefined)
@@ -390,7 +387,7 @@
   function toggleMention(agentId: string): void {
     const selected = room.mentions(workspaceId).includes(agentId)
     if (!selected) {
-      everyone = false
+      everyoneEpoch = null
       room.setReplyTarget(workspaceId, undefined)
     }
     room.toggleMention(workspaceId, agentId)
@@ -401,7 +398,7 @@
     if (current?.messageId === message.messageId) {
       room.setReplyTarget(workspaceId, undefined)
     } else {
-      everyone = false
+      everyoneEpoch = null
       room.setMentions(workspaceId, [])
       room.setReplyTarget(workspaceId, message)
     }
@@ -449,6 +446,7 @@
         ? await restoreWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
         : await archiveWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
       room.setWorkspace(updated)
+      everyoneEpoch = null
       onupdated?.()
     } catch (error) {
       toast(
@@ -862,16 +860,14 @@
                             </Message>
                           {/if}
                           {#if turn.state === 'running'}
-                            {const stopsRound =
-                              turn.slot === 0 &&
-                              messageTurns(turn.messageId).some(
-                                (other) =>
-                                  other.turnId !== turn.turnId &&
-                                  other.roundId === turn.roundId &&
-                                  (other.slot ?? 0) > (turn.slot ?? 0) &&
-                                  other.attempt === 1 &&
-                                  (other.state === 'pending' || other.state === 'running'),
-                              )}
+                            {const stopsRound = activeTurns.some(
+                              (other) =>
+                                other.turnId !== turn.turnId &&
+                                other.messageId === turn.messageId &&
+                                other.roundId === turn.roundId &&
+                                (other.slot ?? 0) > (turn.slot ?? 0) &&
+                                other.attempt === 1,
+                            )}
                             <Button
                               variant="ghost"
                               size="icon-sm"
@@ -988,8 +984,9 @@
                     : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
                 onclick={() => {
-                  everyone = !everyone
-                  if (everyone) {
+                  const next = !everyone
+                  everyoneEpoch = next ? room.membershipEpoch : null
+                  if (next) {
                     room.setMentions(workspaceId, [])
                     room.setReplyTarget(workspaceId, undefined)
                   }
