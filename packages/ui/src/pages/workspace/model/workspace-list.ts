@@ -16,7 +16,7 @@ export function upsertWorkspaceOverride(
   const override = overrides[summary.workspaceId]
   const registryRow = registry.find((workspace) => workspace.workspaceId === summary.workspaceId)
   let next = newest(override, summary)
-  if (registryRow !== undefined) next = newest(next, registryRow)
+  if (registryRow !== undefined && registryRow.revision > next.revision) next = registryRow
   return { ...overrides, [summary.workspaceId]: next }
 }
 
