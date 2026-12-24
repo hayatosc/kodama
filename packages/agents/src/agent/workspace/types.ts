@@ -149,6 +149,7 @@ export interface WorkspaceReplyMessage {
   content: string
   context?: string
   trigger?: boolean
+  primary?: { name: string; agentId: string | null; excerpt: string }
 }
 
 export interface WorkspaceReplyReference {

@@ -15,6 +15,7 @@
     onretryseed,
     oncreatefirst,
     onopencredentials,
+    mainMissing,
     onopenmain,
   }: {
     mode: 'connection-error' | 'onboarding' | 'choose-main' | 'agent-not-found' | 'loading'
@@ -25,6 +26,7 @@
     onretryseed: () => void
     oncreatefirst: () => void
     onopencredentials: () => void
+    mainMissing?: boolean
     onopenmain?: () => void
   } = $props()
 
@@ -97,7 +99,9 @@
       <Empty.Title>エージェントが見つかりません</Empty.Title>
       <Empty.Description>指定されたエージェントは削除されたか、存在しません。</Empty.Description>
       <Empty.Content>
-        <Button size="sm" variant="secondary" onclick={onopenmain}>メインエージェントへ戻る</Button>
+        <Button size="sm" variant="secondary" onclick={onopenmain}>
+          {mainMissing === true ? '設定でメインエージェントを選ぶ' : 'メインエージェントへ戻る'}
+        </Button>
       </Empty.Content>
     </Empty.Root>
   </main>
