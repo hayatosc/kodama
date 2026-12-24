@@ -851,6 +851,17 @@ export interface WorkspaceMemoryMutationResult {
   reason?: string
 }
 
+export interface WorkspaceMemorySourceOpen {
+  memoryId: string
+}
+
+export interface WorkspaceMemorySourceOpenResult {
+  available: boolean
+  quote?: string
+  seq?: number
+  messageId?: string
+}
+
 export type ConsistencyCheck =
   | 'credential_status'
   | 'coverage'

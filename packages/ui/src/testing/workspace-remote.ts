@@ -173,3 +173,12 @@ export const workspaceMemories = fn(() => ({
   refresh: fn(async () => undefined),
 }))
 export const mutateWorkspaceMemory = fn(async () => ({ status: 'applied' as const }))
+
+export const openWorkspaceMemorySource = fn(async () => ({
+  available: true,
+  quote: '企業向け専用製品は対象外です。',
+  seq: 1,
+  messageId: 'mem-source-1',
+}))
+
+export const loadWorkspaceMemories = fn(async () => ({ memories: [] }))

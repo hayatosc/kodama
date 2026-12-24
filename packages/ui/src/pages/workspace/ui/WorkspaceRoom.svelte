@@ -27,7 +27,9 @@
   import {
     archiveWorkspace,
     changeWorkspaceMembers,
+    loadWorkspaceMemories,
     mutateWorkspaceMemory,
+    openWorkspaceMemorySource,
     restoreWorkspace,
     retryWorkspaceTurn,
     sendWorkspaceMessage,
@@ -92,6 +94,17 @@
   let editMemoryContent = $state('')
   let editMemoryScope = $state('')
   let memorySaving = $state(false)
+  let memoryMore = $state<WorkspaceMemoryView[]>([])
+  let memoryNext = $state<string | undefined>(undefined)
+  let memoryLoadingMore = $state(false)
+  let memoryError = $state<string | undefined>(undefined)
+  let sourceOpen = $state<string | undefined>(undefined)
+  let sourceLoading = $state(false)
+  let sourceQuote = $state<string | undefined>(undefined)
+  let sourceError = $state<string | undefined>(undefined)
+  let confirmDeleteMemory = $state<string | undefined>(undefined)
+  const memoryDisplay = $derived([...memoryList, ...memoryMore])
+  const memoryBusy = $derived(memorySaving || memoryLoadingMore)
 
   function memoryScopeLabel(memory: WorkspaceMemoryView): string {
     if (memory.scopeKind === 'workspace') return 'このルーム'
@@ -133,6 +146,68 @@
     return `出典${via}${entries}${mentions}`
   }
 
+  function moveTargetPreview(memory: WorkspaceMemoryView): string {
+    if (editMemoryScope === memory.scope) return ''
+    if (editMemoryScope.startsWith('workspace:'))
+      return 'このルームのオペレーターと全メンバーが利用できます。'
+    if (editMemoryScope.startsWith('shared:'))
+      return '共有スペースを利用するメンバーが利用できます。'
+    const member = memberMap.get(editMemoryScope.slice('agent:'.length))
+    if (member === undefined) return '利用できるメンバーを確認できません。'
+    return `${member.displayName} とこのルームのオペレーターが利用できます。`
+  }
+
+  async function openMemoryPanel(): Promise<void> {
+    memoryOpen = true
+    memoryMore = []
+    memoryNext = undefined
+    memoryError = undefined
+    try {
+      await memoriesQuery.refresh()
+      memoryNext = memoriesQuery.current?.nextBefore
+    } catch (error) {
+      memoryError = formatFailureReason(error)
+    }
+  }
+
+  async function loadMoreMemories(): Promise<void> {
+    if (memoryLoadingMore || memoryNext === undefined) return
+    memoryLoadingMore = true
+    memoryError = undefined
+    try {
+      const page = await loadWorkspaceMemories({ workspaceId, before: memoryNext })
+      memoryMore = [...memoryMore, ...page.memories]
+      memoryNext = page.nextBefore
+    } catch (error) {
+      memoryError = formatFailureReason(error)
+    } finally {
+      memoryLoadingMore = false
+    }
+  }
+
+  async function openMemorySource(memory: WorkspaceMemoryView): Promise<void> {
+    if (sourceOpen === memory.memoryId) {
+      sourceOpen = undefined
+      return
+    }
+    sourceOpen = memory.memoryId
+    sourceQuote = undefined
+    sourceError = undefined
+    sourceLoading = true
+    try {
+      const result = await openWorkspaceMemorySource({ workspaceId, memoryId: memory.memoryId })
+      if (result.available && result.quote !== undefined) {
+        sourceQuote = result.quote
+      } else {
+        sourceError = '出典は現在利用できません。'
+      }
+    } catch (error) {
+      sourceError = formatFailureReason(error)
+    } finally {
+      sourceLoading = false
+    }
+  }
+
   function startMemoryEdit(memory: WorkspaceMemoryView): void {
     editingMemory = memory.memoryId
     editMemoryContent = memory.content
@@ -157,7 +232,10 @@
       })
       if (result.status !== 'applied') {
         toast('メモリを更新できませんでした', {
-          description: '別の更新と競合しました。最新の内容を確認してください。',
+          description:
+            result.reason === 'source_unavailable'
+              ? '出典が現在利用できないため更新できませんでした。'
+              : '別の更新と競合しました。最新の内容を確認してください。',
           variant: 'destructive',
         })
         await memoriesQuery.refresh()
@@ -178,6 +256,11 @@
 
   async function deleteMemory(memory: WorkspaceMemoryView): Promise<void> {
     if (memorySaving) return
+    if (confirmDeleteMemory !== memory.memoryId) {
+      confirmDeleteMemory = memory.memoryId
+      return
+    }
+    confirmDeleteMemory = undefined
     memorySaving = true
     try {
       const result = await mutateWorkspaceMemory({
@@ -746,7 +829,7 @@
               variant="ghost"
               size="sm"
               class="h-7 rounded-full px-2 text-xs text-muted-foreground"
-              onclick={() => (memoryOpen = true)}
+              onclick={() => void openMemoryPanel()}
             >
               メモリ
             </Button>
@@ -1281,10 +1364,19 @@
       <Dialog.Title>Workspace のメモリ</Dialog.Title>
     </Dialog.Header>
     <div class="flex max-h-96 flex-col gap-3 overflow-y-auto">
-      {#each memoryList as memory (memory.memoryId)}
+      {#if memoryError !== undefined}
+        <div class="flex items-center justify-between gap-2 rounded-lg border p-3 text-xs">
+          <span>メモリを読み込めませんでした: {memoryError}</span>
+          <Button size="sm" variant="ghost" onclick={() => void openMemoryPanel()}>再試行</Button>
+        </div>
+      {/if}
+      {#if memoriesQuery.current === undefined && memoryError === undefined}
+        <p class="text-sm text-muted-foreground">メモリを読み込み中…</p>
+      {/if}
+      {#each memoryDisplay as memory (memory.memoryId)}
         <div class="flex flex-col gap-2 rounded-lg border p-3">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-medium text-xs">{memoryScopeLabel(memory)}</span>
+            <span class="font-semibold text-xs">{memoryScopeLabel(memory)}</span>
             <span class="text-xs text-muted-foreground">{memoryKindLabel(memory.kind)}</span>
           </div>
           {#if editingMemory === memory.memoryId}
@@ -1303,6 +1395,9 @@
                 <option value={scope}>{memoryScopeOptionLabel(scope)}</option>
               {/each}
             </select>
+            {#if moveTargetPreview(memory).length > 0}
+              <p class="text-xs text-muted-foreground">移動後: {moveTargetPreview(memory)}</p>
+            {/if}
             <div class="flex justify-end gap-1">
               <Button
                 variant="ghost"
@@ -1319,31 +1414,94 @@
           {:else}
             <p class="text-sm">{memory.content}</p>
             <p class="text-xs text-muted-foreground">{memorySourceLabel(memory)}</p>
-            <div class="flex justify-end gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={memorySaving || archived}
-                onclick={() => startMemoryEdit(memory)}
+            {#if
+              memory.source.kind === 'workspace' &&
+              memory.source.entries !== undefined &&
+              memory.source.available
+            }
+              <div class="flex flex-col gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="justify-start px-0 text-xs"
+                  disabled={sourceLoading && sourceOpen === memory.memoryId}
+                  onclick={() => void openMemorySource(memory)}
+                >
+                  {sourceOpen === memory.memoryId ? '出典を閉じる' : '出典を開く'}
+                </Button>
+                {#if sourceOpen === memory.memoryId}
+                  {#if sourceLoading}
+                    <p class="text-xs text-muted-foreground">出典を確認中…</p>
+                  {:else if sourceError !== undefined}
+                    <p class="text-xs text-muted-foreground">{sourceError}</p>
+                  {:else if sourceQuote !== undefined}
+                    <p class="rounded-md bg-muted p-2 text-xs">「{sourceQuote}」</p>
+                  {/if}
+                {/if}
+              </div>
+            {/if}
+            {#if confirmDeleteMemory === memory.memoryId}
+              <div
+                class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 p-2 text-xs"
               >
-                編集
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                class="rounded-full text-muted-foreground"
-                aria-label="メモリを削除"
-                disabled={memorySaving || archived}
-                onclick={() => void deleteMemory(memory)}
-              >
-                <Trash2 class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-              </Button>
-            </div>
+                <span>このメモリを削除しますか？</span>
+                <div class="flex gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onclick={() => (confirmDeleteMemory = undefined)}
+                  >
+                    キャンセル
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    disabled={memorySaving || archived}
+                    onclick={() => void deleteMemory(memory)}
+                  >
+                    削除する
+                  </Button>
+                </div>
+              </div>
+            {:else}
+              <div class="flex justify-end gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={memorySaving || archived}
+                  onclick={() => startMemoryEdit(memory)}
+                >
+                  編集
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  class="rounded-full text-muted-foreground"
+                  aria-label="メモリを削除"
+                  disabled={memorySaving || archived}
+                  onclick={() => void deleteMemory(memory)}
+                >
+                  <Trash2 class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                </Button>
+              </div>
+            {/if}
           {/if}
         </div>
       {:else}
-        <p class="text-sm text-muted-foreground">まだメモリはありません。</p>
+        {#if memoriesQuery.current !== undefined}
+          <p class="text-sm text-muted-foreground">まだメモリはありません。</p>
+        {/if}
       {/each}
+      {#if memoryNext !== undefined}
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={memoryBusy}
+          onclick={() => void loadMoreMemories()}
+        >
+          {memoryLoadingMore ? '読み込み中…' : 'もっと見る'}
+        </Button>
+      {/if}
     </div>
     <Dialog.Footer>
       <Dialog.Close variant="secondary">閉じる</Dialog.Close>

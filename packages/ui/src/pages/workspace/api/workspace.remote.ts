@@ -372,6 +372,30 @@ export const workspaceMemories = query(WorkspaceId, async (workspaceId) =>
   attempt(() => service().workspaceMemories(workspaceId)),
 )
 
+export const openWorkspaceMemorySource = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+  }),
+  async ({ workspaceId, memoryId }) =>
+    attempt(() => service().openWorkspaceMemorySource(workspaceId, { memoryId })),
+)
+
+export const loadWorkspaceMemories = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    before: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+    limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100))),
+  }),
+  async ({ workspaceId, before, limit }) =>
+    attempt(() =>
+      service().workspaceMemories(workspaceId, {
+        ...(before === undefined ? {} : { before }),
+        ...(limit === undefined ? {} : { limit }),
+      }),
+    ),
+)
+
 export const mutateWorkspaceMemory = command(
   v.object({
     workspaceId: WorkspaceId,

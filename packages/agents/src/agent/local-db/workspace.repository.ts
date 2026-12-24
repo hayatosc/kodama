@@ -5,6 +5,7 @@ import type {
   ChangeWorkspaceMembersInput,
   WorkspaceExtractionPage,
   WorkspaceEvidenceSource,
+  WorkspaceEvidenceQuote,
   InitializeWorkspaceInput,
   MarkWorkspaceReadInput,
   RetryWorkspaceTurnInput,
@@ -1334,4 +1335,17 @@ export function workspaceEvidenceMeta(
     everyone: row.everyone !== 0,
     replyToMessageId: row.replyToMessageId,
   }
+}
+
+export function readWorkspaceEvidenceQuote(
+  db: LocalDb,
+  request: { from: number; to: number; messageId: string },
+): WorkspaceEvidenceQuote | undefined {
+  const meta = workspaceEvidenceMeta(db, request)
+  if (meta === undefined || meta.messageId !== request.messageId) return undefined
+  const row = queries.getWorkspaceMessageById.runSync(db.sql, { messageId: request.messageId })
+  if (row === null) return undefined
+  const message = parseMessage(row)
+  if (message.seq < request.from || message.seq > request.to) return undefined
+  return { seq: message.seq, messageId: message.messageId, content: message.content }
 }

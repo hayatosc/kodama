@@ -175,6 +175,21 @@ describe('workspace operator memories', () => {
     expect(byId.get(valid.recordId)?.source.available).toBe(true)
     expect(byId.get(mismatched.recordId)?.source.available).toBe(false)
     expect(byId.get(missing.recordId)?.source.available).toBe(false)
+    expect(
+      await exports.default.openWorkspaceMemorySource(roomA.workspaceId, {
+        memoryId: valid.recordId ?? '',
+      }),
+    ).toMatchObject({ available: true, quote: 'Room A decision', seq: 1 })
+    expect(
+      await exports.default.openWorkspaceMemorySource(roomA.workspaceId, {
+        memoryId: mismatched.recordId ?? '',
+      }),
+    ).toEqual({ available: false })
+    expect(
+      await exports.default.openWorkspaceMemorySource(roomA.workspaceId, {
+        memoryId: missing.recordId ?? '',
+      }),
+    ).toEqual({ available: false })
     const replay = await exports.default.mutateWorkspaceMemory(roomA.workspaceId, {
       requestId: 'rules-replay',
       action: 'correct',

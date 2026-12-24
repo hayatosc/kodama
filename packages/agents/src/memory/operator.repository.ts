@@ -21,6 +21,7 @@ import type {
   WorkspaceMemoryMutationResult,
   WorkspaceMemoryPage,
   WorkspaceMemoryQuery,
+  WorkspaceMemorySourceOpenResult,
   WorkspaceMemoryView,
 } from '../protocol.ts'
 
@@ -99,11 +100,10 @@ function workspaceMemoryViewOf(
   const sourceKind = record.sourceKind ?? 'agent'
   const meta = parseSourceMeta(record.sourceMeta)
   const available =
-    scopeKind !== 'workspace' || workspaceStatus === 'active'
-      ? sourceKind === 'agent'
-        ? memberIds.includes(record.sourceAgentId)
-        : true
-      : true
+    workspaceStatus === 'active' &&
+    (sourceKind === 'workspace' ||
+      sourceKind === 'memory' ||
+      (sourceKind === 'agent' && memberIds.includes(record.sourceAgentId)))
   return {
     memoryId: record.id,
     scope,
@@ -359,4 +359,68 @@ function mutationResult(
     }
   }
   return { status: 'conflict', reason: result.status }
+}
+
+export async function openWorkspaceMemorySource(
+  env: AgentEnv,
+  workspaceId: string,
+  memoryId: string,
+): Promise<WorkspaceMemorySourceOpenResult> {
+  const unavailable: WorkspaceMemorySourceOpenResult = { available: false }
+  const stub = workspaceStub(env, workspaceId)
+  const state = await stub.workspaceState()
+  if (state.status !== 'active') return unavailable
+  const context = await workspaceMemoryScopes(env, workspaceId)
+  const db = memoryDb(env.MEMORY_DB)
+  const record = await findMemoryRecordById(db, memoryId)
+  if (record === undefined || record.status !== 'active') return unavailable
+  if (!context.scopes.includes(parseScope(record.scope))) return unavailable
+  if (
+    (record.sourceKind ?? 'agent') !== 'workspace' ||
+    record.sourceEntryFrom === null ||
+    record.sourceEntryTo === null
+  ) {
+    return unavailable
+  }
+  const sourceStub = workspaceStub(env, record.sourceAgentId)
+  const sourceState = await sourceStub.workspaceState().catch(() => undefined)
+  if (sourceState === undefined || sourceState.status !== 'active') return unavailable
+  const scope = record.scope
+  if (scope.startsWith('agent:')) {
+    if (!sourceState.memberIds.includes(scope.slice('agent:'.length))) return unavailable
+  } else if (scope.startsWith('shared:')) {
+    const extraction = await sourceStub.workspaceExtractionContext().catch(() => undefined)
+    if (
+      extraction === undefined ||
+      !extraction.sharedSpaces.includes(scope.slice('shared:'.length))
+    ) {
+      return unavailable
+    }
+  } else if (scope !== `workspace:${record.sourceAgentId}`) {
+    return unavailable
+  }
+  const meta = parseSourceMeta(record.sourceMeta)
+  const evidence = await sourceStub
+    .workspaceEvidenceMeta({ from: record.sourceEntryFrom, to: record.sourceEntryTo })
+    .catch(() => undefined)
+  if (
+    evidence === undefined ||
+    (meta.messageId !== undefined && evidence.messageId !== meta.messageId)
+  ) {
+    return unavailable
+  }
+  const quote = await sourceStub
+    .workspaceEvidenceQuote({
+      from: record.sourceEntryFrom,
+      to: record.sourceEntryTo,
+      messageId: evidence.messageId,
+    })
+    .catch(() => undefined)
+  if (quote === undefined) return unavailable
+  return {
+    available: true,
+    quote: quote.content.slice(0, 300),
+    seq: quote.seq,
+    messageId: quote.messageId,
+  }
 }

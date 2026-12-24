@@ -33,6 +33,8 @@ import type {
   WorkspaceMemoryMutationResult,
   WorkspaceMemoryPage,
   WorkspaceMemoryQuery,
+  WorkspaceMemorySourceOpen,
+  WorkspaceMemorySourceOpenResult,
   MemoryQuery,
   NotificationPage,
   NotificationQuery,
@@ -136,6 +138,10 @@ export interface AgentServiceRpc {
     workspaceId: string,
     request: WorkspaceMemoryMutation,
   ): Promise<WorkspaceMemoryMutationResult>
+  openWorkspaceMemorySource(
+    workspaceId: string,
+    request: WorkspaceMemorySourceOpen,
+  ): Promise<WorkspaceMemorySourceOpenResult>
   pendingApprovals(
     agentId: string,
     page?: { cursor?: string; limit?: number },

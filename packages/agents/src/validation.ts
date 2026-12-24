@@ -136,6 +136,10 @@ export const WorkspaceMemoryMutationSchema = v.strictObject({
   scope: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
 })
 
+export const WorkspaceMemorySourceOpenSchema = v.strictObject({
+  memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+})
+
 export const NotificationReadSchema = v.strictObject({
   seq: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
 })

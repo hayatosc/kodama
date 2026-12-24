@@ -70,6 +70,7 @@ import {
   setWorkspaceExtractionEnqueued,
   workspaceExtractionState,
   workspaceEvidenceMeta as readWorkspaceEvidenceMeta,
+  readWorkspaceEvidenceQuote,
 } from '../local-db/workspace.repository.ts'
 import {
   workspaceMessageViewOf,
@@ -91,6 +92,7 @@ import type {
   WorkspaceHistoryState,
   WorkspaceExtractionContext,
   WorkspaceExtractionPage,
+  WorkspaceEvidenceQuote,
   WorkspaceEvidenceSource,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
@@ -911,6 +913,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     to: number
   }): Promise<WorkspaceEvidenceSource | undefined> {
     return readWorkspaceEvidenceMeta(await this.#local, request)
+  }
+
+  async workspaceEvidenceQuote(request: {
+    from: number
+    to: number
+    messageId: string
+  }): Promise<WorkspaceEvidenceQuote | undefined> {
+    return readWorkspaceEvidenceQuote(await this.#local, request)
   }
 
   async workspaceCurationAllowed(request: {
