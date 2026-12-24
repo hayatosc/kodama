@@ -95,7 +95,6 @@ export function createWorkspaceRoomState(
   let selectionGeneration = 0
   let activeAgentIds: Set<string> | undefined
   let blockedReadSeq = 0
-  let snapshotEpoch = 0
   let drafts = $state<Record<string, string>>({})
   let mentionMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
@@ -186,7 +185,6 @@ export function createWorkspaceRoomState(
     }
     if (event.workspaceId !== workspaceId) return
     if (event.type === 'snapshot') {
-      snapshotEpoch += 1
       blockedReadSeq = 0
       const snapshotMessages = event.messages
       const snapshotMin = snapshotMessages[0]?.seq
