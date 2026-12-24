@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
+  import { expect, userEvent } from 'storybook/test'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
 
@@ -98,5 +99,25 @@
 <Story name="Archived" asChild>
   <div class="h-dvh">
     <WorkspaceRoom {workspaceId} room={archivedRoom} agents={[]} />
+  </div>
+</Story>
+
+<Story
+  name="Single recipient selection"
+  asChild
+  play={async ({ canvas }) => {
+    const research = await canvas.findByRole('button', { name: /research/ })
+    const reviewer = canvas.getByRole('button', { name: /reviewer/ })
+    await userEvent.click(research)
+    await expect(research).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(reviewer)
+    await expect(research).toHaveAttribute('aria-pressed', 'false')
+    await expect(reviewer).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(reviewer)
+    await expect(reviewer).toHaveAttribute('aria-pressed', 'false')
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={activeRoom} agents={[]} />
   </div>
 </Story>

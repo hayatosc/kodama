@@ -252,10 +252,13 @@
   async function send(forcedMention?: string): Promise<void> {
     const id = workspaceId
     if (sending || archived || room.workspaceId !== id) return
+    const draftBefore = room.draft(id)
+    const replyBefore = room.replyTarget(id)
+    const mentionsBefore = room.mentions(id)
     const content = draft.trim()
     if (content.length === 0) return
-    const mentions = forcedMention === undefined ? room.mentions(id) : [forcedMention]
-    const replyTarget = room.replyTarget(id)
+    const mentions = forcedMention === undefined ? mentionsBefore.slice(0, 1) : [forcedMention]
+    const replyTarget = replyBefore
     const replyToAgent = replyTarget?.actor.kind === 'agent'
     if (
       forcedMention === undefined &&
@@ -281,9 +284,17 @@
       if (pendingSend?.requestId === requestId) pendingSend = undefined
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
-      room.setDraft(id, '')
-      room.setMentions(id, [])
-      room.setReplyTarget(id, undefined)
+      if (room.draft(id) === draftBefore) room.setDraft(id, '')
+      const mentionsNow = room.mentions(id)
+      if (
+        mentionsNow.length === mentionsBefore.length &&
+        mentionsNow.every((agentId, index) => agentId === mentionsBefore[index])
+      ) {
+        room.setMentions(id, [])
+      }
+      if (room.replyTarget(id)?.messageId === replyBefore?.messageId) {
+        room.setReplyTarget(id, undefined)
+      }
     } catch (error) {
       toast('メッセージを送信できませんでした', {
         description: formatFailureReason(error),
@@ -325,7 +336,8 @@
   }
 
   function toggleMention(agentId: string): void {
-    room.toggleMention(workspaceId, agentId)
+    const current = room.mentions(workspaceId)
+    room.setMentions(workspaceId, current.length === 1 && current[0] === agentId ? [] : [agentId])
   }
 
   function replyTo(message: (typeof messages)[number]): void {
