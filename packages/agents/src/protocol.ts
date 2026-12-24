@@ -1,3 +1,5 @@
+export const WORKSPACE_MENTION_LIMIT = 10
+
 import type { JsonValue } from '@earendil-works/chord/json'
 import type { AssistantMessage, Message, ModelThinkingLevel, Usage } from '@earendil-works/pi-ai'
 import type {

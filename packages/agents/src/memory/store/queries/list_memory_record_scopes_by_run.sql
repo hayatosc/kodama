@@ -7,5 +7,5 @@ FROM (
   SELECT mr.scope AS scope
   FROM memory_ledger AS ml
   INNER JOIN memory_records AS mr ON mr.id = ml.target_id
-  WHERE ml.run_id = :runId AND ml.target = 'record'
+  WHERE ml.run_id = :runId AND ml.action = 'invalidate' AND ml.target = 'record'
 );

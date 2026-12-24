@@ -272,6 +272,65 @@ describe('workspace projection recovery', () => {
       },
     )
   })
+
+  it('orders a late reply by its target sequence even when the target is outside the window', async () => {
+    const agentId = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-late-target-create',
+      name: 'Late Target Room',
+      memberIds: [agentId],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const createdAt = Date.now()
+        const first = sendWorkspaceMessage(local, {
+          requestId: 'repo-late-target-send-1',
+          messageId: uuidv7(),
+          payloadHash: 'late-1',
+          content: 'First',
+          mentions: [agentId],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [agentId],
+          createdAt,
+        })
+        const second = sendWorkspaceMessage(local, {
+          requestId: 'repo-late-target-send-2',
+          messageId: uuidv7(),
+          payloadHash: 'late-2',
+          content: 'Second',
+          mentions: [agentId],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [agentId],
+          createdAt: createdAt + 1,
+        })
+        const turn = first.turns[0]
+        if (turn === undefined) throw new Error('Missing turn')
+        startWorkspaceTurn(local, turn.turnId, createdAt)
+        const completed = completeWorkspaceTurn(local, {
+          turnId: turn.turnId,
+          messageId: uuidv7(),
+          requestId: `turn:${turn.turnId}`,
+          payloadHash: 'reply',
+          actorAgentId: agentId,
+          actorDisplayName: 'Agent',
+          actorAvatarJson: null,
+          content: 'First answer',
+          replyToMessageId: first.message.messageId,
+          createdAt: createdAt + 2,
+        })
+        expect(completed).toBeDefined()
+        expect(
+          workspacePromptMessages(local, second.message.seq, second.message.messageId, 2).map(
+            (message) => message.content,
+          ),
+        ).toEqual(['First answer', 'Second'])
+      },
+    )
+  })
 })
 
 describe('workspace membership generations', () => {

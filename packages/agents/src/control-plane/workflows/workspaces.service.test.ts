@@ -2556,6 +2556,69 @@ describe('workspace messages and turns RPC', () => {
     )
     expect(await hasStorage(name)).toBe(false)
   })
+
+  it('publishes concurrent send and retry replays only once', async () => {
+    const { first, workspace } = await setup('pair')
+    const held = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    const detail = streamReader(
+      await exports.default.subscribeWorkspace(workspace.workspaceId, { detail: true }),
+    )
+    const frames: WorkspaceStreamEvent[] = []
+    const pump = (async () => {
+      try {
+        for (;;) frames.push(await detail.next())
+      } catch {
+        return
+      }
+    })()
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+    try {
+      await expect.poll(() => frames.length).toBeGreaterThan(0)
+      const request = { requestId: 'frame-send', content: 'Frame once', mentions: [first] }
+      const [left, right] = await Promise.all([
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, request),
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, request),
+      ])
+      expect(left.message.messageId).toBe(right.message.messageId)
+      await pause(250)
+      expect(frames.filter((frame) => frame.type === 'message')).toHaveLength(1)
+      const turn = left.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      expect(
+        frames.filter(
+          (frame) =>
+            frame.type === 'turn' &&
+            frame.turn.turnId === turn.turnId &&
+            frame.turn.state === 'pending',
+        ),
+      ).toHaveLength(1)
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId: turn.turnId })
+      await pause(150)
+      const beforeRetry = frames.length
+      const retryRequest = { requestId: 'frame-retry', turnId: turn.turnId }
+      const [retryLeft, retryRight] = await Promise.all([
+        exports.default.retryWorkspaceTurn(workspace.workspaceId, retryRequest),
+        exports.default.retryWorkspaceTurn(workspace.workspaceId, retryRequest),
+      ])
+      expect(retryLeft.turn.turnId).toBe(retryRight.turn.turnId)
+      await pause(250)
+      const retryFrames = frames.slice(beforeRetry)
+      expect(
+        retryFrames.filter(
+          (frame) =>
+            frame.type === 'turn' &&
+            frame.turn.turnId === retryLeft.turn.turnId &&
+            frame.turn.state === 'pending',
+        ),
+      ).toHaveLength(1)
+    } finally {
+      held.resolve(textResponse('Done'))
+      await detail.close()
+      await pump
+      vi.restoreAllMocks()
+    }
+  })
 })
 
 it('continues a route when a departed candidate leaves another valid candidate', async () => {
