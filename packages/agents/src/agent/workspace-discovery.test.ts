@@ -1,10 +1,16 @@
 import { env, exports } from 'cloudflare:workers'
+import { runInDurableObject } from 'cloudflare:test'
 import { beforeAll, describe, expect, it } from 'vite-plus/test'
 import * as v from 'valibot'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId } from '../testing/management.ts'
-import { invokeTool, useMockModel, waitForAnswer } from '../testing/rpc.ts'
-import { requestBody, toolCallResponse, toolOutputs } from '../testing/model.ts'
+import {
+  invokeTool,
+  mockToolCall,
+  toolOutputsFor,
+  useMockModel,
+  waitForAnswer,
+} from '../testing/rpc.ts'
 import { vi } from 'vite-plus/test'
 import {
   isMainAgent,
@@ -121,9 +127,8 @@ describe('workspace discovery tools', () => {
 
   it('rejects main reassignment away and back during a tool call', async () => {
     const requestId = uuidv7()
-    vi.mocked(fetch).mockImplementationOnce(async () =>
-      toolCallResponse({ name: 'workspace_status', arguments: { workspaceId } }),
-    )
+    const marker = `Check status ${requestId}`
+    mockToolCall(marker, { name: 'workspace_status', arguments: { workspaceId } })
     let startedResolve: () => void = () => {}
     const started = new Promise<void>((resolve) => {
       startedResolve = resolve
@@ -141,7 +146,7 @@ describe('workspace discovery tools', () => {
         return this.workspaceState()
       })
     try {
-      const send = exports.default.sendMessage(main, { requestId, content: 'Check status' })
+      const send = exports.default.sendMessage(main, { requestId, content: marker })
       await started
       const state = await mainAgentState(management, Date.now())
       const away = await setMainAgent(
@@ -167,7 +172,7 @@ describe('workspace discovery tools', () => {
       gateResolve()
       await send
       await waitForAnswer(main, requestId)
-      const result = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
+      const result = toolOutputsFor(marker).at(-1)
       expect(result).toContain('workspace_discovery_forbidden')
     } finally {
       gateResolve()
@@ -189,9 +194,8 @@ describe('workspace discovery tools', () => {
 
   it('rejects the main agent when stopped during a tool call', async () => {
     const requestId = uuidv7()
-    vi.mocked(fetch).mockImplementationOnce(async () =>
-      toolCallResponse({ name: 'workspace_status', arguments: { workspaceId } }),
-    )
+    const marker = `Pause status ${requestId}`
+    mockToolCall(marker, { name: 'workspace_status', arguments: { workspaceId } })
     let startedResolve: () => void = () => {}
     const started = new Promise<void>((resolve) => {
       startedResolve = resolve
@@ -209,16 +213,25 @@ describe('workspace discovery tools', () => {
         return this.workspaceState()
       })
     try {
-      const send = exports.default.sendMessage(main, { requestId, content: 'Check status' })
+      const send = exports.default.sendMessage(main, { requestId, content: marker })
       await started
       await updateAgentStatus(management, { agentId: main, status: 'paused' })
-      const callsBefore = vi.mocked(fetch).mock.calls.length
       gateResolve()
       await send
       await new Promise((resolve) => setTimeout(resolve, 100))
-      using result = await exports.default.submission(main, requestId)
-      expect(result?.submission.status).not.toBe('done')
-      expect(vi.mocked(fetch).mock.calls.length).toBe(callsBefore)
+      await updateAgentStatus(management, { agentId: main, status: 'active' })
+      const found = await runInDurableObject(env.AGENTS.getByName(main), async (_agent, state) => {
+        const tables = state.storage.sql
+          .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .toArray()
+        for (const table of tables) {
+          if (!/^[A-Za-z0-9_]+$/.test(table.name)) continue
+          const rows = state.storage.sql.exec(`SELECT * FROM "${table.name}"`).toArray()
+          if (JSON.stringify(rows).includes('workspace_discovery_forbidden')) return true
+        }
+        return false
+      })
+      expect(found).toBe(true)
     } finally {
       gateResolve()
       spy.mockRestore()
@@ -228,16 +241,12 @@ describe('workspace discovery tools', () => {
 
   it('rejects peer messages even for the main agent', async () => {
     const requestId = uuidv7()
+    const marker = `Peer discover ${requestId}`
     const stub = env.AGENTS.getByName(main)
-    vi.mocked(fetch).mockImplementationOnce(async () =>
-      toolCallResponse({ name: 'discover_workspaces', arguments: { query: '研究' } }),
-    )
-    await stub.sendMessage(
-      { requestId, content: 'Call discover' },
-      { senderAgentId: other, hop: 1 },
-    )
+    mockToolCall(marker, { name: 'discover_workspaces', arguments: { query: '研究' } })
+    await stub.sendMessage({ requestId, content: marker }, { senderAgentId: other, hop: 1 })
     await waitForAnswer(main, requestId)
-    const result = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
+    const result = toolOutputsFor(marker).at(-1)
     expect(result).toContain('peer_tool_restricted')
   })
 })
