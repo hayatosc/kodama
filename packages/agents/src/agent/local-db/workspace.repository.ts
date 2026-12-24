@@ -795,19 +795,4 @@ export function resetWorkspaceTurnPartial(db: LocalDb, turnId: string): boolean 
     if (state.status !== 'active' || !state.memberIds.includes(turn.agentId)) return false
     return queries.clearWorkspaceTurnPartial.runSync(db.sql, { turnId }) !== null
   })
-||||||| c431f0b9
-export function recoverRunningWorkspaceTurns(db: LocalDb, now: number): string[] {
-  return queries.recoverRunningWorkspaceTurns
-    .runSync(db.sql, { settledAt: now, error: 'workspace_turn_interrupted' })
-    .map((row) => row.turnId)
-=======
-export function recoverRunningWorkspaceTurns(
-  db: LocalDb,
-  now: number,
-): { turnId: string; agentId: string }[] {
-  return queries.recoverRunningWorkspaceTurns.runSync(db.sql, {
-    settledAt: now,
-    error: 'workspace_turn_interrupted',
-  })
->>>>>>> workspace/replies
 }

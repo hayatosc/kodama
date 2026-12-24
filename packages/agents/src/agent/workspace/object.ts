@@ -4,7 +4,7 @@ import { encodeWorkspaceEvent } from '../../events.ts'
 import { WORKSPACE_DIRECTORY_OBJECT_NAME } from '../../lib/workspace-object-name.ts'
 import type { WorkspaceStreamEvent } from '../../protocol.ts'
 import { managementDb } from '../../control-plane/db.ts'
-import { findAgentById } from '../../control-plane/registry.repository.ts'
+import { findAgentById, listRegistryAgents } from '../../control-plane/registry.repository.ts'
 import { projectWorkspaceDirectory } from '../../control-plane/workspace.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
 import { listAgentStatuses } from '../../control-plane/consistency.repository.ts'
@@ -79,6 +79,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   readonly #local: Promise<LocalDb>
   readonly #runningTurns = new Set<string>()
   readonly #subscribers = new Set<WorkspaceSubscriber>()
+  #projection: Promise<void> = Promise.resolve()
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
@@ -93,9 +94,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         try {
           await this.#project(workspaceSnapshot(db))
         } catch {
-          await this.ctx.storage.setAlarm(Date.now() + PROJECTION_RETRY_MS)
+          await this.#scheduleRetry(Date.now() + PROJECTION_RETRY_MS)
         }
-      }
       }
       if (pending) await this.ctx.storage.setAlarm(Date.now())
     })
@@ -278,9 +278,20 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async #project(state: WorkspaceState): Promise<void> {
+    const run = this.#projection.then(
+      () => this.#projectNow(state),
+      () => this.#projectNow(state),
+    )
+    this.#projection = run.catch(() => {})
+    return run
+  }
+
+  async #projectNow(state: WorkspaceState): Promise<void> {
     try {
       await projectWorkspaceDirectory(this.env.MANAGEMENT_DB, state)
       const agents = await this.#agentMap()
+      const latest = workspaceSnapshot(await this.#local)
+      if (latest.revision > state.revision) return
       const summary = workspaceSummaryOf(state, agents)
       this.#publish({ type: 'summary', workspaceId: state.workspaceId, workspace: summary })
       await this.env.AGENTS.getByName(WORKSPACE_DIRECTORY_OBJECT_NAME).publishWorkspaceSummary(
@@ -288,13 +299,18 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       )
       clearWorkspaceProjectionPending(await this.#local, state.revision)
     } catch (error) {
-      await this.ctx.storage.setAlarm(Date.now() + PROJECTION_RETRY_MS)
+      await this.#scheduleRetry(Date.now() + PROJECTION_RETRY_MS)
       throw error
     }
   }
 
+  async #scheduleRetry(at: number): Promise<void> {
+    const scheduled = await this.ctx.storage.getAlarm()
+    if (scheduled === null || scheduled > at) await this.ctx.storage.setAlarm(at)
+  }
+
   async #beforeMutation(): Promise<void> {
-    await this.ctx.storage.setAlarm(Date.now() + PROJECTION_RETRY_MS)
+    await this.#scheduleRetry(Date.now() + PROJECTION_RETRY_MS)
   }
 
   async alarm(): Promise<void> {
@@ -344,7 +360,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         }
       }
     }
-    if (projectionFailed) await this.ctx.storage.setAlarm(Date.now() + PROJECTION_RETRY_MS)
+    if (projectionFailed) await this.#scheduleRetry(Date.now() + PROJECTION_RETRY_MS)
   }
 
   async initializeWorkspace(input: InitializeWorkspaceInput): Promise<WorkspaceState> {
