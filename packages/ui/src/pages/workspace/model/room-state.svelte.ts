@@ -92,6 +92,7 @@ export function createWorkspaceRoomState(
   let membershipEpoch = $state(0)
   let confirmedReadPosition = 0
   let historyGeneration = 0
+  let activeAgentIds: Set<string> | undefined
   let blockedReadSeq = 0
   let drafts = $state<Record<string, string>>({})
   let mentionMap = $state<Record<string, string[]>>({})
@@ -125,12 +126,23 @@ export function createWorkspaceRoomState(
     const selected = mentionMap[workspaceId]
     if (selected === undefined) return
     const valid = new Set(
-      members.filter((member) => member.status === 'active').map((member) => member.agentId),
+      members
+        .filter((member) =>
+          activeAgentIds === undefined
+            ? member.status === 'active'
+            : activeAgentIds.has(member.agentId),
+        )
+        .map((member) => member.agentId),
     )
     const next = selected.filter((agentId) => valid.has(agentId))
     if (next.length !== selected.length) {
       mentionMap = { ...mentionMap, [workspaceId]: next }
     }
+  }
+
+  function setAgentRegistry(agentIds: readonly string[]): void {
+    activeAgentIds = new Set(agentIds)
+    if (workspace !== undefined) pruneMentions(workspace.members)
   }
 
   function syncMembership(next: { members: readonly { agentId: string; status: string }[] }): void {
@@ -337,6 +349,7 @@ export function createWorkspaceRoomState(
 
   return {
     select,
+    setAgentRegistry,
     setWorkspace,
     applyEvent,
     markRead,

@@ -892,4 +892,23 @@ describe('workspace room state', () => {
     expect(markWorkspaceRead).toHaveBeenCalledTimes(2)
     expect(room.readPosition).toBe(3)
   })
+
+  test('keeps a valid mention through a delayed paused summary while the agent registry is active', () => {
+    const room = loadedRoom()
+    room.setAgentRegistry([agentId])
+    room.toggleMention(workspaceId, agentId)
+    expect(room.mentions(workspaceId)).toEqual([agentId])
+    room.applyEvent({
+      type: 'summary',
+      workspaceId,
+      workspace: {
+        ...workspace,
+        revision: 2,
+        members: [{ agentId, displayName: 'Research', status: 'paused', participation: 'normal' }],
+      },
+    })
+    expect(room.mentions(workspaceId)).toEqual([agentId])
+    room.setAgentRegistry([])
+    expect(room.mentions(workspaceId)).toEqual([])
+  })
 })
