@@ -506,6 +506,8 @@ describe('workspace room state', () => {
 
   test('advances membership epoch when members change externally', () => {
     const room = loadedRoom()
+    const baseMember = workspace.members[0]
+    if (baseMember === undefined) throw new Error('Missing member')
     const before = room.membershipEpoch
     room.applyEvent({
       type: 'summary',
@@ -514,12 +516,12 @@ describe('workspace room state', () => {
         ...workspace,
         revision: 2,
         members: [
-          { agentId, displayName: 'Research', status: 'active', participation: 'normal' },
+          { ...baseMember, displayName: 'Research', status: 'active' },
           {
+            ...workspace.members[0],
             agentId: '019abf00-0000-7000-8000-000000000012',
             displayName: 'Reviewer',
             status: 'active',
-            participation: 'normal',
           },
         ],
       },
@@ -533,16 +535,53 @@ describe('workspace room state', () => {
         revision: 3,
         lastMessageSeq: 2,
         members: [
-          { agentId, displayName: 'Research', status: 'active', participation: 'normal' },
+          { ...baseMember, displayName: 'Research', status: 'active' },
           {
+            ...workspace.members[0],
             agentId: '019abf00-0000-7000-8000-000000000012',
             displayName: 'Reviewer',
             status: 'active',
-            participation: 'normal',
           },
         ],
       },
     })
     expect(room.membershipEpoch).toBe(before + 1)
+  })
+
+  test('drops a stale failed turn when a later reply from the same author succeeded', () => {
+    const room = loadedRoom()
+    room.applyEvent({
+      type: 'turn',
+      workspaceId,
+      turn: {
+        turnId: 't1',
+        messageId: 'm1',
+        agentId,
+        state: 'failed',
+        attempt: 1,
+        createdAt: 1,
+        error: 'failed',
+      },
+    })
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: { ...workspace, revision: 2 },
+      messages: [
+        {
+          seq: 2,
+          messageId: 'm2',
+          requestId: 'r2',
+          actor: { kind: 'agent', agentId, displayName: 'Research' },
+          content: 'Retried answer',
+          mentions: [],
+          replyToMessageId: 'm1',
+          createdAt: 2,
+        },
+      ],
+      turns: [],
+      readPosition: 0,
+    })
+    expect(room.turns).toEqual([])
   })
 })
