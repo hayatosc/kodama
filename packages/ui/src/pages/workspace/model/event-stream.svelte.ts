@@ -5,6 +5,7 @@ import {
   parseAgentFrame,
   parseWorkspaceFrame,
   reconnectDelay,
+  streamKeyFor,
   streamOpenDuration,
 } from './connect.js'
 import type { AgentEvent, WorkspaceStreamEvent } from '@kodama/agents/protocol'
@@ -28,8 +29,7 @@ export function createAgentEventStream(
     () => {
       const agentKey = getStreamKey()
       const workspaceId = options.getWorkspaceId?.()
-      if (!agentKey && workspaceId === undefined) return ''
-      return `${agentKey}|ws:${workspaceId ?? ''}`
+      return streamKeyFor(agentKey, workspaceId, options.onWorkspaceEvent !== undefined)
     },
     (key) => {
       snapshots.clear()

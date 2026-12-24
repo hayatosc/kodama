@@ -1353,3 +1353,17 @@ export function workspaceEvidenceMeta(
     replyToMessageId: row.replyToMessageId,
   }
 }
+
+export function workspacePrimaryMessageId(db: LocalDb, messageId: string): string | undefined {
+  const turns = queries.listWorkspaceTurnsByMessage.runSync(db.sql, { messageId }).map(parseTurn)
+  return (
+    turns.find(
+      (turn) =>
+        !turn.optional &&
+        turn.slot === 0 &&
+        turn.attempt === 1 &&
+        turn.state === 'completed' &&
+        turn.resultMessageId !== null,
+    )?.resultMessageId ?? undefined
+  )
+}
