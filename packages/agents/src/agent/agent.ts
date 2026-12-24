@@ -1,3 +1,4 @@
+import type { Context } from '@earendil-works/pi-ai'
 import { attachFiles } from './runtime/attachments.ts'
 import { createCodeExecutor } from '../tools/code/execute.ts'
 import {
@@ -356,7 +357,7 @@ export class Agent extends DurableObject<AgentEnv> {
         },
         openaiBaseUrl(this.env),
         this.#agentId() === MEMORY_AGENT_NAME ? undefined : this.#recordChat,
-        () => this.beforeModelCall(),
+        (context) => this.beforeModelCall(context),
       ),
       this.#refusal,
     )
@@ -471,7 +472,7 @@ export class Agent extends DurableObject<AgentEnv> {
     assertExecutionPermission(toolSettings(this.ctx.storage))
   }
 
-  protected async beforeModelCall(): Promise<void> {}
+  protected async beforeModelCall(_context: Context): Promise<void> {}
 
   protected async beforeToolCall(_toolName: string): Promise<void> {}
 
@@ -499,10 +500,6 @@ export class Agent extends DurableObject<AgentEnv> {
 
   protected local(): Promise<LocalDb> {
     return this.#local
-  }
-
-  protected workExtensionAllowlist(): ReadonlySet<string> | undefined {
-    return undefined
   }
 
   protected archiveAllowed(): boolean {
@@ -536,9 +533,6 @@ export class Agent extends DurableObject<AgentEnv> {
       contactTool: this.#contacts.handleToolCall,
       permissions: this.#permissions(),
       ...(this.workToolAllowlist() === undefined ? {} : { workTools: this.workToolAllowlist() }),
-      ...(this.workExtensionAllowlist() === undefined
-        ? {}
-        : { workExtensionTools: this.workExtensionAllowlist() }),
       onToolBlocked: (toolName, reason) => this.onToolBlocked(toolName, reason),
     })
   }

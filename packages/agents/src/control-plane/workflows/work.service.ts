@@ -109,6 +109,10 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
     updatedAt: call.now,
   })
   if (!created) {
+    const currentAssignee = await findAgentById(call.db, input.assigneeAgentId)
+    if (currentAssignee === undefined || currentAssignee.status !== 'active') {
+      throw new TypeError('work_assignee_unavailable')
+    }
     const raced = await getWorkByRequest(call.db, input.workspaceId, input.requestId)
     if (!sameWorkPayload(raced, input, source.message.content, memberGeneration)) {
       throw new Error('work_conflict')
