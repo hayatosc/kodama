@@ -417,6 +417,7 @@ export interface WorkspaceOverview {
   link?: string
   recentTopics?: WorkspaceOverviewTopic[]
   decisions?: WorkspaceOverviewDecision[]
+  works?: WorkspaceWorkSummary[]
   freshness: WorkspaceFreshness
 }
 
@@ -431,6 +432,7 @@ export interface WorkspaceStatusView {
   createdAt?: number
   updatedAt?: number
   link?: string
+  works?: WorkspaceWorkSummary[]
   freshness: WorkspaceFreshness
 }
 
@@ -477,6 +479,7 @@ export interface WorkspaceMessageView {
   seq: number
   messageId: string
   requestId: string
+  workId?: string
   actor: WorkspaceMessageActor
   content: string
   context?: string
@@ -1280,9 +1283,28 @@ export interface WorkspaceWorkSummary {
   assigneeAgentId: string
   title: string
   status: WorkStatus
+  sourceMessageId?: string
+  reportState?: WorkReportState
+  reportMessageId?: string
   revision: number
   updatedAt: number
 }
+
+export interface WorkProgressCall {
+  approvalId: string
+  kind: 'question' | 'approval'
+  question?: string
+  choices?: { label: string; detail: string }[]
+  toolName?: string
+  reason?: string
+}
+
+export interface WorkProgressView extends WorkView {
+  pending: WorkProgressCall[]
+  history: { role: 'user' | 'assistant'; text: string }[]
+}
+
+export type WorkReportState = 'none' | 'pending' | 'published' | 'retryable' | 'rejected'
 
 export interface WorkView {
   workId: string
@@ -1298,6 +1320,9 @@ export interface WorkView {
   status: WorkStatus
   submissionId?: number
   error?: string
+  reportState?: WorkReportState
+  reportMessageId?: string
+  reportError?: string
   revision: number
   createdAt: number
   updatedAt: number

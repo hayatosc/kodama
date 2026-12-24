@@ -15,8 +15,10 @@ import type {
   WorkspaceOverviewTopic,
   WorkspaceStatusView,
   WorkspaceStatus,
+  WorkspaceWorkSummary,
 } from '../../protocol.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
+import { getWork } from '../work.repository.ts'
 import {
   listWorkspaceDirectoryPage,
   projectWorkspaceDirectory,
@@ -261,6 +263,45 @@ function workspaceMemberFallback(
   })
 }
 
+async function safeWorks(
+  stub: {
+    workspaceWorks(): Promise<
+      {
+        workId: string
+        workspaceId: string
+        assigneeAgentId: string
+        title: string
+        status: string
+        revision: number
+        updatedAt: number
+      }[]
+    >
+  },
+  db: ManagementDb,
+  workspaceId: string,
+): Promise<WorkspaceWorkSummary[]> {
+  const links = (await stub.workspaceWorks()).filter((link) => link.workspaceId === workspaceId)
+  const rows = await Promise.all(
+    links.map(async (link) => {
+      const work = await getWork(db, link.workId)
+      if (work === undefined || work.workspaceId !== workspaceId) return undefined
+      return {
+        workId: work.workId,
+        workspaceId: work.workspaceId,
+        assigneeAgentId: work.assigneeAgentId,
+        title: work.title,
+        status: work.status,
+        sourceMessageId: work.sourceMessageId,
+        ...(work.reportState === undefined ? {} : { reportState: work.reportState }),
+        ...(work.reportMessageId === undefined ? {} : { reportMessageId: work.reportMessageId }),
+        revision: link.revision,
+        updatedAt: link.updatedAt,
+      }
+    }),
+  )
+  return rows.filter((row) => row !== undefined)
+}
+
 export async function workspaceOverview(
   env: WorkspaceDiscoveryEnv,
   db: ManagementDb,
@@ -346,6 +387,7 @@ export async function workspaceStatus(
       createdAt: state.createdAt,
       updatedAt: state.updatedAt,
       link: workspaceLink(workspaceId),
+      works: await safeWorks(stub, db, workspaceId),
       freshness: rowFreshness(row, state),
     }
   } catch {

@@ -22,6 +22,7 @@ import insertHandoff from './insert_handoff.sql'
 import listHandoffsBySource from './list_handoffs_by_source.sql'
 import listHandoffsBySourceRequests from './list_handoffs_by_source_requests.sql'
 import getHandoff from './get_handoff.sql'
+import updateWorkReport from './update_work_report.sql'
 import updateWorkStatus from './update_work_status.sql'
 import getWorkByRequest from './get_work_by_request.sql'
 import getWork from './get_work.sql'
@@ -132,6 +133,7 @@ export const queries = {
   listHandoffsBySourceRequests,
   getHandoff,
   updateWorkStatus,
+  updateWorkReport,
   getWorkByRequest,
   getWork,
   insertWork,

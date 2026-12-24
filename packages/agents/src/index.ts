@@ -53,6 +53,7 @@ import type {
   WorkspaceMemorySourceOpenResult,
   WorkStartRequest,
   WorkspaceWorkSummary,
+  WorkProgressView,
   WorkView,
   WorkAnswerRequest,
   WorkApprovalDecisionRequest,
@@ -639,6 +640,14 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async listWorks(workspaceId: string): Promise<WorkspaceWorkSummary[]> {
     return workFlows.listWorks(this.#call(), parseWorkspaceId(workspaceId))
+  }
+
+  async workProgress(workspaceId: string, workId: string): Promise<WorkProgressView> {
+    return workFlows.workProgress(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+    )
   }
 
   async followUpWork(

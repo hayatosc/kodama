@@ -82,6 +82,9 @@ export function workspaceMessageViewOf(message: WorkspaceMessageRecord): Workspa
     seq: message.seq,
     messageId: message.messageId,
     requestId: message.requestId,
+    ...(message.requestId.startsWith('work-report-')
+      ? { workId: message.requestId.slice('work-report-'.length) }
+      : {}),
     actor: workspaceMessageActorOf(message),
     content: message.content,
     ...(message.context === null ? {} : { context: message.context }),

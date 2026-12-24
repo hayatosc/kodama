@@ -286,3 +286,22 @@ export interface WorkspaceWorkLink {
   revision: number
   updatedAt: number
 }
+
+export interface WorkspaceWorkReportInput {
+  requestId: string
+  messageId: string
+  workspaceId: string
+  authorAgentId: string
+  authorDisplayName: string
+  memberGeneration: number
+  sourceMessageId: string
+  content: string
+  payloadHash: string
+  expectedRevision: number
+  createdAt: number
+}
+
+export interface WorkspaceWorkReportResult {
+  created: boolean
+  message: WorkspaceMessageRecord
+}

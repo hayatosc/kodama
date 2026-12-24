@@ -72,6 +72,7 @@ import {
   setWorkspaceExtractionEnqueued,
   workspaceExtractionState,
   workspaceEvidenceMeta as readWorkspaceEvidenceMeta,
+  publishWorkspaceReport,
   upsertWorkspaceWorkLink,
   listWorkspaceWorkLinks,
   readWorkspaceEvidenceQuote,
@@ -99,6 +100,8 @@ import type {
   WorkspaceEvidenceSource,
   WorkspaceWorkSource,
   WorkspaceWorkLink,
+  WorkspaceWorkReportInput,
+  WorkspaceWorkReportResult,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -1328,6 +1331,24 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#project(state)
     await this.ctx.storage.setAlarm(Date.now())
     return created
+  }
+
+  async workspacePublishWorkReport(
+    input: WorkspaceWorkReportInput,
+  ): Promise<WorkspaceWorkReportResult> {
+    const db = await this.#local
+    const result = publishWorkspaceReport(db, input)
+    if (!result.created) return result
+    this.#publish(
+      {
+        type: 'message',
+        workspaceId: input.workspaceId,
+        message: workspaceMessageViewOf(result.message),
+      },
+      { detailOnly: true },
+    )
+    await this.#project(workspaceSnapshot(db))
+    return result
   }
 
   async workspaceLinkWork(link: WorkspaceWorkLink): Promise<void> {

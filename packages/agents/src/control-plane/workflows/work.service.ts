@@ -13,10 +13,12 @@ import type {
   WorkFollowUpRequest,
   WorkStartRequest,
   WorkspaceWorkSummary,
+  WorkProgressView,
   ResolveDeferredCallResponse,
   WorkView,
 } from '../../protocol.ts'
 import type { ManagementCall } from './agents.service.ts'
+import { safeWorkProgress } from './work-progress.ts'
 
 async function workspaceSource(call: ManagementCall, workspaceId: string, messageId: string) {
   return call.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceWorkSource({
@@ -166,30 +168,54 @@ export async function listWorks(
       .filter((agent) => agent.kind === 'working' && agent.status === 'active')
       .map((a) => a.agentId),
   )
-  return links
-    .filter((link) => visible.has(link.assigneeAgentId))
-    .map((link) => ({
-      workId: link.workId,
-      workspaceId: link.workspaceId,
-      assigneeAgentId: link.assigneeAgentId,
-      title: link.title,
-      status: parseEnum(
-        [
-          'queued',
-          'running',
-          'waiting_input',
-          'waiting_approval',
-          'paused',
-          'completed',
-          'failed',
-          'cancelled',
-        ] as const,
-        link.status,
-        'work status',
-      ),
-      revision: link.revision,
-      updatedAt: link.updatedAt,
-    }))
+  const summaries = await Promise.all(
+    links
+      .filter((link) => visible.has(link.assigneeAgentId))
+      .map(async (link) => {
+        const work = await getWork(call.db, link.workId)
+        if (work === undefined || work.workspaceId !== workspaceId) return undefined
+        return {
+          workId: link.workId,
+          workspaceId: link.workspaceId,
+          assigneeAgentId: link.assigneeAgentId,
+          title: link.title,
+          sourceMessageId: work.sourceMessageId,
+          ...(work.reportState === undefined ? {} : { reportState: work.reportState }),
+          ...(work.reportMessageId === undefined ? {} : { reportMessageId: work.reportMessageId }),
+          status: parseEnum(
+            [
+              'queued',
+              'running',
+              'waiting_input',
+              'waiting_approval',
+              'paused',
+              'completed',
+              'failed',
+              'cancelled',
+            ] as const,
+            link.status,
+            'work status',
+          ),
+          revision: link.revision,
+          updatedAt: link.updatedAt,
+        }
+      }),
+  )
+  return summaries.filter((item) => item !== undefined)
+}
+
+export async function workProgress(
+  call: ManagementCall,
+  workspaceId: string,
+  workId: string,
+): Promise<WorkProgressView> {
+  await readWork(call, workspaceId, workId)
+  const object = await workObject(call, workspaceId, workId)
+  const calls = await object.workDeferredCalls(workId)
+  const history = await object.workHistory(workId)
+  const row = await getWork(call.db, workId)
+  if (row === undefined) throw new TypeError(`Unknown work: ${workId}`)
+  return safeWorkProgress(row, calls, history)
 }
 
 export async function followUpWork(

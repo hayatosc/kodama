@@ -498,6 +498,77 @@ function sendReplay(
   }
 }
 
+export function publishWorkspaceReport(
+  db: LocalDb,
+  input: {
+    requestId: string
+    messageId: string
+    workspaceId: string
+    authorAgentId: string
+    authorDisplayName: string
+    memberGeneration: number
+    sourceMessageId: string
+    content: string
+    payloadHash: string
+    expectedRevision: number
+    createdAt: number
+  },
+): { created: boolean; message: WorkspaceMessageRecord } {
+  return db.transactionSync(() => {
+    const existing = workspaceMessageByRequest(db, input.requestId)
+    if (existing !== undefined) {
+      if (existing.payloadHash !== input.payloadHash) {
+        throw new TypeError('Request ID already used for a different workspace report')
+      }
+      return { created: false, message: existing }
+    }
+    const state = workspaceSnapshot(db)
+    if (state.workspaceId !== input.workspaceId) {
+      throw new TypeError('workspace_work_report_rejected:workspace_mismatch')
+    }
+    assertActive(state)
+    if (state.revision < input.expectedRevision) {
+      throw new TypeError('workspace_work_report_rejected:stale_revision')
+    }
+    if (
+      !state.memberIds.includes(input.authorAgentId) ||
+      (state.memberGenerations[input.authorAgentId] ?? 1) !== input.memberGeneration
+    ) {
+      throw new TypeError('workspace_work_report_rejected:member_unavailable')
+    }
+    const source = workspaceMessageById(db, input.sourceMessageId)
+    if (source === undefined || source.actorKind !== 'operator') {
+      throw new TypeError('workspace_work_report_rejected:source_unavailable')
+    }
+    const messageRow = queries.insertWorkspaceMessage.runSync(db.sql, {
+      messageId: input.messageId,
+      requestId: input.requestId,
+      payloadHash: input.payloadHash,
+      actorKind: 'agent',
+      actorAgentId: input.authorAgentId,
+      actorDisplayName: input.authorDisplayName,
+      actorAvatarJson: null,
+      content: input.content,
+      context: null,
+      mentionsJson: '[]',
+      everyone: 0,
+      silence: 1,
+      replyToMessageId: input.sourceMessageId,
+      turnId: null,
+      createdAt: input.createdAt,
+    })
+    if (messageRow === null) throw new Error('workspace_message_insert_failed')
+    queries.insertWorkspaceRequest.runSync(db.sql, {
+      requestId: input.requestId,
+      kind: 'work_report',
+      payloadHash: input.payloadHash,
+      createdAt: input.createdAt,
+    })
+    bumpRevision(db)
+    return { created: true, message: parseMessage(messageRow) }
+  })
+}
+
 export function workspaceSendReplay(
   db: LocalDb,
   requestId: string,

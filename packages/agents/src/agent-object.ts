@@ -27,6 +27,8 @@ import type {
   WorkspaceEvidenceSource,
   WorkspaceWorkSource,
   WorkspaceWorkLink,
+  WorkspaceWorkReportInput,
+  WorkspaceWorkReportResult,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -152,6 +154,13 @@ export class AgentObject extends DurableObject<AgentEnv> {
   ): ReturnType<WorkObject['workDeferredCalls']> {
     if (!this.#work) throw new Error('object_role_mismatch')
     return this.#work.workDeferredCalls(...args)
+  }
+
+  workHistory(
+    ...args: Parameters<WorkObject['workHistory']>
+  ): ReturnType<WorkObject['workHistory']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.workHistory(...args)
   }
 
   resolveWorkDeferredCall(
@@ -487,6 +496,10 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   workspaceCurationAllowed(request: { scope: string; from: number; to: number }): Promise<boolean> {
     return this.#requireWorkspace().workspaceCurationAllowed(request)
+  }
+
+  workspacePublishWorkReport(input: WorkspaceWorkReportInput): Promise<WorkspaceWorkReportResult> {
+    return this.#requireWorkspace().workspacePublishWorkReport(input)
   }
 
   workspaceLinkWork(link: WorkspaceWorkLink): Promise<void> {

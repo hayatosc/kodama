@@ -31,6 +31,10 @@ interface WorkRow {
   status: string
   submissionId: number | null
   error: string | null
+  reportState: string
+  reportText: string | null
+  reportMessageId: string | null
+  reportError: string | null
   revision: number
   createdAt: number
   updatedAt: number
@@ -42,6 +46,7 @@ export interface WorkRecord extends WorkView {
   workspaceRevision: number
   memberGeneration: number
   allowedTools?: string[]
+  reportText?: string
 }
 
 function parseRow(row: WorkRow): WorkRecord {
@@ -71,6 +76,14 @@ function parseRow(row: WorkRow): WorkRecord {
     status: parseEnum(WORK_STATUSES, row.status, 'work status'),
     ...(row.submissionId === null ? {} : { submissionId: row.submissionId }),
     ...(row.error === null ? {} : { error: row.error }),
+    reportState: parseEnum(
+      ['none', 'pending', 'published', 'retryable', 'rejected'] as const,
+      row.reportState,
+      'report state',
+    ),
+    ...(row.reportText === null ? {} : { reportText: row.reportText }),
+    ...(row.reportMessageId === null ? {} : { reportMessageId: row.reportMessageId }),
+    ...(row.reportError === null ? {} : { reportError: row.reportError }),
     revision: row.revision,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -126,6 +139,26 @@ export async function updateWorkStatus(
     status,
     submissionId: submissionId ?? null,
     error: error ?? null,
+    expectedRevision,
+    updatedAt: now,
+  }).run()
+  return result.meta.changes === 1
+}
+
+export async function updateWorkReport(
+  db: ManagementDb,
+  workId: string,
+  expectedRevision: number,
+  report: { state: string; text?: string; messageId?: string; error?: string; complete?: boolean },
+  now: number,
+): Promise<boolean> {
+  const result = await prepareQuery(db, queries.updateWorkReport, {
+    workId,
+    reportState: report.state,
+    reportText: report.text ?? null,
+    reportMessageId: report.messageId ?? null,
+    reportError: report.error ?? null,
+    complete: report.complete === true ? 1 : 0,
     expectedRevision,
     updatedAt: now,
   }).run()
