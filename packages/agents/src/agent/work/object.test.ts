@@ -1,5 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
+import { setAlarm } from '../runtime/alarms.ts'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../../testing/management.ts'
@@ -896,15 +897,11 @@ describe('independent work runtime', () => {
       const pending = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
       expect(pending).toHaveLength(1)
       expect(pending[0]?.prompt).toBeUndefined()
-      const approved = await exports.default.resolveWorkApproval(
-        workspace.workspaceId,
-        work.workId,
-        {
-          requestId: 'approve-1',
-          approvalId: pending[0]?.approvalId ?? '',
-          decision: 'approve',
-        },
-      )
+      await exports.default.resolveWorkApproval(workspace.workspaceId, work.workId, {
+        requestId: 'approve-1',
+        approvalId: pending[0]?.approvalId ?? '',
+        decision: 'approve',
+      })
       expect(approved.state).toBe('approved')
       await expect
         .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
@@ -1212,7 +1209,7 @@ describe('independent work runtime', () => {
       })
       expect(resumed.status).toBe('waiting_approval')
 
-      const approved = await exports.default.resolveWorkApproval(roomA.workspaceId, workA.workId, {
+      await exports.default.resolveWorkApproval(roomA.workspaceId, workA.workId, {
         requestId: 'approve-room-a',
         approvalId: pendingA[0]?.approvalId ?? '',
         decision: 'approve',
@@ -1750,6 +1747,131 @@ describe('independent work runtime', () => {
       expect(await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)).toEqual(
         [],
       )
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 60_000)
+
+  it('lets one of two pending approvals continue while keeping the other independent', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, {
+      tools: ['current_time', 'create_artifact', 'send_outbox'],
+      toolPolicy: { create_artifact: 'ask' },
+    })
+    await waitApplied(research)
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '複数承認',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '複数承認を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    const workBodies: string[] = []
+    let calls = 0
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      workBodies.push(body)
+      calls += 1
+      if (calls === 1) {
+        return toolCallResponse(
+          { name: 'create_artifact', arguments: { filename: 'first.txt', content: 'first' } },
+          { name: 'create_artifact', arguments: { filename: 'second.txt', content: 'second' } },
+        )
+      }
+      if (calls === 2) return textResponse('First approval continued')
+      if (calls === 3) return textResponse('Second approval continued')
+      return textResponse('Work answer')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'two-approvals',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '複数承認作業',
+        context: '複数承認',
+        allowedTools: ['create_artifact'],
+      })
+      await expect
+        .poll(
+          async () =>
+            (await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)).length,
+          { timeout: 20_000 },
+        )
+        .toBe(2)
+      const pending = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
+      const first = pending[0]
+      const second = pending[1]
+      if (first === undefined || second === undefined) throw new Error('Missing approvals')
+      await exports.default.resolveWorkApproval(workspace.workspaceId, work.workId, {
+        requestId: 'approve-first',
+        approvalId: first.approvalId,
+        decision: 'approve',
+      })
+      const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
+      await runInDurableObject(stub, async (instance, state) => {
+        await setAlarm(state.storage, 'inbox', Date.now() - 1)
+        await instance.alarm()
+      })
+      await expect
+        .poll(
+          async () =>
+            workBodies.some(
+              (body) =>
+                body.includes('Operator approved deferred tool call') &&
+                body.includes(first.approvalId),
+            ),
+          { timeout: 20_000 },
+        )
+        .toBe(true)
+      await expect
+        .poll(
+          async () =>
+            (await getWork(management, work.workId))?.status === 'waiting_approval' &&
+            (await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)).some(
+              (call) => call.approvalId === second.approvalId && call.state === 'pending',
+            ),
+          { timeout: 20_000 },
+        )
+        .toBe(true)
+      const secondDecision = await exports.default.resolveWorkApproval(
+        workspace.workspaceId,
+        work.workId,
+        { requestId: 'approve-second', approvalId: second.approvalId, decision: 'approve' },
+      )
+      expect(secondDecision.state).toBe('approved')
+      await runInDurableObject(stub, async (instance, state) => {
+        await setAlarm(state.storage, 'inbox', Date.now() - 1)
+        await instance.alarm()
+      })
+      await expect
+        .poll(
+          async () =>
+            workBodies.some(
+              (body) =>
+                body.includes('Operator approved deferred tool call') &&
+                body.includes(second.approvalId),
+            ),
+          { timeout: 20_000 },
+        )
+        .toBe(true)
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
     } finally {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }

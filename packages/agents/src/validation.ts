@@ -350,6 +350,7 @@ const IngestEventSchema = v.strictObject({
 }) satisfies v.GenericSchema<unknown, IngestEventRequest>
 
 const ResolveDeferredCallSchema = v.strictObject({
+  workThread: v.optional(v.boolean()),
   selected: v.optional(
     v.pipe(
       v.array(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(7))),

@@ -808,6 +808,12 @@ export class WorkObject extends Agent {
     }
     const validated = this.#validateDeferredRequest(work, request, calls)
     const resumeRequestId = `approval:${request.approvalId}:${validated.decision}`
+    this.ctx.storage.kv.put(
+      'work:pendingDecision',
+      JSON.stringify({ requestId: request.requestId, request }),
+    )
+    this.ctx.storage.kv.put('work:resuming', true)
+    await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     if (existing !== undefined) {
       if (validated.call.state !== 'pending') throw new Error('approval_not_pending')
     } else if (
@@ -819,6 +825,8 @@ export class WorkObject extends Agent {
         resultJson: '',
       }))
     ) {
+      this.ctx.storage.kv.delete('work:pendingDecision')
+      this.ctx.storage.kv.delete('work:resuming')
       const raced = await getWorkOperation(db, workId, request.requestId)
       if (raced !== undefined && (raced.action !== action || raced.payloadHash !== payloadHash)) {
         throw new Error('work_conflict')
@@ -826,15 +834,11 @@ export class WorkObject extends Agent {
       return this.#resolveSerialized(workId, request)
     }
     this.ctx.storage.kv.put('work:lastRequestId', resumeRequestId)
-    this.ctx.storage.kv.put(
-      'work:pendingDecision',
-      JSON.stringify({ requestId: request.requestId, request }),
-    )
-    this.ctx.storage.kv.put('work:resuming', true)
     const running = await this.#transition(work, 'running')
     if (running === undefined) throw new Error('work_conflict')
     const input = isAnswer
       ? {
+          workThread: true,
           approvalId: request.approvalId,
           decision: 'approve' as const,
           ...('selected' in request && request.selected !== undefined
@@ -842,6 +846,7 @@ export class WorkObject extends Agent {
             : {}),
         }
       : {
+          workThread: true,
           approvalId: request.approvalId,
           decision: 'decision' in request ? request.decision : 'approve',
           ...('decision' in request && request.note !== undefined ? { note: request.note } : {}),
@@ -929,11 +934,13 @@ export class WorkObject extends Agent {
       this.#validateDeferredRequest(work, request, calls, true)
       const input = !('decision' in request)
         ? {
+            workThread: true,
             approvalId: request.approvalId,
             decision: 'approve' as const,
             ...(request.selected === undefined ? {} : { selected: request.selected }),
           }
         : {
+            workThread: true,
             approvalId: request.approvalId,
             decision: request.decision,
             ...(request.note === undefined ? {} : { note: request.note }),
@@ -955,7 +962,18 @@ export class WorkObject extends Agent {
 
   protected override async onAlarm(purpose: AlarmPurpose): Promise<void> {
     await super.onAlarm(purpose)
-    if (purpose === 'recovery') await this.onIdle()
+    if (purpose !== 'recovery') return
+    const name = this.ctx.id.name
+    if (name !== undefined) {
+      const workId = workObjectWorkId(name)
+      const ops = await listPendingWorkOperations(this.#call().db, workId)
+      const decision = ops.find((operation) => operation.action === 'resolve')
+      if (decision !== undefined) {
+        await this.#recoverDecision(workId, decision)
+        return
+      }
+    }
+    await this.onIdle()
   }
 
   protected override async onIdle(): Promise<void> {
@@ -968,7 +986,7 @@ export class WorkObject extends Agent {
     const pendingOps = await listPendingWorkOperations(this.#call().db, workId)
     const decisionOp = pendingOps.find((operation) => operation.action === 'resolve')
     if (decisionOp !== undefined) {
-      await this.#recoverDecision(workId, decisionOp)
+      await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now())
       return
     }
     if (this.ctx.storage.kv.get<string>('work:pendingDecision') !== undefined) {
