@@ -2911,13 +2911,15 @@ describe('workspace memory curation', () => {
     const old = await findMemoryRecordById(memoryDb(env.MEMORY_DB), oldWritten.recordId)
     if (old === undefined) throw new Error('Missing old record')
     let jobCalls = 0
+    const outputs: string[] = []
+    let secondSeq = 2
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       const body = requestBody(init)
       if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
       if (!body.includes(`Job: extract, from workspace ${workspace.workspaceId}`)) {
         return textResponse('')
       }
-      jobCalls += 1
+      if (body.includes('entries after 0')) jobCalls += 1
       const step = toolResults(body)
       if (step === 0) return toolCallResponse({ name: 'read_entries', arguments: {} })
       if (step === 1) {
@@ -2927,11 +2929,7 @@ describe('workspace memory curation', () => {
         })
       }
       if (step === 2) {
-        const output = toolOutputs(body).join('\n')
-        expect(output).toContain(`id=${old.id}`)
-        expect(output).toContain(`scope=agent:${research}`)
-        expect(output).not.toContain(dmWritten.recordId)
-        expect(output).not.toContain('DM secret')
+        outputs.push(toolOutputs(body).join('\n'))
         return toolCallResponse({
           name: 'memory_supersede',
           arguments: {
@@ -2939,8 +2937,8 @@ describe('workspace memory curation', () => {
             oldRevision: old.revision,
             kind: 'instruction',
             content: 'Use bullet points in reports.',
-            sourceEntryFrom: 2,
-            sourceEntryTo: 2,
+            sourceEntryFrom: secondSeq,
+            sourceEntryTo: secondSeq,
             scope: `agent:${research}`,
           },
         })
@@ -2948,7 +2946,7 @@ describe('workspace memory curation', () => {
       if (step === 3) {
         return toolCallResponse({
           name: 'finish_extraction',
-          arguments: { lastEntryId: 2 },
+          arguments: { lastEntryId: secondSeq },
         })
       }
       return textResponse('Extracted.')
@@ -2959,22 +2957,30 @@ describe('workspace memory curation', () => {
         content: 'Use table preference in reports.',
         mentions: [research],
       })
-      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      const second = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'curation-destination-send-2',
         content: 'Use bullet points in reports instead.',
         mentions: [research],
       })
+      secondSeq = second.message.seq
       await env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
         kind: 'extract',
         sourceKind: 'workspace',
         sourceWorkspaceId: workspace.workspaceId,
         afterEntry: 0,
-        throughEntry: 2,
+        throughEntry: secondSeq,
       })
       await runInDurableObject(env.AGENTS.getByName(MEMORY_AGENT_NAME), (_instance, state) =>
         state.storage.put('kodama:alarm:jobs', Date.now() - 1),
       )
       await runDurableObjectAlarm(env.AGENTS.getByName(MEMORY_AGENT_NAME))
+      await expect
+        .poll(
+          () =>
+            sourceExtractionCheckpoint(memoryDb(env.MEMORY_DB), 'workspace', workspace.workspaceId),
+          { timeout: 10_000 },
+        )
+        .toBe(secondSeq)
       await expect
         .poll(() => listActiveRecordContents(memoryDb(env.MEMORY_DB), `agent:${research}`), {
           timeout: 10_000,
@@ -2986,6 +2992,11 @@ describe('workspace memory curation', () => {
       expect(
         await listActiveRecordContents(memoryDb(env.MEMORY_DB), `agent:${research}`),
       ).toContain('Use table preference in reports DM secret.')
+      const output = outputs.join('\n')
+      expect(output).toContain(`id=${old.id}`)
+      expect(output).toContain(`scope=agent:${research}`)
+      expect(output).not.toContain(dmWritten.recordId)
+      expect(output).not.toContain('DM secret')
       expect(jobCalls).toBe(4)
     } finally {
       vi.restoreAllMocks()
