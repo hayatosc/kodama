@@ -302,7 +302,8 @@ export function createWorkspaceRoomState(
       return loadingOlder
     },
     get hasOlder() {
-      return messages.length > 0 && (messages[0]?.seq ?? 1) > 1
+      const before = oldestContiguousSeq(messages)
+      return before !== undefined && before > 1
     },
     draft(id: string | undefined): string {
       return id === undefined ? '' : (drafts[id] ?? '')
