@@ -291,6 +291,77 @@ describe('independent work runtime', () => {
     expect(work.error).toBe('work_agent_unavailable')
   })
 
+  it('tracks independent usage cursors for two work rooms and the agent DM', async () => {
+    const research = await newAgentId()
+    const workspaceA = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '利用量A',
+      instructions: '',
+      memberIds: [research],
+    })
+    const workspaceB = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '利用量B',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sentA = await exports.default.sendWorkspaceMessage(workspaceA.workspaceId, {
+      requestId: uuidv7(),
+      content: '利用量を計測A',
+    })
+    const sentB = await exports.default.sendWorkspaceMessage(workspaceB.workspaceId, {
+      requestId: uuidv7(),
+      content: '利用量を計測B',
+    })
+    const first = await exports.default.startWork({
+      requestId: 'usage-work-a',
+      workspaceId: workspaceA.workspaceId,
+      sourceMessageId: sentA.message.messageId,
+      assigneeAgentId: research,
+      title: '利用量A',
+      context: '計測A',
+    })
+    const second = await exports.default.startWork({
+      requestId: 'usage-work-b',
+      workspaceId: workspaceB.workspaceId,
+      sourceMessageId: sentB.message.messageId,
+      assigneeAgentId: research,
+      title: '利用量B',
+      context: '計測B',
+    })
+    await expect
+      .poll(
+        async () => {
+          const page = await env.AGENTS.getByName(
+            workObjectName(research, first.workId),
+          ).usageSince(0, 20)
+          return page.rows.length
+        },
+        { timeout: 20_000 },
+      )
+      .toBeGreaterThan(0)
+    const pageA = await env.AGENTS.getByName(workObjectName(research, first.workId)).usageSince(
+      0,
+      20,
+    )
+    const pageB = await env.AGENTS.getByName(workObjectName(research, second.workId)).usageSince(
+      0,
+      20,
+    )
+    expect(pageA.rows.every((row) => row.chargedAgentId === research)).toBe(true)
+    expect(pageB.rows.every((row) => row.chargedAgentId === research)).toBe(true)
+    const cursorA = pageA.through
+    await env.AGENTS.getByName(workObjectName(research, first.workId)).acknowledgeUsage(cursorA)
+    expect(
+      (await env.AGENTS.getByName(workObjectName(research, first.workId)).usageSince(cursorA, 20))
+        .rows,
+    ).toEqual([])
+    expect(
+      (await env.AGENTS.getByName(workObjectName(research, second.workId)).usageSince(0, 20)).rows
+        .length,
+    ).toBeGreaterThan(0)
+  })
+
   it('stops returning work content after the assignee leaves the room', async () => {
     const research = await newAgentId()
     const other = await newAgentId()

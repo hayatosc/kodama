@@ -9,7 +9,7 @@ import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectAgentId, workObjectWorkId } from '../../lib/work-object-name.ts'
-import { appliedSettings } from '../runtime/config-apply.ts'
+import { appliedSettings, appliedVersion } from '../runtime/config-apply.ts'
 import type { WorkView } from '../../protocol.ts'
 
 export class WorkObject extends Agent {
@@ -85,7 +85,8 @@ export class WorkObject extends Agent {
       agent === undefined ||
       agent.kind !== 'working' ||
       agent.status !== 'active' ||
-      agent.currentVersion !== agent.appliedVersion
+      agent.currentVersion !== agent.appliedVersion ||
+      (await appliedVersion(this.ctx.storage)) !== agent.appliedVersion
     ) {
       throw new Error('work_unauthorized')
     }
@@ -108,8 +109,13 @@ export class WorkObject extends Agent {
     return this.#assertAuthority()
   }
 
-  protected override beforeToolCall(_toolName: string): Promise<void> {
-    return this.#assertAuthority()
+  protected override async beforeToolCall(toolName: string): Promise<void> {
+    await this.#assertAuthority()
+    if (!WORK_ALLOWED_TOOLS.has(toolName)) throw new Error('work_tool_forbidden')
+    const applied = await appliedSettings(this.ctx.storage)
+    if (applied === undefined || !applied.tools.includes(toolName)) {
+      throw new Error('work_tool_forbidden')
+    }
   }
 
   async readWork(workspaceId: string, workId: string): Promise<WorkView> {
@@ -224,7 +230,6 @@ export class WorkObject extends Agent {
         sourceMessageId: work.sourceMessageId,
         assigneeAgentId: work.assigneeAgentId,
       })
-      await this.onAlarm('inbox')
       const current = await getWork(db, workId)
       if (current === undefined) throw new TypeError(`Unknown work: ${workId}`)
       if (current.submissionId === submission.id) return current

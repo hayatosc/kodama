@@ -59,7 +59,14 @@ export function usageModels(
     const output = createAssistantMessageEventStream()
     void (async () => {
       const source = await attribution()
-      await guard?.()
+      try {
+        await guard?.()
+      } catch (error) {
+        const message = failureMessage(model, false, errorText(error))
+        output.push({ type: 'error', reason: 'error', error: message })
+        output.end(message)
+        return
+      }
       const seq = startUsage(local, source, model)
       const startedAt = Date.now()
       const trace = { usageSeq: seq, provider: model.provider, model: model.id }
