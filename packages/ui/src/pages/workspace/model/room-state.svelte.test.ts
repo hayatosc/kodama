@@ -326,4 +326,52 @@ describe('workspace room state', () => {
     expect(room.workspaceId).toBe('019abf00-0000-7000-8000-000000000020')
     expect(room.readPosition).toBe(0)
   })
+
+  test('loads older history from the contiguous page boundary below an isolated active trigger', async () => {
+    const room = createWorkspaceRoomState(async () => ({
+      markWorkspaceRead,
+      workspaceHistory,
+    }))
+    room.select(workspaceId)
+    const message = (seq: number) => ({
+      seq,
+      messageId: `m${seq}`,
+      requestId: `r${seq}`,
+      actor: { kind: 'operator' as const },
+      content: `Message ${seq}`,
+      mentions: [],
+      createdAt: seq,
+    })
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: { ...workspace, lastMessageSeq: 101, revision: 2 },
+      messages: [message(1), message(100), message(101)],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId,
+          state: 'running',
+          attempt: 1,
+          createdAt: 1,
+        },
+      ],
+      readPosition: 101,
+    })
+    const page = {
+      messages: [message(50), message(51)],
+      turns: [],
+      readPosition: 101,
+    }
+    const refresh = vi.fn(async () => {})
+    workspaceHistory.mockReturnValueOnce({ refresh, current: page })
+    await room.loadOlder()
+    expect(workspaceHistory).toHaveBeenLastCalledWith({
+      workspaceId,
+      before: 100,
+      limit: 50,
+    })
+    expect(room.messages.map((item) => item.seq)).toEqual([1, 50, 51, 100, 101])
+  })
 })
