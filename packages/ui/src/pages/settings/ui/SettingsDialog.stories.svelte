@@ -244,6 +244,14 @@
     }
   }
 
+  function loadingRegistry() {
+    useSettings({})
+    adminAgents.mockReturnValue({ ...adminAgents(), current: undefined })
+    return () => {
+      adminAgents.mockReset()
+    }
+  }
+
   function pendingWorkspaceSave() {
     workspaceSaves = 0
     return versionAfterSave(() => workspaceSaves > 0)
@@ -502,6 +510,19 @@
           'Every registry row with its status, and the versions it asked for and has applied; a row opens the agent.',
       },
     },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Agents loading"
+  asChild
+  beforeEach={loadingRegistry}
+  parameters={at({ section: 'agents' })}
+  play={async ({ canvas }) => {
+    await expect(await canvas.findByText('読み込み中…')).toBeVisible()
+    await expect(canvas.queryByText('エージェントはまだいません。')).toBeNull()
   }}
 >
   {@render screen()}
