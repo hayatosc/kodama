@@ -53,16 +53,27 @@
     await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
     const dialog = within(await canvas.findByRole('dialog'))
     let image: HTMLImageElement | undefined
+    let source = ''
     await waitFor(() => {
       const current = dialog.getByRole('img')
       if (!(current instanceof HTMLImageElement)) throw new Error('Expected an image element')
-      expect(current.getAttribute('src')).toMatch(/^(?:blob:|data:image\/svg\+xml)/u)
-      expect(current.complete).toBe(true)
-      expect(current.naturalWidth).toBe(80)
+      const src = current.getAttribute('src')
+      if (src === null || !/^(?:blob:|data:image\/svg\+xml)/u.test(src)) {
+        throw new Error('Expected a rendered SVG source')
+      }
+      if (!current.complete) throw new Error('Expected a complete image')
+      if (current.naturalWidth !== 80) throw new Error('Expected a decoded 80px SVG')
+      source = src
       image = current
     })
     if (image === undefined) throw new Error('Expected a decoded image element')
     await image.decode()
+    expect(image.naturalWidth).toBe(80)
+    if (source.startsWith('blob:')) {
+      const blob = await (await fetch(source)).blob()
+      expect(blob.size).toBeGreaterThan(0)
+      expect(blob.type).toMatch(/^image\//u)
+    }
   }}
 />
 <Story name="Unavailable" args={{ agentId, file, load: async () => null }} />
