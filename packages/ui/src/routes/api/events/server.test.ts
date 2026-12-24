@@ -50,12 +50,29 @@ describe('GET /api/events', () => {
     const subscribeWorkspace = vi.fn(async () => closedStream())
     const response = await handleEventsRequest(
       service({ getWorkspace, subscribeWorkspace }),
-      new URL('http://localhost/api/events?workspaceId=ws-1'),
+      new URL('http://localhost/api/events?workspaceId=00000000-0000-7000-8000-000000000001'),
     )
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('text/event-stream')
     expect(await response.text()).toBe(': retry\n\n')
     expect(subscribeWorkspace).not.toHaveBeenCalled()
+  })
+
+  it('skips workspace lookup for invalid or empty workspace ids', async () => {
+    for (const workspaceId of ['', 'missing', 'not-a-uuid']) {
+      const getWorkspace = vi.fn(async (id: string) => ({ workspaceId: id }))
+      const subscribeWorkspaceDirectory = vi.fn(async () => closedStream())
+      const subscribeWorkspace = vi.fn(async () => closedStream())
+      const response = await handleEventsRequest(
+        service({ getWorkspace, subscribeWorkspaceDirectory, subscribeWorkspace }),
+        new URL(`http://localhost/api/events?workspaceId=${encodeURIComponent(workspaceId)}`),
+      )
+      expect(response.status).toBe(200)
+      expect(getWorkspace).not.toHaveBeenCalled()
+      expect(subscribeWorkspaceDirectory).toHaveBeenCalledTimes(1)
+      expect(subscribeWorkspace).not.toHaveBeenCalled()
+      await response.text()
+    }
   })
 
   it('falls back to directory and agent streams for an unknown workspace id', async () => {
@@ -66,7 +83,7 @@ describe('GET /api/events', () => {
     const subscribeWorkspaceDirectory = vi.fn(async () => closedStream())
     const response = await handleEventsRequest(
       service({ getWorkspace, subscribeWorkspace, subscribeWorkspaceDirectory }),
-      new URL('http://localhost/api/events?workspaceId=missing'),
+      new URL('http://localhost/api/events?workspaceId=00000000-0000-7000-8000-000000000001'),
     )
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('text/event-stream')
@@ -83,7 +100,9 @@ describe('GET /api/events', () => {
     })
     const subscribeWorkspace = vi.fn(async () => closedStream())
     const svc = service({ getWorkspace, subscribeWorkspace })
-    const url = new URL('http://localhost/api/events?workspaceId=ws-1')
+    const url = new URL(
+      'http://localhost/api/events?workspaceId=00000000-0000-7000-8000-000000000001',
+    )
     const first = await handleEventsRequest(svc, url)
     expect(await first.text()).toBe(': retry\n\n')
     expect(subscribeWorkspace).not.toHaveBeenCalled()
@@ -91,7 +110,9 @@ describe('GET /api/events', () => {
     const second = await handleEventsRequest(svc, url)
     expect(second.status).toBe(200)
     expect(second.headers.get('content-type')).toBe('text/event-stream')
-    expect(subscribeWorkspace).toHaveBeenCalledWith('ws-1', { detail: true })
+    expect(subscribeWorkspace).toHaveBeenCalledWith('00000000-0000-7000-8000-000000000001', {
+      detail: true,
+    })
     await second.text()
   })
 })
