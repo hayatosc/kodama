@@ -39,6 +39,7 @@
     workspaceMemories,
   } from '../api/workspace.remote.js'
   import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
+  import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type {
@@ -114,6 +115,7 @@
   let confirmDeleteMemory = $state<string | undefined>(undefined)
   const memoryDisplay = $derived([...memoryList, ...memoryMore])
   const memoryBusy = $derived(memorySaving || memoryLoadingMore)
+  const memoryEpoch = createMemoryListEpoch()
 
   function resetMemoryDialog(): void {
     sourceRequest += 1
@@ -196,6 +198,8 @@
   }
 
   async function openMemoryPanel(): Promise<void> {
+    memoryEpoch.invalidate()
+    memoryLoadingMore = false
     resetMemoryDialog()
     memoryOpen = true
     memoryMore = []
@@ -210,6 +214,8 @@
   }
 
   async function refreshMemoryList(): Promise<void> {
+    memoryEpoch.invalidate()
+    memoryLoadingMore = false
     await memoriesQuery.refresh()
     memoryMore = []
     memoryNext = memoriesQuery.current?.nextBefore
@@ -217,16 +223,19 @@
 
   async function loadMoreMemories(): Promise<void> {
     if (memoryLoadingMore || memoryNext === undefined) return
+    const token = memoryEpoch.begin()
     memoryLoadingMore = true
     memoryError = undefined
     try {
       const page = await loadWorkspaceMemories({ workspaceId, before: memoryNext })
+      if (!memoryEpoch.current(token)) return
       memoryMore = [...memoryMore, ...page.memories]
       memoryNext = page.nextBefore
     } catch (error) {
+      if (!memoryEpoch.current(token)) return
       memoryError = formatFailureReason(error)
     } finally {
-      memoryLoadingMore = false
+      if (memoryEpoch.current(token)) memoryLoadingMore = false
     }
   }
 
@@ -1613,7 +1622,7 @@
               value={editMemoryScope}
               onchange={(event) => (editMemoryScope = event.currentTarget.value)}
             >
-              {#each memoryScopeOptions as scope (scope)}
+              {#each memoryMoveTargets(memory, memoryScopeOptions) as scope (scope)}
                 <option value={scope}>{memoryScopeOptionLabel(scope)}</option>
               {/each}
             </select>
