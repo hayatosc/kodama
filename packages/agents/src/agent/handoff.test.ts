@@ -1,11 +1,9 @@
 import { exports } from 'cloudflare:workers'
-import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { beforeAll, describe, expect, it } from 'vite-plus/test'
 import * as v from 'valibot'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId } from '../testing/management.ts'
-import { mockToolCall, toolOutputsFor, waitForAnswer } from '../testing/rpc.ts'
-import { requestBody, toolCallResponse, toolOutputs } from '../testing/model.ts'
-import { useMockModel } from '../testing/rpc.ts'
+import { mockToolCall, toolOutputsFor, useMockModel, waitForAnswer } from '../testing/rpc.ts'
 import { mainAgentState, setMainAgent } from '../control-plane/main-agent.repository.ts'
 
 useMockModel()
