@@ -871,6 +871,11 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     return state
   }
 
+  async workspaceDiscoveryState(): Promise<WorkspaceState> {
+    await this.#beforeMutation()
+    return workspaceSnapshot(await this.#local)
+  }
+
   async workspaceReadEntries(request: {
     after: number
     limit: number
@@ -950,11 +955,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (scope.startsWith('agent:')) {
       const ownerId = scope.slice('agent:'.length)
       if (!state.memberIds.includes(ownerId)) return undefined
-      const active = await listRegistryAgents(managementDb(this.env.MANAGEMENT_DB), {
-        kind: 'working',
-        status: 'active',
-      })
-      if (!active.some((row) => row.agentId === ownerId)) return undefined
+      const owner = await findAgentById(managementDb(this.env.MANAGEMENT_DB), ownerId)
+      if (
+        owner === undefined ||
+        owner.kind !== 'working' ||
+        !['active', 'pausing', 'paused', 'archived'].includes(owner.status)
+      ) {
+        return undefined
+      }
     } else if (scope.startsWith('shared:')) {
       const extraction = await this.workspaceExtractionContext()
       if (!extraction.sharedSpaces.includes(scope.slice('shared:'.length))) return undefined

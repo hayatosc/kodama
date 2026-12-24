@@ -65,3 +65,88 @@ it('calls the query per bounded batch and groups multiple cards for one request'
   expect(groups.get('request-21')).toHaveLength(1)
   expect(groups.get('request-201')).toHaveLength(1)
 })
+
+import { finishHandoffAction } from './handoff-confirm.js'
+
+describe('finishHandoffAction', () => {
+  it('navigates immediately even when an older receipt refresh stays pending or fails', async () => {
+    const pending = Promise.withResolvers<void>()
+    let navigated = ''
+    let refreshFailed = false
+    const refresh = () => {
+      const task = pending.promise.catch(() => {
+        refreshFailed = true
+      })
+      return task
+    }
+    const action = finishHandoffAction({
+      confirmed: {
+        handoffKey: 'handoff-1',
+        state: 'sent',
+        action: 'send',
+        sourceAgentId: 'agent-1',
+        sourceRequestId: 'request-1',
+        sourceSubmissionIds: ['request-1'],
+        mainAgentId: 'agent-1',
+        mainGeneration: 1,
+        candidateWorkspaceIds: ['ws-1'],
+        selectedWorkspaceId: 'ws-1',
+        requestText: '続きを投稿',
+        resultWorkspaceId: 'ws-1',
+        resultMessageId: 'message-1',
+        destinationLink: '/workspaces/ws-1?message=message-1',
+        revision: 2,
+        createdAt: 1,
+        updatedAt: 2,
+      },
+      agentId: 'agent-1',
+      requestId: 'request-1',
+      stillOnConversation: () => true,
+      navigate: async (link) => {
+        navigated = link
+      },
+      refresh,
+    })
+    await action
+    expect(navigated).toBe('/workspaces/ws-1?message=message-1')
+    pending.reject(new Error('older batch failed'))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(refreshFailed).toBe(true)
+  })
+
+  it('does not navigate or resend when the source conversation is no longer active', async () => {
+    let navigated = false
+    let refreshed = false
+    await finishHandoffAction({
+      confirmed: {
+        handoffKey: 'handoff-2',
+        state: 'sent',
+        action: 'send',
+        sourceAgentId: 'agent-1',
+        sourceRequestId: 'request-2',
+        sourceSubmissionIds: ['request-2'],
+        mainAgentId: 'agent-1',
+        mainGeneration: 1,
+        candidateWorkspaceIds: ['ws-1'],
+        selectedWorkspaceId: 'ws-1',
+        requestText: '続きを投稿',
+        destinationLink: '/workspaces/ws-1?message=message-2',
+        revision: 2,
+        createdAt: 1,
+        updatedAt: 2,
+      },
+      agentId: 'agent-1',
+      requestId: 'request-2',
+      stillOnConversation: () => false,
+      navigate: async () => {
+        navigated = true
+      },
+      refresh: async () => {
+        refreshed = true
+      },
+    })
+    expect(navigated).toBe(false)
+    expect(refreshed).toBe(true)
+  })
+})

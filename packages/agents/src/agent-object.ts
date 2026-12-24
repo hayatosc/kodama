@@ -421,6 +421,10 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceState()
   }
 
+  workspaceDiscoveryState(): Promise<WorkspaceState> {
+    return this.#requireWorkspace().workspaceDiscoveryState()
+  }
+
   workspaceReadEntries(request: {
     after: number
     limit: number
