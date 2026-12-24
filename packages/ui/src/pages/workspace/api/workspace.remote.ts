@@ -14,10 +14,15 @@ const service = (): AgentServiceRpc => agentService()
 
 const AgentId = v.pipe(v.string(), v.uuid())
 
-export const workspace = query(async () => {
+export const workspace = query(async () => ({
+  agents: await service().listAgents(),
+  operator: getRequestEvent().locals.operator,
+}))
+
+export const unreadCounts = query(async (): Promise<Record<string, number | null>> => {
+  const { agents } = await workspace()
   const rpc = service()
-  const agents = await rpc.listAgents()
-  const unread = Object.fromEntries(
+  return Object.fromEntries(
     await Promise.all(
       agents
         .filter((agent) => agent.kind === 'working' && isReadable(agent.status))
@@ -30,7 +35,6 @@ export const workspace = query(async () => {
         }),
     ),
   )
-  return { agents, unread, operator: getRequestEvent().locals.operator }
 })
 
 export const missingSeedProviders = query(async () => {
@@ -96,7 +100,7 @@ export const agentOperations = query(AgentId, async (agentId) => {
 
 export const readNotifications = command(AgentId, async (agentId) => {
   await service().markAllNotificationsRead(agentId)
-  void workspace().refresh()
+  void unreadCounts().refresh()
   void agentOperations(agentId).refresh()
 })
 

@@ -20,21 +20,16 @@
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
+  import { createWorkspaceReads, type InitialReads } from '../api/initial-reads.js'
   import {
-    agentApprovals,
     agentDetails,
-    agentOperations,
     agentVersions,
-    memoryReports,
     catalog,
     createFirstAgent,
-    missingSeedProviders,
-    openingTranscript,
     downloadArtifact,
     readNotifications,
     resolveApproval,
     saveSettings,
-    workspace,
   } from '../api/workspace.remote.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
   import {
@@ -62,37 +57,42 @@
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
   import WorkspaceStatusCallouts from './WorkspaceStatusCallouts.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
-  import type { InitialReads, Registry } from '../api/initial-reads.js'
-  import type { AgentSummary, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
+  import type {
+    AgentCatalog,
+    AgentSummary,
+    ResolveDeferredCallRequest,
+  } from '@kodama/agents/protocol'
 
   let {
     onsettingssaved,
     routeAgentId,
-    initialRegistry,
-    initial = {},
+    initial,
   }: {
     onsettingssaved: () => void
     routeAgentId?: string
-    initialRegistry?: Registry | undefined
-    initial?: InitialReads | undefined
+    initial: InitialReads
   } = $props()
 
   const REGISTRY_REFRESH_MS = 30_000
   const SAVE_DELAY_MS = 600
 
-  const registry = workspace()
+  const reads = untrack(() => createWorkspaceReads(initial))
+  const { registry, unread, catalog: tools, missingProviders: firstAgent } = reads
   const registryReads = createQueryRefresh<void>(() => registry)
-  const firstAgent = missingSeedProviders()
+  const unreadReads = createQueryRefresh<void>(() => unread)
   const seedReads = createQueryRefresh<void>(() => firstAgent)
-  const tools = catalog()
   const catalogReads = createQueryRefresh<void>(() => tools)
-  const detailReads = createQueryRefresh(agentDetails)
+  const detailReads = createQueryRefresh(reads.details)
 
-  const known = $derived(registry.current ?? initialRegistry)
-  const catalogNow = $derived(tools.current ?? initial.catalog)
+  function refreshRegistry(): Promise<void> {
+    void unreadReads.refresh()
+    return registryReads.refresh()
+  }
+
+  const known = $derived(registry.current)
   const summaries = $derived(known?.agents ?? [])
   const mainAgentId = $derived(mainAgentOf(summaries))
-  const rows = $derived(sidebarRows(summaries, known?.unread ?? {}, mainAgentId))
+  const rows = $derived(sidebarRows(summaries, unread.current ?? {}, mainAgentId))
   const routeAgentFound = $derived(
     routeAgentId !== undefined && rows.some((row) => row.agentId === routeAgentId),
   )
@@ -125,8 +125,8 @@
   const readable = $derived(
     selected?.kind === 'working' && isReadable(selected.status) ? selected.agentId : undefined,
   )
-  const approvals = $derived(readable ? agentApprovals({ agentId: readable }) : undefined)
-  const approvalPage = $derived(approvals?.current ?? initial.approvals)
+  const approvals = $derived(readable ? reads.approvals(readable) : undefined)
+  const approvalPage = $derived(approvals?.current)
   let approvalsCheckedAt = $state(Date.now())
   const pendingApprovals = $derived(
     approvalPage?.calls.filter((call) => call.expiresAt > approvalsCheckedAt) ?? [],
@@ -142,14 +142,13 @@
       return Number.isFinite(next) ? Math.max(0, next - Date.now()) : null
     },
   )
-  const operations = $derived(readable ? agentOperations(readable) : undefined)
-  const operationsNow = $derived(operations?.current ?? initial.operations)
+  const operations = $derived(readable ? reads.operations(readable) : undefined)
+  const operationsNow = $derived(operations?.current)
   const reports = $derived(
-    selected?.kind === 'dedicated' && isReadable(selected.status) ? memoryReports() : undefined,
+    selected?.kind === 'dedicated' && isReadable(selected.status) ? reads.reports : undefined,
   )
-  const reportsNow = $derived(reports?.current ?? initial.reports)
-  const reportHistory = $derived(memoryTranscript(reportsNow, Boolean(reports?.error)))
-  let shownAgentId = untrack(() => currentAgentId)
+  const reportHistory = $derived(memoryTranscript(reports?.current, Boolean(reports?.error)))
+  let shownAgentId = untrack(() => currentAgentId ?? initial.agentId)
   watch(
     () => currentAgentId,
     (agentId) => {
@@ -165,7 +164,7 @@
     () => {
       const agentId = readable
       if (!agentId) return undefined
-      return (registry.current?.unread[agentId] ?? 0) > 0 ? agentId : undefined
+      return (unread.current?.[agentId] ?? 0) > 0 ? agentId : undefined
     },
     (agentId) => {
       if (!agentId || ackInFlight.has(agentId)) return
@@ -196,18 +195,16 @@
   )
   useMount(() => () => live.dispose())
 
-  const openedAgentId = untrack(() => readable)
-  const opened = openedAgentId ? openingTranscript(openedAgentId) : undefined
+  const openedAgentId = untrack(() => initial.agentId)
   const opening = $derived(
-    currentAgentId === openedAgentId ? (opened?.current ?? initial.transcript) : undefined,
+    readable && readable === openedAgentId ? reads.transcript(readable).current : undefined,
   )
   const received = $derived(
     reports ? reportHistory : currentAgentId ? live.live(currentAgentId) : emptyLive(),
   )
   const conversation = $derived(received.loaded ? received : (opening?.live ?? received))
 
-  const details = $derived(currentAgentId ? agentDetails(currentAgentId) : undefined)
-  const detailsNow = $derived(details?.current ?? initial.details)
+  const details = $derived(currentAgentId ? reads.details(currentAgentId) : undefined)
   const agentsNow = $derived(live.agents)
   const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
   const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
@@ -217,16 +214,16 @@
   const editors = new SvelteMap<string, ReturnType<typeof createSettingsEditor<Edit>>>()
   const editing = $derived(currentAgentId ? editors.get(currentAgentId) : undefined)
   const stored = $derived(
-    detailsNow && catalogNow
-      ? versionOf(detailsNow, catalogNow, selected?.kind === 'working')
+    details?.current && tools.current
+      ? versionOf(details.current, tools.current, selected?.kind === 'working')
       : undefined,
   )
   const draft = $derived(editing?.draft ?? stored?.edit)
   const saved = $derived(editing?.base.edit ?? stored?.edit)
 
   function versionOf(
-    { config, mcpServers }: NonNullable<InitialReads['details']>,
-    available: NonNullable<InitialReads['catalog']>,
+    { config, mcpServers }: Awaited<ReturnType<typeof agentDetails>>,
+    available: AgentCatalog,
     working: boolean,
   ): { version: number; edit: Edit } {
     return {
@@ -252,7 +249,7 @@
 
   useInterval(
     () => {
-      void registryReads.refresh()
+      void refreshRegistry()
       if (reports) void readAgain(reports)
       if (approvals) void readAgain(approvals)
       if (operations) void readAgain(operations)
@@ -348,7 +345,7 @@
   afterNavigate(({ from, to }) => {
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
     if (!to || parseSettingsHash(to.url.hash) !== undefined) return
-    void registryReads.refresh()
+    void refreshRegistry()
     void catalogReads.refresh()
     if (currentAgentId) reloads.reload(currentAgentId)
     else void seedReads.refresh()
@@ -407,7 +404,7 @@
   }
 
   export function registryChanged(): void {
-    void registryReads.refresh()
+    void refreshRegistry()
   }
 
   export function configChanged(agentId: string): void {
@@ -415,7 +412,7 @@
   }
 
   async function agentChanged(agentId: string): Promise<void> {
-    await Promise.all([registryReads.refresh(), refreshAgentReads(agentId)])
+    await Promise.all([refreshRegistry(), refreshAgentReads(agentId)])
     if (!registry.current?.agents.some((agent) => agent.agentId === agentId)) {
       throw new Error('エージェント一覧を更新できませんでした')
     }
@@ -461,7 +458,7 @@
     live,
     beforeSend: async (agentId) => {
       if (!editors.has(agentId)) {
-        await Promise.all([agentDetails(agentId), tools])
+        await Promise.all([agentDetails(agentId), catalog()])
         await tick()
       }
       const editor = editors.get(agentId)
@@ -498,7 +495,7 @@
         ...(scope && { scope }),
       })
       if (page) void readAgain(page)
-      void registryReads.refresh()
+      void refreshRegistry()
       if (result.state === 'expired') toast('期限切れのため操作は反映されませんでした')
       else if (result.state !== (decision === 'approve' ? 'approved' : 'denied'))
         toast(result.state === 'approved' ? 'すでに承認されています' : 'すでに拒否されています')
@@ -536,10 +533,10 @@
       if (operations) void readAgain(operations)
     },
     moreMemories: operationsNow?.moreMemories ?? false,
-    providers: catalogNow && saved ? providerOptions(catalogNow, saved.provider) : [],
-    models: catalogNow && draft ? modelOptions(catalogNow, draft.provider, saved) : [],
+    providers: tools.current && saved ? providerOptions(tools.current, saved.provider) : [],
+    models: tools.current && draft ? modelOptions(tools.current, draft.provider, saved) : [],
     activity: (operationsNow?.notifications ?? []).map((notification) =>
-      activityOf(notification, { agents: summaries, mcpTools: catalogNow?.mcpTools }),
+      activityOf(notification, { agents: summaries, mcpTools: tools.current?.mcpTools }),
     ),
     memories: operationsNow?.memories ?? [],
     disabled: !editing || reloads.locked(currentAgentId),
@@ -582,7 +579,7 @@
 {#if registry.error && !registry.current}
   <WorkspaceEmptyStates
     mode="connection-error"
-    onretryregistry={() => void registryReads.refresh()}
+    onretryregistry={() => void refreshRegistry()}
     onretryseed={() => void seedReads.refresh()}
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
@@ -590,10 +587,10 @@
 {:else if known && !mainAgentId}
   <WorkspaceEmptyStates
     mode="onboarding"
-    missingProviders={firstAgent.current ?? initial.missingProviders}
+    missingProviders={firstAgent.current}
     seedError={Boolean(firstAgent.error)}
     {creatingFirst}
-    onretryregistry={() => void registryReads.refresh()}
+    onretryregistry={() => void refreshRegistry()}
     onretryseed={() => void seedReads.refresh()}
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
@@ -601,7 +598,7 @@
 {:else if !known}
   <WorkspaceEmptyStates
     mode="loading"
-    onretryregistry={() => void registryReads.refresh()}
+    onretryregistry={() => void refreshRegistry()}
     onretryseed={() => void seedReads.refresh()}
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
@@ -609,7 +606,7 @@
 {:else if agentNotFound}
   <WorkspaceEmptyStates
     mode="agent-not-found"
-    onretryregistry={() => void registryReads.refresh()}
+    onretryregistry={() => void refreshRegistry()}
     onretryseed={() => void seedReads.refresh()}
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
@@ -631,7 +628,7 @@
       }
     }
     bind:tools={
-      () => refreshMcpLabels(draft?.tools ?? [], detailsNow?.mcpServers),
+      () => refreshMcpLabels(draft?.tools ?? [], details?.current?.mcpServers),
       (next) => {
         if (editing) change({ ...editing.draft, tools: next })
       }
@@ -655,14 +652,14 @@
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}
         decisions={approvalPage?.decisions}
-        mcpTools={catalogNow?.mcpTools}
+        mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
         onretry={(text, files) => void composerState.send(text, 'steer', files)}
       />
       {#if reports?.error}
         <p role="alert">整理結果を読み込めませんでした。</p>
-      {:else if reportsNow?.length === 0}
+      {:else if reports?.current?.length === 0}
         <p class="text-sm text-muted-foreground">記憶を整理すると、ここに結果が表示されます。</p>
       {/if}
       {#if approvalPage?.nextCursor}

@@ -5,7 +5,6 @@
  * @module
  */
 
-import type { InitialReads, Registry } from '#pages/workspace/index.js'
 import type { Operator } from '#shared/server/access.js'
 
 declare global {
@@ -13,10 +12,6 @@ declare global {
     interface Locals {
       /** Set by `hooks.server.ts` for every request it lets through. */
       operator: Operator
-    }
-    interface PageData {
-      registry?: Registry | undefined
-      initial?: InitialReads
     }
     interface PageState {
       /** Set on the history entry that opened settings, so closing them goes back to the entry before. */
