@@ -201,7 +201,9 @@ describe('workspace projection recovery', () => {
         if (primary === undefined || optional === undefined) throw new Error('Missing turns')
         expect(startWorkspaceTurn(local, primary.turnId, createdAt)).toBeDefined()
         expect(startWorkspaceTurn(local, optional.turnId, createdAt)).toBeUndefined()
-        expect(recoverRunningWorkspaceTurns(local, createdAt + 1)).toEqual([primary.turnId])
+        expect(recoverRunningWorkspaceTurns(local, createdAt + 1)).toEqual([
+          { turnId: primary.turnId, agentId: first },
+        ])
         expect(cancelOrphanOptionalTurns(local, createdAt + 2)).toEqual([
           expect.objectContaining({ turnId: optional.turnId, state: 'cancelled' }),
         ])
