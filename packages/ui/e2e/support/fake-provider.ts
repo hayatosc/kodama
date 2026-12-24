@@ -969,6 +969,12 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     })
     const fail = state.failNext401 > 0
     if (fail) state.failNext401 -= 1
+    const decodedBeforeHold = allDecodedStrings(parsed).join('\n')
+    if (
+      decodedBeforeHold.includes('You are a routing selector for a group Workspace conversation.')
+    ) {
+      record.kind = 'selector'
+    }
     await waitDelay(req, res)
     await waitHold(req, res)
     if (res.destroyed || record.aborted) return
