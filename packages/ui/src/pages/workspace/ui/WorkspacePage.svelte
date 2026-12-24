@@ -55,7 +55,7 @@
     toolRows,
   } from '../model/connect.js'
   import { createAgentEventStream } from '../model/event-stream.svelte.js'
-  import { handoffRequestBatches } from '../model/handoff-requests.js'
+  import { groupHandoffQueries, handoffQueriesForRequests } from '../model/handoff-requests.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
@@ -340,26 +340,15 @@
   )
   const handoffQueries = $derived(
     currentAgentId
-      ? handoffRequestBatches(handoffRequestIds).map((requestIds) =>
-          handoffsForRequests({
-            agentId: currentAgentId,
-            requestIds,
-            revision: handoffRevision,
-          }),
+      ? handoffQueriesForRequests(
+          currentAgentId,
+          handoffRequestIds,
+          handoffRevision,
+          handoffsForRequests,
         )
       : [],
   )
-  const handoffGroups = $derived.by(() => {
-    const groups = new SvelteMap<string, import('@kodama/agents/protocol').HandoffView[]>()
-    for (const query of handoffQueries) {
-      for (const handoff of query.current ?? []) {
-        const group = groups.get(handoff.sourceRequestId) ?? []
-        group.push(handoff)
-        groups.set(handoff.sourceRequestId, group)
-      }
-    }
-    return groups
-  })
+  const handoffGroups = $derived(groupHandoffQueries(handoffQueries))
   const refusal = $derived(sendRefusal(selected))
 
   type Edit = { provider: string; modelId: string; tools: AgentTool[] }
