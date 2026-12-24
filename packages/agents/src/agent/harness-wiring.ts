@@ -9,7 +9,7 @@ import type {
   SubmissionId,
 } from '@earendil-works/pi-durable'
 import { managementDb } from '../control-plane/db.ts'
-import { mainAgentState } from '../control-plane/main-agent.repository.ts'
+import { activeMainAgent } from '../control-plane/main-agent.repository.ts'
 import {
   discoverWorkspaces,
   workspaceOverview,
@@ -347,8 +347,8 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           currentSettings.toolPolicy?.[call.tool] === 'deny'
         )
           throw new Error('workspace_discovery_disabled')
-        const state = await mainAgentState(db, Date.now())
-        if (state.agentId !== agentId) throw new Error('workspace_discovery_forbidden')
+        const authority = await activeMainAgent(db, agentId, Date.now())
+        if (authority === undefined) throw new Error('workspace_discovery_forbidden')
         const provenance = await currentRunProvenance(await deps.harness(), context)
         if (provenance === undefined || provenance.entries.length === 0)
           throw new Error('workspace_discovery_forbidden')
@@ -356,7 +356,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         if (inputs.some((input) => input === undefined))
           throw new Error('workspace_discovery_forbidden')
         return {
-          generation: state.generation,
+          generation: authority.generation,
           submissionIds: provenance.submissionIds.join(','),
           requestIds: inputs.map((input) => input?.requestId ?? '').join(','),
         }

@@ -187,6 +187,45 @@ describe('workspace discovery tools', () => {
     }
   })
 
+  it('rejects the main agent when stopped during a tool call', async () => {
+    const requestId = uuidv7()
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'workspace_status', arguments: { workspaceId } }),
+    )
+    let startedResolve: () => void = () => {}
+    const started = new Promise<void>((resolve) => {
+      startedResolve = resolve
+    })
+    let gateResolve: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      gateResolve = resolve
+    })
+    const spy = vi
+      .spyOn(WorkspaceObject.prototype, 'workspaceState')
+      .mockImplementationOnce(async function (this: WorkspaceObject) {
+        startedResolve()
+        await gate
+        spy.mockRestore()
+        return this.workspaceState()
+      })
+    try {
+      const send = exports.default.sendMessage(main, { requestId, content: 'Check status' })
+      await started
+      await updateAgentStatus(management, { agentId: main, status: 'paused' })
+      const callsBefore = vi.mocked(fetch).mock.calls.length
+      gateResolve()
+      await send
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      using result = await exports.default.submission(main, requestId)
+      expect(result?.submission.status).not.toBe('done')
+      expect(vi.mocked(fetch).mock.calls.length).toBe(callsBefore)
+    } finally {
+      gateResolve()
+      spy.mockRestore()
+      await updateAgentStatus(management, { agentId: main, status: 'active' })
+    }
+  })
+
   it('rejects peer messages even for the main agent', async () => {
     const requestId = uuidv7()
     const stub = env.AGENTS.getByName(main)

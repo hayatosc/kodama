@@ -52,17 +52,26 @@ export async function mainAgentState(db: ManagementDb, now: number): Promise<Mai
   }
 }
 
-export async function isMainAgent(
+export async function activeMainAgent(
   db: ManagementDb,
   agentId: string,
   now: number,
-): Promise<boolean> {
+): Promise<{ agentId: string; generation: number } | undefined> {
   let row = await queries.getMainAgentPermission.run(db, { agentId })
   if (row === null) {
     await ensureMainAgent(db, now)
     row = await queries.getMainAgentPermission.run(db, { agentId })
   }
-  return row !== null && row.kind === 'working' && row.status === 'active'
+  if (row === null || row.kind !== 'working' || row.status !== 'active') return undefined
+  return { agentId: row.agentId, generation: row.generation }
+}
+
+export async function isMainAgent(
+  db: ManagementDb,
+  agentId: string,
+  now: number,
+): Promise<boolean> {
+  return (await activeMainAgent(db, agentId, now)) !== undefined
 }
 
 export function insertMainAgentIfAbsentStatement(
