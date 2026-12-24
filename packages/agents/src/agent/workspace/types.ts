@@ -222,3 +222,17 @@ export interface WorkspaceExtractionPage {
   through: number
   end: boolean
 }
+
+export interface WorkspaceExtractionMember {
+  agentId: string
+  displayName: string
+  status: string
+  participation: WorkspaceParticipation
+}
+
+export interface WorkspaceExtractionContext {
+  workspaceId: string
+  name: string
+  instructions: string
+  members: WorkspaceExtractionMember[]
+}

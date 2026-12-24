@@ -90,6 +90,12 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
       sourceEntryFrom: ENTRY,
       sourceEntryTo: ENTRY,
       overrides: OVERRIDES,
+      scope: opt(
+        str({
+          pattern: '^(?:agent|workspace|shared):[a-zA-Z0-9_-]{1,64}$',
+          description: 'Target scope for workspace extraction only',
+        }),
+      ),
     },
     { open: true },
   )
@@ -113,6 +119,12 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
         sourceEntryFrom: ENTRY,
         sourceEntryTo: ENTRY,
         overrides: OVERRIDES,
+        scope: opt(
+          str({
+            pattern: '^(?:agent|workspace|shared):[a-zA-Z0-9_-]{1,64}$',
+            description: 'Target scope for workspace extraction only',
+          }),
+        ),
       },
       { open: true },
     ),

@@ -22,6 +22,9 @@ import type { JobOutcome, JobStatus, MemoryJob } from '../../../memory/jobs.ts'
 import { needsPrune } from '../../../memory/prune/runs.ts'
 import { visitRequiredOverrides } from '../../../memory/store/maintenance.service.ts'
 import { memoryDb } from '../../../memory/store/db.ts'
+import { recordScopesByRun } from '../../../memory/store/records.repository.ts'
+import { workspaceObjectName } from '../../../lib/workspace-object-name.ts'
+import type { WorkspaceExtractionContext } from '../../workspace/types.ts'
 import { sourceExtractionCheckpoint } from '../../../memory/store/checkpoint.repository.ts'
 import type { MemoryDb, Scope } from '../../../memory/store/db.ts'
 import type { LocalDb } from '../../local-db/local.ts'
@@ -175,12 +178,18 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   } satisfies UsageAttribution)
   let outcome: JobOutcome | 'retry'
   try {
+    const workspace = isWorkspaceExtract(job)
+      ? await ctx.env.AGENTS.getByName(
+          workspaceObjectName(job.sourceWorkspaceId),
+        ).workspaceExtractionContext()
+      : undefined
     outcome = await runModelJob(
       { harness: await ctx.harness(), admit: ctx.admit, db: memoryDb(ctx.env.MEMORY_DB) },
       row,
       job,
+      workspace,
     )
-    if (outcome !== 'retry') await notifySource(ctx, job)
+    if (outcome !== 'retry') await notifySource(ctx, job, row.jobId)
   } catch (error) {
     console.error('Memory job failed', row.jobId, safeFailure(error))
     outcome = 'retry'
@@ -199,8 +208,23 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   } satisfies FailedJobAudit)
 }
 
-async function notifySource(ctx: MemoryAgentContext, job: MemoryJob): Promise<void> {
-  if (isWorkspaceExtract(job)) return
+async function notifySource(
+  ctx: MemoryAgentContext,
+  job: MemoryJob,
+  jobId: string,
+): Promise<void> {
+  if (isWorkspaceExtract(job)) {
+    try {
+      const scopes = await recordScopesByRun(memoryDb(ctx.env.MEMORY_DB), jobId)
+      if (scopes.length === 0) return
+      await ctx.env.AGENTS.getByName(
+        workspaceObjectName(job.sourceWorkspaceId),
+      ).workspaceMemoryChangedFor(scopes)
+    } catch (error) {
+      console.error('Memory change notice failed', job.sourceWorkspaceId, safeFailure(error))
+    }
+    return
+  }
   if (!('sourceAgentId' in job)) return
   try {
     if (await isRemovedAgent(managementDb(ctx.env.MANAGEMENT_DB), job.sourceAgentId)) return
@@ -220,6 +244,7 @@ async function runModelJob(
   deps: ModelJobDeps,
   row: JobRow,
   job: MemoryJob,
+  workspace?: WorkspaceExtractionContext,
 ): Promise<JobOutcome | 'retry'> {
   const { harness } = deps
   const requestId = `${row.jobId}-${row.attempts}`
@@ -236,7 +261,7 @@ async function runModelJob(
     submission = await deps.admit({
       type: 'input',
       requestId,
-      content: jobPrompt(job),
+      content: jobPrompt(job, workspace),
       whenBusy: 'followUp',
     })
   }

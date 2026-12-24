@@ -16,6 +16,9 @@ import {
 } from '../../control-plane/registry.repository.ts'
 import { listAgentStatuses } from '../../control-plane/consistency.repository.ts'
 import { errorText } from '../../lib/errors.ts'
+import { MEMORY_AGENT_NAME, workspaceExtractionJobs } from '../../memory/jobs.ts'
+import { sourceExtractionCheckpoint } from '../../memory/store/checkpoint.repository.ts'
+import { memoryDb } from '../../memory/store/db.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { openLocalDb } from '../local-db/local.ts'
@@ -63,6 +66,8 @@ import {
   workspaceSnapshot,
   workspaceTurn,
   readWorkspaceExtractionEntries,
+  setWorkspaceExtractionEnqueued,
+  workspaceExtractionState,
 } from '../local-db/workspace.repository.ts'
 import {
   workspaceMessageViewOf,
@@ -82,6 +87,7 @@ import type {
   UpdateWorkspaceInput,
   WorkspaceHistoryInput,
   WorkspaceHistoryState,
+  WorkspaceExtractionContext,
   WorkspaceExtractionPage,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
@@ -160,6 +166,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   readonly #runningRoutes = new Set<string>()
   readonly #subscribers = new Set<WorkspaceSubscriber>()
   #projection: Promise<void> = Promise.resolve()
+  #extractionFlush: Promise<void> = Promise.resolve()
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
@@ -193,6 +200,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           await this.#scheduleRetry(Date.now() + PROJECTION_RETRY_MS)
         }
       }
+      await this.#scheduleExtraction(state.workspaceId)
       if (pending || selecting) await this.ctx.storage.setAlarm(Date.now())
     })
   }
@@ -228,6 +236,49 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
 
   #publishRoute(workspaceId: string, messageId: string, active: boolean): void {
     this.#publish({ type: 'route', workspaceId, messageId, active }, { detailOnly: true })
+  }
+
+  async #scheduleExtraction(workspaceId: string): Promise<void> {
+    const db = await this.#local
+    const state = workspaceExtractionState(db, workspaceId)
+    if (state.pendingThrough <= state.enqueuedThrough) return
+    const at = Math.max(state.flushAfter, Date.now())
+    const scheduled = await this.ctx.storage.getAlarm()
+    if (scheduled === null || scheduled > at) await this.ctx.storage.setAlarm(at)
+  }
+
+  #flushExtraction(workspaceId: string): Promise<void> {
+    this.#extractionFlush = this.#extractionFlush
+      .catch(() => undefined)
+      .then(() => this.#flushExtractionNow(workspaceId))
+    return this.#extractionFlush
+  }
+
+  async #flushExtractionNow(workspaceId: string): Promise<void> {
+    const db = await this.#local
+    const state = workspaceExtractionState(db, workspaceId)
+    if (state.pendingThrough <= state.enqueuedThrough) return
+    if (Date.now() < state.flushAfter) {
+      await this.#scheduleExtraction(workspaceId)
+      return
+    }
+    try {
+      const checkpoint = await sourceExtractionCheckpoint(
+        memoryDb(this.env.MEMORY_DB),
+        'workspace',
+        workspaceId,
+      )
+      const after = Math.max(state.enqueuedThrough, checkpoint)
+      for (const job of workspaceExtractionJobs(workspaceId, after, state.pendingThrough)) {
+        await this.env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue(job)
+      }
+      setWorkspaceExtractionEnqueued(db, workspaceId, state.pendingThrough)
+    } catch (error) {
+      console.warn('Workspace extraction enqueue deferred', workspaceId, errorText(error))
+      const retryAt = Date.now() + PROJECTION_RETRY_MS
+      const scheduled = await this.ctx.storage.getAlarm()
+      if (scheduled === null || scheduled > retryAt) await this.ctx.storage.setAlarm(retryAt)
+    }
   }
 
   async #abortMemberReply(agentId: string, turnId: string): Promise<void> {
@@ -443,6 +494,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         )
         this.#publishTurn(state.workspaceId, completed.turn)
         await this.#project(workspaceSnapshot(db))
+        await this.#scheduleExtraction(state.workspaceId)
       }
     } catch (error) {
       if (settled) throw error
@@ -719,7 +771,13 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
 
   async alarm(): Promise<void> {
     const db = await this.#local
-    if (workspaceState(db) === undefined) return
+    const initial = workspaceState(db)
+    if (initial === undefined) return
+    const extraction = workspaceExtractionState(db, initial.workspaceId)
+    if (extraction.pendingThrough > extraction.enqueuedThrough) {
+      if (Date.now() >= extraction.flushAfter) await this.#flushExtraction(initial.workspaceId)
+      else await this.#scheduleExtraction(initial.workspaceId)
+    }
     let projectionFailed = false
     if (workspaceProjectionPendingRevision(db) > 0) {
       try {
@@ -795,6 +853,143 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }): Promise<WorkspaceExtractionPage> {
     await this.#beforeMutation()
     return readWorkspaceExtractionEntries(await this.#local, request)
+  }
+
+  async workspaceExtractionContext(): Promise<WorkspaceExtractionContext> {
+    const state = workspaceSnapshot(await this.#local)
+    const agents = await this.#agentMap()
+    return {
+      workspaceId: state.workspaceId,
+      name: state.name,
+      instructions: state.instructions,
+      members: state.memberIds.map((agentId) => {
+        const row = agents.get(agentId)
+        return {
+          agentId,
+          displayName: row?.displayName ?? agentId,
+          status: row?.status ?? 'unknown',
+          participation: state.participations[agentId] ?? 'normal',
+        }
+      }),
+    }
+  }
+
+  async #memberSettings(
+    memberIds: readonly string[],
+  ): Promise<Map<string, { sharedSpaces: string[]; extract: boolean }>> {
+    const rows = await currentSettingsByAgentIds(managementDb(this.env.MANAGEMENT_DB), memberIds)
+    const result = new Map<string, { sharedSpaces: string[]; extract: boolean }>()
+    for (const agentId of memberIds) {
+      const json = rows.get(agentId)
+      let sharedSpaces = ['global']
+      let extract = true
+      if (json !== undefined) {
+        try {
+          const parsed: unknown = JSON.parse(json)
+          if (typeof parsed === 'object' && parsed !== null) {
+            if ('sharedSpaces' in parsed && Array.isArray(parsed.sharedSpaces)) {
+              sharedSpaces = parsed.sharedSpaces.filter(
+                (space): space is string => typeof space === 'string',
+              )
+            }
+            if (
+              'memoryPolicy' in parsed &&
+              typeof parsed.memoryPolicy === 'object' &&
+              parsed.memoryPolicy !== null &&
+              'extract' in parsed.memoryPolicy &&
+              typeof parsed.memoryPolicy.extract === 'boolean'
+            ) {
+              extract = parsed.memoryPolicy.extract
+            }
+          }
+        } catch {
+          sharedSpaces = []
+          extract = false
+        }
+      }
+      result.set(agentId, { sharedSpaces, extract })
+    }
+    return result
+  }
+
+  async workspaceCurationAllowed(request: {
+    scope: string
+    from: number
+    to: number
+  }): Promise<boolean> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined || state.status !== 'active') return false
+    if (!Number.isSafeInteger(request.from) || !Number.isSafeInteger(request.to)) return false
+    if (request.from <= 0 || request.to < request.from) return false
+    const page = readWorkspaceExtractionEntries(db, {
+      after: Math.max(0, request.from - 1),
+      limit: request.to - request.from + 1,
+      throughEntry: request.to,
+    })
+    const operatorEntries = page.entries.filter((entry) => entry.source.actorKind === 'operator')
+    if (operatorEntries.length !== 1) return false
+    const evidence = operatorEntries[0]
+    if (evidence === undefined || evidence.id < request.from || evidence.id > request.to) return false
+    const activeMembers = state.memberIds.filter((agentId) => state.memberGenerations[agentId] !== undefined)
+    if (request.scope === `workspace:${state.workspaceId}`) return true
+    if (request.scope.startsWith('shared:')) {
+      if (!evidence.source.everyone) return false
+      const space = request.scope.slice('shared:'.length)
+      const settings = await this.#memberSettings(activeMembers)
+      const allowed = activeMembers.filter((agentId) =>
+        settings.get(agentId)?.sharedSpaces.includes(space),
+      )
+      if (allowed.length !== activeMembers.length || allowed.length === 0) return false
+      if (activeMembers.some((agentId) => settings.get(agentId)?.extract === false)) return false
+      const common = [...(settings.get(activeMembers[0] ?? '')?.sharedSpaces ?? [])].filter((item) =>
+        activeMembers.every((agentId) => settings.get(agentId)?.sharedSpaces.includes(item)),
+      )
+      if (common.length > 1 && !evidence.text.toLowerCase().includes(space)) return false
+      return true
+    }
+    if (request.scope.startsWith('agent:')) {
+      const agentId = request.scope.slice('agent:'.length)
+      if (!state.memberIds.includes(agentId)) return false
+      const settings = await this.#memberSettings([agentId])
+      if (settings.get(agentId)?.extract === false) return false
+      if (evidence.source.mentions.includes(agentId)) return true
+      const replyId = evidence.source.replyToMessageId
+      if (replyId === null) return false
+      const target = workspaceMessageById(db, replyId)
+      return target?.actorKind === 'agent' && target.actorAgentId === agentId
+    }
+    return false
+  }
+
+  async workspaceMemoryChangedFor(scopes: string[]): Promise<void> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined) return
+    const targets = new Set<string>()
+    const sharedSpaces = new Set<string>()
+    for (const scope of scopes) {
+      if (scope.startsWith('agent:')) {
+        const agentId = scope.slice('agent:'.length)
+        if (state.memberIds.includes(agentId)) targets.add(agentId)
+      } else if (scope.startsWith('shared:')) {
+        sharedSpaces.add(scope.slice('shared:'.length))
+      }
+    }
+    if (sharedSpaces.size > 0) {
+      const settings = await this.#memberSettings(state.memberIds)
+      for (const agentId of state.memberIds) {
+        const spaces = settings.get(agentId)?.sharedSpaces ?? []
+        if ([...sharedSpaces].some((space) => spaces.includes(space))) targets.add(agentId)
+      }
+    }
+    for (const agentId of targets) {
+      try {
+        await this.env.AGENTS.getByName(agentId).memoryChanged()
+      } catch {
+        continue
+      }
+    }
   }
 
   async updateWorkspace(input: UpdateWorkspaceInput): Promise<WorkspaceState> {
@@ -991,6 +1186,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (result.turns.length > 0 || routingCandidates !== undefined) {
       await this.ctx.storage.setAlarm(Date.now())
     }
+    await this.#scheduleExtraction(state.workspaceId)
     return result
   }
 

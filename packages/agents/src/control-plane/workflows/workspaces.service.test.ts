@@ -1,4 +1,9 @@
-import { evictDurableObject, listDurableObjectIds, runInDurableObject } from 'cloudflare:test'
+import {
+  evictDurableObject,
+  listDurableObjectIds,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
@@ -8,7 +13,13 @@ import {
   workspaceObjectName,
 } from '../../lib/workspace-object-name.ts'
 import { decodeWorkspaceEvent, sseFrames } from '../../events.ts'
-import { requestBody, textResponse, toolCallResponse } from '../../testing/model.ts'
+import {
+  isMemoryAgentRequest,
+  requestBody,
+  textResponse,
+  toolCallResponse,
+  toolResults,
+} from '../../testing/model.ts'
 import { management, newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { listAllUsage, updateAgentStatus } from '../../testing/test-db.repository.ts'
 import {
@@ -25,6 +36,9 @@ import {
 import { currentSettingsByAgentIds } from '../registry.repository.ts'
 import { AgentObject } from '../../agent-object.ts'
 import type { CreateWorkspaceRequest, WorkspaceStreamEvent } from '../../protocol.ts'
+import { MEMORY_AGENT_NAME } from '../../memory/jobs.ts'
+import { listActiveRecordContents } from '../../memory/store/records.repository.ts'
+import { memoryDb } from '../../memory/store/db.ts'
 
 function streamReader(stream: ReadableStream<Uint8Array>) {
   const abort = new AbortController()
@@ -2484,4 +2498,92 @@ it('continues a route when a departed candidate leaves another valid candidate',
     await exports.default.stopWorkspace(workspace.workspaceId, {})
     vi.restoreAllMocks()
   }
+})
+
+describe('workspace memory curation', () => {
+  it('curates a mentioned operator preference into the target member scope', async () => {
+    const research = await newAgentId()
+    const reviewer = await newAgentId()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) return textResponse('Noted.')
+      const step = toolResults(body)
+      if (step === 0) return toolCallResponse({ name: 'read_entries', arguments: {} })
+      if (step === 1) {
+        return toolCallResponse({
+          name: 'memory_write',
+          arguments: {
+            kind: 'instruction',
+            content: 'Write reports in Japanese from now on.',
+            sourceEntryFrom: 1,
+            scope: `agent:${research}`,
+          },
+        })
+      }
+      if (step === 2) {
+        return toolCallResponse({ name: 'finish_extraction', arguments: { lastEntryId: 1 } })
+      }
+      return textResponse('Extracted.')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'curation-create',
+      name: 'Curation Room',
+      instructions: 'Keep decisions concise.',
+      memberIds: [research, reviewer],
+    })
+    try {
+      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'curation-send',
+        content: 'Write reports in Japanese from now on.',
+        mentions: [research],
+      })
+      const allowed = env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId))
+      expect(
+        await allowed.workspaceCurationAllowed({
+          scope: `agent:${research}`,
+          from: 1,
+          to: 1,
+        }),
+      ).toBe(true)
+      expect(
+        await allowed.workspaceCurationAllowed({ scope: 'shared:global', from: 1, to: 1 }),
+      ).toBe(false)
+      await env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: workspace.workspaceId,
+        afterEntry: 0,
+        throughEntry: 1,
+      })
+      await runInDurableObject(env.AGENTS.getByName(MEMORY_AGENT_NAME), (_instance, state) =>
+        state.storage.put('kodama:alarm:jobs', Date.now() - 1),
+      )
+      await runDurableObjectAlarm(env.AGENTS.getByName(MEMORY_AGENT_NAME))
+      await expect
+        .poll(() => listActiveRecordContents(memoryDb(env.MEMORY_DB), `agent:${research}`), {
+          timeout: 10_000,
+        })
+        .toContain('Write reports in Japanese from now on.')
+      expect(
+        await listActiveRecordContents(
+          memoryDb(env.MEMORY_DB),
+          `workspace:${workspace.workspaceId}`,
+        ),
+      ).toEqual([])
+      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'curation-shared-send',
+        content: 'Everyone should write reports in Japanese from now on.',
+        everyone: true,
+      })
+      expect(
+        await allowed.workspaceCurationAllowed({ scope: 'shared:global', from: 2, to: 2 }),
+      ).toBe(true)
+      await updateSettings(reviewer, { sharedSpaces: [] })
+      expect(
+        await allowed.workspaceCurationAllowed({ scope: 'shared:global', from: 2, to: 2 }),
+      ).toBe(false)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
 })

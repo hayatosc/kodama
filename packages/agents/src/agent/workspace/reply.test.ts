@@ -6,6 +6,7 @@ import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb, parseScope } from '../../memory/store/db.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
+import { renderAlwaysLoaded } from '../../memory/working/always-loaded.service.ts'
 import { requestBody, textResponse, toolCallResponse, toolOutputs } from '../../testing/model.ts'
 import { newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { waitForAnswer } from '../../testing/rpc.ts'
@@ -208,6 +209,79 @@ describe('workspace short replies', () => {
     if (turn === undefined) throw new Error('Missing turn')
     await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
     expect(bodies).toHaveLength(2)
+  })
+
+  it('keeps room decisions in their room while member preferences apply in DM and other rooms', async () => {
+    const research = await newAgentId()
+    const reviewer = await newAgentId()
+    const roomA = await exports.default.createWorkspace({
+      requestId: 'two-room-a',
+      name: 'Room A',
+      memberIds: [research, reviewer],
+    })
+    const roomB = await exports.default.createWorkspace({
+      requestId: 'two-room-b',
+      name: 'Room B',
+      memberIds: [research],
+    })
+    const now = Date.now()
+    for (const [scope, content] of [
+      [parseScope(`agent:${research}`), 'AGENT_PREFERENCE: use bullets'],
+      [parseScope(`agent:${reviewer}`), 'REVIEWER_PRIVATE'],
+      [parseScope(`workspace:${roomA.workspaceId}`), 'ROOM_A_DECISION: cite primary papers'],
+      [parseScope(`workspace:${roomB.workspaceId}`), 'ROOM_B_DECISION: focus on latency'],
+      [parseScope('shared:global'), 'SHARED_RULE: answer in Japanese'],
+    ] as const) {
+      await applyOperation(
+        memory,
+        { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+        {
+          type: 'write',
+          record: {
+            scope,
+            kind: 'instruction',
+            content,
+            origin: 'remember',
+            sourceAgentId: research,
+            sourceEntries: { from: 1, to: 1 },
+            observedAt: now,
+          },
+        },
+      )
+    }
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse('Scoped answer')
+    })
+    for (const [workspaceId, requestId, content] of [
+      [roomA.workspaceId, 'two-room-a-send', 'Room A question'],
+      [roomB.workspaceId, 'two-room-b-send', 'Room B question'],
+    ] as const) {
+      const sent = await exports.default.sendWorkspaceMessage(workspaceId, {
+        requestId,
+        content,
+        mentions: [research],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspaceId, turn.turnId, 'completed')
+    }
+    expect(bodies[0]).toContain('AGENT_PREFERENCE: use bullets')
+    expect(bodies[0]).toContain('ROOM_A_DECISION: cite primary papers')
+    expect(bodies[0]).toContain('SHARED_RULE: answer in Japanese')
+    expect(bodies[0]).not.toContain('ROOM_B_DECISION: focus on latency')
+    expect(bodies[0]).not.toContain('REVIEWER_PRIVATE')
+    expect(bodies[1]).toContain('AGENT_PREFERENCE: use bullets')
+    expect(bodies[1]).toContain('ROOM_B_DECISION: focus on latency')
+    expect(bodies[1]).toContain('SHARED_RULE: answer in Japanese')
+    expect(bodies[1]).not.toContain('ROOM_A_DECISION: cite primary papers')
+    const dm = (await renderAlwaysLoaded(memory, research, ['global'])).text
+    expect(dm).toContain('AGENT_PREFERENCE: use bullets')
+    expect(dm).toContain('SHARED_RULE: answer in Japanese')
+    expect(dm).not.toContain('ROOM_A_DECISION: cite primary papers')
+    expect(dm).not.toContain('ROOM_B_DECISION: focus on latency')
+    expect(dm).not.toContain('REVIEWER_PRIVATE')
   })
 
   it('allows only memory_search and skill_read lookups and deduplicates replayed sends', async () => {
