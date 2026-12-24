@@ -884,6 +884,30 @@ describe('workingCue', () => {
     expect(workingCue(answered)).toBe('none')
     expect(workingCue(answered, true)).toBe('pill')
   })
+
+  test('says why the reply waits while the conversation is being summarized', () => {
+    const waiting = play([
+      event.snapshot([userEntry(1, 'hello')]),
+      event.runStart(1),
+      event.compactionStart(7, true),
+    ])
+    expect(workingCue(waiting)).toBe('pill')
+    expect(activityOf(waiting)).toBe('これまでの会話を整理しています')
+    const other = applyEvent(waiting, event.compactionEnd(8), 2000)
+    expect(activityOf(other)).toBe('これまでの会話を整理しています')
+    const resumed = applyEvent(waiting, event.compactionEnd(7), 2000)
+    expect(activityOf(resumed)).toBe('hello')
+    expect(activityOf(applyEvent(waiting, event.runEnd(1), 2000))).toBeUndefined()
+  })
+
+  test('a summary made in the background is not mentioned', () => {
+    const live = play([
+      event.snapshot([userEntry(1, 'hello')]),
+      event.runStart(1),
+      event.compactionStart(7, false),
+    ])
+    expect(activityOf(live)).toBe('hello')
+  })
 })
 
 describe('pendingEchoes', () => {

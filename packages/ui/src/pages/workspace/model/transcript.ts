@@ -65,6 +65,7 @@ export type AgentLive = {
   draft: DraftBlock[] | undefined
   running: boolean
   retrying?: boolean
+  compacting?: number | undefined
   inbox: SnapshotEvent['inbox']
   outcome: Outcome | undefined
   flash: Flash | undefined
@@ -459,6 +460,7 @@ function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): Ag
   if (!live.running && live.items.at(-1)?.kind === 'failed')
     live.outcome = { status: 'unanswered', reason: 'model_error' }
   if (event.generation?.retry) live.retrying = true
+  live.compacting = event.compactions.find((item) => item.blocking)?.taskId
   const partial = event.generation?.message
   if (partial) live.draft = partial.content.map(draftBlock)
   return live
@@ -712,6 +714,7 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
         ...live,
         running: false,
         retrying: false,
+        compacting: undefined,
         draft: undefined,
         tools: Object.fromEntries(
           Object.entries(live.tools).map(([id, progress]) => [
@@ -726,6 +729,10 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
       return { ...live, retrying: true }
     case 'auto_retry_end':
       return { ...live, retrying: false }
+    case 'compaction_start':
+      return event.blocking ? { ...live, compacting: event.taskId } : live
+    case 'compaction_end':
+      return event.taskId === live.compacting ? { ...live, compacting: undefined } : live
     case 'message_start':
       return event.message.role === 'assistant'
         ? { ...live, draft: event.message.content.map(draftBlock) }
@@ -905,6 +912,8 @@ export function toolSubject(name: string, args: ToolArgs): string {
   }
 }
 
+export const COMPACTING_WORDS = 'これまでの会話を整理しています'
+
 export function activityOf(
   live: AgentLive,
   nameOf: (target: string) => string | undefined = (target) => target,
@@ -924,6 +933,7 @@ export function activityOf(
     const subject = toolSubject(call.name, call.args)
     return subject ? `${action} · ${subject}` : action
   }
+  if (live.compacting !== undefined) return COMPACTING_WORDS
   if (live.retrying) return '自動でやり直しています'
   if (hasReplyText(live)) return '返答を作成しています'
   const request = live.items.findLast(
@@ -937,6 +947,7 @@ export function activityOf(
 
 export function workingCue(live: AgentLive, awaitingEcho = false): 'none' | 'pill' | 'typing' {
   if (!live.running) return 'none'
+  if (live.compacting !== undefined) return 'pill'
   if (live.draft?.some((block) => block?.text)) return 'none'
   if (
     Object.values(live.tools).some((tool) => tool.state === 'running' || tool.state === 'pending')

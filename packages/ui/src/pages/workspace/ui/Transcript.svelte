@@ -42,6 +42,7 @@
     unansweredInput,
     withoutSupersededAttempts,
     transcriptView,
+    COMPACTING_WORDS,
     workingCue,
     type AgentLive,
     type TurnItem,
@@ -552,7 +553,9 @@
   {/each}
   {#if cue === 'pill'}
     <div role="status">
-      <Message role="thinking" typing>考えています</Message>
+      <Message role="thinking" typing>
+        {live.compacting === undefined ? '考えています' : COMPACTING_WORDS}
+      </Message>
     </div>
   {/if}
   {#if Streamdown === 'failed' && hasProse}

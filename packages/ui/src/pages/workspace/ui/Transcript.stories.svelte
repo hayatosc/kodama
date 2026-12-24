@@ -129,6 +129,12 @@
     { type: 'auto_retry_start' as const, attempt: 2, at: 0, errorMessage: 'overloaded' },
   ].reduce((live, next) => applyEvent(live, next, 0), emptyLive())
 
+  const compacting = [
+    event.snapshot([userEntry(1, 'さっきの資料の続きをお願い')]),
+    event.runStart(2),
+    event.compactionStart(7, true),
+  ].reduce((live, next) => applyEvent(live, next, 0), emptyLive())
+
   const stopped = [
     event.snapshot([userEntry(1, 'やっぱりやめて')]),
     event.runStart(2),
@@ -357,6 +363,15 @@
     await expect(canvas.getAllByText('自動でやり直しています')).toHaveLength(1)
     await expect(canvas.getByText('プロバイダーが応答できませんでした。')).toBeVisible()
     await expect(canvas.queryByText(/モデルの呼び出しでエラー/)).toBeNull()
+  }}
+/>
+
+<Story
+  name="Summarizing a long conversation"
+  args={{ live: compacting }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByRole('status')).toHaveTextContent('これまでの会話を整理しています')
+    await expect(canvas.queryByText('考えています')).toBeNull()
   }}
 />
 

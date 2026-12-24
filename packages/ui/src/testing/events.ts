@@ -3,6 +3,7 @@ import type { AgentEvent } from '@kodama/agents/protocol'
 
 type Entry = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
 type EntryId = Entry['id']
+type CompactionId = Extract<AgentEvent, { type: 'compaction_start' }>['taskId']
 type ConversationId = Entry['conversationId']
 type SubmissionRecord = Extract<AgentEvent, { type: 'submission' }>['record']
 type SubmissionId = SubmissionRecord['id']
@@ -211,6 +212,17 @@ export const event = {
     toolCallId,
     toolName,
     ...(entry === undefined ? {} : { entry }),
+  }),
+  compactionStart: (taskId: number, blocking: boolean): AgentEvent => ({
+    type: 'compaction_start',
+    taskId: id<CompactionId>(taskId),
+    reason: 'threshold',
+    blocking,
+  }),
+  compactionEnd: (taskId: number): AgentEvent => ({
+    type: 'compaction_end',
+    taskId: id<CompactionId>(taskId),
+    reason: 'threshold',
   }),
   inbox: (...items: number[]): AgentEvent => ({
     type: 'inbox_update',
