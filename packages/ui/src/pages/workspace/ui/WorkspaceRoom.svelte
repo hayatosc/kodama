@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { WORKSPACE_MENTION_LIMIT } from '@kodama/agents/protocol'
   import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
@@ -34,12 +33,17 @@
     stopWorkspace,
     updateWorkspace,
   } from '../api/workspace.remote.js'
+  import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
+  import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
   import type { Attachment } from 'svelte/attachments'
 
+  const WORKSPACE_MENTION_LIMIT = 10 satisfies typeof WorkspaceMentionLimit
+
   let {
     workspaceId,
+    refreshAgents,
     room,
     agents,
     mainAgentId,
@@ -47,6 +51,7 @@
     onupdated,
   }: {
     workspaceId: string
+    refreshAgents?: () => Promise<AgentSummary[]>
     room: ReturnType<typeof createWorkspaceRoomState>
     agents: readonly AgentSummary[]
     mainAgentId?: string
@@ -319,6 +324,41 @@
     sending = true
     pickerOpen = false
     try {
+      const needsRegistry = mentions.length > 0 || replyTarget?.actor.kind === 'agent'
+      if (needsRegistry) {
+        let latestAgents: readonly AgentSummary[]
+        try {
+          latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
+        } catch {
+          toast('メッセージを送信できません', {
+            description:
+              'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
+            variant: 'destructive',
+          })
+          return
+        }
+        if (room.workspaceId !== id) return
+        const currentMembers = room.workspace?.members ?? []
+        if (mentions.some((agentId) => !memberActive(agentId, latestAgents, currentMembers))) {
+          toast('メッセージを送信できません', {
+            description:
+              '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。',
+            variant: 'destructive',
+          })
+          return
+        }
+        if (
+          replyTarget?.actor.kind === 'agent' &&
+          !memberActive(replyTarget.actor.agentId, latestAgents, currentMembers)
+        ) {
+          toast('メッセージを送信できません', {
+            description:
+              '返信先のメンバーは現在利用できないため送信できません。返信先を解除してから送信してください。',
+            variant: 'destructive',
+          })
+          return
+        }
+      }
       const result = await sendWorkspaceMessage({
         workspaceId: id,
         requestId,
@@ -594,18 +634,40 @@
     void saveMembers(next)
   }
 
-  function addMember(agentId: string): void {
-    if (workspace === undefined) return
-    if (
-      workspace.members.length === 1 &&
-      workspace.members[0] !== undefined &&
-      workspace.members[0].status !== 'active'
-    ) {
-      void saveMembers([agentId])
+  async function addMember(agentId: string): Promise<void> {
+    const id = workspaceId
+    const currentWorkspace = workspace
+    if (currentWorkspace === undefined) return
+    const beforeReplace = singleMemberReplacementNeeded(currentWorkspace.members, agents)
+    let latestAgents: readonly AgentSummary[]
+    try {
+      latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
+    } catch {
+      toast('メンバーを変更できませんでした', {
+        description: 'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
+        variant: 'destructive',
+      })
       return
     }
-    void saveMembers([...workspace.members.map((member) => member.agentId), agentId])
+    if (room.workspaceId !== id || workspace === undefined) return
+    const afterReplace = singleMemberReplacementNeeded(workspace.members, latestAgents)
+    if (afterReplace !== beforeReplace) {
+      toast('メンバーを変更できませんでした', {
+        description: 'メンバーの状態が変わりました。内容を確認してからもう一度お試しください。',
+        variant: 'destructive',
+      })
+      return
+    }
+    if (afterReplace) {
+      await saveMembers([agentId])
+      return
+    }
+    await saveMembers([...workspace.members.map((member) => member.agentId), agentId])
   }
+
+  const replaceSingleMember = $derived(
+    workspace === undefined ? false : singleMemberReplacementNeeded(workspace.members, agents),
+  )
 
   const availableToAdd = $derived(
     agents.filter(
@@ -722,9 +784,7 @@
         {#if !archived && availableToAdd.length > 0}
           <div class="flex flex-col gap-1 pt-1">
             <p class="px-1 text-xs text-muted-foreground">
-              {workspace.members.length === 1 && workspace.members[0]?.status !== 'active'
-                ? '置き換え'
-                : '追加'}
+              {replaceSingleMember ? '置き換え' : '追加'}
             </p>
             {#each availableToAdd as agent (agent.agentId)}
               {const look = $derived(
@@ -738,7 +798,7 @@
                 type="button"
                 class="flex items-center gap-2.5 rounded-lg px-1 py-1.5 text-start hover:bg-accent"
                 disabled={saving}
-                onclick={() => addMember(agent.agentId)}
+                onclick={() => void addMember(agent.agentId)}
               >
                 <AgentAvatar {...look} size={32} badge={false} />
                 <span class="min-w-0 flex-1 truncate text-sm">{agent.displayName}</span>
