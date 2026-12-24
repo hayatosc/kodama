@@ -4,7 +4,10 @@ import { encodeWorkspaceEvent } from '../../events.ts'
 import { WORKSPACE_DIRECTORY_OBJECT_NAME } from '../../lib/workspace-object-name.ts'
 import type { WorkspaceStreamEvent } from '../../protocol.ts'
 import { managementDb } from '../../control-plane/db.ts'
-import { projectWorkspaceDirectory } from '../../control-plane/workspace.repository.ts'
+import {
+  findWorkspaceById,
+  projectWorkspaceDirectory,
+} from '../../control-plane/workspace.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
 import {
   currentSettingsByAgentIds,
@@ -161,17 +164,26 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     this.#local = openLocalDb(ctx.storage)
     void ctx.blockConcurrencyWhile(async () => {
       const db = await this.#local
-      if (workspaceState(db) === undefined) return
+      const state = workspaceState(db)
+      if (state === undefined) return
       const recovered = recoverRunningWorkspaceTurns(db, Date.now())
       for (const turn of recovered) await this.#abortMemberReply(turn.agentId, turn.turnId)
       const cancelledOptional = cancelOrphanOptionalTurns(db, Date.now())
       const pending = activeWorkspaceTurns(db).some((turn) => turn.state === 'pending')
       const selecting =
         selectingWorkspaceRoutes(db).length > 0 || planningWorkspaceRoutes(db).length > 0
+      const row = await findWorkspaceById(managementDb(this.env.MANAGEMENT_DB), state.workspaceId)
+      const staleProjection =
+        row !== undefined &&
+        (row.lastMessageSeq !== state.lastMessageSeq ||
+          row.readPosition !== state.readPosition ||
+          row.activeTurnCount !== state.activeTurnCount ||
+          row.projectionRevision < state.revision)
       if (
         recovered.length > 0 ||
         cancelledOptional.length > 0 ||
-        workspaceProjectionPendingRevision(db) > 0
+        workspaceProjectionPendingRevision(db) > 0 ||
+        staleProjection
       ) {
         try {
           await this.#project(workspaceSnapshot(db))
@@ -1070,14 +1082,32 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const db = await this.#local
     const state = workspaceSnapshot(db)
     const history = detail ? readWorkspaceHistory(db, { limit: 50 }) : undefined
+    const snapshotMessages = history === undefined ? [] : [...history.messages]
+    const snapshotTurns = history === undefined ? [] : [...history.turns]
+    if (history !== undefined) {
+      const activeTurns = activeWorkspaceTurns(db)
+      const turnIds = new Set(snapshotTurns.map((turn) => turn.turnId))
+      const messageIds = new Set(snapshotMessages.map((message) => message.messageId))
+      for (const turn of activeTurns) {
+        if (!turnIds.has(turn.turnId)) snapshotTurns.push(turn)
+        if (!messageIds.has(turn.messageId)) {
+          const message = workspaceMessageById(db, turn.messageId)
+          if (message !== undefined) {
+            snapshotMessages.push(message)
+            messageIds.add(message.messageId)
+          }
+        }
+      }
+      snapshotMessages.sort((left, right) => left.seq - right.seq)
+    }
     const initial: WorkspaceStreamEvent =
       detail && history !== undefined
         ? {
             type: 'snapshot',
             workspaceId: state.workspaceId,
             workspace: workspaceViewOf(state, agents),
-            messages: history.messages.map(workspaceMessageViewOf),
-            turns: history.turns.map(workspaceTurnViewOf),
+            messages: snapshotMessages.map(workspaceMessageViewOf),
+            turns: snapshotTurns.map(workspaceTurnViewOf),
             routingMessageIds: history.routingMessageIds,
             readPosition: history.readPosition,
           }
