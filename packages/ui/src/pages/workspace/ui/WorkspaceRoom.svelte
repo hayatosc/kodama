@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { WORKSPACE_MENTION_LIMIT } from '@kodama/agents/protocol'
   import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
@@ -36,8 +35,11 @@
   } from '../api/workspace.remote.js'
   import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
+  import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
   import type { Attachment } from 'svelte/attachments'
+
+  const WORKSPACE_MENTION_LIMIT = 10 satisfies typeof WorkspaceMentionLimit
 
   let {
     workspaceId,
