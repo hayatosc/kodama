@@ -293,7 +293,7 @@ export function createWorkspaceRoomState(
     try {
       const { markWorkspaceRead } = await loadRemote()
       await markWorkspaceRead({ workspaceId: id, lastReadSeq: lastSeq })
-      confirmedReadPosition = Math.max(confirmedReadPosition, lastSeq)
+      if (workspaceId === id) confirmedReadPosition = Math.max(confirmedReadPosition, lastSeq)
     } catch {
       if (workspaceId !== id || readPosition !== lastSeq) return
       readPosition = confirmedReadPosition

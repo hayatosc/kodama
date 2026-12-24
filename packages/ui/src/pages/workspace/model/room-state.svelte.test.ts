@@ -639,40 +639,85 @@ describe('workspace room state', () => {
   })
 
   test('keeps live partial text when an older history page loads the same running turn', async () => {
-    const room = loadedRoom()
-    room.applyEvent({
-      type: 'turn',
-      workspaceId,
-      turn: {
-        turnId: 't1',
-        messageId: 'm1',
-        agentId,
-        state: 'running',
-        attempt: 1,
-        createdAt: 1,
-      },
-    })
+    const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
+    room.select(workspaceId)
+    room.applyEvent(
+      snapshot({
+        type: 'snapshot',
+        workspaceId,
+        workspace: { ...workspace, lastMessageSeq: 100, readPosition: 100 },
+        messages: [
+          {
+            seq: 100,
+            messageId: 'm100',
+            requestId: 'r100',
+            actor: { kind: 'operator' },
+            content: 'Latest',
+            mentions: [agentId],
+            createdAt: 100,
+          },
+        ],
+        turns: [
+          {
+            turnId: 't1',
+            messageId: 'm100',
+            agentId,
+            state: 'running',
+            attempt: 1,
+            createdAt: 100,
+          },
+        ],
+        readPosition: 100,
+      }),
+    )
     room.applyEvent({ type: 'turn_delta', workspaceId, turnId: 't1', delta: 'Hello' })
+    const refresh = vi.fn(async () => {})
     workspaceHistory.mockReturnValueOnce({
-      refresh: vi.fn(async () => {}),
+      refresh,
       current: {
         messages: [],
         turns: [
           {
             turnId: 't1',
-            messageId: 'm1',
+            messageId: 'm100',
             agentId,
             state: 'running',
             attempt: 1,
-            createdAt: 1,
+            createdAt: 100,
             partialText: 'Hel',
           },
         ],
-        readPosition: 0,
+        readPosition: 100,
       },
     })
     await room.loadOlder()
+    expect(refresh).toHaveBeenCalledTimes(1)
     expect(room.turns[0]?.partialText).toBe('Hello')
+  })
+
+  test('does not let a completed markRead from another room change the confirmed position', async () => {
+    const first = Promise.withResolvers<void>()
+    markWorkspaceRead.mockReturnValueOnce(first.promise)
+    const room = loadedRoom()
+    const otherId = '019abf00-0000-7000-8000-000000000021'
+    const pending = room.markRead(100)
+    room.select(otherId)
+    room.applyEvent(
+      snapshot({
+        type: 'snapshot',
+        workspaceId: otherId,
+        workspace: { ...workspace, workspaceId: otherId, lastMessageSeq: 10, unreadCount: 0 },
+        messages: [],
+        turns: [],
+        readPosition: 0,
+      }),
+    )
+    first.resolve()
+    await pending
+    markWorkspaceRead.mockRejectedValueOnce(new Error('offline'))
+    await room.markRead(1)
+    expect(room.readPosition).toBe(0)
+    expect(room.workspace?.unreadCount).toBe(10)
   })
 
   test('restores the confirmed read position when concurrent markRead calls all fail', async () => {

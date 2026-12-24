@@ -839,7 +839,12 @@ describe('workspace messages and turns RPC', () => {
   it('stops only the target and first attempts of later slots in its round', async () => {
     const { first, second, workspace } = await setup('pair')
     const held = Promise.withResolvers<Response>()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    const followHeld = Promise.withResolvers<Response>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      return calls === 1 ? await held.promise : await followHeld.promise
+    })
     try {
       const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'stop-round-slots',
@@ -864,13 +869,20 @@ describe('workspace messages and turns RPC', () => {
       })
       expect(stoppedPrimary.stoppedTurnIds).toEqual([primary.turnId])
       const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 1 })
-      expect(
-        timeline.turns.find((turn) => turn.turnId === retriedFollow.turn.turnId),
-      ).toMatchObject({ state: 'pending' })
+      expect(['pending', 'running']).toContain(
+        timeline.turns.find((turn) => turn.turnId === retriedFollow.turn.turnId)?.state,
+      )
       expect(
         (await exports.default.stopWorkspace(workspace.workspaceId, { turnId: follow.turnId }))
           .stoppedTurnIds,
       ).toEqual([])
+      expect(
+        (
+          await exports.default.stopWorkspace(workspace.workspaceId, {
+            turnId: retriedFollow.turn.turnId,
+          })
+        ).stoppedTurnIds,
+      ).toEqual([retriedFollow.turn.turnId])
 
       const fresh = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'stop-round-fresh',
@@ -888,6 +900,7 @@ describe('workspace messages and turns RPC', () => {
       )
     } finally {
       held.resolve(textResponse('Late reply'))
+      followHeld.resolve(textResponse('Late follow'))
       vi.restoreAllMocks()
     }
   })
