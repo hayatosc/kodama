@@ -154,7 +154,13 @@ export function createWorkspaceRoomState(
           messageIds.has(turn.messageId) &&
           !snapshotMessageIds.has(turn.messageId) &&
           !snapshotTurnIds.has(turn.turnId) &&
-          (turn.state === 'completed' || turn.state === 'failed' || turn.state === 'cancelled'),
+          (turn.state === 'completed' || turn.state === 'failed' || turn.state === 'cancelled') &&
+          !nextMessages.some(
+            (message) =>
+              message.actor.kind === 'agent' &&
+              message.actor.agentId === turn.agentId &&
+              message.replyToMessageId === turn.messageId,
+          ),
       )
       syncMembership(event.workspace)
       workspace = event.workspace
