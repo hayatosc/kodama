@@ -14,6 +14,13 @@ describe('workspace memory panel helpers', () => {
     expect(
       memoryMoveTargets({ scope: 'agent:a', required: false, overrides: false }, scopes),
     ).toEqual(scopes)
+    expect(
+      memoryMoveTargets({ scope: 'agent:paused', required: false, overrides: true }, [
+        'workspace:room',
+        'shared:global',
+        'agent:a',
+      ]),
+    ).toEqual(['agent:paused', 'agent:a'])
   })
 
   it('discards a pending page response after refresh or reopen', () => {
