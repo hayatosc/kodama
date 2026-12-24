@@ -83,8 +83,7 @@ export async function readExtractionEntries(
     break
   }
   const end = page.end && complete === page.through && !partial
-  using config =
-    !workspaceSource && complete > start ? await source.getConfig() : undefined
+  using config = !workspaceSource && complete > start ? await source.getConfig() : undefined
   const memories = workspaceSource
     ? complete > start
       ? await pageMemories(
