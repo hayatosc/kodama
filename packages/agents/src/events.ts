@@ -303,6 +303,7 @@ const WorkspaceStreamEventSchema = v.variant('type', [
     workspace: WorkspaceView,
     messages: v.array(WorkspaceMessage),
     turns: v.array(WorkspaceTurn),
+    routingMessageIds: v.optional(v.array(v.string())),
     readPosition: v.number(),
   }),
   v.looseObject({
@@ -322,6 +323,12 @@ const WorkspaceStreamEventSchema = v.variant('type', [
     type: v.literal('turn_reset'),
     workspaceId: v.string(),
     turnId: v.string(),
+  }),
+  v.looseObject({
+    type: v.literal('route'),
+    workspaceId: v.string(),
+    messageId: v.string(),
+    active: v.boolean(),
   }),
   v.looseObject({ type: v.literal('read'), workspaceId: v.string(), readPosition: v.number() }),
 ])
