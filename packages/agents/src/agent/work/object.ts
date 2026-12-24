@@ -27,7 +27,7 @@ import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectAgentId, workObjectWorkId } from '../../lib/work-object-name.ts'
 import { appliedSettings, appliedVersion } from '../runtime/config-apply.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
-import type { WorkView } from '../../protocol.ts'
+import type { ResolveDeferredCallResponse, WorkView } from '../../protocol.ts'
 import { toolRefusal } from '../runtime/restrictions.ts'
 import { workingExtensionTools } from '../runtime/tool-permissions.ts'
 
@@ -470,7 +470,7 @@ export class WorkObject extends Agent {
   async resolveWorkDeferredCall(
     workId: string,
     request: WorkApprovalDecisionRequest | WorkAnswerRequest,
-  ) {
+  ): Promise<ResolveDeferredCallResponse> {
     const work = await this.#memberWork(workId)
     if (work.status !== 'waiting_approval' && work.status !== 'waiting_input') {
       throw new Error('work_not_waiting')

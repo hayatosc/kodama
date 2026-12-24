@@ -718,7 +718,7 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     workspaceId: string,
     workId: string,
     request: WorkApprovalDecisionRequest,
-  ) {
+  ): Promise<ResolveDeferredCallResponse> {
     return workFlows.resolveWorkApproval(
       this.#call(),
       parseWorkspaceId(workspaceId),
@@ -727,7 +727,11 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     )
   }
 
-  async answerWork(workspaceId: string, workId: string, request: WorkAnswerRequest) {
+  async answerWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkAnswerRequest,
+  ): Promise<ResolveDeferredCallResponse> {
     return workFlows.answerWork(
       this.#call(),
       parseWorkspaceId(workspaceId),

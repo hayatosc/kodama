@@ -8,4 +8,5 @@ export const WORK_ALLOWED_TOOLS: ReadonlySet<string> = new Set([
   'skill_read',
   'list_skills',
   'memory_search',
+  'send_outbox',
 ])

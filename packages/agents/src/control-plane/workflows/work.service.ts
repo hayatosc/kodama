@@ -19,6 +19,7 @@ import type {
   WorkFollowUpRequest,
   WorkStartRequest,
   WorkspaceWorkSummary,
+  ResolveDeferredCallResponse,
   WorkView,
 } from '../../protocol.ts'
 import { drainUsage } from './usage-sync.service.ts'
@@ -248,7 +249,7 @@ export async function resolveWorkApproval(
   workspaceId: string,
   workId: string,
   request: WorkApprovalDecisionRequest,
-) {
+): Promise<ResolveDeferredCallResponse> {
   return (await workObject(call, workspaceId, workId)).resolveWorkDeferredCall(workId, request)
 }
 
@@ -257,7 +258,7 @@ export async function answerWork(
   workspaceId: string,
   workId: string,
   request: WorkAnswerRequest,
-) {
+): Promise<ResolveDeferredCallResponse> {
   return (await workObject(call, workspaceId, workId)).resolveWorkDeferredCall(workId, request)
 }
 
