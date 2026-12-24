@@ -1,6 +1,6 @@
 import { findAgentById } from '../registry.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
-import { getWork, getWorkByRequest, insertWork } from '../work.repository.ts'
+import { getWork, getWorkByRequest, insertWork, type WorkRecord } from '../work.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
@@ -11,6 +11,28 @@ async function workspaceSource(call: ManagementCall, workspaceId: string, messag
   return call.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceWorkSource({
     messageId,
   })
+}
+
+function sameWorkPayload(
+  record: WorkRecord | undefined,
+  input: WorkStartRequest,
+  sourceContent: string,
+  memberGeneration: number,
+): boolean {
+  if (record === undefined) return false
+  return (
+    record.sourceMessageId === input.sourceMessageId &&
+    record.assigneeAgentId === input.assigneeAgentId &&
+    record.title === input.title &&
+    record.context === input.context &&
+    record.sourceContent === sourceContent &&
+    record.memberGeneration === memberGeneration &&
+    JSON.stringify(record.inputIds) === JSON.stringify(input.inputIds ?? [])
+  )
+}
+
+function startExisting(call: ManagementCall, assigneeAgentId: string, workId: string) {
+  return call.env.AGENTS.getByName(workObjectName(assigneeAgentId, workId)).startWork(workId)
 }
 
 export async function startWork(call: ManagementCall, input: WorkStartRequest): Promise<WorkView> {
@@ -39,67 +61,41 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
     throw new TypeError('work_source_not_operator')
   }
   const memberGeneration = source.memberGenerations[input.assigneeAgentId] ?? 1
-  const inputIds = input.inputIds ?? []
   const existing = await getWorkByRequest(call.db, input.workspaceId, input.requestId)
   if (existing !== undefined) {
-    if (
-      existing.sourceMessageId !== input.sourceMessageId ||
-      existing.assigneeAgentId !== input.assigneeAgentId ||
-      existing.title !== input.title ||
-      existing.context !== input.context ||
-      existing.sourceContent !== source.message.content ||
-      existing.memberGeneration !== memberGeneration ||
-      JSON.stringify(existing.inputIds) !== JSON.stringify(inputIds)
-    ) {
+    if (!sameWorkPayload(existing, input, source.message.content, memberGeneration)) {
       throw new Error('work_conflict')
     }
-    return call.env.AGENTS.getByName(
-      workObjectName(input.assigneeAgentId, existing.workId),
-    ).startWork(existing.workId)
+    return startExisting(call, input.assigneeAgentId, existing.workId)
   }
   const workId = uuidv7(call.now)
-  let created = false
-  try {
-    created = await insertWork(call.db, {
-      workId,
-      workspaceId: input.workspaceId,
-      sourceAgentId: input.assigneeAgentId,
-      sourceMessageId: input.sourceMessageId,
-      sourceRequestId: input.requestId,
-      assigneeAgentId: input.assigneeAgentId,
-      title: input.title,
-      context: input.context,
-      sourceContent: source.message.content,
-      workspaceRevision: source.revision,
-      memberGeneration,
-      inputIds,
-      status: 'queued',
-      revision: 1,
-      createdAt: call.now,
-      updatedAt: call.now,
-    })
-  } catch (error) {
-    if (!String(error).includes('UNIQUE')) throw error
-  }
+  const created = await insertWork(call.db, {
+    workId,
+    workspaceId: input.workspaceId,
+    sourceAgentId: input.assigneeAgentId,
+    sourceMessageId: input.sourceMessageId,
+    sourceRequestId: input.requestId,
+    assigneeAgentId: input.assigneeAgentId,
+    title: input.title,
+    context: input.context,
+    sourceContent: source.message.content,
+    workspaceRevision: source.revision,
+    memberGeneration,
+    inputIds: input.inputIds ?? [],
+    status: 'queued',
+    revision: 1,
+    createdAt: call.now,
+    updatedAt: call.now,
+  })
   if (!created) {
     const raced = await getWorkByRequest(call.db, input.workspaceId, input.requestId)
-    if (
-      raced === undefined ||
-      raced.sourceMessageId !== input.sourceMessageId ||
-      raced.assigneeAgentId !== input.assigneeAgentId ||
-      raced.title !== input.title ||
-      raced.context !== input.context ||
-      raced.sourceContent !== source.message.content ||
-      raced.memberGeneration !== memberGeneration ||
-      JSON.stringify(raced.inputIds) !== JSON.stringify(inputIds)
-    ) {
+    if (!sameWorkPayload(raced, input, source.message.content, memberGeneration)) {
       throw new Error('work_conflict')
     }
-    return call.env.AGENTS.getByName(workObjectName(input.assigneeAgentId, raced.workId)).startWork(
-      raced.workId,
-    )
+    if (raced === undefined) throw new Error('work_conflict')
+    return startExisting(call, input.assigneeAgentId, raced.workId)
   }
-  return call.env.AGENTS.getByName(workObjectName(input.assigneeAgentId, workId)).startWork(workId)
+  return startExisting(call, input.assigneeAgentId, workId)
 }
 
 export async function readWork(

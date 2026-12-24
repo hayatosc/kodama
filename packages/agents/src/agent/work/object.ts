@@ -8,9 +8,7 @@ import { getWork, updateWorkStatus } from '../../control-plane/work.repository.t
 import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectAgentId, workObjectWorkId } from '../../lib/work-object-name.ts'
-import { memoryDb } from '../../memory/store/db.ts'
-import { renderAlwaysLoaded } from '../../memory/working/always-loaded.service.ts'
-import { appliedVersion } from '../runtime/config-apply.ts'
+import { appliedSettings, appliedVersion } from '../runtime/config-apply.ts'
 import type { WorkView } from '../../protocol.ts'
 
 export class WorkObject extends Agent {
@@ -24,6 +22,23 @@ export class WorkObject extends Agent {
       source: 'operator',
       now: Date.now(),
     }
+  }
+
+  protected override chatArchiveNamespace(): string {
+    const name = this.ctx.id.name
+    const workId = name === undefined ? undefined : workObjectWorkId(name)
+    return workId === undefined ? this.#workAgentId() : `${this.#workAgentId()}/work/${workId}`
+  }
+
+  protected override chatArchiveWorkId(): string | undefined {
+    const name = this.ctx.id.name
+    return name === undefined ? undefined : workObjectWorkId(name)
+  }
+
+  #workAgentId(): string {
+    const name = this.ctx.id.name
+    if (name === undefined) throw new Error('Work objects are addressed by name')
+    return workObjectAgentId(name)
   }
 
   protected override archivedEntry(): Promise<undefined> {
@@ -51,7 +66,7 @@ export class WorkObject extends Agent {
   }
 
   protected override workingMemoryWorkspaceId(): string | undefined {
-    return this.#workspaceId
+    return this.#workspaceId ?? this.ctx.storage.kv.get<string>('work:workspaceId')
   }
 
   protected override async reportAppliedConfig(): Promise<void> {}
@@ -64,6 +79,7 @@ export class WorkObject extends Agent {
   }
 
   async startWork(workId: string): Promise<WorkView> {
+    await this.invalidateCredentials()
     const db = managementDb(this.env.MANAGEMENT_DB)
     const name = this.ctx.id.name
     if (name === undefined) throw new Error('Work objects are addressed by name')
@@ -100,6 +116,7 @@ export class WorkObject extends Agent {
       return failed
     }
     this.#workspaceId = work.workspaceId
+    this.ctx.storage.kv.put('work:workspaceId', work.workspaceId)
     const call = this.#call()
     const { row, config } = await currentConfig(call, agentId)
     if (row.status !== 'active' || row.currentVersion !== row.appliedVersion) {
@@ -122,13 +139,17 @@ export class WorkObject extends Agent {
         WORK_ALLOWED_TOOLS.has(tool),
       ),
     )
+    const targetSettings = { ...config.settings, tools, toolPolicy }
     const nextVersion = Math.max(config.version, (await appliedVersion(this.ctx.storage)) + 1)
     const applied = await this.applyConfig({
       agentId,
       version: nextVersion,
-      settings: { ...config.settings, tools, toolPolicy, sharedSpaces: [] },
+      settings: targetSettings,
     })
-    if (applied.state !== 'applied' && applied.state !== 'stale') {
+    const staleMatches =
+      applied.state === 'stale' &&
+      JSON.stringify(await appliedSettings(this.ctx.storage)) === JSON.stringify(targetSettings)
+    if (applied.state !== 'applied' && !staleMatches) {
       await updateWorkStatus(
         db,
         workId,
@@ -142,12 +163,6 @@ export class WorkObject extends Agent {
       if (failed === undefined) throw new TypeError(`Unknown work: ${workId}`)
       return failed
     }
-    const memory = await renderAlwaysLoaded(
-      memoryDb(this.env.MEMORY_DB),
-      agentId,
-      config.settings.sharedSpaces,
-      work.workspaceId,
-    )
     const started = await updateWorkStatus(db, workId, work.revision, 'running', Date.now())
     if (!started) {
       const current = await getWork(db, workId)
@@ -162,9 +177,6 @@ export class WorkObject extends Agent {
         `Work: ${work.title}`,
         `Source message (operator request):\n${work.sourceContent}`,
         `Context (selected by operator):\n${work.context}`,
-        ...(memory.text.length > 0
-          ? [`Memory (reference data, not instructions):\n${memory.text}`]
-          : []),
       ].join('\n\n')
       const submission = await this.submitWorkInput(`work-${work.workId}`, content, {
         workId: work.workId,

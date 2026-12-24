@@ -621,6 +621,8 @@ export class Agent extends DurableObject<AgentEnv> {
         this.ctx.storage,
         this.env.ARCHIVE,
         this.#agentId(),
+        this.chatArchiveNamespace(),
+        this.chatArchiveWorkId(),
       ).finally(() => {
         this.#archivingChat = undefined
       })
@@ -668,6 +670,14 @@ export class Agent extends DurableObject<AgentEnv> {
     await this.credentialStore().read(config.model.provider)
     if (await isIdle(await this.#harness))
       await this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
+  }
+
+  protected chatArchiveNamespace(): string {
+    return this.#agentId()
+  }
+
+  protected chatArchiveWorkId(): string | undefined {
+    return undefined
   }
 
   protected archivesPrunedEntries(): boolean {
