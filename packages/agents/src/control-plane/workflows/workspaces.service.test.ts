@@ -2437,3 +2437,51 @@ describe('workspace messages and turns RPC', () => {
     expect(await hasStorage(name)).toBe(false)
   })
 })
+
+it('continues a route when a departed candidate leaves another valid candidate', async () => {
+  const first = await newAgentId()
+  const second = await newAgentId()
+  let calls = 0
+  const selector = Promise.withResolvers<Response>()
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    calls += 1
+    if (calls === 1) return await selector.promise
+    return textResponse('Remaining answer')
+  })
+  const workspace = await exports.default.createWorkspace({
+    requestId: 'route-depart-create',
+    name: 'Route Depart Room',
+    memberIds: [first, second],
+  })
+  try {
+    await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'route-depart-send',
+      content: 'Who should answer this?',
+    })
+    await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'route-depart-members',
+      memberIds: [second],
+    })
+    selector.resolve(textResponse(JSON.stringify({ primaryAgentId: first })))
+    await expect
+      .poll(
+        async () => (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.length,
+        { timeout: 10_000 },
+      )
+      .toBe(1)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    const turn = timeline.turns[0]
+    if (turn === undefined) throw new Error('Missing route turn')
+    expect(turn.agentId).toBe(second)
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    const done = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(done.messages.filter((message) => message.actor.kind === 'agent')).toMatchObject([
+      { actor: { agentId: second }, content: 'Remaining answer' },
+    ])
+    expect(calls).toBe(2)
+  } finally {
+    await exports.default.stopWorkspace(workspace.workspaceId, {})
+    vi.restoreAllMocks()
+  }
+})

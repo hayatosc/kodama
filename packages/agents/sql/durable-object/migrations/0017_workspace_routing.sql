@@ -53,16 +53,15 @@ BEGIN
   UPDATE kodama_workspace_routes
   SET state = 'cancelled', updated_at = NEW.created_at
   WHERE state IN ('selecting', 'planning')
-    AND EXISTS (
+    AND NOT EXISTS (
       SELECT 1
       FROM json_each(kodama_workspace_routes.candidates_json) AS candidate
-      LEFT JOIN kodama_workspace_members AS member ON member.agent_id = candidate.value
-      WHERE member.agent_id IS NULL
-         OR member.added_at > kodama_workspace_routes.created_at
-         OR json_extract(
+      JOIN kodama_workspace_members AS member ON member.agent_id = candidate.value
+      WHERE member.added_at <= kodama_workspace_routes.created_at
+        AND json_extract(
               kodama_workspace_routes.generations_json,
               '$."' || candidate.value || '"'
-            ) IS NOT member.generation
+            ) IS member.generation
     );
   DELETE FROM kodama_workspace_member_rollback;
 END;
