@@ -13,18 +13,28 @@ export async function planCheckpoint(
   context: OperationContext,
   op: Extract<Operation, { type: 'checkpoint' }>,
 ): Promise<Plan> {
-  const current = await findExtractionCheckpointRow(db, op.agentId)
+  const sourceKind = op.sourceKind ?? 'agent'
+  const current = await findExtractionCheckpointRow(db, op.agentId, sourceKind)
   const result: OperationResult = { status: 'applied', recordId: op.agentId }
   if (current !== undefined && current.lastEntryId >= op.lastEntryId) {
     return { result, statements: [insertOp(db, context, op.type, result)] }
   }
   const advance: Statement[] =
     current === undefined
-      ? [insertExtractionCheckpointStatement(db, op.agentId, op.lastEntryId, context.now)]
+      ? [
+          insertExtractionCheckpointStatement(
+            db,
+            op.agentId,
+            op.lastEntryId,
+            context.now,
+            sourceKind,
+          ),
+        ]
       : [
           updateExtractionCheckpointStatement(db, {
             agentId: op.agentId,
             lastEntryId: op.lastEntryId,
+            sourceKind,
             nextRevision: current.revision + 1,
             revision: current.revision,
             updatedAt: context.now,

@@ -62,6 +62,7 @@ import {
   workspaceSendReplay,
   workspaceSnapshot,
   workspaceTurn,
+  readWorkspaceExtractionEntries,
 } from '../local-db/workspace.repository.ts'
 import {
   workspaceMessageViewOf,
@@ -81,6 +82,7 @@ import type {
   UpdateWorkspaceInput,
   WorkspaceHistoryInput,
   WorkspaceHistoryState,
+  WorkspaceExtractionPage,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -784,6 +786,15 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const state = workspaceSnapshot(await this.#local)
     await this.#project(state)
     return state
+  }
+
+  async workspaceReadEntries(request: {
+    after: number
+    limit: number
+    throughEntry?: number
+  }): Promise<WorkspaceExtractionPage> {
+    await this.#beforeMutation()
+    return readWorkspaceExtractionEntries(await this.#local, request)
   }
 
   async updateWorkspace(input: UpdateWorkspaceInput): Promise<WorkspaceState> {

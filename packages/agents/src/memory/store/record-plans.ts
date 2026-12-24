@@ -31,6 +31,7 @@ export function recordId(record: NewRecord): Promise<string> {
       record.scope,
       record.kind,
       record.content,
+      record.sourceKind ?? 'agent',
       record.sourceAgentId,
       record.sourceEntries?.from ?? null,
     ]),
@@ -80,7 +81,9 @@ function insertRecord(
     content: record.content,
     searchVersion: SEARCH_VERSION,
     origin: record.origin,
+    sourceKind: record.sourceKind ?? 'agent',
     sourceAgentId: record.sourceAgentId,
+    sourceMetaJson: record.sourceMeta ?? null,
     sourceEntryFrom: record.sourceEntries?.from ?? null,
     sourceEntryTo: record.sourceEntries?.to ?? null,
     runId: context.runId,
@@ -148,7 +151,10 @@ export async function planSupersede(
     return conflict(db, context, op.oldId, 'target_changed')
   }
   if (old.scope !== op.record.scope) return conflict(db, context, op.oldId, 'other_scope')
-  if (old.sourceAgentId !== op.record.sourceAgentId) {
+  if (
+    old.sourceAgentId !== op.record.sourceAgentId ||
+    old.sourceKind !== (op.record.sourceKind ?? 'agent')
+  ) {
     return conflict(db, context, op.oldId, 'other_agent')
   }
   const reorganizes = op.record.origin === 'consolidation' || op.record.origin === 'shared'

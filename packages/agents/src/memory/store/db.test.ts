@@ -5,6 +5,7 @@ import { runBatch } from '../../lib/reylo.ts'
 import { listMemoryOpsByIds } from '../../testing/test-db.repository.ts'
 import { isScope, memoryDb, readableScopes, workspaceScope } from './db.ts'
 import { insertOp } from './statements.repository.ts'
+import { findMemoryRecordById } from './records.repository.ts'
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
@@ -50,4 +51,42 @@ it('adds the current workspace scope only when a room context is supplied', () =
     'workspace:room-1',
   ])
   expect(readableScopes('agent-1', ['team'])).toEqual(['agent:agent-1', 'shared:team'])
+})
+
+it('defaults legacy records to agent source and keeps checkpoint sources separate', async () => {
+  const db = memoryDb(env.MEMORY_DB)
+  const id = uuidv7()
+  const sourceId = uuidv7()
+  await db
+    .prepare(
+      `INSERT INTO memory_records (
+        id, scope, kind, content, search_version, origin, source_agent_id,
+        run_id, importance, required, observed_at, created_at, updated_at
+      ) VALUES (?, ?, 'fact', 'Legacy fact', 1, 'remember', ?, 'legacy', 0.5, 0, 1, 1, 1)`,
+    )
+    .bind(id, `agent:${sourceId}`, sourceId)
+    .run()
+  expect(await findMemoryRecordById(db, id)).toMatchObject({
+    sourceKind: 'agent',
+    sourceAgentId: sourceId,
+    sourceMeta: null,
+  })
+  await db
+    .prepare(
+      `INSERT INTO extraction_checkpoints (source_kind, source_id, last_entry_id, revision, updated_at)
+       VALUES ('agent', ?, 3, 0, 1), ('workspace', ?, 9, 0, 1)`,
+    )
+    .bind(sourceId, sourceId)
+    .run()
+  const rows = await db
+    .prepare(
+      `SELECT source_kind AS sourceKind, source_id AS sourceId, last_entry_id AS lastEntryId
+       FROM extraction_checkpoints WHERE source_id = ? ORDER BY source_kind`,
+    )
+    .bind(sourceId)
+    .all<{ sourceKind: string; sourceId: string; lastEntryId: number }>()
+  expect(rows.results).toEqual([
+    { sourceKind: 'agent', sourceId, lastEntryId: 3 },
+    { sourceKind: 'workspace', sourceId, lastEntryId: 9 },
+  ])
 })

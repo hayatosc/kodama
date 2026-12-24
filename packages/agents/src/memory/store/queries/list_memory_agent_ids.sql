@@ -36,8 +36,9 @@ WITH RECURSIVE walk (agentId, n) AS (
         ),
         COALESCE(
           (
-            SELECT agent_id FROM extraction_checkpoints
-            WHERE agent_id > walk.agentId ORDER BY agent_id LIMIT 1
+            SELECT source_id FROM extraction_checkpoints
+            WHERE source_kind = 'agent' AND source_id > walk.agentId
+            ORDER BY source_id LIMIT 1
           ),
           '~'
         ),

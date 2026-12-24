@@ -104,6 +104,12 @@ export function jobPrompt(job: MemoryJob): string {
         `Candidate: ${quote(job.content)}`,
       ].join('\n')
     case 'extract':
+      if ('sourceKind' in job) {
+        return [
+          `Job: extract, from workspace ${job.sourceWorkspaceId}, entries after ${job.afterEntry}.`,
+          'Call read_entries to page through the entries. Workspace record curation is staged in this layer: do not write, supersede, or invalidate records. When the last page is done, call finish_extraction with the last entry ID you read.',
+        ].join('\n')
+      }
       return [
         `Job: extract, from agent ${job.sourceAgentId}, entries after ${job.afterEntry}.`,
         'Call read_entries to page through the entries. Compare against active memories citing each page as well as search results. Skip equivalent claims already saved, not the whole entry. For each lasting fact, instruction, event, or task, cite the entries it rests on and write, supersede, or skip it. Keep only what the cited entries support.',

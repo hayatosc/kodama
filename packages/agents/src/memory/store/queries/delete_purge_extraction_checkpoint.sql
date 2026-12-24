@@ -1,1 +1,1 @@
-DELETE FROM extraction_checkpoints WHERE agent_id = :agentId;
+DELETE FROM extraction_checkpoints WHERE source_kind = :sourceKind AND source_id = :sourceId;

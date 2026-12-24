@@ -1,6 +1,6 @@
 import { assume, gen, propTest, property } from '../testing/property.ts'
 import { expect, it } from 'vite-plus/test'
-import { jobId, parseMemoryJob } from './jobs.ts'
+import { jobId, parseMemoryJob, workspaceExtractionJobs } from './jobs.ts'
 import type { MemoryJob } from './jobs.ts'
 
 const agentId = gen.constantFrom(
@@ -78,3 +78,22 @@ propTest(
     expect(await jobId(a)).not.toBe(await jobId(b))
   }),
 )
+
+it('keeps workspace and agent extraction jobs distinct for the same id', async () => {
+  const id = '00000000-0000-7000-8000-000000000001'
+  const agent = parseMemoryJob({
+    kind: 'extract',
+    sourceAgentId: id,
+    afterEntry: 0,
+    throughEntry: 2,
+  })
+  const workspace = parseMemoryJob({
+    kind: 'extract',
+    sourceKind: 'workspace',
+    sourceWorkspaceId: id,
+    afterEntry: 0,
+    throughEntry: 2,
+  })
+  expect(workspaceExtractionJobs(id, 0, 2)).toEqual([workspace])
+  expect(await jobId(workspace)).not.toBe(await jobId(agent))
+})

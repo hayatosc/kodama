@@ -10,6 +10,7 @@ import {
 } from '../../testing/test-db.repository.ts'
 import { openLocalDb } from './local.ts'
 import {
+  declineJobsOf,
   nextJob,
   retryJob,
   STARVATION_LIMIT_MS,
@@ -83,5 +84,25 @@ describe('nextJob', () => {
       startJob(local, running)
       expect(nextJob(local, now + 60_000)?.jobId).toBe(later.jobId)
     })
+  })
+})
+
+it('declines agent jobs without deleting workspace jobs that share the same id suffix', async () => {
+  await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+    const local = await openLocalDb(state.storage)
+    const roomId = uuidv7()
+    const agent = await storeJob(
+      local,
+      { kind: 'extract', sourceAgentId: roomId, afterEntry: 0 },
+      undefined,
+    )
+    const room = await storeJob(
+      local,
+      { kind: 'extract', sourceKind: 'workspace', sourceWorkspaceId: roomId, afterEntry: 0 },
+      undefined,
+    )
+    expect(declineJobsOf(local, roomId)).toBe(1)
+    expect(nextJob(local, Date.now())?.jobId).toBe(room.jobId)
+    expect(agent.jobId).not.toBe(room.jobId)
   })
 })

@@ -3,6 +3,7 @@ import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import type {
   ChangeWorkspaceMembersInput,
+  WorkspaceExtractionPage,
   InitializeWorkspaceInput,
   MarkWorkspaceReadInput,
   RetryWorkspaceTurnInput,
@@ -577,6 +578,7 @@ export function sendWorkspaceMessage(
         ),
         now: input.createdAt,
       })
+      markWorkspaceExtractionPending(db, state.workspaceId, message.seq, input.createdAt + 5000)
       bumpRevision(db)
       return {
         message,
@@ -604,6 +606,7 @@ export function sendWorkspaceMessage(
       if (turnRow === null) throw new Error('workspace_turn_insert_failed')
       turns.push(parseTurn(turnRow))
     }
+    markWorkspaceExtractionPending(db, state.workspaceId, message.seq, input.createdAt + 5000)
     bumpRevision(db)
     return {
       message,
@@ -896,6 +899,10 @@ export function completeWorkspaceTurn(
       resultMessageId: message.messageId,
     })
     if (completedRow === null) throw new Error('workspace_turn_complete_failed')
+    const workspace = workspaceState(db)
+    if (workspace !== undefined) {
+      extendWorkspaceExtractionPending(db, workspace.workspaceId, message.seq)
+    }
     bumpRevision(db)
     return { message, turn: parseTurn(completedRow) }
   })
@@ -1209,4 +1216,91 @@ export function declineWorkspaceTurn(
   if (row === null) return undefined
   bumpRevision(db)
   return parseTurn(row)
+}
+
+export function readWorkspaceExtractionEntries(
+  db: LocalDb,
+  request: { after: number; limit: number; throughEntry?: number },
+): WorkspaceExtractionPage {
+  const state = workspaceState(db)
+  if (state === undefined) return { entries: [], through: request.after, end: true }
+  const limit = Math.min(Math.max(1, request.limit), 200)
+  const through = Math.min(request.throughEntry ?? state.lastMessageSeq, state.lastMessageSeq)
+  const rows = queries.listWorkspaceMessagesAfter.runSync(db.sql, {
+    afterSeq: request.after,
+    throughSeq: through,
+    limit,
+  })
+  const entries = rows.map((row) => {
+    const message = parseMessage(row)
+    const mentions = message.mentions
+    const actorKind = message.actorKind === 'agent' ? ('agent' as const) : ('operator' as const)
+    const meta: string[] = [
+      actorKind === 'agent' ? `agent=${message.actorAgentId ?? ''}` : 'operator',
+    ]
+    if (mentions.length > 0) meta.push(`mentions=${mentions.join(',')}`)
+    if (message.everyone) meta.push('everyone')
+    if (message.replyToMessageId !== null) meta.push(`replyTo=${message.replyToMessageId}`)
+    return {
+      id: message.seq,
+      role: actorKind === 'agent' ? ('peer' as const) : ('user' as const),
+      text: `[${meta.join(' ')}] ${message.content}`,
+      source: {
+        actorKind,
+        actorAgentId: message.actorAgentId,
+        mentions,
+        everyone: message.everyone,
+        replyToMessageId: message.replyToMessageId,
+      },
+    }
+  })
+  const lastSeq = rows.at(-1)?.seq ?? request.after
+  const end = rows.length < limit || lastSeq >= through
+  return { entries, through: end ? Math.max(request.after, through) : lastSeq, end }
+}
+
+export function markWorkspaceExtractionPending(
+  db: LocalDb,
+  workspaceId: string,
+  through: number,
+  flushAfter: number,
+): { pendingThrough: number; enqueuedThrough: number; flushAfter: number } {
+  const row = queries.markWorkspaceExtractionPending.runSync(db.sql, {
+    workspaceId,
+    through,
+    flushAfter,
+  })
+  if (row === null) throw new Error('workspace_extraction_mark_failed')
+  return row
+}
+
+export function extendWorkspaceExtractionPending(
+  db: LocalDb,
+  workspaceId: string,
+  through: number,
+): { pendingThrough: number; enqueuedThrough: number; flushAfter: number } | undefined {
+  return (
+    queries.extendWorkspaceExtractionPending.runSync(db.sql, { workspaceId, through }) ?? undefined
+  )
+}
+
+export function workspaceExtractionState(
+  db: LocalDb,
+  workspaceId: string,
+): { pendingThrough: number; enqueuedThrough: number; flushAfter: number } {
+  return (
+    queries.getWorkspaceExtraction.runSync(db.sql, { workspaceId }) ?? {
+      pendingThrough: 0,
+      enqueuedThrough: 0,
+      flushAfter: 0,
+    }
+  )
+}
+
+export function setWorkspaceExtractionEnqueued(
+  db: LocalDb,
+  workspaceId: string,
+  through: number,
+): void {
+  queries.setWorkspaceExtractionEnqueued.runSync(db.sql, { workspaceId, through })
 }

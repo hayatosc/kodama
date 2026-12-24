@@ -7,6 +7,7 @@ import { appliedResult } from './statements.repository.ts'
 import { applyOperation } from './records.service.ts'
 import type { NewRecord } from './records.service.ts'
 import { memoryDb } from './db.ts'
+import { extractionCheckpoint, findExtractionCheckpointRow } from './checkpoint.repository.ts'
 import type { Scope } from './db.ts'
 import {
   findMemoryRecordById,
@@ -371,5 +372,39 @@ describe('checking operations', () => {
 
     expect(result).toMatchObject({ status: 'conflict', reason: 'target_changed' })
     expect(await revision(id)).toBe(1)
+  })
+})
+
+it('stores workspace source identity and separate checkpoints', async () => {
+  const id = uuidv7()
+  const record: NewRecord = {
+    scope: `workspace:${id}`,
+    kind: 'fact',
+    content: 'Exclude enterprise-only products in this comparison.',
+    origin: 'extraction',
+    sourceKind: 'workspace',
+    sourceAgentId: id,
+    sourceMeta: JSON.stringify({ actorKind: 'operator', mentions: [] }),
+    sourceEntries: { from: 1, to: 1 },
+    observedAt: NOW,
+  }
+  const result = await applyOperation(db, context(uuidv7()), { type: 'write', record })
+  if (result.status !== 'applied') throw new Error(`write failed: ${result.status}`)
+  expect(await findMemoryRecordById(db, result.recordId)).toMatchObject({
+    sourceKind: 'workspace',
+    sourceAgentId: id,
+    sourceMeta: JSON.stringify({ actorKind: 'operator', mentions: [] }),
+  })
+  await applyOperation(db, context(uuidv7()), {
+    type: 'checkpoint',
+    sourceKind: 'workspace',
+    agentId: id,
+    lastEntryId: 7,
+  })
+  expect(await extractionCheckpoint(db, id)).toBe(0)
+  expect(await findExtractionCheckpointRow(db, id, 'workspace')).toMatchObject({
+    sourceKind: 'workspace',
+    sourceId: id,
+    lastEntryId: 7,
   })
 })

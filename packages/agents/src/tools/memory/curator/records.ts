@@ -1,8 +1,15 @@
 import { arr, bool, int, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolRegistration, ToolExecutionApi } from '@earendil-works/pi-durable'
-import { agentScope, memoryDb, readableScopes, RECORD_KINDS } from '../../../memory/store/db.ts'
+import {
+  agentScope,
+  memoryDb,
+  readableScopes,
+  workspaceScope,
+  RECORD_KINDS,
+} from '../../../memory/store/db.ts'
 import { promptRecords } from '../../../memory/store/records.repository.ts'
+import { extractSourceId, isWorkspaceExtract } from '../../../memory/jobs.ts'
 import type { MemoryJob } from '../../../memory/jobs.ts'
 import type { SearchOptions } from '../../../memory/store/search.service.ts'
 import { searchMemory } from '../../../memory/store/search.service.ts'
@@ -31,6 +38,10 @@ async function searchVisibility(
   if (job.kind === 'consolidate') {
     return { scopes: job.scope === 'shared:global' ? [job.scope] : [job.scope, 'shared:global'] }
   }
+  if (isWorkspaceExtract(job)) {
+    const id = job.sourceWorkspaceId
+    return { scopes: [workspaceScope(id)], forAgent: id }
+  }
   using config = await deps.env.AGENTS.getByName(job.sourceAgentId).getConfig()
   return {
     scopes: readableScopes(job.sourceAgentId, config.sharedSpaces),
@@ -57,14 +68,12 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
       if (job.kind === 'consolidate') return text(formatRecords(records))
       // Translations need not share a single search term. Include a bounded
       // comparison set without changing user-facing search or counting uses.
-      const local = await promptRecords(
-        db,
-        job.sourceAgentId,
-        [agentScope(job.sourceAgentId)],
-        visibility.scopes,
-        10,
-        RECORD_KINDS,
-      )
+      const sourceId = job.kind === 'extract' ? extractSourceId(job) : ''
+      const ownScope =
+        job.kind === 'extract' && isWorkspaceExtract(job)
+          ? workspaceScope(sourceId)
+          : agentScope(sourceId)
+      const local = await promptRecords(db, sourceId, [ownScope], visibility.scopes, 10, RECORD_KINDS)
       const others = local.filter((row) => !records.some((hit) => hit.id === row.id))
       if (!others.length) return text(formatRecords(records))
       return text(

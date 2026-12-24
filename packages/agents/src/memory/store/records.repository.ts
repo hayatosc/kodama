@@ -104,7 +104,9 @@ export function insertMemoryRecordStatement(
     content: string
     searchVersion: number
     origin: string
+    sourceKind?: string
     sourceAgentId: string
+    sourceMetaJson?: string | null
     sourceEntryFrom: number | null
     sourceEntryTo: number | null
     runId: string
@@ -116,7 +118,11 @@ export function insertMemoryRecordStatement(
     updatedAt: number
   },
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.insertMemoryRecord, params)
+  return prepareQuery(db, queries.insertMemoryRecord, {
+    ...params,
+    sourceKind: params.sourceKind ?? 'agent',
+    sourceMetaJson: params.sourceMetaJson ?? null,
+  })
 }
 
 export function updateMemoryRecordImportanceStatement(

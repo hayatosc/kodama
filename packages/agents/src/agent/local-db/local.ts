@@ -15,6 +15,7 @@ import m0013 from '../../../sql/durable-object/migrations/0013_workspace_partial
 import m0014 from '../../../sql/durable-object/migrations/0014_workspace_rounds.sql?raw'
 import m0016 from '../../../sql/durable-object/migrations/0016_workspace_turn_roles.sql?raw'
 import m0017 from '../../../sql/durable-object/migrations/0017_workspace_routing.sql?raw'
+import m0018 from '../../../sql/durable-object/migrations/0018_workspace_extraction.sql?raw'
 
 export type LocalDb = DurableObjectStorage
 
@@ -36,6 +37,7 @@ export const localMigrations = [
   { name: '0014_workspace_rounds.sql', sql: m0014 },
   { name: '0016_workspace_turn_roles.sql', sql: m0016 },
   { name: '0017_workspace_routing.sql', sql: m0017 },
+  { name: '0018_workspace_extraction.sql', sql: m0018 },
 ] as const
 
 export const LOCAL_MIGRATIONS_TABLE = '_kodama_migrations'
