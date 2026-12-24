@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers'
 import type { AgentEnv } from '../../env.ts'
 import { projectWorkspaceDirectory } from '../../control-plane/workspace.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
-import { listRegistryAgents } from '../../control-plane/registry.repository.ts'
+import { listAgentStatuses } from '../../control-plane/consistency.repository.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { openLocalDb } from '../local-db/local.ts'
@@ -152,9 +152,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     else if (replyTargetAgentId !== null) targetAgentIds = [replyTargetAgentId]
     else {
       const active = new Set(
-        (
-          await listRegistryAgents(this.env.MANAGEMENT_DB, { kind: 'working', status: 'active' })
-        ).map((agent) => agent.agentId),
+        (await listAgentStatuses(this.env.MANAGEMENT_DB, state.memberIds))
+          .filter((row) => row.status === 'active')
+          .map((row) => row.agentId),
       )
       const eligible = state.memberIds.filter((agentId) => active.has(agentId))
       if (eligible.length === 1) {

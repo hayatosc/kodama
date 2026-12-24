@@ -418,6 +418,9 @@ export function sendWorkspaceMessage(
   return db.transactionSync(() => {
     const replayed = sendReplay(db, input.requestId, input.payloadHash)
     if (replayed !== undefined) return replayed
+    if (queries.getWorkspaceRequest.runSync(db.sql, { requestId: input.requestId }) !== null) {
+      throw new TypeError('Request ID already used for a different workspace edit')
+    }
     const state = workspaceSnapshot(db)
     assertActive(state)
     for (const agentId of input.targetAgentIds) {
@@ -440,6 +443,12 @@ export function sendWorkspaceMessage(
       createdAt: input.createdAt,
     })
     if (messageRow === null) throw new Error('workspace_message_insert_failed')
+    queries.insertWorkspaceRequest.runSync(db.sql, {
+      requestId: input.requestId,
+      kind: 'send',
+      payloadHash: input.payloadHash,
+      createdAt: input.createdAt,
+    })
     const message = parseMessage(messageRow)
     const turns: WorkspaceTurnRecord[] = []
     for (const [index, agentId] of input.targetAgentIds.entries()) {

@@ -419,6 +419,27 @@ describe('workspace messages and turns RPC', () => {
       mentions: [],
     })
     expect(unaddressed.message.seq).toBe(1)
+    expect(
+      await rejection(
+        exports.default.updateWorkspace(workspace.workspaceId, {
+          requestId: 'send-unaddressed',
+          name: 'No',
+        }),
+      ),
+    ).toMatch(/Request ID already used for a different workspace edit/)
+    await exports.default.updateWorkspace(workspace.workspaceId, {
+      requestId: 'update-shared',
+      instructions: 'Keep',
+    })
+    expect(
+      await rejection(
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: 'update-shared',
+          content: `Please check @${first}`,
+          mentions: [first],
+        }),
+      ),
+    ).toMatch(/Request ID already used for a different workspace edit/)
 
     const addressed = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: 'send-addressed',
