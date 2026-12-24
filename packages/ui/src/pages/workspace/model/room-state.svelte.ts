@@ -7,6 +7,17 @@ import type {
   WorkspaceView,
 } from '@kodama/agents/protocol'
 
+function oldestContiguousSeq(messages: readonly WorkspaceMessageView[]): number | undefined {
+  let boundary = messages.at(-1)?.seq
+  if (boundary === undefined) return undefined
+  for (let index = messages.length - 2; index >= 0; index--) {
+    const message = messages[index]
+    if (message === undefined || message.seq !== boundary - 1) break
+    boundary = message.seq
+  }
+  return boundary
+}
+
 function upsertMessage(
   messages: WorkspaceMessageView[],
   message: WorkspaceMessageView,
@@ -195,7 +206,7 @@ export function createWorkspaceRoomState(
   async function loadOlder(): Promise<void> {
     const id = workspaceId
     if (id === undefined || loadingOlder || messages.length === 0) return
-    const before = messages[0]?.seq
+    const before = oldestContiguousSeq(messages)
     if (before === undefined || before <= 1) return
     loadingOlder = true
     try {
