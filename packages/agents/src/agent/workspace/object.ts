@@ -967,7 +967,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (agentId !== undefined) {
       if (!eligible.includes(agentId)) return false
       if (!evidence.mentions.includes(agentId)) {
-        if (evidence.mentions.length > 0) return false
+        if (evidence.mentions.length > 0 || evidence.everyone) return false
         const replyId = evidence.replyToMessageId
         if (replyId === null) return false
         const target = workspaceMessageById(db, replyId)
