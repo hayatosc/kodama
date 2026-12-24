@@ -698,7 +698,11 @@
   />
 {:else if registry.current && !mainAgentId}
   <WorkspaceEmptyStates
-    mode="onboarding"
+    mode={
+      summaries.some((agent) => agent.kind === 'working' && isListed(agent))
+        ? 'choose-main'
+        : 'onboarding'
+    }
     missingProviders={firstAgent.current}
     seedError={Boolean(firstAgent.error)}
     {creatingFirst}
@@ -706,6 +710,7 @@
     onretryseed={() => void seedReads.refresh()}
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
+    onopenmain={() => void openSettings({ section: 'agents' })}
   />
 {:else if !registry.current}
   <WorkspaceEmptyStates

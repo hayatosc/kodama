@@ -83,8 +83,31 @@ const MOCK_PRESETS: AgentPresetSummary[] = [
   },
 ]
 
-export const adminAgents = fn(() =>
-  read('adminAgents', () => scenario.agents.map(({ agentId }) => agentOf(agentId))),
+export const adminAgents = fn((): Read<AgentSummary[]> =>
+  read('adminAgents', () => {
+    const mainId = scenario.agents[0]?.agentId
+    return scenario.agents.map(({ agentId }) => ({
+      ...agentOf(agentId),
+      main: agentId === mainId,
+      ...(agentId === mainId ? { mainGeneration: 1 } : {}),
+    }))
+  }),
+)
+
+export const mainAgentState = fn(() =>
+  read('mainAgentState', () => ({
+    ...(scenario.agents[0] === undefined ? {} : { agentId: scenario.agents[0].agentId }),
+    generation: 1,
+    updatedAt: now.getTime(),
+  })),
+)
+
+export const setMainAgent = fn(
+  async (request: { agentId: string; expectedAgentId?: string; expectedGeneration: number }) => ({
+    agentId: request.agentId,
+    generation: request.expectedGeneration + 1,
+    updatedAt: now.getTime(),
+  }),
 )
 
 export const agentPresets = fn(() => read('agentPresets', () => MOCK_PRESETS))

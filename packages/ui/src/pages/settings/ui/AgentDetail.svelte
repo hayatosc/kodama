@@ -84,6 +84,14 @@
     ),
   )
 
+  const canMakeMain = $derived(
+    !isMain &&
+      agent?.kind === 'working' &&
+      agent.status === 'active' &&
+      mainState.current !== undefined &&
+      mainState.error === undefined,
+  )
+
   const config = $derived(loaded.error ? undefined : loaded.current?.config)
   let opened: Record<string, number> = $state({})
   let confirmReload = $state(false)
@@ -162,6 +170,7 @@
           }),
       )
       if (receipt) await onchanged(target)
+      else await readAgain(mainState)
     } finally {
       mainSaving = false
     }

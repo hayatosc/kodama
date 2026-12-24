@@ -26,7 +26,6 @@ import {
   ensureMainAgent,
   isMainAgent,
   mainAgentState,
-  resolveMainAgent,
   setMainAgent,
 } from '../main-agent.repository.ts'
 import {
@@ -274,8 +273,8 @@ export async function listAgents(
   call: ManagementCall,
   filter: { kind?: AgentRow['kind']; status?: AgentStatus },
 ): Promise<AgentSummary[]> {
-  const main = await resolveMainAgent(call.db, call.now)
   const state = await mainAgentState(call.db, call.now)
+  const main = state.agentId
   return (await listAgentRows(call.db, filter)).map((row) => ({
     ...summaryOf(row),
     main: row.agentId === main,
