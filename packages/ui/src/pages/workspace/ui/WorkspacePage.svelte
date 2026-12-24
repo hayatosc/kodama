@@ -37,6 +37,7 @@
     saveSettings,
     workspace,
   } from '../api/workspace.remote.js'
+  import { resolveAgentRoute } from '../model/agent-route.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
   import {
     isSavable,
@@ -185,9 +186,15 @@
   const routeAgentFound = $derived(
     routeAgentId !== undefined && rows.some((row) => row.agentId === routeAgentId),
   )
-  const agentNotFound = $derived(
-    Boolean(registry.current && routeAgentId !== undefined && !routeAgentFound),
+  const agentRoute = $derived(
+    resolveAgentRoute({
+      registryLoaded: Boolean(registry.current),
+      routeAgentId,
+      routeAgentFound,
+      mainAgentId,
+    }),
   )
+  const agentNotFound = $derived(agentRoute.notFound)
   const currentAgentId = $derived(
     routeWorkspaceId !== undefined
       ? undefined
