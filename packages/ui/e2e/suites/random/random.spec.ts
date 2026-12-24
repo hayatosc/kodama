@@ -51,6 +51,7 @@ interface Sent {
   answered: boolean
   interrupted: boolean
   cutOff?: boolean
+  halted?: boolean
 }
 
 const runningOps = {
@@ -143,7 +144,11 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
       }
 
       const markCutOff = () => {
-        for (const entry of sent) if (!entry.placed) entry.cutOff = true
+        for (const entry of sent) {
+          if (entry.placed) continue
+          entry.cutOff = true
+          entry.halted = true
+        }
       }
 
       const checkInvariants = async (where: string): Promise<void> => {
@@ -436,7 +441,14 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
               timeout: 60_000,
             })
             .toBe(1)
-          if ((await row.count()) === 0) continue
+          if ((await row.count()) === 0) {
+            if (entry.halted) {
+              await settle('halted')
+              await refreshAnswered()
+              entry.interrupted = !entry.answered
+            }
+            continue
+          }
           log(`resend ${entry.marker}`)
           await row.getByRole('button', { name: '再送' }).click()
           await expect(row).toHaveCount(0)
