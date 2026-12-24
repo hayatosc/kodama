@@ -165,6 +165,16 @@ describe('workspace discovery service', () => {
       })
       created.push(workspace.workspaceId)
     }
+    const firstPage = await discoverWorkspaces(env, management, { limit: 20 })
+    expect(firstPage.workspaces.length).toBeLessThan(20)
+    const deferredId = created.find(
+      (workspaceId) => !firstPage.workspaces.some((item) => item.workspaceId === workspaceId),
+    )
+    if (deferredId === undefined) throw new Error('Missing deferred workspace')
+    await management
+      .prepare('UPDATE workspaces SET instructions = ? WHERE workspace_id = ?')
+      .bind('legacy-stale-instructions', deferredId)
+      .run()
     const seen = new Set<string>()
     const pageSizes: number[] = []
     let cursor: string | undefined
@@ -177,6 +187,14 @@ describe('workspace discovery service', () => {
         128 * 1024,
       )
       pageSizes.push(page.workspaces.length)
+      if (pageIndex === 0) {
+        expect(page.workspaces.some((item) => item.workspaceId === deferredId)).toBe(false)
+        const deferred = await management
+          .prepare('SELECT instructions FROM workspaces WHERE workspace_id = ?')
+          .bind(deferredId)
+          .first<{ instructions: string }>()
+        expect(deferred?.instructions).toBe('legacy-stale-instructions')
+      }
       for (const item of page.workspaces) {
         expect(seen.has(item.workspaceId)).toBe(false)
         seen.add(item.workspaceId)
@@ -187,5 +205,33 @@ describe('workspace discovery service', () => {
     expect(pageSizes[0]).toBeLessThan(20)
     expect(pageSizes.length).toBeGreaterThan(1)
     for (const workspaceId of created) expect(seen.has(workspaceId)).toBe(true)
+    const repaired = await management
+      .prepare('SELECT instructions FROM workspaces WHERE workspace_id = ?')
+      .bind(deferredId)
+      .first<{ instructions: string }>()
+    expect(repaired?.instructions).toBe(goals)
   }, 120_000)
+
+  it('omits a continuation cursor when only a filtered legacy final row remains', async () => {
+    const legacy = await exports.default.createWorkspace({
+      requestId: 'legacy-filtered-first',
+      name: '別名の古い部屋',
+      instructions: '一致しない目標',
+      memberIds: [await newAgentId()],
+    })
+    const match = await exports.default.createWorkspace({
+      requestId: 'legacy-filtered-match',
+      name: '該当する部屋',
+      instructions: '該当する目標',
+      memberIds: [await newAgentId()],
+    })
+    await management
+      .prepare('UPDATE workspaces SET name = ?, instructions = ? WHERE workspace_id = ?')
+      .bind('該当レガシー', '該当レガシー', legacy.workspaceId)
+      .run()
+    const page = await discoverWorkspaces(env, management, { query: '該当', limit: 10 })
+    expect(page.workspaces.map((item) => item.workspaceId)).toEqual([match.workspaceId])
+    expect(page.nextCursor).toBeUndefined()
+    expect(page.workspaces.some((item) => item.workspaceId === legacy.workspaceId)).toBe(false)
+  })
 })

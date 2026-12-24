@@ -1,5 +1,5 @@
 import type { AgentEnv } from '../../env.ts'
-import type { WorkspaceHistoryState } from '../../agent/workspace/types.ts'
+import type { WorkspaceHistoryState, WorkspaceState } from '../../agent/workspace/types.ts'
 import type { WorkspaceAgentMap } from '../../agent/workspace/views.ts'
 import { workspaceViewOf } from '../../agent/workspace/views.ts'
 import { memoryDb } from '../../memory/store/db.ts'
@@ -148,45 +148,63 @@ export async function discoverWorkspaces(
   const memberIds = [...new Set(pageRows.flatMap((row) => row.memberIds))]
   const agents = await agentDirectory(db, memberIds)
   const workspaces = await Promise.all(
-    pageRows.map(async (row): Promise<WorkspaceDiscoveryItem | undefined> => {
-      const stub = env.AGENTS.getByName(row.objectName)
-      try {
-        const state = await stub.workspaceState()
-        if (rowFreshness(row, state) === 'stale') await projectWorkspaceDirectory(db, state)
-        if (query.query !== undefined && !matchesQuery(state.name, state.instructions, query.query))
-          return undefined
-        const view = workspaceViewOf(state, agents)
-        return {
-          workspaceId: view.workspaceId,
-          name: view.name,
-          status: view.status,
-          goals: view.instructions.slice(0, MAX_GOAL),
-          members: view.members,
-          createdAt: view.createdAt,
-          updatedAt: view.updatedAt,
-          working: view.working,
-          lastMessageSeq: view.lastMessageSeq,
-          link: workspaceLink(view.workspaceId),
-          freshness: 'fresh',
+    pageRows.map(
+      async (
+        row,
+      ): Promise<
+        | {
+            item: WorkspaceDiscoveryItem
+            repair?: WorkspaceState
+          }
+        | undefined
+      > => {
+        const stub = env.AGENTS.getByName(row.objectName)
+        try {
+          const state = await stub.workspaceDiscoveryState()
+          const repair = rowFreshness(row, state) === 'stale' ? state : undefined
+          if (
+            query.query !== undefined &&
+            !matchesQuery(state.name, state.instructions, query.query)
+          )
+            return undefined
+          const view = workspaceViewOf(state, agents)
+          return {
+            item: {
+              workspaceId: view.workspaceId,
+              name: view.name,
+              status: view.status,
+              goals: view.instructions.slice(0, MAX_GOAL),
+              members: view.members,
+              createdAt: view.createdAt,
+              updatedAt: view.updatedAt,
+              working: view.working,
+              lastMessageSeq: view.lastMessageSeq,
+              link: workspaceLink(view.workspaceId),
+              freshness: 'fresh',
+            },
+            ...(repair === undefined ? {} : { repair }),
+          }
+        } catch {
+          if (query.query !== undefined && !matchesQuery(row.name, row.instructions, query.query))
+            return undefined
+          return {
+            item: {
+              workspaceId: row.workspaceId,
+              name: row.name,
+              status: workspaceStatusOf(row),
+              goals: row.instructions.slice(0, MAX_GOAL),
+              members: workspaceMemberFallback(row, agents),
+              createdAt: row.createdAt,
+              updatedAt: row.updatedAt,
+              working: row.activeTurnCount > 0,
+              lastMessageSeq: row.lastMessageSeq,
+              link: workspaceLink(row.workspaceId),
+              freshness: 'unavailable',
+            },
+          }
         }
-      } catch {
-        if (query.query !== undefined && !matchesQuery(row.name, row.instructions, query.query))
-          return undefined
-        return {
-          workspaceId: row.workspaceId,
-          name: row.name,
-          status: workspaceStatusOf(row),
-          goals: row.instructions.slice(0, MAX_GOAL),
-          members: workspaceMemberFallback(row, agents),
-          createdAt: row.createdAt,
-          updatedAt: row.updatedAt,
-          working: row.activeTurnCount > 0,
-          lastMessageSeq: row.lastMessageSeq,
-          link: workspaceLink(row.workspaceId),
-          freshness: 'unavailable',
-        }
-      }
-    }),
+      },
+    ),
   )
   const hasMoreRows = rows.length > limit
   const included: WorkspaceDiscoveryItem[] = []
@@ -194,12 +212,12 @@ export async function discoverWorkspaces(
   let stoppedEarly = false
   for (let index = 0; index < pageRows.length; index++) {
     const row = pageRows[index]
-    const item = workspaces[index]
+    const entry = workspaces[index]
     if (row === undefined) continue
-    if (item === undefined) continue
+    if (entry === undefined) continue
     const hasFollowingRows = index < pageRows.length - 1 || hasMoreRows
     const candidate = {
-      workspaces: [...included, item],
+      workspaces: [...included, entry.item],
       ...(hasFollowingRows ? { nextCursor: encodeCursor(row.updatedAt, row.workspaceId) } : {}),
     }
     if (
@@ -209,7 +227,8 @@ export async function discoverWorkspaces(
       stoppedEarly = true
       break
     }
-    included.push(item)
+    if (entry.repair !== undefined) await projectWorkspaceDirectory(db, entry.repair)
+    included.push(entry.item)
     lastIncludedRow = row
   }
   if (included.length === 0) {
@@ -224,10 +243,7 @@ export async function discoverWorkspaces(
     }
     return { workspaces: [] }
   }
-  const moreAfterLast =
-    stoppedEarly ||
-    hasMoreRows ||
-    (lastIncludedRow !== undefined && pageRows[pageRows.length - 1] !== lastIncludedRow)
+  const moreAfterLast = stoppedEarly || hasMoreRows
   return {
     workspaces: included,
     ...(moreAfterLast && lastIncludedRow !== undefined
