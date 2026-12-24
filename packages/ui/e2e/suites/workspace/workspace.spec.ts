@@ -219,6 +219,74 @@ test.describe.serial('Workspace acceptance', () => {
     }
   })
 
+  test('does not hold explicit sends for a pending participation save and waits for automatic routing', async () => {
+    test.setTimeout(300_000)
+    const heading = page.getByRole('heading', { name: workspaceName, level: 1 })
+    if (!(await heading.isVisible().catch(() => false))) {
+      await page
+        .getByRole('link', { name: new RegExp(workspaceName) })
+        .first()
+        .click()
+      await expect(heading).toBeVisible({ timeout: 60_000 })
+    }
+    const membersPanel = page.getByRole('complementary')
+    const reviewerStyle = membersPanel.getByLabel('reviewer の参加スタイル')
+    const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
+    let release: () => void = () => {}
+    let gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let pendingSaves = 0
+    let completedSaves = 0
+    let sendRequests = 0
+    const onRequest = (request: { url(): string }) => {
+      if (request.url().includes('/sendWorkspaceMessage')) sendRequests += 1
+    }
+    page.on('request', onRequest)
+    await page.route(/setWorkspaceMemberParticipation/, async (route) => {
+      pendingSaves += 1
+      await gate
+      await route.continue()
+      completedSaves += 1
+    })
+    try {
+      await reviewerStyle.selectOption('proactive')
+      await expect.poll(() => pendingSaves, { timeout: 15_000 }).toBeGreaterThan(0)
+      await sendMessage(page, '保存中でも明示宛先に届きます', 'research')
+      await expect(page.getByText('保存中でも明示宛先に届きます').first()).toBeVisible({
+        timeout: 30_000,
+      })
+      release()
+      await expect.poll(() => completedSaves, { timeout: 15_000 }).toBe(1)
+      await waitIdle(page)
+
+      gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      pendingSaves = 0
+      completedSaves = 0
+      await reviewerStyle.selectOption('normal')
+      await expect.poll(() => pendingSaves, { timeout: 15_000 }).toBeGreaterThan(0)
+      const researchChip = page.getByRole('button', { name: 'research', exact: true })
+      if ((await researchChip.getAttribute('aria-pressed')) === 'true') await researchChip.click()
+      const before = sendRequests
+      await composer.fill('参加スタイル保存後に自動振り分けされます')
+      await page.getByRole('button', { name: '送信', exact: true }).click()
+      await expect.poll(() => sendRequests, { timeout: 500 }).toBe(before)
+      release()
+      await expect(page.getByText('参加スタイル保存後に自動振り分けされます').first()).toBeVisible({
+        timeout: 30_000,
+      })
+      await expect.poll(() => completedSaves, { timeout: 15_000 }).toBe(1)
+      await waitIdle(page)
+    } finally {
+      release()
+      page.off('request', onRequest)
+      await page.unroute(/setWorkspaceMemberParticipation/).catch(() => {})
+      await fakeControl({ reset: true }).catch(() => {})
+    }
+  })
+
   test('keeps destination and draft consistent and sends once from the picker', async () => {
     test.setTimeout(300_000)
     const membersPanel = page.getByRole('complementary')
