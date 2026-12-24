@@ -166,18 +166,24 @@ function transcriptMessages(
   model: Model<Api>,
   transcript: readonly WorkspaceReplyMessage[],
 ): Message[] {
+  const trigger = transcript.findLast((message) => message.trigger === true)
+  let characters = trigger?.content.length ?? 0
   const selected: WorkspaceReplyMessage[] = []
-  let characters = 0
   for (let index = transcript.length - 1; index >= 0; index--) {
     const message = transcript[index]
-    if (message === undefined) continue
-    if (selected.length > 0 && characters + message.content.length > TRANSCRIPT_CHAR_LIMIT) break
+    if (message === undefined || message === trigger) continue
+    const overBudget = characters + message.content.length > TRANSCRIPT_CHAR_LIMIT
+    if (trigger !== undefined ? overBudget : selected.length > 0 && overBudget) break
     selected.push(message)
     characters += message.content.length
   }
-  selected.reverse()
+  const keep = new Set<WorkspaceReplyMessage>([
+    ...selected,
+    ...(trigger === undefined ? [] : [trigger]),
+  ])
+  const ordered = transcript.filter((message) => keep.has(message))
   const now = Date.now()
-  return selected.map((message, index): Message => {
+  return ordered.map((message, index): Message => {
     if (message.role === 'user') {
       return { role: 'user', content: message.content, timestamp: now + index }
     }
