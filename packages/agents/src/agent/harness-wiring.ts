@@ -34,6 +34,12 @@ import { memoryDb } from '../memory/store/db.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import type { AgentSettings } from '../protocol.ts'
 import { statusTools } from '../tools/status.ts'
+import {
+  HandoffConfirmRequestSchema,
+  HandoffKeySchema,
+  HandoffProposalInputSchema,
+  parseInput,
+} from '../validation.ts'
 import { artifactReadResult } from '../tools/artifacts.ts'
 import type { createCodeExecutor } from '../tools/code/execute.ts'
 import type { ContactAgent } from '../tools/contact.ts'
@@ -446,20 +452,29 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
                 mainAgentId: initial.authority.mainAgentId,
                 mainGeneration: initial.authority.mainGeneration,
               },
-              call.input,
+              parseInput(HandoffProposalInputSchema, call.input),
             )
           : call.tool === 'confirm_handoff'
-            ? await confirmHandoff(callInput, call.input.handoffKey, {
-                ...(call.input.expectedRevision === undefined
-                  ? {}
-                  : { expectedRevision: call.input.expectedRevision }),
-                explicitInput: true,
-                authority: {
-                  sourceAgentId: initial.authority.sourceAgentId,
-                  sourceRequestId: initial.authority.sourceRequestId,
-                  sourceInputContent: initial.authority.sourceInputContent,
-                },
-              })
+            ? await (() => {
+                const request = parseInput(HandoffConfirmRequestSchema, {
+                  ...(call.input.expectedRevision === undefined
+                    ? {}
+                    : { expectedRevision: call.input.expectedRevision }),
+                  explicitInput: true,
+                })
+                return confirmHandoff(
+                  callInput,
+                  parseInput(HandoffKeySchema, call.input.handoffKey),
+                  {
+                    ...request,
+                    authority: {
+                      sourceAgentId: initial.authority.sourceAgentId,
+                      sourceRequestId: initial.authority.sourceRequestId,
+                      sourceInputContent: initial.authority.sourceInputContent,
+                    },
+                  },
+                )
+              })()
             : await handoffReceipts(
                 db,
                 initial.authority.sourceAgentId,

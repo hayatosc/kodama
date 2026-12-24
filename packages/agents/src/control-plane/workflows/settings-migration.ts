@@ -15,6 +15,7 @@ import {
 import { reconcileMemoryPreset } from './seed.service.ts'
 import { legacyDefaultTools } from '../config.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../../lib/workspace-discovery-tools.ts'
+import { HANDOFF_TOOLS } from '../../lib/handoff-tools.ts'
 
 const PAGE_SIZE = 20
 
@@ -51,12 +52,13 @@ async function migrateReadAsks(
   const legacySet = new Set(legacy)
   const legacyDefault =
     settings.tools.length === legacy.length && settings.tools.every((tool) => legacySet.has(tool))
-  const explicitDiscoveryPolicy = WORKSPACE_DISCOVERY_TOOLS.some((name) =>
+  const enabledTools = [...WORKSPACE_DISCOVERY_TOOLS, ...HANDOFF_TOOLS]
+  const explicitDiscoveryPolicy = enabledTools.some((name) =>
     Object.hasOwn(settings.toolPolicy ?? {}, name),
   )
   const missing =
     legacyDefault && !explicitDiscoveryPolicy
-      ? WORKSPACE_DISCOVERY_TOOLS.filter((name) => !settings.tools.includes(name))
+      ? enabledTools.filter((name) => !settings.tools.includes(name))
       : []
   if (!inherited.size && missing.length === 0) return
   const toolPolicy = { ...settings.toolPolicy }

@@ -107,6 +107,18 @@ describe('workspace handoff service', () => {
     expect(created?.memberIds).toEqual([other])
   })
 
+  it('does not auto-retry a proposed handoff', async () => {
+    const proposal = await exports.default.proposeHandoff(main, uuidv7(), {
+      action: 'open',
+      requestText: '開く',
+      workspaceIds: [destinationId],
+      selectedWorkspaceId: destinationId,
+    })
+    await expect(
+      Promise.resolve(exports.default.retryHandoff(proposal.handoffKey)),
+    ).rejects.toThrow('handoff_confirmation_required')
+  })
+
   it('prevents editing destination after a failed attempt and loses authority on reassignment', async () => {
     const requestId = uuidv7()
     const proposal = await exports.default.proposeHandoff(main, requestId, {

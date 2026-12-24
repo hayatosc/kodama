@@ -114,36 +114,40 @@ function explicitDirective(
   content: string,
   action: HandoffAction,
   destinationName: string | undefined,
+  requestText: string,
 ): boolean {
   if (destinationName === undefined) return false
   const text = content.trim()
   const name = destinationName
-  const open = [
-    `${name}を開いて`,
-    `${name}を開く`,
-    `${name}を表示して`,
-    `${name}を移動して`,
-    `open ${name}`,
+  if (action === 'open') {
+    return [
+      `${name}を開いて`,
+      `${name}を開く`,
+      `${name}を表示して`,
+      `${name}を移動して`,
+      `open ${name}`,
+    ].includes(text)
+  }
+  const prefixes = [
+    `${name}に送って：`,
+    `${name}に送って:`,
+    `${name}へ送って：`,
+    `${name}へ送って:`,
+    `send to ${name}:`,
   ]
-  const send = [
-    `${name}に送って`,
-    `${name}へ送って`,
-    `${name}に投稿して`,
-    `${name}に送信して`,
-    `${name}へ送信して`,
-    `send to ${name}`,
-  ]
-  return (action === 'open' ? open : send).includes(text)
+  const prefix = prefixes.find((item) => text.startsWith(item))
+  if (prefix === undefined) return false
+  return text.slice(prefix.length).trim() === requestText.trim()
 }
 
 async function revalidateNewWorkspace(
   db: ManagementDb,
   newWorkspace: HandoffNewWorkspace,
-  mainAgentId: string,
+  _mainAgentId: string,
 ): Promise<HandoffNewWorkspace> {
   return {
     ...newWorkspace,
-    memberIds: await eligibleMemberIds(db, [...new Set([mainAgentId, ...newWorkspace.memberIds])]),
+    memberIds: await eligibleMemberIds(db, newWorkspace.memberIds),
   }
 }
 
@@ -335,19 +339,11 @@ export async function retryHandoff(
   if (existing === undefined) throw new TypeError(`Unknown handoff: ${key}`)
   if (existing.state === 'opened' || existing.state === 'sent') return viewOf(existing)
   if (existing.state === 'proposed') throw new Error('handoff_confirmation_required')
-  if (existing.state === 'sending') return viewOf(existing)
   if (existing.state === 'dismissed') throw new Error('handoff_conflict')
   if (request.expectedRevision !== undefined && existing.revision !== request.expectedRevision) {
     throw new Error('handoff_conflict')
   }
   return executeHandoff(call, existing, {})
-}
-
-async function waitForCompletion(
-  db: ManagementDb,
-  key: string,
-): Promise<HandoffRecord | undefined> {
-  return getHandoff(db, key)
 }
 
 async function executeHandoff(
@@ -367,15 +363,7 @@ async function executeHandoff(
   if (options.expectedRevision !== undefined && record.revision !== options.expectedRevision) {
     throw new Error('handoff_conflict')
   }
-  if (record.state === 'sending') {
-    const settled = await waitForCompletion(call.db, record.handoffKey)
-    if (settled === undefined) throw new TypeError(`Unknown handoff: ${record.handoffKey}`)
-    if (settled.state === 'opened' || settled.state === 'sent') return viewOf(settled)
-    record = settled
-    if (options.expectedRevision !== undefined && record.revision !== options.expectedRevision) {
-      throw new Error('handoff_conflict')
-    }
-  }
+
   const active = await activeMainAgent(call.db, record.mainAgentId, call.now)
   if (active === undefined || active.generation !== record.mainGeneration) {
     throw new Error('handoff_authority_lost')
@@ -409,7 +397,12 @@ async function executeHandoff(
       record.newWorkspace !== undefined ||
       record.summary !== undefined ||
       (record.action === 'send' && record.requestText !== authority.sourceInputContent.trim()) ||
-      !explicitDirective(authority.sourceInputContent, record.action, destinationName)
+      !explicitDirective(
+        authority.sourceInputContent,
+        record.action,
+        destinationName,
+        record.requestText,
+      )
     ) {
       throw new Error('handoff_confirmation_required')
     }
@@ -427,14 +420,19 @@ async function executeHandoff(
     updatedAt: call.now,
   }
   if (record.error === undefined) delete sending.error
-  if (!(await updateHandoff(call.db, sending, record.revision))) {
-    const current = await waitForCompletion(call.db, record.handoffKey)
-    if (current !== undefined && (current.state === 'opened' || current.state === 'sent')) {
-      return viewOf(current)
+  if (record.state !== 'sending') {
+    if (!(await updateHandoff(call.db, sending, record.revision))) {
+      const current = await getHandoff(call.db, record.handoffKey)
+      if (
+        current !== undefined &&
+        (current.state === 'opened' || current.state === 'sent' || current.state === 'sending')
+      ) {
+        return viewOf(current)
+      }
+      throw new Error('handoff_conflict')
     }
-    throw new Error('handoff_conflict')
+    record = sending
   }
-  record = sending
   try {
     let workspaceId = record.resultWorkspaceId
     if (record.newWorkspace !== undefined) {
@@ -466,7 +464,11 @@ async function executeHandoff(
         updatedAt: call.now,
       }
       if (final.selectedWorkspaceId === undefined) delete final.selectedWorkspaceId
-      await updateHandoff(call.db, final, record.revision)
+      if (!(await updateHandoff(call.db, final, record.revision))) {
+        const current = await getHandoff(call.db, record.handoffKey)
+        if (current !== undefined) return viewOf(current)
+        throw new Error('handoff_conflict')
+      }
       return viewOf(final)
     }
     const sent = await sendWorkspaceMessage(call, workspaceId, {
@@ -485,7 +487,11 @@ async function executeHandoff(
       updatedAt: call.now,
     }
     if (final.selectedWorkspaceId === undefined) delete final.selectedWorkspaceId
-    await updateHandoff(call.db, final, record.revision)
+    if (!(await updateHandoff(call.db, final, record.revision))) {
+      const current = await getHandoff(call.db, record.handoffKey)
+      if (current !== undefined) return viewOf(current)
+      throw new Error('handoff_conflict')
+    }
     return viewOf(final)
   } catch (error) {
     const failed: HandoffRecord = {
