@@ -1,10 +1,6 @@
 import { sha256Hex } from '../lib/hash.ts'
 import type { AgentEnv } from '../env.ts'
-import { managementDb } from '../control-plane/db.ts'
-import { findWorkspaceById } from '../control-plane/workspace.repository.ts'
 import { workspaceObjectName } from '../lib/workspace-object-name.ts'
-import { currentSettingsByAgentIds } from '../control-plane/registry.repository.ts'
-import { parseStoredSettings } from '../control-plane/config.ts'
 import { parseEnum } from '../lib/reylo.ts'
 import {
   RECORD_KINDS,
@@ -13,10 +9,11 @@ import {
   parseMemoryRecord,
   parseScope,
 } from './store/db.ts'
-import type { MemoryRecord, RecordKind, Scope } from './store/db.ts'
+import type { MemoryRecord, Scope } from './store/db.ts'
 import { queries } from './store/queries/index.ts'
 import { applyOperation } from './store/records.service.ts'
 import { findMemoryRecordById } from './store/records.repository.ts'
+import { parseStoredResult } from './store/statements.repository.ts'
 import type { OperationContext } from './store/statements.repository.ts'
 import type { NewRecord } from './store/records.service.ts'
 import type {
@@ -27,30 +24,25 @@ import type {
   WorkspaceMemoryView,
 } from '../protocol.ts'
 
+function workspaceStub(env: AgentEnv, workspaceId: string) {
+  return env.AGENTS.getByName(workspaceObjectName(workspaceId))
+}
+
 export async function workspaceMemoryScopes(
   env: AgentEnv,
   workspaceId: string,
 ): Promise<{ workspaceId: string; memberIds: string[]; scopes: Scope[]; sharedSpaces: string[] }> {
-  const workspace = await findWorkspaceById(managementDb(env.MANAGEMENT_DB), workspaceId)
-  if (workspace === undefined) throw new TypeError(`Unknown workspace: ${workspaceId}`)
-  const settings = await currentSettingsByAgentIds(
-    managementDb(env.MANAGEMENT_DB),
-    workspace.memberIds,
-  )
-  const shared = new Set<string>()
-  for (const json of settings.values()) {
-    try {
-      for (const space of parseStoredSettings(JSON.parse(json)).sharedSpaces) shared.add(space)
-    } catch {
-      continue
-    }
-  }
+  const stub = workspaceStub(env, workspaceId)
+  const state = await stub.workspaceState()
+  if (state.status !== 'active') throw new TypeError(`workspace_unavailable: ${workspaceId}`)
+  const extraction = await stub.workspaceExtractionContext()
+  const shared = extraction.sharedSpaces
   const scopes: Scope[] = [
     parseScope(`workspace:${workspaceId}`),
-    ...workspace.memberIds.map((id) => parseScope(`agent:${id}`)),
-    ...[...shared].map((space) => parseScope(`shared:${space}`)),
+    ...state.memberIds.map((id) => parseScope(`agent:${id}`)),
+    ...shared.map((space) => parseScope(`shared:${space}`)),
   ]
-  return { workspaceId, memberIds: workspace.memberIds, scopes, sharedSpaces: [...shared] }
+  return { workspaceId, memberIds: state.memberIds, scopes, sharedSpaces: shared }
 }
 
 export async function listWorkspaceMemoryViews(
@@ -58,8 +50,8 @@ export async function listWorkspaceMemoryViews(
   workspaceId: string,
   query: WorkspaceMemoryQuery,
 ): Promise<WorkspaceMemoryPage> {
-  const workspace = await findWorkspaceById(managementDb(env.MANAGEMENT_DB), workspaceId)
-  if (workspace === undefined) throw new TypeError(`Unknown workspace: ${workspaceId}`)
+  const stub = workspaceStub(env, workspaceId)
+  const state = await stub.workspaceState()
   const context = await workspaceMemoryScopes(env, workspaceId)
   const rows = await queries.listWorkspaceMemoryRecords.run(memoryDb(env.MEMORY_DB), {
     scopesJson: JSON.stringify(context.scopes),
@@ -68,8 +60,24 @@ export async function listWorkspaceMemoryViews(
     limit: (query.limit ?? 50) + 1,
   })
   const records = rows.slice(0, query.limit ?? 50).map(parseMemoryRecord)
-  const memories = records.map((record) =>
-    workspaceMemoryViewOf(record, workspace.memberIds, workspace.status),
+  const memories = await Promise.all(
+    records.map(async (record) => {
+      const view = workspaceMemoryViewOf(record, state.memberIds, state.status)
+      if (view.source.kind === 'workspace' && view.source.entries !== undefined) {
+        const meta = parseSourceMeta(record.sourceMeta)
+        const sourceStub = workspaceStub(env, record.sourceAgentId)
+        const evidence = await sourceStub
+          .workspaceEvidenceMeta(view.source.entries)
+          .catch(() => undefined)
+        if (
+          evidence === undefined ||
+          (meta.messageId !== undefined && evidence.messageId !== meta.messageId)
+        ) {
+          view.source.available = false
+        }
+      }
+      return view
+    }),
   )
   return {
     memories,
@@ -131,6 +139,7 @@ function parseSourceMeta(value: string | null | undefined): {
   mentions?: string[]
   everyone?: boolean
   replyToMessageId?: string | null
+  messageId?: string
 } {
   if (value === null || value === undefined) return {}
   try {
@@ -152,19 +161,26 @@ function parseSourceMeta(value: string | null | undefined): {
       ...(typeof meta['replyToMessageId'] === 'string' || meta['replyToMessageId'] === null
         ? { replyToMessageId: meta['replyToMessageId'] }
         : {}),
+      ...(typeof meta['messageId'] === 'string' ? { messageId: meta['messageId'] } : {}),
     }
   } catch {
     return {}
   }
 }
 
-function contextFor(workspaceId: string, requestId: string, now: number): OperationContext {
+function contextFor(
+  workspaceId: string,
+  requestId: string,
+  payloadHash: string,
+  now: number,
+): OperationContext {
   return {
     opId: `${workspaceId}:${requestId}`,
     jobId: `operator:${workspaceId}`,
     runId: requestId,
     actor: 'operator',
     now,
+    operatorRequest: { workspaceId, requestId, payloadHash },
   }
 }
 
@@ -188,11 +204,34 @@ export async function mutateWorkspaceMemory(
   workspaceId: string,
   request: WorkspaceMemoryMutation,
 ): Promise<WorkspaceMemoryMutationResult> {
-  const workspace = await findWorkspaceById(managementDb(env.MANAGEMENT_DB), workspaceId)
-  if (workspace === undefined) throw new TypeError(`Unknown workspace: ${workspaceId}`)
-  if (workspace.status !== 'active') throw new TypeError(`workspace_unavailable: ${workspaceId}`)
+  const stub = workspaceStub(env, workspaceId)
+  const state = await stub.workspaceState()
+  if (state.status !== 'active') throw new TypeError(`workspace_unavailable: ${workspaceId}`)
   const context = await workspaceMemoryScopes(env, workspaceId)
   const db = memoryDb(env.MEMORY_DB)
+  const payloadHash = await sha256Hex(
+    JSON.stringify({
+      action: request.action,
+      memoryId: request.memoryId,
+      revision: request.revision,
+      content: request.content ?? null,
+      kind: request.kind ?? null,
+      importance: request.importance ?? null,
+      scope: request.scope ?? null,
+    }),
+  )
+  const prior = await queries.getWorkspaceMemoryRequest.run(db, {
+    workspaceId,
+    requestId: request.requestId,
+  })
+  if (prior !== null) {
+    if (prior.payloadHash !== payloadHash) {
+      return { status: 'conflict', reason: 'request_conflict' }
+    }
+    const parsed = parseStoredResult(prior.resultJson)
+    if (parsed === undefined) return { status: 'conflict', reason: 'target_changed' }
+    return mutationResult(parsed, request.memoryId)
+  }
   const old = await findMemoryRecordById(db, request.memoryId)
   if (old === undefined || old.status !== 'active') {
     return { status: 'conflict', reason: 'target_changed' }
@@ -202,7 +241,7 @@ export async function mutateWorkspaceMemory(
   }
   if (old.revision !== request.revision) return { status: 'conflict', reason: 'target_changed' }
   const now = Date.now()
-  const opContext = contextFor(workspaceId, request.requestId, now)
+  const opContext = contextFor(workspaceId, request.requestId, payloadHash, now)
   if (request.action === 'delete') {
     const result = await applyOperation(db, opContext, {
       type: 'invalidate',
@@ -219,6 +258,25 @@ export async function mutateWorkspaceMemory(
     })
     if (result.status === 'applied') await notifyMemoryChanged(env, workspaceId, [old.scope])
     return mutationResult(result, old.id)
+  }
+  if (request.action === 'correct' || request.action === 'move') {
+    if (
+      (old.sourceKind ?? 'agent') === 'workspace' &&
+      old.sourceEntryFrom !== null &&
+      old.sourceEntryTo !== null
+    ) {
+      const meta = parseSourceMeta(old.sourceMeta)
+      const sourceStub = workspaceStub(env, old.sourceAgentId)
+      const evidence = await sourceStub
+        .workspaceEvidenceMeta({ from: old.sourceEntryFrom, to: old.sourceEntryTo })
+        .catch(() => undefined)
+      if (
+        evidence === undefined ||
+        (meta.messageId !== undefined && evidence.messageId !== meta.messageId)
+      ) {
+        return { status: 'conflict', reason: 'source_unavailable' }
+      }
+    }
   }
   if (request.action === 'correct') {
     const record: NewRecord = {

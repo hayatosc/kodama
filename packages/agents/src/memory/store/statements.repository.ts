@@ -17,6 +17,11 @@ export interface OperationContext {
   actor: string
   now: number
   beforeBatch?: () => void | Promise<void>
+  operatorRequest?: {
+    workspaceId: string
+    requestId: string
+    payloadHash: string
+  }
 }
 
 const operationResultSchema = v.variant('status', [
@@ -82,6 +87,16 @@ export function bumpScope(db: MemoryDb, context: OperationContext, scope: Scope)
     revision: newScopeRevision(),
     updatedAt: context.now,
   })
+}
+
+export function parseStoredResult(value: string): OperationResult | undefined {
+  try {
+    const parsed: unknown = JSON.parse(value)
+    const result = v.safeParse(operationResultSchema, parsed)
+    return result.success ? result.output : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export async function appliedResult(

@@ -1,4 +1,6 @@
 import deleteMemoryTermsByRecord from './delete_memory_terms_by_record.sql'
+import getWorkspaceMemoryRequest from './get_workspace_memory_request.sql'
+import insertWorkspaceMemoryRequest from './insert_workspace_memory_request.sql'
 import deleteOldMemoryLedger from './delete_old_memory_ledger.sql'
 import deleteOldRevisionClaims from './delete_old_revision_claims.sql'
 import deletePurgeArchiveSegments from './delete_purge_archive_segments.sql'
@@ -77,6 +79,8 @@ import updateTaskProgress from './update_task_progress.sql'
 
 export const queries = {
   deleteMemoryTermsByRecord,
+  getWorkspaceMemoryRequest,
+  insertWorkspaceMemoryRequest,
   deleteOldMemoryLedger,
   deleteOldRevisionClaims,
   deletePurgeArchiveSegments,
