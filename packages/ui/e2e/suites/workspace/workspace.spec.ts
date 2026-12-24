@@ -1,11 +1,4 @@
-import {
-  expect,
-  test,
-  type Browser,
-  type BrowserContext,
-  type Page,
-  type Response,
-} from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
   fakeControl,
@@ -73,36 +66,6 @@ test.describe.serial('Workspace acceptance', () => {
   const errors: string[] = []
   const workspaceName = '論文の比較'
 
-  function containsRouteStop(value: unknown): boolean {
-    if (typeof value !== 'object' || value === null) return false
-    if (
-      'type' in value &&
-      value.type === 'result' &&
-      'data' in value &&
-      typeof value.data === 'string'
-    ) {
-      try {
-        const flat: unknown = JSON.parse(value.data)
-        if (!Array.isArray(flat)) return false
-        const keys = flat.find(
-          (item): item is unknown[] =>
-            Array.isArray(item) && item.includes('cancelledRouteMessageIds'),
-        )
-        if (keys === undefined) return false
-        const turnsIndex = keys[keys.indexOf('turns') + 1]
-        const cancelledIndex = keys[keys.indexOf('cancelledRouteMessageIds') + 1]
-        if (typeof turnsIndex !== 'number' || typeof cancelledIndex !== 'number') return false
-        const turns = flat[turnsIndex]
-        const cancelled = flat[cancelledIndex]
-        if (Array.isArray(turns) && turns.length === 0 && Array.isArray(cancelled)) {
-          return cancelled.length > 0
-        }
-      } catch {
-        return false
-      }
-    }
-    return Object.values(value).some(containsRouteStop)
-  }
   const secondWorkspaceName = '別室'
 
   function watch(target: Page, label: string): void {
@@ -355,30 +318,29 @@ test.describe.serial('Workspace acceptance', () => {
   test('shows pending recipient selection and stops it before replies start', async () => {
     test.setTimeout(300_000)
     await fakeControl({ reset: true, hold: true, selectorPrimary: 'research' })
-    const bodies: unknown[] = []
-    const onResponse = async (response: Response): Promise<void> => {
-      if (response.request().method() !== 'POST') return
-      try {
-        const body: unknown = JSON.parse(await response.text())
-        bodies.push(body)
-      } catch {
-        return
-      }
-    }
-    page.on('response', onResponse)
     try {
       await sendMessage(page, '宛先検討の停止テストです。')
       await expect(page.getByText('宛先を検討中…')).toBeVisible({ timeout: 60_000 })
+      await expect
+        .poll(
+          async () => (await fakeState()).calls.filter((call) => call.kind === 'selector').length,
+        )
+        .toBe(1)
       await page.getByRole('button', { name: '返信を停止', exact: true }).click()
       await expect(page.getByText('宛先を検討中…')).toHaveCount(0, { timeout: 60_000 })
-      await expect.poll(() => bodies.some(containsRouteStop), { timeout: 30_000 }).toBe(true)
       await fakeControl({ hold: false })
       await waitIdle(page)
       await expect(page.getByText(/調査担当です。宛先検討の停止テストです。/)).toHaveCount(0)
       const calls = (await fakeState()).calls
+      expect(calls.filter((call) => call.kind === 'selector')).toHaveLength(1)
       expect(calls.filter((call) => call.kind === 'text')).toHaveLength(0)
+      await page.reload()
+      await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+        timeout: 60_000,
+      })
+      await expect(page.getByText(/調査担当です。宛先検討の停止テストです。/)).toHaveCount(0)
+      await expect(page.getByText('宛先を検討中…')).toHaveCount(0)
     } finally {
-      page.off('response', onResponse)
       await fakeControl({ reset: true }).catch(() => {})
     }
   })
