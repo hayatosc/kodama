@@ -14,7 +14,11 @@ import { updateAgentStatus } from '../../testing/test-db.repository.ts'
 import { management } from '../../testing/management.ts'
 import { AgentObject } from '../../agent-object.ts'
 import { openLocalDb } from '../local-db/local.ts'
-import { sendWorkspaceMessage, startWorkspaceTurn } from '../local-db/workspace.repository.ts'
+import {
+  applyWorkspaceTurnDelta,
+  sendWorkspaceMessage,
+  startWorkspaceTurn,
+} from '../local-db/workspace.repository.ts'
 
 beforeAll(seedOnce)
 afterEach(() => vi.restoreAllMocks())
@@ -463,15 +467,18 @@ describe('workspace short replies', () => {
         const turn = sent.turns[0]
         if (turn === undefined) throw new Error('Missing turn')
         startWorkspaceTurn(local, turn.turnId, Date.now())
+        applyWorkspaceTurnDelta(local, turn.turnId, 'partial', 0, 'partial')
         return turn.turnId
       },
     )
     await evictDurableObject(env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)))
     const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
-    expect(timeline.turns.find((item) => item.turnId === turnId)).toMatchObject({
+    const failedTurn = timeline.turns.find((item) => item.turnId === turnId)
+    expect(failedTurn).toMatchObject({
       state: 'failed',
       error: 'workspace_turn_interrupted',
     })
+    expect(failedTurn?.partialText).toBeUndefined()
     expect(calls).not.toHaveBeenCalled()
     const listed = await exports.default.listWorkspaces()
     expect(listed.find((item) => item.workspaceId === workspace.workspaceId)?.working).toBe(false)
