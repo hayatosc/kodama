@@ -18,6 +18,8 @@ export interface EventsService {
   ): Promise<ReadableStream<Uint8Array>>
 }
 
+const WORKSPACE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
 const STREAM_HEADERS = {
   'content-type': 'text/event-stream',
   'cache-control': 'no-cache, no-transform',
@@ -46,7 +48,7 @@ export async function handleEventsRequest(service: EventsService, url: URL): Pro
   }
   const requestedWorkspaceId = url.searchParams.get('workspaceId')
   let selectedId: string | undefined
-  if (requestedWorkspaceId !== null) {
+  if (requestedWorkspaceId !== null && WORKSPACE_ID_PATTERN.test(requestedWorkspaceId)) {
     try {
       selectedId = (await service.getWorkspace(requestedWorkspaceId)).workspaceId
     } catch (failure) {
