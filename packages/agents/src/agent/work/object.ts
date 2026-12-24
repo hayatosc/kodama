@@ -41,9 +41,11 @@ function recoverDecisionRequest(
   value: unknown,
 ): WorkApprovalDecisionRequest | WorkAnswerRequest | undefined {
   if (typeof value !== 'object' || value === null || !('approvalId' in value)) return undefined
-  if (typeof value.approvalId !== 'string') return undefined
+  if (typeof value.approvalId !== 'string' || !('requestId' in value)) return undefined
+  if (typeof value.requestId !== 'string') return undefined
   if ('decision' in value && (value.decision === 'approve' || value.decision === 'deny')) {
     return {
+      requestId: value.requestId,
       approvalId: value.approvalId,
       decision: value.decision,
       ...('note' in value && typeof value.note === 'string' ? { note: value.note } : {}),
@@ -51,9 +53,9 @@ function recoverDecisionRequest(
   }
   if ('selected' in value) {
     const selected = value.selected
-    if (selected === undefined) return { approvalId: value.approvalId }
+    if (selected === undefined) return { requestId: value.requestId, approvalId: value.approvalId }
     if (Array.isArray(selected) && selected.every((item) => typeof item === 'number')) {
-      return { approvalId: value.approvalId, selected }
+      return { requestId: value.requestId, approvalId: value.approvalId, selected }
     }
   }
   return undefined
@@ -924,7 +926,7 @@ export class WorkObject extends Agent {
       if (after === undefined || after.state !== 'pending') {
         throw new Error(after?.state === 'expired' ? 'approval_expired' : 'approval_not_pending')
       }
-      const validated = this.#validateDeferredRequest(work, request, calls, true)
+      this.#validateDeferredRequest(work, request, calls, true)
       const input = !('decision' in request)
         ? {
             approvalId: request.approvalId,
