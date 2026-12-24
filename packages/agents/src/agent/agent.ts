@@ -1702,8 +1702,7 @@ export class Agent extends DurableObject<AgentEnv> {
     return snapshotOf(await this.#harness)
   }
 
-  async submission(requestId: string): Promise<SubmissionStatus | undefined> {
-    parseRequestId(requestId)
+  protected async internalSubmission(requestId: string): Promise<SubmissionStatus | undefined> {
     const harness = await this.#harness
     const direct = await submissionOf(harness, requestId)
     if (direct) return direct
@@ -1717,6 +1716,11 @@ export class Agent extends DurableObject<AgentEnv> {
       if (tracked) return { ...tracked, requestId }
     }
     return undefined
+  }
+
+  async submission(requestId: string): Promise<SubmissionStatus | undefined> {
+    parseRequestId(requestId)
+    return this.internalSubmission(requestId)
   }
 
   readEntries(request: {

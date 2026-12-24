@@ -1,7 +1,8 @@
-INSERT INTO workspace_work_links (work_id, workspace_id, assignee_agent_id, title, status, revision, updated_at)
-VALUES (:workId, :workspaceId, :assigneeAgentId, :title, :status, :revision, :updatedAt)
+INSERT INTO workspace_work_links (work_id, workspace_id, assignee_agent_id, member_generation, title, status, revision, updated_at)
+VALUES (:workId, :workspaceId, :assigneeAgentId, :memberGeneration, :title, :status, :revision, :updatedAt)
 ON CONFLICT(work_id) DO UPDATE SET
   assignee_agent_id = excluded.assignee_agent_id,
+  member_generation = excluded.member_generation,
   title = excluded.title,
   status = excluded.status,
   revision = excluded.revision,

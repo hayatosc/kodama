@@ -1332,13 +1332,22 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
 
   async workspaceLinkWork(link: WorkspaceWorkLink): Promise<void> {
     const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined || link.workspaceId !== state.workspaceId) {
+      throw new Error('workspace_work_link_mismatch')
+    }
     upsertWorkspaceWorkLink(db, link)
   }
 
   async workspaceWorks(): Promise<WorkspaceWorkLink[]> {
     const db = await this.#local
     const state = workspaceState(db)
-    return state === undefined ? [] : listWorkspaceWorkLinks(db, state.workspaceId)
+    if (state === undefined || state.status !== 'active') return []
+    return listWorkspaceWorkLinks(db, state.workspaceId).filter(
+      (link) =>
+        state.memberIds.includes(link.assigneeAgentId) &&
+        (state.memberGenerations[link.assigneeAgentId] ?? 1) === link.memberGeneration,
+    )
   }
 
   async workspaceWorkSource(request: {

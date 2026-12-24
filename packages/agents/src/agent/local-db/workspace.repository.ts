@@ -1393,6 +1393,7 @@ export function upsertWorkspaceWorkLink(db: LocalDb, link: WorkspaceWorkLink): v
     workId: link.workId,
     workspaceId: link.workspaceId,
     assigneeAgentId: link.assigneeAgentId,
+    memberGeneration: link.memberGeneration,
     title: link.title,
     status: link.status,
     revision: link.revision,

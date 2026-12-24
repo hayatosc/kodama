@@ -280,6 +280,7 @@ export interface WorkspaceWorkLink {
   workId: string
   workspaceId: string
   assigneeAgentId: string
+  memberGeneration: number
   title: string
   status: string
   revision: number

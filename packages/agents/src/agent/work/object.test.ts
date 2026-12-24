@@ -1038,6 +1038,11 @@ describe('independent work runtime', () => {
   }, 60_000)
 
   it('reports incomplete usage after the first 20-work sweep and clears it on the next sweep', async () => {
+    await management.prepare('DELETE FROM works').run()
+    await management.prepare("DELETE FROM usage_ingestion WHERE agent_id LIKE 'work:%'").run()
+    await management
+      .prepare("DELETE FROM system_settings WHERE key = 'work_usage_sweep_cursor'")
+      .run()
     const research = await readyAgent()
     const now = Date.now()
     for (let index = 0; index < 21; index++) {

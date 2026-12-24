@@ -227,3 +227,7 @@ export async function listWorkIdsByAssigneePage(
 export async function deleteWork(db: ManagementDb, workId: string): Promise<void> {
   await queries.deleteWork.run(db, { workId })
 }
+
+export async function listPendingWorkOperations(db: ManagementDb, workId: string) {
+  return queries.listPendingWorkOperations.run(db, { workId })
+}

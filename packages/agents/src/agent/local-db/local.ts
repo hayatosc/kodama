@@ -18,6 +18,7 @@ import m0017 from '../../../sql/durable-object/migrations/0017_workspace_routing
 import m0018 from '../../../sql/durable-object/migrations/0018_workspace_extraction.sql?raw'
 import m0019 from '../../../sql/durable-object/migrations/0019_workspace_message_context.sql?raw'
 import m0020 from '../../../sql/durable-object/migrations/0020_workspace_work_links.sql?raw'
+import m0021 from '../../../sql/durable-object/migrations/0021_workspace_work_link_generation.sql?raw'
 
 export type LocalDb = DurableObjectStorage
 
@@ -42,6 +43,7 @@ export const localMigrations = [
   { name: '0018_workspace_extraction.sql', sql: m0018 },
   { name: '0019_workspace_message_context.sql', sql: m0019 },
   { name: '0020_workspace_work_links.sql', sql: m0020 },
+  { name: '0021_workspace_work_link_generation.sql', sql: m0021 },
 ] as const
 
 export const LOCAL_MIGRATIONS_TABLE = '_kodama_migrations'

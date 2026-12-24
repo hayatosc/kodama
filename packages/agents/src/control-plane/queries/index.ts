@@ -26,6 +26,7 @@ import updateWorkStatus from './update_work_status.sql'
 import getWorkByRequest from './get_work_by_request.sql'
 import getWork from './get_work.sql'
 import getWorkOperation from './get_work_operation.sql'
+import listPendingWorkOperations from './list_pending_work_operations.sql'
 import insertWork from './insert_work.sql'
 import finishWorkOperation from './finish_work_operation.sql'
 import reserveWorkOperation from './reserve_work_operation.sql'
@@ -137,6 +138,7 @@ export const queries = {
   finishWorkOperation,
   reserveWorkOperation,
   getWorkOperation,
+  listPendingWorkOperations,
   updateWorkStatusGuarded,
   deleteWork,
   listWorkIdsByAssigneePage,
