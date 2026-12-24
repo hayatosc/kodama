@@ -482,6 +482,8 @@ describe('workspace room state', () => {
 
   test('advances membership epoch when members change externally', () => {
     const room = loadedRoom()
+    const baseMember = workspace.members[0]
+    if (baseMember === undefined) throw new Error('Missing member')
     const before = room.membershipEpoch
     room.applyEvent({
       type: 'summary',
@@ -490,12 +492,12 @@ describe('workspace room state', () => {
         ...workspace,
         revision: 2,
         members: [
-          { agentId, displayName: 'Research', status: 'active', participation: 'normal' },
+          { ...baseMember, displayName: 'Research', status: 'active' },
           {
+            ...workspace.members[0],
             agentId: '019abf00-0000-7000-8000-000000000012',
             displayName: 'Reviewer',
             status: 'active',
-            participation: 'normal',
           },
         ],
       },
@@ -509,12 +511,12 @@ describe('workspace room state', () => {
         revision: 3,
         lastMessageSeq: 2,
         members: [
-          { agentId, displayName: 'Research', status: 'active', participation: 'normal' },
+          { ...baseMember, displayName: 'Research', status: 'active' },
           {
+            ...workspace.members[0],
             agentId: '019abf00-0000-7000-8000-000000000012',
             displayName: 'Reviewer',
             status: 'active',
-            participation: 'normal',
           },
         ],
       },
