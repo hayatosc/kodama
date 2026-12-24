@@ -366,6 +366,7 @@ describe('workspace room state', () => {
     }
     const refresh = vi.fn(async () => {})
     workspaceHistory.mockReturnValueOnce({ refresh, current: page })
+    expect(room.hasOlder).toBe(true)
     await room.loadOlder()
     expect(workspaceHistory).toHaveBeenLastCalledWith({
       workspaceId,
@@ -373,5 +374,6 @@ describe('workspace room state', () => {
       limit: 50,
     })
     expect(room.messages.map((item) => item.seq)).toEqual([1, 50, 51, 100, 101])
+    expect(room.hasOlder).toBe(true)
   })
 })
