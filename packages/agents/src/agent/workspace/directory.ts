@@ -4,7 +4,10 @@ import { encodeWorkspaceEvent } from '../../events.ts'
 import type { WorkspaceStreamEvent, WorkspaceSummary } from '../../protocol.ts'
 import { managementDb } from '../../control-plane/db.ts'
 import { listRegistryAgents } from '../../control-plane/registry.repository.ts'
-import { listWorkspaceDirectory } from '../../control-plane/workspace.repository.ts'
+import {
+  findWorkspaceById,
+  listWorkspaceDirectory,
+} from '../../control-plane/workspace.repository.ts'
 import type { WorkspaceDirectoryRow } from '../../control-plane/workspace.repository.ts'
 import type { AgentRow } from '../../control-plane/db.ts'
 import { workspaceMemberViews } from './views.ts'
@@ -12,7 +15,7 @@ import { workspaceMemberViews } from './views.ts'
 const encoder = new TextEncoder()
 
 interface Subscriber {
-  push(frame: Uint8Array): void
+  push(event: WorkspaceStreamEvent, frame: Uint8Array): void
 }
 
 function summaryOf(
@@ -42,7 +45,7 @@ export class WorkspaceDirectoryObject extends DurableObject<AgentEnv> {
     const frame = encoder.encode(encodeWorkspaceEvent(event))
     for (const subscriber of this.#subscribers) {
       try {
-        subscriber.push(frame)
+        subscriber.push(event, frame)
       } catch {
         this.#subscribers.delete(subscriber)
       }
@@ -51,7 +54,9 @@ export class WorkspaceDirectoryObject extends DurableObject<AgentEnv> {
 
   async publishWorkspaceSummary(summary: WorkspaceSummary): Promise<void> {
     const previous = this.#revisions.get(summary.workspaceId)
-    if (previous !== undefined && summary.revision < previous) return
+    if (previous !== undefined && summary.revision <= previous) return
+    const row = await findWorkspaceById(managementDb(this.env.MANAGEMENT_DB), summary.workspaceId)
+    if (row !== undefined && summary.revision < row.projectionRevision) return
     this.#revisions.set(summary.workspaceId, summary.revision)
     this.#publish({ type: 'summary', workspaceId: summary.workspaceId, workspace: summary })
   }
@@ -59,11 +64,11 @@ export class WorkspaceDirectoryObject extends DurableObject<AgentEnv> {
   async subscribeWorkspaceDirectory(): Promise<ReadableStream<Uint8Array>> {
     let controller: ReadableStreamDefaultController<Uint8Array> | undefined
     let ready = false
-    const buffered: Uint8Array[] = []
+    const buffered: { event: WorkspaceStreamEvent; frame: Uint8Array }[] = []
     const subscriber: Subscriber = {
-      push: (frame) => {
+      push: (event, frame) => {
         if (ready) controller?.enqueue(frame)
-        else buffered.push(frame)
+        else buffered.push({ event, frame })
       },
     }
     this.#subscribers.add(subscriber)
@@ -84,7 +89,18 @@ export class WorkspaceDirectoryObject extends DurableObject<AgentEnv> {
           controller = streamController
           ready = true
           controller.enqueue(listFrame)
-          for (const frame of buffered) controller.enqueue(frame)
+          const listed = new Map(
+            workspaces.map((workspace) => [workspace.workspaceId, workspace.revision]),
+          )
+          for (const item of buffered) {
+            if (
+              item.event.type === 'summary' &&
+              item.event.workspace.revision <= (listed.get(item.event.workspaceId) ?? -1)
+            ) {
+              continue
+            }
+            controller.enqueue(item.frame)
+          }
           buffered.length = 0
         },
         cancel: () => {
