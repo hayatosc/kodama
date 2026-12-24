@@ -76,15 +76,9 @@ export class WorkspaceDirectoryObject extends DurableObject<AgentEnv> {
     this.#subscribers.add(subscriber)
     try {
       const db = managementDb(this.env.MANAGEMENT_DB)
-      const rows = await listWorkspaceDirectory(db, {})
+      const rows = (await listWorkspaceDirectory(db, {})).filter((row) => row.status !== 'creating')
       const agents = new Map((await listRegistryAgents(db, {})).map((row) => [row.agentId, row]))
       const workspaces = rows.map((row) => summaryOf(row, agents))
-      for (const workspace of workspaces) {
-        const previous = this.#revisions.get(workspace.workspaceId)
-        if (previous === undefined || workspace.revision > previous) {
-          this.#revisions.set(workspace.workspaceId, workspace.revision)
-        }
-      }
       const listFrame = encoder.encode(encodeWorkspaceEvent({ type: 'list', workspaces }))
       return new ReadableStream<Uint8Array>({
         start: (streamController) => {
