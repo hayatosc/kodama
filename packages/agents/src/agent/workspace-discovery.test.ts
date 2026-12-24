@@ -1,5 +1,4 @@
 import { env, exports } from 'cloudflare:workers'
-import { runInDurableObject } from 'cloudflare:test'
 import { beforeAll, describe, expect, it } from 'vite-plus/test'
 import * as v from 'valibot'
 import { uuidv7 } from '../lib/uuid.ts'
@@ -19,6 +18,12 @@ import {
 } from '../control-plane/main-agent.repository.ts'
 import { updateAgentStatus } from '../testing/test-db.repository.ts'
 import { WorkspaceObject } from './workspace/object.ts'
+import * as discoveryTools from '../tools/workspace-discovery.ts'
+
+type ToolOutcome = { ok: true; output: string } | { ok: false; error: unknown }
+let observeTool:
+  | ((call: discoveryTools.WorkspaceDiscoveryCall, outcome: Promise<ToolOutcome>) => void)
+  | undefined
 
 useMockModel()
 
@@ -38,6 +43,23 @@ describe('workspace discovery tools', () => {
   let workspaceId: string
 
   beforeAll(async () => {
+    const original = discoveryTools.createWorkspaceDiscoveryTools
+    vi.spyOn(discoveryTools, 'createWorkspaceDiscoveryTools').mockImplementation((handler) => {
+      if (handler === undefined) return original(handler)
+      return original(async (call, api, context) => {
+        const outcome: Promise<ToolOutcome> = (async () => {
+          try {
+            return { ok: true as const, output: await handler(call, api, context) }
+          } catch (error) {
+            return { ok: false as const, error }
+          }
+        })()
+        observeTool?.(call, outcome)
+        const settled = await outcome
+        if (!settled.ok) throw settled.error
+        return settled.output
+      })
+    })
     main = await newAgentId()
     other = await newAgentId()
     const state = await mainAgentState(management, Date.now())
@@ -213,26 +235,31 @@ describe('workspace discovery tools', () => {
         return this.workspaceState()
       })
     try {
+      let outcomeResolve: (outcome: ToolOutcome) => void = () => {}
+      const outcome = new Promise<ToolOutcome>((resolve) => {
+        outcomeResolve = resolve
+      })
+      observeTool = (call, pending) => {
+        if (call.tool !== 'workspace_status' || call.input.workspaceId !== workspaceId) return
+        observeTool = undefined
+        void pending.then(outcomeResolve)
+      }
       const send = exports.default.sendMessage(main, { requestId, content: marker })
       await started
       await updateAgentStatus(management, { agentId: main, status: 'paused' })
       gateResolve()
       await send
-      await new Promise((resolve) => setTimeout(resolve, 100))
-      await updateAgentStatus(management, { agentId: main, status: 'active' })
-      const found = await runInDurableObject(env.AGENTS.getByName(main), async (_agent, state) => {
-        const tables = state.storage.sql
-          .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
-          .toArray()
-        for (const table of tables) {
-          if (!/^[A-Za-z0-9_]+$/.test(table.name)) continue
-          const rows = state.storage.sql.exec(`SELECT * FROM "${table.name}"`).toArray()
-          if (JSON.stringify(rows).includes('workspace_discovery_forbidden')) return true
-        }
-        return false
-      })
-      expect(found).toBe(true)
+      const result = await Promise.race([
+        outcome,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('tool call did not settle')), 5000),
+        ),
+      ])
+      expect(result.ok).toBe(false)
+      if (result.ok) throw new Error('expected forbidden tool error')
+      expect(String(result.error)).toContain('workspace_discovery_forbidden')
     } finally {
+      observeTool = undefined
       gateResolve()
       spy.mockRestore()
       await updateAgentStatus(management, { agentId: main, status: 'active' })

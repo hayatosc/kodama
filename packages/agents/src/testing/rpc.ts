@@ -3,13 +3,7 @@ import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, vi } from 'vite-plus/test'
 import { isAgentSendEvent } from '../events.ts'
 import { isRecord } from '../lib/record.ts'
-import {
-  modelResponse,
-  requestBody,
-  toolCallResponse,
-  toolOutputs,
-  type ToolCall,
-} from './model.ts'
+import { requestBody, toolCallResponse, toolOutputs, type ToolCall } from './model.ts'
 
 function itemText(item: unknown): string {
   if (!isRecord(item)) return ''
