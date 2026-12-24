@@ -16,6 +16,30 @@
   const workspaceId = '019abf00-0000-7000-8000-000000000010'
   const researchId = '019abf00-0000-7000-8000-000000000011'
   const reviewerId = '019abf00-0000-7000-8000-000000000012'
+  const storyAgents = [
+    {
+      agentId: researchId,
+      kind: 'working' as const,
+      displayName: 'research',
+      status: 'active' as const,
+      desiredVersion: 1,
+      appliedVersion: 1,
+      pending: false,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      agentId: reviewerId,
+      kind: 'working' as const,
+      displayName: 'reviewer',
+      status: 'active' as const,
+      desiredVersion: 1,
+      appliedVersion: 1,
+      pending: false,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ]
 
   function roomFor(status: 'active' | 'archived') {
     const room = createWorkspaceRoomState()
@@ -92,13 +116,13 @@
 
 <Story name="Default" asChild>
   <div class="h-dvh">
-    <WorkspaceRoom {workspaceId} room={activeRoom} agents={[]} />
+    <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} />
   </div>
 </Story>
 
 <Story name="Archived" asChild>
   <div class="h-dvh">
-    <WorkspaceRoom {workspaceId} room={archivedRoom} agents={[]} />
+    <WorkspaceRoom {workspaceId} room={archivedRoom} agents={storyAgents} />
   </div>
 </Story>
 
@@ -106,8 +130,8 @@
   name="Single recipient selection"
   asChild
   play={async ({ canvas }) => {
-    const research = await canvas.findByRole('button', { name: /research/ })
-    const reviewer = canvas.getByRole('button', { name: /reviewer/ })
+    const research = await canvas.findByRole('button', { name: /^research$/ })
+    const reviewer = canvas.getByRole('button', { name: /^reviewer$/ })
     await userEvent.click(research)
     await expect(research).toHaveAttribute('aria-pressed', 'true')
     await userEvent.click(reviewer)
@@ -118,6 +142,6 @@
   }}
 >
   <div class="h-dvh">
-    <WorkspaceRoom {workspaceId} room={activeRoom} agents={[]} />
+    <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} />
   </div>
 </Story>

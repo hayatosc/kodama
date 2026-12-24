@@ -360,3 +360,12 @@ export function parseWorkspaceFrame(data: string): WorkspaceStreamEvent | undefi
   }
   return isWorkspaceStreamEvent(value) ? value : undefined
 }
+
+export function streamKeyFor(
+  agentKey: string,
+  workspaceId: string | undefined,
+  hasWorkspaceHandler: boolean,
+): string {
+  if (!agentKey && workspaceId === undefined && !hasWorkspaceHandler) return ''
+  return `${agentKey}|ws:${workspaceId ?? ''}`
+}

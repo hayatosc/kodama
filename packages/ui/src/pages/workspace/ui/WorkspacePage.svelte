@@ -91,7 +91,8 @@
   const registryReads = createQueryRefresh<void>(() => registry)
 
   async function refreshAgents(): Promise<AgentSummary[]> {
-    await registryReads.refresh()
+    await registry.refresh()
+    if (registry.error) throw registry.error
     return registry.current?.agents ?? []
   }
   const firstAgent = missingSeedProviders()

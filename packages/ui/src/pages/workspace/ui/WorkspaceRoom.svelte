@@ -32,7 +32,11 @@
     stopWorkspace,
     updateWorkspace,
   } from '../api/workspace.remote.js'
-  import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
+  import {
+    memberActive,
+    resolveRoomRecipients,
+    singleMemberReplacementNeeded,
+  } from '../model/member-selection.js'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
   import type { Attachment } from 'svelte/attachments'
@@ -60,7 +64,9 @@
   const messages = $derived(room.messages)
   const turns = $derived(room.turns)
   const activeMembers = $derived(
-    workspace?.members.filter((member) => member.status === 'active') ?? [],
+    workspace?.members.filter((member) =>
+      memberActive(member.agentId, agents, workspace.members),
+    ) ?? [],
   )
   const memberMap = $derived(
     new Map((workspace?.members ?? []).map((member) => [member.agentId, member])),
@@ -85,14 +91,6 @@
   let pageVisible = $state(
     typeof document !== 'undefined' && document.visibilityState === 'visible',
   )
-  let pendingSend:
-    | {
-        requestId: string
-        content: string
-        mentions: string[]
-        replyToMessageId?: string
-      }
-    | undefined
 
   useMount(() => {
     const update = () => {
@@ -246,22 +244,23 @@
     mentions: string[],
     replyToMessageId: string | undefined,
   ): string {
+    const pending = room.pendingSend(workspaceId)
     if (
-      pendingSend !== undefined &&
-      pendingSend.content === content &&
-      pendingSend.replyToMessageId === replyToMessageId &&
-      pendingSend.mentions.length === mentions.length &&
-      pendingSend.mentions.every((id, index) => id === mentions[index])
+      pending !== undefined &&
+      pending.content === content &&
+      pending.replyToMessageId === replyToMessageId &&
+      pending.mentions.length === mentions.length &&
+      pending.mentions.every((id, index) => id === mentions[index])
     ) {
-      return pendingSend.requestId
+      return pending.requestId
     }
     const requestId = crypto.randomUUID()
-    pendingSend = {
+    room.setPendingSend(workspaceId, {
       requestId,
       content,
       mentions,
       ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
-    }
+    })
     return requestId
   }
 
@@ -273,58 +272,49 @@
     const mentionsBefore = room.mentions(id)
     const content = draft.trim()
     if (content.length === 0) return
-    const mentions = forcedMention === undefined ? mentionsBefore.slice(0, 1) : [forcedMention]
+    let mentions = forcedMention === undefined ? mentionsBefore.slice(0, 1) : [forcedMention]
     const replyTarget = replyBefore
     const replyToAgent = replyTarget?.actor.kind === 'agent'
-    if (
-      forcedMention === undefined &&
-      mentions.length === 0 &&
-      !replyToAgent &&
-      activeMembers.length > 1
-    ) {
-      pickerOpen = true
-      return
-    }
-    const replyToMessageId = replyTarget?.messageId
-    const requestId = requestIdFor(content, mentions, replyToMessageId)
     sending = true
-    pickerOpen = false
     try {
-      const needsRegistry = mentions.length > 0 || replyTarget?.actor.kind === 'agent'
-      if (needsRegistry) {
-        let latestAgents: readonly AgentSummary[]
-        try {
-          latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
-        } catch {
-          toast('メッセージを送信できません', {
-            description:
-              'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
-            variant: 'destructive',
-          })
-          return
-        }
-        if (room.workspaceId !== id) return
-        const currentMembers = room.workspace?.members ?? []
-        if (mentions.some((agentId) => !memberActive(agentId, latestAgents, currentMembers))) {
-          toast('メッセージを送信できません', {
-            description:
-              '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。',
-            variant: 'destructive',
-          })
-          return
-        }
-        if (
-          replyTarget?.actor.kind === 'agent' &&
-          !memberActive(replyTarget.actor.agentId, latestAgents, currentMembers)
-        ) {
-          toast('メッセージを送信できません', {
-            description:
-              '返信先のメンバーは現在利用できないため送信できません。返信先を解除してから送信してください。',
-            variant: 'destructive',
-          })
-          return
-        }
+      let latestAgents: readonly AgentSummary[]
+      try {
+        latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
+      } catch {
+        toast('メッセージを送信できません', {
+          description: 'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
+          variant: 'destructive',
+        })
+        return
       }
+      if (room.workspaceId !== id) return
+      const currentMembers = room.workspace?.members ?? []
+      const resolution = resolveRoomRecipients(
+        mentions,
+        replyToAgent && replyTarget?.actor.kind === 'agent' ? replyTarget.actor.agentId : undefined,
+        latestAgents,
+        currentMembers,
+      )
+      if (resolution.kind === 'picker') {
+        pickerOpen = true
+        return
+      }
+      if (resolution.kind === 'unavailable') {
+        toast('メッセージを送信できません', {
+          description:
+            resolution.reason === 'mention'
+              ? '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。'
+              : resolution.reason === 'reply'
+                ? '返信先のメンバーは現在利用できないため送信できません。返信先を解除してから送信してください。'
+                : '現在送信できるメンバーがいません。',
+          variant: 'destructive',
+        })
+        return
+      }
+      mentions = resolution.mentions
+      const replyToMessageId = replyTarget?.messageId
+      const requestId = requestIdFor(content, mentions, replyToMessageId)
+      pickerOpen = false
       const result = await sendWorkspaceMessage({
         workspaceId: id,
         requestId,
@@ -332,9 +322,17 @@
         ...(mentions.length > 0 ? { mentions } : {}),
         ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
       })
-      if (pendingSend?.requestId === requestId) pendingSend = undefined
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
+      room.clearPendingSend(id, requestId)
+      if (result.needsMemberSelection) {
+        if (room.draft(id) === draftBefore) room.setDraft(id, '')
+        toast('メッセージの宛先を確定できませんでした', {
+          description: '送信済みのメッセージに返信して宛先を選んでください。',
+          variant: 'destructive',
+        })
+        return
+      }
       if (room.draft(id) === draftBefore) room.setDraft(id, '')
       const mentionsNow = room.mentions(id)
       if (
@@ -881,7 +879,7 @@
                       ? 'border-primary bg-primary text-primary-foreground'
                       : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
                   )}
-                  disabled={member.status !== 'active'}
+                  disabled={!memberActive(member.agentId, agents, workspace.members)}
                   onclick={() => toggleMention(member.agentId)}
                 >
                   <AgentAvatar {...info.look} size={20} badge={false} />
