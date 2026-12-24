@@ -1415,61 +1415,63 @@
             </div>
           {/if}
           {#if workspace !== undefined && workspace.members.length > 1 && !pickerOpen}
-            <div class="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              <button
-                type="button"
-                aria-pressed={everyone}
-                class={cn(
-                  'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
-                  everyone
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
-                )}
-                onclick={() => {
-                  const next = !everyone
-                  everyoneEpoch = next ? room.membershipEpoch : null
-                  if (next) {
-                    room.setMentions(workspaceId, [])
-                    room.setReplyTarget(workspaceId, undefined)
-                  }
-                }}
-              >
-                <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                全員
-              </button>
-              {#if !everyone}
-                {#each workspace.members as member (member.agentId)}
-                  {const info = $derived(agentLook(member.agentId))}
-                  {const available = $derived(
-                    memberActive(member.agentId, agents, workspace.members),
+            <div class="mb-2 flex min-w-0 flex-col gap-1">
+              <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <button
+                  type="button"
+                  aria-pressed={everyone}
+                  class={cn(
+                    'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
+                    everyone
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
                   )}
-                  {const capped = $derived(
-                    !mentions.includes(member.agentId) &&
-                      mentions.length >= WORKSPACE_MENTION_LIMIT,
-                  )}
-                  <button
-                    type="button"
-                    aria-pressed={mentions.includes(member.agentId)}
-                    class={cn(
-                      'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-                      mentions.includes(member.agentId)
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                  onclick={() => {
+                    const next = !everyone
+                    everyoneEpoch = next ? room.membershipEpoch : null
+                    if (next) {
+                      room.setMentions(workspaceId, [])
+                      room.setReplyTarget(workspaceId, undefined)
+                    }
+                  }}
+                >
+                  <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                  全員
+                </button>
+                {#if !everyone}
+                  {#each workspace.members as member (member.agentId)}
+                    {const info = $derived(agentLook(member.agentId))}
+                    {const available = $derived(
+                      memberActive(member.agentId, agents, workspace.members),
                     )}
-                    disabled={!available || capped}
-                    onclick={() => toggleMention(member.agentId)}
-                  >
-                    <AgentAvatar {...info.look} size={20} badge={false} />
-                    <span class="truncate">{member.displayName}</span>
-                  </button>
-                {/each}
-                {#if mentions.length >= WORKSPACE_MENTION_LIMIT}
-                  <p role="status" class="shrink-0 text-xs text-muted-foreground">
-                    選択できる宛先は最大{
-                      WORKSPACE_MENTION_LIMIT
-                    }人です。外すと別のメンバーを選べます。
-                  </p>
+                    {const capped = $derived(
+                      !mentions.includes(member.agentId) &&
+                        mentions.length >= WORKSPACE_MENTION_LIMIT,
+                    )}
+                    <button
+                      type="button"
+                      aria-pressed={mentions.includes(member.agentId)}
+                      class={cn(
+                        'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+                        mentions.includes(member.agentId)
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                      )}
+                      disabled={!available || capped}
+                      onclick={() => toggleMention(member.agentId)}
+                    >
+                      <AgentAvatar {...info.look} size={20} badge={false} />
+                      <span class="truncate">{member.displayName}</span>
+                    </button>
+                  {/each}
                 {/if}
+              </div>
+              {#if !everyone && mentions.length >= WORKSPACE_MENTION_LIMIT}
+                <p role="status" class="min-w-0 text-xs/5 wrap-break-word text-muted-foreground">
+                  選択できる宛先は最大{
+                    WORKSPACE_MENTION_LIMIT
+                  }人です。外すと別のメンバーを選べます。
+                </p>
               {/if}
             </div>
           {/if}
