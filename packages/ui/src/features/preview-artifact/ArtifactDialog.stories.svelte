@@ -51,24 +51,49 @@
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
-    const dialog = within(await canvas.findByRole('dialog'))
-    const found = await dialog.findByRole('img')
-    if (!(found instanceof HTMLImageElement)) throw new Error('Expected an image element')
-    const image = found
+    const dialogElement = await canvas.findByRole('dialog')
+    const dialog = within(dialogElement)
+    let image: HTMLImageElement | undefined
     await new Promise<void>((resolve, reject) => {
+      let settled = false
+      const detach = () => {
+        image?.removeEventListener('load', onLoad)
+        image?.removeEventListener('error', onError)
+      }
       const cleanup = () => {
-        image.removeEventListener('load', onLoad)
-        image.removeEventListener('error', onError)
+        observer.disconnect()
+        detach()
       }
       const fail = (message: string) => {
+        if (settled) return
+        settled = true
         cleanup()
         reject(new Error(message))
       }
+      const succeed = () => {
+        if (settled) return
+        settled = true
+        cleanup()
+        resolve()
+      }
       const check = () => {
+        if (settled) return
         const alert = dialog.queryByRole('alert')
         if (alert !== null) {
           fail(alert.textContent ?? 'Image preview failed')
           return
+        }
+        const current = dialog.queryByRole('img')
+        if (!(current instanceof HTMLImageElement)) {
+          detach()
+          image = undefined
+          return
+        }
+        if (current !== image) {
+          detach()
+          image = current
+          image.addEventListener('load', onLoad)
+          image.addEventListener('error', onError)
         }
         const src = image.getAttribute('src')
         if (src === null) return
@@ -81,15 +106,20 @@
           fail('Expected a decoded 80px SVG')
           return
         }
-        cleanup()
-        resolve()
+        succeed()
       }
       const onLoad = () => check()
       const onError = () => fail(dialog.queryByRole('alert')?.textContent ?? 'Image load failed')
-      image.addEventListener('load', onLoad)
-      image.addEventListener('error', onError)
+      const observer = new MutationObserver(() => check())
+      observer.observe(dialogElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['src'],
+      })
       check()
     })
+    if (image === undefined) throw new Error('Expected an image element')
     await image.decode()
     expect(image.naturalWidth).toBe(80)
     const source = image.getAttribute('src')

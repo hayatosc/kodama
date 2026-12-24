@@ -77,7 +77,7 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content closedby={saving ? 'none' : 'any'}>
+  <Dialog.Content closedby={saving ? 'none' : 'any'} showCloseButton={!saving}>
     <Dialog.Header>
       <Dialog.Title>Workspace を作成</Dialog.Title>
     </Dialog.Header>
