@@ -16,13 +16,12 @@ FROM kodama_workspace_messages
 WHERE message_id != :triggerMessageId
   AND (
     seq <= :upToSeq
-    OR reply_to_message_id = :triggerMessageId
     OR (
       actor_kind = 'agent'
       AND reply_to_message_id IN (
         SELECT target.message_id
         FROM kodama_workspace_messages target
-        WHERE target.seq <= :upToSeq
+        WHERE target.message_id = :triggerMessageId OR target.seq <= :upToSeq
       )
     )
   )
