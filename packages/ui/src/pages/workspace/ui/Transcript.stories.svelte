@@ -390,6 +390,32 @@
 />
 
 <Story
+  name="Long pasted message"
+  args={{
+    live: applyEvent(
+      emptyLive(),
+      event.snapshot([
+        userEntry(
+          1,
+          Array.from({ length: 200 }, (_, row) => `${row + 1}行目の記録です。`).join('\n'),
+        ),
+        assistantEntry(2, [block.text('受け取りました。')]),
+      ]),
+      0,
+    ),
+  }}
+  play={async ({ canvas }) => {
+    const bubble = canvas.getByText(/200行目の記録です。/)
+    const expand = await canvas.findByRole('button', { name: '全文を表示' })
+    expect(bubble.offsetHeight).toBeLessThan(400)
+    await userEvent.click(expand)
+    expect(bubble.offsetHeight).toBeGreaterThan(2000)
+    await userEvent.click(canvas.getByRole('button', { name: '本文を折りたたむ' }))
+    expect(bubble.offsetHeight).toBeLessThan(400)
+  }}
+/>
+
+<Story
   name="Before a summary"
   args={{
     live: afterSummary,

@@ -325,6 +325,7 @@
           {#if !followingLatest}
             <div class="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center">
               <Button
+                variant="secondary"
                 size="sm"
                 class="pointer-events-auto rounded-full shadow-lg"
                 onclick={() => resumeFollowing?.()}

@@ -1,3 +1,4 @@
+export { default as UserText } from './ui/UserText.svelte'
 export { default as Message } from './ui/Message.svelte'
 export { default as Prose } from './ui/Prose.svelte'
 export { default as ProseCodeBlock } from './ui/ProseCodeBlock.svelte'

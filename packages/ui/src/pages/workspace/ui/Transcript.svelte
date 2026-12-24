@@ -21,7 +21,13 @@
   import Square from '@lucide/svelte/icons/square'
   import { flushSync } from 'svelte'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
-  import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
+  import {
+    loadStreamdown,
+    Message,
+    ToolCall,
+    UserText,
+    type PeerSender,
+  } from '#entities/message/index.js'
   import { ArtifactDialog, type LoadArtifact } from '#features/preview-artifact/index.js'
   import {
     ApprovalRequest,
@@ -310,7 +316,7 @@
   text: string
   attachments?: { artifactId?: string; filename: string }[]
 })}
-  {item.text}{#each item.attachments ?? [] as file (file)}
+  <UserText text={item.text} />{#each item.attachments ?? [] as file (file)}
     {#if file.artifactId && agentId}
       <FileLink
         {agentId}
