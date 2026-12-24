@@ -518,7 +518,7 @@ describe('workspace room state', () => {
         members: [
           { ...baseMember, displayName: 'Research', status: 'active' },
           {
-            ...workspace.members[0],
+            ...baseMember,
             agentId: '019abf00-0000-7000-8000-000000000012',
             displayName: 'Reviewer',
             status: 'active',
@@ -537,7 +537,7 @@ describe('workspace room state', () => {
         members: [
           { ...baseMember, displayName: 'Research', status: 'active' },
           {
-            ...workspace.members[0],
+            ...baseMember,
             agentId: '019abf00-0000-7000-8000-000000000012',
             displayName: 'Reviewer',
             status: 'active',
