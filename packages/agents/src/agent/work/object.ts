@@ -12,6 +12,7 @@ import { workObjectAgentId, workObjectWorkId } from '../../lib/work-object-name.
 import { appliedSettings, appliedVersion } from '../runtime/config-apply.ts'
 import type { WorkView } from '../../protocol.ts'
 import { toolRefusal } from '../runtime/restrictions.ts'
+import { workingExtensionTools } from '../runtime/tool-permissions.ts'
 
 export class WorkObject extends Agent {
   #workspaceId: string | undefined
@@ -81,7 +82,9 @@ export class WorkObject extends Agent {
     const agentId = workObjectAgentId(name)
     const call = this.#call()
     const work = await getWork(call.db, workId)
-    if (work === undefined || work.assigneeAgentId !== agentId) throw new Error('work_unauthorized')
+    if (work === undefined || work.assigneeAgentId !== agentId || work.status !== 'running') {
+      throw new Error('work_unauthorized')
+    }
     const agent = await findAgentById(call.db, agentId)
     if (
       agent === undefined ||
@@ -107,24 +110,43 @@ export class WorkObject extends Agent {
     }
   }
 
+  protected override async onToolBlocked(): Promise<void> {
+    await this.#failWork('work_tool_forbidden')
+  }
+
   protected override async beforeModelCall(): Promise<void> {
     await this.invalidateCredentials()
     await this.#assertAuthority()
   }
 
-  protected override async beforeToolCall(toolName: string): Promise<void> {
-    await this.#assertAuthority()
-    if (!WORK_ALLOWED_TOOLS.has(toolName)) throw new Error('work_tool_forbidden')
+  async #failWork(reason: string): Promise<void> {
     const name = this.ctx.id.name
-    if (name === undefined) throw new Error('work_tool_forbidden')
-    const work = await getWork(this.#call().db, workObjectWorkId(name))
-    if (work === undefined) throw new Error('work_tool_forbidden')
-    if (work.allowedTools !== undefined && !work.allowedTools.includes(toolName)) {
-      throw new Error('work_tool_forbidden')
-    }
-    const applied = await appliedSettings(this.ctx.storage)
-    if (toolRefusal(applied, toolName, 'working') !== undefined) {
-      throw new Error('work_tool_forbidden')
+    if (name === undefined) return
+    const workId = workObjectWorkId(name)
+    const db = this.#call().db
+    const work = await getWork(db, workId)
+    if (work === undefined || (work.status !== 'running' && work.status !== 'queued')) return
+    await updateWorkStatus(db, workId, work.revision, 'failed', Date.now(), undefined, reason)
+  }
+
+  protected override async beforeToolCall(toolName: string): Promise<void> {
+    try {
+      await this.#assertAuthority()
+      if (!WORK_ALLOWED_TOOLS.has(toolName)) throw new Error('work_tool_forbidden')
+      const name = this.ctx.id.name
+      if (name === undefined) throw new Error('work_tool_forbidden')
+      const work = await getWork(this.#call().db, workObjectWorkId(name))
+      if (work === undefined) throw new Error('work_tool_forbidden')
+      if (work.allowedTools !== undefined && !work.allowedTools.includes(toolName)) {
+        throw new Error('work_tool_forbidden')
+      }
+      const applied = await appliedSettings(this.ctx.storage)
+      if (toolRefusal(applied, toolName, 'working') !== undefined) {
+        throw new Error('work_tool_forbidden')
+      }
+    } catch (error) {
+      await this.#failWork(error instanceof Error ? error.message : String(error))
+      throw error
     }
   }
 
@@ -203,8 +225,13 @@ export class WorkObject extends Agent {
       work.allowedTools === undefined ? WORK_ALLOWED_TOOLS : new Set(work.allowedTools)
     const tools = config.settings.tools.filter((tool) => allowedTools.has(tool))
     const toolPolicy = Object.fromEntries(
-      Object.entries(config.settings.toolPolicy ?? {}).filter(([tool]) => allowedTools.has(tool)),
+      Object.entries(config.settings.toolPolicy ?? {}).filter(
+        ([tool]) => allowedTools.has(tool) || workingExtensionTools.has(tool),
+      ),
     )
+    for (const tool of workingExtensionTools) {
+      if (!allowedTools.has(tool)) toolPolicy[tool] = 'deny'
+    }
     const targetSettings = { ...config.settings, tools, toolPolicy, mcp: [] }
     const applied = await this.applyConfig({
       agentId,

@@ -3,7 +3,7 @@ SELECT agent_id, 0
 FROM agents
 WHERE agent_id = :agentId AND status != 'deleted'
 UNION ALL
-SELECT 'work:' || work_id, 0
+SELECT :agentId, 0
 FROM works
-WHERE 'work:' || work_id = :agentId
+WHERE :agentId LIKE 'work:%' AND work_id = substr(:agentId, 6)
 ON CONFLICT (agent_id) DO NOTHING;

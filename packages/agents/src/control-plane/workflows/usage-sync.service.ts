@@ -80,7 +80,11 @@ async function aggregateWorkUsage(call: ManagementCall): Promise<void> {
           5,
         )
       } catch (error) {
-        console.error('Work usage aggregation failed', work.workId, error instanceof Error ? error.message : safeFailure(error))
+        console.error(
+          'Work usage aggregation failed',
+          work.workId,
+          error instanceof Error ? error.message : safeFailure(error),
+        )
       }
     }
     const last = rows.at(-1)

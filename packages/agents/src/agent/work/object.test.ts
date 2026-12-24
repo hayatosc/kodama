@@ -2,7 +2,12 @@ import { env, exports } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId } from '../../testing/management.ts'
-import { isMemoryAgentRequest, requestBody, textResponse } from '../../testing/model.ts'
+import {
+  isMemoryAgentRequest,
+  requestBody,
+  textResponse,
+  toolCallResponse,
+} from '../../testing/model.ts'
 import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb, workspaceScope } from '../../memory/store/db.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
@@ -470,4 +475,288 @@ describe('independent work runtime', () => {
     })
     expect(zero.allowedTools).toEqual([])
   })
+
+  it('runs a real memory_search tool call and sends only own and room memory to the next model', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '記憶検索室',
+      instructions: '',
+      memberIds: [research],
+    })
+    const other = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '別室記憶',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '記憶検索を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const now = Date.now()
+    const memory = memoryDb(env.MEMORY_DB)
+    const context = { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now }
+    for (const [scope, content] of [
+      [`agent:${research}`, 'searchneedle ownmemorytoken'],
+      [workspaceScope(workspace.workspaceId), 'searchneedle roommemorytoken'],
+      [workspaceScope(other.workspaceId), 'searchneedle otherroomtoken'],
+    ] as const) {
+      await applyOperation(
+        memory,
+        { ...context, opId: uuidv7() },
+        {
+          type: 'write',
+          record: {
+            scope,
+            kind: 'fact',
+            content,
+            origin: 'extraction',
+            sourceKind: 'workspace',
+            sourceAgentId: research,
+            observedAt: now,
+          },
+        },
+      )
+    }
+    const original = vi.mocked(fetch).getMockImplementation()
+    const workBodies: string[] = []
+    let called = false
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (body.includes('記憶検索を開始') && !body.includes('function_call_output')) {
+        workBodies.push(body)
+        if (!called) {
+          called = true
+          return toolCallResponse({ name: 'memory_search', arguments: { query: 'searchneedle' } })
+        }
+      }
+      if (body.includes('function_call_output')) workBodies.push(body)
+      return textResponse('Work answer')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'memory-tool-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '記憶検索',
+        context: '記憶検索',
+      })
+      expect(work.status).toBe('running')
+      await expect
+        .poll(() => workBodies.some((body) => body.includes('function_call_output')), {
+          timeout: 20_000,
+        })
+        .toBe(true)
+      const resultBody = workBodies.find((body) => body.includes('function_call_output')) ?? ''
+      const parsed: unknown = JSON.parse(resultBody)
+      const input =
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        'input' in parsed &&
+        Array.isArray(parsed.input)
+          ? parsed.input
+          : []
+      const outputs = input
+        .filter(
+          (item): item is { type: string; output?: unknown } =>
+            typeof item === 'object' &&
+            item !== null &&
+            'type' in item &&
+            item.type === 'function_call_output',
+        )
+        .map((item) =>
+          typeof item.output === 'string' ? item.output : JSON.stringify(item.output),
+        )
+        .join('\n')
+      expect(outputs).toContain('ownmemorytoken')
+      expect(outputs).toContain('roommemorytoken')
+      expect(outputs).not.toContain('otherroomtoken')
+      expect(outputs.toLowerCase()).not.toContain('error')
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 30_000)
+
+  it('rejects a disallowed extension tool before execution and denies it when allowedTools is empty', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '許可ツール確認',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'ツール拒否確認',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    let called = false
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (body.includes('ツール拒否確認') && !body.includes('function_call_output') && !called) {
+        called = true
+        return toolCallResponse({ name: 'memory_search', arguments: { query: 'memorytoken' } })
+      }
+      return textResponse('Work answer')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'deny-tool-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: 'ツール拒否',
+        context: 'ツール拒否',
+        allowedTools: ['web_search'],
+      })
+      await expect
+        .poll(
+          async () => {
+            const row = await getWork(management, work.workId)
+            return row?.status === 'failed' ? row.error : undefined
+          },
+          { timeout: 20_000 },
+        )
+        .toBe('work_tool_forbidden')
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+    const emptyWorkspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '空許可ツール確認',
+      instructions: '',
+      memberIds: [research],
+    })
+    const emptySent = await exports.default.sendWorkspaceMessage(emptyWorkspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '空許可ツール確認',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(emptyWorkspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    let emptyCalled = false
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (
+        body.includes('空許可ツール確認') &&
+        !body.includes('function_call_output') &&
+        !emptyCalled
+      ) {
+        emptyCalled = true
+        return toolCallResponse({ name: 'memory_search', arguments: { query: 'memorytoken' } })
+      }
+      return textResponse('Work answer')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'deny-empty-tools-work',
+        workspaceId: emptyWorkspace.workspaceId,
+        sourceMessageId: emptySent.message.messageId,
+        assigneeAgentId: research,
+        title: '空許可',
+        context: '空許可',
+        allowedTools: [],
+      })
+      await expect
+        .poll(
+          async () => {
+            const row = await getWork(management, work.workId)
+            return row?.status === 'failed' ? row.error : undefined
+          },
+          { timeout: 20_000 },
+        )
+        .toBe('work_tool_forbidden')
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 45_000)
+
+  it('stops before the next model call without charging after the room is archived', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '途中アーカイブ',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '途中で停止する作業',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    let modelCalls = 0
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (body.includes('途中で停止する作業')) {
+        modelCalls += 1
+        await exports.default.archiveWorkspace(workspace.workspaceId, { requestId: uuidv7() })
+        return toolCallResponse({ name: 'memory_search', arguments: { query: 'memorytoken' } })
+      }
+      return textResponse('Work answer')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'archive-mid-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '途中停止',
+        context: '途中停止',
+      })
+      const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
+      await expect
+        .poll(
+          async () => {
+            const page = await stub.usageSince(0, 20)
+            return page.more || page.rows.length === 0 ? 0 : page.rows.length
+          },
+          { timeout: 20_000 },
+        )
+        .toBe(1)
+      expect(modelCalls).toBe(1)
+      const page = await stub.usageSince(0, 20)
+      expect(page.rows).toHaveLength(1)
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 30_000)
 })

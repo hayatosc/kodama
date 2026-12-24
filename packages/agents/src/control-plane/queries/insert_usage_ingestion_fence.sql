@@ -11,7 +11,7 @@ VALUES (
   OR (
     :agentId LIKE 'work:%'
     AND EXISTS (
-      SELECT 1 FROM works WHERE 'work:' || work_id = :agentId
+      SELECT 1 FROM works WHERE work_id = substr(:agentId, 6)
     )
   )
 );

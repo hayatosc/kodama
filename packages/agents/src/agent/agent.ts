@@ -523,6 +523,7 @@ export class Agent extends DurableObject<AgentEnv> {
       contactTool: this.#contacts.handleToolCall,
       permissions: this.#permissions(),
       ...(this.workToolAllowlist() === undefined ? {} : { workTools: this.workToolAllowlist() }),
+      onToolBlocked: (toolName, reason) => this.onToolBlocked(toolName, reason),
     })
   }
 
@@ -549,6 +550,8 @@ export class Agent extends DurableObject<AgentEnv> {
   protected defaultConfig(): AgentConfig {
     return defaultAgentConfig(this.env)
   }
+
+  protected async onToolBlocked(_toolName: string, _reason: string): Promise<void> {}
 
   protected async prepare(_harness: Harness): Promise<void> {
     const local = await this.#local
