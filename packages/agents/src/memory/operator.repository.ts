@@ -2,6 +2,7 @@ import { sha256Hex } from '../lib/hash.ts'
 import type { AgentEnv } from '../env.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { findWorkspaceById } from '../control-plane/workspace.repository.ts'
+import { workspaceObjectName } from '../lib/workspace-object-name.ts'
 import { currentSettingsByAgentIds } from '../control-plane/registry.repository.ts'
 import { parseStoredSettings } from '../control-plane/config.ts'
 import { parseEnum } from '../lib/reylo.ts'
@@ -36,7 +37,7 @@ export async function workspaceMemoryScopes(
     managementDb(env.MANAGEMENT_DB),
     workspace.memberIds,
   )
-  const shared = new Set<string>(['global'])
+  const shared = new Set<string>()
   for (const json of settings.values()) {
     try {
       for (const space of parseStoredSettings(JSON.parse(json)).sharedSpaces) shared.add(space)
@@ -172,12 +173,9 @@ function operatorMeta(
   record: MemoryRecord,
   extra: Record<string, unknown>,
 ): string {
+  const previous = parseSourceMeta(record.sourceMeta)
   return JSON.stringify({
-    actorKind: 'operator',
-    actorAgentId: null,
-    mentions: [],
-    everyone: false,
-    replyToMessageId: null,
+    ...previous,
     editedBy: 'operator',
     workspaceId,
     previousRecordId: record.id,
@@ -219,6 +217,7 @@ export async function mutateWorkspaceMemory(
         operatorEdit: true,
       },
     })
+    if (result.status === 'applied') await notifyMemoryChanged(env, workspaceId, [old.scope])
     return mutationResult(result, old.id)
   }
   if (request.action === 'correct') {
@@ -231,6 +230,9 @@ export async function mutateWorkspaceMemory(
       sourceAgentId: old.sourceAgentId,
       sourceMeta: operatorMeta(workspaceId, old, { action: 'correct' }),
       operatorEdit: true,
+      ...(old.sourceEntryFrom === null || old.sourceEntryTo === null
+        ? {}
+        : { sourceEntries: { from: old.sourceEntryFrom, to: old.sourceEntryTo } }),
       importance: request.importance ?? old.importance,
       observedAt: now,
     }
@@ -240,6 +242,7 @@ export async function mutateWorkspaceMemory(
       oldRevision: old.revision,
       record,
     })
+    if (result.status === 'applied') await notifyMemoryChanged(env, workspaceId, [old.scope])
     return mutationResult(result, result.status === 'applied' ? result.recordId : old.id)
   }
   const target = parseScope(request.scope ?? old.scope)
@@ -268,7 +271,20 @@ export async function mutateWorkspaceMemory(
     record,
     reason: `moved to ${target}`,
   })
+  if (moved.status === 'applied') await notifyMemoryChanged(env, workspaceId, [old.scope, target])
   return mutationResult(moved, old.id)
+}
+
+async function notifyMemoryChanged(
+  env: AgentEnv,
+  workspaceId: string,
+  scopes: string[],
+): Promise<void> {
+  try {
+    await env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceMemoryChangedFor(scopes)
+  } catch {
+    return
+  }
 }
 
 function mutationResult(
