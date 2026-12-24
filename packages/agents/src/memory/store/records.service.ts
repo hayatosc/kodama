@@ -1,7 +1,9 @@
 import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
-import { insertWorkspaceMemoryRequestStatement } from './records.repository.ts'
-import { queries } from './queries/index.ts'
+import {
+  findWorkspaceMemoryRequest,
+  insertWorkspaceMemoryRequestStatement,
+} from './records.repository.ts'
 import type { MemoryDb, RecordKind, RecordOrigin, Scope } from './db.ts'
 import { planCheckpoint, planDecline } from './progress-plans.ts'
 import { planInvalidate, planMove, planSupersede, planWrite } from './record-plans.ts'
@@ -114,11 +116,12 @@ async function priorOperatorResult(
   context: OperationContext,
 ): Promise<(OperationResult & { replayed: boolean }) | undefined> {
   if (context.operatorRequest === undefined) return undefined
-  const prior = await queries.getWorkspaceMemoryRequest.run(db, {
-    workspaceId: context.operatorRequest.workspaceId,
-    requestId: context.operatorRequest.requestId,
-  })
-  if (prior === null) return undefined
+  const prior = await findWorkspaceMemoryRequest(
+    db,
+    context.operatorRequest.workspaceId,
+    context.operatorRequest.requestId,
+  )
+  if (prior === undefined) return undefined
   if (prior.payloadHash !== context.operatorRequest.payloadHash) {
     return { status: 'conflict', reason: 'request_conflict', replayed: true }
   }

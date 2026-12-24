@@ -1,8 +1,8 @@
 import { sha256Hex } from '../../lib/hash.ts'
-import { queries } from './queries/index.ts'
 import { SEARCH_VERSION } from '../../lib/search-text.ts'
 import type { MemoryDb, MemoryRecord, RecordKind } from './db.ts'
 import {
+  findActiveDuplicateMemoryRecord,
   findMemoryRecordById,
   insertMemoryRecordStatement,
   invalidateMemoryRecordStatement,
@@ -67,7 +67,7 @@ async function allocateRecordId(
   record: NewRecord,
   baseId: string,
 ): Promise<{ id: string } | { duplicate: true }> {
-  const active = await queries.findActiveDuplicateMemoryRecord.run(db, {
+  const active = await findActiveDuplicateMemoryRecord(db, {
     scope: record.scope,
     kind: record.kind,
     content: record.content,
@@ -76,7 +76,7 @@ async function allocateRecordId(
     sourceEntryFrom: record.sourceEntries?.from ?? null,
     sourceEntryTo: record.sourceEntries?.to ?? null,
   })
-  if (active !== null) return { duplicate: true }
+  if (active !== undefined) return { duplicate: true }
   let candidate = baseId
   let existing = await findMemoryRecordById(db, candidate)
   if (existing === undefined) return { id: candidate }
