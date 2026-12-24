@@ -700,7 +700,7 @@ describe('workspace short replies', () => {
     expect(bodies[2]).not.toContain('x'.repeat(5_000))
   })
 
-  it('omits the optional primary supplement when the trigger fills the transcript budget', async () => {
+  it('includes the separate optional primary excerpt when the trigger fills the transcript budget', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
     const bodies: string[] = []
@@ -725,7 +725,8 @@ describe('workspace short replies', () => {
     })
     await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
     expect(bodies[2]).toContain('FULLQUESTIONEND')
-    expect(bodies[2]).not.toContain('Primary answer excerpt')
-    expect(bodies[2]).not.toContain('PRIMARY_ANSWER_START')
+    expect(bodies[2]).toContain('Primary answer excerpt')
+    expect(bodies[2]).toContain('PRIMARY_ANSWER_START')
+    expect(bodies[2]).not.toContain('x'.repeat(5_000))
   })
 })
