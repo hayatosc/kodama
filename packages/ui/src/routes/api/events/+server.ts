@@ -14,13 +14,14 @@ export const GET: RequestHandler = async ({ url }) => {
     isReadable(agent.status),
   )
   const requestedWorkspaceId = url.searchParams.get('workspaceId')
-  const selectedId =
-    requestedWorkspaceId === null
-      ? undefined
-      : await service.getWorkspace(requestedWorkspaceId).then(
-          (workspace) => workspace.workspaceId,
-          () => undefined,
-        )
+  let selectedId: string | undefined
+  if (requestedWorkspaceId !== null) {
+    try {
+      selectedId = (await service.getWorkspace(requestedWorkspaceId)).workspaceId
+    } catch {
+      selectedId = undefined
+    }
+  }
   const sources: ServerEventSource[] = [
     ...agents.map((agent) => ({
       label: agent.agentId,
