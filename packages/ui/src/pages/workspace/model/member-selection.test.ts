@@ -6,6 +6,7 @@ const member = (status: WorkspaceMemberView['status']): WorkspaceMemberView => (
   agentId: 'agent-1',
   displayName: 'Agent',
   status,
+  participation: 'normal',
 })
 
 const agent = (status: AgentSummary['status']): AgentSummary => ({
