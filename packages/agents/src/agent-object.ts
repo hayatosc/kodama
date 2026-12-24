@@ -119,6 +119,20 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#work.startWork(...args)
   }
 
+  fenceWork(...args: Parameters<WorkObject['fenceWork']>): ReturnType<WorkObject['fenceWork']> {
+    if (this.#work === undefined)
+      throw new Error('object_role_mismatch: work command on non-work object')
+    return this.#work.fenceWork(...args)
+  }
+
+  purgeWorkStorage(
+    ...args: Parameters<WorkObject['purgeWorkStorage']>
+  ): ReturnType<WorkObject['purgeWorkStorage']> {
+    if (this.#work === undefined)
+      throw new Error('object_role_mismatch: work command on non-work object')
+    return this.#work.purgeWorkStorage(...args)
+  }
+
   readWork(...args: Parameters<WorkObject['readWork']>): ReturnType<WorkObject['readWork']> {
     if (this.#work === undefined)
       throw new Error('object_role_mismatch: work command on non-work object')

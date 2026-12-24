@@ -61,6 +61,28 @@ export class WorkObject extends Agent {
     return WORK_ALLOWED_TOOLS
   }
 
+  protected override workExtensionAllowlist(): ReadonlySet<string> | undefined {
+    const stored = this.ctx.storage.kv.get<string[]>('work:allowedTools')
+    if (stored === undefined) return WORK_ALLOWED_TOOLS
+    return new Set(stored)
+  }
+
+  protected override archiveAllowed(): boolean {
+    return this.ctx.storage.kv.get<boolean>('work:archiveFenced') !== true
+  }
+
+  async fenceWork(): Promise<void> {
+    this.ctx.storage.kv.put('work:archiveFenced', true)
+    await this.ctx.storage.deleteAlarm()
+    await this.cancel().catch(() => undefined)
+  }
+
+  async purgeWorkStorage(): Promise<void> {
+    this.ctx.storage.kv.put('work:archiveFenced', true)
+    await this.ctx.storage.deleteAlarm()
+    await this.ctx.storage.deleteAll()
+  }
+
   protected override allowRegistryCatchUp(): boolean {
     return false
   }

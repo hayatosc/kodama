@@ -500,6 +500,14 @@ export class Agent extends DurableObject<AgentEnv> {
     return this.#local
   }
 
+  protected workExtensionAllowlist(): ReadonlySet<string> | undefined {
+    return undefined
+  }
+
+  protected archiveAllowed(): boolean {
+    return true
+  }
+
   protected harnessOptions(): HarnessOptions {
     return buildAgentHarnessOptions({
       env: this.env,
@@ -629,6 +637,7 @@ export class Agent extends DurableObject<AgentEnv> {
     if (purpose === 'prune') await this.prune()
     if (
       purpose === 'chat-archive' &&
+      this.archiveAllowed() &&
       !this.#purging &&
       !isRemovedStatus(this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY))
     ) {

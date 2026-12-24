@@ -139,3 +139,11 @@ export async function listWorksForUsageAfter(db: ManagementDb, cursor: string, l
 export async function listWorksForUsageWrap(db: ManagementDb, cursor: string, limit: number) {
   return queries.listWorksForUsageWrap.run(db, { cursor, limit })
 }
+
+export async function listWorkIdsByAssignee(
+  db: ManagementDb,
+  assigneeAgentId: string,
+): Promise<string[]> {
+  const rows = await queries.listWorkIdsByAssignee.run(db, { assigneeAgentId })
+  return rows.map((row) => row.workId)
+}
