@@ -2,6 +2,7 @@ INSERT INTO workspaces (
   workspace_id,
   object_name,
   name,
+  instructions,
   status,
   member_ids_json,
   member_participation_json,
@@ -17,6 +18,7 @@ INSERT INTO workspaces (
   :workspaceId,
   :objectName,
   :name,
+  :instructions,
   :status,
   :memberIdsJson,
   :memberParticipationJson,
@@ -31,6 +33,7 @@ INSERT INTO workspaces (
 )
 ON CONFLICT(workspace_id) DO UPDATE SET
   name = excluded.name,
+  instructions = excluded.instructions,
   status = excluded.status,
   member_ids_json = excluded.member_ids_json,
   member_participation_json = excluded.member_participation_json,

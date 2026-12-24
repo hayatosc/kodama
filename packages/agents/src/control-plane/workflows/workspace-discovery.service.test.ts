@@ -1,0 +1,130 @@
+import { env, exports } from 'cloudflare:workers'
+import { beforeAll, describe, expect, it } from 'vite-plus/test'
+import { uuidv7 } from '../../lib/uuid.ts'
+import { management, newAgentId } from '../../testing/management.ts'
+import { memoryDb } from '../../memory/store/db.ts'
+import { applyOperation } from '../../memory/store/records.service.ts'
+import { workspaceScope } from '../../memory/store/db.ts'
+import {
+  discoverWorkspaces,
+  workspaceOverview,
+  workspaceStatus,
+} from './workspace-discovery.service.ts'
+
+describe('workspace discovery service', () => {
+  let first: string
+  let second: string
+  let activeId: string
+  let archivedId: string
+
+  beforeAll(async () => {
+    first = await newAgentId()
+    second = await newAgentId()
+    const active = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '研究メンバー',
+      instructions: '論文の比較と根拠確認',
+      memberIds: [first, second],
+    })
+    activeId = active.workspaceId
+    const archived = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '別室アーカイブ',
+      instructions: '別テーマ',
+      memberIds: [first],
+    })
+    archivedId = archived.workspaceId
+    await exports.default.archiveWorkspace(archivedId, { requestId: uuidv7() })
+  })
+
+  it('searches names and goals with bounded pagination', async () => {
+    const byName = await discoverWorkspaces(env, management, { query: '研究' })
+    expect(byName.workspaces.map((item) => item.workspaceId)).toEqual([activeId])
+    expect(byName.workspaces[0]?.goals).toBe('論文の比較と根拠確認')
+    const byGoal = await discoverWorkspaces(env, management, { query: '根拠確認' })
+    expect(byGoal.workspaces.map((item) => item.workspaceId)).toEqual([activeId])
+    const page = await discoverWorkspaces(env, management, { limit: 1 })
+    expect(page.workspaces).toHaveLength(1)
+    expect(page.nextCursor).toBeTypeOf('string')
+    const next = await discoverWorkspaces(env, management, {
+      limit: 1,
+      cursor: page.nextCursor ?? '',
+    })
+    expect(next.workspaces).toHaveLength(1)
+    expect(next.workspaces[0]?.workspaceId).not.toBe(page.workspaces[0]?.workspaceId)
+    expect(
+      (await discoverWorkspaces(env, management, { status: 'archived' })).workspaces.map(
+        (w) => w.workspaceId,
+      ),
+    ).toEqual([archivedId])
+  })
+
+  it('lists waiting workspaces from directory projections without room history', async () => {
+    await exports.default.sendWorkspaceMessage(activeId, {
+      requestId: uuidv7(),
+      content: '了解',
+      mentions: [],
+    })
+    const waiting = await discoverWorkspaces(env, management, { waiting: true })
+    expect(waiting.workspaces.map((item) => item.workspaceId)).toContain(activeId)
+    expect(waiting.workspaces.map((item) => item.workspaceId)).not.toContain(archivedId)
+    const all = await discoverWorkspaces(env, management, { waiting: false })
+    expect(all.workspaces.map((item) => item.workspaceId)).toContain(archivedId)
+  })
+
+  it('reads only room-scope decisions in overview and reports freshness', async () => {
+    const now = Date.now()
+    const context = { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now }
+    await applyOperation(memoryDb(env.MEMORY_DB), context, {
+      type: 'write',
+      record: {
+        scope: workspaceScope(activeId),
+        kind: 'fact',
+        content: 'ROOM_DECISION: exclude secondary sources.',
+        origin: 'extraction',
+        sourceKind: 'workspace',
+        sourceAgentId: activeId,
+        observedAt: now,
+      },
+    })
+    await applyOperation(memoryDb(env.MEMORY_DB), context, {
+      type: 'write',
+      record: {
+        scope: `agent:${first}`,
+        kind: 'instruction',
+        content: 'PRIVATE_AGENT_SECRET',
+        origin: 'extraction',
+        sourceKind: 'workspace',
+        sourceAgentId: activeId,
+        observedAt: now,
+      },
+    })
+    await applyOperation(memoryDb(env.MEMORY_DB), context, {
+      type: 'write',
+      record: {
+        scope: 'shared:global',
+        kind: 'instruction',
+        content: 'SHARED_SECRET',
+        origin: 'shared',
+        sourceAgentId: 'memory',
+        observedAt: now,
+      },
+    })
+    const overview = await workspaceOverview(env, management, activeId)
+    expect(overview.available).toBe(true)
+    expect(overview.goals).toBe('論文の比較と根拠確認')
+    expect(overview.members?.map((member) => member.agentId)).toEqual([first, second])
+    const contents = overview.decisions?.map((decision) => decision.content) ?? []
+    expect(contents).toContain('ROOM_DECISION: exclude secondary sources.')
+    expect(contents.join(' ')).not.toContain('PRIVATE_AGENT_SECRET')
+    expect(contents.join(' ')).not.toContain('SHARED_SECRET')
+    expect(overview.freshness).toBe('fresh')
+    const status = await workspaceStatus(env, management, activeId)
+    expect(status.available).toBe(true)
+    expect(status.freshness).toBe('fresh')
+  })
+
+  it('rejects unknown workspace ids', async () => {
+    await expect(workspaceOverview(env, management, uuidv7())).rejects.toThrow('Unknown workspace')
+  })
+})

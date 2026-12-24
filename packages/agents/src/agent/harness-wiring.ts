@@ -9,6 +9,12 @@ import type {
   SubmissionId,
 } from '@earendil-works/pi-durable'
 import { managementDb } from '../control-plane/db.ts'
+import { isMainAgent } from '../control-plane/main-agent.repository.ts'
+import {
+  discoverWorkspaces,
+  workspaceOverview,
+  workspaceStatus,
+} from '../control-plane/workflows/workspace-discovery.service.ts'
 import { findProviderSearchModel } from '../control-plane/search-model.repository.ts'
 import { agentRowByObjectName, resolveAgentRef } from '../control-plane/registry.service.ts'
 import type { agentCredentialStore } from '../credentials/runtime.service.ts'
@@ -52,7 +58,7 @@ import { CONFIG_VERSION_KEY, toolSettings } from './runtime/config-apply.ts'
 import { attachmentExtension } from './runtime/attachments.ts'
 import { backgroundContextExtension } from './runtime/background-context.ts'
 import { chatDiagnosticsExtension } from './runtime/diagnostics.ts'
-import { currentRunProvenance } from './runtime/inputs.ts'
+import { currentRunProvenance, operatorInput } from './runtime/inputs.ts'
 import { assertAllowed, toolGuardExtension, type Refusal } from './runtime/restrictions.ts'
 import { USAGE_CONTEXT_KEY } from './runtime/usage.ts'
 import {
@@ -326,6 +332,34 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         deps.assertToolAllowed,
         approvedSelection(api),
       )
+    },
+    async (call, api, context) => {
+      assertAllowed(deps.refusal)
+      const settings = await deps.toolSettings()
+      if (!settings?.tools.includes(call.tool) || settings.toolPolicy?.[call.tool] === 'deny')
+        throw new Error('workspace_discovery_disabled')
+      const db = managementDb(deps.env.MANAGEMENT_DB)
+      const agentId = deps.agentId()
+      const authorize = async () => {
+        if (!(await isMainAgent(db, agentId, Date.now())))
+          throw new Error('workspace_discovery_forbidden')
+        const provenance = await currentRunProvenance(await deps.harness(), context)
+        if (
+          provenance === undefined ||
+          provenance.entries.length === 0 ||
+          provenance.entries.some((entry) => operatorInput(entry) === undefined)
+        )
+          throw new Error('workspace_discovery_forbidden')
+      }
+      await authorize()
+      const result =
+        call.tool === 'discover_workspaces'
+          ? await discoverWorkspaces(deps.env, db, call.input)
+          : call.tool === 'workspace_overview'
+            ? await workspaceOverview(deps.env, db, call.input.workspaceId)
+            : await workspaceStatus(deps.env, db, call.input.workspaceId)
+      await authorize()
+      return JSON.stringify(result)
     },
   )
 }

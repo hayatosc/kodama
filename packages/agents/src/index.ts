@@ -78,6 +78,10 @@ import type {
   WorkspaceHistoryQuery,
   WorkspaceLifecycleRequest,
   WorkspaceListFilter,
+  WorkspaceDiscoveryPage,
+  WorkspaceDiscoveryQuery,
+  WorkspaceOverview,
+  WorkspaceStatusView,
   WorkspaceMarkReadRequest,
   WorkspaceReadPosition,
   WorkspaceRetryRequest,
@@ -120,6 +124,11 @@ import * as presetFlows from './control-plane/workflows/presets.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
 import { seed, seedProviders } from './control-plane/workflows/seed.service.ts'
 import * as workspaceFlows from './control-plane/workflows/workspaces.service.ts'
+import {
+  discoverWorkspaces,
+  workspaceOverview,
+  workspaceStatus,
+} from './control-plane/workflows/workspace-discovery.service.ts'
 import * as lifecycle from './control-plane/workflows/lifecycle.service.ts'
 import { purgeAgents } from './control-plane/workflows/purge.service.ts'
 import {
@@ -138,6 +147,7 @@ import {
   WorkspaceLifecycleSchema,
   SetWorkspaceMemberParticipationSchema,
   WorkspaceListFilterSchema,
+  WorkspaceDiscoveryQuerySchema,
   WorkspaceMarkReadSchema,
   WorkspaceRetrySchema,
   WorkspaceSendSchema,
@@ -572,6 +582,22 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async getWorkspace(workspaceId: string): Promise<WorkspaceView> {
     return workspaceFlows.getWorkspace(this.#call(), parseWorkspaceId(workspaceId))
+  }
+
+  async discoverWorkspaces(query: WorkspaceDiscoveryQuery = {}): Promise<WorkspaceDiscoveryPage> {
+    return discoverWorkspaces(
+      this.env,
+      this.#call().db,
+      parseInput(WorkspaceDiscoveryQuerySchema, query),
+    )
+  }
+
+  async workspaceOverview(workspaceId: string): Promise<WorkspaceOverview> {
+    return workspaceOverview(this.env, this.#call().db, parseWorkspaceId(workspaceId))
+  }
+
+  async workspaceStatus(workspaceId: string): Promise<WorkspaceStatusView> {
+    return workspaceStatus(this.env, this.#call().db, parseWorkspaceId(workspaceId))
   }
 
   async createWorkspace(request: CreateWorkspaceRequest): Promise<WorkspaceView> {

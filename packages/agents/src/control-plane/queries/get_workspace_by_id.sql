@@ -2,6 +2,7 @@ SELECT
   workspace_id AS workspaceId,
   object_name AS objectName,
   name,
+  instructions,
   status,
   member_ids_json AS memberIdsJson,
   member_participation_json AS memberParticipationJson,

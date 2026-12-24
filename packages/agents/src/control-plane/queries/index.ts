@@ -17,6 +17,8 @@ import getWorkspaceByCreateRequestId from './get_workspace_by_create_request_id.
 import getWorkspaceById from './get_workspace_by_id.sql'
 import insertWorkspace from './insert_workspace.sql'
 import listWorkspaces from './list_workspaces.sql'
+import listWorkspacesPage from './list_workspaces_page.sql'
+import listAgentsByIds from './list_agents_by_ids.sql'
 import upsertWorkspaceProjection from './upsert_workspace_projection.sql'
 import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
 import getAgentById from './get_agent_by_id.sql'
@@ -103,6 +105,8 @@ export const queries = {
   getWorkspaceById,
   insertWorkspace,
   listWorkspaces,
+  listWorkspacesPage,
+  listAgentsByIds,
   upsertWorkspaceProjection,
   deletePurgeUsageIngestion,
   getAgentById,

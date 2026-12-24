@@ -44,6 +44,9 @@ const DEFAULT_CAPABILITY_TOOLS = [
   'update_scheduled_task',
   'cancel_scheduled_task',
   'create_agent',
+  'discover_workspaces',
+  'workspace_overview',
+  'workspace_status',
 ]
 
 const STANDARD_OVERRIDES: Record<string, 'auto'> = {

@@ -39,20 +39,31 @@ export async function migrateAgentSettings(
   return apply.state
 }
 
+const WORKSPACE_DISCOVERY_TOOLS = [
+  'discover_workspaces',
+  'workspace_overview',
+  'workspace_status',
+] as const
+
 async function migrateReadAsks(
   call: ManagementCall,
   agentId: string,
   { settings, version }: ConfigVersion,
 ) {
   const inherited = await inheritedReadAsks(call.db, agentId, version)
-  if (!inherited.size) return
+  const missing = WORKSPACE_DISCOVERY_TOOLS.filter((name) => !settings.tools.includes(name))
+  if (!inherited.size && missing.length === 0) return
   const toolPolicy = { ...settings.toolPolicy }
   for (const name of inherited) delete toolPolicy[name]
   return migrateConfigMetadata(call, agentId, {
-    requestId: `migrate:inherited-read-asks:v${version}`,
+    requestId: `migrate:workspace-discovery-tools:v${version}`,
     expectedVersion: version,
-    settings: { ...settings, toolPolicy },
-    comment: 'Remove inherited MCP read confirmations',
+    settings: {
+      ...settings,
+      tools: [...settings.tools, ...missing],
+      toolPolicy,
+    },
+    comment: 'Enable workspace discovery read tools and remove inherited MCP read confirmations',
   })
 }
 
