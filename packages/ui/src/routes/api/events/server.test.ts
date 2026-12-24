@@ -1,22 +1,12 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
+import type { EventsService } from './handle.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
 
 vi.mock('#shared/server/agent-service.server.js', () => ({
   agentService: () => ({}),
 }))
 
-const { handleEventsRequest } = await import('./+server.js')
-
-interface EventsService {
-  listAgents(filter?: { kind: 'working' }): Promise<readonly AgentSummary[]>
-  getWorkspace(workspaceId: string): Promise<{ workspaceId: string }>
-  subscribe(agentId: string): Promise<ReadableStream<Uint8Array>>
-  subscribeWorkspaceDirectory(): Promise<ReadableStream<Uint8Array>>
-  subscribeWorkspace(
-    workspaceId: string,
-    options?: { detail?: boolean },
-  ): Promise<ReadableStream<Uint8Array>>
-}
+const { handleEventsRequest } = await import('./handle.js')
 
 function closedStream(): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
@@ -83,5 +73,25 @@ describe('GET /api/events', () => {
     expect(subscribeWorkspaceDirectory).toHaveBeenCalledTimes(1)
     expect(subscribeWorkspace).not.toHaveBeenCalled()
     await response.text()
+  })
+
+  it('recovers on the next request after a transient workspace lookup failure', async () => {
+    let fail = true
+    const getWorkspace = vi.fn(async (workspaceId: string): Promise<{ workspaceId: string }> => {
+      if (fail) throw new Error('rpc_transport_down')
+      return { workspaceId }
+    })
+    const subscribeWorkspace = vi.fn(async () => closedStream())
+    const svc = service({ getWorkspace, subscribeWorkspace })
+    const url = new URL('http://localhost/api/events?workspaceId=ws-1')
+    const first = await handleEventsRequest(svc, url)
+    expect(await first.text()).toBe(': retry\n\n')
+    expect(subscribeWorkspace).not.toHaveBeenCalled()
+    fail = false
+    const second = await handleEventsRequest(svc, url)
+    expect(second.status).toBe(200)
+    expect(second.headers.get('content-type')).toBe('text/event-stream')
+    expect(subscribeWorkspace).toHaveBeenCalledWith('ws-1', { detail: true })
+    await second.text()
   })
 })
