@@ -74,13 +74,31 @@ test.describe.serial('Workspace acceptance', () => {
   const workspaceName = '論文の比較'
 
   function containsRouteStop(value: unknown): boolean {
-    if (Array.isArray(value)) return value.some(containsRouteStop)
     if (typeof value !== 'object' || value === null) return false
-    if ('cancelledRouteMessageIds' in value) {
-      const ids = value.cancelledRouteMessageIds
-      const turns = 'turns' in value ? value.turns : undefined
-      if (Array.isArray(ids) && ids.length > 0 && Array.isArray(turns) && turns.length === 0) {
-        return true
+    if (
+      'type' in value &&
+      value.type === 'result' &&
+      'data' in value &&
+      typeof value.data === 'string'
+    ) {
+      try {
+        const flat: unknown = JSON.parse(value.data)
+        if (!Array.isArray(flat)) return false
+        const keys = flat.find(
+          (item): item is unknown[] =>
+            Array.isArray(item) && item.includes('cancelledRouteMessageIds'),
+        )
+        if (keys === undefined) return false
+        const turnsIndex = keys[keys.indexOf('turns') + 1]
+        const cancelledIndex = keys[keys.indexOf('cancelledRouteMessageIds') + 1]
+        if (typeof turnsIndex !== 'number' || typeof cancelledIndex !== 'number') return false
+        const turns = flat[turnsIndex]
+        const cancelled = flat[cancelledIndex]
+        if (Array.isArray(turns) && turns.length === 0 && Array.isArray(cancelled)) {
+          return cancelled.length > 0
+        }
+      } catch {
+        return false
       }
     }
     return Object.values(value).some(containsRouteStop)
