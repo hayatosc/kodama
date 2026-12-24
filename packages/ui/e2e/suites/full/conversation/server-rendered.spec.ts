@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test'
-import { ensureWorkspace, waitIdle, waitTranscriptLoaded } from '../../../support/boot.ts'
+import {
+  ensureWorkspace,
+  waitHydrated,
+  waitIdle,
+  waitTranscriptLoaded,
+} from '../../../support/boot.ts'
 
 const KEY = 'sk-fake-e2e-key-0123456789'
 
@@ -36,6 +41,25 @@ for (const [name, viewport] of [
     }
   })
 }
+
+test('a server-rendered conversation counts as loaded once the live history arrives', async ({
+  page,
+}) => {
+  await ensureWorkspace(page, KEY)
+  await waitTranscriptLoaded(page)
+  const release = Promise.withResolvers<void>()
+  await page.route('**/api/events*', async (route) => {
+    await release.promise
+    await route.continue()
+  })
+  await page.reload()
+  await waitHydrated(page)
+  const transcript = page.locator('[data-slot="transcript"]')
+  await expect(transcript.locator('[data-role="assistant"]').first()).toBeAttached()
+  await expect(transcript).toHaveAttribute('data-loaded', 'false')
+  release.resolve()
+  await waitTranscriptLoaded(page)
+})
 
 test('an approval requested while another agent is open is there on return', async ({
   browser,

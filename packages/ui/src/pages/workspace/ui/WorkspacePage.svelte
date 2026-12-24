@@ -201,11 +201,10 @@
   const opening = $derived(
     currentAgentId === openedAgentId ? (opened?.current ?? initial.transcript) : undefined,
   )
-  const conversation = $derived.by(() => {
-    if (reports) return reportHistory
-    const current = currentAgentId ? live.live(currentAgentId) : emptyLive()
-    return current.loaded ? current : (opening?.live ?? current)
-  })
+  const received = $derived(
+    reports ? reportHistory : currentAgentId ? live.live(currentAgentId) : emptyLive(),
+  )
+  const conversation = $derived(received.loaded ? received : (opening?.live ?? received))
 
   const details = $derived(currentAgentId ? agentDetails(currentAgentId) : undefined)
   const detailsNow = $derived(details?.current ?? initial.details)
@@ -648,6 +647,7 @@
     {#if currentAgentId}
       <Transcript
         live={conversation}
+        settled={received.loaded}
         prose={opening?.prose}
         loadArtifact={downloadArtifact}
         agents={agentsNow}

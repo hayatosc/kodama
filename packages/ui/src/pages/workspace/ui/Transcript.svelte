@@ -47,6 +47,7 @@
 
   let {
     live,
+    settled = true,
     prose: parsed = {},
     agents,
     agentId = '',
@@ -60,6 +61,7 @@
     onretry,
   }: {
     live: AgentLive
+    settled?: boolean
     prose?: OpeningTranscript['prose'] | undefined
     agents: readonly SidebarAgent[]
     agentId?: string
@@ -121,7 +123,7 @@
   let seenAgent = ''
   let seenMark = ''
   watch(
-    () => (live.loaded ? { id: agentId, mark: replyMark } : undefined),
+    () => (live.loaded && settled ? { id: agentId, mark: replyMark } : undefined),
     (next) => {
       if (!next) return
       if (seenAgent !== next.id) {
@@ -245,7 +247,7 @@
   {/if}
 {/snippet}
 
-<div data-slot="transcript" data-loaded={live.loaded} class="flex flex-col gap-3">
+<div data-slot="transcript" data-loaded={live.loaded && settled} class="flex flex-col gap-3">
   {#if !live.loaded}
     <div role="status" class="flex flex-col gap-3">
       <span class="sr-only">会話を読み込んでいます</span>
