@@ -95,12 +95,12 @@ describe('workspace short replies', () => {
   it('keeps a long trigger ahead of peer replies within the transcript budget', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
+    await updateSettings(second, { systemPrompt: 'PEER_AGENT_MARKER' })
     const bodies: string[] = []
-    let call = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
-      call += 1
-      return textResponse(call === 1 ? 'Peer budget answer' : 'Answer')
+      const body = requestBody(init)
+      bodies.push(body)
+      return textResponse(body.includes('PEER_AGENT_MARKER') ? 'Peer budget answer' : 'Answer')
     })
     const workspace = await exports.default.createWorkspace({
       requestId: 'trigger-budget-create',
@@ -115,13 +115,20 @@ describe('workspace short replies', () => {
       content: longTrigger,
       mentions: [first, second],
     })
-    for (const turn of sent.turns) {
-      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
-    }
-    expect(bodies).toHaveLength(2)
-    expect(bodies[1]).toContain('LONGTRIGGEREND')
-    expect(bodies[1]).toContain('A'.repeat(15_980))
-    expect(bodies[1]).not.toContain('Peer budget answer')
+    const firstTurn = sent.turns.find((turn) => turn.agentId === first)
+    const peerTurn = sent.turns.find((turn) => turn.agentId === second)
+    if (firstTurn === undefined || peerTurn === undefined) throw new Error('Missing turns')
+    await exports.default.stopWorkspace(workspace.workspaceId, { turnId: firstTurn.turnId })
+    await waitForTurn(workspace.workspaceId, peerTurn.turnId, 'completed')
+    const retried = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+      requestId: 'trigger-budget-retry',
+      turnId: firstTurn.turnId,
+    })
+    await waitForTurn(workspace.workspaceId, retried.turn.turnId, 'completed')
+    const triggerBody = bodies.find((body) => body.includes('LONGTRIGGEREND'))
+    if (triggerBody === undefined) throw new Error('Missing trigger request')
+    expect(triggerBody).toContain('A'.repeat(15_980))
+    expect(triggerBody).not.toContain('Peer budget answer')
   })
 
   it('includes peer replies when a short trigger leaves transcript budget', async () => {
