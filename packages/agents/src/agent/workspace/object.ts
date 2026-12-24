@@ -30,7 +30,7 @@ import {
   initializeWorkspace,
   markWorkspaceRead,
   restoreWorkspace,
-  retryWorkspaceTurn,
+  retryWorkspaceTurnResult,
   retryableWorkspaceTurn,
   sendWorkspaceMessage,
   startWorkspaceTurn,
@@ -496,6 +496,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       targetAgentIds,
       createdAt: now,
     })
+    if (result.created === false) return result
     this.#publish(
       {
         type: 'message',
@@ -530,7 +531,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (replayed !== undefined) return replayed
     const { turn } = retryableWorkspaceTurn(db, input.turnId)
     await admitAgent(this.env.MANAGEMENT_DB, turn.agentId, 'chat')
-    const created = retryWorkspaceTurn(db, input, Date.now())
+    const { turn: created, created: isNew } = retryWorkspaceTurnResult(db, input, Date.now())
+    if (!isNew) return created
     const state = workspaceSnapshot(db)
     this.#publishTurn(state.workspaceId, created)
     await this.#project(state)

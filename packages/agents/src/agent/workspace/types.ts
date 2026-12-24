@@ -81,6 +81,7 @@ export interface WorkspaceSendState {
   message: WorkspaceMessageRecord
   turns: WorkspaceTurnRecord[]
   needsMemberSelection: boolean
+  created?: boolean
 }
 
 export interface WorkspaceStopState {
