@@ -897,11 +897,15 @@ describe('independent work runtime', () => {
       const pending = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
       expect(pending).toHaveLength(1)
       expect(pending[0]?.prompt).toBeUndefined()
-      await exports.default.resolveWorkApproval(workspace.workspaceId, work.workId, {
-        requestId: 'approve-1',
-        approvalId: pending[0]?.approvalId ?? '',
-        decision: 'approve',
-      })
+      const approved = await exports.default.resolveWorkApproval(
+        workspace.workspaceId,
+        work.workId,
+        {
+          requestId: 'approve-1',
+          approvalId: pending[0]?.approvalId ?? '',
+          decision: 'approve',
+        },
+      )
       expect(approved.state).toBe('approved')
       await expect
         .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
@@ -1209,7 +1213,7 @@ describe('independent work runtime', () => {
       })
       expect(resumed.status).toBe('waiting_approval')
 
-      await exports.default.resolveWorkApproval(roomA.workspaceId, workA.workId, {
+      const approved = await exports.default.resolveWorkApproval(roomA.workspaceId, workA.workId, {
         requestId: 'approve-room-a',
         approvalId: pendingA[0]?.approvalId ?? '',
         decision: 'approve',
