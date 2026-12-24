@@ -3,4 +3,4 @@ SET state = 'failed',
     settled_at = :settledAt,
     error = :error
 WHERE state = 'running'
-RETURNING turn_id AS turnId;
+RETURNING turn_id AS turnId, agent_id AS agentId;

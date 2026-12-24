@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test, vi } from 'vite-plus/test'
 import { createWorkspaceRoomState } from './room-state.svelte.js'
 import type { WorkspaceStreamEvent } from '@kodama/agents/protocol'
 
@@ -21,8 +21,17 @@ const workspace = {
 
 const snapshot = (event: WorkspaceStreamEvent) => event
 
+const markWorkspaceRead = vi.fn()
+const workspaceHistory = vi.fn()
+
 function loadedRoom() {
-  const room = createWorkspaceRoomState()
+  const room = createWorkspaceRoomState(
+    async () =>
+      ({
+        markWorkspaceRead,
+        workspaceHistory,
+      }) as never,
+  )
   room.select(workspaceId)
   room.applyEvent(
     snapshot({
@@ -50,7 +59,7 @@ function loadedRoom() {
           createdAt: 1,
         },
       ],
-      readPosition: 1,
+      readPosition: 0,
     }),
   )
   return room
@@ -156,5 +165,168 @@ describe('workspace room state', () => {
       workspace: { ...workspace, name: 'Old', revision: 2, unreadCount: 1 },
     })
     expect(room.workspace).toMatchObject({ name: 'New', revision: 3, unreadCount: 2 })
+  })
+
+  test('merges contiguous snapshots with loaded older pages without duplicates', () => {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    const message = (seq: number) => ({
+      seq,
+      messageId: `m${seq}`,
+      requestId: `r${seq}`,
+      actor: { kind: 'operator' as const },
+      content: `Message ${seq}`,
+      mentions: [],
+      createdAt: seq,
+    })
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: { ...workspace, lastMessageSeq: 2 },
+      messages: [message(1), message(2)],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId,
+          state: 'pending',
+          attempt: 1,
+          createdAt: 1,
+        },
+      ],
+      readPosition: 2,
+    })
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: { ...workspace, lastMessageSeq: 4, revision: 2 },
+      messages: [message(2), message(3), message(4)],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+          resultMessageId: 'm2',
+        },
+        {
+          turnId: 't2',
+          messageId: 'm3',
+          agentId,
+          state: 'running',
+          attempt: 1,
+          createdAt: 3,
+        },
+      ],
+      readPosition: 2,
+    })
+    expect(room.messages.map((item) => item.messageId)).toEqual(['m1', 'm2', 'm3', 'm4'])
+    expect(room.turns).toMatchObject([
+      { turnId: 't1', state: 'completed' },
+      { turnId: 't2', state: 'running' },
+    ])
+  })
+
+  test('drops older pages when a reconnect snapshot leaves a sequence gap', () => {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    const message = (seq: number) => ({
+      seq,
+      messageId: `m${seq}`,
+      requestId: `r${seq}`,
+      actor: { kind: 'operator' as const },
+      content: `Message ${seq}`,
+      mentions: [],
+      createdAt: seq,
+    })
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace,
+      messages: [message(1), message(2)],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+        },
+      ],
+      readPosition: 2,
+    })
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: { ...workspace, lastMessageSeq: 5, revision: 3 },
+      messages: [message(5)],
+      turns: [
+        {
+          turnId: 't5',
+          messageId: 'm5',
+          agentId,
+          state: 'running',
+          attempt: 1,
+          createdAt: 5,
+        },
+      ],
+      readPosition: 2,
+    })
+    expect(room.messages.map((item) => item.messageId)).toEqual(['m5'])
+    expect(room.turns.map((item) => item.turnId)).toEqual(['t5'])
+    expect(room.hasOlder).toBe(true)
+  })
+
+  test('keeps a terminal turn state when another terminal state arrives', () => {
+    const room = loadedRoom()
+    room.applyEvent({
+      type: 'turn',
+      workspaceId,
+      turn: {
+        turnId: 't1',
+        messageId: 'm1',
+        agentId,
+        state: 'completed',
+        attempt: 1,
+        createdAt: 1,
+      },
+    })
+    room.applyEvent({
+      type: 'turn',
+      workspaceId,
+      turn: {
+        turnId: 't1',
+        messageId: 'm1',
+        agentId,
+        state: 'failed',
+        attempt: 1,
+        createdAt: 1,
+        error: 'late',
+      },
+    })
+    expect(room.turns[0]).toMatchObject({ state: 'completed' })
+  })
+
+  test('restores the read position when marking read fails', async () => {
+    const room = loadedRoom()
+    markWorkspaceRead.mockRejectedValueOnce(new Error('offline'))
+    await room.markRead(1)
+    expect(room.readPosition).toBe(0)
+    expect(room.workspace?.unreadCount).toBe(1)
+  })
+
+  test('does not restore a read failure into another selected room', async () => {
+    const room = loadedRoom()
+    const failed = Promise.withResolvers<void>()
+    markWorkspaceRead.mockReturnValueOnce(failed.promise)
+    const pending = room.markRead(1)
+    room.select('019abf00-0000-7000-8000-000000000020')
+    failed.reject(new Error('offline'))
+    await pending
+    expect(room.workspaceId).toBe('019abf00-0000-7000-8000-000000000020')
+    expect(room.readPosition).toBe(0)
   })
 })

@@ -294,7 +294,16 @@ describe('workspace lifecycle RPC', () => {
       name: 'Active',
       memberIds: [active],
     })
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'members-replay',
+      memberIds: [active],
+    })
     await updateAgentStatus(management, { agentId: active, status: 'provisioning' })
+    const replayedMembers = await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'members-replay',
+      memberIds: [active],
+    })
+    expect(replayedMembers.members.map((member) => member.agentId)).toEqual([active])
     expect(
       await rejection(
         exports.default.changeWorkspaceMembers(workspace.workspaceId, {
@@ -335,7 +344,10 @@ describe('workspace lifecycle RPC', () => {
       createdAt: Date.now(),
     })
     expect((await findWorkspaceById(management, workspaceId))?.status).toBe('creating')
-    expect(await exports.default.listWorkspaces()).toEqual([])
+    const listed = await exports.default.listWorkspaces()
+    expect(listed.map((workspace) => workspace.workspaceId)).toEqual([workspaceId])
+    expect(listed[0]?.status).toBe('active')
+    expect((await findWorkspaceById(management, workspaceId))?.status).toBe('active')
     const recovered = await exports.default.createWorkspace(request)
     expect(recovered.workspaceId).toBe(workspaceId)
     expect(recovered.status).toBe('active')
@@ -460,6 +472,27 @@ describe('workspace messages and turns RPC', () => {
       mentions: [],
     })
     expect(unaddressed.message.seq).toBe(1)
+    expect(
+      await rejection(
+        exports.default.updateWorkspace(workspace.workspaceId, {
+          requestId: 'send-unaddressed',
+          name: 'No',
+        }),
+      ),
+    ).toMatch(/Request ID already used for a different workspace edit/)
+    await exports.default.updateWorkspace(workspace.workspaceId, {
+      requestId: 'update-shared',
+      instructions: 'Keep',
+    })
+    expect(
+      await rejection(
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: 'update-shared',
+          content: `Please check @${first}`,
+          mentions: [first],
+        }),
+      ),
+    ).toMatch(/Request ID already used for a different workspace edit/)
 
     const addressed = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: 'send-addressed',

@@ -33,6 +33,13 @@ function upsertTurn(turns: WorkspaceTurnView[], turn: WorkspaceTurnView): Worksp
   if (previous !== undefined && TURN_STATE_RANK[turn.state] < TURN_STATE_RANK[previous.state]) {
     return turns
   }
+  if (
+    previous !== undefined &&
+    TURN_STATE_RANK[previous.state] === TURN_STATE_RANK.failed &&
+    turn.state !== previous.state
+  ) {
+    return turns
+  }
   next[index] =
     turn.state === 'running' && turn.partialText === undefined && previous !== undefined
       ? { ...turn, partialText: previous.partialText }
@@ -40,7 +47,14 @@ function upsertTurn(turns: WorkspaceTurnView[], turn: WorkspaceTurnView): Worksp
   return next
 }
 
-export function createWorkspaceRoomState() {
+type WorkspaceRemote = Pick<
+  typeof import('../api/workspace.remote.js'),
+  'markWorkspaceRead' | 'workspaceHistory'
+>
+
+export function createWorkspaceRoomState(
+  loadRemote: () => Promise<WorkspaceRemote> = () => import('../api/workspace.remote.js'),
+) {
   let workspaceId = $state<string>()
   let workspace = $state<WorkspaceView>()
   let messages = $state<WorkspaceMessageView[]>([])
@@ -66,6 +80,7 @@ export function createWorkspaceRoomState() {
 
   function setWorkspace(view: WorkspaceView): void {
     if (view.workspaceId !== workspaceId) return
+    if (workspace !== undefined && view.revision < workspace.revision) return
     workspace = view
     if (!loaded) loaded = true
   }
@@ -83,9 +98,23 @@ export function createWorkspaceRoomState() {
     }
     if (event.workspaceId !== workspaceId) return
     if (event.type === 'snapshot') {
+      const snapshotMessages = event.messages
+      const snapshotMin = snapshotMessages[0]?.seq
+      const merged = [...messages, ...snapshotMessages]
+      const byId = new Map(merged.map((message) => [message.messageId, message]))
+      let nextMessages = [...byId.values()].toSorted((a, b) => a.seq - b.seq)
+      const hasGap = nextMessages.some(
+        (message, index) => index > 0 && nextMessages[index - 1]!.seq + 1 !== message.seq,
+      )
+      if (hasGap && snapshotMin !== undefined) {
+        nextMessages = nextMessages.filter((message) => message.seq >= snapshotMin)
+      }
+      const messageIds = new Set(nextMessages.map((message) => message.messageId))
+      let nextTurns = turns
+      for (const turn of event.turns) nextTurns = upsertTurn(nextTurns, turn)
       workspace = event.workspace
-      messages = event.messages
-      turns = event.turns
+      messages = nextMessages
+      turns = nextTurns.filter((turn) => messageIds.has(turn.messageId))
       readPosition = event.readPosition
       loaded = true
       loadError = undefined
@@ -139,7 +168,7 @@ export function createWorkspaceRoomState() {
     if (before === undefined || before <= 1) return
     loadingOlder = true
     try {
-      const { workspaceHistory } = await import('../api/workspace.remote.js')
+      const { workspaceHistory } = await loadRemote()
       const query = workspaceHistory({ workspaceId: id, before, limit: 50 })
       await query.refresh()
       const page = query.current
@@ -164,15 +193,23 @@ export function createWorkspaceRoomState() {
   async function markRead(lastSeq: number): Promise<void> {
     const id = workspaceId
     if (id === undefined || lastSeq <= readPosition) return
+    const previousRead = readPosition
     readPosition = lastSeq
     if (workspace !== undefined) {
       workspace = { ...workspace, unreadCount: Math.max(0, workspace.lastMessageSeq - lastSeq) }
     }
     try {
-      const { markWorkspaceRead } = await import('../api/workspace.remote.js')
+      const { markWorkspaceRead } = await loadRemote()
       await markWorkspaceRead({ workspaceId: id, lastReadSeq: lastSeq })
     } catch {
-      return
+      if (workspaceId !== id || readPosition !== lastSeq) return
+      readPosition = previousRead
+      if (workspace !== undefined) {
+        workspace = {
+          ...workspace,
+          unreadCount: Math.max(0, workspace.lastMessageSeq - previousRead),
+        }
+      }
     }
   }
 
