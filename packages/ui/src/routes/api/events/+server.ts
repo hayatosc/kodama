@@ -13,9 +13,14 @@ export const GET: RequestHandler = async ({ url }) => {
   const agents = (await service.listAgents({ kind: 'working' })).filter((agent) =>
     isReadable(agent.status),
   )
-  const workspaces = await service.listWorkspaces()
   const requestedWorkspaceId = url.searchParams.get('workspaceId')
-  const selected = workspaces.find((workspace) => workspace.workspaceId === requestedWorkspaceId)
+  const selectedId =
+    requestedWorkspaceId === null
+      ? undefined
+      : await service.getWorkspace(requestedWorkspaceId).then(
+          (workspace) => workspace.workspaceId,
+          () => undefined,
+        )
   const sources: ServerEventSource[] = [
     ...agents.map((agent) => ({
       label: agent.agentId,
@@ -29,13 +34,13 @@ export const GET: RequestHandler = async ({ url }) => {
       open: () => service.subscribeWorkspaceDirectory(),
       encode: (frame: { event: string; data: string }) => workspaceFrame(frame.data),
     },
-    ...(selected === undefined
+    ...(selectedId === undefined
       ? []
       : [
           {
-            label: selected.workspaceId,
+            label: selectedId,
             logPrefix: 'Workspace event stream failed',
-            open: () => service.subscribeWorkspace(selected.workspaceId, { detail: true }),
+            open: () => service.subscribeWorkspace(selectedId, { detail: true }),
             encode: (frame: { event: string; data: string }) => workspaceFrame(frame.data),
           },
         ]),

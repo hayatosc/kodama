@@ -716,12 +716,23 @@ export function completeWorkspaceTurn(
 export function workspacePromptMessages(
   db: LocalDb,
   upToSeq: number,
+  triggerMessageId: string,
   limit: number,
 ): WorkspaceMessageRecord[] {
-  const messages = queries.listWorkspaceMessagesUpTo
-    .runSync(db.sql, { upToSeq, limit })
-    .map(parseMessage)
-    .reverse()
+  const triggerRow = queries.getWorkspaceMessageById.runSync(db.sql, {
+    messageId: triggerMessageId,
+  })
+  const trigger = triggerRow === null ? undefined : parseMessage(triggerRow)
+  const remaining = Math.max(0, limit - (trigger === undefined ? 0 : 1))
+  const messages = [
+    ...(trigger === undefined ? [] : [trigger]),
+    ...(remaining === 0
+      ? []
+      : queries.listWorkspaceMessagesUpTo
+          .runSync(db.sql, { upToSeq, triggerMessageId, limit: remaining })
+          .map(parseMessage)
+          .reverse()),
+  ]
   const seqById = new Map(messages.map((message) => [message.messageId, message.seq]))
   return messages.toSorted((left, right) => {
     const leftKey =

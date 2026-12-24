@@ -142,7 +142,9 @@ describe('workspace projection recovery', () => {
         })
         expect(completed).toBeDefined()
         expect(
-          workspacePromptMessages(local, second.message.seq, 40).map((message) => message.content),
+          workspacePromptMessages(local, second.message.seq, second.message.messageId, 40).map(
+            (message) => message.content,
+          ),
         ).toEqual(['First', 'First answer', 'Second'])
       },
     )
