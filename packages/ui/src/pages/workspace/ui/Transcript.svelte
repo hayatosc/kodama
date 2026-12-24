@@ -247,7 +247,12 @@
   {/if}
 {/snippet}
 
-<div data-slot="transcript" data-loaded={live.loaded && settled} class="flex flex-col gap-3">
+<div
+  data-slot="transcript"
+  data-rendered={live.loaded}
+  data-loaded={live.loaded && settled}
+  class="flex flex-col gap-3"
+>
   {#if !live.loaded}
     <div role="status" class="flex flex-col gap-3">
       <span class="sr-only">会話を読み込んでいます</span>

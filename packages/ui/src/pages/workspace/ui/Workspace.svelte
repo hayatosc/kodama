@@ -236,7 +236,7 @@
             class="flex h-full flex-col-reverse overflow-y-auto px-4 pt-4 pb-2 lg:px-10 lg:pt-12"
           >
             <div
-              class="invisible mx-auto flex min-h-full w-full max-w-conversation shrink-0 flex-col justify-end has-data-[loaded=true]:visible has-data-[slot=callout]:visible"
+              class="invisible mx-auto flex min-h-full w-full max-w-conversation shrink-0 flex-col justify-end has-data-[rendered=true]:visible has-data-[slot=callout]:visible"
               {@attach followLatest}
             >
               {@render children()}

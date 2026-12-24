@@ -33,7 +33,7 @@ for (const [name, viewport] of [
       for (const url of [page.url(), '/']) {
         const response = await html.goto(url)
         expect(response?.headers()['cache-control']).toBe('private, no-store')
-        await expect(html.locator(reply, { hasText: token })).toBeAttached()
+        await expect(html.locator(reply, { hasText: token })).toBeVisible()
         await expect(html.locator('[data-role="assistant"] p').last()).toBeInViewport()
       }
     } finally {
@@ -55,7 +55,7 @@ test('a server-rendered conversation counts as loaded once the live history arri
   await page.reload()
   await waitHydrated(page)
   const transcript = page.locator('[data-slot="transcript"]')
-  await expect(transcript.locator('[data-role="assistant"]').first()).toBeAttached()
+  await expect(transcript.locator('[data-role="assistant"]').first()).toBeVisible()
   await expect(transcript).toHaveAttribute('data-loaded', 'false')
   release.resolve()
   await waitTranscriptLoaded(page)
