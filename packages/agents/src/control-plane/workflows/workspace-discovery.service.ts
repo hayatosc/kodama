@@ -17,7 +17,11 @@ import type {
   WorkspaceStatus,
 } from '../../protocol.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
-import { listWorkspaceDirectoryPage, type WorkspaceDirectoryRow } from '../workspace.repository.ts'
+import {
+  listWorkspaceDirectoryPage,
+  projectWorkspaceDirectory,
+  type WorkspaceDirectoryRow,
+} from '../workspace.repository.ts'
 import { listRegistryAgentsByIds } from '../registry.repository.ts'
 import type { ManagementDb } from '../db.ts'
 
@@ -93,6 +97,7 @@ function rowFreshness(
   state: {
     revision: number
     name: string
+    instructions: string
     status: WorkspaceDirectoryRow['status']
     memberIds: readonly string[]
     updatedAt: number
@@ -101,6 +106,7 @@ function rowFreshness(
   if (
     row.projectionRevision === state.revision &&
     row.name === state.name &&
+    row.instructions === state.instructions &&
     row.status === state.status &&
     row.updatedAt === state.updatedAt &&
     row.memberIds.length === state.memberIds.length &&
@@ -109,6 +115,11 @@ function rowFreshness(
     return 'fresh'
   }
   return 'stale'
+}
+
+function matchesQuery(name: string, instructions: string, query: string): boolean {
+  const needle = query.toLowerCase()
+  return name.toLowerCase().includes(needle) || instructions.toLowerCase().includes(needle)
 }
 
 function excerpt(text: string): string {
@@ -136,10 +147,13 @@ export async function discoverWorkspaces(
   const memberIds = [...new Set(pageRows.flatMap((row) => row.memberIds))]
   const agents = await agentDirectory(db, memberIds)
   const workspaces = await Promise.all(
-    pageRows.map(async (row): Promise<WorkspaceDiscoveryItem> => {
+    pageRows.map(async (row): Promise<WorkspaceDiscoveryItem | undefined> => {
       const stub = env.AGENTS.getByName(row.objectName)
       try {
         const state = await stub.workspaceState()
+        if (rowFreshness(row, state) === 'stale') await projectWorkspaceDirectory(db, state)
+        if (query.query !== undefined && !matchesQuery(state.name, state.instructions, query.query))
+          return undefined
         const view = workspaceViewOf(state, agents)
         return {
           workspaceId: view.workspaceId,
@@ -152,14 +166,16 @@ export async function discoverWorkspaces(
           working: view.working,
           lastMessageSeq: view.lastMessageSeq,
           link: workspaceLink(view.workspaceId),
-          freshness: rowFreshness(row, state),
+          freshness: 'fresh',
         }
       } catch {
+        if (query.query !== undefined && !matchesQuery(row.name, row.instructions, query.query))
+          return undefined
         return {
           workspaceId: row.workspaceId,
           name: row.name,
           status: workspaceStatusOf(row),
-          goals: '',
+          goals: row.instructions.slice(0, MAX_GOAL),
           members: workspaceMemberFallback(row, agents),
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
@@ -171,9 +187,10 @@ export async function discoverWorkspaces(
       }
     }),
   )
+  const visible = workspaces.filter((item): item is WorkspaceDiscoveryItem => item !== undefined)
   const last = pageRows[pageRows.length - 1]
   return {
-    workspaces,
+    workspaces: visible,
     ...(rows.length > limit && last !== undefined
       ? { nextCursor: encodeCursor(last.updatedAt, last.workspaceId) }
       : {}),
@@ -226,6 +243,7 @@ export async function workspaceOverview(
       freshness: 'unavailable',
     }
   }
+  if (rowFreshness(row, state) === 'stale') await projectWorkspaceDirectory(db, state)
   const agents = await agentDirectory(db, state.memberIds)
   const view = workspaceViewOf(state, agents)
   let topics: WorkspaceOverviewTopic[] = []
@@ -277,6 +295,7 @@ export async function workspaceStatus(
   const stub = env.AGENTS.getByName(row.objectName)
   try {
     const state = await stub.workspaceState()
+    if (rowFreshness(row, state) === 'stale') await projectWorkspaceDirectory(db, state)
     return {
       available: true,
       workspaceId,

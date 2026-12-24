@@ -13,6 +13,8 @@ import {
   type ManagementCall,
 } from './agents.service.ts'
 import { reconcileMemoryPreset } from './seed.service.ts'
+import { legacyDefaultTools } from '../config.ts'
+import { WORKSPACE_DISCOVERY_TOOLS } from '../../lib/workspace-discovery-tools.ts'
 
 const PAGE_SIZE = 20
 
@@ -39,28 +41,34 @@ export async function migrateAgentSettings(
   return apply.state
 }
 
-const WORKSPACE_DISCOVERY_TOOLS = [
-  'discover_workspaces',
-  'workspace_overview',
-  'workspace_status',
-] as const
-
 async function migrateReadAsks(
   call: ManagementCall,
   agentId: string,
   { settings, version }: ConfigVersion,
 ) {
   const inherited = await inheritedReadAsks(call.db, agentId, version)
-  const missing = WORKSPACE_DISCOVERY_TOOLS.filter((name) => !settings.tools.includes(name))
+  const legacy = legacyDefaultTools()
+  const legacySet = new Set(legacy)
+  const legacyDefault =
+    settings.tools.length === legacy.length && settings.tools.every((tool) => legacySet.has(tool))
+  const explicitDiscoveryPolicy = WORKSPACE_DISCOVERY_TOOLS.some((name) =>
+    Object.hasOwn(settings.toolPolicy ?? {}, name),
+  )
+  const missing =
+    legacyDefault && !explicitDiscoveryPolicy
+      ? WORKSPACE_DISCOVERY_TOOLS.filter((name) => !settings.tools.includes(name))
+      : []
   if (!inherited.size && missing.length === 0) return
   const toolPolicy = { ...settings.toolPolicy }
   for (const name of inherited) delete toolPolicy[name]
   return migrateConfigMetadata(call, agentId, {
-    requestId: `migrate:workspace-discovery-tools:v${version}`,
+    requestId: inherited.size
+      ? `migrate:inherited-read-asks:v${version}`
+      : 'migrate:workspace-discovery-tools:v1',
     expectedVersion: version,
     settings: {
       ...settings,
-      tools: [...settings.tools, ...missing],
+      tools: missing.length === 0 ? settings.tools : [...settings.tools, ...missing],
       toolPolicy,
     },
     comment: 'Enable workspace discovery read tools and remove inherited MCP read confirmations',

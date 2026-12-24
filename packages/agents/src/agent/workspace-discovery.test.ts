@@ -1,15 +1,18 @@
-import { exports } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vite-plus/test'
 import * as v from 'valibot'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId } from '../testing/management.ts'
-import { invokeTool, useMockModel } from '../testing/rpc.ts'
+import { invokeTool, useMockModel, waitForAnswer } from '../testing/rpc.ts'
+import { requestBody, toolCallResponse, toolOutputs } from '../testing/model.ts'
+import { vi } from 'vite-plus/test'
 import {
   isMainAgent,
   mainAgentState,
   setMainAgent,
 } from '../control-plane/main-agent.repository.ts'
 import { updateAgentStatus } from '../testing/test-db.repository.ts'
+import { WorkspaceObject } from './workspace/object.ts'
 
 useMockModel()
 
@@ -116,12 +119,77 @@ describe('workspace discovery tools', () => {
     expect(restored.status).toBe('applied')
   })
 
+  it('rejects main reassignment away and back during a tool call', async () => {
+    const requestId = uuidv7()
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'workspace_status', arguments: { workspaceId } }),
+    )
+    let startedResolve: () => void = () => {}
+    const started = new Promise<void>((resolve) => {
+      startedResolve = resolve
+    })
+    let gateResolve: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      gateResolve = resolve
+    })
+    const spy = vi
+      .spyOn(WorkspaceObject.prototype, 'workspaceState')
+      .mockImplementationOnce(async function (this: WorkspaceObject) {
+        startedResolve()
+        await gate
+        spy.mockRestore()
+        return this.workspaceState()
+      })
+    try {
+      const send = exports.default.sendMessage(main, { requestId, content: 'Check status' })
+      await started
+      const state = await mainAgentState(management, Date.now())
+      const away = await setMainAgent(
+        management,
+        {
+          agentId: other,
+          ...(state.agentId === undefined ? {} : { expectedAgentId: state.agentId }),
+          expectedGeneration: state.generation,
+        },
+        Date.now(),
+      )
+      expect(away.status).toBe('applied')
+      const back = await setMainAgent(
+        management,
+        {
+          agentId: main,
+          expectedAgentId: other,
+          expectedGeneration: away.generation,
+        },
+        Date.now(),
+      )
+      expect(back.status).toBe('applied')
+      gateResolve()
+      await send
+      await waitForAnswer(main, requestId)
+      const result = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
+      expect(result).toContain('workspace_discovery_forbidden')
+    } finally {
+      gateResolve()
+      spy.mockRestore()
+      const state = await mainAgentState(management, Date.now())
+      if (state.agentId !== main) {
+        await setMainAgent(
+          management,
+          {
+            agentId: main,
+            ...(state.agentId === undefined ? {} : { expectedAgentId: state.agentId }),
+            expectedGeneration: state.generation,
+          },
+          Date.now(),
+        )
+      }
+    }
+  })
+
   it('rejects peer messages even for the main agent', async () => {
     const requestId = uuidv7()
-    const stub = (await import('cloudflare:workers')).env.AGENTS.getByName(main)
-    const { requestBody, toolCallResponse, toolOutputs } = await import('../testing/model.ts')
-    const { waitForAnswer } = await import('../testing/rpc.ts')
-    const { vi } = await import('vite-plus/test')
+    const stub = env.AGENTS.getByName(main)
     vi.mocked(fetch).mockImplementationOnce(async () =>
       toolCallResponse({ name: 'discover_workspaces', arguments: { query: '研究' } }),
     )

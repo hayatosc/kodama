@@ -36,6 +36,7 @@ import { scheduledCreationReplay } from './scheduling/scheduling.service.ts'
 import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
+import { WORKSPACE_DISCOVERY_TOOLS } from '../lib/workspace-discovery-tools.ts'
 
 type ToolRisk = 'low' | 'high'
 
@@ -122,9 +123,7 @@ const LOW_RISK_TOOLS = new Set([
   'contact_status',
   'contact_result',
   'discover_agents',
-  'discover_workspaces',
-  'workspace_overview',
-  'workspace_status',
+  ...WORKSPACE_DISCOVERY_TOOLS,
   'list_scheduled_tasks',
   'list_artifacts',
   'read_artifact',

@@ -1,5 +1,5 @@
 import { env, exports } from 'cloudflare:workers'
-import { beforeAll, describe, expect, it } from 'vite-plus/test'
+import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId } from '../../testing/management.ts'
 import { memoryDb } from '../../memory/store/db.ts'
@@ -10,6 +10,8 @@ import {
   workspaceOverview,
   workspaceStatus,
 } from './workspace-discovery.service.ts'
+import { WorkspaceObject } from '../../agent/workspace/object.ts'
+import { findWorkspaceById } from '../workspace.repository.ts'
 
 describe('workspace discovery service', () => {
   let first: string
@@ -122,6 +124,29 @@ describe('workspace discovery service', () => {
     const status = await workspaceStatus(env, management, activeId)
     expect(status.available).toBe(true)
     expect(status.freshness).toBe('fresh')
+  })
+
+  it('marks overview stale when room history fails', async () => {
+    const spy = vi
+      .spyOn(WorkspaceObject.prototype, 'workspaceHistory')
+      .mockRejectedValueOnce(new Error('history unavailable'))
+    const overview = await workspaceOverview(env, management, activeId)
+    spy.mockRestore()
+    expect(overview.available).toBe(true)
+    expect(overview.freshness).toBe('stale')
+    expect(overview.recentTopics).toEqual([])
+  })
+
+  it('backfills empty goal projections for existing workspaces during search', async () => {
+    await management
+      .prepare('UPDATE workspaces SET instructions = ? WHERE workspace_id = ?')
+      .bind('', activeId)
+      .run()
+    const found = await discoverWorkspaces(env, management, { query: '根拠確認' })
+    expect(found.workspaces.map((item) => item.workspaceId)).toEqual([activeId])
+    expect((await findWorkspaceById(management, activeId))?.instructions).toBe(
+      '論文の比較と根拠確認',
+    )
   })
 
   it('rejects unknown workspace ids', async () => {

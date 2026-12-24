@@ -18,6 +18,7 @@ import type {
   UpdateWorkspaceRequest,
   WorkspaceHistoryQuery,
   WorkspaceLifecycleRequest,
+  WorkspaceDiscoveryQuery,
   WorkspaceListFilter,
   WorkspaceMarkReadRequest,
   WorkspaceRetryRequest,
@@ -538,4 +539,4 @@ export const WorkspaceDiscoveryQuerySchema = v.strictObject({
   waiting: v.optional(v.boolean()),
   cursor: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(200))),
   limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(20))),
-}) satisfies v.GenericSchema<unknown, import('./protocol.ts').WorkspaceDiscoveryQuery>
+}) satisfies v.GenericSchema<unknown, WorkspaceDiscoveryQuery>

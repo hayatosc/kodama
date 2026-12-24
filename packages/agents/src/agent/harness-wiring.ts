@@ -9,7 +9,7 @@ import type {
   SubmissionId,
 } from '@earendil-works/pi-durable'
 import { managementDb } from '../control-plane/db.ts'
-import { isMainAgent } from '../control-plane/main-agent.repository.ts'
+import { mainAgentState } from '../control-plane/main-agent.repository.ts'
 import {
   discoverWorkspaces,
   workspaceOverview,
@@ -341,24 +341,40 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       const db = managementDb(deps.env.MANAGEMENT_DB)
       const agentId = deps.agentId()
       const authorize = async () => {
-        if (!(await isMainAgent(db, agentId, Date.now())))
-          throw new Error('workspace_discovery_forbidden')
-        const provenance = await currentRunProvenance(await deps.harness(), context)
+        const currentSettings = await deps.toolSettings()
         if (
-          provenance === undefined ||
-          provenance.entries.length === 0 ||
-          provenance.entries.some((entry) => operatorInput(entry) === undefined)
+          !currentSettings?.tools.includes(call.tool) ||
+          currentSettings.toolPolicy?.[call.tool] === 'deny'
         )
+          throw new Error('workspace_discovery_disabled')
+        const state = await mainAgentState(db, Date.now())
+        if (state.agentId !== agentId) throw new Error('workspace_discovery_forbidden')
+        const provenance = await currentRunProvenance(await deps.harness(), context)
+        if (provenance === undefined || provenance.entries.length === 0)
           throw new Error('workspace_discovery_forbidden')
+        const inputs = provenance.entries.map((entry) => operatorInput(entry))
+        if (inputs.some((input) => input === undefined))
+          throw new Error('workspace_discovery_forbidden')
+        return {
+          generation: state.generation,
+          submissionIds: provenance.submissionIds.join(','),
+          requestIds: inputs.map((input) => input?.requestId ?? '').join(','),
+        }
       }
-      await authorize()
+      const initial = await authorize()
       const result =
         call.tool === 'discover_workspaces'
           ? await discoverWorkspaces(deps.env, db, call.input)
           : call.tool === 'workspace_overview'
             ? await workspaceOverview(deps.env, db, call.input.workspaceId)
             : await workspaceStatus(deps.env, db, call.input.workspaceId)
-      await authorize()
+      const final = await authorize()
+      if (
+        final.generation !== initial.generation ||
+        final.submissionIds !== initial.submissionIds ||
+        final.requestIds !== initial.requestIds
+      )
+        throw new Error('workspace_discovery_forbidden')
       return JSON.stringify(result)
     },
   )
