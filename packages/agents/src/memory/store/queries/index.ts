@@ -1,3 +1,4 @@
+import findActiveDuplicateMemoryRecord from './find_active_duplicate_memory_record.sql'
 import deleteMemoryTermsByRecord from './delete_memory_terms_by_record.sql'
 import getWorkspaceMemoryRequest from './get_workspace_memory_request.sql'
 import insertWorkspaceMemoryRequest from './insert_workspace_memory_request.sql'
@@ -73,6 +74,7 @@ import updateWorkspaceExtractionCheckpoint from './update_workspace_extraction_c
 import updateIncrementMemoryRecordUse from './update_increment_memory_record_use.sql'
 import updateIncrementSkillUse from './update_increment_skill_use.sql'
 import updateMemoryRecordImportance from './update_memory_record_importance.sql'
+import updateMemoryRecordOperator from './update_memory_record_operator.sql'
 import updateMemoryRecordInvalid from './update_memory_record_invalid.sql'
 import updateMemoryRecordSuperseded from './update_memory_record_superseded.sql'
 import updateRecordSearchVersion from './update_record_search_version.sql'
@@ -83,6 +85,7 @@ import updateTaskProgress from './update_task_progress.sql'
 
 export const queries = {
   deleteMemoryTermsByRecord,
+  findActiveDuplicateMemoryRecord,
   getWorkspaceMemoryRequest,
   insertWorkspaceMemoryRequest,
   deleteOldMemoryLedger,
@@ -157,6 +160,7 @@ export const queries = {
   updateIncrementMemoryRecordUse,
   updateIncrementSkillUse,
   updateMemoryRecordImportance,
+  updateMemoryRecordOperator,
   updateMemoryRecordInvalid,
   updateMemoryRecordSuperseded,
   updateRecordSearchVersion,

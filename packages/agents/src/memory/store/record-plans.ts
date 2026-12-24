@@ -1,4 +1,5 @@
 import { sha256Hex } from '../../lib/hash.ts'
+import { queries } from './queries/index.ts'
 import { SEARCH_VERSION } from '../../lib/search-text.ts'
 import type { MemoryDb, MemoryRecord, RecordKind } from './db.ts'
 import {
@@ -7,6 +8,7 @@ import {
   invalidateMemoryRecordStatement,
   supersedeMemoryRecordStatement,
   updateMemoryRecordImportanceStatement,
+  updateMemoryRecordOperatorStatement,
 } from './records.repository.ts'
 import type { NewRecord, Operation, RecordEvidence } from './records.service.ts'
 import {
@@ -46,6 +48,45 @@ export function recordId(record: NewRecord): Promise<string> {
           ],
     ),
   )
+}
+
+function sameRecordIdentity(old: MemoryRecord, record: NewRecord): boolean {
+  return (
+    old.scope === record.scope &&
+    old.kind === record.kind &&
+    old.content === record.content &&
+    (old.sourceKind ?? 'agent') === (record.sourceKind ?? 'agent') &&
+    old.sourceAgentId === record.sourceAgentId &&
+    (old.sourceEntryFrom ?? null) === (record.sourceEntries?.from ?? null) &&
+    (old.sourceEntryTo ?? null) === (record.sourceEntries?.to ?? null)
+  )
+}
+
+async function allocateRecordId(
+  db: MemoryDb,
+  record: NewRecord,
+  baseId: string,
+): Promise<{ id: string } | { duplicate: true }> {
+  const active = await queries.findActiveDuplicateMemoryRecord.run(db, {
+    scope: record.scope,
+    kind: record.kind,
+    content: record.content,
+    sourceKind: record.sourceKind ?? 'agent',
+    sourceAgentId: record.sourceAgentId,
+    sourceEntryFrom: record.sourceEntries?.from ?? null,
+    sourceEntryTo: record.sourceEntries?.to ?? null,
+  })
+  if (active !== null) return { duplicate: true }
+  let candidate = baseId
+  let existing = await findMemoryRecordById(db, candidate)
+  if (existing === undefined) return { id: candidate }
+  if (existing.status === 'active') return { duplicate: true }
+  while (existing !== undefined) {
+    candidate = await sha256Hex(JSON.stringify([baseId, existing.id]))
+    existing = await findMemoryRecordById(db, candidate)
+    if (existing?.status === 'active') return { duplicate: true }
+  }
+  return { id: candidate }
 }
 
 function affectsAlwaysLoaded(record: { kind: RecordKind; overrides?: string | null }): boolean {
@@ -98,6 +139,7 @@ export function insertRecord(
     sourceEntryTo: record.sourceEntries?.to ?? null,
     runId: context.runId,
     importance: record.importance ?? 0.5,
+    pinned: record.pinned ?? false,
     required: record.required ?? false,
     overrides: record.overrides ?? null,
     observedAt: record.observedAt,
@@ -199,9 +241,36 @@ export async function planSupersede(
       ],
     }
   }
-  const id = await recordId(record)
-  const result: OperationResult = { status: 'applied', recordId: id }
-  if (id === old.id && record.origin === 'consolidation' && record.scope.startsWith('agent:')) {
+  const baseId = await recordId(record)
+  if (sameRecordIdentity(old, record) && record.operatorEdit === true) {
+    validateRecord(record)
+    const nextRevision = old.revision + 1
+    const statements: Statements = [
+      insertOp(db, context, op.type, { status: 'applied', recordId: old.id }),
+      updateMemoryRecordOperatorStatement(db, {
+        id: old.id,
+        revision: old.revision,
+        importance: record.importance ?? old.importance,
+        sourceMetaJson: record.sourceMeta ?? old.sourceMeta ?? null,
+        observedAt: record.observedAt,
+        nextRevision,
+        updatedAt: context.now,
+      }),
+      claimRevision(db, context, 'record', old.id, nextRevision),
+      recordLedger(db, context, 'operator_edit', old.id, { content: record.content }),
+      bumpScope(db, context, old.scope),
+    ]
+    return {
+      result: { status: 'applied', recordId: old.id },
+      statements,
+      claim: { target: 'record', id: old.id },
+    }
+  }
+  if (
+    sameRecordIdentity(old, record) &&
+    record.origin === 'consolidation' &&
+    record.scope.startsWith('agent:')
+  ) {
     validateRecord(record)
     const { importance } = record
     if (
@@ -210,24 +279,35 @@ export async function planSupersede(
       (record.overrides !== undefined && record.overrides !== old.overrides) ||
       (record.sourceEntries?.to ?? null) !== old.sourceEntryTo
     )
-      return conflict(db, context, id, 'duplicate')
+      return conflict(db, context, old.id, 'duplicate')
 
     const nextRevision = old.revision + 1
     const statements: Statements = [
-      insertOp(db, context, op.type, result),
+      insertOp(db, context, op.type, { status: 'applied', recordId: old.id }),
       updateMemoryRecordImportanceStatement(db, {
-        id,
+        id: old.id,
         revision: old.revision,
         importance,
         nextRevision,
         updatedAt: context.now,
       }),
-      claimRevision(db, context, 'record', id, nextRevision),
-      recordLedger(db, context, 'adjust_importance', id, { from: old.importance, to: importance }),
+      claimRevision(db, context, 'record', old.id, nextRevision),
+      recordLedger(db, context, 'adjust_importance', old.id, {
+        from: old.importance,
+        to: importance,
+      }),
     ]
     if (affectsAlwaysLoaded(old)) statements.push(bumpScope(db, context, old.scope))
-    return { result, statements, claim: { target: 'record', id } }
+    return {
+      result: { status: 'applied', recordId: old.id },
+      statements,
+      claim: { target: 'record', id: old.id },
+    }
   }
+  const allocated = await allocateRecordId(db, record, baseId)
+  if ('duplicate' in allocated) return conflict(db, context, baseId, 'duplicate')
+  const id = allocated.id
+  const result: OperationResult = { status: 'applied', recordId: id }
   const replacement =
     record.scope.startsWith('agent:') && record.overrides === undefined && old.overrides !== null
       ? { ...record, overrides: old.overrides }
@@ -294,10 +374,16 @@ export async function planMove(
     return conflict(db, context, op.oldId, 'target_changed')
   }
   if (old.scope === op.record.scope) return conflict(db, context, op.oldId, 'target_changed')
-  if (old.sourceAgentId !== op.record.sourceAgentId) {
+  if (
+    old.sourceAgentId !== op.record.sourceAgentId ||
+    (old.sourceKind ?? 'agent') !== (op.record.sourceKind ?? 'agent')
+  ) {
     return conflict(db, context, op.oldId, 'other_agent')
   }
-  const id = await recordId(op.record)
+  const baseId = await recordId(op.record)
+  const allocated = await allocateRecordId(db, op.record, baseId)
+  if ('duplicate' in allocated) return conflict(db, context, baseId, 'duplicate')
+  const id = allocated.id
   const result: OperationResult = { status: 'applied', recordId: id }
   const statements: Statements = [
     insertOp(db, context, op.type, result),

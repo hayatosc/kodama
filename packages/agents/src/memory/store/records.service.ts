@@ -1,6 +1,7 @@
 import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { insertWorkspaceMemoryRequestStatement } from './records.repository.ts'
+import { queries } from './queries/index.ts'
 import type { MemoryDb, RecordKind, RecordOrigin, Scope } from './db.ts'
 import { planCheckpoint, planDecline } from './progress-plans.ts'
 import { planInvalidate, planMove, planSupersede, planWrite } from './record-plans.ts'
@@ -8,6 +9,7 @@ import {
   appliedResult,
   conflict,
   insertOp,
+  parseStoredResult,
   recordLedger,
   taskWriteConflict,
 } from './statements.repository.ts'
@@ -24,6 +26,7 @@ export interface NewRecord {
   operatorEdit?: boolean
   sourceEntries?: { from: number; to: number }
   importance?: number
+  pinned?: boolean
   overrides?: string
   required?: boolean
   observedAt: number
@@ -106,34 +109,66 @@ export function recordSharedRejection(
   })
 }
 
+async function priorOperatorResult(
+  db: MemoryDb,
+  context: OperationContext,
+): Promise<(OperationResult & { replayed: boolean }) | undefined> {
+  if (context.operatorRequest === undefined) return undefined
+  const prior = await queries.getWorkspaceMemoryRequest.run(db, {
+    workspaceId: context.operatorRequest.workspaceId,
+    requestId: context.operatorRequest.requestId,
+  })
+  if (prior === null) return undefined
+  if (prior.payloadHash !== context.operatorRequest.payloadHash) {
+    return { status: 'conflict', reason: 'request_conflict', replayed: true }
+  }
+  const parsed = parseStoredResult(prior.resultJson)
+  return parsed === undefined
+    ? { status: 'conflict', reason: 'target_changed', replayed: true }
+    : { ...parsed, replayed: true }
+}
+
+function appendOperatorReceipt(db: MemoryDb, context: OperationContext, plan: Plan): void {
+  if (context.operatorRequest === undefined) return
+  plan.statements.push(
+    insertWorkspaceMemoryRequestStatement(db, {
+      workspaceId: context.operatorRequest.workspaceId,
+      requestId: context.operatorRequest.requestId,
+      payloadHash: context.operatorRequest.payloadHash,
+      resultJson: JSON.stringify(plan.result),
+      createdAt: context.now,
+    }),
+  )
+}
+
 export async function applyPlan(
   db: MemoryDb,
   context: OperationContext,
   makePlan: () => Promise<Plan>,
 ): Promise<OperationResult & { replayed: boolean }> {
+  const prior = await priorOperatorResult(db, context)
+  if (prior !== undefined) return prior
   const earlier = await appliedResult(db, context.opId)
   if (earlier !== undefined) return { ...earlier, replayed: true }
 
   const plan = await makePlan()
   const pending = context.beforeBatch?.()
   if (pending) await pending
-  if (context.operatorRequest !== undefined) {
-    plan.statements.push(
-      insertWorkspaceMemoryRequestStatement(db, {
-        workspaceId: context.operatorRequest.workspaceId,
-        requestId: context.operatorRequest.requestId,
-        payloadHash: context.operatorRequest.payloadHash,
-        resultJson: JSON.stringify(plan.result),
-        createdAt: context.now,
-      }),
-    )
-  }
+  appendOperatorReceipt(db, context, plan)
   try {
     return { ...(await commitPlan(db, context, plan)), replayed: false }
   } catch (error) {
-    if (uniqueKey(error) === 'memory_ops.op_id') {
-      const applied = await appliedResult(db, context.opId)
-      if (applied !== undefined) return { ...applied, replayed: true }
+    const key = uniqueKey(error)
+    if (
+      key === 'memory_ops.op_id' ||
+      key === 'workspace_memory_requests.workspace_id, workspace_memory_requests.request_id'
+    ) {
+      const raced = await priorOperatorResult(db, context)
+      if (raced !== undefined) return raced
+      if (key === 'memory_ops.op_id') {
+        const applied = await appliedResult(db, context.opId)
+        if (applied !== undefined) return { ...applied, replayed: true }
+      }
     }
     throw error
   }
@@ -146,14 +181,19 @@ function uniqueKey(error: unknown): string | undefined {
 async function commitPlan(
   db: MemoryDb,
   context: OperationContext,
-  { result, statements, claim }: Plan,
+  plan: Plan,
 ): Promise<OperationResult> {
+  const { result, statements, claim } = plan
   try {
     await runBatch(db, statements)
     return result
   } catch (error) {
-    if (result.status !== 'applied') throw error
     const key = uniqueKey(error)
+    if (key === 'workspace_memory_requests.workspace_id, workspace_memory_requests.request_id') {
+      const raced = await priorOperatorResult(db, context)
+      if (raced !== undefined) return raced
+    }
+    if (result.status !== 'applied') throw error
     const revisionClaim =
       key === 'revision_claims.target, revision_claims.target_id, revision_claims.revision'
     const duplicate = key === 'memory_records.id'
@@ -172,6 +212,7 @@ async function commitPlan(
           : conflict(db, context, target.id, reason, target.target)
       const pending = context.beforeBatch?.()
       if (pending) await pending
+      appendOperatorReceipt(db, context, audit)
       await runBatch(db, audit.statements)
       return audit.result
     }
