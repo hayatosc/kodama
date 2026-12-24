@@ -233,14 +233,29 @@ export async function mutateWorkspaceMemory(
     if (parsed === undefined) return { status: 'conflict', reason: 'target_changed' }
     return mutationResult(parsed, request.memoryId)
   }
+  const replayReceipt = async (): Promise<WorkspaceMemoryMutationResult | undefined> => {
+    const receipt = await queries.getWorkspaceMemoryRequest.run(db, {
+      workspaceId,
+      requestId: request.requestId,
+    })
+    if (receipt === null) return undefined
+    if (receipt.payloadHash !== payloadHash) {
+      return { status: 'conflict', reason: 'request_conflict' }
+    }
+    const parsed = parseStoredResult(receipt.resultJson)
+    if (parsed === undefined) return { status: 'conflict', reason: 'target_changed' }
+    return mutationResult(parsed, request.memoryId)
+  }
   const old = await findMemoryRecordById(db, request.memoryId)
   if (old === undefined || old.status !== 'active') {
-    return { status: 'conflict', reason: 'target_changed' }
+    return (await replayReceipt()) ?? { status: 'conflict', reason: 'target_changed' }
   }
   if (!context.scopes.includes(parseScope(old.scope))) {
     throw new TypeError('workspace_memory_denied: record is outside this workspace')
   }
-  if (old.revision !== request.revision) return { status: 'conflict', reason: 'target_changed' }
+  if (old.revision !== request.revision) {
+    return (await replayReceipt()) ?? { status: 'conflict', reason: 'target_changed' }
+  }
   const now = Date.now()
   const opContext = contextFor(workspaceId, request.requestId, payloadHash, now)
   const replayAfterRace = async (error: unknown): Promise<WorkspaceMemoryMutationResult> => {

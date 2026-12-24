@@ -482,6 +482,56 @@ it('filters comparison memories by explicit scopes and source kind', async () =>
   expect(dmPage.map((row) => row.content)).toEqual(['DM secret citing entry one'])
 })
 
+it('validates operator receipt hashes before generic operation replay', async () => {
+  const id = uuidv7()
+  const scope: Scope = `agent:${id}`
+  const request = { workspaceId: uuidv7(), requestId: uuidv7(), payloadHash: 'hash-a' }
+  const firstContext = {
+    ...context('op-operator-receipt'),
+    operatorRequest: request,
+  }
+  const first = await applyOperation(db, firstContext, {
+    type: 'write',
+    record: {
+      scope,
+      kind: 'fact',
+      content: 'Operator receipt fact',
+      origin: 'remember',
+      sourceAgentId: id,
+      observedAt: NOW,
+    },
+  })
+  expect(first.status).toBe('applied')
+  const different = await applyOperation(
+    db,
+    { ...context('op-operator-receipt'), operatorRequest: { ...request, payloadHash: 'hash-b' } },
+    {
+      type: 'write',
+      record: {
+        scope,
+        kind: 'fact',
+        content: 'Different payload',
+        origin: 'remember',
+        sourceAgentId: id,
+        observedAt: NOW,
+      },
+    },
+  )
+  expect(different).toMatchObject({ status: 'conflict', reason: 'request_conflict' })
+  const replay = await applyOperation(db, firstContext, {
+    type: 'write',
+    record: {
+      scope,
+      kind: 'fact',
+      content: 'Operator receipt fact',
+      origin: 'remember',
+      sourceAgentId: id,
+      observedAt: NOW,
+    },
+  })
+  expect(replay).toMatchObject({ status: 'applied', replayed: true })
+})
+
 it('preserves source metadata when consolidation inherits evidence', async () => {
   const id = uuidv7()
   const meta = JSON.stringify({ actorKind: 'operator', mentions: [] })
