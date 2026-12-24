@@ -6,12 +6,13 @@ import { jobOutcome } from './job-results.repository.ts'
 import { appliedResult } from './statements.repository.ts'
 import { applyOperation } from './records.service.ts'
 import type { NewRecord } from './records.service.ts'
-import { memoryDb } from './db.ts'
+import { memoryDb, workspaceScope } from './db.ts'
 import { extractionCheckpoint, findExtractionCheckpointRow } from './checkpoint.repository.ts'
 import type { Scope } from './db.ts'
 import {
   findMemoryRecordById,
   listActiveRecordContents,
+  pageMemories,
   listScopeMemories,
   memoryRevisions,
 } from './records.repository.ts'
@@ -406,5 +407,117 @@ it('stores workspace source identity and separate checkpoints', async () => {
     sourceKind: 'workspace',
     sourceId: id,
     lastEntryId: 7,
+  })
+})
+
+it('keeps agent and workspace checkpoint revisions independent for the same id', async () => {
+  const id = uuidv7()
+  await applyOperation(db, context(uuidv7()), {
+    type: 'checkpoint',
+    agentId: id,
+    lastEntryId: 2,
+  })
+  await applyOperation(db, context(uuidv7()), {
+    type: 'checkpoint',
+    sourceKind: 'workspace',
+    agentId: id,
+    lastEntryId: 5,
+  })
+  const advanced = await applyOperation(db, context(uuidv7()), {
+    type: 'checkpoint',
+    agentId: id,
+    lastEntryId: 4,
+  })
+  expect(advanced.status).toBe('applied')
+  expect(await extractionCheckpoint(db, id)).toBe(4)
+  expect(await findExtractionCheckpointRow(db, id, 'workspace')).toMatchObject({
+    lastEntryId: 5,
+    revision: 0,
+  })
+  expect(await findExtractionCheckpointRow(db, id)).toMatchObject({ lastEntryId: 4 })
+  expect((await findExtractionCheckpointRow(db, id))?.revision).toBeGreaterThanOrEqual(1)
+})
+
+it('filters comparison memories by explicit scopes and source kind', async () => {
+  const id = uuidv7()
+  const dm = await applyOperation(db, context(uuidv7()), {
+    type: 'write',
+    record: {
+      scope: `agent:${id}`,
+      kind: 'fact',
+      content: 'DM secret citing entry one',
+      origin: 'extraction',
+      sourceKind: 'agent',
+      sourceAgentId: id,
+      sourceEntries: { from: 1, to: 1 },
+      observedAt: NOW,
+    },
+  })
+  const room = await applyOperation(db, context(uuidv7()), {
+    type: 'write',
+    record: {
+      scope: `workspace:${id}`,
+      kind: 'fact',
+      content: 'Room decision citing entry one',
+      origin: 'extraction',
+      sourceKind: 'workspace',
+      sourceAgentId: id,
+      sourceEntries: { from: 1, to: 1 },
+      observedAt: NOW,
+    },
+  })
+  if (dm.status !== 'applied' || room.status !== 'applied') throw new Error('write failed')
+  const roomPage = await pageMemories(
+    db,
+    [workspaceScope(id)],
+    'workspace',
+    id,
+    [workspaceScope(id)],
+    0,
+    1,
+    10,
+  )
+  expect(roomPage.map((row) => row.content)).toEqual(['Room decision citing entry one'])
+  const dmPage = await pageMemories(db, [`agent:${id}`], 'agent', id, [`agent:${id}`], 0, 1, 10)
+  expect(dmPage.map((row) => row.content)).toEqual(['DM secret citing entry one'])
+})
+
+it('preserves source metadata when consolidation inherits evidence', async () => {
+  const id = uuidv7()
+  const meta = JSON.stringify({ actorKind: 'operator', mentions: [] })
+  const written = await applyOperation(db, context(uuidv7()), {
+    type: 'write',
+    record: {
+      scope: `agent:${id}`,
+      kind: 'fact',
+      content: 'Original fact',
+      origin: 'extraction',
+      sourceKind: 'agent',
+      sourceAgentId: id,
+      sourceMeta: meta,
+      sourceEntries: { from: 1, to: 1 },
+      observedAt: NOW,
+    },
+  })
+  if (written.status !== 'applied') throw new Error('write failed')
+  const old = await findMemoryRecordById(db, written.recordId)
+  if (old === undefined) throw new Error('Missing record')
+  const replaced = await applyOperation(db, context(uuidv7()), {
+    type: 'supersede',
+    oldId: old.id,
+    oldRevision: old.revision,
+    record: {
+      scope: `agent:${id}`,
+      kind: 'fact',
+      content: 'Consolidated fact',
+      origin: 'consolidation',
+      sourceAgentId: id,
+      observedAt: NOW,
+    },
+  })
+  if (replaced.status !== 'applied') throw new Error(`supersede failed: ${replaced.status}`)
+  expect(await findMemoryRecordById(db, replaced.recordId)).toMatchObject({
+    content: 'Consolidated fact',
+    sourceMeta: meta,
   })
 })

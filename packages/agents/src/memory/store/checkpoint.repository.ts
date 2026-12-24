@@ -13,7 +13,10 @@ export async function sourceExtractionCheckpoint(
   sourceKind: ExtractionSourceKind,
   sourceId: string,
 ): Promise<number> {
-  const row = await queries.getExtractionCheckpoint.run(db, { sourceKind, sourceId })
+  const row =
+    sourceKind === 'workspace'
+      ? await queries.getWorkspaceExtractionCheckpoint.run(db, { workspaceId: sourceId })
+      : await queries.getExtractionCheckpoint.run(db, { agentId: sourceId })
   return row?.lastEntryId ?? 0
 }
 
@@ -22,12 +25,14 @@ export async function findExtractionCheckpointRow(
   agentId: string,
   sourceKind: ExtractionSourceKind = 'agent',
 ) {
-  return (
-    (await queries.getExtractionCheckpointRow.run(db, {
-      sourceKind,
-      sourceId: agentId,
-    })) ?? undefined
-  )
+  if (sourceKind === 'workspace') {
+    const row =
+      (await queries.getWorkspaceExtractionCheckpointRow.run(db, { workspaceId: agentId })) ??
+      undefined
+    return row === undefined ? undefined : { ...row, sourceKind, sourceId: agentId }
+  }
+  const row = (await queries.getExtractionCheckpointRow.run(db, { agentId })) ?? undefined
+  return row === undefined ? undefined : { ...row, sourceKind, sourceId: agentId }
 }
 
 export function insertExtractionCheckpointStatement(
@@ -37,12 +42,17 @@ export function insertExtractionCheckpointStatement(
   updatedAt: number,
   sourceKind: ExtractionSourceKind = 'agent',
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.insertExtractionCheckpoint, {
-    sourceKind,
-    sourceId: agentId,
-    lastEntryId,
-    updatedAt,
-  })
+  return sourceKind === 'workspace'
+    ? prepareQuery(db, queries.insertWorkspaceExtractionCheckpoint, {
+        workspaceId: agentId,
+        lastEntryId,
+        updatedAt,
+      })
+    : prepareQuery(db, queries.insertExtractionCheckpoint, {
+        agentId,
+        lastEntryId,
+        updatedAt,
+      })
 }
 
 export function updateExtractionCheckpointStatement(
@@ -56,12 +66,19 @@ export function updateExtractionCheckpointStatement(
     sourceKind?: ExtractionSourceKind
   },
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.updateExtractionCheckpoint, {
-    sourceKind: params.sourceKind ?? 'agent',
-    sourceId: params.agentId,
-    lastEntryId: params.lastEntryId,
-    nextRevision: params.nextRevision,
-    revision: params.revision,
-    updatedAt: params.updatedAt,
-  })
+  return (params.sourceKind ?? 'agent') === 'workspace'
+    ? prepareQuery(db, queries.updateWorkspaceExtractionCheckpoint, {
+        workspaceId: params.agentId,
+        lastEntryId: params.lastEntryId,
+        nextRevision: params.nextRevision,
+        revision: params.revision,
+        updatedAt: params.updatedAt,
+      })
+    : prepareQuery(db, queries.updateExtractionCheckpoint, {
+        agentId: params.agentId,
+        lastEntryId: params.lastEntryId,
+        nextRevision: params.nextRevision,
+        revision: params.revision,
+        updatedAt: params.updatedAt,
+      })
 }
