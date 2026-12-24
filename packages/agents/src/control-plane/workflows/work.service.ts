@@ -1,12 +1,6 @@
 import { findAgentById, listRegistryAgentsByIds } from '../registry.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
-import {
-  getWork,
-  getWorkByRequest,
-  insertWork,
-  listWorksByAssignee,
-  type WorkRecord,
-} from '../work.repository.ts'
+import { getWork, getWorkByRequest, insertWork, type WorkRecord } from '../work.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { parseEnum } from '../../lib/reylo.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
@@ -22,7 +16,6 @@ import type {
   ResolveDeferredCallResponse,
   WorkView,
 } from '../../protocol.ts'
-import { drainUsage } from './usage-sync.service.ts'
 import type { ManagementCall } from './agents.service.ts'
 
 async function workspaceSource(call: ManagementCall, workspaceId: string, messageId: string) {
@@ -260,20 +253,4 @@ export async function answerWork(
   request: WorkAnswerRequest,
 ): Promise<ResolveDeferredCallResponse> {
   return (await workObject(call, workspaceId, workId)).resolveWorkDeferredCall(workId, request)
-}
-
-export async function stopWorksForAgent(call: ManagementCall, agentId: string): Promise<void> {
-  for (const workId of await listWorksByAssignee(call.db, agentId)) {
-    const work = await getWork(call.db, workId)
-    if (work === undefined) continue
-    const object = call.env.AGENTS.getByName(workObjectName(agentId, workId))
-    if (work.status !== 'completed' && work.status !== 'failed' && work.status !== 'cancelled') {
-      await object.forceStopWork(workId, { requestId: `delete-${workId}` })
-    }
-    await drainUsage(
-      call,
-      { agentId: `work:${workId}`, objectName: workObjectName(agentId, workId) },
-      5,
-    )
-  }
 }

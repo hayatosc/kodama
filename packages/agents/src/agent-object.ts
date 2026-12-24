@@ -137,13 +137,6 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#work.resumeWork(...args)
   }
 
-  forceStopWork(
-    ...args: Parameters<WorkObject['forceStopWork']>
-  ): ReturnType<WorkObject['forceStopWork']> {
-    if (!this.#work) throw new Error('object_role_mismatch')
-    return this.#work.forceStopWork(...args)
-  }
-
   stopWork(...args: Parameters<WorkObject['stopWork']>): ReturnType<WorkObject['stopWork']> {
     if (!this.#work) throw new Error('object_role_mismatch')
     return this.#work.stopWork(...args)
@@ -166,6 +159,20 @@ export class AgentObject extends DurableObject<AgentEnv> {
   ): ReturnType<WorkObject['resolveWorkDeferredCall']> {
     if (!this.#work) throw new Error('object_role_mismatch')
     return this.#work.resolveWorkDeferredCall(...args)
+  }
+
+  fenceWork(...args: Parameters<WorkObject['fenceWork']>): ReturnType<WorkObject['fenceWork']> {
+    if (this.#work === undefined)
+      throw new Error('object_role_mismatch: work command on non-work object')
+    return this.#work.fenceWork(...args)
+  }
+
+  purgeWorkStorage(
+    ...args: Parameters<WorkObject['purgeWorkStorage']>
+  ): ReturnType<WorkObject['purgeWorkStorage']> {
+    if (this.#work === undefined)
+      throw new Error('object_role_mismatch: work command on non-work object')
+    return this.#work.purgeWorkStorage(...args)
   }
 
   readWork(...args: Parameters<WorkObject['readWork']>): ReturnType<WorkObject['readWork']> {

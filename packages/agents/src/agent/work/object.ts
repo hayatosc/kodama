@@ -77,6 +77,57 @@ export class WorkObject extends Agent {
     return WORK_ALLOWED_TOOLS
   }
 
+  protected override async beforeHarnessOpen(): Promise<void> {
+    const name = this.ctx.id.name
+    if (name === undefined) return
+    const work = await getWork(this.#call().db, workObjectWorkId(name))
+    if (work?.allowedTools === undefined) return
+    this.ctx.storage.kv.put('work:allowedTools', JSON.stringify(work.allowedTools))
+  }
+
+  protected override workExtensionAllowlist(): ReadonlySet<string> | undefined {
+    const stored = this.ctx.storage.kv.get<string>('work:allowedTools')
+    if (stored === undefined) return WORK_ALLOWED_TOOLS
+    const parsed: unknown = JSON.parse(stored)
+    return new Set(
+      Array.isArray(parsed)
+        ? parsed.filter((item): item is string => typeof item === 'string')
+        : [],
+    )
+  }
+
+  protected override archiveAllowed(): boolean {
+    return this.ctx.storage.kv.get<boolean>('work:archiveFenced') !== true
+  }
+
+  async fenceWork(): Promise<void> {
+    const name = this.ctx.id.name
+    if (name !== undefined) {
+      const work = await getWork(this.#call().db, workObjectWorkId(name))
+      if (
+        work !== undefined &&
+        work.status !== 'completed' &&
+        work.status !== 'failed' &&
+        work.status !== 'cancelled'
+      ) {
+        await this.#transition(work, 'cancelled')
+      }
+    }
+    this.ctx.storage.kv.put('work:archiveFenced', true)
+    await this.ctx.storage.deleteAlarm()
+    await this.settleArchive()
+    await this.cancel()
+  }
+
+  async purgeWorkStorage(): Promise<void> {
+    this.ctx.storage.kv.put('work:archiveFenced', true)
+    await this.ctx.storage.deleteAlarm()
+    await this.settleArchive()
+    await this.ctx.storage.deleteAll()
+    this.ctx.storage.kv.put('work:archiveFenced', true)
+    await this.ctx.storage.deleteAlarm()
+  }
+
   protected override allowRegistryCatchUp(): boolean {
     return false
   }
@@ -527,26 +578,6 @@ export class WorkObject extends Agent {
     await this.#transition(work, 'completed')
   }
 
-  async forceStopWork(workId: string, _request: WorkControlRequest): Promise<WorkView> {
-    const name = this.ctx.id.name
-    if (name === undefined) throw new Error('Work objects are addressed by name')
-    if (workObjectWorkId(name) !== workId) throw new Error('work_object_mismatch')
-    const agentId = workObjectAgentId(name)
-    const work = await getWork(this.#call().db, workId)
-    if (work === undefined || work.assigneeAgentId !== agentId) throw new Error('Unknown work')
-    if (work.status === 'cancelled' || work.status === 'completed' || work.status === 'failed') {
-      return work
-    }
-    const cancelled = await this.#transition(work, 'cancelled')
-    if (cancelled === undefined) {
-      const current = await getWork(this.#call().db, workId)
-      if (current?.status === 'cancelled') return current
-      throw new Error('work_conflict')
-    }
-    await this.cancel()
-    return cancelled
-  }
-
   async readWork(workspaceId: string, workId: string): Promise<WorkView> {
     const name = this.ctx.id.name
     if (name === undefined) throw new Error('Work objects are addressed by name')
@@ -620,6 +651,7 @@ export class WorkObject extends Agent {
     }
     const allowedTools =
       work.allowedTools === undefined ? WORK_ALLOWED_TOOLS : new Set(work.allowedTools)
+    this.ctx.storage.kv.put('work:allowedTools', JSON.stringify([...allowedTools]))
     const tools = config.settings.tools.filter((tool) => allowedTools.has(tool))
     const toolPolicy = Object.fromEntries(
       Object.entries(config.settings.toolPolicy ?? {}).filter(

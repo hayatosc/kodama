@@ -11,7 +11,6 @@ import {
 } from '../registry.repository.ts'
 import { agentRow, summaryOf } from '../registry.service.ts'
 import type { ManagementCall } from './agents.service.ts'
-import { stopWorksForAgent } from './work.service.ts'
 
 type LifecycleAction = 'pause' | 'pause.complete' | 'resume' | 'archive' | 'restore' | 'delete'
 
@@ -162,7 +161,6 @@ export async function deleteAgent(call: ManagementCall, agentId: string): Promis
 
 export async function stopDeleting(call: ManagementCall, row: AgentRow): Promise<AgentRow> {
   if (row.purgeState === 'object' || row.purgeState === 'done') return row
-  await stopWorksForAgent(call, row.agentId)
   await stopObject(call, row)
   await markObjectStopped(call.db, row.agentId, call.now)
   return row

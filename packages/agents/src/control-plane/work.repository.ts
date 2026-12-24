@@ -209,3 +209,21 @@ export async function finishWorkOperation(
 ): Promise<void> {
   await queries.finishWorkOperation.run(db, { workId, requestId, resultJson })
 }
+
+export async function listWorkIdsByAssigneePage(
+  db: ManagementDb,
+  assigneeAgentId: string,
+  after: string,
+  limit: number,
+): Promise<string[]> {
+  const rows = await queries.listWorkIdsByAssigneePage.run(db, {
+    assigneeAgentId,
+    after,
+    limit,
+  })
+  return rows.map((row) => row.workId)
+}
+
+export async function deleteWork(db: ManagementDb, workId: string): Promise<void> {
+  await queries.deleteWork.run(db, { workId })
+}

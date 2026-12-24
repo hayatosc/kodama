@@ -472,9 +472,17 @@ describe('independent work runtime', () => {
     const zero = await exports.default.startWork({
       ...request,
       requestId: 'allowed-tools-zero',
+      context: 'ゼロ制限確認',
       allowedTools: [],
     })
     expect(zero.allowedTools).toEqual([])
+    await expect
+      .poll(() => bodies.some((body) => body.includes('ゼロ制限確認')), { timeout: 15_000 })
+      .toBe(true)
+    const zeroBody = bodies.find((body) => body.includes('ゼロ制限確認')) ?? ''
+    expect(zeroBody).not.toContain('"name":"memory_search"')
+    expect(zeroBody).not.toContain('"name":"skill_read"')
+    expect(zeroBody).not.toContain('"name":"list_skills"')
   })
 
   it('runs a real memory_search tool call and sends only own and room memory to the next model', async () => {
@@ -1027,5 +1035,39 @@ describe('independent work runtime', () => {
         (item) => item.workId === work.workId,
       ),
     ).toHaveLength(1)
+  }, 60_000)
+
+  it('reports incomplete usage after the first 20-work sweep and clears it on the next sweep', async () => {
+    const research = await readyAgent()
+    const now = Date.now()
+    for (let index = 0; index < 21; index++) {
+      const workId = uuidv7()
+      await insertWork(management, {
+        workId,
+        workspaceId: uuidv7(),
+        sourceAgentId: research,
+        sourceMessageId: `source-${index}`,
+        sourceRequestId: `sweep-${index}`,
+        assigneeAgentId: research,
+        title: `sweep ${index}`,
+        context: 'sweep check',
+        sourceContent: 'sweep source',
+        workspaceRevision: 1,
+        memberGeneration: 1,
+        inputIds: [],
+        status: 'completed',
+        revision: 1,
+        createdAt: now + index,
+        updatedAt: now + index,
+      })
+    }
+    const call = credentialCall()
+    await aggregateUsage(call)
+    const day = new Date(Date.now()).toISOString().slice(0, 10)
+    const next = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    const query = { from: day, to: next, groupBy: 'day' as const }
+    expect((await exports.default.usage(query)).freshness.incomplete).toBe(true)
+    await aggregateUsage(call)
+    expect((await exports.default.usage(query)).freshness.incomplete).toBe(false)
   }, 60_000)
 })

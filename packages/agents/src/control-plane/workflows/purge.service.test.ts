@@ -52,6 +52,7 @@ import { PURGE_GRACE_MS } from './lifecycle.service.ts'
 import { finishProvisioning, pushDesired, renameAgent } from './agents.service.ts'
 import { agentR2Prefixes, continuePurge, purgeAgent, purgeAgents } from './purge.service.ts'
 import { aggregateUsage } from './usage-sync.service.ts'
+import { workObjectName } from '../../lib/work-object-name.ts'
 import { ingestUsage, usageCheckpoint } from '../usage.service.ts'
 import { usageRecord } from '../../testing/usage.ts'
 
@@ -856,4 +857,63 @@ describe('purge', () => {
     const timeline = await agentService().workspaceTimeline(room.workspaceId, {})
     expect(timeline.messages.map((message) => message.content)).toContain('残す投稿本文')
   })
+
+  it('purges work threads with pending alarms and uncollected usage without touching rooms or bystanders', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    const research = await newAgentId()
+    await updateAgentVersions(management, {
+      agentId: research,
+      currentVersion: 1,
+      appliedVersion: 1,
+    })
+    const workspace = await agentService().createWorkspace({
+      requestId: uuidv7(),
+      name: 'Purge work room',
+      instructions: 'keep room history',
+      memberIds: [research],
+    })
+    const sent = await agentService().sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'purge work source',
+    })
+    const work = await agentService().startWork({
+      requestId: 'purge-work-1',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: 'purge work',
+      context: 'purge check',
+    })
+    const workStub = env.AGENTS.getByName(workObjectName(research, work.workId))
+    await expect
+      .poll(async () => (await workStub.usageSince(0, 20)).rows.length, { timeout: 20_000 })
+      .toBeGreaterThan(0)
+    await runInDurableObject(workStub, async (_instance, state) => {
+      await state.storage.setAlarm(Date.now() + 60_000)
+    })
+    const bystander = await populatedAgent()
+    const beforeRoom = await agentService().workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(beforeRoom.messages.some((m) => m.content === 'purge work source')).toBe(true)
+    await agentService().deleteAgent(research)
+    const archived = await purgeLater(research)
+    expect(archived.status).toBe('deleted')
+    for (const prefix of agentR2Prefixes(research)) {
+      expect((await env.ARCHIVE.list({ prefix })).objects).toHaveLength(0)
+    }
+    expect(
+      (await agentService().workspaceTimeline(workspace.workspaceId, { limit: 50 })).messages.some(
+        (m) => m.content === 'purge work source',
+      ),
+    ).toBe(true)
+    expect((await findAgentById(management, bystander.agentId))?.status).not.toBe('deleted')
+    await evictDurableObject(workStub)
+    await runInDurableObject(workStub, async (instance) => {
+      await instance.alarm()
+    }).catch(() => undefined)
+    for (const prefix of agentR2Prefixes(research)) {
+      expect((await env.ARCHIVE.list({ prefix })).objects).toHaveLength(0)
+    }
+    const again = await purgeLater(research)
+    expect(again.status).toBe('deleted')
+  }, 60_000)
 })
