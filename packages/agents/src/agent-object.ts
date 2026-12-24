@@ -344,6 +344,10 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().updateWorkspace(input)
   }
 
+  workspaceMembersReplay(input: ChangeWorkspaceMembersInput): Promise<WorkspaceState | null> {
+    return this.#requireWorkspace().workspaceMembersReplay(input)
+  }
+
   changeWorkspaceMembers(input: ChangeWorkspaceMembersInput): Promise<WorkspaceState> {
     return this.#requireWorkspace().changeWorkspaceMembers(input)
   }
