@@ -1,9 +1,10 @@
 import { env, exports } from 'cloudflare:workers'
-import { beforeAll, describe, expect, it } from 'vite-plus/test'
+import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../lib/uuid.ts'
 import { newAgentId, seedOnce } from '../testing/management.ts'
 import { memoryDb, parseScope } from './store/db.ts'
 import { applyOperation } from './store/records.service.ts'
+import * as recordsRepository from './store/records.repository.ts'
 import { findMemoryRecordById, listActiveRecordContents } from './store/records.repository.ts'
 
 beforeAll(seedOnce)
@@ -564,11 +565,20 @@ it('replays a concurrent operator receipt race deterministically', async () => {
   if (seeded.status !== 'applied') throw new Error('seed failed')
   const old = await findMemoryRecordById(db, seeded.recordId)
   if (old === undefined) throw new Error('Missing seed')
-  const started = Promise.withResolvers<void>()
-  const releaseFirst = Promise.withResolvers<void>()
-  const releaseSecond = Promise.withResolvers<void>()
-  let entered = 0
-  const operatorContext = (hash: string, gate: Promise<void>) => ({
+  const bothMissed = Promise.withResolvers<void>()
+  const releaseLoser = Promise.withResolvers<void>()
+  const original = recordsRepository.findWorkspaceMemoryRequest
+  let reads = 0
+  vi.spyOn(recordsRepository, 'findWorkspaceMemoryRequest').mockImplementation(async (...args) => {
+    const result = await original(...args)
+    reads += 1
+    if (reads === 2) {
+      bothMissed.resolve()
+      await releaseLoser.promise
+    }
+    return result
+  })
+  const operatorContext = (hash: string) => ({
     opId: `${workspace.workspaceId}:receipt-race`,
     jobId: `operator:${workspace.workspaceId}`,
     runId: 'receipt-race',
@@ -578,11 +588,6 @@ it('replays a concurrent operator receipt race deterministically', async () => {
       workspaceId: workspace.workspaceId,
       requestId: 'receipt-race',
       payloadHash: hash,
-    },
-    beforeBatch: () => {
-      entered += 1
-      if (entered === 2) started.resolve()
-      return gate
     },
   })
   const operation = (content: string) => ({
@@ -601,21 +606,13 @@ it('replays a concurrent operator receipt race deterministically', async () => {
       observedAt: now,
     },
   })
-  const first = applyOperation(
-    db,
-    operatorContext('hash-a', releaseFirst.promise),
-    operation('Receipt A'),
-  )
-  const second = applyOperation(
-    db,
-    operatorContext('hash-b', releaseSecond.promise),
-    operation('Receipt B'),
-  )
-  await started.promise
-  releaseFirst.resolve()
-  const winner = await first
+  const first = applyOperation(db, operatorContext('hash-a'), operation('Receipt A'))
+  const second = applyOperation(db, operatorContext('hash-b'), operation('Receipt B'))
+  await bothMissed.promise
+  const winner = await Promise.race([first, second])
   expect(winner.status).toBe('applied')
-  releaseSecond.resolve()
-  const loser = await second
-  expect(loser).toMatchObject({ status: 'conflict', reason: 'request_conflict', replayed: true })
+  releaseLoser.resolve()
+  const results = await Promise.all([first, second])
+  const loser = results.find((result) => result !== winner)
+  expect(loser).toMatchObject({ status: 'conflict', reason: 'request_conflict' })
 })

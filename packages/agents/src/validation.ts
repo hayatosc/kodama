@@ -5,6 +5,7 @@ import { AvatarChoiceSchema } from './avatar.ts'
 import { UUID_PATTERN } from './lib/uuid.ts'
 import { AttachmentFilename, AttachmentIds } from './attachments.ts'
 import { MAX_ARTIFACT_BYTES } from './contracts.ts'
+import { WORKSPACE_MENTION_LIMIT } from './protocol.ts'
 import type {
   ApplyAgentPresetRequest,
   ChangeWorkspaceMembersRequest,
@@ -447,7 +448,6 @@ export const WorkspaceTurnIdSchema = v.pipe(
   v.regex(UUID_PATTERN, turnIdMessage),
 )
 
-const WORKSPACE_MENTION_LIMIT = 10
 const workspaceMentionsMessage = `mentions must contain at most ${WORKSPACE_MENTION_LIMIT} agent IDs`
 
 const WorkspaceMentionsSchema = v.pipe(

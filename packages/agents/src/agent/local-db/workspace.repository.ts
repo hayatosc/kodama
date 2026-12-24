@@ -490,6 +490,7 @@ function sendReplay(
     message: existing,
     turns,
     needsMemberSelection: !existing.silence && turns.length === 0 && routeSettled,
+    created: false,
     routing,
   }
 }
@@ -586,6 +587,7 @@ export function sendWorkspaceMessage(
         message,
         turns: [],
         needsMemberSelection: false,
+        created: true,
         routing: true,
         ...(cancelledTurns.length === 0 ? {} : { cancelledTurns }),
       }
@@ -614,6 +616,7 @@ export function sendWorkspaceMessage(
       message,
       turns,
       needsMemberSelection: input.silence === true ? false : turns.length === 0,
+      created: true,
       routing: false,
       ...(cancelledTurns.length === 0 ? {} : { cancelledTurns }),
     }
@@ -733,14 +736,14 @@ export function retryableWorkspaceTurn(
   return { state, turn }
 }
 
-export function retryWorkspaceTurn(
+export function retryWorkspaceTurnResult(
   db: LocalDb,
   input: RetryWorkspaceTurnInput,
   now: number,
-): WorkspaceTurnRecord {
+): { turn: WorkspaceTurnRecord; created: boolean } {
   return db.transactionSync(() => {
     const replayed = workspaceRetryReplay(db, input)
-    if (replayed !== undefined) return replayed
+    if (replayed !== undefined) return { turn: replayed, created: false }
     const { state, turn } = retryableWorkspaceTurn(db, input.turnId)
     const turnRow = queries.insertWorkspaceTurn.runSync(db.sql, {
       turnId: uuidv7(now),
@@ -765,8 +768,16 @@ export function retryWorkspaceTurn(
       resultId: created.turnId,
     })
     bumpRevision(db)
-    return created
+    return { turn: created, created: true }
   })
+}
+
+export function retryWorkspaceTurn(
+  db: LocalDb,
+  input: RetryWorkspaceTurnInput,
+  now: number,
+): WorkspaceTurnRecord {
+  return retryWorkspaceTurnResult(db, input, now).turn
 }
 
 export function workspaceHistory(db: LocalDb, input: WorkspaceHistoryInput): WorkspaceHistoryState {
@@ -921,24 +932,30 @@ export function workspacePromptMessages(
   })
   const trigger = triggerRow === null ? undefined : parseMessage(triggerRow)
   const remaining = Math.max(0, limit - (trigger === undefined ? 0 : 1))
+  const rows =
+    remaining === 0
+      ? []
+      : queries.listWorkspaceMessagesUpTo.runSync(db.sql, {
+          upToSeq,
+          triggerMessageId,
+          limit: remaining,
+        })
   const messages = [
     ...(trigger === undefined ? [] : [trigger]),
-    ...(remaining === 0
-      ? []
-      : queries.listWorkspaceMessagesUpTo
-          .runSync(db.sql, { upToSeq, triggerMessageId, limit: remaining })
-          .map(parseMessage)
-          .reverse()),
+    ...rows.map(parseMessage).reverse(),
   ]
   const seqById = new Map(messages.map((message) => [message.messageId, message.seq]))
+  const targetSeqById = new Map(rows.map((row) => [row.messageId, row.replyTargetSeq]))
   return messages.toSorted((left, right) => {
     const leftKey =
       left.actorKind === 'agent' && left.replyToMessageId !== null
-        ? (seqById.get(left.replyToMessageId) ?? left.seq) + 0.5
+        ? (targetSeqById.get(left.messageId) ?? seqById.get(left.replyToMessageId) ?? left.seq) +
+          0.5
         : left.seq
     const rightKey =
       right.actorKind === 'agent' && right.replyToMessageId !== null
-        ? (seqById.get(right.replyToMessageId) ?? right.seq) + 0.5
+        ? (targetSeqById.get(right.messageId) ?? seqById.get(right.replyToMessageId) ?? right.seq) +
+          0.5
         : right.seq
     return leftKey - rightKey || left.seq - right.seq
   })

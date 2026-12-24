@@ -615,4 +615,23 @@ it('reports the changed scope for an invalidation run', async () => {
   )
   expect(invalidated.status).toBe('applied')
   expect(await recordScopesByRun(db, 'invalidate-run')).toContain(scope)
+  const rejected = await applyOperation(
+    db,
+    { ...context(uuidv7()), runId: 'invalidate-conflict-run' },
+    {
+      type: 'invalidate',
+      id: old.id,
+      revision: old.revision + 1,
+      reason: 'Stale revision must not notify',
+      evidence: {
+        scope,
+        origin: 'extraction',
+        sourceKind: 'workspace',
+        sourceAgentId: id,
+        sourceEntries: { from: 2, to: 2 },
+      },
+    },
+  )
+  expect(rejected.status).toBe('conflict')
+  expect(await recordScopesByRun(db, 'invalidate-conflict-run')).not.toContain(scope)
 })
