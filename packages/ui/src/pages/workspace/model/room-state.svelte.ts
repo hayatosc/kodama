@@ -126,11 +126,9 @@ export function createWorkspaceRoomState(
         nextMessages = nextMessages.filter((message) => message.seq >= snapshotMin)
       }
       const messageIds = new Set(nextMessages.map((message) => message.messageId))
-      let nextTurns = turns
-      for (const turn of event.turns) nextTurns = upsertTurn(nextTurns, turn)
       workspace = event.workspace
       messages = nextMessages
-      turns = nextTurns.filter((turn) => messageIds.has(turn.messageId))
+      turns = event.turns.filter((turn) => messageIds.has(turn.messageId))
       readPosition = event.readPosition
       loaded = true
       loadError = undefined

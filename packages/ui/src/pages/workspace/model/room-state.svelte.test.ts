@@ -383,4 +383,39 @@ describe('workspace room state', () => {
     expect(room.messages.map((item) => item.seq)).toEqual([1, 50, 51, 100, 101])
     expect(room.hasOlder).toBe(true)
   })
+
+  test('drops stale pending and running turns absent from a reconnect snapshot', () => {
+    const room = loadedRoom()
+    room.applyEvent({
+      type: 'turn',
+      workspaceId,
+      turn: {
+        turnId: 't1',
+        messageId: 'm1',
+        agentId,
+        state: 'running',
+        attempt: 1,
+        createdAt: 1,
+      },
+    })
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: { ...workspace, revision: 2 },
+      messages: [
+        {
+          seq: 1,
+          messageId: 'm1',
+          requestId: 'r1',
+          actor: { kind: 'operator' },
+          content: 'Hello',
+          mentions: [agentId],
+          createdAt: 1,
+        },
+      ],
+      turns: [],
+      readPosition: 0,
+    })
+    expect(room.turns).toEqual([])
+  })
 })
