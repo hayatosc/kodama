@@ -1,5 +1,6 @@
 <script lang="ts">
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
+  import { untrack } from 'svelte'
   import {
     formatMcpRejection,
     mcpConnectionStatus,
@@ -43,13 +44,16 @@
   import McpServerFields from './McpServerFields.svelte'
   import McpServerIdentity from './McpServerIdentity.svelte'
   import ReadFailed from './ReadFailed.svelte'
+  import type { createServerDrafts } from '../model/mcp-server-edits.js'
 
   let {
     serverId,
+    serverDraft,
     onchanged,
     ondeleted,
   }: {
     serverId: string
+    serverDraft: ReturnType<typeof createServerDrafts>
     ondeleted: () => void
     onchanged: () => Promise<void> | void
   } = $props()
@@ -60,7 +64,11 @@
   const catalog = mcpCatalog()
 
   const saved = $derived(detail.current)
-  const edits = reconciled(() => saved, reconcileServerEdits)
+  const edits = reconciled(
+    () => saved,
+    reconcileServerEdits,
+    untrack(() => serverDraft(serverId)),
+  )
   const editsKey = $derived(edits.current?.key)
   let connectOpen = $derived.by(() => {
     void editsKey

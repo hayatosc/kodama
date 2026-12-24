@@ -27,6 +27,7 @@
   import { Toaster } from '#shared/ui/toast/index.js'
   import { createConfigDrafts } from '../model/config-drafts.svelte.js'
   import { createListNavigation } from '../model/list-navigation.svelte.js'
+  import { createServerDrafts } from '../model/mcp-server-edits.js'
   import { createRegistrationIds } from '../model/registration-ids.js'
   import { registryRevision } from '../model/revision.js'
   import { SECTION_WORDS } from '../model/sections.js'
@@ -64,6 +65,7 @@
 
   const lists = createListNavigation()
   const configDraft = createConfigDrafts()
+  const serverDraft = createServerDrafts()
   const session = createSubscriptionLogin()
   const registrationId = createRegistrationIds()
   let settingsWrites = $state(0)
@@ -367,6 +369,7 @@
                 {#snippet children(Panel)}
                   <Panel
                     {serverId}
+                    {serverDraft}
                     onchanged={mcpSettled}
                     ondeleted={() => show({ section: 'mcp' })}
                   />

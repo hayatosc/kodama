@@ -2485,6 +2485,24 @@
 </Story>
 
 <Story
+  name="Keep selected tools after leaving an MCP server"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
+  play={async ({ canvas }) => {
+    const tool = () => canvas.findByRole('checkbox', { name: 'search_issues を有効にする' })
+    const saved = (await tool()).matches(':checked')
+    await userEvent.click(await tool())
+    await userEvent.click(canvas.getByRole('button', { name: 'MCP サーバーの一覧へ戻る' }))
+    await waitFor(() => expect(canvas.queryByRole('checkbox')).toBeNull())
+    await userEvent.click(await canvas.findByRole('button', { name: /Linear/ }))
+    await expect((await tool()).matches(':checked')).toBe(!saved)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="MCP server edit confirmation"
   asChild
   beforeEach={data()}
