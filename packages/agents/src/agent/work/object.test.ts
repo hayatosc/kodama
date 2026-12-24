@@ -25,6 +25,8 @@ import { readUsage } from '../../control-plane/usage.service.ts'
 import { credentialCall } from '../../testing/credentials.ts'
 import { waitForAnswer } from '../../testing/rpc.ts'
 import { updateAgentVersions } from '../../testing/test-db.repository.ts'
+import { sha256Hex } from '../../lib/hash.ts'
+import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 
 const bodies: string[] = []
@@ -1942,27 +1944,25 @@ describe('independent work runtime', () => {
       const pending = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
       const call = pending[0]
       if (call === undefined) throw new Error('Missing question')
-      const current = await getWork(management, work.workId)
-      if (current === undefined) throw new Error('Missing work')
-      await updateWorkStatus(management, work.workId, current.revision, 'running', Date.now())
+      const request = {
+        requestId: 'recover-answer-op',
+        approvalId: call.approvalId,
+        selected: [0],
+      }
       await reserveWorkOperation(management, {
         workId: work.workId,
-        requestId: 'recover-answer-op',
+        requestId: request.requestId,
         action: 'resolve',
-        payloadHash: 'pending',
+        payloadHash: await sha256Hex(stableArgsJson(request)),
         resultJson: '',
       })
       const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
       await runInDurableObject(stub, async (_instance, state) => {
         state.storage.kv.put(
           'work:pendingDecision',
-          JSON.stringify({
-            requestId: 'recover-answer-op',
-            request: { requestId: 'recover-answer-op', approvalId: call.approvalId, selected: [0] },
-          }),
+          JSON.stringify({ requestId: request.requestId, request }),
         )
-        state.storage.kv.put('work:resuming', true)
-        state.storage.kv.put('work:lastRequestId', `approval:${call.approvalId}:approve`)
+        state.storage.kv.put('work:lastRequestId', 'old-request')
         await state.storage.setAlarm(Date.now())
       })
       await evictDurableObject(stub)

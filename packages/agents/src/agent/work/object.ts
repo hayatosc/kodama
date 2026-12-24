@@ -972,7 +972,16 @@ export class WorkObject extends Agent {
     }
     try {
       if (after === undefined) throw new Error('approval_not_found')
-      this.#validateDeferredRequest(work, request, calls, true)
+      const validated = this.#validateDeferredRequest(work, request, calls, true)
+      this.ctx.storage.kv.put(
+        'work:lastRequestId',
+        `approval:${request.approvalId}:${validated.decision}`,
+      )
+      this.ctx.storage.kv.put('work:resuming', true)
+      if (work.status !== 'running') {
+        const running = await this.#transition(work, 'running')
+        if (running === undefined) throw new Error('work_conflict')
+      }
       const input = !('decision' in request)
         ? {
             approvalId: request.approvalId,
@@ -992,8 +1001,26 @@ export class WorkObject extends Agent {
       const message = error instanceof Error ? error.message : String(error)
       await finishWorkOperation(db, workId, operation.requestId, JSON.stringify({ error: message }))
       this.ctx.storage.kv.delete('work:pendingDecision')
+      this.ctx.storage.kv.delete('work:resuming')
       const current = await getWork(db, workId)
-      if (current !== undefined && current.status !== 'failed' && current.status !== 'completed') {
+      const afterError = (await this.deferredCalls()).find(
+        (item) => item.approvalId === request.approvalId,
+      )
+      if (
+        current !== undefined &&
+        current.status === 'running' &&
+        afterError?.state === 'pending'
+      ) {
+        await this.#transition(
+          current,
+          work.status === 'waiting_input' ? 'waiting_input' : 'waiting_approval',
+        )
+      } else if (
+        current !== undefined &&
+        current.status !== 'failed' &&
+        current.status !== 'completed' &&
+        current.status !== 'cancelled'
+      ) {
         await this.#transition(current, 'failed', undefined, 'work_deferred_expired')
       }
     }
