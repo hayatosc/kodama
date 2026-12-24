@@ -38,6 +38,13 @@ beforeEach(() => {
     read.mockImplementation(() => later(name, 100))
   }
   remote.workspace.mockImplementation(() => later({ agents: [MAIN, MEMORY] }, 100))
+  for (const read of [
+    remote.unreadCounts,
+    remote.catalog,
+    remote.agentDetails,
+    remote.agentOperations,
+  ])
+    read.mockImplementation(() => later('early', 50))
 })
 
 afterEach(() => {
@@ -46,18 +53,17 @@ afterEach(() => {
 
 describe('readInitial', () => {
   test('reads a linked agent alongside the registry', async () => {
-    remote.unreadCounts.mockImplementation(() => later('unreadCounts', 50))
     const { result, ms } = await timed(readInitial('main'))
     expect(ms).toBe(100)
     expect(result).toMatchObject({
       agentId: 'main',
       registry: { value: { agents: [MAIN, MEMORY] } },
-      details: { value: 'agentDetails' },
+      details: { value: 'early' },
       approvals: { value: 'agentApprovals' },
-      operations: { value: 'agentOperations' },
+      operations: { value: 'early' },
       transcript: { value: 'openingTranscript' },
-      catalog: { value: 'catalog' },
-      unread: { value: 'unreadCounts' },
+      catalog: { value: 'early' },
+      unread: { value: 'early' },
     })
   })
 
@@ -77,20 +83,29 @@ describe('readInitial', () => {
     expect(remote.openingTranscript).toHaveBeenCalledWith('main')
   })
 
-  test('never waits for unread counts, and streams them instead', async () => {
-    remote.unreadCounts.mockImplementation(() => later({ main: 2 }, 1_000))
-    const { result, ms } = await timed(readInitial('main'))
-    expect(ms).toBe(100)
-    expect(result.unread).toEqual({ arriving: expect.any(Promise) })
-    if (!result.unread || !('arriving' in result.unread)) throw new Error('not streamed')
-    await expect(result.unread.arriving).resolves.toEqual({ main: 2 })
-  })
+  test.each([
+    ['unread', remote.unreadCounts],
+    ['catalog', remote.catalog],
+    ['details', remote.agentDetails],
+    ['operations', remote.agentOperations],
+  ] as const)(
+    'never holds the conversation back for %s, and streams it instead',
+    async (name, read) => {
+      read.mockImplementation(() => later('late', 400))
+      const { result, ms } = await timed(readInitial('main'))
+      expect(ms).toBe(100)
+      expect(result.transcript).toEqual({ value: 'openingTranscript' })
+      const first = result[name]
+      if (!first || !('arriving' in first)) throw new Error('not streamed')
+      await expect(first.arriving).resolves.toBe('late')
+    },
+  )
 
-  test('streams a slow conversation once the render budget is spent', async () => {
+  test('streams a slow conversation once its budget is spent', async () => {
     remote.openingTranscript.mockImplementation(() => later('slow', 1_000))
     const { result, ms } = await timed(readInitial('main'))
     expect(ms).toBe(500)
-    expect(result.details).toEqual({ value: 'agentDetails' })
+    expect(result.details).toEqual({ value: 'early' })
     if (!result.transcript || !('arriving' in result.transcript)) throw new Error('not streamed')
     await expect(result.transcript.arriving).resolves.toBe('slow')
   })

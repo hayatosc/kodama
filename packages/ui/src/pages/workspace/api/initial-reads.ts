@@ -19,7 +19,7 @@ import {
 } from './workspace.remote.js'
 import type { RemoteQuery } from '$app/server'
 
-const RENDER_BUDGET_MS = 500
+const CONTENT_BUDGET_MS = 500
 
 type Value<Read extends (...args: never[]) => unknown> = Awaited<ReturnType<Read>>
 
@@ -45,12 +45,12 @@ const after = (ms: number): Promise<undefined> =>
   })
 
 export async function readInitial(routeAgentId: string | undefined): Promise<InitialReads> {
-  const budget = after(RENDER_BUDGET_MS)
+  const budget = after(CONTENT_BUDGET_MS)
   const deadline = after(STREAM_DEADLINE_MS)
 
   async function read<T>(
     query: PromiseLike<T | undefined>,
-    patience: Promise<unknown> = budget,
+    patience: Promise<unknown>,
   ): Promise<Streamed<T>> {
     const value = Promise.race([
       query.then(
@@ -70,28 +70,44 @@ export async function readInitial(routeAgentId: string | undefined): Promise<Ini
   const agents = workspace().then((registry) => registry.agents)
   const opened =
     routeAgentId === undefined ? agents.then(mainAgentOf) : Promise.resolve(routeAgentId)
-  const readOpened = <T>(query: (agentId: string) => PromiseLike<T>): Promise<Streamed<T>> =>
-    read(opened.then((agentId) => (agentId === undefined ? undefined : query(agentId))))
+  const readOpened = <T>(
+    query: (agentId: string) => PromiseLike<T>,
+    patience: Promise<unknown>,
+  ): Promise<Streamed<T>> =>
+    read(
+      opened.then((agentId) => (agentId === undefined ? undefined : query(agentId))),
+      patience,
+    )
 
-  const shown = Promise.all([
-    read(workspace()),
-    read(catalog()),
-    readOpened(agentDetails),
-    readOpened((agentId) => agentApprovals({ agentId })),
-    readOpened(agentOperations),
-    readOpened(openingTranscript),
-    read(agents.then((rows) => (mainAgentOf(rows) ? undefined : missingSeedProviders()))),
+  const content = Promise.all([
+    read(workspace(), budget),
+    readOpened(openingTranscript, budget),
+    readOpened((agentId) => agentApprovals({ agentId }), budget),
+    read(
+      agents.then((rows) => (mainAgentOf(rows) ? undefined : missingSeedProviders())),
+      budget,
+    ),
     read(
       agents.then((rows) => {
         const agent = rows.find((candidate) => candidate.agentId === routeAgentId)
         return agent?.kind === 'dedicated' && isReadable(agent.status) ? memoryReports() : undefined
       }),
+      budget,
     ),
   ])
   const [
-    [registry, tools, details, approvals, operations, transcript, missingProviders, reports],
+    [registry, transcript, approvals, missingProviders, reports],
     unread,
-  ] = await Promise.all([shown, read(unreadCounts(), shown)])
+    tools,
+    details,
+    operations,
+  ] = await Promise.all([
+    content,
+    read(unreadCounts(), content),
+    read(catalog(), content),
+    readOpened(agentDetails, content),
+    readOpened(agentOperations, content),
+  ])
   return {
     agentId:
       routeAgentId ??
