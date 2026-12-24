@@ -90,6 +90,7 @@ export interface PermissionWiringDeps {
   harness: () => Promise<Harness>
   serial: <T>(operation: () => Promise<T>) => Promise<T>
   recordChat: ReturnType<typeof chatRecorder>
+  workExtensionTools?: ReadonlySet<string>
   toolSettings: () => Promise<AgentSettings | undefined>
 }
 
