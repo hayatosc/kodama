@@ -702,7 +702,7 @@ describe('workspace room state', () => {
       workspace: {
         ...workspace,
         revision: 2,
-        members: [{ agentId, displayName: 'Research', status: 'paused' }],
+        members: [{ agentId, displayName: 'Research', status: 'paused', participation: 'normal' }],
       },
     })
     expect(room.mentions(workspaceId)).toEqual([agentId])
