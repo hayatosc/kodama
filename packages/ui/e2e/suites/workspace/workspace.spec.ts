@@ -179,7 +179,12 @@ test.describe.serial('Workspace acceptance', () => {
       .getByRole('link', { name: /Kodama/ })
       .first()
       .click()
-    await expect(page.getByText(/はじめまして、Kodamaです。/)).toBeVisible({ timeout: 60_000 })
+    await expect(
+      page
+        .getByRole('region', { name: '会話履歴' })
+        .getByText(/はじめまして、Kodamaです。/)
+        .first(),
+    ).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText(/この計画の弱点/)).toHaveCount(0)
     await expect(page.getByText(/WSROOM1/)).toHaveCount(0)
     await page
