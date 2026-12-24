@@ -303,10 +303,12 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByRole('button', { name: '全員' })).toHaveAttribute('aria-pressed', 'true')
     const aside = page.getByRole('complementary')
     await aside.getByRole('button', { name: 'reviewer を外す' }).click()
-    await expect(aside.getByText('reviewer', { exact: true })).toHaveCount(0, { timeout: 60_000 })
+    await expect(aside.getByRole('button', { name: 'reviewer を外す' })).toHaveCount(0, {
+      timeout: 60_000,
+    })
     await expect(page.getByRole('button', { name: '全員' })).toHaveCount(0)
     await aside.getByRole('button', { name: /reviewer/ }).click()
-    await expect(aside.getByText('reviewer', { exact: true }).first()).toBeVisible({
+    await expect(aside.getByRole('button', { name: 'reviewer を外す' })).toBeVisible({
       timeout: 60_000,
     })
     await expect(page.getByRole('button', { name: '全員' })).toHaveAttribute(
