@@ -496,6 +496,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         const [firstMention] = uniqueMentions
         if (firstMention !== undefined) {
           await admitAgent(this.env.MANAGEMENT_DB, firstMention, 'chat')
+          targetAgentIds = [firstMention]
         }
       }
     } else if (everyone) {

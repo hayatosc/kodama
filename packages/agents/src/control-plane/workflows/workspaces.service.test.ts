@@ -11,6 +11,7 @@ import { decodeWorkspaceEvent, sseFrames } from '../../events.ts'
 import { requestBody, textResponse, toolCallResponse } from '../../testing/model.ts'
 import { management, newAgentId, seedOnce } from '../../testing/management.ts'
 import { updateAgentStatus } from '../../testing/test-db.repository.ts'
+import * as consistency from '../consistency.repository.ts'
 import {
   projectWorkspaceDirectory,
   findWorkspaceById,
@@ -669,6 +670,33 @@ describe('workspace messages and turns RPC', () => {
           }),
         ),
       ).toMatch(pattern)
+    }
+  })
+
+  it('queues a mention when the member resumes before admission', async () => {
+    const member = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'create-resume-race',
+      name: 'Resume Race',
+      memberIds: [member],
+    })
+    await updateAgentStatus(management, { agentId: member, status: 'paused' })
+    const statuses = vi.spyOn(consistency, 'listAgentStatuses').mockImplementation(async () => {
+      await updateAgentStatus(management, { agentId: member, status: 'active' })
+      return [{ agentId: member, status: 'paused' }]
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'send-resume-race',
+        content: 'Please answer after resuming.',
+        mentions: [member],
+      })
+      expect(sent.needsMemberSelection).toBe(false)
+      expect(sent.turns).toHaveLength(1)
+      expect(sent.turns[0]).toMatchObject({ agentId: member, state: 'pending' })
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+    } finally {
+      statuses.mockRestore()
     }
   })
 
