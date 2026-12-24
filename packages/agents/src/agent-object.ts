@@ -4,11 +4,13 @@ import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { Agent } from './agent/agent.ts'
 import { MemoryAgent } from './agent/dedicated/memory/agent.ts'
 import { WorkspaceObject } from './agent/workspace/object.ts'
+import { WorkObject } from './agent/work/object.ts'
 import { WorkspaceDirectoryObject } from './agent/workspace/directory.ts'
 import {
   isWorkspaceObjectName,
   WORKSPACE_DIRECTORY_OBJECT_NAME,
 } from './lib/workspace-object-name.ts'
+import { isWorkObjectName } from './lib/work-object-name.ts'
 import type {
   ChangeWorkspaceMembersInput,
   InitializeWorkspaceInput,
@@ -38,6 +40,7 @@ export class AgentObject extends DurableObject<AgentEnv> {
   readonly #agent: Agent | undefined
   readonly #workspace: WorkspaceObject | undefined
   readonly #directory: WorkspaceDirectoryObject | undefined
+  readonly #work: WorkObject | undefined
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
@@ -45,18 +48,28 @@ export class AgentObject extends DurableObject<AgentEnv> {
       this.#agent = undefined
       this.#workspace = undefined
       this.#directory = new WorkspaceDirectoryObject(ctx, env)
+      this.#work = undefined
       return
     }
     if (ctx.id.name !== undefined && isWorkspaceObjectName(ctx.id.name)) {
       this.#agent = undefined
       this.#workspace = new WorkspaceObject(ctx, env)
       this.#directory = undefined
+      this.#work = undefined
+      return
+    }
+    if (ctx.id.name !== undefined && isWorkObjectName(ctx.id.name)) {
+      this.#agent = undefined
+      this.#workspace = undefined
+      this.#directory = undefined
+      this.#work = new WorkObject(ctx, env)
       return
     }
     const Dedicated = ctx.id.name === undefined ? undefined : DEDICATED_AGENTS.get(ctx.id.name)
     this.#agent = Dedicated === undefined ? new Agent(ctx, env) : new Dedicated(ctx, env)
     this.#workspace = undefined
     this.#directory = undefined
+    this.#work = undefined
   }
 
   #requireAgent(): Agent {
@@ -86,7 +99,23 @@ export class AgentObject extends DurableObject<AgentEnv> {
       await this.#workspace.alarm()
       return
     }
+    if (this.#work !== undefined) {
+      await this.#work.alarm()
+      return
+    }
     await this.#requireAgent().alarm()
+  }
+
+  startWork(...args: Parameters<WorkObject['startWork']>): ReturnType<WorkObject['startWork']> {
+    if (this.#work === undefined)
+      throw new Error('object_role_mismatch: work command on non-work object')
+    return this.#work.startWork(...args)
+  }
+
+  readWork(...args: Parameters<WorkObject['readWork']>): ReturnType<WorkObject['readWork']> {
+    if (this.#work === undefined)
+      throw new Error('object_role_mismatch: work command on non-work object')
+    return this.#work.readWork(...args)
   }
 
   invalidateCredentials(

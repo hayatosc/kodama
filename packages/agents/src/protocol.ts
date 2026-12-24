@@ -1233,3 +1233,41 @@ export interface HandoffDismissRequest {
 export interface HandoffRetryRequest {
   expectedRevision?: number
 }
+
+export type WorkStatus =
+  | 'queued'
+  | 'running'
+  | 'waiting_input'
+  | 'waiting_approval'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+
+export interface WorkStartRequest {
+  requestId: string
+  workspaceId: string
+  sourceMessageId: string
+  assigneeAgentId: string
+  title: string
+  context: string
+  inputIds?: string[]
+}
+
+export interface WorkView {
+  workId: string
+  workspaceId: string
+  sourceAgentId: string
+  sourceMessageId: string
+  sourceRequestId: string
+  assigneeAgentId: string
+  title: string
+  context: string
+  inputIds: string[]
+  status: WorkStatus
+  submissionId?: number
+  error?: string
+  revision: number
+  createdAt: number
+  updatedAt: number
+}

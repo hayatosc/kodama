@@ -1,0 +1,1 @@
+INSERT INTO works (work_id, workspace_id, source_agent_id, source_message_id, source_request_id, assignee_agent_id, title, context, input_ids_json, status, revision, created_at, updated_at) VALUES (:workId, :workspaceId, :sourceAgentId, :sourceMessageId, :sourceRequestId, :assigneeAgentId, :title, :context, :inputIdsJson, 'queued', 1, :createdAt, :updatedAt);

@@ -51,6 +51,8 @@ import type {
   WorkspaceMemoryMutationResult,
   WorkspaceMemorySourceOpen,
   WorkspaceMemorySourceOpenResult,
+  WorkStartRequest,
+  WorkView,
   MemoryQuery,
   ScheduledTaskPage,
   ScheduledTaskQuery,
@@ -109,6 +111,11 @@ import { UsageQuerySchema, AuditQuerySchema } from './validation.ts'
 import type { UsageQuery, AuditQuery } from './protocol.ts'
 import { readAudit } from './control-plane/audit.service.ts'
 import { managementDb } from './control-plane/db.ts'
+import { findAgentById } from './control-plane/registry.repository.ts'
+import { findWorkspaceById } from './control-plane/workspace.repository.ts'
+import { getWork, getWorkByRequest, insertWork } from './control-plane/work.repository.ts'
+import { workObjectName } from './lib/work-object-name.ts'
+import { uuidv7 } from './lib/uuid.ts'
 import type { AgentUse } from './control-plane/lifecycle-rules.ts'
 import { admitAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
@@ -175,6 +182,7 @@ import {
   WorkspaceMemoryMutationSchema,
   WorkspaceMemorySourceOpenSchema,
   HandoffKeySchema,
+  WorkStartSchema,
   HandoffUpdateRequestSchema,
   HandoffConfirmRequestSchema,
   HandoffDismissRequestSchema,
@@ -610,6 +618,72 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async workspaceStatus(workspaceId: string): Promise<WorkspaceStatusView> {
     return workspaceStatus(this.env, this.#call().db, parseWorkspaceId(workspaceId))
+  }
+
+  async startWork(request: WorkStartRequest): Promise<WorkView> {
+    const input = parseInput(WorkStartSchema, request)
+    const call = this.#call()
+    const workspace = await findWorkspaceById(call.db, input.workspaceId)
+    const assignee = await findAgentById(call.db, input.assigneeAgentId)
+    if (workspace === undefined || workspace.status !== 'active') {
+      throw new TypeError('workspace_unavailable')
+    }
+    if (
+      assignee === undefined ||
+      assignee.kind !== 'working' ||
+      assignee.status !== 'active' ||
+      !workspace.memberIds.includes(input.assigneeAgentId)
+    ) {
+      throw new TypeError('work_assignee_unavailable')
+    }
+    const timeline = await this.workspaceTimeline(input.workspaceId, { limit: 100 })
+    const source = timeline.messages.find((message) => message.messageId === input.sourceMessageId)
+    if (source === undefined || source.actor.kind !== 'operator') {
+      throw new TypeError('work_source_not_operator')
+    }
+    const inputIds = input.inputIds ?? []
+    const existing = await getWorkByRequest(call.db, input.workspaceId, input.requestId)
+    if (existing !== undefined) {
+      if (
+        existing.sourceMessageId !== input.sourceMessageId ||
+        existing.assigneeAgentId !== input.assigneeAgentId ||
+        existing.title !== input.title ||
+        existing.context !== input.context ||
+        JSON.stringify(existing.inputIds) !== JSON.stringify(inputIds)
+      ) {
+        throw new Error('work_conflict')
+      }
+      return existing
+    }
+    const workId = uuidv7(call.now)
+    const created = await insertWork(call.db, {
+      workId,
+      workspaceId: input.workspaceId,
+      sourceAgentId: input.assigneeAgentId,
+      sourceMessageId: input.sourceMessageId,
+      sourceRequestId: input.requestId,
+      assigneeAgentId: input.assigneeAgentId,
+      title: input.title,
+      context: input.context,
+      inputIds,
+      status: 'queued',
+      revision: 1,
+      createdAt: call.now,
+      updatedAt: call.now,
+    })
+    if (!created) throw new Error('work_conflict')
+    return this.env.AGENTS.getByName(workObjectName(input.assigneeAgentId, workId)).startWork(
+      workId,
+    )
+  }
+
+  async readWork(workId: string): Promise<WorkView> {
+    const row = await getWork(
+      this.#call().db,
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+    )
+    if (row === undefined) throw new TypeError(`Unknown work: ${workId}`)
+    return row
   }
 
   async getHandoff(handoffKey: string): Promise<HandoffView> {

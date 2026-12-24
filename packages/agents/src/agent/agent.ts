@@ -130,6 +130,7 @@ import type {
   SubmissionStatus,
 } from '../protocol.ts'
 import { workspaceObjectName } from '../lib/workspace-object-name.ts'
+import { isWorkObjectName, workObjectAgentId } from '../lib/work-object-name.ts'
 import { openLocalDb } from './local-db/local.ts'
 import { runWorkspaceReply } from './workspace/reply.ts'
 import { runWorkspaceRoute } from './workspace/route.ts'
@@ -654,6 +655,7 @@ export class Agent extends DurableObject<AgentEnv> {
   #agentId(): string {
     const name = this.ctx.id.name
     if (name === undefined) throw new Error('Agents are addressed by name')
+    if (isWorkObjectName(name)) return workObjectAgentId(name)
     return name
   }
 
@@ -987,6 +989,24 @@ export class Agent extends DurableObject<AgentEnv> {
       },
     )
     return { submissionId: submission.id, sessionReset }
+  }
+
+  protected submitOperatorInput(
+    requestId: string,
+    content: string,
+    data: Record<string, unknown> = {},
+  ): Promise<Submission> {
+    return this.admit(
+      {
+        type: 'input',
+        requestId,
+        content,
+        whenBusy: 'followUp',
+        entry: { kind: 'kodama.operator-message', data: { requestId, ...data } },
+      },
+      'user',
+      { directMessage: 'public' },
+    )
   }
 
   protected async onSendMessage(
