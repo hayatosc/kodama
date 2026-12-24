@@ -759,4 +759,60 @@ describe('independent work runtime', () => {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }
   }, 30_000)
+
+  it('projects workspace links and rejects operations on completed work', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'ライフサイクル',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'ライフサイクル確認',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const work = await exports.default.startWork({
+      requestId: 'lifecycle-work',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: 'ライフサイクル作業',
+      context: '状態確認',
+    })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+      .toBe('completed')
+    await expect
+      .poll(
+        async () => (await exports.default.listWorks(workspace.workspaceId)).map((w) => w.workId),
+        {
+          timeout: 10_000,
+        },
+      )
+      .toContain(work.workId)
+    const linked = (await exports.default.listWorks(workspace.workspaceId)).find(
+      (item) => item.workId === work.workId,
+    )
+    expect(linked?.status).toBe('completed')
+    await expect(
+      Promise.resolve(
+        exports.default.pauseWork(workspace.workspaceId, work.workId, { requestId: 'pause-1' }),
+      ),
+    ).rejects.toThrow('work_terminal')
+    await expect(
+      Promise.resolve(
+        exports.default.retryWork(workspace.workspaceId, work.workId, { requestId: 'retry-1' }),
+      ),
+    ).rejects.toThrow('work_not_failed')
+  })
 })

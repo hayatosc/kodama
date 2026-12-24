@@ -72,6 +72,8 @@ import {
   setWorkspaceExtractionEnqueued,
   workspaceExtractionState,
   workspaceEvidenceMeta as readWorkspaceEvidenceMeta,
+  upsertWorkspaceWorkLink,
+  listWorkspaceWorkLinks,
   readWorkspaceEvidenceQuote,
 } from '../local-db/workspace.repository.ts'
 import {
@@ -96,6 +98,7 @@ import type {
   WorkspaceExtractionPage,
   WorkspaceEvidenceSource,
   WorkspaceWorkSource,
+  WorkspaceWorkLink,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -1325,6 +1328,17 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#project(state)
     await this.ctx.storage.setAlarm(Date.now())
     return created
+  }
+
+  async workspaceLinkWork(link: WorkspaceWorkLink): Promise<void> {
+    const db = await this.#local
+    upsertWorkspaceWorkLink(db, link)
+  }
+
+  async workspaceWorks(): Promise<WorkspaceWorkLink[]> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    return state === undefined ? [] : listWorkspaceWorkLinks(db, state.workspaceId)
   }
 
   async workspaceWorkSource(request: {

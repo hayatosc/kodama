@@ -1043,6 +1043,24 @@ export class Agent extends DurableObject<AgentEnv> {
     return { submissionId: submission.id, sessionReset }
   }
 
+  protected submitWorkMessage(
+    requestId: string,
+    content: string,
+    mode: 'followUp' | 'steer',
+    data: Record<string, unknown> = {},
+  ): Promise<Submission> {
+    return this.admit(
+      {
+        type: 'input',
+        requestId,
+        content,
+        whenBusy: mode,
+        entry: { kind: 'kodama.operator-message', data: { requestId, ...data } },
+      },
+      'user',
+    )
+  }
+
   protected submitWorkInput(
     requestId: string,
     content: string,

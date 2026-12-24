@@ -139,3 +139,33 @@ export async function listWorksForUsageAfter(db: ManagementDb, cursor: string, l
 export async function listWorksForUsageWrap(db: ManagementDb, cursor: string, limit: number) {
   return queries.listWorksForUsageWrap.run(db, { cursor, limit })
 }
+
+export async function updateWorkStatusGuarded(
+  db: ManagementDb,
+  workId: string,
+  expectedRevision: number,
+  status: WorkStatus,
+  now: number,
+  submissionId?: number,
+  error?: string,
+): Promise<boolean> {
+  const result = await prepareQuery(db, queries.updateWorkStatusGuarded, {
+    workId,
+    status,
+    submissionId: submissionId ?? null,
+    error: error ?? null,
+    expectedRevision,
+    updatedAt: now,
+  }).run()
+  return result.meta.changes === 1
+}
+
+export async function listWorksByAssignee(db: ManagementDb, assigneeAgentId: string) {
+  const result = await db
+    .prepare(
+      'SELECT work_id AS workId FROM works WHERE assignee_agent_id = ? ORDER BY created_at ASC, work_id ASC',
+    )
+    .bind(assigneeAgentId)
+    .all<{ workId: string }>()
+  return result.results.map((row) => row.workId)
+}

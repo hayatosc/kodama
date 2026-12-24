@@ -26,6 +26,7 @@ import type {
   WorkspaceExtractionPage,
   WorkspaceEvidenceSource,
   WorkspaceWorkSource,
+  WorkspaceWorkLink,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -117,6 +118,47 @@ export class AgentObject extends DurableObject<AgentEnv> {
     if (this.#work === undefined)
       throw new Error('object_role_mismatch: work command on non-work object')
     return this.#work.startWork(...args)
+  }
+
+  followUpWork(
+    ...args: Parameters<WorkObject['followUpWork']>
+  ): ReturnType<WorkObject['followUpWork']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.followUpWork(...args)
+  }
+
+  pauseWork(...args: Parameters<WorkObject['pauseWork']>): ReturnType<WorkObject['pauseWork']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.pauseWork(...args)
+  }
+
+  resumeWork(...args: Parameters<WorkObject['resumeWork']>): ReturnType<WorkObject['resumeWork']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.resumeWork(...args)
+  }
+
+  stopWork(...args: Parameters<WorkObject['stopWork']>): ReturnType<WorkObject['stopWork']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.stopWork(...args)
+  }
+
+  retryWork(...args: Parameters<WorkObject['retryWork']>): ReturnType<WorkObject['retryWork']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.retryWork(...args)
+  }
+
+  workDeferredCalls(
+    ...args: Parameters<WorkObject['workDeferredCalls']>
+  ): ReturnType<WorkObject['workDeferredCalls']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.workDeferredCalls(...args)
+  }
+
+  resolveWorkDeferredCall(
+    ...args: Parameters<WorkObject['resolveWorkDeferredCall']>
+  ): ReturnType<WorkObject['resolveWorkDeferredCall']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.resolveWorkDeferredCall(...args)
   }
 
   readWork(...args: Parameters<WorkObject['readWork']>): ReturnType<WorkObject['readWork']> {
@@ -425,6 +467,14 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   workspaceCurationAllowed(request: { scope: string; from: number; to: number }): Promise<boolean> {
     return this.#requireWorkspace().workspaceCurationAllowed(request)
+  }
+
+  workspaceLinkWork(link: WorkspaceWorkLink): Promise<void> {
+    return this.#requireWorkspace().workspaceLinkWork(link)
+  }
+
+  workspaceWorks(): Promise<WorkspaceWorkLink[]> {
+    return this.#requireWorkspace().workspaceWorks()
   }
 
   workspaceWorkSource(request: { messageId: string }): Promise<WorkspaceWorkSource | undefined> {

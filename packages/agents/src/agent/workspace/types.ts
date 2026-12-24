@@ -275,3 +275,13 @@ export interface WorkspaceWorkSource {
     createdAt: number
   }
 }
+
+export interface WorkspaceWorkLink {
+  workId: string
+  workspaceId: string
+  assigneeAgentId: string
+  title: string
+  status: string
+  revision: number
+  updatedAt: number
+}

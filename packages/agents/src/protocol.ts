@@ -1244,6 +1244,25 @@ export type WorkStatus =
   | 'failed'
   | 'cancelled'
 
+export interface WorkFollowUpRequest {
+  requestId: string
+  content: string
+  mode: 'followUp' | 'steer'
+}
+export interface WorkControlRequest {
+  requestId: string
+}
+export interface WorkApprovalDecisionRequest {
+  requestId: string
+  approvalId: string
+  decision: 'approve' | 'deny'
+  note?: string
+}
+export interface WorkAnswerRequest {
+  requestId: string
+  approvalId: string
+  selected?: number[]
+}
 export interface WorkStartRequest {
   requestId: string
   workspaceId: string

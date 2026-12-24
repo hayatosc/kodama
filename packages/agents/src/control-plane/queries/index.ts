@@ -26,6 +26,7 @@ import updateWorkStatus from './update_work_status.sql'
 import getWorkByRequest from './get_work_by_request.sql'
 import getWork from './get_work.sql'
 import insertWork from './insert_work.sql'
+import updateWorkStatusGuarded from './update_work_status_guarded.sql'
 import countWorkspacesByName from './count_workspaces_by_name.sql'
 import insertWorkspace from './insert_workspace.sql'
 import listWorkspaces from './list_workspaces.sql'
@@ -127,6 +128,7 @@ export const queries = {
   getWorkByRequest,
   getWork,
   insertWork,
+  updateWorkStatusGuarded,
   countWorkspacesByName,
   insertWorkspace,
   listWorkspaces,

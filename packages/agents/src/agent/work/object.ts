@@ -4,7 +4,20 @@ import { createAgentModels } from '../../control-plane/models.ts'
 import { currentConfig } from '../../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
 import { readWork } from '../../control-plane/workflows/work.service.ts'
-import { getWork, updateWorkStatus } from '../../control-plane/work.repository.ts'
+import type { WorkRecord } from '../../control-plane/work.repository.ts'
+import {
+  getWork,
+  updateWorkStatus,
+  updateWorkStatusGuarded,
+} from '../../control-plane/work.repository.ts'
+import { isIdle } from '../runtime/harness.ts'
+import type {
+  WorkAnswerRequest,
+  WorkApprovalDecisionRequest,
+  WorkControlRequest,
+  WorkFollowUpRequest,
+  WorkStatus,
+} from '../../protocol.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
@@ -50,8 +63,6 @@ export class WorkObject extends Agent {
   }
 
   protected override async prepare(): Promise<void> {}
-
-  protected override async onIdle(): Promise<void> {}
 
   protected override archivesPrunedEntries(): boolean {
     return false
@@ -115,8 +126,13 @@ export class WorkObject extends Agent {
   }
 
   protected override async beforeModelCall(): Promise<void> {
-    await this.invalidateCredentials()
-    await this.#assertAuthority()
+    try {
+      await this.invalidateCredentials()
+      await this.#assertAuthority()
+    } catch (error) {
+      await this.#failWork('work_unauthorized')
+      throw error
+    }
   }
 
   async #failWork(reason: string): Promise<void> {
@@ -125,8 +141,20 @@ export class WorkObject extends Agent {
     const workId = workObjectWorkId(name)
     const db = this.#call().db
     const work = await getWork(db, workId)
-    if (work === undefined || (work.status !== 'running' && work.status !== 'queued')) return
-    await updateWorkStatus(db, workId, work.revision, 'failed', Date.now(), undefined, reason)
+    if (work === undefined || work.status !== 'running') return
+    const ok = await updateWorkStatusGuarded(
+      db,
+      workId,
+      work.revision,
+      'failed',
+      Date.now(),
+      undefined,
+      reason,
+    )
+    if (ok) {
+      const current = await getWork(db, workId)
+      if (current !== undefined) await this.#link(current, 'failed', current.revision)
+    }
   }
 
   protected override async beforeToolCall(toolName: string): Promise<void> {
@@ -148,6 +176,192 @@ export class WorkObject extends Agent {
       await this.#failWork(error instanceof Error ? error.message : String(error))
       throw error
     }
+  }
+
+  async #link(work: WorkView, status: WorkStatus, revision: number): Promise<void> {
+    await this.env.AGENTS.getByName(workspaceObjectName(work.workspaceId)).workspaceLinkWork({
+      workId: work.workId,
+      workspaceId: work.workspaceId,
+      assigneeAgentId: work.assigneeAgentId,
+      title: work.title,
+      status,
+      revision,
+      updatedAt: Date.now(),
+    })
+  }
+
+  async #transition(
+    work: WorkView,
+    status: WorkStatus,
+    submissionId?: number,
+    error?: string,
+  ): Promise<WorkView | undefined> {
+    const ok = await updateWorkStatusGuarded(
+      this.#call().db,
+      work.workId,
+      work.revision,
+      status,
+      Date.now(),
+      submissionId,
+      error,
+    )
+    if (!ok) return undefined
+    const current = await getWork(this.#call().db, work.workId)
+    if (current === undefined) return undefined
+    await this.#link(current, status, current.revision)
+    return current
+  }
+
+  async #memberWork(workId: string): Promise<WorkRecord> {
+    const name = this.ctx.id.name
+    if (name === undefined) throw new Error('Work objects are addressed by name')
+    const agentId = workObjectAgentId(name)
+    if (workObjectWorkId(name) !== workId) throw new Error('work_object_mismatch')
+    const work = await getWork(this.#call().db, workId)
+    if (work === undefined || work.assigneeAgentId !== agentId) throw new Error('Unknown work')
+    const agent = await findAgentById(this.#call().db, agentId)
+    const source = await this.env.AGENTS.getByName(
+      workspaceObjectName(work.workspaceId),
+    ).workspaceWorkSource({ messageId: work.sourceMessageId })
+    if (
+      agent === undefined ||
+      agent.kind !== 'working' ||
+      agent.status !== 'active' ||
+      source === undefined ||
+      source.status !== 'active' ||
+      !source.memberIds.includes(agentId) ||
+      (source.memberGenerations[agentId] ?? 1) !== work.memberGeneration
+    ) {
+      throw new Error('work_unauthorized')
+    }
+    return work
+  }
+
+  async followUpWork(workId: string, request: WorkFollowUpRequest): Promise<WorkView> {
+    const work = await this.#memberWork(workId)
+    if (work.status === 'paused') throw new Error('work_paused')
+    if (work.status === 'waiting_approval') throw new Error('work_waiting_approval')
+    if (work.status !== 'running' && work.status !== 'waiting_input') {
+      throw new Error('work_not_running')
+    }
+    await this.submitWorkMessage(request.requestId, request.content, request.mode, {
+      workId: work.workId,
+      workspaceId: work.workspaceId,
+      operation: request.mode,
+    })
+    const next = await this.#transition(work, 'running')
+    return next ?? (await getWork(this.#call().db, workId)) ?? work
+  }
+
+  async pauseWork(workId: string, _request: WorkControlRequest): Promise<WorkView> {
+    const work = await this.#memberWork(workId)
+    if (work.status === 'paused') return work
+    if (work.status === 'completed' || work.status === 'failed' || work.status === 'cancelled') {
+      throw new Error('work_terminal')
+    }
+    await this.cancel()
+    return (
+      (await this.#transition(work, 'paused')) ?? (await getWork(this.#call().db, workId)) ?? work
+    )
+  }
+
+  async resumeWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
+    const work = await this.#memberWork(workId)
+    if (work.status === 'running') return work
+    if (work.status !== 'paused') throw new Error('work_not_paused')
+    await this.submitWorkMessage(
+      `resume-${request.requestId}`,
+      '[Resume the paused work. Continue from the persisted conversation; do not repeat completed side effects.]',
+      'followUp',
+      { workId: work.workId, workspaceId: work.workspaceId, operation: 'resume' },
+    )
+    return (
+      (await this.#transition(work, 'running')) ?? (await getWork(this.#call().db, workId)) ?? work
+    )
+  }
+
+  async stopWork(workId: string, _request: WorkControlRequest): Promise<WorkView> {
+    const work = await this.#memberWork(workId)
+    if (work.status === 'cancelled') return work
+    if (work.status === 'completed' || work.status === 'failed') throw new Error('work_terminal')
+    await this.cancel()
+    const ok = await updateWorkStatus(
+      this.#call().db,
+      work.workId,
+      work.revision,
+      'cancelled',
+      Date.now(),
+    )
+    const current = await getWork(this.#call().db, workId)
+    if (current !== undefined) await this.#link(current, current.status, current.revision)
+    if (!ok && current !== undefined && current.status !== 'cancelled')
+      throw new Error('work_conflict')
+    return current ?? work
+  }
+
+  async retryWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
+    const work = await this.#memberWork(workId)
+    if (work.status !== 'failed') throw new Error('work_not_failed')
+    await this.submitWorkMessage(
+      `retry-${request.requestId}`,
+      '[Retry the failed work. Continue from the persisted conversation; do not repeat completed side effects.]',
+      'followUp',
+      { workId: work.workId, workspaceId: work.workspaceId, operation: 'retry' },
+    )
+    return (
+      (await this.#transition(work, 'running')) ?? (await getWork(this.#call().db, workId)) ?? work
+    )
+  }
+
+  async workDeferredCalls(workId: string) {
+    await this.#memberWork(workId)
+    return this.deferredCalls()
+  }
+
+  async resolveWorkDeferredCall(
+    workId: string,
+    request: WorkApprovalDecisionRequest | WorkAnswerRequest,
+  ) {
+    const work = await this.#memberWork(workId)
+    if (work.status !== 'waiting_approval' && work.status !== 'waiting_input') {
+      throw new Error('work_not_waiting')
+    }
+    const calls = await this.deferredCalls()
+    if (!calls.some((call) => call.approvalId === request.approvalId)) {
+      throw new Error('approval_not_found')
+    }
+    const input =
+      'decision' in request
+        ? {
+            approvalId: request.approvalId,
+            decision: request.decision,
+            ...(request.note === undefined ? {} : { note: request.note }),
+          }
+        : {
+            approvalId: request.approvalId,
+            decision: 'approve' as const,
+            ...(request.selected === undefined ? {} : { selected: request.selected }),
+          }
+    const result = await this.resolveDeferredCall(input)
+    await this.#transition(work, 'running')
+    return result
+  }
+
+  protected override async onIdle(): Promise<void> {
+    const name = this.ctx.id.name
+    if (name === undefined) return
+    const workId = workObjectWorkId(name)
+    const work = await getWork(this.#call().db, workId)
+    if (work === undefined || work.status !== 'running') return
+    const pending = (await this.deferredCalls()).filter((call) => call.state === 'pending')
+    if (pending.length > 0) {
+      const status = pending.some((call) => call.prompt?.kind === 'question')
+        ? 'waiting_input'
+        : 'waiting_approval'
+      await this.#transition(work, status)
+      return
+    }
+    if (await isIdle(await this.harness())) await this.#transition(work, 'completed')
   }
 
   async readWork(workspaceId: string, workId: string): Promise<WorkView> {
@@ -257,7 +471,8 @@ export class WorkObject extends Agent {
     }
     const saveMemory = await this.prepareMemory(targetSettings)
     saveMemory?.()
-    const started = await updateWorkStatus(db, workId, work.revision, 'running', Date.now())
+    const started = await updateWorkStatusGuarded(db, workId, work.revision, 'running', Date.now())
+    if (started) await this.#link(work, 'running', work.revision + 1)
     if (!started) {
       const current = await getWork(db, workId)
       if (current === undefined) throw new TypeError(`Unknown work: ${workId}`)
@@ -314,6 +529,7 @@ export class WorkObject extends Agent {
     }
     const final = await getWork(db, workId)
     if (final === undefined) throw new TypeError(`Unknown work: ${workId}`)
+    await this.#link(final, final.status, final.revision)
     return final
   }
 }

@@ -32,6 +32,10 @@ import type {
   WorkspaceSubscribeOptions,
   WorkspaceStopRequest,
   WorkStartRequest,
+  WorkFollowUpRequest,
+  WorkControlRequest,
+  WorkApprovalDecisionRequest,
+  WorkAnswerRequest,
 } from './protocol.ts'
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]+$/
@@ -618,3 +622,26 @@ export const WorkStartSchema = v.strictObject({
     ),
   ),
 }) satisfies v.GenericSchema<unknown, WorkStartRequest>
+
+export const WorkFollowUpSchema = v.strictObject({
+  requestId: v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.regex(/^[A-Za-z0-9_-]+$/)),
+  content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(16_000)),
+  mode: v.picklist(['followUp', 'steer']),
+}) satisfies v.GenericSchema<unknown, WorkFollowUpRequest>
+
+export const WorkControlSchema = v.strictObject({
+  requestId: v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.regex(/^[A-Za-z0-9_-]+$/)),
+}) satisfies v.GenericSchema<unknown, WorkControlRequest>
+
+export const WorkApprovalDecisionSchema = v.strictObject({
+  requestId: v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.regex(/^[A-Za-z0-9_-]+$/)),
+  approvalId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+  decision: v.picklist(['approve', 'deny']),
+  note: v.optional(v.pipe(v.string(), v.maxLength(1000))),
+}) satisfies v.GenericSchema<unknown, WorkApprovalDecisionRequest>
+
+export const WorkAnswerSchema = v.strictObject({
+  requestId: v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.regex(/^[A-Za-z0-9_-]+$/)),
+  approvalId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+  selected: v.optional(v.array(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(20)))),
+}) satisfies v.GenericSchema<unknown, WorkAnswerRequest>

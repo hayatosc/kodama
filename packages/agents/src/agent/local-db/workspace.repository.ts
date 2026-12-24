@@ -20,6 +20,7 @@ import type {
   WorkspaceState,
   WorkspaceStopState,
   WorkspaceTurnRecord,
+  WorkspaceWorkLink,
 } from '../workspace/types.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
@@ -1385,4 +1386,20 @@ export function workspacePrimaryMessageId(db: LocalDb, messageId: string): strin
         turn.resultMessageId !== null,
     )?.resultMessageId ?? undefined
   )
+}
+
+export function upsertWorkspaceWorkLink(db: LocalDb, link: WorkspaceWorkLink): void {
+  queries.upsertWorkspaceWorkLink.runSync(db.sql, {
+    workId: link.workId,
+    workspaceId: link.workspaceId,
+    assigneeAgentId: link.assigneeAgentId,
+    title: link.title,
+    status: link.status,
+    revision: link.revision,
+    updatedAt: link.updatedAt,
+  })
+}
+
+export function listWorkspaceWorkLinks(db: LocalDb, workspaceId: string): WorkspaceWorkLink[] {
+  return queries.listWorkspaceWorkLinks.runSync(db.sql, { workspaceId })
 }
