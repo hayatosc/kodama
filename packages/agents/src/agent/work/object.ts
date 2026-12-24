@@ -500,7 +500,7 @@ export class WorkObject extends Agent {
     this.ctx.storage.kv.put('work:pausedFrom', work.status)
     const paused = await this.#transition(work, 'paused')
     if (paused === undefined) throw new Error('work_conflict')
-    if (work.status === 'running') await this.cancel()
+    if (work.status === 'running') this.ctx.waitUntil(this.cancel())
     return paused
   }
 
@@ -549,8 +549,43 @@ export class WorkObject extends Agent {
       if (current?.status === 'cancelled') return current
       throw new Error('work_conflict')
     }
-    await this.cancel()
+    this.ctx.waitUntil(this.cancel())
     return cancelled
+  }
+
+  async #configureForRetry(work: WorkRecord): Promise<void> {
+    const call = this.#call()
+    const agentId = workObjectAgentId(this.ctx.id.name ?? '')
+    const { row, config } = await currentConfig(call, agentId)
+    if (row.status !== 'active' || row.currentVersion !== row.appliedVersion) {
+      throw new Error('work_agent_unavailable')
+    }
+    const allowedTools =
+      work.allowedTools === undefined ? WORK_ALLOWED_TOOLS : new Set(work.allowedTools)
+    this.ctx.storage.kv.put('work:allowedTools', JSON.stringify([...allowedTools]))
+    const tools = config.settings.tools.filter((tool) => allowedTools.has(tool))
+    const toolPolicy = Object.fromEntries(
+      Object.entries(config.settings.toolPolicy ?? {}).filter(
+        ([tool]) => allowedTools.has(tool) || workingExtensionTools.has(tool),
+      ),
+    )
+    for (const tool of workingExtensionTools) {
+      if (!allowedTools.has(tool)) toolPolicy[tool] = 'deny'
+    }
+    const targetSettings = { ...config.settings, tools, toolPolicy, mcp: [] }
+    const applied = await this.applyConfig({
+      agentId,
+      version: config.version,
+      settings: targetSettings,
+    })
+    const staleMatches =
+      applied.state === 'stale' &&
+      JSON.stringify(await appliedSettings(this.ctx.storage)) === JSON.stringify(targetSettings)
+    if (applied.state !== 'applied' && !staleMatches) {
+      throw new Error('work_config_unavailable')
+    }
+    const saveMemory = await this.prepareMemory(targetSettings)
+    saveMemory?.()
   }
 
   async #retryWorkInner(
@@ -573,10 +608,11 @@ export class WorkObject extends Agent {
     const next =
       recovering && work.status === 'running' ? work : await this.#transition(work, 'running')
     if (next === undefined) throw new Error('work_conflict')
-    await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+    const configured = (await getWork(this.#call().db, workId)) ?? next
+    await this.#configureForRetry(configured)
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     await this.submitWorkMessage(requestId, input.content, input.mode, input.data)
-    return (await getWork(this.#call().db, workId)) ?? next
+    return (await getWork(this.#call().db, workId)) ?? configured
   }
 
   async workDeferredCalls(workId: string) {
@@ -737,6 +773,10 @@ export class WorkObject extends Agent {
     return queued
   }
 
+  override async alarm(): Promise<void> {
+    await this.onIdle()
+  }
+
   protected override async onIdle(): Promise<void> {
     const name = this.ctx.id.name
     if (name === undefined) return
@@ -753,16 +793,12 @@ export class WorkObject extends Agent {
       await this.#transition(work, status)
       return
     }
-    if (!(await isIdle(await this.harness()))) return
-    work = await getWork(this.#call().db, workId)
-    if (work === undefined || work.status !== 'running') return
     const requestId = this.ctx.storage.kv.get<string>('work:lastRequestId')
     if (requestId === undefined) return
-    const submission = await this.internalSubmission(requestId)
-    if (submission === undefined) {
-      const pendingOps = await listPendingWorkOperations(this.#call().db, workId)
+    const pendingOps = await listPendingWorkOperations(this.#call().db, workId)
+    if (pendingOps.length > 0) {
       const raw = this.ctx.storage.kv.get<string>('work:lastInput')
-      if (pendingOps.length > 0 && raw !== undefined) {
+      if (raw !== undefined) {
         const input: unknown = JSON.parse(raw)
         if (
           typeof input === 'object' &&
@@ -787,9 +823,35 @@ export class WorkObject extends Agent {
               data[key] = value
             }
           }
-          await this.submitWorkMessage(requestId, input.content, input.mode, data)
+          const content = input.content
+          const mode = input.mode
+          this.ctx.waitUntil(
+            (async () => {
+              const agentId = workObjectAgentId(this.ctx.id.name ?? '')
+              const agent = await findAgentById(this.#call().db, agentId)
+              const applied = await appliedVersion(this.ctx.storage)
+              if (agent === undefined || applied !== agent.appliedVersion) {
+                await this.#configureForRetry(work)
+              }
+              await this.submitWorkMessage(requestId, content, mode, data)
+              await finishWorkOperation(
+                this.#call().db,
+                workId,
+                requestId,
+                JSON.stringify({ workId, status: work.status, revision: work.revision }),
+              )
+            })(),
+          )
         }
       }
+      await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+      return
+    }
+    if (!(await isIdle(await this.harness()))) return
+    work = await getWork(this.#call().db, workId)
+    if (work === undefined || work.status !== 'running') return
+    const submission = await this.internalSubmission(requestId)
+    if (submission === undefined) {
       await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
       return
     }

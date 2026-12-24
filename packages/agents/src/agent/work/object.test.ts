@@ -1,5 +1,5 @@
 import { env, exports } from 'cloudflare:workers'
-import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../../testing/management.ts'
@@ -12,7 +12,12 @@ import {
 import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb, workspaceScope } from '../../memory/store/db.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
-import { insertWork, getWork } from '../../control-plane/work.repository.ts'
+import {
+  insertWork,
+  getWork,
+  reserveWorkOperation,
+  updateWorkStatus,
+} from '../../control-plane/work.repository.ts'
 import { aggregateUsage } from '../../control-plane/workflows/usage-sync.service.ts'
 import { credentialCall } from '../../testing/credentials.ts'
 import { waitForAnswer } from '../../testing/rpc.ts'
@@ -1246,6 +1251,315 @@ describe('independent work runtime', () => {
       await exports.default.sendMessage(research, { requestId: dmRequest, content: 'DM確認' })
       await waitForAnswer(research, dmRequest)
     } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 90_000)
+
+  it('steers and follows up live work idempotently and rejects conflicting payloads', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '追記確認',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '稼働確認を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let firstWork = true
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (body.includes('稼働確認を開始')) {
+        bodies.push(body)
+        if (firstWork) {
+          firstWork = false
+          await gate
+        }
+        return textResponse('追記確認の応答')
+      }
+      return textResponse('Work answer')
+    })
+    try {
+      const start = exports.default.startWork({
+        requestId: 'steer-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '追記作業',
+        context: '追記確認',
+      })
+      await expect
+        .poll(async () => (await exports.default.listWorks(workspace.workspaceId)).length, {
+          timeout: 15_000,
+        })
+        .toBeGreaterThan(0)
+      const workId = (await exports.default.listWorks(workspace.workspaceId))[0]?.workId ?? ''
+      const follow = await exports.default.followUpWork(workspace.workspaceId, workId, {
+        requestId: 'follow-live-1',
+        content: '追記その1',
+        mode: 'followUp',
+      })
+      expect(follow.status).toBe('running')
+      const replay = await exports.default.followUpWork(workspace.workspaceId, workId, {
+        requestId: 'follow-live-1',
+        content: '追記その1',
+        mode: 'followUp',
+      })
+      expect(replay.workId).toBe(follow.workId)
+      await expect(
+        Promise.resolve(
+          exports.default.followUpWork(workspace.workspaceId, workId, {
+            requestId: 'follow-live-1',
+            content: '異なる本文',
+            mode: 'followUp',
+          }),
+        ),
+      ).rejects.toThrow('work_conflict')
+      await exports.default.followUpWork(workspace.workspaceId, workId, {
+        requestId: 'steer-live-1',
+        content: '割り込みその1',
+        mode: 'steer',
+      })
+      const concurrent = await Promise.all([
+        exports.default.followUpWork(workspace.workspaceId, workId, {
+          requestId: 'follow-live-2',
+          content: '並行追記2',
+          mode: 'followUp',
+        }),
+        exports.default.followUpWork(workspace.workspaceId, workId, {
+          requestId: 'follow-live-3',
+          content: '並行追記3',
+          mode: 'followUp',
+        }),
+      ])
+      expect(concurrent.map((item) => item.workId)).toEqual([workId, workId])
+      release()
+      await start
+      await expect
+        .poll(async () => (await getWork(management, workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+      expect(bodies.some((body) => body.includes('追記その1') || body.includes('追記その1'))).toBe(
+        true,
+      )
+      expect(bodies.some((body) => body.includes('割り込みその1'))).toBe(true)
+      expect(bodies.some((body) => body.includes('並行追記2'))).toBe(true)
+      expect(bodies.some((body) => body.includes('並行追記3'))).toBe(true)
+    } finally {
+      release()
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 60_000)
+
+  it('pauses, resumes, stops, retries failed work and recovers one pending operation after eviction', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '制御確認',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '制御確認を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let holdFirst = true
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (body.includes('制御確認を開始')) {
+        bodies.push(body)
+        if (holdFirst) {
+          holdFirst = false
+          await gate
+        }
+        return textResponse('制御確認の応答')
+      }
+      return textResponse('Work answer')
+    })
+    try {
+      const start = exports.default.startWork({
+        requestId: 'control-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '制御作業',
+        context: '制御確認',
+      })
+      await expect
+        .poll(async () => (await exports.default.listWorks(workspace.workspaceId))[0]?.status, {
+          timeout: 15_000,
+        })
+        .toBe('running')
+      const workId = (await exports.default.listWorks(workspace.workspaceId))[0]?.workId ?? ''
+      const paused = await exports.default.pauseWork(workspace.workspaceId, workId, {
+        requestId: 'pause-live',
+      })
+      expect(paused.status).toBe('paused')
+      release()
+      void start.catch(() => undefined)
+      const resumed = await exports.default.resumeWork(workspace.workspaceId, workId, {
+        requestId: 'resume-live',
+      })
+      expect(resumed.status).toBe('running')
+      await expect
+        .poll(async () => (await getWork(management, workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+
+      const stoppedSent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: uuidv7(),
+        content: '停止確認を開始',
+      })
+      const originalSecond = vi.mocked(fetch).getMockImplementation()
+      vi.mocked(fetch).mockImplementation(async (_input, init) => {
+        const body = requestBody(init)
+        if (isMemoryAgentRequest(body)) return textResponse('')
+        if (body.includes('停止確認を開始')) {
+          bodies.push(body)
+          return toolCallResponse({
+            name: 'send_outbox',
+            arguments: {
+              summary: '停止前に質問',
+              choices: [{ label: '停止案', detail: '停止する' }],
+            },
+          })
+        }
+        return textResponse('Work answer')
+      })
+      const stopStart = exports.default.startWork({
+        requestId: 'stop-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: stoppedSent.message.messageId,
+        assigneeAgentId: research,
+        title: '停止作業',
+        context: '停止確認',
+        allowedTools: ['send_outbox'],
+      })
+      await expect
+        .poll(
+          async () =>
+            (await exports.default.listWorks(workspace.workspaceId)).find(
+              (item) => item.title === '停止作業',
+            )?.status,
+          { timeout: 15_000 },
+        )
+        .toBe('waiting_input')
+      const stopId =
+        (await exports.default.listWorks(workspace.workspaceId)).find(
+          (item) => item.title === '停止作業',
+        )?.workId ?? ''
+      const stopped = await exports.default.stopWork(workspace.workspaceId, stopId, {
+        requestId: 'stop-live',
+      })
+      expect(stopped.status).toBe('cancelled')
+      void stopStart.catch(() => undefined)
+      expect((await getWork(management, stopId))?.status).toBe('cancelled')
+      if (originalSecond !== undefined) vi.mocked(fetch).mockImplementation(originalSecond)
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+
+      const baseWork = await getWork(management, workId)
+      console.log(
+        'BASEWORK',
+        workId,
+        baseWork?.memberGeneration,
+        baseWork?.workspaceRevision,
+        sent.message.messageId,
+      )
+      const failedWorkId = uuidv7()
+      const now = Date.now()
+      await insertWork(management, {
+        workId: failedWorkId,
+        workspaceId: workspace.workspaceId,
+        sourceAgentId: research,
+        sourceMessageId: sent.message.messageId,
+        sourceRequestId: 'failed-retry-source',
+        assigneeAgentId: research,
+        title: '失敗再試行',
+        context: '失敗再試行',
+        sourceContent: sent.message.content,
+        workspaceRevision: baseWork?.workspaceRevision ?? 1,
+        memberGeneration: baseWork?.memberGeneration ?? 1,
+        inputIds: [],
+        status: 'queued',
+        revision: 1,
+        createdAt: now,
+        updatedAt: now,
+      })
+      await updateWorkStatus(management, failedWorkId, 1, 'failed', now, undefined, 'boom')
+      const retried = await exports.default.retryWork(workspace.workspaceId, failedWorkId, {
+        requestId: 'retry-live',
+      })
+      expect(retried.status).toBe('running')
+      await expect
+        .poll(async () => (await getWork(management, failedWorkId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+
+      const crashWorkId = workId
+      await management
+        .prepare("UPDATE works SET status = 'running', revision = revision + 1 WHERE work_id = ?")
+        .bind(crashWorkId)
+        .run()
+      await reserveWorkOperation(management, {
+        workId: crashWorkId,
+        requestId: 'resume-crash',
+        action: 'resume',
+        payloadHash: 'pending',
+        resultJson: '',
+      })
+      const stub = env.AGENTS.getByName(workObjectName(research, crashWorkId))
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.kv.put('work:lastRequestId', 'resume-crash')
+        state.storage.kv.put(
+          'work:lastInput',
+          JSON.stringify({
+            requestId: 'resume-crash',
+            content: '復旧メッセージ',
+            mode: 'followUp',
+            data: { workId: crashWorkId, workspaceId: workspace.workspaceId, operation: 'resume' },
+          }),
+        )
+        await state.storage.setAlarm(Date.now())
+      })
+      await evictDurableObject(stub)
+      expect(await runDurableObjectAlarm(stub)).toBe(true)
+      await expect
+        .poll(async () => (await getWork(management, crashWorkId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+      await runInDurableObject(stub, async (instance) => {
+        await instance.alarm()
+      })
+      expect(bodies.filter((body) => body.includes('復旧メッセージ'))).toHaveLength(1)
+    } finally {
+      release()
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }
   }, 90_000)
