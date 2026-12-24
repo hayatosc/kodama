@@ -68,10 +68,6 @@
   )
   const archived = $derived(workspace?.status === 'archived')
 
-  $effect(() => {
-    if ((workspace?.members.length ?? 0) <= 1) everyone = false
-  })
-
   const draft = $derived(room.draft(workspaceId))
   let sending = $state(false)
   let pickerOpen = $state(false)
@@ -449,6 +445,7 @@
         ? await restoreWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
         : await archiveWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
       room.setWorkspace(updated)
+      everyone = false
       onupdated?.()
     } catch (error) {
       toast(
@@ -862,16 +859,14 @@
                             </Message>
                           {/if}
                           {#if turn.state === 'running'}
-                            {const stopsRound =
-                              turn.slot === 0 &&
-                              messageTurns(turn.messageId).some(
-                                (other) =>
-                                  other.turnId !== turn.turnId &&
-                                  other.roundId === turn.roundId &&
-                                  (other.slot ?? 0) > (turn.slot ?? 0) &&
-                                  other.attempt === 1 &&
-                                  (other.state === 'pending' || other.state === 'running'),
-                              )}
+                            {const stopsRound = activeTurns.some(
+                              (other) =>
+                                other.turnId !== turn.turnId &&
+                                other.messageId === turn.messageId &&
+                                other.roundId === turn.roundId &&
+                                (other.slot ?? 0) > (turn.slot ?? 0) &&
+                                other.attempt === 1,
+                            )}
                             <Button
                               variant="ghost"
                               size="icon-sm"
