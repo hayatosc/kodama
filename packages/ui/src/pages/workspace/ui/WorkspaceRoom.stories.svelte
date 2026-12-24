@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
+  import { expect, within } from 'storybook/test'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
 
@@ -391,5 +392,25 @@
 <Story name="DeclinedAndStopped" asChild>
   <div class="h-dvh">
     <WorkspaceRoom {workspaceId} room={declined} agents={[]} />
+  </div>
+</Story>
+
+<Story
+  name="MemoryPanel"
+  asChild
+  play={async ({ canvas }) => {
+    await canvas.getByRole('button', { name: 'メンバーと詳細' }).click()
+    const screen = within(document.body)
+    await screen.findByRole('dialog', { name: 'メンバーと詳細' })
+    await screen.getByRole('button', { name: 'メモリ' }).click()
+    await expect(await screen.findByText('Workspace のメモリ')).toBeVisible()
+    await expect(screen.getByText('このルーム')).toBeVisible()
+    await expect(screen.getByText('共有: global')).toBeVisible()
+    await expect(screen.getByText('この比較では企業向け専用製品を除外する。')).toBeVisible()
+    expect(screen.getAllByText(/発言 #1/).length).toBeGreaterThan(0)
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={activeRoom} agents={[]} />
   </div>
 </Story>

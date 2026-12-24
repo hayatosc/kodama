@@ -8,6 +8,7 @@
   import Reply from '@lucide/svelte/icons/reply'
   import Send from '@lucide/svelte/icons/send'
   import Square from '@lucide/svelte/icons/square'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
   import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
@@ -26,15 +27,21 @@
   import {
     archiveWorkspace,
     changeWorkspaceMembers,
+    mutateWorkspaceMemory,
     restoreWorkspace,
     retryWorkspaceTurn,
     sendWorkspaceMessage,
     setWorkspaceMemberParticipation,
     stopWorkspace,
     updateWorkspace,
+    workspaceMemories,
   } from '../api/workspace.remote.js'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
-  import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
+  import type {
+    AgentSummary,
+    WorkspaceMemberView,
+    WorkspaceMemoryView,
+  } from '@kodama/agents/protocol'
   import type { Attachment } from 'svelte/attachments'
 
   let {
@@ -67,6 +74,138 @@
     turns.filter((turn) => turn.state === 'pending' || turn.state === 'running'),
   )
   const archived = $derived(workspace?.status === 'archived')
+  const memoriesQuery = $derived(workspaceMemories(workspaceId))
+  const memoryList = $derived(memoriesQuery.current?.memories ?? [])
+  const memoryScopeOptions = $derived([
+    ...new Map(
+      [
+        `workspace:${workspaceId}`,
+        ...activeMembers.map((member) => `agent:${member.agentId}`),
+        ...memoryList
+          .filter((memory) => memory.scopeKind === 'shared')
+          .map((memory) => memory.scope),
+      ].map((scope) => [scope, scope]),
+    ).keys(),
+  ])
+  let memoryOpen = $state(false)
+  let editingMemory = $state<string | undefined>(undefined)
+  let editMemoryContent = $state('')
+  let editMemoryScope = $state('')
+  let memorySaving = $state(false)
+
+  function memoryScopeLabel(memory: WorkspaceMemoryView): string {
+    if (memory.scopeKind === 'workspace') return 'このルーム'
+    if (memory.scopeKind === 'shared') return `共有: ${memory.scope.slice('shared:'.length)}`
+    const member = memberMap.get(memory.scope.slice('agent:'.length))
+    return `メンバー: ${member?.displayName ?? '不明なメンバー'}`
+  }
+
+  function memoryScopeOptionLabel(scope: string): string {
+    if (scope.startsWith('workspace:')) return 'このルーム'
+    if (scope.startsWith('shared:')) return `共有: ${scope.slice('shared:'.length)}`
+    const member = memberMap.get(scope.slice('agent:'.length))
+    return `メンバー: ${member?.displayName ?? '不明なメンバー'}`
+  }
+
+  function memoryKindLabel(kind: WorkspaceMemoryView['kind']): string {
+    if (kind === 'instruction') return '方針'
+    if (kind === 'fact') return '事実'
+    if (kind === 'event') return '出来事'
+    return 'タスク'
+  }
+
+  function memorySourceLabel(memory: WorkspaceMemoryView): string {
+    if (!memory.source.available) return '出典は現在利用できません'
+    const entries = memory.source.entries
+      ? `・発言 #${memory.source.entries.from}${memory.source.entries.to === memory.source.entries.from ? '' : `–#${memory.source.entries.to}`}`
+      : ''
+    const actor =
+      memory.source.actorKind === 'operator'
+        ? 'オペレーター'
+        : memory.source.actorAgentId === undefined || memory.source.actorAgentId === null
+          ? ''
+          : (memberMap.get(memory.source.actorAgentId)?.displayName ?? 'メンバー')
+    const via = actor.length > 0 ? `・${actor}の発言` : ''
+    const mentions =
+      memory.source.mentions && memory.source.mentions.length > 0
+        ? `・宛先 ${memory.source.mentions.map((id) => memberMap.get(id)?.displayName ?? id).join(', ')}`
+        : ''
+    return `出典${via}${entries}${mentions}`
+  }
+
+  function startMemoryEdit(memory: WorkspaceMemoryView): void {
+    editingMemory = memory.memoryId
+    editMemoryContent = memory.content
+    editMemoryScope = memory.scope
+  }
+
+  async function saveMemoryEdit(memory: WorkspaceMemoryView): Promise<void> {
+    if (memorySaving) return
+    const content = editMemoryContent.trim()
+    if (content.length === 0) return
+    memorySaving = true
+    try {
+      const action = editMemoryScope === memory.scope ? 'correct' : 'move'
+      const result = await mutateWorkspaceMemory({
+        workspaceId,
+        requestId: crypto.randomUUID(),
+        action,
+        memoryId: memory.memoryId,
+        revision: memory.revision,
+        content,
+        ...(action === 'move' ? { scope: editMemoryScope } : {}),
+      })
+      if (result.status !== 'applied') {
+        toast('メモリを更新できませんでした', {
+          description: '別の更新と競合しました。最新の内容を確認してください。',
+          variant: 'destructive',
+        })
+        await memoriesQuery.refresh()
+        return
+      }
+      toast('メモリを更新しました')
+      editingMemory = undefined
+      await memoriesQuery.refresh()
+    } catch (error) {
+      toast('メモリを更新できませんでした', {
+        description: formatFailureReason(error),
+        variant: 'destructive',
+      })
+    } finally {
+      memorySaving = false
+    }
+  }
+
+  async function deleteMemory(memory: WorkspaceMemoryView): Promise<void> {
+    if (memorySaving) return
+    memorySaving = true
+    try {
+      const result = await mutateWorkspaceMemory({
+        workspaceId,
+        requestId: crypto.randomUUID(),
+        action: 'delete',
+        memoryId: memory.memoryId,
+        revision: memory.revision,
+      })
+      if (result.status !== 'applied') {
+        toast('メモリを削除できませんでした', {
+          description: '別の更新と競合しました。最新の内容を確認してください。',
+          variant: 'destructive',
+        })
+        await memoriesQuery.refresh()
+        return
+      }
+      toast('メモリを削除しました')
+      await memoriesQuery.refresh()
+    } catch (error) {
+      toast('メモリを削除できませんでした', {
+        description: formatFailureReason(error),
+        variant: 'destructive',
+      })
+    } finally {
+      memorySaving = false
+    }
+  }
 
   const draft = $derived(room.draft(workspaceId))
   let sending = $state(false)
@@ -603,6 +742,14 @@
                 <Archive class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
               {/if}
             </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 rounded-full px-2 text-xs text-muted-foreground"
+              onclick={() => (memoryOpen = true)}
+            >
+              メモリ
+            </Button>
           </div>
         </div>
         {#if workspace.instructions.trim().length > 0}
@@ -1127,6 +1274,82 @@
     {@render memberPanel()}
   </Drawer.Content>
 </Drawer.Root>
+
+<Dialog.Root bind:open={memoryOpen}>
+  <Dialog.Content>
+    <Dialog.Header>
+      <Dialog.Title>Workspace のメモリ</Dialog.Title>
+    </Dialog.Header>
+    <div class="flex max-h-96 flex-col gap-3 overflow-y-auto">
+      {#each memoryList as memory (memory.memoryId)}
+        <div class="flex flex-col gap-2 rounded-lg border p-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-medium text-xs">{memoryScopeLabel(memory)}</span>
+            <span class="text-xs text-muted-foreground">{memoryKindLabel(memory.kind)}</span>
+          </div>
+          {#if editingMemory === memory.memoryId}
+            <Textarea
+              aria-label="メモリの内容"
+              value={editMemoryContent}
+              oninput={(event) => (editMemoryContent = event.currentTarget.value)}
+            />
+            <select
+              class="h-8 w-full rounded-md border bg-background px-2 text-xs"
+              aria-label="移動先"
+              value={editMemoryScope}
+              onchange={(event) => (editMemoryScope = event.currentTarget.value)}
+            >
+              {#each memoryScopeOptions as scope (scope)}
+                <option value={scope}>{memoryScopeOptionLabel(scope)}</option>
+              {/each}
+            </select>
+            <div class="flex justify-end gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={memorySaving}
+                onclick={() => (editingMemory = undefined)}
+              >
+                キャンセル
+              </Button>
+              <Button size="sm" disabled={memorySaving} onclick={() => void saveMemoryEdit(memory)}>
+                保存
+              </Button>
+            </div>
+          {:else}
+            <p class="text-sm">{memory.content}</p>
+            <p class="text-xs text-muted-foreground">{memorySourceLabel(memory)}</p>
+            <div class="flex justify-end gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={memorySaving || archived}
+                onclick={() => startMemoryEdit(memory)}
+              >
+                編集
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="rounded-full text-muted-foreground"
+                aria-label="メモリを削除"
+                disabled={memorySaving || archived}
+                onclick={() => void deleteMemory(memory)}
+              >
+                <Trash2 class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+              </Button>
+            </div>
+          {/if}
+        </div>
+      {:else}
+        <p class="text-sm text-muted-foreground">まだメモリはありません。</p>
+      {/each}
+    </div>
+    <Dialog.Footer>
+      <Dialog.Close variant="secondary">閉じる</Dialog.Close>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
 
 <Dialog.Root bind:open={editOpen}>
   <Dialog.Content>
