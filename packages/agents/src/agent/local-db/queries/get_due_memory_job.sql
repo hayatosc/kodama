@@ -12,5 +12,5 @@ SELECT
   settled_at AS settledAt
 FROM kodama_memory_jobs
 WHERE status = 'queued' AND not_before <= :now
-ORDER BY priority ASC, created_at ASC
+ORDER BY priority ASC, CASE WHEN kind = 'extract' THEN json_extract(payload_json, '$.afterEntry') ELSE NULL END ASC, created_at ASC
 LIMIT 1;

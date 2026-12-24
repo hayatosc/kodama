@@ -177,7 +177,8 @@ async function commitPlan(
     }
     if (
       revisionClaim ||
-      key === 'extraction_checkpoints.source_kind, extraction_checkpoints.source_id'
+      key === 'extraction_checkpoints.agent_id' ||
+      key === 'workspace_extraction_checkpoints.workspace_id'
     )
       return { status: 'conflict', reason: 'changed_during_write' }
     throw error

@@ -1,8 +1,7 @@
 SELECT
-  source_kind AS sourceKind,
-  source_id AS sourceId,
+  agent_id AS agentId,
   last_entry_id AS lastEntryId,
   revision,
   updated_at AS updatedAt
 FROM extraction_checkpoints
-WHERE source_kind = :sourceKind AND source_id = :sourceId;
+WHERE agent_id = :agentId;

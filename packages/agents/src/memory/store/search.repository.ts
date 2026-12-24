@@ -11,12 +11,16 @@ export async function listMatchingRecords(
   scopes: readonly Scope[],
   forAgent: string | undefined,
   limit: number,
+  sourceKind?: string,
+  sourceId?: string,
 ): Promise<MemoryRecord[]> {
   const own = forAgent === undefined ? null : agentScope(forAgent)
   const params = {
     own,
     scopesJson: JSON.stringify(scopes),
     termsJson: JSON.stringify(terms),
+    sourceKind: sourceKind ?? '',
+    sourceId: sourceId ?? '',
     limit,
   }
   const rows = prefix

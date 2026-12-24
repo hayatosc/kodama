@@ -73,20 +73,32 @@ it('defaults legacy records to agent source and keeps checkpoint sources separat
   })
   await db
     .prepare(
-      `INSERT INTO extraction_checkpoints (source_kind, source_id, last_entry_id, revision, updated_at)
-       VALUES ('agent', ?, 3, 0, 1), ('workspace', ?, 9, 0, 1)`,
-    )
-    .bind(sourceId, sourceId)
-    .run()
-  const rows = await db
-    .prepare(
-      `SELECT source_kind AS sourceKind, source_id AS sourceId, last_entry_id AS lastEntryId
-       FROM extraction_checkpoints WHERE source_id = ? ORDER BY source_kind`,
+      `INSERT INTO extraction_checkpoints (agent_id, last_entry_id, revision, updated_at)
+       VALUES (?, 3, 0, 1)`,
     )
     .bind(sourceId)
-    .all<{ sourceKind: string; sourceId: string; lastEntryId: number }>()
-  expect(rows.results).toEqual([
-    { sourceKind: 'agent', sourceId, lastEntryId: 3 },
-    { sourceKind: 'workspace', sourceId, lastEntryId: 9 },
-  ])
+    .run()
+  await db
+    .prepare(
+      `INSERT INTO workspace_extraction_checkpoints (workspace_id, last_entry_id, revision, updated_at)
+       VALUES (?, 9, 0, 1)`,
+    )
+    .bind(sourceId)
+    .run()
+  const agentRow = await db
+    .prepare(
+      `SELECT agent_id AS agentId, last_entry_id AS lastEntryId
+       FROM extraction_checkpoints WHERE agent_id = ?`,
+    )
+    .bind(sourceId)
+    .first<{ agentId: string; lastEntryId: number }>()
+  expect(agentRow).toEqual({ agentId: sourceId, lastEntryId: 3 })
+  const workspaceRow = await db
+    .prepare(
+      `SELECT workspace_id AS workspaceId, last_entry_id AS lastEntryId
+       FROM workspace_extraction_checkpoints WHERE workspace_id = ?`,
+    )
+    .bind(sourceId)
+    .first<{ workspaceId: string; lastEntryId: number }>()
+  expect(workspaceRow).toEqual({ workspaceId: sourceId, lastEntryId: 9 })
 })

@@ -941,7 +941,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const scope = request.scope
     const agentId = scope.startsWith('agent:') ? scope.slice('agent:'.length) : undefined
     if (scope.startsWith('workspace:') && scope !== `workspace:${state.workspaceId}`) return false
-    if (scope.startsWith('shared:') && !evidence.everyone) return false
+    if (scope.startsWith('shared:')) return false
     if (agentId !== undefined) {
       if (!eligible.includes(agentId)) return false
       if (!evidence.mentions.includes(agentId)) {

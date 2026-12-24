@@ -12,7 +12,7 @@
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
-  import { MediaQuery, SvelteSet } from 'svelte/reactivity'
+  import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
   import { Message } from '#entities/message/index.js'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
@@ -61,7 +61,7 @@
     workspace?.members.filter((member) => member.status === 'active') ?? [],
   )
   const memberMap = $derived(
-    new Map((workspace?.members ?? []).map((member) => [member.agentId, member])),
+    new SvelteMap((workspace?.members ?? []).map((member) => [member.agentId, member])),
   )
   const activeTurns = $derived(
     turns.filter((turn) => turn.state === 'pending' || turn.state === 'running'),
@@ -79,6 +79,7 @@
   let editInstructions = $state('')
   let saving = $state(false)
   const pendingParticipation = new SvelteSet<string>()
+  const participationQueues = new SvelteMap<string, Promise<void>>()
   let scrollBox: HTMLDivElement | null = $state(null)
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
@@ -288,13 +289,16 @@
         return
       }
     }
+    const draftBefore = room.draft(id)
+    const mentionsBefore = room.mentions(id)
+    const everyoneBefore = everyoneEpoch
+    const replyBefore = replyTarget
     const sendEveryone = everyone && replyTarget === undefined
     const mentions = sendEveryone
       ? []
       : forcedMention === undefined
-        ? room.mentions(id)
+        ? mentionsBefore
         : [forcedMention]
-    const replyToAgent = replyTarget?.actor.kind === 'agent'
     const replyToMessageId = mentions.length > 0 ? undefined : replyTarget?.messageId
     const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
     const routeEpoch = room.snapshotEpoch
@@ -323,11 +327,19 @@
           active: result.routing === true,
         })
       }
-      room.setDraft(id, '')
-      everyoneEpoch = null
+      if (room.draft(id) === draftBefore) room.setDraft(id, '')
+      if (everyoneEpoch === everyoneBefore) everyoneEpoch = null
       pickerOpen = false
-      room.setMentions(id, [])
-      room.setReplyTarget(id, undefined)
+      const currentMentions = room.mentions(id)
+      if (
+        currentMentions.length === mentionsBefore.length &&
+        currentMentions.every((item, index) => item === mentionsBefore[index])
+      ) {
+        room.setMentions(id, [])
+      }
+      if (room.replyTarget(id)?.messageId === replyBefore?.messageId) {
+        room.setReplyTarget(id, undefined)
+      }
     } catch (error) {
       if (reasonOf(error).includes('workspace_member_selection_required')) {
         pickerOpen = true
@@ -502,48 +514,61 @@
     }
   }
 
-  async function saveParticipation(
+  function saveParticipation(
     agentId: string,
     participation: 'proactive' | 'normal' | 'quiet' | 'mentioned',
   ): Promise<void> {
-    const id = workspaceId
-    if (workspace === undefined || pendingParticipation.has(agentId)) return
-    const previous = workspace.members.find((member) => member.agentId === agentId)?.participation
-    if (previous === undefined || previous === participation) return
-    pendingParticipation.add(agentId)
-    room.setWorkspace({
-      ...workspace,
-      members: workspace.members.map((member) =>
-        member.agentId === agentId ? { ...member, participation } : member,
-      ),
-    })
-    try {
-      await setWorkspaceMemberParticipation({
-        workspaceId: id,
-        requestId: crypto.randomUUID(),
-        agentId,
-        participation,
-      })
-      onupdated?.()
-    } catch (error) {
-      const current = room.workspace
-      if (current?.workspaceId === id) {
+    const previous = participationQueues.get(agentId) ?? Promise.resolve()
+    const task = previous
+      .catch(() => undefined)
+      .then(async () => {
+        const id = workspaceId
+        const currentWorkspace = room.workspace
+        if (currentWorkspace === undefined) return
+        const before = currentWorkspace.members.find(
+          (member) => member.agentId === agentId,
+        )?.participation
+        if (before === undefined || before === participation) return
+        pendingParticipation.add(agentId)
         room.setWorkspace({
-          ...current,
-          members: current.members.map((member) =>
-            member.agentId === agentId && member.participation === participation
-              ? { ...member, participation: previous }
-              : member,
+          ...currentWorkspace,
+          members: currentWorkspace.members.map((member) =>
+            member.agentId === agentId ? { ...member, participation } : member,
           ),
         })
-      }
-      toast('参加スタイルを変更できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
+        try {
+          await setWorkspaceMemberParticipation({
+            workspaceId: id,
+            requestId: crypto.randomUUID(),
+            agentId,
+            participation,
+          })
+          onupdated?.()
+        } catch (error) {
+          const current = room.workspace
+          if (current?.workspaceId === id) {
+            room.setWorkspace({
+              ...current,
+              members: current.members.map((member) =>
+                member.agentId === agentId && member.participation === participation
+                  ? { ...member, participation: before }
+                  : member,
+              ),
+            })
+          }
+          toast('参加スタイルを変更できませんでした', {
+            description: formatFailureReason(error),
+            variant: 'destructive',
+          })
+        } finally {
+          pendingParticipation.delete(agentId)
+        }
       })
-    } finally {
-      pendingParticipation.delete(agentId)
-    }
+    participationQueues.set(agentId, task)
+    void task.finally(() => {
+      if (participationQueues.get(agentId) === task) participationQueues.delete(agentId)
+    })
+    return task
   }
 
   function removeMember(agentId: string): void {
@@ -641,29 +666,23 @@
                   {/if}
                 </div>
                 {#if member.status === 'active'}
-                  {#key member.participation}
-                    <select
-                      class="h-7 w-full rounded-md border bg-background px-1.5 text-xs text-muted-foreground disabled:opacity-50"
-                      aria-label={`${member.displayName} の参加スタイル`}
-                      value={member.participation}
-                      disabled={saving || archived || pendingParticipation.has(member.agentId)}
-                      onchange={(event) =>
-                        void saveParticipation(
-                          member.agentId,
-                          event.currentTarget.value as
-                            | 'proactive'
-                            | 'normal'
-                            | 'quiet'
-                            | 'mentioned',
-                        )
-                      }
-                    >
-                      <option value="proactive">積極的</option>
-                      <option value="normal">通常</option>
-                      <option value="quiet">控えめ</option>
-                      <option value="mentioned">指名時のみ</option>
-                    </select>
-                  {/key}
+                  <select
+                    class="h-7 w-full rounded-md border bg-background px-1.5 text-xs text-muted-foreground disabled:opacity-50"
+                    aria-label={`${member.displayName} の参加スタイル`}
+                    value={member.participation}
+                    disabled={saving || archived}
+                    onchange={(event) =>
+                      void saveParticipation(
+                        member.agentId,
+                        event.currentTarget.value as 'proactive' | 'normal' | 'quiet' | 'mentioned',
+                      )
+                    }
+                  >
+                    <option value="proactive">積極的</option>
+                    <option value="normal">通常</option>
+                    <option value="quiet">控えめ</option>
+                    <option value="mentioned">指名時のみ</option>
+                  </select>
                   <span class="text-xs text-muted-foreground">
                     {participationHint(member.participation)}
                   </span>

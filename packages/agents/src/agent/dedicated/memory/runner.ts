@@ -196,7 +196,29 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   }
   await waitForAllTasks(await ctx.harness())
   ctx.storage.kv.delete(USAGE_CONTEXT_KEY)
-  if (outcome !== 'retry') return settleJob(local, row.jobId, outcome)
+  if (outcome !== 'retry') {
+    if (job.kind === 'extract' && job.throughEntry !== undefined) {
+      const checkpoint = await sourceExtractionCheckpointForContinuation(ctx, job)
+      if (checkpoint > job.afterEntry && checkpoint < job.throughEntry) {
+        const continuation = isWorkspaceExtract(job)
+          ? {
+              kind: 'extract' as const,
+              sourceKind: 'workspace' as const,
+              sourceWorkspaceId: job.sourceWorkspaceId,
+              afterEntry: checkpoint,
+              throughEntry: job.throughEntry,
+            }
+          : {
+              kind: 'extract' as const,
+              sourceAgentId: job.sourceAgentId,
+              afterEntry: checkpoint,
+              throughEntry: job.throughEntry,
+            }
+        await enqueueJob(ctx, continuation)
+      }
+    }
+    return settleJob(local, row.jobId, outcome)
+  }
   const delay = JOB_RETRY_DELAYS_MS[row.attempts - 1]
   if (delay !== undefined) return retryJob(local, row.jobId, Date.now() + delay)
   local.kv.put(FAILED_JOB_AUDIT_KEY, {
@@ -206,6 +228,17 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
     kind: row.kind,
     attempts: row.attempts,
   } satisfies FailedJobAudit)
+}
+
+async function sourceExtractionCheckpointForContinuation(
+  ctx: MemoryAgentContext,
+  job: Extract<MemoryJob, { kind: 'extract' }>,
+): Promise<number> {
+  return sourceExtractionCheckpoint(
+    memoryDb(ctx.env.MEMORY_DB),
+    isWorkspaceExtract(job) ? 'workspace' : 'agent',
+    extractSourceId(job),
+  )
 }
 
 async function notifySource(ctx: MemoryAgentContext, job: MemoryJob, jobId: string): Promise<void> {
