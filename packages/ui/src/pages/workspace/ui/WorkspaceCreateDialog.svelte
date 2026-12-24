@@ -77,7 +77,7 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content>
+  <Dialog.Content closedby={saving ? 'none' : 'any'}>
     <Dialog.Header>
       <Dialog.Title>Workspace を作成</Dialog.Title>
     </Dialog.Header>
@@ -93,6 +93,7 @@
         <input
           class="h-9 rounded-lg border bg-background px-3 text-sm"
           bind:value={name}
+          disabled={saving}
           maxlength={100}
           placeholder="例: 研究メンバー"
           required
@@ -102,6 +103,7 @@
         指示（任意）
         <Textarea
           bind:value={instructions}
+          disabled={saving}
           rows={4}
           maxlength={8000}
           placeholder="この Workspace で守る指示"
@@ -124,6 +126,7 @@
             >
               <input
                 type="checkbox"
+                disabled={saving}
                 checked={activeSelected.includes(agent.agentId)}
                 onchange={() => toggle(agent.agentId)}
               />
@@ -137,7 +140,7 @@
         </div>
       </fieldset>
       <Dialog.Footer>
-        <Dialog.Close variant="secondary">キャンセル</Dialog.Close>
+        <Dialog.Close variant="secondary" disabled={saving}>キャンセル</Dialog.Close>
         <Button
           type="submit"
           disabled={saving || name.trim().length === 0 || activeSelected.length === 0}

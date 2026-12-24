@@ -31,4 +31,9 @@ describe('member selection registry freshness', () => {
     expect(singleMemberReplacementNeeded([member('active')], [agent('paused')])).toBe(true)
     expect(memberActive('agent-1', [agent('paused')], [member('active')])).toBe(false)
   })
+
+  it('uses the room member status when the registry has not seen the agent yet', () => {
+    expect(memberActive('agent-1', [], [member('active')])).toBe(true)
+    expect(memberActive('agent-1', [], [member('paused')])).toBe(false)
+  })
 })

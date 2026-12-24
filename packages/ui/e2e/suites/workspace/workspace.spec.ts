@@ -490,7 +490,12 @@ test.describe.serial('Workspace acceptance', () => {
     })
     await sendMessage(page, '再開後の確認です。', 'research')
     await expect(page.getByText(/再開後の確認です/).first()).toBeVisible({ timeout: 60_000 })
-    await waitIdle(page)
+    await expect(
+      page.getByText(/再開後の確認です。[\s\S]*根拠を確認して要点を整理/).last(),
+    ).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole('button', { name: '返信を停止', exact: true })).toHaveCount(0, {
+      timeout: 60_000,
+    })
   })
 
   test('phone layout supports list, detail drawer and conversation', async () => {
@@ -531,6 +536,11 @@ test.describe.serial('Workspace acceptance', () => {
         timeout: 60_000,
       })
       .toBe(true)
-    await waitIdle(phone)
+    await expect(
+      phone.getByText(/スマホからの確認です。[\s\S]*根拠を確認して要点を整理/).last(),
+    ).toBeVisible({ timeout: 60_000 })
+    await expect(phone.getByRole('button', { name: '返信を停止', exact: true })).toHaveCount(0, {
+      timeout: 60_000,
+    })
   })
 })
