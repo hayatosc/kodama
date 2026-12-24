@@ -1880,4 +1880,192 @@ describe('independent work runtime', () => {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }
   }, 60_000)
+
+  it('recovers a reserved answer after eviction and duplicate alarms apply it once', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, { tools: ['current_time', 'send_outbox'] })
+    await waitApplied(research)
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '回答復旧',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '回答復旧を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    const seen: string[] = []
+    let calls = 0
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      seen.push(body)
+      calls += 1
+      if (calls === 1) {
+        return toolCallResponse({
+          name: 'send_outbox',
+          arguments: {
+            summary: 'どちらにしますか？',
+            choices: [
+              { label: 'A案', detail: 'Aを選ぶ' },
+              { label: 'B案', detail: 'Bを選ぶ' },
+            ],
+          },
+        })
+      }
+      return textResponse('回答を反映しました')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'recover-answer-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '回答復旧作業',
+        context: '回答復旧',
+        allowedTools: ['send_outbox'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('waiting_input')
+      const pending = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
+      const call = pending[0]
+      if (call === undefined) throw new Error('Missing question')
+      const current = await getWork(management, work.workId)
+      if (current === undefined) throw new Error('Missing work')
+      await updateWorkStatus(management, work.workId, current.revision, 'running', Date.now())
+      await reserveWorkOperation(management, {
+        workId: work.workId,
+        requestId: 'recover-answer-op',
+        action: 'resolve',
+        payloadHash: 'pending',
+        resultJson: '',
+      })
+      const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.kv.put(
+          'work:pendingDecision',
+          JSON.stringify({
+            requestId: 'recover-answer-op',
+            request: { requestId: 'recover-answer-op', approvalId: call.approvalId, selected: [0] },
+          }),
+        )
+        state.storage.kv.put('work:resuming', true)
+        state.storage.kv.put('work:lastRequestId', `approval:${call.approvalId}:approve`)
+        await state.storage.setAlarm(Date.now())
+      })
+      await evictDurableObject(stub)
+      expect(await runDurableObjectAlarm(stub)).toBe(true)
+      await expect
+        .poll(
+          async () =>
+            seen.some((body) => body.includes('Operator answered') && body.includes('A案')),
+          { timeout: 20_000 },
+        )
+        .toBe(true)
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+      const before = seen.filter((body) => body.includes('Operator answered')).length
+      await runInDurableObject(stub, async (instance) => {
+        await instance.alarm()
+      })
+      expect(seen.filter((body) => body.includes('Operator answered')).length).toBe(before)
+      expect(before).toBe(1)
+      expect(
+        (await exports.default.workDeferredCalls(workspace.workspaceId, work.workId))[0]?.state,
+      ).toBe('consumed')
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 60_000)
+
+  it('reconciles an expired question into failed work that can be retried', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, { tools: ['current_time', 'send_outbox'] })
+    await waitApplied(research)
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '期限切れ',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '期限切れ確認を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    let calls = 0
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      calls += 1
+      if (calls === 1) {
+        return toolCallResponse({
+          name: 'send_outbox',
+          arguments: {
+            summary: '期限切れの質問',
+            choices: [{ label: '選択肢', detail: '選択する' }],
+          },
+        })
+      }
+      return textResponse('再試行が完了しました')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'expire-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '期限切れ作業',
+        context: '期限切れ確認',
+        allowedTools: ['send_outbox'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('waiting_input')
+      const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.sql
+          .exec('UPDATE kodama_deferred_calls SET expires_at = ?', Date.now() - 1000)
+          .toArray()
+        await state.storage.setAlarm(Date.now())
+      })
+      await runInDurableObject(stub, async (instance) => {
+        await instance.alarm()
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('failed')
+      expect((await getWork(management, work.workId))?.error).toBe('work_deferred_expired')
+      await exports.default.retryWork(workspace.workspaceId, work.workId, {
+        requestId: 'retry-expired',
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 60_000)
 })

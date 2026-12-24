@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import type { AgentSettings } from '../../protocol.ts'
 import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
+import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { workingExtensionTools } from '../runtime/tool-permissions.ts'
 
 export interface WorkExecutionSettings {
@@ -29,7 +30,7 @@ export function sameWorkSettings(
   applied: AgentSettings | undefined,
   target: AgentSettings,
 ): boolean {
-  return applied !== undefined && JSON.stringify(applied) === JSON.stringify(target)
+  return applied !== undefined && stableArgsJson(applied) === stableArgsJson(target)
 }
 
 export interface SavedWorkInput {

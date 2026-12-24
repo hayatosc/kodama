@@ -1285,7 +1285,7 @@ export class Agent extends DurableObject<AgentEnv> {
             whenBusy: 'followUp',
             content: resumeContent,
             ...(existing.inputEntries && { inputs: existing.inputEntries }),
-            ...(input.workThread === true ? { workThread: true } : {}),
+            ...(isWorkObjectName(this.ctx.id.name ?? '') ? { workThread: true } : {}),
             label: row.toolName,
           },
           now,

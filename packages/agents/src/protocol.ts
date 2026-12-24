@@ -61,7 +61,6 @@ export interface ChoicePrompt {
 }
 
 export interface ResolveDeferredCallRequest extends CreateAgentOverrides {
-  workThread?: boolean
   selected?: number[]
   approvalId: string
   decision: 'approve' | 'deny'
