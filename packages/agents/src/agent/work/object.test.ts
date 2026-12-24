@@ -6,6 +6,9 @@ import { isMemoryAgentRequest, requestBody, textResponse } from '../../testing/m
 import { workObjectName } from '../../lib/work-object-name.ts'
 import { insertWork, getWork } from '../../control-plane/work.repository.ts'
 import { updateAgentVersions } from '../../testing/test-db.repository.ts'
+import { findAgentById } from '../../control-plane/registry.repository.ts'
+import { memoryDb, workspaceScope } from '../../memory/store/db.ts'
+import { applyOperation } from '../../memory/store/records.service.ts'
 
 const bodies: string[] = []
 
@@ -47,6 +50,31 @@ describe('independent work runtime', () => {
       requestId: uuidv7(),
       content: '別の比較を開始してください',
     })
+    const now = Date.now()
+    const memory = memoryDb(env.MEMORY_DB)
+    const context = { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now }
+    for (const [scope, content] of [
+      [`agent:${research}`, 'OWN_MEMORY_TOKEN'],
+      [workspaceScope(workspaceA.workspaceId), 'ROOM_A_MEMORY_TOKEN'],
+      [workspaceScope(workspaceB.workspaceId), 'ROOM_B_MEMORY_TOKEN'],
+    ] as const) {
+      await applyOperation(
+        memory,
+        { ...context, opId: uuidv7() },
+        {
+          type: 'write',
+          record: {
+            scope,
+            kind: 'fact',
+            content,
+            origin: 'extraction',
+            sourceKind: 'workspace',
+            sourceAgentId: research,
+            observedAt: now,
+          },
+        },
+      )
+    }
     const first = await exports.default.startWork({
       requestId: 'work-request-a',
       workspaceId: workspaceA.workspaceId,
@@ -59,14 +87,24 @@ describe('independent work runtime', () => {
     expect(first.workspaceId).toBe(workspaceA.workspaceId)
     expect(first.submissionId).toBeTypeOf('number')
     await expect
-      .poll(() => bodies.some((body) => body.includes('比較を開始してください')), {
+      .poll(() => bodies.some((body) => body.includes('Work: 比較A')), {
         timeout: 15_000,
       })
       .toBe(true)
-    const workBody = bodies.find((body) => body.includes('比較を開始してください')) ?? ''
+    const workBody = bodies.find((body) => body.includes('Work: 比較A')) ?? ''
     expect(workBody).toContain('前回の比較の続き')
-    expect(workBody).not.toContain('propose_handoff')
-    expect(workBody).not.toContain('discover_workspaces')
+    expect(workBody).toContain('OWN_MEMORY_TOKEN')
+    expect(workBody).toContain('ROOM_A_MEMORY_TOKEN')
+    expect(workBody).not.toContain('ROOM_B_MEMORY_TOKEN')
+    expect(workBody).toContain('"name":"memory_search"')
+    expect(workBody).toContain('"name":"skill_read"')
+    expect(workBody).toContain('"name":"list_skills"')
+    expect(workBody).not.toContain('"name":"propose_handoff"')
+    expect(workBody).not.toContain('"name":"discover_workspaces"')
+    expect(workBody).not.toContain('"name":"mcp_registration"')
+    expect(workBody).not.toContain('"name":"execute_code"')
+    expect(workBody).not.toContain('"name":"task_read"')
+    expect((await findAgentById(management, research))?.appliedVersion).toBe(1)
     const replay = await exports.default.startWork({
       requestId: 'work-request-a',
       workspaceId: workspaceA.workspaceId,

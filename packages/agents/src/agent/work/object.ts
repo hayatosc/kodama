@@ -14,6 +14,8 @@ import { appliedVersion } from '../runtime/config-apply.ts'
 import type { WorkView } from '../../protocol.ts'
 
 export class WorkObject extends Agent {
+  #workspaceId: string | undefined
+
   #call(): ManagementCall {
     return {
       env: this.env,
@@ -32,14 +34,24 @@ export class WorkObject extends Agent {
 
   protected override async onIdle(): Promise<void> {}
 
-  protected override async prepareMemory(): Promise<(() => void) | void> {}
-
   protected override archivesPrunedEntries(): boolean {
     return false
   }
 
   protected override workToolAllowlist(): ReadonlySet<string> {
     return WORK_ALLOWED_TOOLS
+  }
+
+  protected override allowRegistryCatchUp(): boolean {
+    return false
+  }
+
+  protected override allowMcp(): boolean {
+    return false
+  }
+
+  protected override workingMemoryWorkspaceId(): string | undefined {
+    return this.#workspaceId
   }
 
   protected override async reportAppliedConfig(): Promise<void> {}
@@ -87,6 +99,7 @@ export class WorkObject extends Agent {
       if (failed === undefined) throw new TypeError(`Unknown work: ${workId}`)
       return failed
     }
+    this.#workspaceId = work.workspaceId
     const call = this.#call()
     const { row, config } = await currentConfig(call, agentId)
     if (row.status !== 'active' || row.currentVersion !== row.appliedVersion) {
@@ -113,9 +126,9 @@ export class WorkObject extends Agent {
     const applied = await this.applyConfig({
       agentId,
       version: nextVersion,
-      settings: { ...config.settings, tools, toolPolicy },
+      settings: { ...config.settings, tools, toolPolicy, sharedSpaces: [] },
     })
-    if (applied.state !== 'applied') {
+    if (applied.state !== 'applied' && applied.state !== 'stale') {
       await updateWorkStatus(
         db,
         workId,

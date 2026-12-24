@@ -37,7 +37,7 @@ export function memorySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
       deps.checkToolCall?.()
       const records = await searchMemory(memoryDb(deps.env.MEMORY_DB), {
         query,
-        scopes: readableScopes(deps.agentId(), spaces),
+        scopes: readableScopes(deps.agentId(), spaces, deps.workspaceId?.()),
         forAgent: deps.agentId(),
         now: deps.now?.() ?? Date.now(),
       })
@@ -60,7 +60,11 @@ export function memoryInspectionTools(deps: WorkingMemoryDeps): ToolRegistration
       replay: 'safe',
       parameters: obj({}, { open: true }),
       execute: async () => {
-        const scopes = readableScopes(deps.agentId(), await deps.sharedSpaces())
+        const scopes = readableScopes(
+          deps.agentId(),
+          await deps.sharedSpaces(),
+          deps.workspaceId?.(),
+        )
         deps.checkToolCall?.()
         const records = await promptRecords(
           memoryDb(deps.env.MEMORY_DB),

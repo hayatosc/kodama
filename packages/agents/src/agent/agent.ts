@@ -368,14 +368,16 @@ export class Agent extends DurableObject<AgentEnv> {
   }
 
   async #prepareOpen(harness: Harness): Promise<void> {
-    try {
-      await pullIfBehind(this.#applyDeps(harness), {
-        db: managementDb(this.env.MANAGEMENT_DB),
-        objectName: this.#agentId(),
-        parse: (value) => parseSettings(createAgentModels(), value),
-      })
-    } catch (error) {
-      console.error('Catching up with the registry failed', safeFailure(error))
+    if (this.allowRegistryCatchUp()) {
+      try {
+        await pullIfBehind(this.#applyDeps(harness), {
+          db: managementDb(this.env.MANAGEMENT_DB),
+          objectName: this.#agentId(),
+          parse: (value) => parseSettings(createAgentModels(), value),
+        })
+      } catch (error) {
+        console.error('Catching up with the registry failed', safeFailure(error))
+      }
     }
     await this.prepare(harness)
   }
@@ -409,13 +411,16 @@ export class Agent extends DurableObject<AgentEnv> {
       harness,
       change: (settings) => this.configChange(settings),
       prepareSettings: async (settings) => {
+        const saveMemory = await this.prepareMemory(settings)
+        if (!this.allowMcp()) {
+          return { install: () => saveMemory?.(), rollback: () => {} }
+        }
         const extension = await mcpExtension(
           managementDb(this.env.MANAGEMENT_DB),
           settings,
           this.#mcpCall,
           this.#permissions(),
         )
-        const saveMemory = await this.prepareMemory(settings)
         const previous = this.#mcpExtension
         return {
           install: () => {
@@ -511,6 +516,18 @@ export class Agent extends DurableObject<AgentEnv> {
 
   protected async reportAppliedConfig(agentId: string, version: number): Promise<void> {
     await reportApplied(managementDb(this.env.MANAGEMENT_DB), agentId, version)
+  }
+
+  protected allowRegistryCatchUp(): boolean {
+    return true
+  }
+
+  protected allowMcp(): boolean {
+    return true
+  }
+
+  protected workingMemoryWorkspaceId(): string | undefined {
+    return undefined
   }
 
   protected workToolAllowlist(): ReadonlySet<string> | undefined {
@@ -676,6 +693,7 @@ export class Agent extends DurableObject<AgentEnv> {
       local: () => this.#local,
       checkToolCall: () => this.#assertToolAllowed(),
       sharedSpaces: () => this.#sharedSpaces(),
+      workspaceId: () => this.workingMemoryWorkspaceId(),
     }
   }
 
