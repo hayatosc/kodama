@@ -23,6 +23,7 @@
   import {
     agentApprovals,
     agentDetails,
+    agentHistory,
     agentMemories,
     agentOperations,
     agentState,
@@ -60,7 +61,7 @@
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
-  import { memoryTranscript } from '../model/transcript.js'
+  import { emptyLive, memoryTranscript, replayed, type AgentLive } from '../model/transcript.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
@@ -78,6 +79,7 @@
   const REGISTRY_REFRESH_MS = 30_000
   const MEMORY_REFRESH_MS = 5_000
   const MAX_MEMORY_PAGES = 40
+  const MAX_HISTORY_PAGES = 40
   const TRANSITION_REFRESH_MS = 2_000
   const SAVE_DELAY_MS = 600
   const STARTERS = [
@@ -262,6 +264,46 @@
   const details = $derived(currentAgentId ? agentDetails(currentAgentId) : undefined)
   const agentsNow = $derived(live.agents)
   const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
+  const since = $derived(readable ? live.live(readable).since : undefined)
+  let historyRange = $state({ agentId: '', pages: 1 })
+  const historyPages = $derived(historyRange.agentId === readable ? historyRange.pages : 1)
+  const history = $derived(
+    readable && since !== undefined
+      ? agentHistory({ agentId: readable, before: since, pages: historyPages })
+      : undefined,
+  )
+  const loadedHistory = held<
+    { agentId: string; since: number; live: AgentLive; more: boolean } | undefined
+  >(
+    () =>
+      readable && since !== undefined && history?.current
+        ? {
+            agentId: readable,
+            since,
+            live: replayed(history.current.entries),
+            more: history.current.more,
+          }
+        : undefined,
+    undefined,
+  )
+  const earlier = $derived.by(() => {
+    const read = history
+    if (!read) return undefined
+    const kept = loadedHistory.current
+    const page = kept?.agentId === readable && kept?.since === since ? kept : undefined
+    return {
+      live: page?.live ?? emptyLive(),
+      loading: read.loading,
+      error: read.error,
+      onretry: () => void readAgain(read),
+      onmore:
+        page?.more && historyPages < MAX_HISTORY_PAGES
+          ? () => {
+              historyRange = { agentId: readable ?? '', pages: historyPages + 1 }
+            }
+          : undefined,
+    }
+  })
   const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
   const refusal = $derived(sendRefusal(selected))
 
@@ -840,6 +882,7 @@
       <Transcript
         bind:this={transcript}
         live={reports ? reportHistory : live.live(currentAgentId)}
+        earlier={reports ? undefined : earlier}
         loadArtifact={downloadArtifact}
         agents={rows}
         agentId={currentAgentId}

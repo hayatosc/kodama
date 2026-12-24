@@ -24,6 +24,7 @@ import {
   pendingEchoes,
   pendingFollowUps,
   reconcileRestored,
+  replayed,
   replyAnnouncement,
   settleSends,
   unansweredInput,
@@ -32,6 +33,7 @@ import {
   type AgentLive,
   type OptimisticSend,
   unplacedSends,
+  withEarlier,
 } from './transcript.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
 
@@ -343,18 +345,28 @@ describe('applyEvent', () => {
     ).toEqual([{ type: 'text', text: 'replaced' }])
   })
 
-  test('a head keeps only its suffix and a self-reset removes the old tools and transcript', () => {
+  test('a summary keeps the messages on screen, and a reset removes them', () => {
     const old = assistantEntry(1, [block.toolCall('old', 'web_fetch', {})])
     const oldResult = toolResultEntry(2, 'old', 'web_fetch', 'discard')
     const kept = assistantEntry(3, [block.toolCall('kept', 'web_fetch', {})])
     const result = toolResultEntry(4, 'kept', 'web_fetch', 'retain')
-    const marker = { ...userEntry(5, 'summary'), head: kept.id }
+    const marker = { ...userEntry(5, ''), kind: 'pi.compaction', head: kept.id }
     const live = play([event.snapshot([old, oldResult, kept, result]), event.messageEnd(marker)])
-    expect(live).toEqual(play([event.snapshot([marker, kept, result])]))
-    const resultOnly = { ...userEntry(6, 'summary'), head: result.id }
-    expect(applyEvent(live, event.entry(resultOnly), 2000)).toEqual(
-      play([event.snapshot([resultOnly, result])]),
-    )
+    expect(live.items.map((item) => item.entryId)).toEqual([old.id, kept.id])
+    expect(live.since).toBeUndefined()
+    const reloaded = play([event.snapshot([kept, result, marker], { before: oldResult.id })])
+    expect(reloaded.items.map((item) => item.entryId)).toEqual([kept.id])
+    expect(reloaded.since).toBe(kept.id)
+    expect(withEarlier(reloaded, replayed([old, oldResult]))).toMatchObject({
+      items: live.items,
+      tools: live.tools,
+    })
+    const split = play([event.snapshot([oldResult, kept, result], { before: old.id })])
+    expect(split.since).toBe(kept.id)
+    expect(withEarlier(split, replayed([old, oldResult]))).toMatchObject({
+      items: live.items,
+      tools: live.tools,
+    })
     const reset = userEntry(6, '')
     const boundary = { ...reset, kind: 'pi.reset', head: reset.id }
     const next = userEntry(7, 'new session')

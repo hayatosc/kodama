@@ -834,6 +834,7 @@ function sseToolCall(res: ServerResponse, call: number, name: string, args: unkn
 }
 
 function sse(res: ServerResponse, text: string, call: number): void {
+  const inputTokens = text.includes('[e2e:full-context]') ? 10_000_000 : 5
   const item = {
     type: 'message',
     id: `msg_fake_${call}`,
@@ -869,7 +870,7 @@ function sse(res: ServerResponse, text: string, call: number): void {
           id: `resp_fake_${call}`,
           status: 'completed',
           output: [item],
-          usage: { input_tokens: 5, output_tokens: 4, total_tokens: 9 },
+          usage: { input_tokens: inputTokens, output_tokens: 4, total_tokens: inputTokens + 4 },
         },
       },
     ],

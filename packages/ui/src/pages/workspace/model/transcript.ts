@@ -59,7 +59,7 @@ type Flash = { look: Omit<AgentLook, keyof AgentIdentity>; until: number }
 export type AgentLive = {
   loaded: boolean
   items: (TurnItem & { entryId: number })[]
-  headId?: number
+  since?: number | undefined
   delivered?: number[]
   tools: Record<string, ToolProgress>
   draft: DraftBlock[] | undefined
@@ -341,14 +341,12 @@ function append(
   pending = false,
   observed = live.tools,
 ): AgentLive {
-  if (entry.head !== undefined) {
-    if (live.headId === entry.id) return live
-    const head = entry.head
-    const items = live.items.filter((item) => item.entryId !== live.headId && item.entryId >= head)
+  if (entry.kind === 'pi.reset') {
+    const items = live.items.filter((item) => item.entryId > entry.id)
     const calls = new Set(items.flatMap((item) => (item.kind === 'tool' ? [item.key] : [])))
     live = {
       ...live,
-      headId: entry.id,
+      since: undefined,
       items,
       flash: undefined,
       outcome: undefined,
@@ -395,7 +393,7 @@ function append(
   const added = itemsOf(entry).map((item) => ({ ...item, entryId: entry.id }))
   return {
     ...live,
-    items: entry.head === undefined ? [...live.items, ...added] : [...added, ...live.items],
+    items: [...live.items, ...added],
     tools: pending
       ? {
           ...Object.fromEntries(
@@ -411,12 +409,26 @@ function append(
   }
 }
 
+function historyEnd(before: number, entries: readonly EntryRecord[]): number {
+  const called = new Set(
+    entries.flatMap((entry) =>
+      itemsOf(entry).flatMap((item) => (item.kind === 'tool' ? [item.toolCallId] : [])),
+    ),
+  )
+  const orphan = entries.findLast((entry) => {
+    const result = toolResultOf(entry)
+    return result !== undefined && !called.has(result.toolCallId)
+  })
+  return (orphan?.id ?? before) + 1
+}
+
 function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): AgentLive {
   let live: AgentLive = {
     ...emptyLive(),
     loaded: true,
     running: event.run !== undefined,
     inbox: event.inbox,
+    since: event.before === undefined ? undefined : historyEnd(event.before, event.entries),
   }
   for (const entry of event.entries) live = append(live, entry, at, false, previous.tools)
   for (const slot of event.tools) {
@@ -464,6 +476,21 @@ function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): Ag
   const partial = event.generation?.message
   if (partial) live.draft = partial.content.map(draftBlock)
   return live
+}
+
+export function replayed(entries: readonly EntryRecord[]): AgentLive {
+  return entries.reduce((live, entry) => append(live, entry, 0), emptyLive())
+}
+
+export function withEarlier(live: AgentLive, earlier: AgentLive | undefined): AgentLive {
+  if (!earlier) return live
+  const shown = new Set(live.items.map((item) => item.entryId))
+  return {
+    ...live,
+    items: [...earlier.items.filter((item) => !shown.has(item.entryId)), ...live.items],
+    tools: { ...earlier.tools, ...live.tools },
+    delivered: [...(earlier.delivered ?? []), ...(live.delivered ?? [])],
+  }
 }
 
 function draftBlock(block: Block): DraftBlock {

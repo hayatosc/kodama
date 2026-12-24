@@ -36,6 +36,8 @@ import type {
   IngestEventRequest,
   IngestEventResponse,
   NotificationPage,
+  HistoryPage,
+  HistoryQuery,
   NotificationQuery,
   NotificationRead,
   ResolveDeferredCallRequest,
@@ -115,6 +117,7 @@ import {
   HistoryPageSchema,
   RenameAgentSchema,
   SetAgentAvatarSchema,
+  HistoryQuerySchema,
   NotificationQuerySchema,
   NotificationReadSchema,
   MemoryIdSchema,
@@ -703,6 +706,15 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       eventId: result.eventId,
       requestId: result.requestId,
       queued: result.queued,
+    }
+  }
+
+  async history(agentId: string, query: HistoryQuery): Promise<HistoryPage> {
+    const input = parseInput(HistoryQuerySchema, query)
+    using page = await (await this.#agent(agentId, 'read')).history(input)
+    return {
+      events: page.events,
+      ...(page.nextBefore === undefined ? {} : { nextBefore: page.nextBefore }),
     }
   }
 

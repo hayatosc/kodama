@@ -146,6 +146,7 @@ export type AgentCompactionFailure = {
 export type SnapshotEvent = {
   type: 'snapshot'
   entries: readonly EntryRecord[]
+  before?: EntryRecord['id']
   run?: { inputs: readonly SubmissionId[] }
   generation?: {
     attempt: number
@@ -607,6 +608,16 @@ export interface ReviseMemoryRequest {
   memoryId: string
   content: string
   expected: string
+}
+
+export interface HistoryQuery {
+  before: number
+  limit?: number
+}
+
+export interface HistoryPage {
+  events: string[]
+  nextBefore?: number
 }
 
 export interface MemoryQuery {

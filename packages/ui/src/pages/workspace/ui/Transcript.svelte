@@ -1,6 +1,14 @@
 <script module lang="ts">
   const FIRST_ITEMS = 30
   const BACKFILL_ITEMS = 10
+
+  export type EarlierMessages = {
+    live: AgentLive
+    loading: boolean
+    error?: unknown
+    onretry: () => void
+    onmore?: (() => void) | undefined
+  }
 </script>
 
 <script lang="ts">
@@ -42,6 +50,7 @@
     unansweredInput,
     withoutSupersededAttempts,
     transcriptView,
+    withEarlier,
     COMPACTING_WORDS,
     workingCue,
     type AgentLive,
@@ -53,7 +62,8 @@
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let {
-    live,
+    live: current,
+    earlier,
     agents,
     agentId = '',
     loadArtifact,
@@ -69,6 +79,7 @@
     onstart,
   }: {
     live: AgentLive
+    earlier?: EarlierMessages | undefined
     agents: readonly SidebarAgent[]
     agentId?: string
     loadArtifact?: LoadArtifact
@@ -90,6 +101,7 @@
   } = $props()
 
   const id = $props.id()
+  const live = $derived(withEarlier(current, earlier?.live))
   let resolvingAll = $state(false)
   const bulk = $derived(bulkApprovable(approvals))
 
@@ -157,18 +169,25 @@
     withoutSupersededAttempts(items.filter((item) => !approvalRows.hidden.has(item.key))),
   )
   const excess = $derived(Math.max(0, shown.length - FIRST_ITEMS))
+  const prepended = $derived(earlier?.live.items.length ?? 0)
   const backlog = reconciled(
-    () => (live.loaded ? excess : undefined),
-    (count, kept: number | undefined) => Math.min(kept ?? Infinity, count),
+    () => (live.loaded ? { excess, prepended } : undefined),
+    (next, kept: { count: number; prepended: number } | undefined) => ({
+      count: Math.min(
+        kept ? kept.count + Math.max(0, next.prepended - kept.prepended) : Infinity,
+        next.excess,
+      ),
+      prepended: next.prepended,
+    }),
   )
-  const older = $derived(Math.min(backlog.current ?? Infinity, excess))
+  const older = $derived(Math.min(backlog.current?.count ?? Infinity, excess))
   let root: HTMLDivElement | undefined
 
   function renderOlder(count: number): void {
     const anchor = root?.firstElementChild
     const scroller = root?.closest('[role="region"]')
     const top = anchor?.getBoundingClientRect().top ?? 0
-    backlog.current = Math.max(0, older - count)
+    backlog.current = { count: Math.max(0, older - count), prepended }
     flushSync()
     if (anchor && scroller) scroller.scrollTop += anchor.getBoundingClientRect().top - top
   }
@@ -186,7 +205,7 @@
       optimistic.length === 0 &&
       approvalRows.remaining.length === 0,
   )
-  const replyMark = $derived(live.loaded ? assistantReplyKeys(items) : '')
+  const replyMark = $derived(live.loaded ? assistantReplyKeys(transcriptView(current).items) : '')
 
   const hasProse = $derived(
     live.draft?.some((block) => block?.type === 'text' && block.text) ||
@@ -370,6 +389,26 @@
       <Skeleton class="h-16 w-3/5 max-w-message rounded-2xl" />
       <Skeleton class="ms-auto h-10 w-1/3 rounded-3xl" />
     </div>
+  {/if}
+  {#if older === 0 && earlier?.error}
+    <div role="alert" class="flex flex-col items-center gap-2 text-center text-sm">
+      <p class="text-muted-foreground">
+        以前の会話を読み込めませんでした。{formatFailureReason(earlier.error)}
+      </p>
+      <Button variant="secondary" size="sm" disabled={earlier.loading} onclick={earlier.onretry}>
+        再読み込み
+      </Button>
+    </div>
+  {:else if older === 0 && earlier?.onmore}
+    <Button
+      variant="ghost"
+      size="sm"
+      class="self-center"
+      disabled={earlier.loading}
+      onclick={earlier.onmore}
+    >
+      さらに以前の会話を表示
+    </Button>
   {/if}
   {#each shown.slice(older) as item (item.key)}
     {#if item.kind === 'user'}

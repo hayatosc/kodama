@@ -1,5 +1,10 @@
 import { command, getRequestEvent, query } from '$app/server'
-import { AttachmentFilename, AttachmentIds, MAX_ATTACHMENT_BYTES } from '@kodama/agents/events'
+import {
+  AttachmentFilename,
+  AttachmentIds,
+  decodeAgentEvent,
+  MAX_ATTACHMENT_BYTES,
+} from '@kodama/agents/events'
 import * as v from 'valibot'
 import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
 import { MessageContent } from '#shared/config/message-limit.js'
@@ -8,7 +13,7 @@ import { agentService } from '#shared/server/agent-service.server.js'
 import { attempt, rejectWith } from '#shared/server/attempt.server.js'
 import { applyEdit } from '../model/connect.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
-import type { MemoryView } from '@kodama/agents/protocol'
+import type { AgentEvent, HistoryPage, MemoryView } from '@kodama/agents/protocol'
 
 const service = (): AgentServiceRpc => agentService()
 
@@ -82,6 +87,33 @@ export const agentDetails = query(AgentId, async (agentId) => {
 })
 
 export const memoryReports = query(() => attempt(() => service().memoryReports()))
+
+type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
+
+function entryOf(data: string): EntryRecord[] {
+  const event = decodeAgentEvent(data)
+  return event?.type === 'entry_appended' ? [event.entry] : []
+}
+
+export const agentHistory = query(
+  v.object({
+    agentId: AgentId,
+    before: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    pages: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(40)),
+  }),
+  async ({ agentId, before, pages }) => {
+    const rpc = service()
+    const pagesRead: EntryRecord[][] = []
+    let next: number | undefined = before
+    for (let page = 0; page < pages && next !== undefined; page++) {
+      const cursor: number = next
+      const read: HistoryPage = await attempt(() => rpc.history(agentId, { before: cursor }))
+      pagesRead.unshift(read.events.flatMap(entryOf))
+      next = read.nextBefore
+    }
+    return { entries: pagesRead.flat(), more: next !== undefined }
+  },
+)
 
 const MEMORY_PAGE = 50
 

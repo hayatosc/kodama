@@ -13,7 +13,7 @@
     userEntry,
   } from '#testing/events.js'
   import { agents, ids, pendingApproval } from '#testing/workspace.js'
-  import { applyEvent, emptyLive } from '../model/transcript.js'
+  import { applyEvent, emptyLive, replayed } from '../model/transcript.js'
   import Transcript from './Transcript.svelte'
 
   const live = [
@@ -115,6 +115,20 @@
         2,
         'OpenAI API error (401): {"message":"Incorrect API key provided: sk-test-****abcd. You can find your API key at https://platform.openai.com/account/api-keys.","type":"invalid_request_error","code":"invalid_api_key"}',
       ),
+    ]),
+    0,
+  )
+
+  const loadMore = fn()
+  const beforeSummary = replayed([
+    userEntry(1, '旅行の計画を立てたい'),
+    assistantEntry(2, [block.text('どこへ行きますか？')]),
+  ])
+  const afterSummary = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      userEntry(3, '宿も探して'),
+      assistantEntry(4, [block.text('3件見つけました。')]),
     ]),
     0,
   )
@@ -372,6 +386,40 @@
   play={async ({ canvas }) => {
     await expect(canvas.getByRole('status')).toHaveTextContent('これまでの会話を整理しています')
     await expect(canvas.queryByText('考えています')).toBeNull()
+  }}
+/>
+
+<Story
+  name="Before a summary"
+  args={{
+    live: afterSummary,
+    earlier: { live: beforeSummary, loading: false, onretry: fn(), onmore: loadMore },
+  }}
+  play={async ({ canvas }) => {
+    loadMore.mockClear()
+    await expect(canvas.getByText('旅行の計画を立てたい')).toBeVisible()
+    await expect(canvas.getByText('宿も探して')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'さらに以前の会話を表示' }))
+    expect(loadMore).toHaveBeenCalledOnce()
+  }}
+/>
+
+<Story
+  name="Earlier messages failed to load"
+  args={{
+    live: afterSummary,
+    earlier: {
+      live: emptyLive(),
+      loading: false,
+      error: new Error('Failed to fetch'),
+      onretry: loadMore,
+    },
+  }}
+  play={async ({ canvas }) => {
+    loadMore.mockClear()
+    await expect(canvas.getByRole('alert')).toHaveTextContent('以前の会話を読み込めませんでした')
+    await userEvent.click(canvas.getByRole('button', { name: '再読み込み' }))
+    expect(loadMore).toHaveBeenCalledOnce()
   }}
 />
 

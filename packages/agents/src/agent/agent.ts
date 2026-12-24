@@ -119,6 +119,8 @@ import type {
   IngestEventRequest,
   IngestEventResponse,
   NotificationPage,
+  HistoryPage,
+  HistoryQuery,
   NotificationQuery,
   NotificationRead,
   ApplyResult,
@@ -152,12 +154,13 @@ import {
   parseRequestId,
   parseResolveDeferredCall,
   VersionSchema,
+  HistoryQuerySchema,
   NotificationQuerySchema,
   NotificationReadSchema,
   ScheduledTaskQuerySchema,
   ExtensionPageSchema,
 } from '../validation.ts'
-import { latestEntryId, readEntries } from '../memory/transcript.ts'
+import { earlierEntries, latestEntryId, readEntries } from '../memory/transcript.ts'
 import type { EntryPage } from '../memory/transcript.ts'
 import type { ConfigStore } from '../control-plane/config.ts'
 import { pruneSlice, refuseWhenFull, schedulePruneIfNeeded } from './runtime/pruning.ts'
@@ -1401,6 +1404,11 @@ export class Agent extends DurableObject<AgentEnv> {
     if (latest === undefined) return { entries: [], through: 0, end: true }
     const after = Math.max(0, latest - bounded)
     return this.onReadEntries({ after, limit: bounded })
+  }
+
+  async history(query: HistoryQuery): Promise<HistoryPage> {
+    this.#refuseAfterPurge()
+    return earlierEntries(await this.#harness, parseInput(HistoryQuerySchema, query))
   }
 
   async notifications(query: NotificationQuery = {}): Promise<NotificationPage> {

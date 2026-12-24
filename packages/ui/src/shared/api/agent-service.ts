@@ -32,6 +32,8 @@ import type {
   MemoryQuery,
   ReviseMemoryRequest,
   NotificationPage,
+  HistoryPage,
+  HistoryQuery,
   NotificationQuery,
   ResolveDeferredCallRequest,
   ResolveDeferredCallResponse,
@@ -70,6 +72,7 @@ export interface AgentServiceRpc {
   ): Promise<SendMessageResponse>
   submission(agentId: string, requestId: string): Promise<SubmissionResponse | undefined>
   cancel(agentId: string): Promise<void>
+  history(agentId: string, query: HistoryQuery): Promise<HistoryPage>
   notifications(agentId: string, query?: NotificationQuery): Promise<NotificationPage>
   notificationSummary(agentId: string): Promise<{ unread: number; awaitingReply: boolean }>
   markAllNotificationsRead(agentId: string): Promise<void>
