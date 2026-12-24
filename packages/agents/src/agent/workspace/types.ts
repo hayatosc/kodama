@@ -81,6 +81,7 @@ export interface WorkspaceSendState {
   message: WorkspaceMessageRecord
   turns: WorkspaceTurnRecord[]
   needsMemberSelection: boolean
+  created?: boolean
 }
 
 export interface WorkspaceStopState {
@@ -123,6 +124,7 @@ export interface MarkWorkspaceReadInput {
 export interface WorkspaceReplyMessage {
   role: 'user' | 'assistant'
   content: string
+  trigger?: boolean
 }
 
 export interface WorkspaceReplyReference {
