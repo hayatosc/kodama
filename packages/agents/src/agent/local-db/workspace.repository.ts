@@ -6,7 +6,6 @@ import type {
   InitializeWorkspaceInput,
   MarkWorkspaceReadInput,
   RetryWorkspaceTurnInput,
-  SetWorkspaceMemberParticipationInput,
   StopWorkspaceInput,
   UpdateWorkspaceInput,
   WorkspaceHistoryInput,
@@ -24,7 +23,6 @@ import { queries } from './queries/index.ts'
 const WORKSPACE_STATUSES = ['active', 'archived'] as const
 const WORKSPACE_ACTOR_KINDS = ['operator', 'agent', 'system'] as const
 const WORKSPACE_TURN_STATES = ['pending', 'running', 'completed', 'failed', 'cancelled'] as const
-const WORKSPACE_PARTICIPATIONS = ['proactive', 'normal', 'quiet', 'mentioned'] as const
 
 interface WorkspaceMessageRow {
   seq: number
@@ -37,7 +35,6 @@ interface WorkspaceMessageRow {
   actorAvatarJson: string | null
   content: string
   mentionsJson: string
-  everyone: number
   replyToMessageId: string | null
   turnId: string | null
   createdAt: number
@@ -56,9 +53,6 @@ interface WorkspaceTurnRow {
   resultMessageId: string | null
   retryOfTurnId: string | null
   partialText: string
-  roundId: string
-  slot: number
-  memberGeneration: number
 }
 
 function parseMessage(row: WorkspaceMessageRow): WorkspaceMessageRecord {
@@ -73,7 +67,6 @@ function parseMessage(row: WorkspaceMessageRow): WorkspaceMessageRecord {
     actorAvatarJson: row.actorAvatarJson,
     content: row.content,
     mentions: parseMentions(row.mentionsJson),
-    everyone: row.everyone !== 0,
     replyToMessageId: row.replyToMessageId,
     turnId: row.turnId,
     createdAt: row.createdAt,
@@ -102,18 +95,13 @@ function parseWorkspaceState(
     instructions: string
     status: string
     revision: number
-    membershipGeneration: number
     createRequestId: string
     createPayloadJson: string
     createdAt: number
     updatedAt: number
     archivedAt: number | null
   },
-  members: {
-    agentId: string
-    participation: string
-    generation: number
-  }[],
+  memberIds: string[],
   stats: { lastMessageSeq: number; readPosition: number; activeTurnCount: number },
 ): WorkspaceState {
   return {
@@ -122,17 +110,7 @@ function parseWorkspaceState(
     instructions: row.instructions,
     status: parseEnum(WORKSPACE_STATUSES, row.status, 'workspace status'),
     revision: row.revision,
-    membershipGeneration: row.membershipGeneration,
-    memberIds: members.map((member) => member.agentId),
-    participations: Object.fromEntries(
-      members.map((member) => [
-        member.agentId,
-        parseEnum(WORKSPACE_PARTICIPATIONS, member.participation, 'workspace participation'),
-      ]),
-    ),
-    memberGenerations: Object.fromEntries(
-      members.map((member) => [member.agentId, member.generation]),
-    ),
+    memberIds,
     createRequestId: row.createRequestId,
     createPayloadJson: row.createPayloadJson,
     createdAt: row.createdAt,
@@ -144,8 +122,8 @@ function parseWorkspaceState(
   }
 }
 
-function memberRows(db: LocalDb): { agentId: string; participation: string; generation: number }[] {
-  return queries.listWorkspaceMembers.runSync(db.sql)
+function memberIds(db: LocalDb): string[] {
+  return queries.listWorkspaceMembers.runSync(db.sql).map((row) => row.agentId)
 }
 
 function projectionStats(db: LocalDb): {
@@ -168,7 +146,7 @@ function bumpRevision(db: LocalDb): void {
 
 export function workspaceState(db: LocalDb): WorkspaceState | undefined {
   const row = queries.getWorkspace.runSync(db.sql)
-  return row === null ? undefined : parseWorkspaceState(row, memberRows(db), projectionStats(db))
+  return row === null ? undefined : parseWorkspaceState(row, memberIds(db), projectionStats(db))
 }
 
 export function workspaceSnapshot(db: LocalDb): WorkspaceState {
@@ -210,8 +188,6 @@ export function initializeWorkspace(db: LocalDb, input: InitializeWorkspaceInput
       queries.insertWorkspaceMember.runSync(db.sql, {
         agentId,
         position,
-        participation: 'normal',
-        generation: 1,
         addedAt: input.createdAt,
       })
     }
@@ -283,19 +259,15 @@ export function changeWorkspaceMembers(
     if (replayRequest(db, input.requestId, 'members', payloadHash)) return state
     assertActive(state)
     const previous = new Map(
-      queries.listWorkspaceMembers.runSync(db.sql).map((row) => [row.agentId, row]),
+      queries.listWorkspaceMembers.runSync(db.sql).map((row) => [row.agentId, row.addedAt]),
     )
     const updatedAt = Math.max(now, state.updatedAt + 1)
-    const membershipGeneration = state.membershipGeneration + 1
     queries.deleteWorkspaceMembers.runSync(db.sql)
     for (const [position, agentId] of input.memberIds.entries()) {
-      const existing = previous.get(agentId)
       queries.insertWorkspaceMember.runSync(db.sql, {
         agentId,
         position,
-        participation: existing?.participation ?? 'normal',
-        generation: existing?.generation ?? membershipGeneration,
-        addedAt: existing?.addedAt ?? now,
+        addedAt: previous.get(agentId) ?? now,
       })
     }
     const retained = new Set(input.memberIds)
@@ -306,41 +278,14 @@ export function changeWorkspaceMembers(
         settledAt: now,
       })
     }
-    queries.bumpWorkspaceMembership.runSync(db.sql, { updatedAt })
+    queries.updateWorkspace.runSync(db.sql, {
+      name: state.name,
+      instructions: state.instructions,
+      updatedAt,
+    })
     queries.insertWorkspaceRequest.runSync(db.sql, {
       requestId: input.requestId,
       kind: 'members',
-      payloadHash,
-      createdAt: now,
-    })
-    return workspaceSnapshot(db)
-  })
-}
-
-export function setWorkspaceMemberParticipation(
-  db: LocalDb,
-  input: SetWorkspaceMemberParticipationInput,
-  now: number,
-): WorkspaceState {
-  return db.transactionSync(() => {
-    const state = workspaceSnapshot(db)
-    const payloadHash = stableArgsJson({
-      agentId: input.agentId,
-      participation: input.participation,
-    })
-    if (replayRequest(db, input.requestId, 'participation', payloadHash)) return state
-    assertActive(state)
-    if (!state.memberIds.includes(input.agentId)) {
-      throw new TypeError(`workspace_member_unavailable: ${input.agentId} is not a member`)
-    }
-    queries.updateWorkspaceMemberParticipation.runSync(db.sql, {
-      agentId: input.agentId,
-      participation: input.participation,
-    })
-    bumpRevision(db)
-    queries.insertWorkspaceRequest.runSync(db.sql, {
-      requestId: input.requestId,
-      kind: 'participation',
       payloadHash,
       createdAt: now,
     })
@@ -488,7 +433,6 @@ export function sendWorkspaceMessage(
     payloadHash: string
     content: string
     mentions: string[]
-    everyone: boolean
     replyToMessageId: string | null
     targetAgentIds: string[]
     createdAt: number
@@ -517,7 +461,6 @@ export function sendWorkspaceMessage(
       actorAvatarJson: null,
       content: input.content,
       mentionsJson: JSON.stringify(input.mentions),
-      everyone: input.everyone ? 1 : 0,
       replyToMessageId: input.replyToMessageId,
       turnId: null,
       createdAt: input.createdAt,
@@ -540,9 +483,6 @@ export function sendWorkspaceMessage(
         attempt: 1,
         createdAt: input.createdAt,
         retryOfTurnId: null,
-        roundId: message.messageId,
-        slot: index,
-        memberGeneration: state.memberGenerations[agentId] ?? 1,
       })
       if (turnRow === null) throw new Error('workspace_turn_insert_failed')
       turns.push(parseTurn(turnRow))
@@ -561,29 +501,14 @@ export function stopWorkspaceTurns(
     if (input.turnId !== undefined) {
       const target = workspaceTurnById(db, input.turnId)
       if (target === undefined) throw new TypeError(`Unknown workspace turn: ${input.turnId}`)
-      if (target.state !== 'pending' && target.state !== 'running') {
-        return { stoppedTurnIds: [], turns: [] }
-      }
-      const targets = queries.listWorkspaceTurnsByMessage
-        .runSync(db.sql, { messageId: target.messageId })
-        .map(parseTurn)
-        .filter(
-          (turn) =>
-            (turn.state === 'pending' || turn.state === 'running') &&
-            (turn.turnId === target.turnId ||
-              (turn.roundId === target.roundId && turn.slot > target.slot && turn.attempt === 1)),
-        )
-      const stopped: WorkspaceTurnRecord[] = []
-      for (const turn of targets) {
-        const stoppedRow = queries.cancelWorkspaceTurn.runSync(db.sql, {
-          turnId: turn.turnId,
-          settledAt: now,
-        })
-        if (stoppedRow !== null) stopped.push(parseTurn(stoppedRow))
-      }
-      if (stopped.length === 0) return { stoppedTurnIds: [], turns: [] }
+      const stoppedRow = queries.cancelWorkspaceTurn.runSync(db.sql, {
+        turnId: input.turnId,
+        settledAt: now,
+      })
+      if (stoppedRow === null) return { stoppedTurnIds: [], turns: [] }
+      const stopped = parseTurn(stoppedRow)
       bumpRevision(db)
-      return { stoppedTurnIds: stopped.map((turn) => turn.turnId), turns: stopped }
+      return { stoppedTurnIds: [stopped.turnId], turns: [stopped] }
     }
     const turns = queries.cancelWorkspaceTurns
       .runSync(db.sql, { settledAt: now })
@@ -642,7 +567,7 @@ export function retryWorkspaceTurn(
   return db.transactionSync(() => {
     const replayed = workspaceRetryReplay(db, input)
     if (replayed !== undefined) return replayed
-    const { state, turn } = retryableWorkspaceTurn(db, input.turnId)
+    const { turn } = retryableWorkspaceTurn(db, input.turnId)
     const turnRow = queries.insertWorkspaceTurn.runSync(db.sql, {
       turnId: uuidv7(now),
       messageId: turn.messageId,
@@ -651,9 +576,6 @@ export function retryWorkspaceTurn(
       attempt: turn.attempt + 1,
       createdAt: now,
       retryOfTurnId: turn.turnId,
-      roundId: turn.roundId === '' ? turn.messageId : turn.roundId,
-      slot: turn.slot,
-      memberGeneration: state.memberGenerations[turn.agentId] ?? 1,
     })
     if (turnRow === null) throw new Error('workspace_turn_insert_failed')
     const created = parseTurn(turnRow)
@@ -720,10 +642,6 @@ export function startWorkspaceTurn(
   return db.transactionSync(() => {
     const state = workspaceSnapshot(db)
     if (state.status !== 'active') return undefined
-    const turn = workspaceTurnById(db, turnId)
-    if (turn === undefined || state.memberGenerations[turn.agentId] !== turn.memberGeneration) {
-      return undefined
-    }
     const row = queries.startWorkspaceTurn.runSync(db.sql, { turnId, startedAt: now })
     return row === null ? undefined : parseTurn(row)
   })
@@ -760,12 +678,7 @@ export function completeWorkspaceTurn(
     const turn = workspaceTurnById(db, input.turnId)
     if (turn === undefined || turn.state !== 'running') return undefined
     const state = workspaceSnapshot(db)
-    if (
-      state.status !== 'active' ||
-      state.memberGenerations[turn.agentId] !== turn.memberGeneration
-    ) {
-      return undefined
-    }
+    if (state.status !== 'active' || !state.memberIds.includes(turn.agentId)) return undefined
     const existing = workspaceMessageByRequest(db, input.requestId)
     if (existing !== undefined) {
       if (existing.payloadHash !== input.payloadHash) {
@@ -783,7 +696,6 @@ export function completeWorkspaceTurn(
       actorAvatarJson: input.actorAvatarJson,
       content: input.content,
       mentionsJson: '[]',
-      everyone: 0,
       replyToMessageId: input.replyToMessageId,
       turnId: input.turnId,
       createdAt: input.createdAt,
@@ -807,10 +719,20 @@ export function workspacePromptMessages(
   triggerMessageId: string,
   limit: number,
 ): WorkspaceMessageRecord[] {
-  const messages = queries.listWorkspaceMessagesUpTo
-    .runSync(db.sql, { upToSeq, triggerMessageId, limit })
-    .map(parseMessage)
-    .reverse()
+  const triggerRow = queries.getWorkspaceMessageById.runSync(db.sql, {
+    messageId: triggerMessageId,
+  })
+  const trigger = triggerRow === null ? undefined : parseMessage(triggerRow)
+  const remaining = Math.max(0, limit - (trigger === undefined ? 0 : 1))
+  const messages = [
+    ...(trigger === undefined ? [] : [trigger]),
+    ...(remaining === 0
+      ? []
+      : queries.listWorkspaceMessagesUpTo
+          .runSync(db.sql, { upToSeq, triggerMessageId, limit: remaining })
+          .map(parseMessage)
+          .reverse()),
+  ]
   const seqById = new Map(messages.map((message) => [message.messageId, message.seq]))
   return messages.toSorted((left, right) => {
     const leftKey =
@@ -853,12 +775,7 @@ export function applyWorkspaceTurnDelta(
     const turn = workspaceTurnById(db, turnId)
     if (turn === undefined || turn.state !== 'running') return undefined
     const state = workspaceSnapshot(db)
-    if (
-      state.status !== 'active' ||
-      state.memberGenerations[turn.agentId] !== turn.memberGeneration
-    ) {
-      return undefined
-    }
+    if (state.status !== 'active' || !state.memberIds.includes(turn.agentId)) return undefined
     const current = turn.partialText
     let next = current
     let published = ''
@@ -886,12 +803,7 @@ export function resetWorkspaceTurnPartial(db: LocalDb, turnId: string): boolean 
     const turn = workspaceTurnById(db, turnId)
     if (turn === undefined || turn.state !== 'running') return false
     const state = workspaceSnapshot(db)
-    if (
-      state.status !== 'active' ||
-      state.memberGenerations[turn.agentId] !== turn.memberGeneration
-    ) {
-      return false
-    }
+    if (state.status !== 'active' || !state.memberIds.includes(turn.agentId)) return false
     return queries.clearWorkspaceTurnPartial.runSync(db.sql, { turnId }) !== null
   })
 }

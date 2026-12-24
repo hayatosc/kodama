@@ -9,20 +9,22 @@ SELECT
   actor_avatar_json AS actorAvatarJson,
   content,
   mentions_json AS mentionsJson,
-  everyone,
   reply_to_message_id AS replyToMessageId,
   turn_id AS turnId,
   created_at AS createdAt
 FROM kodama_workspace_messages
-WHERE seq <= :upToSeq
-   OR reply_to_message_id = :triggerMessageId
-   OR (
-     actor_kind = 'agent'
-     AND reply_to_message_id IN (
-       SELECT target.message_id
-       FROM kodama_workspace_messages target
-       WHERE target.seq <= :upToSeq
-     )
-   )
+WHERE message_id != :triggerMessageId
+  AND (
+    seq <= :upToSeq
+    OR reply_to_message_id = :triggerMessageId
+    OR (
+      actor_kind = 'agent'
+      AND reply_to_message_id IN (
+        SELECT target.message_id
+        FROM kodama_workspace_messages target
+        WHERE target.seq <= :upToSeq
+      )
+    )
+  )
 ORDER BY seq DESC
 LIMIT :limit;
