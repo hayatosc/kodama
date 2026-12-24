@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent, waitFor } from 'storybook/test'
+  import { expect, userEvent, waitFor, within } from 'storybook/test'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
 
