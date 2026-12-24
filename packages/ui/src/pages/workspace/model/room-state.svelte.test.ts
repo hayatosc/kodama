@@ -1011,4 +1011,22 @@ describe('workspace room state', () => {
     await room.markRead(2)
     expect(room.readPosition).toBe(2)
   })
+
+  test('keeps pending send identity per workspace across selection changes', () => {
+    const room = createWorkspaceRoomState(async () => ({
+      markWorkspaceRead,
+      workspaceHistory,
+    }))
+    room.select(workspaceId)
+    room.setPendingSend(workspaceId, {
+      requestId: 'request-1',
+      content: 'Hello',
+      mentions: [],
+    })
+    room.select('019abf00-0000-7000-8000-000000000099')
+    room.select(workspaceId)
+    expect(room.pendingSend(workspaceId)?.requestId).toBe('request-1')
+    room.clearPendingSend(workspaceId, 'request-1')
+    expect(room.pendingSend(workspaceId)).toBeUndefined()
+  })
 })

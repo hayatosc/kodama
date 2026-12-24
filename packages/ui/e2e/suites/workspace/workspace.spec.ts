@@ -161,8 +161,10 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
         timeout: 60_000,
       })
-      await expect(page.getByText(/chunk-two/).first()).toBeVisible({ timeout: 60_000 })
-      await expect(page.getByText(/fake-stream\[WSRECONNECT\]/).first()).toBeVisible({
+      await expect(
+        page.getByText(/fake-stream\[WSRECONNECT\] chunk-one chunk-two/).first(),
+      ).toBeVisible({ timeout: 60_000 })
+      await expect(page.getByRole('button', { name: '返信を停止' })).toHaveCount(0, {
         timeout: 60_000,
       })
       await waitIdle(page)
