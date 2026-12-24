@@ -1,6 +1,5 @@
 import { env, exports } from 'cloudflare:workers'
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
-import { setAlarm } from '../runtime/alarms.ts'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../../testing/management.ts'

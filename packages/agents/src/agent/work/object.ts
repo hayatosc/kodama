@@ -37,6 +37,28 @@ import type { ResolveDeferredCallResponse, WorkView } from '../../protocol.ts'
 import { toolRefusal } from '../runtime/restrictions.ts'
 import { parseSavedWorkInput, sameWorkSettings, workExecutionSettings } from './config.ts'
 
+function recoverDecisionRequest(
+  value: unknown,
+): WorkApprovalDecisionRequest | WorkAnswerRequest | undefined {
+  if (typeof value !== 'object' || value === null || !('approvalId' in value)) return undefined
+  if (typeof value.approvalId !== 'string') return undefined
+  if ('decision' in value && (value.decision === 'approve' || value.decision === 'deny')) {
+    return {
+      approvalId: value.approvalId,
+      decision: value.decision,
+      ...('note' in value && typeof value.note === 'string' ? { note: value.note } : {}),
+    }
+  }
+  if ('selected' in value) {
+    const selected = value.selected
+    if (selected === undefined) return { approvalId: value.approvalId }
+    if (Array.isArray(selected) && selected.every((item) => typeof item === 'number')) {
+      return { approvalId: value.approvalId, selected }
+    }
+  }
+  return undefined
+}
+
 export class WorkObject extends Agent {
   #workspaceId: string | undefined
   #startSerial: Promise<void> = Promise.resolve()
@@ -881,7 +903,7 @@ export class WorkObject extends Agent {
         typeof parsed.request === 'object' &&
         parsed.request !== null
       ) {
-        request = parsed.request as WorkApprovalDecisionRequest | WorkAnswerRequest
+        request = recoverDecisionRequest(parsed.request)
       }
     }
     if (request === undefined) {
