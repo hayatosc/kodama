@@ -549,7 +549,12 @@ export function stopWorkspaceTurns(
       const targets = queries.listWorkspaceTurnsByMessage
         .runSync(db.sql, { messageId: target.messageId })
         .map(parseTurn)
-        .filter((turn) => turn.state === 'pending' || turn.state === 'running')
+        .filter(
+          (turn) =>
+            (turn.state === 'pending' || turn.state === 'running') &&
+            (turn.turnId === target.turnId ||
+              (turn.roundId === target.roundId && turn.slot > target.slot && turn.attempt === 1)),
+        )
       const stopped: WorkspaceTurnRecord[] = []
       for (const turn of targets) {
         const stoppedRow = queries.cancelWorkspaceTurn.runSync(db.sql, {
