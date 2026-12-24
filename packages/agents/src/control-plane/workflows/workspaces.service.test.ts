@@ -2796,6 +2796,91 @@ describe('workspace memory curation', () => {
     }
   })
 
+  it('does not attribute a reply to its quoted author when another member is mentioned', async () => {
+    const research = await newAgentId()
+    const reviewer = await newAgentId()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('Noted.')
+      return textResponse('Research reply')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'curation-audience-create',
+      name: 'Audience Room',
+      instructions: 'Keep decisions concise.',
+      memberIds: [research, reviewer],
+    })
+    try {
+      const first = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'curation-audience-research',
+        content: 'Research, share your current finding.',
+        mentions: [research],
+      })
+      const firstTurn = first.turns[0]
+      if (firstTurn === undefined) throw new Error('Missing research turn')
+      await waitForTurn(workspace.workspaceId, firstTurn.turnId, 'completed')
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+      const researchReply = timeline.messages.find(
+        (message) => message.actor.kind === 'agent' && message.actor.agentId === research,
+      )
+      if (researchReply === undefined) throw new Error('Missing research reply')
+      const reply = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'curation-audience-reply',
+        content: 'Reviewer, please adopt this preference.',
+        mentions: [reviewer],
+        replyToMessageId: researchReply.messageId,
+      })
+      const seq = reply.message.seq
+      const stub = env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId))
+      expect(
+        await stub.workspaceCurationAllowed({ scope: `agent:${research}`, from: seq, to: seq }),
+      ).toBe(false)
+      expect(
+        await stub.workspaceCurationAllowed({ scope: `agent:${reviewer}`, from: seq, to: seq }),
+      ).toBe(true)
+      const plainReply = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'curation-audience-plain-reply',
+        content: 'Continue the same point.',
+        replyToMessageId: researchReply.messageId,
+      })
+      const plainSeq = plainReply.message.seq
+      expect(
+        await stub.workspaceCurationAllowed({
+          scope: `agent:${research}`,
+          from: plainSeq,
+          to: plainSeq,
+        }),
+      ).toBe(true)
+      const everyone = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'curation-audience-everyone',
+        content: 'Everyone please note this.',
+        everyone: true,
+      })
+      const everyoneSeq = everyone.message.seq
+      expect(
+        await stub.workspaceCurationAllowed({
+          scope: `agent:${research}`,
+          from: everyoneSeq,
+          to: everyoneSeq,
+        }),
+      ).toBe(false)
+      const peer = timeline.messages.find(
+        (message) => message.actor.kind === 'agent' && message.actor.agentId === research,
+      )
+      if (peer === undefined) throw new Error('Missing peer message')
+      expect(
+        await stub.workspaceCurationAllowed({
+          scope: `agent:${research}`,
+          from: peer.seq,
+          to: peer.seq,
+        }),
+      ).toBe(false)
+    } finally {
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
   it('auto dispatches extraction and applies the learned preference in another room and DM', async () => {
     const research = await newAgentId()
     const reviewer = await newAgentId()
