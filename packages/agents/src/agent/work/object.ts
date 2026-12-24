@@ -34,7 +34,7 @@ import { selectionNote } from '../choices.ts'
 import type { Context } from '@earendil-works/pi-ai'
 import type { ResolveDeferredCallResponse, WorkView } from '../../protocol.ts'
 import { toolRefusal } from '../runtime/restrictions.ts'
-import { workingExtensionTools } from '../runtime/tool-permissions.ts'
+import { parseSavedWorkInput, sameWorkSettings, workExecutionSettings } from './config.ts'
 
 export class WorkObject extends Agent {
   #workspaceId: string | undefined
@@ -577,59 +577,52 @@ export class WorkObject extends Agent {
     return cancelled
   }
 
-  async #configureForRetry(work: WorkRecord): Promise<void> {
-    try {
-      await this.#configureForRetryInner(work)
-    } catch (error) {
-      const current = await getWork(this.#call().db, work.workId)
-      if (current !== undefined && current.status === 'running') {
-        await updateWorkStatusGuarded(
-          this.#call().db,
-          work.workId,
-          current.revision,
-          'failed',
-          Date.now(),
-          undefined,
-          error instanceof Error ? error.message : String(error),
-        )
-      }
-      throw error
-    }
-  }
-
-  async #configureForRetryInner(work: WorkRecord): Promise<void> {
+  async #applyWorkConfig(work: WorkRecord): Promise<{ ok: true } | { ok: false; error: string }> {
     const call = this.#call()
     const agentId = workObjectAgentId(this.ctx.id.name ?? '')
     const { row, config } = await currentConfig(call, agentId)
     if (row.status !== 'active' || row.currentVersion !== row.appliedVersion) {
-      throw new Error('work_agent_unavailable')
+      await this.#failWorkConfig(work.workId, 'work_agent_unavailable')
+      return { ok: false, error: 'work_agent_unavailable' }
     }
-    const allowedTools =
-      work.allowedTools === undefined ? WORK_ALLOWED_TOOLS : new Set(work.allowedTools)
-    this.ctx.storage.kv.put('work:allowedTools', JSON.stringify([...allowedTools]))
-    const tools = config.settings.tools.filter((tool) => allowedTools.has(tool))
-    const toolPolicy = Object.fromEntries(
-      Object.entries(config.settings.toolPolicy ?? {}).filter(
-        ([tool]) => allowedTools.has(tool) || workingExtensionTools.has(tool),
-      ),
-    )
-    for (const tool of workingExtensionTools) {
-      if (!allowedTools.has(tool)) toolPolicy[tool] = 'deny'
-    }
-    const targetSettings = { ...config.settings, tools, toolPolicy, mcp: [] }
+    const target = workExecutionSettings(config.settings, work.allowedTools)
+    this.ctx.storage.kv.put('work:allowedTools', JSON.stringify([...target.allowedTools]))
     const applied = await this.applyConfig({
       agentId,
       version: config.version,
-      settings: targetSettings,
+      settings: target.settings,
     })
     const staleMatches =
       applied.state === 'stale' &&
-      JSON.stringify(await appliedSettings(this.ctx.storage)) === JSON.stringify(targetSettings)
+      sameWorkSettings(await appliedSettings(this.ctx.storage), target.settings)
     if (applied.state !== 'applied' && !staleMatches) {
-      throw new Error('work_config_unavailable')
+      await this.#failWorkConfig(work.workId, 'work_config_unavailable')
+      return { ok: false, error: 'work_config_unavailable' }
     }
-    const saveMemory = await this.prepareMemory(targetSettings)
+    const saveMemory = await this.prepareMemory(target.settings)
     saveMemory?.()
+    return { ok: true }
+  }
+
+  async #failWorkConfig(workId: string, error: string): Promise<void> {
+    const db = this.#call().db
+    const current = await getWork(db, workId)
+    if (
+      current !== undefined &&
+      current.status !== 'completed' &&
+      current.status !== 'failed' &&
+      current.status !== 'cancelled'
+    ) {
+      await updateWorkStatusGuarded(
+        db,
+        workId,
+        current.revision,
+        'failed',
+        Date.now(),
+        undefined,
+        error,
+      )
+    }
   }
 
   async #retryWorkInner(
@@ -654,7 +647,8 @@ export class WorkObject extends Agent {
       recovering && work.status === 'running' ? work : await this.#transition(work, 'running')
     if (next === undefined) throw new Error('work_conflict')
     const configured = (await getWork(this.#call().db, workId)) ?? next
-    await this.#configureForRetry(configured)
+    const configuredResult = await this.#applyWorkConfig(configured)
+    if (!configuredResult.ok) throw new Error(configuredResult.error)
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     await this.submitWorkMessage(requestId, input.content, input.mode, input.data)
     this.ctx.storage.kv.put(`work:submitted:${requestId}`, true)
@@ -863,61 +857,48 @@ export class WorkObject extends Agent {
           JSON.stringify({ workId, status: work.status, revision: work.revision }),
         )
       } else {
-        const raw = this.ctx.storage.kv.get<string>('work:lastInput')
-        if (raw !== undefined) {
-          const input: unknown = JSON.parse(raw)
-          if (
-            typeof input === 'object' &&
-            input !== null &&
-            'requestId' in input &&
-            input.requestId === requestId &&
-            'content' in input &&
-            typeof input.content === 'string' &&
-            'mode' in input &&
-            (input.mode === 'followUp' || input.mode === 'steer') &&
-            'data' in input &&
-            typeof input.data === 'object' &&
-            input.data !== null
-          ) {
-            const data: Record<string, unknown> = {}
-            for (const [key, value] of Object.entries(input.data)) {
-              if (
-                typeof value === 'string' ||
-                typeof value === 'number' ||
-                typeof value === 'boolean'
-              ) {
-                data[key] = value
-              }
-            }
-            const content = input.content
-            const mode = input.mode
-            this.ctx.waitUntil(
-              (async () => {
-                const agentId = workObjectAgentId(this.ctx.id.name ?? '')
-                const agent = await findAgentById(this.#call().db, agentId)
-                const applied = await appliedVersion(this.ctx.storage)
-                if (agent === undefined || applied !== agent.appliedVersion) {
-                  await this.#configureForRetry(work)
-                }
-                try {
-                  await this.submitWorkMessage(requestId, content, mode, data)
-                  await finishWorkOperation(
-                    this.#call().db,
-                    workId,
-                    matchingOp.requestId,
-                    JSON.stringify({ workId, status: work.status, revision: work.revision }),
-                  )
-                } catch {
+        const input = parseSavedWorkInput(
+          this.ctx.storage.kv.get<string>('work:lastInput'),
+          requestId,
+        )
+        if (input !== undefined) {
+          const { content, mode, data } = input
+          this.ctx.waitUntil(
+            (async () => {
+              const agentId = workObjectAgentId(this.ctx.id.name ?? '')
+              const agent = await findAgentById(this.#call().db, agentId)
+              const applied = await appliedVersion(this.ctx.storage)
+              if (agent === undefined || applied !== agent.appliedVersion) {
+                const configured = await this.#applyWorkConfig(work)
+                if (!configured.ok) {
                   await finishWorkOperation(
                     this.#call().db,
                     workId,
                     matchingOp.requestId,
                     JSON.stringify({ workId, status: 'failed', revision: work.revision }),
                   )
+                  return
                 }
-              })(),
-            )
-          }
+              }
+              try {
+                await this.submitWorkMessage(requestId, content, mode, data)
+                this.ctx.storage.kv.put(`work:submitted:${requestId}`, true)
+                await finishWorkOperation(
+                  this.#call().db,
+                  workId,
+                  matchingOp.requestId,
+                  JSON.stringify({ workId, status: work.status, revision: work.revision }),
+                )
+              } catch {
+                await finishWorkOperation(
+                  this.#call().db,
+                  workId,
+                  matchingOp.requestId,
+                  JSON.stringify({ workId, status: 'failed', revision: work.revision }),
+                )
+              }
+            })(),
+          )
         }
       }
       await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
@@ -996,59 +977,10 @@ export class WorkObject extends Agent {
     }
     this.#workspaceId = work.workspaceId
     this.ctx.storage.kv.put('work:workspaceId', work.workspaceId)
-    const call = this.#call()
-    const { row, config } = await currentConfig(call, agentId)
-    if (row.status !== 'active' || row.currentVersion !== row.appliedVersion) {
-      await updateWorkStatus(
-        db,
-        workId,
-        work.revision,
-        'failed',
-        Date.now(),
-        undefined,
-        'work_agent_unavailable',
-      )
-      const failed = await getWork(db, workId)
-      if (failed === undefined) throw new TypeError(`Unknown work: ${workId}`)
-      return failed
+    const configured = await this.#applyWorkConfig(work)
+    if (!configured.ok) {
+      return (await getWork(db, workId)) ?? work
     }
-    const allowedTools =
-      work.allowedTools === undefined ? WORK_ALLOWED_TOOLS : new Set(work.allowedTools)
-    this.ctx.storage.kv.put('work:allowedTools', JSON.stringify([...allowedTools]))
-    const tools = config.settings.tools.filter((tool) => allowedTools.has(tool))
-    const toolPolicy = Object.fromEntries(
-      Object.entries(config.settings.toolPolicy ?? {}).filter(
-        ([tool]) => allowedTools.has(tool) || workingExtensionTools.has(tool),
-      ),
-    )
-    for (const tool of workingExtensionTools) {
-      if (!allowedTools.has(tool)) toolPolicy[tool] = 'deny'
-    }
-    const targetSettings = { ...config.settings, tools, toolPolicy, mcp: [] }
-    const applied = await this.applyConfig({
-      agentId,
-      version: config.version,
-      settings: targetSettings,
-    })
-    const staleMatches =
-      applied.state === 'stale' &&
-      JSON.stringify(await appliedSettings(this.ctx.storage)) === JSON.stringify(targetSettings)
-    if (applied.state !== 'applied' && !staleMatches) {
-      await updateWorkStatus(
-        db,
-        workId,
-        work.revision,
-        'failed',
-        Date.now(),
-        undefined,
-        'work_config_unavailable',
-      )
-      const failed = await getWork(db, workId)
-      if (failed === undefined) throw new TypeError(`Unknown work: ${workId}`)
-      return failed
-    }
-    const saveMemory = await this.prepareMemory(targetSettings)
-    saveMemory?.()
     const started = await updateWorkStatusGuarded(db, workId, work.revision, 'running', Date.now())
     if (started) {
       const linked = await getWork(db, workId)
