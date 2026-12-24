@@ -353,6 +353,7 @@ export class Agent extends DurableObject<AgentEnv> {
         },
         openaiBaseUrl(this.env),
         this.#agentId() === MEMORY_AGENT_NAME ? undefined : this.#recordChat,
+        () => this.beforeModelCall(),
       ),
       this.#refusal,
     )
@@ -467,8 +468,12 @@ export class Agent extends DurableObject<AgentEnv> {
     assertExecutionPermission(toolSettings(this.ctx.storage))
   }
 
+  protected async beforeModelCall(): Promise<void> {}
+
+  protected async beforeToolCall(_toolName: string): Promise<void> {}
+
   #permissions(): PermissionDeps {
-    return createPermissionDeps({
+    const deps = createPermissionDeps({
       env: this.env,
       storage: this.ctx.storage,
       agentId: () => this.#agentId(),
@@ -478,6 +483,7 @@ export class Agent extends DurableObject<AgentEnv> {
       recordChat: this.#recordChat,
       toolSettings: () => this.#toolSettings(),
     })
+    return { ...deps, beforeTool: (toolName) => this.beforeToolCall(toolName) }
   }
 
   protected harness(): Promise<Harness> {

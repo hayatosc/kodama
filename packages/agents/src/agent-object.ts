@@ -80,6 +80,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#agent
   }
 
+  #requireRuntime(): Agent {
+    if (this.#agent !== undefined) return this.#agent
+    if (this.#work !== undefined) return this.#work
+    throw new Error('object_role_mismatch: runtime command on non-agent object')
+  }
+
   #requireWorkspace(): WorkspaceObject {
     if (this.#workspace === undefined) {
       throw new Error('object_role_mismatch: workspace command on agent object')
@@ -276,13 +282,13 @@ export class AgentObject extends DurableObject<AgentEnv> {
   }
 
   usageSince(...args: Parameters<Agent['usageSince']>): ReturnType<Agent['usageSince']> {
-    return this.#requireAgent().usageSince(...args)
+    return this.#requireRuntime().usageSince(...args)
   }
 
   acknowledgeUsage(
     ...args: Parameters<Agent['acknowledgeUsage']>
   ): ReturnType<Agent['acknowledgeUsage']> {
-    return this.#requireAgent().acknowledgeUsage(...args)
+    return this.#requireRuntime().acknowledgeUsage(...args)
   }
 
   scheduledTasks(

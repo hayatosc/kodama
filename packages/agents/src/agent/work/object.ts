@@ -5,10 +5,11 @@ import { currentConfig } from '../../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
 import { readWork } from '../../control-plane/workflows/work.service.ts'
 import { getWork, updateWorkStatus } from '../../control-plane/work.repository.ts'
+import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectAgentId, workObjectWorkId } from '../../lib/work-object-name.ts'
-import { appliedSettings, appliedVersion } from '../runtime/config-apply.ts'
+import { appliedSettings } from '../runtime/config-apply.ts'
 import type { WorkView } from '../../protocol.ts'
 
 export class WorkObject extends Agent {
@@ -70,6 +71,46 @@ export class WorkObject extends Agent {
   }
 
   protected override async reportAppliedConfig(): Promise<void> {}
+
+  async #assertAuthority(): Promise<void> {
+    const name = this.ctx.id.name
+    if (name === undefined) throw new Error('Work objects are addressed by name')
+    const workId = workObjectWorkId(name)
+    const agentId = workObjectAgentId(name)
+    const call = this.#call()
+    const work = await getWork(call.db, workId)
+    if (work === undefined || work.assigneeAgentId !== agentId) throw new Error('work_unauthorized')
+    const agent = await findAgentById(call.db, agentId)
+    if (
+      agent === undefined ||
+      agent.kind !== 'working' ||
+      agent.status !== 'active' ||
+      agent.currentVersion !== agent.appliedVersion
+    ) {
+      throw new Error('work_unauthorized')
+    }
+    const source = await this.env.AGENTS.getByName(
+      workspaceObjectName(work.workspaceId),
+    ).workspaceWorkSource({ messageId: work.sourceMessageId })
+    if (
+      source === undefined ||
+      source.status !== 'active' ||
+      !source.memberIds.includes(agentId) ||
+      (source.memberGenerations[agentId] ?? 1) !== work.memberGeneration ||
+      source.message.actorKind !== 'operator' ||
+      source.message.content !== work.sourceContent
+    ) {
+      throw new Error('work_unauthorized')
+    }
+  }
+
+  protected override beforeModelCall(): Promise<void> {
+    return this.#assertAuthority()
+  }
+
+  protected override beforeToolCall(_toolName: string): Promise<void> {
+    return this.#assertAuthority()
+  }
 
   async readWork(workspaceId: string, workId: string): Promise<WorkView> {
     const name = this.ctx.id.name
@@ -140,10 +181,9 @@ export class WorkObject extends Agent {
       ),
     )
     const targetSettings = { ...config.settings, tools, toolPolicy }
-    const nextVersion = Math.max(config.version, (await appliedVersion(this.ctx.storage)) + 1)
     const applied = await this.applyConfig({
       agentId,
-      version: nextVersion,
+      version: config.version,
       settings: targetSettings,
     })
     const staleMatches =
@@ -184,6 +224,7 @@ export class WorkObject extends Agent {
         sourceMessageId: work.sourceMessageId,
         assigneeAgentId: work.assigneeAgentId,
       })
+      await this.onAlarm('inbox')
       const current = await getWork(db, workId)
       if (current === undefined) throw new TypeError(`Unknown work: ${workId}`)
       if (current.submissionId === submission.id) return current
@@ -209,6 +250,10 @@ export class WorkObject extends Agent {
     }
     const final = await getWork(db, workId)
     if (final === undefined) throw new TypeError(`Unknown work: ${workId}`)
-    return final
+    return {
+      ...final,
+      workspaceStatus: source.status,
+      workspaceLink: `/workspaces/${work.workspaceId}`,
+    }
   }
 }

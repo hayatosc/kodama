@@ -52,12 +52,14 @@ export function usageModels(
   fatal: () => never,
   openaiBaseUrl?: string,
   recordChat?: RecordChat,
+  guard?: () => Promise<void>,
 ): Models {
   const recorded: Models = Object.create(models)
   recorded.streamSimple = (model, context, options) => {
     const output = createAssistantMessageEventStream()
     void (async () => {
       const source = await attribution()
+      await guard?.()
       const seq = startUsage(local, source, model)
       const startedAt = Date.now()
       const trace = { usageSeq: seq, provider: model.provider, model: model.id }

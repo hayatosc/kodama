@@ -1265,6 +1265,8 @@ export interface WorkView {
   context: string
   inputIds: string[]
   status: WorkStatus
+  workspaceStatus?: WorkspaceStatus
+  workspaceLink?: string
   submissionId?: number
   error?: string
   revision: number

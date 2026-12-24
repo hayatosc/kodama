@@ -53,6 +53,7 @@ export interface PermissionDeps {
   archivedEntry?: MutationResume['archivedEntry']
   configVersion?: () => number
   toolDigest?: string
+  beforeTool?: (toolName: string) => Promise<void>
   automaticMcpWrite?: (args: unknown) => Promise<boolean>
   precheck?: (
     toolName: string,
@@ -294,6 +295,8 @@ export function wrapToolWithPermissions(
       const policy = applied?.toolPolicy?.[tool.name] ?? defaultToolPolicy(tool.name)
       const refusal = toolRefusal(applied, tool.name, 'working')
       if (refusal) throw new Error(refusal)
+      await deps.beforeTool?.(tool.name)
+      signal?.throwIfAborted()
       let automaticMcpWrite = false
       const run = (approved: boolean, overrides?: CreateAgentOverrides, consume?: () => void) =>
         execution.run(

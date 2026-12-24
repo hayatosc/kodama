@@ -290,4 +290,36 @@ describe('independent work runtime', () => {
     expect(work.status).toBe('failed')
     expect(work.error).toBe('work_agent_unavailable')
   })
+
+  it('stops returning work content after the assignee leaves the room', async () => {
+    const research = await newAgentId()
+    const other = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '退会確認',
+      instructions: '',
+      memberIds: [research, other],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '退会前の作業',
+    })
+    const work = await exports.default.startWork({
+      requestId: 'leave-work',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: '退会',
+      context: '退会確認',
+    })
+    expect(work.workspaceStatus).toBe('active')
+    expect(work.workspaceLink).toBe(`/workspaces/${workspace.workspaceId}`)
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: uuidv7(),
+      memberIds: [other],
+    })
+    await expect(
+      Promise.resolve(exports.default.readWork(workspace.workspaceId, work.workId)),
+    ).rejects.toThrow('Unknown work')
+  })
 })
