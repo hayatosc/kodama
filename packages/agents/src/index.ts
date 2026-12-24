@@ -39,6 +39,7 @@ import type {
   NotificationRead,
   ResolveDeferredCallRequest,
   ResolveDeferredCallResponse,
+  SetMainAgentRequest,
   SendMessageRequest,
   SendMessageResponse,
   SubmissionResponse,
@@ -497,7 +498,7 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     return flows.mainAgent(this.#call())
   }
 
-  async setMainAgent(request: { agentId: string; expectedAgentId?: string }) {
+  async setMainAgent(request: SetMainAgentRequest) {
     return flows.reassignMainAgent(this.#call(), parseInput(SetMainAgentSchema, request))
   }
 
