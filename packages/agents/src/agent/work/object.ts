@@ -72,7 +72,12 @@ export class WorkObject extends Agent {
   protected override workExtensionAllowlist(): ReadonlySet<string> | undefined {
     const stored = this.ctx.storage.kv.get<string>('work:allowedTools')
     if (stored === undefined) return WORK_ALLOWED_TOOLS
-    return new Set(JSON.parse(stored) as string[])
+    const parsed: unknown = JSON.parse(stored)
+    return new Set(
+      Array.isArray(parsed)
+        ? parsed.filter((item): item is string => typeof item === 'string')
+        : [],
+    )
   }
 
   protected override archiveAllowed(): boolean {
