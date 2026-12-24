@@ -114,7 +114,7 @@
   }
 
   watch(
-    () => Streamdown === undefined && hasProse,
+    () => Streamdown === undefined && (hasProse || !live.loaded),
     (needed) => {
       if (needed) void loadFormatting()
     },
@@ -254,7 +254,7 @@
   class="flex flex-col gap-3"
 >
   {#if !live.loaded}
-    <div role="status" class="flex flex-col gap-3">
+    <div role="status" class="visible flex flex-col gap-3">
       <span class="sr-only">会話を読み込んでいます</span>
       <Skeleton class="ms-auto h-10 w-2/5 rounded-3xl" />
       <Skeleton class="h-16 w-3/5 max-w-message rounded-2xl" />
