@@ -968,7 +968,7 @@ describe('workspace room state', () => {
       turns: [],
       readPosition: 0,
     }
-    workspaceHistory.mockReturnValueOnce({ refresh: () => pending.promise, current: undefined })
+    workspaceHistory.mockReturnValueOnce({ refresh: () => pending.promise, current: oldPage })
     const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
     const otherId = '019abf00-0000-7000-8000-000000000031'
     room.select(workspaceId)
@@ -1035,7 +1035,6 @@ describe('workspace room state', () => {
         readPosition: 50,
       }),
     )
-    workspaceHistory.mockReturnValueOnce({ refresh: vi.fn(async () => {}), current: oldPage })
     pending.resolve()
     await loading
     expect(room.messages.map((message) => message.content)).toEqual(['Fresh A'])

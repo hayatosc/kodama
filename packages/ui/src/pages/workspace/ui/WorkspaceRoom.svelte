@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { WORKSPACE_MENTION_LIMIT } from '@kodama/agents/protocol'
   import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
@@ -416,7 +417,9 @@
   }
 
   function toggleMention(agentId: string): void {
-    const selected = room.mentions(workspaceId).includes(agentId)
+    const current = room.mentions(workspaceId)
+    const selected = current.includes(agentId)
+    if (!selected && current.length >= WORKSPACE_MENTION_LIMIT) return
     if (!selected) {
       everyoneEpoch = null
       room.setReplyTarget(workspaceId, undefined)
@@ -1057,7 +1060,11 @@
                         ? 'border-primary bg-primary text-primary-foreground'
                         : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
                     )}
-                    disabled={member.status !== 'active'}
+                    disabled={
+                      member.status !== 'active' ||
+                      (!room.mentions(workspaceId).includes(member.agentId) &&
+                        room.mentions(workspaceId).length >= WORKSPACE_MENTION_LIMIT)
+                    }
                     onclick={() => toggleMention(member.agentId)}
                   >
                     <AgentAvatar {...info.look} size={20} badge={false} />
