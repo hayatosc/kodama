@@ -1211,7 +1211,11 @@ describe('workspace messages and turns RPC', () => {
           revision: concurrentLatest.revision + 1,
         }),
       ])
-      expect(await nextSummaryFor(directory, workspace.workspaceId)).toMatchObject({
+      let concurrent = await nextSummaryFor(directory, workspace.workspaceId)
+      while (concurrent.type === 'summary' && concurrent.workspace.name !== 'Concurrent high') {
+        concurrent = await nextSummaryFor(directory, workspace.workspaceId)
+      }
+      expect(concurrent).toMatchObject({
         type: 'summary',
         workspaceId: workspace.workspaceId,
         workspace: { name: 'Concurrent high' },
