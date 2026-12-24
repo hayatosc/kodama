@@ -484,4 +484,54 @@ describe('workspace operator memories', () => {
       }),
     ).toEqual({ status: 'conflict', reason: 'request_conflict' })
   })
+
+  it('opens a short DM-origin source quote only for current members', async () => {
+    const research = await newAgentId()
+    const reviewer = await newAgentId()
+    await exports.default.sendMessage(research, {
+      requestId: 'operator-dm-source-send',
+      content: 'DM source message for the operator quote.',
+    })
+    const page = await env.AGENTS.getByName(research).readEntries({ after: 0, limit: 20 })
+    const entry = page.entries.find((item) => item.text.includes('DM source message'))
+    if (entry === undefined) throw new Error('Missing DM entry')
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'operator-dm-source-create',
+      name: 'DM Source Room',
+      memberIds: [research, reviewer],
+    })
+    const db = memoryDb(env.MEMORY_DB)
+    const written = await applyOperation(
+      db,
+      { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope(`agent:${research}`),
+          kind: 'instruction',
+          content: 'DM learned preference',
+          origin: 'extraction',
+          sourceKind: 'agent',
+          sourceAgentId: research,
+          sourceEntries: { from: entry.id, to: entry.id },
+          observedAt: Date.now(),
+        },
+      },
+    )
+    if (written.status !== 'applied') throw new Error('seed failed')
+    const opened = await exports.default.openWorkspaceMemorySource(workspace.workspaceId, {
+      memoryId: written.recordId,
+    })
+    expect(opened.available).toBe(true)
+    expect(opened.quote).toContain('DM source message')
+    expect(opened.conversationName).toContain('とのDM')
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'operator-dm-source-remove',
+      memberIds: [reviewer],
+    })
+    const removed = await exports.default.openWorkspaceMemorySource(workspace.workspaceId, {
+      memoryId: written.recordId,
+    })
+    expect(removed).toEqual({ available: false })
+  })
 })

@@ -76,7 +76,7 @@
     turns.filter((turn) => turn.state === 'pending' || turn.state === 'running'),
   )
   const archived = $derived(workspace?.status === 'archived')
-  const memoriesQuery = $derived(workspaceMemories(workspaceId))
+  const memoriesQuery = $derived(workspaceMemories({ workspaceId }))
   const memoryList = $derived(memoriesQuery.current?.memories ?? [])
   const memoryScopeOptions = $derived([
     ...new Map(
@@ -99,11 +99,38 @@
   let sourceOpen = $state<string | undefined>(undefined)
   let sourceLoading = $state(false)
   let sourceQuote = $state<string | undefined>(undefined)
+  let sourceConversationName = $state<string | undefined>(undefined)
   let sourceError = $state<string | undefined>(undefined)
+  const unavailableSources = new SvelteSet<string>()
   let sourceRequest = 0
   let confirmDeleteMemory = $state<string | undefined>(undefined)
   const memoryDisplay = $derived([...memoryList, ...memoryMore])
   const memoryBusy = $derived(memorySaving || memoryLoadingMore)
+
+  function resetMemoryDialog(): void {
+    sourceRequest += 1
+    sourceOpen = undefined
+    sourceQuote = undefined
+    sourceConversationName = undefined
+    sourceError = undefined
+    sourceLoading = false
+    editingMemory = undefined
+    confirmDeleteMemory = undefined
+  }
+
+  watch(
+    () => memoryOpen,
+    (open) => {
+      if (!open) queueMicrotask(() => resetMemoryDialog())
+    },
+  )
+
+  watch(
+    () => archived,
+    (value) => {
+      if (value) queueMicrotask(() => (memoryOpen = false))
+    },
+  )
 
   function memoryScopeLabel(memory: WorkspaceMemoryView): string {
     if (memory.scopeKind === 'workspace') return 'このルーム'
@@ -128,6 +155,10 @@
 
   function memorySourceLabel(memory: WorkspaceMemoryView): string {
     if (!memory.source.available) return '出典は現在利用できません'
+    if (memory.source.kind === 'agent') {
+      const owner = memberMap.get(memory.source.id)?.displayName ?? '元メンバー'
+      return `出典・${owner} とのDM`
+    }
     const entries = memory.source.entries
       ? `・発言 #${memory.source.entries.from}${memory.source.entries.to === memory.source.entries.from ? '' : `–#${memory.source.entries.to}`}`
       : ''
@@ -195,12 +226,14 @@
     if (sourceOpen === memory.memoryId) {
       sourceOpen = undefined
       sourceQuote = undefined
+      sourceConversationName = undefined
       sourceError = undefined
       sourceLoading = false
       return
     }
     sourceOpen = memory.memoryId
     sourceQuote = undefined
+    sourceConversationName = undefined
     sourceError = undefined
     sourceLoading = true
     try {
@@ -208,8 +241,11 @@
       if (sourceRequest !== request || sourceOpen !== memory.memoryId) return
       if (result.available && result.quote !== undefined) {
         sourceQuote = result.quote
+        sourceConversationName = result.conversationName
       } else {
-        sourceError = '出典は現在利用できません。'
+        unavailableSources.add(memory.memoryId)
+        sourceOpen = undefined
+        sourceQuote = undefined
       }
     } catch (error) {
       if (sourceRequest !== request || sourceOpen !== memory.memoryId) return
@@ -500,7 +536,6 @@
   async function send(forcedMention?: string): Promise<void> {
     const id = workspaceId
     if (sending || archived || room.workspaceId !== id) return
-    await Promise.allSettled(participationQueues.values())
     const content = draft.trim()
     if (content.length === 0) return
     const replyTarget = room.replyTarget(id)
@@ -536,9 +571,12 @@
     const replyToMessageId = mentions.length > 0 ? undefined : replyTarget?.messageId
     const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
     const routeEpoch = room.snapshotEpoch
+    const pendingQueues = [...participationQueues.values()]
     sending = true
     pickerOpen = false
     try {
+      await Promise.allSettled(pendingQueues)
+      if (room.workspaceId !== id) return
       const result = await sendWorkspaceMessage({
         workspaceId: id,
         requestId,
@@ -866,6 +904,7 @@
               variant="ghost"
               size="sm"
               class="h-7 rounded-full px-2 text-xs text-muted-foreground"
+              disabled={archived}
               onclick={() => void openMemoryPanel()}
             >
               メモリ
@@ -1446,9 +1485,10 @@
             <p class="text-sm">{memory.content}</p>
             <p class="text-xs text-muted-foreground">{memorySourceLabel(memory)}</p>
             {#if
-              memory.source.kind === 'workspace' &&
+              (memory.source.kind === 'workspace' || memory.source.kind === 'agent') &&
               memory.source.entries !== undefined &&
-              memory.source.available
+              memory.source.available &&
+              !unavailableSources.has(memory.memoryId)
             }
               <div class="flex flex-col gap-1">
                 <Button
@@ -1466,6 +1506,9 @@
                   {:else if sourceError !== undefined}
                     <p class="text-xs text-muted-foreground">{sourceError}</p>
                   {:else if sourceQuote !== undefined}
+                    {#if sourceConversationName !== undefined}
+                      <p class="text-xs text-muted-foreground">{sourceConversationName}</p>
+                    {/if}
                     <p class="rounded-md bg-muted p-2 text-xs">「{sourceQuote}」</p>
                   {/if}
                 {/if}

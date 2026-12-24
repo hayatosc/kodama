@@ -859,6 +859,7 @@ export interface WorkspaceMemorySourceOpen {
 export interface WorkspaceMemorySourceOpenResult {
   available: boolean
   quote?: string
+  conversationName?: string
   seq?: number
   messageId?: string
 }

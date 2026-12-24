@@ -1,6 +1,8 @@
 import { sha256Hex } from '../lib/hash.ts'
 import type { AgentEnv } from '../env.ts'
 import { workspaceObjectName } from '../lib/workspace-object-name.ts'
+import { managementDb } from '../control-plane/db.ts'
+import { findAgentById } from '../control-plane/registry.repository.ts'
 import { parseEnum } from '../lib/reylo.ts'
 import {
   RECORD_KINDS,
@@ -431,13 +433,42 @@ export async function openWorkspaceMemorySource(
   const record = await findMemoryRecordById(db, memoryId)
   if (record === undefined || record.status !== 'active') return unavailable
   if (!context.scopes.includes(parseScope(record.scope))) return unavailable
-  if (
-    (record.sourceKind ?? 'agent') !== 'workspace' ||
-    record.sourceEntryFrom === null ||
-    record.sourceEntryTo === null
-  ) {
-    return unavailable
+  if (record.sourceEntryFrom === null || record.sourceEntryTo === null) return unavailable
+  if ((record.sourceKind ?? 'agent') === 'agent') {
+    if (record.scope !== `agent:${record.sourceAgentId}`) return unavailable
+    if (!context.memberIds.includes(record.sourceAgentId)) return unavailable
+    const agent = await findAgentById(managementDb(env.MANAGEMENT_DB), record.sourceAgentId)
+    if (
+      agent === undefined ||
+      agent.kind !== 'working' ||
+      !['active', 'pausing', 'paused', 'archived'].includes(agent.status)
+    ) {
+      return unavailable
+    }
+    const page = await env.AGENTS.getByName(agent.objectName)
+      .readEntries({
+        after: Math.max(0, record.sourceEntryFrom - 1),
+        limit: 1,
+        throughEntry: record.sourceEntryTo,
+      })
+      .catch(() => undefined)
+    const entry = page?.entries.find((item) => item.id === record.sourceEntryFrom)
+    if (entry === undefined || entry.text.trim().length === 0) return unavailable
+    const currentState = await stub.workspaceState().catch(() => undefined)
+    if (
+      currentState === undefined ||
+      currentState.status !== 'active' ||
+      !currentState.memberIds.includes(record.sourceAgentId)
+    ) {
+      return unavailable
+    }
+    return {
+      available: true,
+      quote: entry.text.trim().slice(0, 200),
+      conversationName: `${agent.displayName} とのDM`,
+    }
   }
+  if ((record.sourceKind ?? 'agent') !== 'workspace') return unavailable
   const sourceStub = workspaceStub(env, record.sourceAgentId)
   const sourceState = await sourceStub.workspaceState().catch(() => undefined)
   if (sourceState === undefined || sourceState.status !== 'active') return unavailable
