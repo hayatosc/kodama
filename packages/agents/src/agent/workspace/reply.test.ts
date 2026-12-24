@@ -95,12 +95,19 @@ describe('workspace short replies', () => {
   it('keeps a long trigger ahead of peer replies within the transcript budget', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
+    await updateSettings(first, { systemPrompt: 'FIRST_AGENT_MARKER' })
     await updateSettings(second, { systemPrompt: 'PEER_AGENT_MARKER' })
     const bodies: string[] = []
+    let firstAttempts = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       const body = requestBody(init)
       bodies.push(body)
-      return textResponse(body.includes('PEER_AGENT_MARKER') ? 'Peer budget answer' : 'Answer')
+      if (body.includes('FIRST_AGENT_MARKER')) {
+        firstAttempts += 1
+        if (firstAttempts === 1) throw new Error('first attempt fails')
+        return textResponse('Answer')
+      }
+      return textResponse('Peer budget answer')
     })
     const workspace = await exports.default.createWorkspace({
       requestId: 'trigger-budget-create',
@@ -118,15 +125,23 @@ describe('workspace short replies', () => {
     const firstTurn = sent.turns.find((turn) => turn.agentId === first)
     const peerTurn = sent.turns.find((turn) => turn.agentId === second)
     if (firstTurn === undefined || peerTurn === undefined) throw new Error('Missing turns')
-    await exports.default.stopWorkspace(workspace.workspaceId, { turnId: firstTurn.turnId })
+    await waitForTurn(workspace.workspaceId, firstTurn.turnId, 'failed')
     await waitForTurn(workspace.workspaceId, peerTurn.turnId, 'completed')
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.messages.some((message) => message.content === 'Peer budget answer')).toBe(true)
+    const beforeRetry = bodies.length
     const retried = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
       requestId: 'trigger-budget-retry',
       turnId: firstTurn.turnId,
     })
     await waitForTurn(workspace.workspaceId, retried.turn.turnId, 'completed')
-    const triggerBody = bodies.find((body) => body.includes('LONGTRIGGEREND'))
-    if (triggerBody === undefined) throw new Error('Missing trigger request')
+    const retryBodies = bodies
+      .slice(beforeRetry)
+      .filter((body) => body.includes('FIRST_AGENT_MARKER'))
+    expect(retryBodies).toHaveLength(1)
+    const triggerBody = retryBodies[0]
+    if (triggerBody === undefined) throw new Error('Missing retry request')
+    expect(triggerBody).toContain('LONGTRIGGEREND')
     expect(triggerBody).toContain('A'.repeat(15_980))
     expect(triggerBody).not.toContain('Peer budget answer')
   })
