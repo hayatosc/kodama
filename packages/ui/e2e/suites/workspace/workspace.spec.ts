@@ -515,6 +515,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(dialog.getByText(/「この比較では企業向け専用製品/)).toBeVisible({
       timeout: 30_000,
     })
+    await page.screenshot({ path: test.info().outputPath('memory-source.png') })
     await dialog.getByRole('button', { name: '出典を閉じる' }).click()
     await dialog.getByRole('button', { name: '編集' }).click()
     await dialog.getByLabel('メモリの内容').fill('比較では企業向け専用製品を除外する。')
