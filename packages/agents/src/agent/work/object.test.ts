@@ -767,4 +767,38 @@ describe('independent work runtime', () => {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }
   }, 30_000)
+
+  it('reports incomplete usage after the first 20-work sweep and clears it on the next sweep', async () => {
+    const research = await readyAgent()
+    const now = Date.now()
+    for (let index = 0; index < 21; index++) {
+      const workId = uuidv7()
+      await insertWork(management, {
+        workId,
+        workspaceId: uuidv7(),
+        sourceAgentId: research,
+        sourceMessageId: `source-${index}`,
+        sourceRequestId: `sweep-${index}`,
+        assigneeAgentId: research,
+        title: `sweep ${index}`,
+        context: 'sweep check',
+        sourceContent: 'sweep source',
+        workspaceRevision: 1,
+        memberGeneration: 1,
+        inputIds: [],
+        status: 'completed',
+        revision: 1,
+        createdAt: now + index,
+        updatedAt: now + index,
+      })
+    }
+    const call = credentialCall()
+    await aggregateUsage(call)
+    const day = new Date(Date.now()).toISOString().slice(0, 10)
+    const next = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    const query = { from: day, to: next, groupBy: 'day' as const }
+    expect((await exports.default.usage(query)).freshness.incomplete).toBe(true)
+    await aggregateUsage(call)
+    expect((await exports.default.usage(query)).freshness.incomplete).toBe(false)
+  }, 60_000)
 })

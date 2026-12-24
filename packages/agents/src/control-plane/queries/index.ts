@@ -25,7 +25,6 @@ import getHandoff from './get_handoff.sql'
 import updateWorkStatus from './update_work_status.sql'
 import getWorkByRequest from './get_work_by_request.sql'
 import getWork from './get_work.sql'
-import listWorkIdsByAssignee from './list_work_ids_by_assignee.sql'
 import insertWork from './insert_work.sql'
 import deleteWork from './delete_work.sql'
 import listWorkIdsByAssigneePage from './list_work_ids_by_assignee_page.sql'
@@ -132,7 +131,6 @@ export const queries = {
   insertWork,
   deleteWork,
   listWorkIdsByAssigneePage,
-  listWorkIdsByAssignee,
   countWorkspacesByName,
   insertWorkspace,
   listWorkspaces,
