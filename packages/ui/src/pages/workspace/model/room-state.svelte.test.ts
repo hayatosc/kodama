@@ -614,7 +614,7 @@ describe('workspace room state', () => {
       snapshot({
         type: 'snapshot',
         workspaceId,
-        workspace: { ...workspace, lastMessageSeq: 100, readPosition: 100 },
+        workspace: { ...workspace, lastMessageSeq: 100 },
         messages: [
           {
             seq: 100,
