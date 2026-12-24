@@ -88,6 +88,8 @@ export async function readExtractionEntries(
     ? complete > start
       ? await pageMemories(
           memoryDb(deps.env.MEMORY_DB),
+          [workspaceScope(sourceId)],
+          'workspace',
           sourceId,
           [workspaceScope(sourceId)],
           start,
@@ -98,6 +100,8 @@ export async function readExtractionEntries(
     : config
       ? await pageMemories(
           memoryDb(deps.env.MEMORY_DB),
+          [`agent:${sourceId}`],
+          'agent',
           sourceId,
           readableScopes(sourceId, config.sharedSpaces),
           start,
