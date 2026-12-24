@@ -479,6 +479,7 @@ export interface WorkspaceMessageView {
   requestId: string
   actor: WorkspaceMessageActor
   content: string
+  context?: string
   mentions: string[]
   everyone?: boolean
   replyToMessageId?: string
@@ -510,6 +511,7 @@ export interface WorkspaceTurnView {
 export interface WorkspaceSendRequest {
   requestId: string
   content: string
+  context?: string
   mentions?: string[]
   everyone?: boolean
   replyToMessageId?: string
@@ -1172,6 +1174,7 @@ export interface HandoffView {
   sourceAgentId: string
   sourceRequestId: string
   sourceSubmissionIds: string[]
+  sourceLink?: string
   mainAgentId: string
   mainGeneration: number
   candidateWorkspaceIds: string[]

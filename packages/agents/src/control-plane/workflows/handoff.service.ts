@@ -14,13 +14,14 @@ import { activeMainAgent } from '../main-agent.repository.ts'
 import { listRegistryAgentsByIds } from '../registry.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
 import {
+  countOtherWorkspacesByName,
   getHandoff,
   insertHandoff,
   listHandoffsBySource,
   updateHandoff,
   type HandoffRecord,
 } from '../handoff.repository.ts'
-import { createWorkspace, sendWorkspaceMessage } from './workspaces.service.ts'
+import { createWorkspace, getWorkspace, sendWorkspaceMessage } from './workspaces.service.ts'
 
 export interface HandoffAuthority {
   sourceAgentId: string
@@ -38,6 +39,7 @@ function viewOf(record: HandoffRecord): HandoffView {
     sourceAgentId: record.sourceAgentId,
     sourceRequestId: record.sourceRequestId,
     sourceSubmissionIds: record.sourceSubmissionIds,
+    sourceLink: `/?agent=${record.sourceAgentId}&request=${record.sourceRequestId}`,
     mainAgentId: record.mainAgentId,
     mainGeneration: record.mainGeneration,
     candidateWorkspaceIds: record.candidateWorkspaceIds,
@@ -97,13 +99,13 @@ async function eligibleMemberIds(
 }
 
 async function validatedCandidates(
-  db: ManagementDb,
+  call: ManagementCall,
   workspaceIds: readonly string[],
 ): Promise<string[]> {
   const unique = [...new Set(workspaceIds)]
   for (const id of unique) {
-    const row = await findWorkspaceById(db, id)
-    if (row === undefined || row.status !== 'active') {
+    const view = await getWorkspace(call, id).catch(() => undefined)
+    if (view === undefined || view.status !== 'active') {
       throw new TypeError(`handoff_destination_unavailable: ${id}`)
     }
   }
@@ -143,27 +145,32 @@ function explicitDirective(
 async function revalidateNewWorkspace(
   db: ManagementDb,
   newWorkspace: HandoffNewWorkspace,
-  _mainAgentId: string,
+  mainAgentId: string,
 ): Promise<HandoffNewWorkspace> {
   return {
     ...newWorkspace,
-    memberIds: await eligibleMemberIds(db, newWorkspace.memberIds),
+    memberIds: await eligibleMemberIds(db, [...new Set([mainAgentId, ...newWorkspace.memberIds])]),
   }
 }
 
 async function validateRecord(call: ManagementCall, record: HandoffRecord): Promise<HandoffRecord> {
-  const candidateWorkspaceIds = await validatedCandidates(call.db, record.candidateWorkspaceIds)
-  if (
-    record.selectedWorkspaceId !== undefined &&
-    !candidateWorkspaceIds.includes(record.selectedWorkspaceId)
-  ) {
+  if (record.newWorkspace !== undefined) {
+    return {
+      ...record,
+      newWorkspace: await revalidateNewWorkspace(call.db, record.newWorkspace, record.mainAgentId),
+    }
+  }
+  if (record.selectedWorkspaceId !== undefined) {
+    if (!record.candidateWorkspaceIds.includes(record.selectedWorkspaceId)) {
+      throw new TypeError('handoff_destination_required')
+    }
+    await validatedCandidates(call, [record.selectedWorkspaceId])
+  } else if (record.candidateWorkspaceIds.length === 1) {
+    await validatedCandidates(call, record.candidateWorkspaceIds)
+  } else {
     throw new TypeError('handoff_destination_required')
   }
-  const newWorkspace =
-    record.newWorkspace === undefined
-      ? undefined
-      : await revalidateNewWorkspace(call.db, record.newWorkspace, record.mainAgentId)
-  return { ...record, candidateWorkspaceIds, newWorkspace }
+  return record
 }
 
 export async function proposeHandoff(
@@ -207,7 +214,7 @@ export async function proposeHandoff(
     sourceSubmissionIds: authority.sourceSubmissionIds,
     mainAgentId: authority.mainAgentId,
     mainGeneration: authority.mainGeneration,
-    candidateWorkspaceIds: await validatedCandidates(call.db, candidateIds),
+    candidateWorkspaceIds: await validatedCandidates(call, candidateIds),
     ...(input.selectedWorkspaceId === undefined
       ? {}
       : { selectedWorkspaceId: input.selectedWorkspaceId }),
@@ -253,6 +260,15 @@ export async function updateHandoffProposal(
   if (existing.state !== 'proposed' && existing.state !== 'failed') {
     throw new Error('handoff_conflict')
   }
+  if (
+    existing.newWorkspace !== undefined &&
+    (request.workspaceIds !== undefined || request.selectedWorkspaceId !== undefined)
+  ) {
+    throw new Error('handoff_conflict')
+  }
+  if (existing.newWorkspace === undefined && request.newWorkspace !== undefined) {
+    throw new Error('handoff_conflict')
+  }
   if (existing.state === 'failed') {
     const destinationChanged =
       (request.action !== undefined && request.action !== existing.action) ||
@@ -289,7 +305,7 @@ export async function updateHandoffProposal(
     action,
     requestText,
     ...(summary === undefined ? {} : { summary }),
-    candidateWorkspaceIds: await validatedCandidates(call.db, candidateIds),
+    candidateWorkspaceIds: await validatedCandidates(call, candidateIds),
     ...(selectedWorkspaceId === undefined ? {} : { selectedWorkspaceId }),
     ...(newWorkspace === undefined
       ? {}
@@ -392,11 +408,17 @@ async function executeHandoff(
   if (options.explicitInput === true) {
     const authority = options.authority
     if (
+      destinationWorkspaceId !== undefined &&
+      destinationName !== undefined &&
+      (await countOtherWorkspacesByName(call.db, destinationName, destinationWorkspaceId)) > 0
+    ) {
+      throw new Error('handoff_confirmation_required')
+    }
+    if (
       authority === undefined ||
       authority.sourceAgentId !== record.sourceAgentId ||
       record.newWorkspace !== undefined ||
       record.summary !== undefined ||
-      (record.action === 'send' && record.requestText !== authority.sourceInputContent.trim()) ||
       !explicitDirective(
         authority.sourceInputContent,
         record.action,
@@ -474,6 +496,10 @@ async function executeHandoff(
     const sent = await sendWorkspaceMessage(call, workspaceId, {
       requestId: `handoff-send-${record.handoffKey}`,
       content: record.requestText,
+      context: [
+        ...(record.summary === undefined ? [] : [`Summary: ${record.summary}`]),
+        `Source DM: /?agent=${record.sourceAgentId}&request=${record.sourceRequestId}`,
+      ].join('\n'),
     })
     const final: HandoffRecord = {
       ...record,

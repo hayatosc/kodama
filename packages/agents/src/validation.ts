@@ -490,6 +490,7 @@ export const WorkspaceSendSchema = v.pipe(
         v.check((content) => content.trim().length > 0, contentMessage),
         v.maxLength(MESSAGE_CONTENT_MAX_LENGTH, contentMessage),
       ),
+      context: v.optional(v.pipe(v.string(), v.maxLength(4000))),
       mentions: v.optional(WorkspaceMentionsSchema),
       everyone: v.optional(v.boolean()),
       replyToMessageId: v.optional(WorkspaceMessageIdSchema),

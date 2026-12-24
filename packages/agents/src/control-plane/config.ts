@@ -73,7 +73,7 @@ export function defaultAgentConfig(env: DefaultModelEnv): AgentConfig {
 }
 
 export function legacyDefaultTools(): string[] {
-  const discovery = new Set<string>(WORKSPACE_DISCOVERY_TOOLS)
+  const discovery = new Set<string>([...WORKSPACE_DISCOVERY_TOOLS, ...HANDOFF_TOOLS])
   return [
     'current_time',
     'send_outbox',

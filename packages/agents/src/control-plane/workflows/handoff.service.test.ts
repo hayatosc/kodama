@@ -66,8 +66,32 @@ describe('workspace handoff service', () => {
     const history = await exports.default.workspaceTimeline(destinationId, {})
     expect(history.messages.map((entry) => entry.content)).toContain('次の調査をお願いします')
     expect(history.messages.map((entry) => entry.content)).not.toContain('調査依頼')
+    expect(history.messages[0]?.context).toContain('Summary: 調査依頼')
+    expect(history.messages[0]?.context).toContain(`/?agent=${main}&request=${requestId}`)
     const receipts = await exports.default.workspaceHandoffReceipts(main, requestId)
     expect(receipts.map((item) => item.handoffKey)).toContain(proposal.handoffKey)
+  })
+
+  it('sends only the body for an explicit destination directive and restores source DM context', async () => {
+    const requestId = uuidv7()
+    const proposal = await exports.default.proposeHandoff(main, requestId, {
+      action: 'send',
+      requestText: '本文だけを送る',
+      summary: '要約は別context',
+      workspaceIds: [destinationId],
+      selectedWorkspaceId: destinationId,
+    })
+    const sent = await exports.default.confirmHandoff(proposal.handoffKey, {
+      expectedRevision: proposal.revision,
+    })
+    expect(sent.state).toBe('sent')
+    const timeline = await exports.default.workspaceTimeline(destinationId, {})
+    const delivered = timeline.messages.find(
+      (message) => message.messageId === sent.resultMessageId,
+    )
+    expect(delivered?.content).toBe('本文だけを送る')
+    expect(delivered?.context).toContain('Summary: 要約は別context')
+    expect(delivered?.context).toContain(`Source DM: /?agent=${main}&request=${requestId}`)
   })
 
   it('does not overwrite an existing handoff key with a different proposal', async () => {
@@ -104,7 +128,7 @@ describe('workspace handoff service', () => {
     expect(opened.resultWorkspaceId).toBeTypeOf('string')
     expect(opened.destinationLink).toBe(`/workspaces/${opened.resultWorkspaceId ?? ''}`)
     const created = await findWorkspaceById(management, opened.resultWorkspaceId ?? '')
-    expect(created?.memberIds).toEqual([other])
+    expect(created?.memberIds.toSorted()).toEqual([main, other].toSorted())
   })
 
   it('does not auto-retry a proposed handoff', async () => {

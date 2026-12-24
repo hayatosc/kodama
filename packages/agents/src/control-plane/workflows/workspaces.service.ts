@@ -287,6 +287,7 @@ export async function sendWorkspaceMessage(
   const result = await stubOf(call, row).workspaceSend({
     requestId: request.requestId,
     content: request.content,
+    ...(request.context === undefined ? {} : { context: request.context }),
     ...(request.mentions === undefined ? {} : { mentions: request.mentions }),
     ...(request.everyone === true ? { everyone: true } : {}),
     ...(request.replyToMessageId === undefined

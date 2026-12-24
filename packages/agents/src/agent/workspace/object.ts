@@ -381,8 +381,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       const transcript = workspacePromptMessages(db, trigger.seq, trigger.messageId, 40).map(
         (message) => {
           const triggerFlag = message.messageId === trigger.messageId ? { trigger: true } : {}
+          const contextFlag = message.context === null ? {} : { context: message.context }
           if (message.actorKind === 'agent' && message.actorAgentId === started?.agentId) {
-            return { role: 'assistant' as const, content: message.content, ...triggerFlag }
+            return {
+              role: 'assistant' as const,
+              content: message.content,
+              ...contextFlag,
+              ...triggerFlag,
+            }
           }
           if (message.actorKind === 'agent') {
             return {
@@ -394,6 +400,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
                   content: message.content,
                 },
               )}`,
+              ...contextFlag,
               ...triggerFlag,
             }
           }
@@ -409,6 +416,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           return {
             role: 'user' as const,
             content: `Operator message (owner):\n${message.content}`,
+            ...contextFlag,
             ...triggerFlag,
           }
         },
@@ -1181,6 +1189,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       messageId: uuidv7(now),
       payloadHash,
       content: request.content,
+      ...(request.context === undefined ? {} : { context: request.context }),
       mentions: everyone ? [] : uniqueMentions,
       everyone,
       replyToMessageId,

@@ -146,3 +146,12 @@ export async function updateHandoff(
   }).run()
   return result.meta.changes === 1
 }
+
+export async function countOtherWorkspacesByName(
+  db: ManagementDb,
+  name: string,
+  excludeId: string,
+): Promise<number> {
+  const row = await queries.countWorkspacesByName.run(db, { name, excludeId })
+  return row.count
+}

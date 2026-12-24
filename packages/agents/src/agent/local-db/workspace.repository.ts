@@ -39,6 +39,7 @@ interface WorkspaceMessageRow {
   actorDisplayName: string | null
   actorAvatarJson: string | null
   content: string
+  context: string | null
   mentionsJson: string
   everyone: number
   silence: number
@@ -78,6 +79,7 @@ function parseMessage(row: WorkspaceMessageRow): WorkspaceMessageRecord {
     actorDisplayName: row.actorDisplayName,
     actorAvatarJson: row.actorAvatarJson,
     content: row.content,
+    context: row.context,
     mentions: parseMentions(row.mentionsJson),
     everyone: row.everyone !== 0,
     silence: row.silence !== 0,
@@ -510,6 +512,7 @@ export function sendWorkspaceMessage(
     messageId: string
     payloadHash: string
     content: string
+    context?: string
     mentions: string[]
     everyone: boolean
     silence?: boolean
@@ -552,6 +555,7 @@ export function sendWorkspaceMessage(
       actorDisplayName: null,
       actorAvatarJson: null,
       content: input.content,
+      context: input.context ?? null,
       mentionsJson: JSON.stringify(input.mentions),
       everyone: input.everyone ? 1 : 0,
       silence: input.silence === true ? 1 : 0,
@@ -897,6 +901,7 @@ export function completeWorkspaceTurn(
       actorDisplayName: input.actorDisplayName,
       actorAvatarJson: input.actorAvatarJson,
       content: input.content,
+      context: null,
       mentionsJson: '[]',
       everyone: 0,
       silence: 0,

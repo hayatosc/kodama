@@ -10,6 +10,7 @@ import { retireModel } from '../../testing/model.ts'
 import { updateAgentStatus } from '../../testing/test-db.repository.ts'
 import { defaultAgentSettings, legacyDefaultTools } from '../config.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../../lib/workspace-discovery-tools.ts'
+import { HANDOFF_TOOLS } from '../../lib/handoff-tools.ts'
 import { findAgentById } from '../registry.repository.ts'
 import { getConfig } from './agents.service.ts'
 import { migrateSettingsPage } from './settings-migration.ts'
@@ -148,7 +149,11 @@ it('migrates legacy default tools once and preserves explicit deny or deletion',
   await migrateSettingsPage(call, '', id)
   const migrated = await getConfig(call, id)
   expect(migrated.version).toBe(2)
-  expect(migrated.settings.tools).toEqual([...legacyDefaultTools(), ...WORKSPACE_DISCOVERY_TOOLS])
+  expect(migrated.settings.tools).toEqual([
+    ...legacyDefaultTools(),
+    ...WORKSPACE_DISCOVERY_TOOLS,
+    ...HANDOFF_TOOLS,
+  ])
   await migrateSettingsPage(call, '', id)
   expect((await getConfig(call, id)).version).toBe(2)
 
