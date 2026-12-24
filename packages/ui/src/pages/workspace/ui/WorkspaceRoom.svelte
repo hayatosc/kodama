@@ -71,7 +71,8 @@
   const draft = $derived(room.draft(workspaceId))
   let sending = $state(false)
   let pickerOpen = $state(false)
-  let everyone = $state(false)
+  let everyoneEpoch = $state<number | null>(null)
+  const everyone = $derived(everyoneEpoch === room.membershipEpoch && activeMembers.length > 1)
   let detailsOpen = $state(false)
   let editOpen = $state(false)
   let editName = $state('')
@@ -317,7 +318,7 @@
         })
       }
       room.setDraft(id, '')
-      everyone = false
+      everyoneEpoch = null
       pickerOpen = false
       room.setMentions(id, [])
       room.setReplyTarget(id, undefined)
@@ -386,7 +387,7 @@
   function toggleMention(agentId: string): void {
     const selected = room.mentions(workspaceId).includes(agentId)
     if (!selected) {
-      everyone = false
+      everyoneEpoch = null
       room.setReplyTarget(workspaceId, undefined)
     }
     room.toggleMention(workspaceId, agentId)
@@ -397,7 +398,7 @@
     if (current?.messageId === message.messageId) {
       room.setReplyTarget(workspaceId, undefined)
     } else {
-      everyone = false
+      everyoneEpoch = null
       room.setMentions(workspaceId, [])
       room.setReplyTarget(workspaceId, message)
     }
@@ -445,7 +446,7 @@
         ? await restoreWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
         : await archiveWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
       room.setWorkspace(updated)
-      everyone = false
+      everyoneEpoch = null
       onupdated?.()
     } catch (error) {
       toast(
@@ -983,8 +984,9 @@
                     : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
                 onclick={() => {
-                  everyone = !everyone
-                  if (everyone) {
+                  const next = !everyone
+                  everyoneEpoch = next ? room.membershipEpoch : null
+                  if (next) {
                     room.setMentions(workspaceId, [])
                     room.setReplyTarget(workspaceId, undefined)
                   }
