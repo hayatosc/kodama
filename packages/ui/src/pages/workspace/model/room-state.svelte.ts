@@ -89,6 +89,7 @@ export function createWorkspaceRoomState(
   let membershipEpoch = $state(0)
   let confirmedReadPosition = 0
   let historyGeneration = 0
+  let blockedReadSeq = 0
   let drafts = $state<Record<string, string>>({})
   let mentionMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
@@ -104,6 +105,7 @@ export function createWorkspaceRoomState(
     loadError = undefined
     membershipEpoch = 0
     confirmedReadPosition = 0
+    blockedReadSeq = 0
     historyGeneration += 1
     loadingOlder = false
   }
@@ -265,7 +267,8 @@ export function createWorkspaceRoomState(
 
   async function markRead(lastSeq: number): Promise<void> {
     const id = workspaceId
-    if (id === undefined || lastSeq <= readPosition) return
+    const generation = historyGeneration
+    if (id === undefined || lastSeq <= readPosition || lastSeq <= blockedReadSeq) return
     readPosition = lastSeq
     if (workspace !== undefined) {
       workspace = { ...workspace, unreadCount: Math.max(0, workspace.lastMessageSeq - lastSeq) }
@@ -273,9 +276,13 @@ export function createWorkspaceRoomState(
     try {
       const { markWorkspaceRead } = await loadRemote()
       await markWorkspaceRead({ workspaceId: id, lastReadSeq: lastSeq })
-      if (workspaceId === id) confirmedReadPosition = Math.max(confirmedReadPosition, lastSeq)
+      if (workspaceId === id && historyGeneration === generation) {
+        confirmedReadPosition = Math.max(confirmedReadPosition, lastSeq)
+      }
     } catch {
-      if (workspaceId !== id || readPosition !== lastSeq) return
+      if (workspaceId !== id || historyGeneration !== generation) return
+      blockedReadSeq = Math.max(blockedReadSeq, lastSeq)
+      if (readPosition !== lastSeq) return
       readPosition = confirmedReadPosition
       if (workspace !== undefined) {
         workspace = {

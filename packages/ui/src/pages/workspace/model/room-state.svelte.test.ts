@@ -774,4 +774,44 @@ describe('workspace room state', () => {
     expect(room.readPosition).toBe(0)
     expect(room.workspace?.unreadCount).toBe(2)
   })
+
+  test('does not retry a failed read receipt for the same sequence', async () => {
+    markWorkspaceRead.mockReset()
+    markWorkspaceRead.mockRejectedValueOnce(new Error('offline'))
+    markWorkspaceRead.mockResolvedValueOnce(undefined)
+    const room = loadedRoom()
+    room.applyEvent({
+      type: 'message',
+      workspaceId,
+      message: {
+        seq: 2,
+        messageId: 'm2',
+        requestId: 'r2',
+        actor: { kind: 'operator' },
+        content: 'Two',
+        mentions: [],
+        createdAt: 2,
+      },
+    })
+    await room.markRead(2)
+    expect(room.readPosition).toBe(0)
+    await room.markRead(2)
+    expect(markWorkspaceRead).toHaveBeenCalledTimes(1)
+    room.applyEvent({
+      type: 'message',
+      workspaceId,
+      message: {
+        seq: 3,
+        messageId: 'm3',
+        requestId: 'r3',
+        actor: { kind: 'operator' },
+        content: 'Three',
+        mentions: [],
+        createdAt: 3,
+      },
+    })
+    await room.markRead(3)
+    expect(markWorkspaceRead).toHaveBeenCalledTimes(2)
+    expect(room.readPosition).toBe(3)
+  })
 })
