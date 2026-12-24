@@ -36,7 +36,6 @@ function parseRow(row: {
   newWorkspaceJson: string | null
   requestText: string
   summary: string | null
-  receiptMessageId: string | null
   resultWorkspaceId: string | null
   resultMessageId: string | null
   destinationLink: string | null
@@ -63,7 +62,6 @@ function parseRow(row: {
     ...(newWorkspace === undefined ? {} : { newWorkspace }),
     requestText: row.requestText,
     ...(row.summary === null ? {} : { summary: row.summary }),
-    ...(row.receiptMessageId === null ? {} : { receiptMessageId: row.receiptMessageId }),
     ...(row.resultWorkspaceId === null ? {} : { resultWorkspaceId: row.resultWorkspaceId }),
     ...(row.resultMessageId === null ? {} : { resultMessageId: row.resultMessageId }),
     ...(row.destinationLink === null ? {} : { destinationLink: row.destinationLink }),
@@ -107,7 +105,7 @@ export async function insertHandoff(db: ManagementDb, record: HandoffRecord): Pr
       record.newWorkspace === undefined ? null : JSON.stringify(record.newWorkspace),
     requestText: record.requestText,
     summary: record.summary ?? null,
-    receiptMessageId: record.receiptMessageId ?? null,
+    receiptMessageId: null,
     resultWorkspaceId: record.resultWorkspaceId ?? null,
     resultMessageId: record.resultMessageId ?? null,
     destinationLink: record.destinationLink ?? null,
@@ -135,7 +133,7 @@ export async function updateHandoff(
       record.newWorkspace === undefined ? null : JSON.stringify(record.newWorkspace),
     requestText: record.requestText,
     summary: record.summary ?? null,
-    receiptMessageId: record.receiptMessageId ?? null,
+    receiptMessageId: null,
     resultWorkspaceId: record.resultWorkspaceId ?? null,
     resultMessageId: record.resultMessageId ?? null,
     destinationLink: record.destinationLink ?? null,

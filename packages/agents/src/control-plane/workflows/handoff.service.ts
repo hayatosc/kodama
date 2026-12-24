@@ -49,7 +49,6 @@ function viewOf(record: HandoffRecord): HandoffView {
     ...(record.newWorkspace === undefined ? {} : { newWorkspace: record.newWorkspace }),
     requestText: record.requestText,
     ...(record.summary === undefined ? {} : { summary: record.summary }),
-    ...(record.receiptMessageId === undefined ? {} : { receiptMessageId: record.receiptMessageId }),
     ...(record.resultWorkspaceId === undefined
       ? {}
       : { resultWorkspaceId: record.resultWorkspaceId }),
@@ -86,6 +85,7 @@ async function eligibleMemberIds(
   memberIds: readonly string[],
 ): Promise<string[]> {
   const unique = [...new Set(memberIds)]
+  if (unique.length > 50) throw new TypeError('handoff_too_many_members')
   const rows = await listRegistryAgentsByIds(db, unique)
   const eligible = new Set(
     rows
@@ -146,18 +146,24 @@ async function revalidateNewWorkspace(
   db: ManagementDb,
   newWorkspace: HandoffNewWorkspace,
   mainAgentId: string,
+  includeMain: boolean,
 ): Promise<HandoffNewWorkspace> {
-  return {
-    ...newWorkspace,
-    memberIds: await eligibleMemberIds(db, [...new Set([mainAgentId, ...newWorkspace.memberIds])]),
-  }
+  const memberIds = includeMain
+    ? [...new Set([mainAgentId, ...newWorkspace.memberIds])]
+    : newWorkspace.memberIds
+  return { ...newWorkspace, memberIds: await eligibleMemberIds(db, memberIds) }
 }
 
 async function validateRecord(call: ManagementCall, record: HandoffRecord): Promise<HandoffRecord> {
   if (record.newWorkspace !== undefined) {
     return {
       ...record,
-      newWorkspace: await revalidateNewWorkspace(call.db, record.newWorkspace, record.mainAgentId),
+      newWorkspace: await revalidateNewWorkspace(
+        call.db,
+        record.newWorkspace,
+        record.mainAgentId,
+        false,
+      ),
     }
   }
   if (record.selectedWorkspaceId !== undefined) {
@@ -183,12 +189,21 @@ export async function proposeHandoff(
     throw new Error('handoff_authority_lost')
   }
   const key = handoffKey(authority)
+  if (
+    input.newWorkspace !== undefined &&
+    ((input.workspaceIds?.length ?? 0) > 0 || input.selectedWorkspaceId !== undefined)
+  ) {
+    throw new TypeError('handoff_destination_required')
+  }
   const candidateIds = [...(input.workspaceIds ?? [])]
   if (
     input.selectedWorkspaceId !== undefined &&
     !candidateIds.includes(input.selectedWorkspaceId)
   ) {
     candidateIds.push(input.selectedWorkspaceId)
+  }
+  if (input.newWorkspace === undefined && (candidateIds.length < 1 || candidateIds.length > 5)) {
+    throw new TypeError('handoff_destination_required')
   }
   const newWorkspace =
     input.newWorkspace === undefined
@@ -203,8 +218,9 @@ export async function proposeHandoff(
             memberIds: input.newWorkspace.memberIds ?? [authority.mainAgentId],
           },
           authority.mainAgentId,
+          true,
         )
-  if (candidateIds.length > 5) throw new TypeError('handoff_too_many_candidates')
+  const summary = input.summary?.trim() || undefined
   const record: HandoffRecord = {
     handoffKey: key,
     state: 'proposed',
@@ -220,7 +236,7 @@ export async function proposeHandoff(
       : { selectedWorkspaceId: input.selectedWorkspaceId }),
     ...(newWorkspace === undefined ? {} : { newWorkspace }),
     requestText: input.requestText,
-    ...(input.summary === undefined ? {} : { summary: input.summary }),
+    ...(summary === undefined ? {} : { summary }),
     revision: 1,
     createdAt: call.now,
     updatedAt: call.now,
@@ -257,7 +273,7 @@ export async function updateHandoffProposal(
   const existing = await getHandoff(call.db, key)
   if (existing === undefined) throw new TypeError(`Unknown handoff: ${key}`)
   if (existing.revision !== request.expectedRevision) throw new Error('handoff_conflict')
-  if (existing.state !== 'proposed' && existing.state !== 'failed') {
+  if (existing.state !== 'proposed') {
     throw new Error('handoff_conflict')
   }
   if (
@@ -269,20 +285,10 @@ export async function updateHandoffProposal(
   if (existing.newWorkspace === undefined && request.newWorkspace !== undefined) {
     throw new Error('handoff_conflict')
   }
-  if (existing.state === 'failed') {
-    const destinationChanged =
-      (request.action !== undefined && request.action !== existing.action) ||
-      (request.workspaceIds !== undefined &&
-        JSON.stringify(request.workspaceIds) !== JSON.stringify(existing.candidateWorkspaceIds)) ||
-      (request.selectedWorkspaceId !== undefined &&
-        request.selectedWorkspaceId !== existing.selectedWorkspaceId) ||
-      (request.newWorkspace !== undefined &&
-        JSON.stringify(request.newWorkspace) !== JSON.stringify(existing.newWorkspace))
-    if (destinationChanged) throw new Error('handoff_conflict')
-  }
   const action = request.action ?? existing.action
   const requestText = request.requestText ?? existing.requestText
-  const summary = request.summary ?? existing.summary
+  const summary =
+    request.summary === undefined ? existing.summary : request.summary.trim() || undefined
   const candidateIds = request.workspaceIds ?? existing.candidateWorkspaceIds
   const selectedWorkspaceId =
     request.selectedWorkspaceId === undefined
@@ -299,6 +305,15 @@ export async function updateHandoffProposal(
           memberIds: request.newWorkspace.memberIds ??
             existing.newWorkspace?.memberIds ?? [existing.mainAgentId],
         }
+  if (newWorkspace !== undefined && candidateIds.length > 0) {
+    throw new TypeError('handoff_destination_required')
+  }
+  if (newWorkspace === undefined && (candidateIds.length < 1 || candidateIds.length > 5)) {
+    throw new TypeError('handoff_destination_required')
+  }
+  if (selectedWorkspaceId !== undefined && !candidateIds.includes(selectedWorkspaceId)) {
+    throw new TypeError('handoff_destination_required')
+  }
   const next: HandoffRecord = {
     ...existing,
     state: 'proposed',
@@ -310,7 +325,12 @@ export async function updateHandoffProposal(
     ...(newWorkspace === undefined
       ? {}
       : {
-          newWorkspace: await revalidateNewWorkspace(call.db, newWorkspace, existing.mainAgentId),
+          newWorkspace: await revalidateNewWorkspace(
+            call.db,
+            newWorkspace,
+            existing.mainAgentId,
+            false,
+          ),
         }),
     ...(existing.error === undefined ? {} : { error: undefined }),
     revision: existing.revision + 1,
@@ -404,7 +424,7 @@ async function executeHandoff(
     record.newWorkspace?.name ??
     (destinationWorkspaceId === undefined
       ? undefined
-      : (await findWorkspaceById(call.db, destinationWorkspaceId))?.name)
+      : (await getWorkspace(call, destinationWorkspaceId).catch(() => undefined))?.name)
   if (options.explicitInput === true) {
     const authority = options.authority
     if (
@@ -493,20 +513,29 @@ async function executeHandoff(
       }
       return viewOf(final)
     }
+    if (record.newWorkspace === undefined) {
+      const current = await getWorkspace(call, workspaceId).catch(() => undefined)
+      if (current === undefined || current.status !== 'active') {
+        throw new TypeError('handoff_destination_unavailable')
+      }
+      const members = await listRegistryAgentsByIds(
+        call.db,
+        current.members.map((member) => member.agentId),
+      )
+      if (!members.some((member) => member.kind === 'working' && member.status === 'active')) {
+        throw new TypeError('handoff_destination_unavailable')
+      }
+    }
     const sent = await sendWorkspaceMessage(call, workspaceId, {
       requestId: `handoff-send-${record.handoffKey}`,
       content: record.requestText,
-      context: [
-        ...(record.summary === undefined ? [] : [`Summary: ${record.summary}`]),
-        `Source DM: /?agent=${record.sourceAgentId}&request=${record.sourceRequestId}`,
-      ].join('\n'),
+      ...(record.summary === undefined ? {} : { context: `Summary: ${record.summary}` }),
     })
     const final: HandoffRecord = {
       ...record,
       state: 'sent',
       selectedWorkspaceId: destinationWorkspaceId ?? record.selectedWorkspaceId,
       resultWorkspaceId: workspaceId,
-      receiptMessageId: sent.message.messageId,
       resultMessageId: sent.message.messageId,
       destinationLink: `/workspaces/${workspaceId}?message=${sent.message.messageId}`,
       revision: record.revision + 1,

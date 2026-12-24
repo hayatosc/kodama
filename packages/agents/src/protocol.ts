@@ -1182,7 +1182,6 @@ export interface HandoffView {
   newWorkspace?: HandoffNewWorkspace
   requestText: string
   summary?: string
-  receiptMessageId?: string
   resultWorkspaceId?: string
   resultMessageId?: string
   destinationLink?: string

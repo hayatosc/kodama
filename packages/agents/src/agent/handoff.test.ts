@@ -84,7 +84,7 @@ describe('workspace handoff tools', () => {
     const timeline = await exports.default.workspaceTimeline(workspaceId, {})
     const delivered = timeline.messages.filter((message) => message.content === '本文だけ')
     expect(delivered).toHaveLength(1)
-    expect(delivered[0]?.context).toContain('Source DM:')
+    expect(delivered[0]?.context).toBeUndefined()
   })
 
   it('proposes and confirms open through the main operator DM tool loop with explicit input', async () => {
@@ -126,48 +126,5 @@ describe('workspace handoff tools', () => {
     if (confirmedRaw === undefined) throw new Error('Missing confirm output')
     const confirmed = v.parse(HandoffSchema, JSON.parse(confirmedRaw))
     expect(confirmed.state).toBe('opened')
-  })
-
-  it('sends only the body from an explicit destination directive through the tool loop', async () => {
-    vi.mocked(fetch).mockImplementationOnce(async () =>
-      toolCallResponse({
-        name: 'propose_handoff',
-        arguments: {
-          action: 'send',
-          requestText: '調査を再開して',
-          workspaceIds: workspaceId,
-          selectedWorkspaceId: workspaceId,
-        },
-      }),
-    )
-    const proposeRequest = crypto.randomUUID()
-    await exports.default.sendMessage(main, {
-      requestId: proposeRequest,
-      content: 'ハンドオフを提案して',
-    })
-    await waitForAnswer(main, proposeRequest)
-    const proposedRaw = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
-    if (proposedRaw === undefined) throw new Error('Missing propose output')
-    const proposed = v.parse(HandoffSchema, JSON.parse(proposedRaw))
-
-    vi.mocked(fetch).mockImplementationOnce(async () =>
-      toolCallResponse({
-        name: 'confirm_handoff',
-        arguments: { handoffKey: proposed.handoffKey, expectedRevision: proposed.revision },
-      }),
-    )
-    const confirmRequest = crypto.randomUUID()
-    await exports.default.sendMessage(main, {
-      requestId: confirmRequest,
-      content: 'ハンドオフ先に送って：調査を再開して',
-    })
-    await waitForAnswer(main, confirmRequest)
-    const confirmedRaw = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
-    if (confirmedRaw === undefined) throw new Error('Missing confirm output')
-    const confirmed = v.parse(HandoffSchema, JSON.parse(confirmedRaw))
-    expect(confirmed.state).toBe('sent')
-    const history = await exports.default.workspaceTimeline(workspaceId, {})
-    expect(history.messages.map((entry) => entry.content)).toContain('調査を再開して')
-    expect(history.messages.map((entry) => entry.content)).not.toContain('ハンドオフ先に送って')
   })
 })

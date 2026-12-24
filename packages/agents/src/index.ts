@@ -83,7 +83,6 @@ import type {
   WorkspaceOverview,
   WorkspaceStatusView,
   HandoffView,
-  HandoffProposalInput,
   HandoffUpdateRequest,
   HandoffConfirmRequest,
   HandoffDismissRequest,
@@ -109,7 +108,6 @@ import { UsageQuerySchema, AuditQuerySchema } from './validation.ts'
 import type { UsageQuery, AuditQuery } from './protocol.ts'
 import { readAudit } from './control-plane/audit.service.ts'
 import { managementDb } from './control-plane/db.ts'
-import { activeMainAgent } from './control-plane/main-agent.repository.ts'
 import type { AgentUse } from './control-plane/lifecycle-rules.ts'
 import { admitAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
@@ -176,7 +174,6 @@ import {
   WorkspaceMemoryMutationSchema,
   WorkspaceMemorySourceOpenSchema,
   HandoffKeySchema,
-  HandoffProposalInputSchema,
   HandoffUpdateRequestSchema,
   HandoffConfirmRequestSchema,
   HandoffDismissRequestSchema,
@@ -626,32 +623,6 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       this.#call().db,
       parseAgentId(sourceAgentId),
       parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), sourceRequestId),
-    )
-  }
-
-  async proposeHandoff(
-    sourceAgentId: string,
-    sourceRequestId: string,
-    request: HandoffProposalInput,
-  ): Promise<HandoffView> {
-    const input = parseInput(HandoffProposalInputSchema, request)
-    const id = parseAgentId(sourceAgentId)
-    const requestId = parseInput(
-      v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
-      sourceRequestId,
-    )
-    const authority = await activeMainAgent(this.#call().db, id, this.#call().now)
-    if (authority === undefined) throw new Error('handoff_authority_lost')
-    return handoffFlows.proposeHandoff(
-      this.#call(),
-      {
-        sourceAgentId: id,
-        sourceRequestId: requestId,
-        sourceSubmissionIds: [requestId],
-        mainAgentId: authority.agentId,
-        mainGeneration: authority.generation,
-      },
-      input,
     )
   }
 

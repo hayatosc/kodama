@@ -1110,6 +1110,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const replyToMessageId = request.replyToMessageId ?? null
     const payloadHash = stableArgsJson({
       content: request.content,
+      ...(request.context === undefined ? {} : { context: request.context }),
       mentions,
       ...(everyone ? { everyone: true } : {}),
       replyToMessageId,

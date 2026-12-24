@@ -548,19 +548,24 @@ export const WorkspaceDiscoveryQuerySchema = v.strictObject({
 }) satisfies v.GenericSchema<unknown, WorkspaceDiscoveryQuery>
 
 const HandoffNewWorkspaceInputSchema = v.strictObject({
-  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
-  instructions: v.optional(v.pipe(v.string(), v.maxLength(4000))),
-  memberIds: v.optional(v.array(AgentIdSchema, 'Too many members')),
+  name: WorkspaceNameSchema,
+  instructions: v.optional(WorkspaceInstructionsSchema),
+  memberIds: v.optional(WorkspaceMemberIdsSchema),
 })
+
+const HandoffCandidateIdsSchema = v.pipe(
+  v.array(WorkspaceIdSchema),
+  v.maxLength(5, 'workspaceIds must contain at most 5 candidates'),
+)
+
+const HandoffSummarySchema = v.optional(v.pipe(v.string(), v.trim(), v.maxLength(1000)))
 
 const HandoffProposalFields = {
   action: v.picklist(['open', 'send']),
   requestText: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4000)),
-  summary: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(1000))),
-  workspaceIds: v.optional(
-    v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100)), 'Too many candidates'),
-  ),
-  selectedWorkspaceId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  summary: HandoffSummarySchema,
+  workspaceIds: v.optional(HandoffCandidateIdsSchema),
+  selectedWorkspaceId: v.optional(WorkspaceIdSchema),
   newWorkspace: v.optional(HandoffNewWorkspaceInputSchema),
 }
 
@@ -572,17 +577,15 @@ export const HandoffUpdateRequestSchema = v.strictObject({
   expectedRevision: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
   action: v.optional(v.picklist(['open', 'send'])),
   requestText: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4000))),
-  summary: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(1000))),
-  workspaceIds: v.optional(
-    v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100)), 'Too many candidates'),
-  ),
-  selectedWorkspaceId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  summary: HandoffSummarySchema,
+  workspaceIds: v.optional(HandoffCandidateIdsSchema),
+  selectedWorkspaceId: v.optional(WorkspaceIdSchema),
   newWorkspace: v.optional(HandoffNewWorkspaceInputSchema),
 }) satisfies v.GenericSchema<unknown, HandoffUpdateRequest>
 
 export const HandoffConfirmRequestSchema = v.strictObject({
   expectedRevision: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
-  selectedWorkspaceId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  selectedWorkspaceId: v.optional(WorkspaceIdSchema),
   explicitInput: v.optional(v.boolean()),
 }) satisfies v.GenericSchema<unknown, HandoffConfirmRequest>
 
