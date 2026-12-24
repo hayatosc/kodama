@@ -866,6 +866,14 @@
 
   function addMember(agentId: string): void {
     if (workspace === undefined) return
+    if (
+      workspace.members.length === 1 &&
+      workspace.members[0] !== undefined &&
+      workspace.members[0].status !== 'active'
+    ) {
+      void saveMembers([agentId])
+      return
+    }
     void saveMembers([...workspace.members.map((member) => member.agentId), agentId])
   }
 
@@ -992,7 +1000,11 @@
         </ul>
         {#if !archived && availableToAdd.length > 0}
           <div class="flex flex-col gap-1 pt-1">
-            <p class="px-1 text-xs text-muted-foreground">追加</p>
+            <p class="px-1 text-xs text-muted-foreground">
+              {workspace.members.length === 1 && workspace.members[0]?.status !== 'active'
+                ? '置き換え'
+                : '追加'}
+            </p>
             {#each availableToAdd as agent (agent.agentId)}
               {const look = $derived(
                 agentIdentity(

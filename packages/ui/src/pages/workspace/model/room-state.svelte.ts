@@ -92,6 +92,7 @@ export function createWorkspaceRoomState(
   let membershipEpoch = $state(0)
   let confirmedReadPosition = 0
   let historyGeneration = 0
+  let selectionGeneration = 0
   let activeAgentIds: Set<string> | undefined
   let blockedReadSeq = 0
   let drafts = $state<Record<string, string>>({})
@@ -113,6 +114,7 @@ export function createWorkspaceRoomState(
     membershipEpoch = 0
     confirmedReadPosition = 0
     blockedReadSeq = 0
+    selectionGeneration += 1
     historyGeneration += 1
     loadingOlder = false
   }
@@ -176,6 +178,7 @@ export function createWorkspaceRoomState(
     }
     if (event.workspaceId !== workspaceId) return
     if (event.type === 'snapshot') {
+      blockedReadSeq = 0
       const snapshotMessages = event.messages
       const snapshotMin = snapshotMessages[0]?.seq
       const merged = [...messages, ...snapshotMessages]
@@ -284,6 +287,7 @@ export function createWorkspaceRoomState(
     if (id === undefined || loadingOlder || messages.length === 0) return
     const before = oldestContiguousSeq(messages)
     if (before === undefined || before <= 1) return
+    const selection = selectionGeneration
     const generation = ++historyGeneration
     loadingOlder = true
     try {
@@ -291,7 +295,14 @@ export function createWorkspaceRoomState(
       const query = workspaceHistory({ workspaceId: id, before, limit: 50 })
       await query.refresh()
       const page = query.current
-      if (page === undefined || workspaceId !== id) return
+      if (
+        page === undefined ||
+        workspaceId !== id ||
+        selectionGeneration !== selection ||
+        historyGeneration !== generation
+      ) {
+        return
+      }
       const merged = [...page.messages, ...messages]
       const seen = new Set<string>()
       messages = merged
@@ -315,13 +326,15 @@ export function createWorkspaceRoomState(
     } catch {
       return
     } finally {
-      if (historyGeneration === generation) loadingOlder = false
+      if (selectionGeneration === selection && historyGeneration === generation) {
+        loadingOlder = false
+      }
     }
   }
 
   async function markRead(lastSeq: number): Promise<void> {
     const id = workspaceId
-    const generation = historyGeneration
+    const generation = selectionGeneration
     if (id === undefined || lastSeq <= readPosition || lastSeq <= blockedReadSeq) return
     readPosition = lastSeq
     if (workspace !== undefined) {
@@ -330,11 +343,11 @@ export function createWorkspaceRoomState(
     try {
       const { markWorkspaceRead } = await loadRemote()
       await markWorkspaceRead({ workspaceId: id, lastReadSeq: lastSeq })
-      if (workspaceId === id && historyGeneration === generation) {
+      if (workspaceId === id && selectionGeneration === generation) {
         confirmedReadPosition = Math.max(confirmedReadPosition, lastSeq)
       }
     } catch {
-      if (workspaceId !== id || historyGeneration !== generation) return
+      if (workspaceId !== id || selectionGeneration !== generation) return
       blockedReadSeq = Math.max(blockedReadSeq, lastSeq)
       if (readPosition !== lastSeq) return
       readPosition = confirmedReadPosition

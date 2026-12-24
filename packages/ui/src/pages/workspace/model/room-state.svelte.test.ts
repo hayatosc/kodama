@@ -911,4 +911,93 @@ describe('workspace room state', () => {
     room.setAgentRegistry([])
     expect(room.mentions(workspaceId)).toEqual([])
   })
+
+  test('keeps markRead rollback working when loadOlder advances its own generation', async () => {
+    const pendingLoad = Promise.withResolvers<void>()
+    markWorkspaceRead.mockRejectedValueOnce(new Error('offline'))
+    workspaceHistory.mockReturnValueOnce({
+      refresh: () => pendingLoad.promise,
+      current: undefined,
+    })
+    const room = loadedRoom()
+    room.applyEvent({
+      type: 'message',
+      workspaceId,
+      message: {
+        seq: 2,
+        messageId: 'm2',
+        requestId: 'r2',
+        actor: { kind: 'operator' },
+        content: 'Two',
+        mentions: [],
+        createdAt: 2,
+      },
+    })
+    const loading = room.loadOlder()
+    await room.markRead(2)
+    expect(room.readPosition).toBe(0)
+    pendingLoad.resolve()
+    await loading
+  })
+
+  test('ignores a completed history load after the room selection changed', async () => {
+    const pending = Promise.withResolvers<void>()
+    const page = {
+      messages: [
+        {
+          seq: 1,
+          messageId: 'old',
+          requestId: 'old-r',
+          actor: { kind: 'operator' as const },
+          content: 'Old',
+          mentions: [],
+          createdAt: 1,
+        },
+      ],
+      turns: [],
+      readPosition: 0,
+    }
+    workspaceHistory.mockReturnValueOnce({ refresh: () => pending.promise, current: undefined })
+    const room = loadedRoom()
+    const loading = room.loadOlder()
+    room.select('019abf00-0000-7000-8000-000000000030')
+    workspaceHistory.mockReturnValueOnce({ refresh: vi.fn(async () => {}), current: page })
+    pending.resolve()
+    await loading
+    expect(room.messages).toEqual([])
+    expect(room.loadingOlder).toBe(false)
+  })
+
+  test('resets blocked read sequence after a reconnect snapshot', async () => {
+    markWorkspaceRead.mockRejectedValueOnce(new Error('offline'))
+    const room = loadedRoom()
+    room.applyEvent({
+      type: 'message',
+      workspaceId,
+      message: {
+        seq: 2,
+        messageId: 'm2',
+        requestId: 'r2',
+        actor: { kind: 'operator' },
+        content: 'Two',
+        mentions: [],
+        createdAt: 2,
+      },
+    })
+    await room.markRead(2)
+    expect(room.readPosition).toBe(0)
+    room.applyEvent(
+      snapshot({
+        type: 'snapshot',
+        workspaceId,
+        workspace: { ...workspace, lastMessageSeq: 2, unreadCount: 2 },
+        messages: [],
+        turns: [],
+        readPosition: 0,
+      }),
+    )
+    markWorkspaceRead.mockResolvedValueOnce(2)
+    await room.markRead(2)
+    expect(room.readPosition).toBe(2)
+  })
 })
