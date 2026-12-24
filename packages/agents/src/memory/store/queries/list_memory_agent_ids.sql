@@ -52,6 +52,7 @@ WITH RECURSIVE walk (agentId, n) AS (
           (
             SELECT target_id FROM revision_claims
             WHERE target = 'checkpoint' AND target_id > walk.agentId
+              AND target_id NOT LIKE 'workspace:%'
             ORDER BY target_id LIMIT 1
           ),
           '~'
