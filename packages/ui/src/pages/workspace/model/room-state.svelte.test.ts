@@ -442,4 +442,103 @@ describe('workspace room state', () => {
     })
     expect(room.turns).toEqual([])
   })
+
+  test('preserves terminal turns for cached messages outside a reconnect snapshot', () => {
+    const room = loadedRoom()
+    room.applyEvent({
+      type: 'message',
+      workspaceId,
+      message: {
+        seq: 2,
+        messageId: 'm2',
+        requestId: 'r2',
+        actor: { kind: 'operator' },
+        content: 'Older',
+        mentions: [agentId],
+        createdAt: 2,
+      },
+    })
+    room.applyEvent({
+      type: 'turn',
+      workspaceId,
+      turn: {
+        turnId: 't-failed',
+        messageId: 'm2',
+        agentId,
+        state: 'failed',
+        attempt: 1,
+        createdAt: 2,
+        error: 'failed',
+      },
+    })
+    room.applyEvent({
+      type: 'turn',
+      workspaceId,
+      turn: {
+        turnId: 't-old-pending',
+        messageId: 'm2',
+        agentId,
+        state: 'pending',
+        attempt: 2,
+        createdAt: 2,
+      },
+    })
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: { ...workspace, revision: 3, lastMessageSeq: 3 },
+      messages: [
+        {
+          seq: 3,
+          messageId: 'm3',
+          requestId: 'r3',
+          actor: { kind: 'operator' },
+          content: 'New',
+          mentions: [agentId],
+          createdAt: 3,
+        },
+      ],
+      turns: [],
+      readPosition: 0,
+    })
+    expect(room.turns.map((turn) => turn.turnId)).toEqual(['t-failed'])
+  })
+
+  test('advances membership epoch when members change externally', () => {
+    const room = loadedRoom()
+    const before = room.membershipEpoch
+    room.applyEvent({
+      type: 'summary',
+      workspace: {
+        ...workspace,
+        revision: 2,
+        members: [
+          { agentId, displayName: 'Research', status: 'active' },
+          {
+            agentId: '019abf00-0000-7000-8000-000000000012',
+            displayName: 'Reviewer',
+            status: 'active',
+          },
+        ],
+      },
+    })
+    expect(room.membershipEpoch).toBe(before + 1)
+    room.applyEvent({
+      type: 'summary',
+      workspace: {
+        ...workspace,
+        revision: 3,
+        lastMessageSeq: 2,
+        members: [
+          { agentId, displayName: 'Research', status: 'active' },
+          {
+            agentId: '019abf00-0000-7000-8000-000000000012',
+            displayName: 'Reviewer',
+            status: 'active',
+          },
+        ],
+      },
+    })
+    expect(room.membershipEpoch).toBe(before + 1)
+  })
 })

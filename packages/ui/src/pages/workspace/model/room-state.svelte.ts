@@ -81,6 +81,7 @@ export function createWorkspaceRoomState(
   let loaded = $state(false)
   let loadError = $state<string>()
   let loadingOlder = $state(false)
+  let membershipEpoch = $state(0)
   let drafts = $state<Record<string, string>>({})
   let mentionMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
@@ -97,11 +98,24 @@ export function createWorkspaceRoomState(
     readPosition = 0
     loaded = false
     loadError = undefined
+    membershipEpoch = 0
+  }
+
+  function membershipSignature(members: readonly { agentId: string }[] | undefined): string {
+    return (members ?? []).map((member) => member.agentId).join('\u0000')
+  }
+
+  function syncMembership(next: { members: readonly { agentId: string }[] }): void {
+    if (workspace === undefined) return
+    if (membershipSignature(workspace.members) !== membershipSignature(next.members)) {
+      membershipEpoch += 1
+    }
   }
 
   function setWorkspace(view: WorkspaceView): void {
     if (view.workspaceId !== workspaceId) return
     if (workspace !== undefined && view.revision < workspace.revision) return
+    syncMembership(view)
     workspace = view
     if (!loaded) loaded = true
   }
@@ -109,6 +123,7 @@ export function createWorkspaceRoomState(
   function applySummary(summary: WorkspaceSummary): void {
     if (workspace === undefined || summary.workspaceId !== workspace.workspaceId) return
     if (summary.revision < workspace.revision) return
+    syncMembership(summary)
     workspace = { ...workspace, ...summary }
   }
 
@@ -132,9 +147,22 @@ export function createWorkspaceRoomState(
         nextMessages = nextMessages.filter((message) => message.seq >= snapshotMin)
       }
       const messageIds = new Set(nextMessages.map((message) => message.messageId))
+      const snapshotMessageIds = new Set(snapshotMessages.map((message) => message.messageId))
+      const snapshotTurnIds = new Set(event.turns.map((turn) => turn.turnId))
+      const retained = turns.filter(
+        (turn) =>
+          messageIds.has(turn.messageId) &&
+          !snapshotMessageIds.has(turn.messageId) &&
+          !snapshotTurnIds.has(turn.turnId) &&
+          (turn.state === 'completed' ||
+            turn.state === 'failed' ||
+            turn.state === 'cancelled' ||
+            turn.state === 'declined'),
+      )
+      syncMembership(event.workspace)
       workspace = event.workspace
       messages = nextMessages
-      turns = event.turns.filter((turn) => messageIds.has(turn.messageId))
+      turns = [...retained, ...event.turns.filter((turn) => messageIds.has(turn.messageId))]
       const previousRouting = routingMessageIds
       routingMessageIds = event.routingMessageIds ?? []
       closedRouteMessageIds = [
@@ -302,6 +330,9 @@ export function createWorkspaceRoomState(
     get hasOlder() {
       const before = oldestContiguousSeq(messages)
       return before !== undefined && before > 1
+    },
+    get membershipEpoch() {
+      return membershipEpoch
     },
     draft(id: string | undefined): string {
       return id === undefined ? '' : (drafts[id] ?? '')
