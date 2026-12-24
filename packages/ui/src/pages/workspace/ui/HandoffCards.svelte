@@ -15,6 +15,7 @@
     retryHandoff,
     updateHandoff,
   } from '../api/workspace.remote.js'
+  import { finishHandoffAction } from '../model/handoff-confirm.js'
   import type {
     AgentSummary,
     HandoffView,
@@ -146,10 +147,6 @@
     await goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), { reset: false })
   }
 
-  function sameSource(item: HandoffView): boolean {
-    return item.sourceAgentId === agentId && item.sourceRequestId === requestId
-  }
-
   function sameSourcePath(): boolean {
     if (page.params.id !== undefined) return decodeAgentId(page.params.id) === agentId
     return page.url.pathname === '/' && agentId !== ''
@@ -168,8 +165,10 @@
   }
 
   async function refresh(): Promise<void> {
-    await onchanged?.()
-    if (destinationResult) await destinationResult.refresh()
+    const tasks: Promise<unknown>[] = []
+    if (onchanged !== undefined) tasks.push(Promise.resolve().then(() => onchanged()))
+    if (destinationResult !== undefined) tasks.push(destinationResult.refresh())
+    await Promise.allSettled(tasks)
   }
 
   async function saveAndConfirm(item: HandoffView): Promise<void> {
@@ -236,14 +235,14 @@
           : {}),
       })
       editingKey = undefined
-      await refresh()
-      if (
-        confirmed.destinationLink !== undefined &&
-        sameSource(confirmed) &&
-        stillOnConversation()
-      ) {
-        await navigateDestination(confirmed.destinationLink)
-      }
+      await finishHandoffAction({
+        confirmed,
+        agentId,
+        requestId,
+        stillOnConversation,
+        navigate: navigateDestination,
+        refresh,
+      })
     } catch (failure) {
       error = formatFailureReason(failure)
     } finally {
@@ -273,10 +272,14 @@
         handoffKey: item.handoffKey,
         expectedRevision: item.revision,
       })
-      await refresh()
-      if (next.destinationLink !== undefined && sameSource(next) && stillOnConversation()) {
-        await navigateDestination(next.destinationLink)
-      }
+      await finishHandoffAction({
+        confirmed: next,
+        agentId,
+        requestId,
+        stillOnConversation,
+        navigate: navigateDestination,
+        refresh,
+      })
     } catch (failure) {
       error = formatFailureReason(failure)
     } finally {
