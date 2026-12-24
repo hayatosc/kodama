@@ -1367,6 +1367,7 @@ export class Agent extends DurableObject<AgentEnv> {
     let sentText = ''
     let timer: ReturnType<typeof setTimeout> | undefined
     let flushing: Promise<void> = Promise.resolve()
+    let generation = 0
     const scheduleFlush = (): void => {
       if (timer !== undefined) return
       timer = setTimeout(() => {
@@ -1379,8 +1380,9 @@ export class Agent extends DurableObject<AgentEnv> {
         clearTimeout(timer)
         timer = undefined
       }
+      const flushGeneration = generation
       flushing = flushing.then(async () => {
-        if (pending.length === 0) return
+        if (flushGeneration !== generation || pending.length === 0) return
         const chunk = pending
         const offset = sentText.length
         const nextText = sentText + chunk
@@ -1392,12 +1394,13 @@ export class Agent extends DurableObject<AgentEnv> {
               offset,
               text: nextText,
             })
-            sentText = nextText
+            if (flushGeneration === generation) sentText = nextText
             return
           } catch {
             await new Promise((resolve) => setTimeout(resolve, 20))
           }
         }
+        if (flushGeneration !== generation) return
         pending = chunk + pending
         scheduleFlush()
       })
@@ -1413,6 +1416,7 @@ export class Agent extends DurableObject<AgentEnv> {
       scheduleFlush()
     }
     const onReset = async (): Promise<void> => {
+      generation += 1
       if (timer !== undefined) {
         clearTimeout(timer)
         timer = undefined
