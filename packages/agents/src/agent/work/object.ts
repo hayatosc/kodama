@@ -66,19 +66,26 @@ export class WorkObject extends Agent {
     return this.ctx.storage.kv.get<boolean>('work:archiveFenced') !== true
   }
 
-  async fenceWork(): Promise<void> {
+  async fenceWork(): Promise<boolean> {
+    if (this.ctx.storage.kv.get<boolean>('work:storageWiped') === true) {
+      await this.ctx.storage.deleteAlarm()
+      return true
+    }
     this.ctx.storage.kv.put('work:archiveFenced', true)
     await this.ctx.storage.deleteAlarm()
     await this.settleArchive()
     await this.cancel()
+    return false
   }
 
   async purgeWorkStorage(): Promise<void> {
+    if (this.ctx.storage.kv.get<boolean>('work:storageWiped') === true) return
     this.ctx.storage.kv.put('work:archiveFenced', true)
     await this.ctx.storage.deleteAlarm()
     await this.settleArchive()
     await this.ctx.storage.deleteAll()
     this.ctx.storage.kv.put('work:archiveFenced', true)
+    this.ctx.storage.kv.put('work:storageWiped', true)
     await this.ctx.storage.deleteAlarm()
   }
 

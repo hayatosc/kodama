@@ -140,15 +140,17 @@ async function purgeArchive(run: PurgeRun, row: AgentRow): Promise<StepOutcome> 
   const workIds = await listWorkIdsByAssigneePage(run.call.db, row.agentId, '', 20)
   for (const workId of workIds) {
     const object = run.call.env.AGENTS.getByName(workObjectName(row.agentId, workId))
-    await object.fenceWork()
-    const usage = await drainUsage(
-      run.call,
-      { agentId: `work:${workId}`, objectName: workObjectName(row.agentId, workId) },
-      USAGE_PAGES,
-    )
-    if (usage === 'held') return 'usage'
-    if (usage === 'more') return 'more'
-    await object.purgeWorkStorage()
+    const alreadyWiped = await object.fenceWork()
+    if (!alreadyWiped) {
+      const usage = await drainUsage(
+        run.call,
+        { agentId: `work:${workId}`, objectName: workObjectName(row.agentId, workId) },
+        USAGE_PAGES,
+      )
+      if (usage === 'held') return 'usage'
+      if (usage === 'more') return 'more'
+      await object.purgeWorkStorage()
+    }
     await deleteWork(run.call.db, workId)
   }
   if (workIds.length === 20) return 'more'
