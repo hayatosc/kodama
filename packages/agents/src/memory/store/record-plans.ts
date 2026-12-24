@@ -77,7 +77,7 @@ function validateRecord(record: NewRecord): void {
   }
 }
 
-function insertRecord(
+export function insertRecord(
   db: MemoryDb,
   context: OperationContext,
   id: string,
@@ -107,7 +107,7 @@ function insertRecord(
   return [row, ...termStatements(db, id, record.content)]
 }
 
-function guardedStatusUpdate(
+export function guardedStatusUpdate(
   db: MemoryDb,
   context: OperationContext,
   id: string,
@@ -186,7 +186,7 @@ export async function planSupersede(
           },
         }
       : preserved
-  if (!reorganizes && isStale(old, record)) {
+  if (!reorganizes && !record.operatorEdit && isStale(old, record)) {
     const result: OperationResult = { status: 'stale' }
     return {
       result,
@@ -257,7 +257,11 @@ export async function planInvalidate(
   if (op.evidence.origin !== 'consolidation' && old.sourceAgentId !== op.evidence.sourceAgentId) {
     return conflict(db, context, op.id, 'other_agent')
   }
-  if (op.evidence.origin !== 'consolidation' && isStale(old, op.evidence)) {
+  if (
+    !op.evidence.operatorEdit &&
+    op.evidence.origin !== 'consolidation' &&
+    isStale(old, op.evidence)
+  ) {
     const result: OperationResult = { status: 'stale' }
     return {
       result,
@@ -275,4 +279,34 @@ export async function planInvalidate(
   ]
   if (affectsAlwaysLoaded(old)) statements.push(bumpScope(db, context, old.scope))
   return { result, statements, claim: { target: 'record', id: op.id } }
+}
+
+export async function planMove(
+  db: MemoryDb,
+  context: OperationContext,
+  op: Extract<Operation, { type: 'move' }>,
+): Promise<Plan> {
+  const old = await findMemoryRecordById(db, op.oldId)
+  if (old === undefined || old.status !== 'active' || old.revision !== op.oldRevision) {
+    return conflict(db, context, op.oldId, 'target_changed')
+  }
+  if (old.scope === op.record.scope) return conflict(db, context, op.oldId, 'target_changed')
+  if (old.sourceAgentId !== op.record.sourceAgentId) {
+    return conflict(db, context, op.oldId, 'other_agent')
+  }
+  const id = await recordId(op.record)
+  const result: OperationResult = { status: 'applied', recordId: id }
+  const statements: Statements = [
+    insertOp(db, context, op.type, result),
+    ...insertRecord(db, context, id, op.record),
+    ...guardedStatusUpdate(db, context, old.id, old.revision, { status: 'invalid' }),
+    recordLedger(db, context, 'move', id, {
+      from: old.id,
+      fromScope: old.scope,
+      reason: op.reason,
+    }),
+    bumpScope(db, context, op.record.scope),
+  ]
+  if (old.scope !== op.record.scope) statements.push(bumpScope(db, context, old.scope))
+  return { result, statements, claim: { target: 'record', id: old.id } }
 }

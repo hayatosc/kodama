@@ -2,7 +2,7 @@ import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import type { MemoryDb, RecordKind, RecordOrigin, Scope } from './db.ts'
 import { planCheckpoint, planDecline } from './progress-plans.ts'
-import { planInvalidate, planSupersede, planWrite } from './record-plans.ts'
+import { planInvalidate, planMove, planSupersede, planWrite } from './record-plans.ts'
 import {
   appliedResult,
   conflict,
@@ -20,6 +20,7 @@ export interface NewRecord {
   sourceKind?: 'agent' | 'workspace' | 'memory'
   sourceAgentId: string
   sourceMeta?: string
+  operatorEdit?: boolean
   sourceEntries?: { from: number; to: number }
   importance?: number
   overrides?: string
@@ -30,7 +31,7 @@ export interface NewRecord {
 export type RecordEvidence = Pick<
   NewRecord,
   'scope' | 'origin' | 'sourceKind' | 'sourceAgentId' | 'sourceMeta' | 'sourceEntries'
->
+> & { operatorEdit?: boolean }
 
 export type Operation =
   | { type: 'write'; record: NewRecord }
@@ -43,6 +44,13 @@ export type Operation =
       evidence: RecordEvidence
     }
   | { type: 'decline'; candidate: string; reason: string }
+  | {
+      type: 'move'
+      oldId: string
+      oldRevision: number
+      record: NewRecord
+      reason: string
+    }
   | {
       type: 'checkpoint'
       agentId: string
@@ -62,6 +70,8 @@ async function plan(db: MemoryDb, context: OperationContext, op: Operation): Pro
       return planCheckpoint(db, context, op)
     case 'decline':
       return planDecline(db, context, op)
+    case 'move':
+      return planMove(db, context, op)
   }
 }
 
