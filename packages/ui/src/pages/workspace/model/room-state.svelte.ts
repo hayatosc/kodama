@@ -52,6 +52,14 @@ function upsertTurn(turns: WorkspaceTurnView[], turn: WorkspaceTurnView): Worksp
   ) {
     return turns
   }
+  if (
+    turn.state === 'running' &&
+    previous?.state === 'running' &&
+    (previous.partialText?.length ?? 0) > (turn.partialText?.length ?? 0)
+  ) {
+    next[index] = { ...turn, partialText: previous.partialText }
+    return next
+  }
   next[index] =
     turn.state === 'running' && turn.partialText === undefined && previous !== undefined
       ? { ...turn, partialText: previous.partialText }
@@ -82,6 +90,8 @@ export function createWorkspaceRoomState(
   let loadError = $state<string>()
   let loadingOlder = $state(false)
   let membershipEpoch = $state(0)
+  let confirmedReadPosition = 0
+  let historyGeneration = 0
   let drafts = $state<Record<string, string>>({})
   let mentionMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
@@ -99,6 +109,9 @@ export function createWorkspaceRoomState(
     loaded = false
     loadError = undefined
     membershipEpoch = 0
+    confirmedReadPosition = 0
+    historyGeneration += 1
+    loadingOlder = false
   }
 
   function membershipSignature(members: readonly { agentId: string }[] | undefined): string {
@@ -162,8 +175,10 @@ export function createWorkspaceRoomState(
               message.replyToMessageId === turn.messageId,
           ),
       )
-      syncMembership(event.workspace)
-      workspace = event.workspace
+      if (workspace === undefined || event.workspace.revision >= workspace.revision) {
+        syncMembership(event.workspace)
+        workspace = event.workspace
+      }
       messages = nextMessages
       turns = [...retained, ...event.turns.filter((turn) => messageIds.has(turn.messageId))]
       const previousRouting = routingMessageIds
@@ -176,6 +191,7 @@ export function createWorkspaceRoomState(
       ]
       snapshotEpoch += 1
       readPosition = event.readPosition
+      confirmedReadPosition = event.readPosition
       loaded = true
       loadError = undefined
       return
@@ -223,6 +239,7 @@ export function createWorkspaceRoomState(
     }
     if (event.type === 'read') {
       readPosition = event.readPosition
+      confirmedReadPosition = event.readPosition
       if (workspace !== undefined) {
         workspace = {
           ...workspace,
@@ -237,6 +254,7 @@ export function createWorkspaceRoomState(
     if (id === undefined || loadingOlder || messages.length === 0) return
     const before = oldestContiguousSeq(messages)
     if (before === undefined || before <= 1) return
+    const generation = ++historyGeneration
     loadingOlder = true
     try {
       const { workspaceHistory } = await loadRemote()
@@ -267,14 +285,13 @@ export function createWorkspaceRoomState(
     } catch {
       return
     } finally {
-      loadingOlder = false
+      if (historyGeneration === generation) loadingOlder = false
     }
   }
 
   async function markRead(lastSeq: number): Promise<void> {
     const id = workspaceId
     if (id === undefined || lastSeq <= readPosition) return
-    const previousRead = readPosition
     readPosition = lastSeq
     if (workspace !== undefined) {
       workspace = { ...workspace, unreadCount: Math.max(0, workspace.lastMessageSeq - lastSeq) }
@@ -282,13 +299,14 @@ export function createWorkspaceRoomState(
     try {
       const { markWorkspaceRead } = await loadRemote()
       await markWorkspaceRead({ workspaceId: id, lastReadSeq: lastSeq })
+      confirmedReadPosition = Math.max(confirmedReadPosition, lastSeq)
     } catch {
       if (workspaceId !== id || readPosition !== lastSeq) return
-      readPosition = previousRead
+      readPosition = confirmedReadPosition
       if (workspace !== undefined) {
         workspace = {
           ...workspace,
-          unreadCount: Math.max(0, workspace.lastMessageSeq - previousRead),
+          unreadCount: Math.max(0, workspace.lastMessageSeq - confirmedReadPosition),
         }
       }
     }
