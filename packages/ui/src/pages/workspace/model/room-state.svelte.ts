@@ -1,4 +1,5 @@
 import type {
+  WorkspaceHistoryPage,
   WorkspaceMessageView,
   WorkspaceStreamEvent,
   WorkspaceSummary,
@@ -47,10 +48,13 @@ function upsertTurn(turns: WorkspaceTurnView[], turn: WorkspaceTurnView): Worksp
   return next
 }
 
-type WorkspaceRemote = Pick<
-  typeof import('../api/workspace.remote.js'),
-  'markWorkspaceRead' | 'workspaceHistory'
->
+export type WorkspaceRemote = {
+  markWorkspaceRead: (input: { workspaceId: string; lastReadSeq: number }) => Promise<unknown>
+  workspaceHistory: (input: { workspaceId: string; before?: number; limit?: number }) => {
+    refresh: () => Promise<unknown>
+    current: WorkspaceHistoryPage | undefined
+  }
+}
 
 export function createWorkspaceRoomState(
   loadRemote: () => Promise<WorkspaceRemote> = () => import('../api/workspace.remote.js'),
@@ -103,9 +107,10 @@ export function createWorkspaceRoomState(
       const merged = [...messages, ...snapshotMessages]
       const byId = new Map(merged.map((message) => [message.messageId, message]))
       let nextMessages = [...byId.values()].toSorted((a, b) => a.seq - b.seq)
-      const hasGap = nextMessages.some(
-        (message, index) => index > 0 && nextMessages[index - 1]!.seq + 1 !== message.seq,
-      )
+      const hasGap = nextMessages.some((message, index) => {
+        const previous = nextMessages[index - 1]
+        return index > 0 && previous !== undefined && previous.seq + 1 !== message.seq
+      })
       if (hasGap && snapshotMin !== undefined) {
         nextMessages = nextMessages.filter((message) => message.seq >= snapshotMin)
       }
