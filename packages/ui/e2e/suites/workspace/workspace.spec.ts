@@ -331,7 +331,10 @@ test.describe.serial('Workspace acceptance', () => {
         timeout: 60_000,
       })
       await page.getByRole('button', { name: 'このラウンドの返信を停止' }).click()
-      await expect(page.getByText(/の返信を停止しました。/).first()).toBeVisible({
+      await expect(page.getByText('research の返信を停止しました。')).toBeVisible({
+        timeout: 60_000,
+      })
+      await expect(page.getByText('reviewer の返信を停止しました。')).toBeVisible({
         timeout: 60_000,
       })
       await fakeControl({ hold: false })
