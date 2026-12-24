@@ -68,12 +68,24 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
       if (job.kind === 'consolidate') return text(formatRecords(records))
       // Translations need not share a single search term. Include a bounded
       // comparison set without changing user-facing search or counting uses.
-      const sourceId = job.kind === 'extract' ? extractSourceId(job) : ''
+      const sourceId =
+        job.kind === 'remember'
+          ? job.sourceAgentId
+          : job.kind === 'extract'
+            ? extractSourceId(job)
+            : ''
       const ownScope =
         job.kind === 'extract' && isWorkspaceExtract(job)
           ? workspaceScope(sourceId)
           : agentScope(sourceId)
-      const local = await promptRecords(db, sourceId, [ownScope], visibility.scopes, 10, RECORD_KINDS)
+      const local = await promptRecords(
+        db,
+        sourceId,
+        [ownScope],
+        visibility.scopes,
+        10,
+        RECORD_KINDS,
+      )
       const others = local.filter((row) => !records.some((hit) => hit.id === row.id))
       if (!others.length) return text(formatRecords(records))
       return text(
