@@ -226,7 +226,13 @@
       (turn.state === 'failed' || turn.state === 'cancelled') &&
       isLatestAttempt(turn) &&
       !archived &&
-      activeMembers.some((member) => member.agentId === turn.agentId)
+      activeMembers.some((member) => member.agentId === turn.agentId) &&
+      !messages.some(
+        (message) =>
+          message.actor.kind === 'agent' &&
+          message.actor.agentId === turn.agentId &&
+          message.replyToMessageId === turn.messageId,
+      )
     )
   }
 
