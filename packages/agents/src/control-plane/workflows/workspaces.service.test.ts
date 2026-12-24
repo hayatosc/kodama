@@ -2691,10 +2691,14 @@ describe('workspace memory curation', () => {
     const reviewer = await newAgentId()
     const bodies: string[] = []
     let memorySeq = 1
+    let roomAId = ''
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       const body = requestBody(init)
-      bodies.push(body)
-      if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
+      if (!isMemoryAgentRequest(body)) {
+        bodies.push(body)
+        return textResponse('Agent answer')
+      }
+      if (!body.includes(`Job: extract, from workspace ${roomAId}`)) return textResponse('')
       const step = toolResults(body)
       if (step === 0) return toolCallResponse({ name: 'read_entries', arguments: {} })
       if (step === 1) {
@@ -2722,6 +2726,7 @@ describe('workspace memory curation', () => {
       name: 'Room A',
       memberIds: [research, reviewer],
     })
+    roomAId = roomA.workspaceId
     const roomB = await exports.default.createWorkspace({
       requestId: 'auto-curation-b',
       name: 'Room B',
@@ -2758,34 +2763,50 @@ describe('workspace memory curation', () => {
         })
         .toContain('Use bullet points in reports.')
       const beforeB = bodies.length
+      const roomBContent = 'Check the report format in Room B.'
       const sentB = await exports.default.sendWorkspaceMessage(roomB.workspaceId, {
         requestId: 'auto-curation-b-send',
-        content: 'Check the report format.',
+        content: roomBContent,
         mentions: [research],
       })
       const turnB = sentB.turns[0]
       if (turnB === undefined) throw new Error('Missing turn')
       await waitForTurn(roomB.workspaceId, turnB.turnId, 'completed')
-      expect(bodies[beforeB]).toContain('Use bullet points in reports.')
+      const roomBPrompts = bodies.slice(beforeB).filter((body) => body.includes(roomBContent))
+      expect(roomBPrompts.length).toBeGreaterThanOrEqual(1)
+      const roomBText = roomBPrompts.join('\n')
+      expect(roomBText).toContain('Use bullet points in reports.')
+      expect(roomBText).not.toContain('Room A')
+      expect(roomBText).not.toContain('Use bullet points in reports from now on.')
 
       const beforeResearchDm = bodies.length
+      const researchDmContent = 'Summarize your reporting preference for research.'
       await exports.default.sendMessage(research, {
         requestId: 'auto-curation-research-dm',
-        content: 'Summarize your reporting preference.',
+        content: researchDmContent,
       })
       await waitForAnswer(research, 'auto-curation-research-dm')
-      const researchDm = bodies.slice(beforeResearchDm).join('\n')
+      const researchPrompts = bodies
+        .slice(beforeResearchDm)
+        .filter((body) => body.includes(researchDmContent))
+      expect(researchPrompts.length).toBeGreaterThanOrEqual(1)
+      const researchDm = researchPrompts.join('\n')
       expect(researchDm).toContain('Use bullet points in reports.')
       expect(researchDm).not.toContain('Room A')
       expect(researchDm).not.toContain('Use bullet points in reports from now on.')
 
       const beforeReviewerDm = bodies.length
+      const reviewerDmContent = 'Summarize your reporting preference for reviewer.'
       await exports.default.sendMessage(reviewer, {
         requestId: 'auto-curation-reviewer-dm',
-        content: 'Summarize your reporting preference.',
+        content: reviewerDmContent,
       })
       await waitForAnswer(reviewer, 'auto-curation-reviewer-dm')
-      const reviewerDm = bodies.slice(beforeReviewerDm).join('\n')
+      const reviewerPrompts = bodies
+        .slice(beforeReviewerDm)
+        .filter((body) => body.includes(reviewerDmContent))
+      expect(reviewerPrompts.length).toBeGreaterThanOrEqual(1)
+      const reviewerDm = reviewerPrompts.join('\n')
       expect(reviewerDm).not.toContain('Use bullet points in reports.')
       expect(reviewerDm).not.toContain('Room A')
       expect(reviewerDm).not.toContain('Use bullet points in reports from now on.')
