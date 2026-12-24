@@ -152,4 +152,40 @@ describe('workspace discovery service', () => {
   it('rejects unknown workspace ids', async () => {
     await expect(workspaceOverview(env, management, uuidv7())).rejects.toThrow('Unknown workspace')
   })
+  it('keeps large Japanese discovery pages within 128 KiB and paginates without loss or duplicates', async () => {
+    const members = await Promise.all(Array.from({ length: 40 }, () => newAgentId()))
+    const created: string[] = []
+    const goals = `大規模検索用の目標${'あ'.repeat(990)}`
+    for (let index = 0; index < 20; index++) {
+      const workspace = await exports.default.createWorkspace({
+        requestId: `large-discovery-${index}`,
+        name: `大規模ルーム${String(index + 1).padStart(2, '0')}`,
+        instructions: goals,
+        memberIds: members,
+      })
+      created.push(workspace.workspaceId)
+    }
+    const seen = new Set<string>()
+    const pageSizes: number[] = []
+    let cursor: string | undefined
+    for (let pageIndex = 0; pageIndex < 10; pageIndex++) {
+      const page = await discoverWorkspaces(env, management, {
+        limit: 20,
+        ...(cursor === undefined ? {} : { cursor }),
+      })
+      expect(new TextEncoder().encode(JSON.stringify(page)).byteLength).toBeLessThanOrEqual(
+        128 * 1024,
+      )
+      pageSizes.push(page.workspaces.length)
+      for (const item of page.workspaces) {
+        expect(seen.has(item.workspaceId)).toBe(false)
+        seen.add(item.workspaceId)
+      }
+      if (page.nextCursor === undefined) break
+      cursor = page.nextCursor
+    }
+    expect(pageSizes[0]).toBeLessThan(20)
+    expect(pageSizes.length).toBeGreaterThan(1)
+    for (const workspaceId of created) expect(seen.has(workspaceId)).toBe(true)
+  }, 120_000)
 })
