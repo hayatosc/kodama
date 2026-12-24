@@ -89,6 +89,11 @@
 
   const registry = workspace()
   const registryReads = createQueryRefresh<void>(() => registry)
+
+  async function refreshAgents(): Promise<AgentSummary[]> {
+    await registryReads.refresh()
+    return registry.current?.agents ?? []
+  }
   const firstAgent = missingSeedProviders()
   const seedReads = createQueryRefresh<void>(() => firstAgent)
   const tools = catalog()
@@ -745,6 +750,7 @@
       {:else}
         {#key routeWorkspaceId}
           <WorkspaceRoom
+            {refreshAgents}
             workspaceId={routeWorkspaceId}
             {room}
             agents={summaries}
