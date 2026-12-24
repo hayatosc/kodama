@@ -307,6 +307,20 @@ export interface AgentSummary {
   purgeAfter?: number
   createdAt: number
   updatedAt: number
+  main?: boolean
+  mainGeneration?: number
+}
+
+export interface MainAgentState {
+  agentId?: string
+  generation: number
+  updatedAt?: number
+}
+
+export interface SetMainAgentRequest {
+  agentId: string
+  expectedAgentId?: string
+  expectedGeneration: number
 }
 
 export interface CreateAgentRequest {

@@ -147,6 +147,7 @@ import {
   UpdateConfigSchema,
   RollbackConfigSchema,
   ListFilterSchema,
+  SetMainAgentSchema,
   HistoryPageSchema,
   RenameAgentSchema,
   SetAgentAvatarSchema,
@@ -490,6 +491,14 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     filter: { kind?: 'working' | 'dedicated'; status?: AgentStatus } = {},
   ): Promise<AgentSummary[]> {
     return flows.listAgents(this.#call(), parseInput(ListFilterSchema, filter))
+  }
+
+  async getMainAgent() {
+    return flows.mainAgent(this.#call())
+  }
+
+  async setMainAgent(request: { agentId: string; expectedAgentId?: string }) {
+    return flows.reassignMainAgent(this.#call(), parseInput(SetMainAgentSchema, request))
   }
 
   async getAgent(agentId: string): Promise<AgentSummary> {

@@ -8,11 +8,12 @@ import { runBatch } from '../../lib/reylo.ts'
 import { MEMORY_AGENT_ID, MEMORY_AGENT_NAME } from '../../memory/jobs.ts'
 import type { AgentSettings, ConfigVersion, SeedResult } from '../../protocol.ts'
 import { auditStatement } from '../audit.service.ts'
+import { ensureMainAgent } from '../main-agent.repository.ts'
 import type { DefaultModelEnv } from '../config.ts'
 import { defaultAgentSettings, parseSettings, SETTINGS_SCHEMA_VERSION } from '../config.ts'
 import { installationId } from '../installation.service.ts'
 import { insertAgentStatement, providerWriteFence } from '../registry.repository.ts'
-import { findAgentBySlug } from '../registry.repository.ts'
+import { findAgentById, findAgentBySlug } from '../registry.repository.ts'
 import { agentRowByObjectName } from '../registry.service.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
 import {
@@ -98,7 +99,11 @@ async function resolveSeedModel(
 export async function seed(call: ManagementCall): Promise<SeedResult> {
   const { db, env, now } = call
   const existingMemory = await agentRowByObjectName(db, MEMORY_AGENT_NAME)
-  const existingFirst = await findAgentBySlug(db, FIRST_AGENT_SLUG)
+  const mainId = await ensureMainAgent(db, now)
+  const existingFirst =
+    mainId === undefined
+      ? await findAgentBySlug(db, FIRST_AGENT_SLUG)
+      : await findAgentById(db, mainId)
   let initialSettings: AgentSettings | undefined
   let firstSettings = firstAgentSettings(env)
   if (!existingMemory || !existingFirst) {
@@ -176,6 +181,7 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
     },
     true,
   )
+  if (mainId === undefined) await ensureMainAgent(db, now)
   await pushDesired(call, MEMORY_AGENT_ID)
   return { installId, memoryAgentId: MEMORY_AGENT_ID }
 }

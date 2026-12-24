@@ -23,3 +23,16 @@ it('takes the seed assistant as the main agent, or the first working agent', () 
   expect(mainAgentOf([summary('x', { status: 'deleting' }), summary('y')])).toBe('y')
   expect(mainAgentOf([summary('m', { kind: 'dedicated' })])).toBeUndefined()
 })
+
+it('uses the server main marker instead of slug or order when present', () => {
+  expect(
+    mainAgentOf([
+      summary('a', { main: false }),
+      summary('b', { slug: 'assistant', main: false }),
+      summary('c', { main: true }),
+    ]),
+  ).toBe('c')
+  expect(
+    mainAgentOf([summary('a', { main: false }), summary('b', { main: false })]),
+  ).toBeUndefined()
+})
