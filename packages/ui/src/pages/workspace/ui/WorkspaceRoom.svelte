@@ -308,12 +308,14 @@
       for (const turn of result.cancelledTurns ?? []) {
         room.applyEvent({ type: 'turn', workspaceId: id, turn })
       }
-      room.applyEvent({
-        type: 'route',
-        workspaceId: id,
-        messageId: result.message.messageId,
-        active: result.routing === true && room.snapshotEpoch === routeEpoch,
-      })
+      if (room.snapshotEpoch === routeEpoch) {
+        room.applyEvent({
+          type: 'route',
+          workspaceId: id,
+          messageId: result.message.messageId,
+          active: result.routing === true,
+        })
+      }
       room.setDraft(id, '')
       everyone = false
       pickerOpen = false

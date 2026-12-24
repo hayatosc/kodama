@@ -314,6 +314,22 @@ test.describe.serial('Workspace acceptance', () => {
     }
   })
 
+  test('shows pending recipient selection and stops it before replies start', async () => {
+    test.setTimeout(300_000)
+    await fakeControl({ reset: true, hold: true, selectorPrimary: 'research' })
+    try {
+      await sendMessage(page, '宛先検討の停止テストです。')
+      await expect(page.getByText('宛先を検討中…')).toBeVisible({ timeout: 60_000 })
+      await page.getByRole('button', { name: '返信を停止', exact: true }).click()
+      await expect(page.getByText('宛先を検討中…')).toHaveCount(0, { timeout: 60_000 })
+      await fakeControl({ hold: false })
+      await waitIdle(page)
+      await expect(page.getByText(/調査担当です。宛先検討の停止テストです。/)).toHaveCount(0)
+    } finally {
+      await fakeControl({ reset: true }).catch(() => {})
+    }
+  })
+
   test('reloads history and keeps rooms isolated while streaming and reconnecting', async () => {
     test.setTimeout(300_000)
     await page.reload()
