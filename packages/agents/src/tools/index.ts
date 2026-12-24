@@ -15,6 +15,7 @@ import {
   createWorkspaceDiscoveryTools,
   type WorkspaceDiscoveryHandler,
 } from './workspace-discovery.ts'
+import { createHandoffTools, type HandoffToolHandler } from './handoff.ts'
 import { createWebSearchTool } from './web/search.ts'
 import type { WebCall } from './web/search.ts'
 import { createWebFetchTool } from './web/fetch.ts'
@@ -37,6 +38,7 @@ export function createAgentTools(
   createAgent?: CreateAgentCall,
   fleet?: FleetToolHandler,
   workspaceDiscovery?: WorkspaceDiscoveryHandler,
+  handoff?: HandoffToolHandler,
 ): ToolRegistration[] {
   return [
     currentTimeTool,
@@ -52,6 +54,7 @@ export function createAgentTools(
     createCreateAgentTool(createAgent),
     ...createFleetTools(fleet),
     ...createWorkspaceDiscoveryTools(workspaceDiscovery),
+    ...createHandoffTools(handoff),
   ]
 }
 

@@ -11,6 +11,11 @@ import type {
   ChangeWorkspaceMembersRequest,
   CreateAgentFromPresetRequest,
   CreateWorkspaceRequest,
+  HandoffConfirmRequest,
+  HandoffDismissRequest,
+  HandoffProposalInput,
+  HandoffRetryRequest,
+  HandoffUpdateRequest,
   IngestEventRequest,
   RenameAgentRequest,
   ResolveDeferredCallRequest,
@@ -540,3 +545,52 @@ export const WorkspaceDiscoveryQuerySchema = v.strictObject({
   cursor: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(200))),
   limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(20))),
 }) satisfies v.GenericSchema<unknown, WorkspaceDiscoveryQuery>
+
+const HandoffNewWorkspaceInputSchema = v.strictObject({
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
+  instructions: v.optional(v.pipe(v.string(), v.maxLength(4000))),
+  memberIds: v.optional(v.array(AgentIdSchema, 'Too many members')),
+})
+
+const HandoffProposalFields = {
+  action: v.picklist(['open', 'send']),
+  requestText: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4000)),
+  summary: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(1000))),
+  workspaceIds: v.optional(
+    v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100)), 'Too many candidates'),
+  ),
+  selectedWorkspaceId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  newWorkspace: v.optional(HandoffNewWorkspaceInputSchema),
+}
+
+export const HandoffProposalInputSchema = v.strictObject(
+  HandoffProposalFields,
+) satisfies v.GenericSchema<unknown, HandoffProposalInput>
+
+export const HandoffUpdateRequestSchema = v.strictObject({
+  expectedRevision: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  action: v.optional(v.picklist(['open', 'send'])),
+  requestText: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4000))),
+  summary: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(1000))),
+  workspaceIds: v.optional(
+    v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100)), 'Too many candidates'),
+  ),
+  selectedWorkspaceId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  newWorkspace: v.optional(HandoffNewWorkspaceInputSchema),
+}) satisfies v.GenericSchema<unknown, HandoffUpdateRequest>
+
+export const HandoffConfirmRequestSchema = v.strictObject({
+  expectedRevision: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+  selectedWorkspaceId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  explicitInput: v.optional(v.boolean()),
+}) satisfies v.GenericSchema<unknown, HandoffConfirmRequest>
+
+export const HandoffDismissRequestSchema = v.strictObject({
+  expectedRevision: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+}) satisfies v.GenericSchema<unknown, HandoffDismissRequest>
+
+export const HandoffRetryRequestSchema = v.strictObject({
+  expectedRevision: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+}) satisfies v.GenericSchema<unknown, HandoffRetryRequest>
+
+export const HandoffKeySchema = v.pipe(v.string(), v.minLength(1), v.maxLength(500))

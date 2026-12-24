@@ -37,6 +37,7 @@ import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../lib/workspace-discovery-tools.ts'
+import { HANDOFF_TOOLS } from '../lib/handoff-tools.ts'
 
 type ToolRisk = 'low' | 'high'
 
@@ -124,6 +125,7 @@ const LOW_RISK_TOOLS = new Set([
   'contact_result',
   'discover_agents',
   ...WORKSPACE_DISCOVERY_TOOLS,
+  ...HANDOFF_TOOLS,
   'list_scheduled_tasks',
   'list_artifacts',
   'read_artifact',

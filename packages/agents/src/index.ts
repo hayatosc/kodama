@@ -82,6 +82,12 @@ import type {
   WorkspaceDiscoveryQuery,
   WorkspaceOverview,
   WorkspaceStatusView,
+  HandoffView,
+  HandoffProposalInput,
+  HandoffUpdateRequest,
+  HandoffConfirmRequest,
+  HandoffDismissRequest,
+  HandoffRetryRequest,
   WorkspaceMarkReadRequest,
   WorkspaceReadPosition,
   WorkspaceRetryRequest,
@@ -103,6 +109,7 @@ import { UsageQuerySchema, AuditQuerySchema } from './validation.ts'
 import type { UsageQuery, AuditQuery } from './protocol.ts'
 import { readAudit } from './control-plane/audit.service.ts'
 import { managementDb } from './control-plane/db.ts'
+import { activeMainAgent } from './control-plane/main-agent.repository.ts'
 import type { AgentUse } from './control-plane/lifecycle-rules.ts'
 import { admitAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
@@ -129,6 +136,7 @@ import {
   workspaceOverview,
   workspaceStatus,
 } from './control-plane/workflows/workspace-discovery.service.ts'
+import * as handoffFlows from './control-plane/workflows/handoff.service.ts'
 import * as lifecycle from './control-plane/workflows/lifecycle.service.ts'
 import { purgeAgents } from './control-plane/workflows/purge.service.ts'
 import {
@@ -167,6 +175,12 @@ import {
   WorkspaceMemoryQuerySchema,
   WorkspaceMemoryMutationSchema,
   WorkspaceMemorySourceOpenSchema,
+  HandoffKeySchema,
+  HandoffProposalInputSchema,
+  HandoffUpdateRequestSchema,
+  HandoffConfirmRequestSchema,
+  HandoffDismissRequestSchema,
+  HandoffRetryRequestSchema,
   ScheduledTaskQuerySchema,
   ExtensionPageSchema,
   parseAgentId,
@@ -598,6 +612,85 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async workspaceStatus(workspaceId: string): Promise<WorkspaceStatusView> {
     return workspaceStatus(this.env, this.#call().db, parseWorkspaceId(workspaceId))
+  }
+
+  async getHandoff(handoffKey: string): Promise<HandoffView> {
+    return handoffFlows.getHandoffView(this.#call().db, parseInput(HandoffKeySchema, handoffKey))
+  }
+
+  async workspaceHandoffReceipts(
+    sourceAgentId: string,
+    sourceRequestId: string,
+  ): Promise<HandoffView[]> {
+    return handoffFlows.handoffReceipts(
+      this.#call().db,
+      parseAgentId(sourceAgentId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), sourceRequestId),
+    )
+  }
+
+  async proposeHandoff(
+    sourceAgentId: string,
+    sourceRequestId: string,
+    request: HandoffProposalInput,
+  ): Promise<HandoffView> {
+    const input = parseInput(HandoffProposalInputSchema, request)
+    const id = parseAgentId(sourceAgentId)
+    const requestId = parseInput(
+      v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
+      sourceRequestId,
+    )
+    const authority = await activeMainAgent(this.#call().db, id, this.#call().now)
+    if (authority === undefined) throw new Error('handoff_authority_lost')
+    return handoffFlows.proposeHandoff(
+      this.#call(),
+      {
+        sourceAgentId: id,
+        sourceRequestId: requestId,
+        sourceSubmissionIds: [requestId],
+        mainAgentId: authority.agentId,
+        mainGeneration: authority.generation,
+      },
+      input,
+    )
+  }
+
+  async updateHandoff(handoffKey: string, request: HandoffUpdateRequest): Promise<HandoffView> {
+    return handoffFlows.updateHandoffProposal(
+      this.#call(),
+      parseInput(HandoffKeySchema, handoffKey),
+      parseInput(HandoffUpdateRequestSchema, request),
+    )
+  }
+
+  async confirmHandoff(
+    handoffKey: string,
+    request: HandoffConfirmRequest = {},
+  ): Promise<HandoffView> {
+    return handoffFlows.confirmHandoff(
+      this.#call(),
+      parseInput(HandoffKeySchema, handoffKey),
+      parseInput(HandoffConfirmRequestSchema, request),
+    )
+  }
+
+  async dismissHandoff(
+    handoffKey: string,
+    request: HandoffDismissRequest = {},
+  ): Promise<HandoffView> {
+    return handoffFlows.dismissHandoff(
+      this.#call(),
+      parseInput(HandoffKeySchema, handoffKey),
+      parseInput(HandoffDismissRequestSchema, request),
+    )
+  }
+
+  async retryHandoff(handoffKey: string, request: HandoffRetryRequest = {}): Promise<HandoffView> {
+    return handoffFlows.retryHandoff(
+      this.#call(),
+      parseInput(HandoffKeySchema, handoffKey),
+      parseInput(HandoffRetryRequestSchema, request),
+    )
   }
 
   async createWorkspace(request: CreateWorkspaceRequest): Promise<WorkspaceView> {
