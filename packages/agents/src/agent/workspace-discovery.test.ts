@@ -1,5 +1,5 @@
 import { env, exports } from 'cloudflare:workers'
-import { beforeAll, describe, expect, it } from 'vite-plus/test'
+import { beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test'
 import * as v from 'valibot'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId } from '../testing/management.ts'
@@ -42,7 +42,7 @@ describe('workspace discovery tools', () => {
   let other: string
   let workspaceId: string
 
-  beforeAll(async () => {
+  beforeEach(() => {
     const original = discoveryTools.createWorkspaceDiscoveryTools
     vi.spyOn(discoveryTools, 'createWorkspaceDiscoveryTools').mockImplementation((handler) => {
       if (handler === undefined) return original(handler)
@@ -60,6 +60,9 @@ describe('workspace discovery tools', () => {
         return settled.output
       })
     })
+  })
+
+  beforeAll(async () => {
     main = await newAgentId()
     other = await newAgentId()
     const state = await mainAgentState(management, Date.now())
