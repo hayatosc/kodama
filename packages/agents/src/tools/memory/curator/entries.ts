@@ -35,7 +35,11 @@ export function extractionTools(deps: MemoryJobDeps): ToolRegistration[] {
       const workspace = job.kind === 'extract' && 'sourceKind' in job
       return {
         type: 'checkpoint',
-        agentId: workspace ? job.sourceWorkspaceId : job.kind === 'extract' ? job.sourceAgentId : '',
+        agentId: workspace
+          ? job.sourceWorkspaceId
+          : job.kind === 'extract'
+            ? job.sourceAgentId
+            : '',
         lastEntryId: Math.max(args.lastEntryId, job.afterEntry),
         ...(workspace ? { sourceKind: 'workspace' as const } : {}),
       }
