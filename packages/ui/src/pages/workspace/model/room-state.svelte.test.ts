@@ -25,13 +25,10 @@ const markWorkspaceRead = vi.fn()
 const workspaceHistory = vi.fn()
 
 function loadedRoom() {
-  const room = createWorkspaceRoomState(
-    async () =>
-      ({
-        markWorkspaceRead,
-        workspaceHistory,
-      }) as never,
-  )
+  const room = createWorkspaceRoomState(async () => ({
+    markWorkspaceRead,
+    workspaceHistory,
+  }))
   room.select(workspaceId)
   room.applyEvent(
     snapshot({
