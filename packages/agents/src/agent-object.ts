@@ -240,7 +240,7 @@ export class AgentObject extends DurableObject<AgentEnv> {
   uploadArtifact(
     ...args: Parameters<Agent['uploadArtifact']>
   ): ReturnType<Agent['uploadArtifact']> {
-    return this.#artifactOwner().uploadArtifact(...args)
+    return this.#requireAgent().uploadArtifact(...args)
   }
 
   listArtifacts(...args: Parameters<Agent['listArtifacts']>): ReturnType<Agent['listArtifacts']> {
@@ -256,7 +256,7 @@ export class AgentObject extends DurableObject<AgentEnv> {
   deleteArtifact(
     ...args: Parameters<Agent['deleteArtifact']>
   ): ReturnType<Agent['deleteArtifact']> {
-    return this.#artifactOwner().deleteArtifact(...args)
+    return this.#requireAgent().deleteArtifact(...args)
   }
 
   getConfig(...args: Parameters<Agent['getConfig']>): ReturnType<Agent['getConfig']> {

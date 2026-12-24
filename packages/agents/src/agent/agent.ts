@@ -1381,9 +1381,11 @@ export class Agent extends DurableObject<AgentEnv> {
     return { status: row.status, updatedAt: row.updatedAt }
   }
 
-  async cancel(): Promise<void> {
+  async cancel(shouldAbort: () => boolean = () => true): Promise<void> {
     const harness = await this.#harness
+    if (!shouldAbort()) return
     const conversation = await harness.root(context)
+    if (!shouldAbort()) return
     await conversation.abort(context)
     await this.#refreshRecovery(harness)
   }

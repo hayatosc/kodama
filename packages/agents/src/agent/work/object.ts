@@ -15,7 +15,7 @@ import {
   updateWorkStatusGuarded,
 } from '../../control-plane/work.repository.ts'
 import { isIdle } from '../runtime/harness.ts'
-import { setAlarmNoLaterThan } from '../runtime/alarms.ts'
+import { setAlarmNoLaterThan, type AlarmPurpose } from '../runtime/alarms.ts'
 import type {
   WorkAnswerRequest,
   WorkApprovalDecisionRequest,
@@ -491,6 +491,16 @@ export class WorkObject extends Agent {
     return (await getWork(this.#call().db, workId)) ?? next
   }
 
+  #nextCancelEpoch(): number {
+    const next = (this.ctx.storage.kv.get<number>('work:cancelEpoch') ?? 0) + 1
+    this.ctx.storage.kv.put('work:cancelEpoch', next)
+    return next
+  }
+
+  #cancelUnlessSuperseded(epoch: number): Promise<void> {
+    return this.cancel(() => this.ctx.storage.kv.get<number>('work:cancelEpoch') === epoch)
+  }
+
   async #pauseWorkInner(workId: string, _request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
     if (work.status === 'paused') return work
@@ -500,7 +510,10 @@ export class WorkObject extends Agent {
     this.ctx.storage.kv.put('work:pausedFrom', work.status)
     const paused = await this.#transition(work, 'paused')
     if (paused === undefined) throw new Error('work_conflict')
-    if (work.status === 'running') this.ctx.waitUntil(this.cancel())
+    if (work.status === 'running') {
+      const epoch = this.#nextCancelEpoch()
+      this.ctx.waitUntil(this.#cancelUnlessSuperseded(epoch))
+    }
     return paused
   }
 
@@ -528,6 +541,7 @@ export class WorkObject extends Agent {
       mode: 'followUp' as const,
       data: { workId: work.workId, workspaceId: work.workspaceId, operation: 'resume' },
     }
+    this.#nextCancelEpoch()
     this.ctx.storage.kv.put('work:lastRequestId', requestId)
     this.ctx.storage.kv.put('work:lastInput', JSON.stringify({ requestId, ...input }))
     const next =
@@ -549,7 +563,8 @@ export class WorkObject extends Agent {
       if (current?.status === 'cancelled') return current
       throw new Error('work_conflict')
     }
-    this.ctx.waitUntil(this.cancel())
+    const epoch = this.#nextCancelEpoch()
+    this.ctx.waitUntil(this.#cancelUnlessSuperseded(epoch))
     return cancelled
   }
 
@@ -603,6 +618,7 @@ export class WorkObject extends Agent {
       mode: 'followUp' as const,
       data: { workId: work.workId, workspaceId: work.workspaceId, operation: 'retry' },
     }
+    this.#nextCancelEpoch()
     this.ctx.storage.kv.put('work:lastRequestId', requestId)
     this.ctx.storage.kv.put('work:lastInput', JSON.stringify({ requestId, ...input }))
     const next =
@@ -773,8 +789,9 @@ export class WorkObject extends Agent {
     return queued
   }
 
-  override async alarm(): Promise<void> {
-    await this.onIdle()
+  protected override async onAlarm(purpose: AlarmPurpose): Promise<void> {
+    await super.onAlarm(purpose)
+    if (purpose === 'recovery') await this.onIdle()
   }
 
   protected override async onIdle(): Promise<void> {
@@ -796,7 +813,18 @@ export class WorkObject extends Agent {
     const requestId = this.ctx.storage.kv.get<string>('work:lastRequestId')
     if (requestId === undefined) return
     const pendingOps = await listPendingWorkOperations(this.#call().db, workId)
-    if (pendingOps.length > 0) {
+    const matchingOp = pendingOps.find((op) => {
+      const stable =
+        op.action === 'resume'
+          ? `resume-${op.requestId}`
+          : op.action === 'retry'
+            ? `retry-${op.requestId}`
+            : op.action === 'followup'
+              ? op.requestId
+              : ''
+      return stable === requestId
+    })
+    if (matchingOp !== undefined) {
       const raw = this.ctx.storage.kv.get<string>('work:lastInput')
       if (raw !== undefined) {
         const input: unknown = JSON.parse(raw)
@@ -837,7 +865,7 @@ export class WorkObject extends Agent {
               await finishWorkOperation(
                 this.#call().db,
                 workId,
-                requestId,
+                matchingOp.requestId,
                 JSON.stringify({ workId, status: work.status, revision: work.revision }),
               )
             })(),
@@ -992,6 +1020,7 @@ export class WorkObject extends Agent {
         `Source message (operator request):\n${work.sourceContent}`,
         `Context (selected by operator):\n${work.context}`,
       ].join('\n\n')
+      this.#nextCancelEpoch()
       this.ctx.storage.kv.put('work:lastRequestId', `work-${work.workId}`)
       const submission = await this.submitWorkInput(`work-${work.workId}`, content, {
         workId: work.workId,

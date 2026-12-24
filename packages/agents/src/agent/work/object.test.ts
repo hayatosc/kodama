@@ -12,6 +12,7 @@ import {
 import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb, workspaceScope } from '../../memory/store/db.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
+import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import {
   insertWork,
   getWork,
@@ -1305,10 +1306,10 @@ describe('independent work runtime', () => {
         context: '追記確認',
       })
       await expect
-        .poll(async () => (await exports.default.listWorks(workspace.workspaceId)).length, {
+        .poll(async () => (await exports.default.listWorks(workspace.workspaceId))[0]?.status, {
           timeout: 15_000,
         })
-        .toBeGreaterThan(0)
+        .toBe('running')
       const workId = (await exports.default.listWorks(workspace.workspaceId))[0]?.workId ?? ''
       const follow = await exports.default.followUpWork(workspace.workspaceId, workId, {
         requestId: 'follow-live-1',
@@ -1523,18 +1524,18 @@ describe('independent work runtime', () => {
         .run()
       await reserveWorkOperation(management, {
         workId: crashWorkId,
-        requestId: 'resume-crash',
+        requestId: 'crash-op',
         action: 'resume',
         payloadHash: 'pending',
         resultJson: '',
       })
       const stub = env.AGENTS.getByName(workObjectName(research, crashWorkId))
       await runInDurableObject(stub, async (_instance, state) => {
-        state.storage.kv.put('work:lastRequestId', 'resume-crash')
+        state.storage.kv.put('work:lastRequestId', 'resume-crash-op')
         state.storage.kv.put(
           'work:lastInput',
           JSON.stringify({
-            requestId: 'resume-crash',
+            requestId: 'resume-crash-op',
             content: '復旧メッセージ',
             mode: 'followUp',
             data: { workId: crashWorkId, workspaceId: workspace.workspaceId, operation: 'resume' },
@@ -1556,4 +1557,129 @@ describe('independent work runtime', () => {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }
   }, 90_000)
+
+  it('denies old work after leave/rejoin or archive, rejects cross-room/stale links, and restores deleted projections', async () => {
+    const research = await readyAgent()
+    const other = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '権限リンク確認',
+      instructions: '',
+      memberIds: [research, other],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '権限確認を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const work = await exports.default.startWork({
+      requestId: 'permission-work',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: '権限作業',
+      context: '権限確認',
+    })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+      .toBe('completed')
+    const workspaceStub = env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId))
+    await expect(
+      Promise.resolve(
+        workspaceStub.workspaceLinkWork({
+          workId: work.workId,
+          workspaceId: uuidv7(),
+          assigneeAgentId: research,
+          memberGeneration: 1,
+          title: '別室',
+          status: 'completed',
+          revision: 999,
+          updatedAt: Date.now(),
+        }),
+      ),
+    ).rejects.toThrow('workspace_work_link_mismatch')
+    await workspaceStub.workspaceLinkWork({
+      workId: work.workId,
+      workspaceId: workspace.workspaceId,
+      assigneeAgentId: research,
+      memberGeneration: 1,
+      title: '権限作業',
+      status: 'completed',
+      revision: 10,
+      updatedAt: Date.now(),
+    })
+    await workspaceStub.workspaceLinkWork({
+      workId: work.workId,
+      workspaceId: workspace.workspaceId,
+      assigneeAgentId: research,
+      memberGeneration: 1,
+      title: '古い投影',
+      status: 'failed',
+      revision: 5,
+      updatedAt: Date.now(),
+    })
+    expect(
+      (await workspaceStub.workspaceWorks()).find((item) => item.workId === work.workId)?.revision,
+    ).toBe(10)
+    await runInDurableObject(workspaceStub, async (_instance, state) => {
+      state.storage.sql.exec('DELETE FROM workspace_work_links WHERE work_id = ?', work.workId)
+    })
+    expect(
+      (await exports.default.listWorks(workspace.workspaceId)).some(
+        (item) => item.workId === work.workId,
+      ),
+    ).toBe(false)
+    const before = bodies.length
+    await runInDurableObject(
+      env.AGENTS.getByName(workObjectName(research, work.workId)),
+      async (instance) => {
+        await instance.alarm()
+      },
+    )
+    expect(
+      (await exports.default.listWorks(workspace.workspaceId)).some(
+        (item) => item.workId === work.workId,
+      ),
+    ).toBe(true)
+    expect(bodies.length).toBe(before)
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: uuidv7(),
+      memberIds: [other],
+    })
+    expect(
+      (await exports.default.listWorks(workspace.workspaceId)).some(
+        (item) => item.workId === work.workId,
+      ),
+    ).toBe(false)
+    await expect(
+      Promise.resolve(exports.default.readWork(workspace.workspaceId, work.workId)),
+    ).rejects.toThrow('Unknown work')
+    await expect(
+      Promise.resolve(
+        exports.default.pauseWork(workspace.workspaceId, work.workId, { requestId: 'deny-leave' }),
+      ),
+    ).rejects.toThrow('work_unauthorized')
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: uuidv7(),
+      memberIds: [research, other],
+    })
+    expect(
+      (await exports.default.listWorks(workspace.workspaceId)).some(
+        (item) => item.workId === work.workId,
+      ),
+    ).toBe(false)
+    await expect(
+      Promise.resolve(exports.default.readWork(workspace.workspaceId, work.workId)),
+    ).rejects.toThrow('Unknown work')
+    await exports.default.archiveWorkspace(workspace.workspaceId, { requestId: uuidv7() })
+    expect(await exports.default.listWorks(workspace.workspaceId)).toEqual([])
+  }, 60_000)
 })
