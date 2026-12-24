@@ -39,13 +39,13 @@ const models: {
     name: 'oauth-refresh',
     spec: 'tools/formal/oauth-refresh/refresh.qnt',
     main: 'oauth_refresh',
-    seeds: [...seeds(16), 31, 41, 77, 89, 123, 169],
+    seeds: [...seeds(16), 18, 41, 89, 116, 123, 169, 186],
   },
   {
     name: 'oauth-callback',
     spec: 'tools/formal/oauth-callback/callback.qnt',
     main: 'oauth_callback',
-    seeds: [...seeds(16), 25, 30, 51, 61, 91, 224],
+    seeds: [...seeds(16), 25, 30, 49, 51, 61, 91, 224],
   },
   {
     name: 'subscription-login',
@@ -57,7 +57,7 @@ const models: {
     name: 'subscription-login-historical',
     spec: 'tools/formal/subscription-login/login.qnt',
     main: 'subscription_login_historical',
-    seeds: [...seeds(16), 22, 25, 297, 318, 1016],
+    seeds: [...seeds(16), 22, 25, 305, 1016],
     noInvariant: true,
   },
   {
@@ -76,7 +76,7 @@ const models: {
     name: 'mcp-call',
     spec: 'tools/formal/mcp-call/call.qnt',
     main: 'mcp_call',
-    seeds: [...seeds(16), 53, 81],
+    seeds: [...seeds(16), 81, 84, 105, 162, 175],
   },
 ]
 
