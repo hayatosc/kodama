@@ -756,8 +756,18 @@ describe('workspace room state', () => {
     const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
     room.select(workspaceId)
     const secondId = '019abf00-0000-7000-8000-000000000022'
-    const firstMember = { agentId, displayName: 'Research', status: 'active' as const }
-    const secondMember = { agentId: secondId, displayName: 'Reviewer', status: 'active' as const }
+    const firstMember = {
+      agentId,
+      displayName: 'Research',
+      status: 'active' as const,
+      participation: 'normal' as const,
+    }
+    const secondMember = {
+      agentId: secondId,
+      displayName: 'Reviewer',
+      status: 'active' as const,
+      participation: 'normal' as const,
+    }
     const twoMembers = [firstMember, secondMember]
     room.applyEvent(
       snapshot({
