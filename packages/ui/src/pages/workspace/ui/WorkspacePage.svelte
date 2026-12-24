@@ -61,7 +61,13 @@
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
-  import { emptyLive, memoryTranscript, replayed, type AgentLive } from '../model/transcript.js'
+  import {
+    emptyLive,
+    memoryTranscript,
+    replayed,
+    withEarlier,
+    type AgentLive,
+  } from '../model/transcript.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
@@ -657,7 +663,7 @@
   const activity = $derived(
     readable
       ? workActivity({
-          live: live.live(readable),
+          live: withEarlier(live.live(readable), earlier?.live),
           agents: summaries,
           notifications: operations?.current?.notifications ?? [],
           progress: operations?.current?.progress ?? [],

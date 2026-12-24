@@ -76,6 +76,13 @@ test('A reload keeps every message of a conversation longer than one delivery', 
   await waitTranscriptLoaded(page)
   await expect(sent(KEPT_TURNS)).toBeInViewport()
   await expect(sent(KEPT_TURNS / 2)).toHaveCount(1)
+  const activity = page.locator('[data-slot="activity-feed"]')
+  await activity.getByRole('button', { name: /^ほか\d+件を表示$/ }).click()
+  await activity
+    .getByRole('button', { name: `Kept message ${KEPT_TURNS / 2}.` })
+    .first()
+    .click()
+  await expect(sent(KEPT_TURNS / 2)).toBeInViewport()
   const more = transcript.getByRole('button', { name: 'さらに以前の会話を表示' })
   await more.scrollIntoViewIfNeeded()
   await expect(more).toBeInViewport()
