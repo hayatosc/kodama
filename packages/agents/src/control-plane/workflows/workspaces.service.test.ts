@@ -838,50 +838,58 @@ describe('workspace messages and turns RPC', () => {
 
   it('stops only the target and first attempts of later slots in its round', async () => {
     const { first, second, workspace } = await setup('pair')
-    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
-      requestId: 'stop-round-slots',
-      content: 'Both',
-      mentions: [first, second],
-    })
-    const primary = sent.turns[0]
-    const follow = sent.turns[1]
-    if (primary === undefined || follow === undefined) throw new Error('Missing turns')
-    const stoppedFollow = await exports.default.stopWorkspace(workspace.workspaceId, {
-      turnId: follow.turnId,
-    })
-    expect(stoppedFollow.stoppedTurnIds).toEqual([follow.turnId])
-    const retriedFollow = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
-      requestId: 'retry-follow',
-      turnId: follow.turnId,
-    })
-    expect(retriedFollow.turn).toMatchObject({ attempt: 2, state: 'pending' })
-    const stoppedPrimary = await exports.default.stopWorkspace(workspace.workspaceId, {
-      turnId: primary.turnId,
-    })
-    expect(stoppedPrimary.stoppedTurnIds).toEqual([primary.turnId])
-    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 1 })
-    expect(timeline.turns.find((turn) => turn.turnId === retriedFollow.turn.turnId)).toMatchObject({
-      state: 'pending',
-    })
-    expect(
-      (await exports.default.stopWorkspace(workspace.workspaceId, { turnId: follow.turnId }))
-        .stoppedTurnIds,
-    ).toEqual([])
+    const held = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'stop-round-slots',
+        content: 'Both',
+        mentions: [first, second],
+      })
+      const primary = sent.turns[0]
+      const follow = sent.turns[1]
+      if (primary === undefined || follow === undefined) throw new Error('Missing turns')
+      await waitForTurn(workspace.workspaceId, primary.turnId, 'running')
+      const stoppedFollow = await exports.default.stopWorkspace(workspace.workspaceId, {
+        turnId: follow.turnId,
+      })
+      expect(stoppedFollow.stoppedTurnIds).toEqual([follow.turnId])
+      const retriedFollow = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+        requestId: 'retry-follow',
+        turnId: follow.turnId,
+      })
+      expect(retriedFollow.turn).toMatchObject({ attempt: 2, state: 'pending' })
+      const stoppedPrimary = await exports.default.stopWorkspace(workspace.workspaceId, {
+        turnId: primary.turnId,
+      })
+      expect(stoppedPrimary.stoppedTurnIds).toEqual([primary.turnId])
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 1 })
+      expect(
+        timeline.turns.find((turn) => turn.turnId === retriedFollow.turn.turnId),
+      ).toMatchObject({ state: 'pending' })
+      expect(
+        (await exports.default.stopWorkspace(workspace.workspaceId, { turnId: follow.turnId }))
+          .stoppedTurnIds,
+      ).toEqual([])
 
-    const fresh = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
-      requestId: 'stop-round-fresh',
-      content: 'Both again',
-      mentions: [first, second],
-    })
-    const freshPrimary = fresh.turns[0]
-    const freshFollow = fresh.turns[1]
-    if (freshPrimary === undefined || freshFollow === undefined) throw new Error('Missing turns')
-    const stoppedFresh = await exports.default.stopWorkspace(workspace.workspaceId, {
-      turnId: freshPrimary.turnId,
-    })
-    expect(new Set(stoppedFresh.stoppedTurnIds)).toEqual(
-      new Set([freshPrimary.turnId, freshFollow.turnId]),
-    )
+      const fresh = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'stop-round-fresh',
+        content: 'Both again',
+        mentions: [first, second],
+      })
+      const freshPrimary = fresh.turns[0]
+      const freshFollow = fresh.turns[1]
+      if (freshPrimary === undefined || freshFollow === undefined) throw new Error('Missing turns')
+      const stoppedFresh = await exports.default.stopWorkspace(workspace.workspaceId, {
+        turnId: freshPrimary.turnId,
+      })
+      expect(new Set(stoppedFresh.stoppedTurnIds)).toEqual(
+        new Set([freshPrimary.turnId, freshFollow.turnId]),
+      )
+    } finally {
+      held.resolve(textResponse('Late reply'))
+      vi.restoreAllMocks()
+    }
   })
 
   it('paginates history and returns turns for the page', async () => {

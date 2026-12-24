@@ -1368,8 +1368,9 @@ export class Agent extends DurableObject<AgentEnv> {
     let timer: ReturnType<typeof setTimeout> | undefined
     let flushing: Promise<void> = Promise.resolve()
     let generation = 0
+    let closed = false
     const scheduleFlush = (): void => {
-      if (timer !== undefined) return
+      if (closed || timer !== undefined) return
       timer = setTimeout(() => {
         timer = undefined
         void flush()
@@ -1400,7 +1401,7 @@ export class Agent extends DurableObject<AgentEnv> {
             await new Promise((resolve) => setTimeout(resolve, 20))
           }
         }
-        if (flushGeneration !== generation) return
+        if (closed || flushGeneration !== generation) return
         pending = chunk + pending
         scheduleFlush()
       })
@@ -1447,6 +1448,7 @@ export class Agent extends DurableObject<AgentEnv> {
       if (!controller.signal.aborted) await flush()
       return response
     } finally {
+      closed = true
       if (timer !== undefined) {
         clearTimeout(timer)
         timer = undefined
