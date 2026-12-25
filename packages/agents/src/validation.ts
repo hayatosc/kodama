@@ -21,6 +21,7 @@ import type {
   WorkspaceMarkReadRequest,
   WorkspaceRetryRequest,
   WorkspaceSendRequest,
+  SetWorkspaceMemberParticipationRequest,
   WorkspaceSubscribeOptions,
   WorkspaceStopRequest,
 } from './protocol.ts'
@@ -426,26 +427,46 @@ export const WorkspaceTurnIdSchema = v.pipe(
 )
 
 const WORKSPACE_MENTION_LIMIT = 10
-const workspaceMentionsMessage = `mentions must contain at most ${WORKSPACE_MENTION_LIMIT} unique agent IDs`
+const workspaceMentionsMessage = `mentions must contain at most ${WORKSPACE_MENTION_LIMIT} agent IDs`
 
 const WorkspaceMentionsSchema = v.pipe(
   v.array(AgentIdSchema, workspaceMentionsMessage),
   v.maxLength(WORKSPACE_MENTION_LIMIT, workspaceMentionsMessage),
-  v.check((ids) => new Set(ids).size === ids.length, workspaceMentionsMessage),
 )
 
-export const WorkspaceSendSchema = v.strictObject(
+export const WorkspaceParticipationSchema = v.picklist(
+  ['proactive', 'normal', 'quiet', 'mentioned'],
+  'Invalid participation',
+)
+
+export const SetWorkspaceMemberParticipationSchema = v.strictObject(
   {
     requestId: RequestIdSchema,
-    content: v.pipe(
-      v.string(contentMessage),
-      v.check((content) => content.trim().length > 0, contentMessage),
-      v.maxLength(MESSAGE_CONTENT_MAX_LENGTH, contentMessage),
-    ),
-    mentions: v.optional(WorkspaceMentionsSchema),
-    replyToMessageId: v.optional(WorkspaceMessageIdSchema),
+    agentId: AgentIdSchema,
+    participation: WorkspaceParticipationSchema,
   },
-  'Expected requestId and content',
+  'Expected requestId, agentId, and participation',
+) satisfies v.GenericSchema<unknown, SetWorkspaceMemberParticipationRequest>
+
+export const WorkspaceSendSchema = v.pipe(
+  v.strictObject(
+    {
+      requestId: RequestIdSchema,
+      content: v.pipe(
+        v.string(contentMessage),
+        v.check((content) => content.trim().length > 0, contentMessage),
+        v.maxLength(MESSAGE_CONTENT_MAX_LENGTH, contentMessage),
+      ),
+      mentions: v.optional(WorkspaceMentionsSchema),
+      everyone: v.optional(v.boolean()),
+      replyToMessageId: v.optional(WorkspaceMessageIdSchema),
+    },
+    'Expected requestId and content',
+  ),
+  v.check(
+    (input) => !(input.everyone === true && (input.mentions?.length ?? 0) > 0),
+    'mentions and everyone cannot be combined',
+  ),
 ) satisfies v.GenericSchema<unknown, WorkspaceSendRequest>
 
 export const WorkspaceStopSchema = v.strictObject({

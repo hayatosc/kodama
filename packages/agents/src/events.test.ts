@@ -143,7 +143,14 @@ const workspaceSummary = {
   workspaceId: 'ws-1',
   name: 'Room',
   status: 'active' as const,
-  members: [{ agentId: 'a', displayName: 'Agent A', status: 'active' as const }],
+  members: [
+    {
+      agentId: 'a',
+      displayName: 'Agent A',
+      status: 'active' as const,
+      participation: 'normal' as const,
+    },
+  ],
   revision: 1,
   lastMessageSeq: 1,
   unreadCount: 1,

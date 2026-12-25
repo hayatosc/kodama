@@ -9,7 +9,14 @@ const workspace = {
   workspaceId,
   name: 'Room',
   status: 'active' as const,
-  members: [{ agentId, displayName: 'Research', status: 'active' as const }],
+  members: [
+    {
+      agentId,
+      displayName: 'Research',
+      status: 'active' as const,
+      participation: 'normal' as const,
+    },
+  ],
   revision: 1,
   lastMessageSeq: 1,
   unreadCount: 0,
@@ -695,7 +702,7 @@ describe('workspace room state', () => {
       workspace: {
         ...workspace,
         revision: 2,
-        members: [{ agentId, displayName: 'Research', status: 'paused' }],
+        members: [{ agentId, displayName: 'Research', status: 'paused', participation: 'normal' }],
       },
     })
     expect(room.mentions(workspaceId)).toEqual([agentId])
@@ -707,8 +714,18 @@ describe('workspace room state', () => {
     const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
     room.select(workspaceId)
     const secondId = '019abf00-0000-7000-8000-000000000022'
-    const firstMember = { agentId, displayName: 'Research', status: 'active' as const }
-    const secondMember = { agentId: secondId, displayName: 'Reviewer', status: 'active' as const }
+    const firstMember = {
+      agentId,
+      displayName: 'Research',
+      status: 'active' as const,
+      participation: 'normal' as const,
+    }
+    const secondMember = {
+      agentId: secondId,
+      displayName: 'Reviewer',
+      status: 'active' as const,
+      participation: 'normal' as const,
+    }
     const twoMembers = [firstMember, secondMember]
     room.applyEvent(
       snapshot({

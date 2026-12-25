@@ -551,6 +551,7 @@ describe('workspace short replies', () => {
           payloadHash: 'recover',
           content: 'Work',
           mentions: [member],
+          everyone: false,
           replyToMessageId: null,
           targetAgentIds: [member],
           createdAt: Date.now(),

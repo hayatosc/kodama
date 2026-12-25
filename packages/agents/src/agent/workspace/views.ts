@@ -1,6 +1,6 @@
 import { parseStoredAvatar } from '../../avatar.ts'
 import type { AvatarChoice } from '../../avatar.ts'
-import type { AgentStatus } from '../../protocol.ts'
+import type { AgentStatus, WorkspaceParticipation } from '../../protocol.ts'
 import type {
   WorkspaceMemberView,
   WorkspaceMessageActor,
@@ -22,17 +22,20 @@ export type WorkspaceAgentMap = ReadonlyMap<string, WorkspaceAgentView>
 export function workspaceMemberViews(
   memberIds: readonly string[],
   agents: WorkspaceAgentMap,
+  participations: Readonly<Record<string, WorkspaceParticipation>> = {},
 ): WorkspaceMemberView[] {
   return memberIds.map((agentId) => {
+    const participation = participations[agentId] ?? 'normal'
     const agent = agents.get(agentId)
     if (agent === undefined) {
-      return { agentId, displayName: 'Deleted agent', status: 'deleted' }
+      return { agentId, displayName: 'Deleted agent', status: 'deleted', participation }
     }
     return {
       agentId,
       displayName: agent.displayName,
       ...(agent.avatar === null ? {} : { avatar: agent.avatar }),
       status: agent.status,
+      participation,
     }
   })
 }
@@ -45,7 +48,7 @@ export function workspaceSummaryOf(
     workspaceId: state.workspaceId,
     name: state.name,
     status: state.status,
-    members: workspaceMemberViews(state.memberIds, agents),
+    members: workspaceMemberViews(state.memberIds, agents, state.participations),
     revision: state.revision,
     lastMessageSeq: state.lastMessageSeq,
     unreadCount: Math.max(0, state.lastMessageSeq - state.readPosition),
@@ -82,6 +85,7 @@ export function workspaceMessageViewOf(message: WorkspaceMessageRecord): Workspa
     actor: workspaceMessageActorOf(message),
     content: message.content,
     mentions: message.mentions,
+    ...(message.everyone ? { everyone: true } : {}),
     ...(message.replyToMessageId === null ? {} : { replyToMessageId: message.replyToMessageId }),
     ...(message.turnId === null ? {} : { turnId: message.turnId }),
     createdAt: message.createdAt,
