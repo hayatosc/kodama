@@ -269,6 +269,12 @@ test.describe.serial('Workspace acceptance', () => {
         .poll(() => events.slice(), { timeout: 15_000 })
         .toEqual(['send-request', 'save-response'])
       await waitIdle(page)
+      await page.reload()
+      await waitTranscriptLoaded(page)
+      await waitIdle(page)
+      await expect(
+        page.getByRole('complementary').getByLabel('reviewer の参加スタイル'),
+      ).toHaveValue('proactive')
 
       gate = new Promise<void>((resolve) => {
         release = resolve
@@ -289,6 +295,12 @@ test.describe.serial('Workspace acceptance', () => {
         .poll(() => events.slice(), { timeout: 15_000 })
         .toEqual(['save-response', 'send-request'])
       await waitIdle(page)
+      await page.reload()
+      await waitTranscriptLoaded(page)
+      await waitIdle(page)
+      await expect(
+        page.getByRole('complementary').getByLabel('reviewer の参加スタイル'),
+      ).toHaveValue('normal')
     } finally {
       release()
       page.off('request', onRequest)
@@ -673,6 +685,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(phone.getByRole('dialog', { name: 'メンバーと詳細' })).toBeVisible()
     const drawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
     await expect(drawer.getByText('reviewer', { exact: true }).first()).toBeVisible()
+    await expect(drawer.getByLabel('reviewer の参加スタイル')).toBeVisible()
     await drawer.getByLabel('reviewer の参加スタイル').selectOption('mentioned')
     await expect(drawer.getByLabel('reviewer の参加スタイル')).toHaveValue('mentioned')
     await drawer.getByLabel('reviewer の参加スタイル').selectOption('quiet')
@@ -972,7 +985,11 @@ test.describe.serial('Workspace acceptance', () => {
     }
     const startWork = async (source: string, context?: string, tools?: readonly string[]) => {
       const previousWork = new URL(page.url()).searchParams.get('work')
-      const message = page.locator('li[data-message-id]').filter({ hasText: source }).last()
+      const message = page
+        .locator('li[data-message-id]')
+        .filter({ hasText: source })
+        .filter({ has: page.getByRole('button', { name: '作業を依頼' }) })
+        .last()
       await message.getByRole('button', { name: '作業を依頼' }).click()
       const dialog = page.getByRole('dialog', { name: '作業を依頼' })
       await expect(dialog).toBeVisible()
@@ -1105,7 +1122,7 @@ test.describe.serial('Workspace acceptance', () => {
     await drawer.getByRole('button', { name: '会話へ戻る' }).click()
     await expect(drawer).not.toBeVisible({ timeout: 30_000 })
     await expect(phone).not.toHaveURL(/\?work=/)
-    await expect(phone.getByText('長文要約と検索精度の比較').first()).toBeVisible({
+    await expect(phone.getByText('長文要約と検索精度の比較').first()).toBeInViewport({
       timeout: 30_000,
     })
     await phone.screenshot({ path: shot('work-return-phone.png') })
