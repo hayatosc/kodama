@@ -1239,15 +1239,16 @@ test.describe.serial('Workspace acceptance', () => {
           .getByText('検索精度の比較', { exact: true }),
       ).toBeVisible({ timeout: 30_000 })
       await phone.screenshot({ path: shot('file-preview-phone.png') })
-      await phoneDrawer.getByRole('button', { name: 'ファイルを閉じる' }).click()
-      await expect(phoneDrawer).not.toBeVisible({ timeout: 30_000 })
-      await expect(phone).not.toHaveURL(/\?file=/)
       await page.getByRole('button', { name: 'ファイルを閉じる' }).click()
       const deleteButton = page.getByRole('button', { name: '検索精度の比較.html を削除' })
       await expect(deleteButton).toBeVisible({ timeout: 30_000 })
       await deleteButton.click()
       await page.getByRole('button', { name: '削除する' }).click()
       await expect(page.getByText('検索精度の比較.html')).toHaveCount(0, { timeout: 30_000 })
+      await expect(phoneDrawer.getByText(/ファイルは削除されたか利用できません/)).toBeVisible({
+        timeout: 30_000,
+      })
+      await expect(phoneDrawer.getByRole('region', { name: 'ファイルプレビュー' })).toHaveCount(0)
 
       await page.locator('input[type="file"]').setInputFiles({
         name: '確認メモ.txt',
