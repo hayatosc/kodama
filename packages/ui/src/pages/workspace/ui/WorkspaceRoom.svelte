@@ -576,8 +576,9 @@
   watch(
     () => pageVisible,
     (visible) => {
-      if (!visible || !room.loaded || workspace === undefined || !followingLatest) return
+      if (!visible || !room.loaded || workspace === undefined) return
       room.retryBlockedRead()
+      if (!followingLatest) return
       if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
     },
   )
