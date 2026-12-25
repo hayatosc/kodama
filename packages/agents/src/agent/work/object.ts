@@ -1333,17 +1333,9 @@ export class WorkObject extends Agent {
       }
       throw error
     }
-<<<<<<< HEAD
     const final = await getWork(db, workId)
     if (final === undefined) throw new TypeError(`Unknown work: ${workId}`)
     await this.#link(final)
-    return final
-||||||| b538902a
-    const final = await getWork(db, workId)
-    if (final === undefined) throw new TypeError(`Unknown work: ${workId}`)
-    return final
-=======
     return await readWork(this.#call(), work.workspaceId, workId)
->>>>>>> prepared-work-runtime
   }
 }
