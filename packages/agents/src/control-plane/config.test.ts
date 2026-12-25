@@ -161,6 +161,20 @@ describe('agent configuration', () => {
     }
   })
 
+  it('tells an agent whether it can propose changes to other agents', async () => {
+    const { agentId } = await exports.default.createAgent({
+      requestId: uuidv7(),
+      displayName: 'Settings',
+    })
+    await exports.default.sendMessage(agentId, { requestId: 'without', content: 'Hi' })
+    await waitForAnswer(agentId, 'without')
+    expect(requestBody(0)).toContain('You cannot change another agent either')
+    await updateSettings(agentId, { tools: ['inspect_agent', 'update_agent_config'] })
+    await exports.default.sendMessage(agentId, { requestId: 'with', content: 'Hi' })
+    await waitForAnswer(agentId, 'with')
+    expect(requestBody(1)).toContain('only with inspect_agent and update_agent_config')
+  })
+
   it('injects the agent current display name at runtime and reflects renames on the next turn', async () => {
     const created = await exports.default.createAgent({
       requestId: uuidv7(),

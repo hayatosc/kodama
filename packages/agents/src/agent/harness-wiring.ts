@@ -70,6 +70,13 @@ import {
   rearmScheduling,
 } from './scheduling/scheduling.service.ts'
 
+function settingsSection(canPropose = false): string {
+  const others = canPropose
+    ? 'Change another agent only with inspect_agent and update_agent_config.'
+    : 'You cannot change another agent either. If the user wants you to propose such changes, they can turn on 「他のエージェントの点検・改善」 for you under 「できること」.'
+  return `Your own instructions, name, model and tools are settings that only the user can change. ${others} Asking an agent to change its instructions changes nothing, even if it replies that it did. When asked for such a change, do not contact the agent and do not claim it was made: say that you cannot make it, give the exact wording to add, and tell the user where to put it: 設定 → エージェント → the agent → 「エージェントへの指示」. For a lasting preference about your own answers, use remember.`
+}
+
 export interface PermissionWiringDeps {
   env: AgentEnv
   storage: DurableObjectStorage
@@ -199,6 +206,9 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
             return `Your current name is "${row.displayName}".`
           }),
           section('time-zone', async () => timezoneSection(deps.storage)),
+          section('settings', async () =>
+            settingsSection((await deps.toolSettings())?.tools.includes('update_agent_config')),
+          ),
         ],
       }),
       defineExtension({
