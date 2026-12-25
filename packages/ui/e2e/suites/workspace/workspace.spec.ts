@@ -83,7 +83,6 @@ test.describe.serial('Workspace acceptance', () => {
     watch(phone, 'phone')
     await phone.goto('/')
     await waitTranscriptLoaded(phone)
-    await waitTranscriptLoaded(phone)
     await expect(phone.getByRole('textbox').first()).toBeVisible({ timeout: 120_000 })
   })
 
