@@ -26,7 +26,7 @@ import { fetchPage } from './fetch.ts'
 import { externalEnvelope, searchHomepages } from './search-result.ts'
 
 export const webLimits = {
-  concurrency: 2,
+  concurrency: 3,
   keylessConcurrency: 1,
   maxQueued: 16,
   searchesPerMinute: 10,
