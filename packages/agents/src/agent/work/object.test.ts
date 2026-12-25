@@ -2511,10 +2511,23 @@ describe('independent work runtime', () => {
             call.approvalId,
           )
           .toArray()
+      })
+      await expect(
+        Promise.resolve(
+          exports.default.answerWork(workspace.workspaceId, work.workId, {
+            requestId: 'stale-decision-op',
+            approvalId: call.approvalId,
+            selected: [0],
+          }),
+        ),
+      ).rejects.toThrow('approval_expired')
+      expect((await getWork(management, work.workId))?.status).toBe('waiting_input')
+      await runInDurableObject(stub, async (_instance, state) => {
         state.storage.kv.put(
           'work:pendingDecision',
           JSON.stringify({ requestId: request.requestId, request }),
         )
+        state.storage.kv.put('work:resuming', true)
         await state.storage.setAlarm(Date.now())
       })
       await runDurableObjectAlarm(stub)
@@ -2522,10 +2535,11 @@ describe('independent work runtime', () => {
         .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
         .toBe('failed')
       expect((await getWork(management, work.workId))?.error).toBe('work_deferred_expired')
-      const remaining = await runInDurableObject(stub, (_instance, state) =>
-        state.storage.kv.get<string>('work:pendingDecision'),
-      )
-      expect(remaining).toBeUndefined()
+      const remaining = await runInDurableObject(stub, (_instance, state) => ({
+        pending: state.storage.kv.get<string>('work:pendingDecision'),
+        resuming: state.storage.kv.get<boolean>('work:resuming'),
+      }))
+      expect(remaining).toEqual({ pending: undefined, resuming: undefined })
     } finally {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }
