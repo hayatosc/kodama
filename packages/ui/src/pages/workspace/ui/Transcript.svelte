@@ -17,7 +17,7 @@
   import { ArtifactDialog, type LoadArtifact } from '#features/preview-artifact/index.js'
   import { ApprovalRequest, ChoiceRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
-  import { watch } from '#shared/lib/effects/index.js'
+  import { useTimeout, watch } from '#shared/lib/effects/index.js'
   import {
     formatToolDisplayName,
     mcpFailureWords,
@@ -114,10 +114,25 @@
   }
 
   watch(
-    () => Streamdown === undefined && (hasProse || !live.loaded),
+    () => Streamdown === undefined && (!live.loaded || hasPlainProse || (settled && hasProse)),
     (needed) => {
       if (needed) void loadFormatting()
     },
+  )
+
+  const FORMATTED_AT_ONCE = 8
+  const FORMATTED_PER_STEP = 2
+  let formattedFrom = $state(Infinity)
+  const firstFormatted = $derived(
+    Math.min(formattedFrom, Math.max(0, items.length - FORMATTED_AT_ONCE)),
+  )
+  const unformatted = $derived(new Set(items.slice(0, firstFormatted).map((item) => item.key)))
+  useTimeout(
+    () => {
+      formattedFrom = Math.max(0, firstFormatted - FORMATTED_PER_STEP)
+    },
+    () =>
+      typeof Streamdown === 'function' && live.loaded && settled && formattedFrom > 0 ? 0 : null,
   )
 
   let seenAgent = ''
@@ -240,7 +255,7 @@
     {#each trees as tree, index (index)}
       <ProseTree {tree} />
     {/each}
-  {:else if typeof Streamdown === 'function'}
+  {:else if typeof Streamdown === 'function' && (key === undefined || !unformatted.has(key))}
     <Streamdown {content} {streaming} />
   {:else}
     <p class="whitespace-pre-wrap">{content}</p>

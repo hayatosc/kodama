@@ -155,12 +155,20 @@
       followedTop = viewport.scrollTop
     }
     const onscroll = () => {
-      if (following && viewport.scrollTop === followedTop) return
+      if (following && viewport.scrollTop >= followedTop) {
+        updatePosition()
+        return
+      }
       publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
     }
     const observer = new ResizeObserver(updatePosition)
     observer.observe(content)
     observer.observe(viewport)
+    const firstLayout = new MutationObserver(updatePosition)
+    firstLayout.observe(content, {
+      attributeFilter: ['data-rendered', 'data-loaded'],
+      subtree: true,
+    })
     const stopScroll = on(viewport, 'scroll', onscroll)
     const giveUp = setTimeout(() => content.classList.remove('invisible'), 8000)
     updatePosition()
@@ -168,6 +176,7 @@
       clearTimeout(giveUp)
       if (scroller === viewport) scroller = undefined
       stopScroll()
+      firstLayout.disconnect()
       observer.disconnect()
     }
   }

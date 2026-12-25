@@ -445,6 +445,19 @@
     await canvas.findByText('New message 41')
     await waitFor(() => expect(atBottom()).toBe(true))
 
+    // Scroll anchoring moves the position down when earlier messages above it grow.
+    await frame()
+    const content = scroll().firstElementChild
+    if (!(content instanceof HTMLElement)) throw new Error('The scroller has no content')
+    content.style.paddingBlock = '300px 100px'
+    scroll().scrollTop += 300
+    await frame()
+    await frame()
+    await expect(atBottom()).toBe(true)
+    await expect(canvas.queryByRole('button', { name: '最新へ' })).toBeNull()
+    content.style.paddingBlock = ''
+    await waitFor(() => expect(atBottom()).toBe(true))
+
     scroll().scrollTop = 50
     await frame()
     append(42)
@@ -471,6 +484,22 @@
     await waitFor(() => expect(atBottom()).toBe(true))
     await userEvent.click(canvas.getByRole('button', { name: /^メイン Kodama/ }))
     await canvas.findByText('New message 43')
+    await waitFor(() => expect(atBottom()).toBe(true))
+
+    const reply = (id: number) => assistantEntry(id, [block.text(`**Reply ${id}**`)])
+    const formatted = () => scroll().querySelectorAll('strong').length
+    emit(ids.research, event.snapshot(Array.from({ length: 8 }, (_, i) => reply(i + 1))))
+    await userEvent.click(canvas.getByRole('button', { name: /^research/ }))
+    await waitFor(() => expect(formatted()).toBe(8))
+    let sawSource = false
+    const observer = new MutationObserver(() => {
+      sawSource ||= scroll().textContent.includes('**Reply')
+    })
+    observer.observe(scroll(), { childList: true, subtree: true })
+    for (const id of [9, 10, 11]) emit(ids.research, event.entry(reply(id)))
+    await waitFor(() => expect(formatted()).toBe(11))
+    observer.disconnect()
+    await expect(sawSource).toBe(false)
     await waitFor(() => expect(atBottom()).toBe(true))
   }}
 >
