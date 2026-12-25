@@ -7,15 +7,20 @@ import { newAgentId, seedOnce } from '../../testing/management.ts'
 import { openLocalDb } from './local.ts'
 import {
   activeWorkspaceTurns,
+  cancelOrphanOptionalTurns,
   changeWorkspaceMembers,
   clearWorkspaceProjectionPending,
   completeWorkspaceTurn,
   markWorkspaceRead,
+  planWorkspaceRoute,
   recoverRunningWorkspaceTurns,
+  retryWorkspaceTurn,
   sendWorkspaceMessage,
+  setWorkspaceMemberParticipation,
   startWorkspaceTurn,
   stopWorkspaceTurns,
   workspaceProjectionPendingRevision,
+  workspaceRoute,
   workspacePromptMessages,
   workspaceSnapshot,
   workspaceTurn,
@@ -151,6 +156,113 @@ describe('workspace projection recovery', () => {
             (message) => message.content,
           ),
         ).toEqual(['First', 'First answer', 'Second'])
+        expect(
+          workspacePromptMessages(local, second.message.seq, first.message.messageId, 2).map(
+            (message) => message.content,
+          ),
+        ).toEqual(['First', 'First answer'])
+      },
+    )
+  })
+
+  it('cancels orphaned optional turns and rejects retrying superseded supplements', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-optional-create',
+      name: 'Optional Room',
+      memberIds: [first, second],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const createdAt = Date.now()
+        const sent = sendWorkspaceMessage(local, {
+          requestId: 'repo-optional-send',
+          messageId: uuidv7(),
+          payloadHash: 'optional',
+          content: 'Route this',
+          mentions: [],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [],
+          routingCandidates: [first, second],
+          createdAt,
+        })
+        const planned = planWorkspaceRoute(local, {
+          messageId: sent.message.messageId,
+          primaryAgentId: first,
+          optionalAgentId: second,
+          createdAt,
+        })
+        const primary = planned.find((turn) => turn.slot === 0)
+        const optional = planned.find((turn) => turn.slot === 1)
+        if (primary === undefined || optional === undefined) throw new Error('Missing turns')
+        expect(startWorkspaceTurn(local, primary.turnId, createdAt)).toBeDefined()
+        expect(startWorkspaceTurn(local, optional.turnId, createdAt)).toBeUndefined()
+        expect(recoverRunningWorkspaceTurns(local, createdAt + 1)).toEqual([
+          { turnId: primary.turnId, agentId: first },
+        ])
+        expect(cancelOrphanOptionalTurns(local, createdAt + 2)).toEqual([
+          expect.objectContaining({ turnId: optional.turnId, state: 'cancelled' }),
+        ])
+
+        const retrySent = sendWorkspaceMessage(local, {
+          requestId: 'repo-optional-send-2',
+          messageId: uuidv7(),
+          payloadHash: 'optional-2',
+          content: 'Route this again',
+          mentions: [],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [],
+          routingCandidates: [first, second],
+          createdAt: createdAt + 3,
+        })
+        const retryPlanned = planWorkspaceRoute(local, {
+          messageId: retrySent.message.messageId,
+          primaryAgentId: first,
+          optionalAgentId: second,
+          createdAt: createdAt + 4,
+        })
+        const retryPrimary = retryPlanned.find((turn) => turn.slot === 0)
+        const retryOptional = retryPlanned.find((turn) => turn.slot === 1)
+        if (retryPrimary === undefined || retryOptional === undefined)
+          throw new Error('Missing turns')
+        expect(startWorkspaceTurn(local, retryPrimary.turnId, createdAt + 5)).toBeDefined()
+        const completed = completeWorkspaceTurn(local, {
+          turnId: retryPrimary.turnId,
+          messageId: uuidv7(),
+          requestId: `turn:${retryPrimary.turnId}`,
+          payloadHash: 'primary',
+          actorAgentId: first,
+          actorDisplayName: 'Primary',
+          actorAvatarJson: null,
+          content: 'Primary answer',
+          replyToMessageId: retrySent.message.messageId,
+          createdAt: createdAt + 6,
+        })
+        expect(completed).toBeDefined()
+        stopWorkspaceTurns(local, { turnId: retryOptional.turnId }, createdAt + 7)
+        sendWorkspaceMessage(local, {
+          requestId: 'repo-optional-send-3',
+          messageId: uuidv7(),
+          payloadHash: 'optional-3',
+          content: 'New question',
+          mentions: [first],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [first],
+          createdAt: createdAt + 8,
+        })
+        expect(() =>
+          retryWorkspaceTurn(
+            local,
+            { requestId: 'repo-optional-retry', turnId: retryOptional.turnId },
+            createdAt + 9,
+          ),
+        ).toThrow('was superseded')
       },
     )
   })
@@ -264,6 +376,161 @@ describe('workspace membership generations', () => {
         expect(rejoined.memberGenerations[first]).toBe(3)
         expect(rejoined.participations[first]).toBe('normal')
         expect(workspaceTurn(local, turn.turnId)?.state).toBe('cancelled')
+      },
+    )
+  })
+  it('preserves member preferences through legacy rollback edits and cleans stale backups on rejoin', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-rollback-create',
+      name: 'Rollback Room',
+      memberIds: [first, second],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const now = Date.now()
+        setWorkspaceMemberParticipation(
+          local,
+          { requestId: 'repo-rollback-mention', agentId: first, participation: 'mentioned' },
+          now,
+        )
+        local.sql.exec('DELETE FROM kodama_workspace_members')
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_members (agent_id, position, added_at) VALUES ('${first}', 0, ${now}), ('${second}', 1, ${now})`,
+        )
+        const restored = workspaceSnapshot(local)
+        expect(restored.participations[first]).toBe('mentioned')
+        expect(restored.participations[second]).toBe('normal')
+        expect(restored.memberGenerations[first]).toBe(1)
+        const removed = changeWorkspaceMembers(
+          local,
+          { requestId: 'repo-rollback-remove', memberIds: [second] },
+          now + 1,
+        )
+        expect(removed.memberGenerations[first]).toBeUndefined()
+        const readded = changeWorkspaceMembers(
+          local,
+          { requestId: 'repo-rollback-readd', memberIds: [first, second] },
+          now + 2,
+        )
+        expect(readded.memberGenerations[first]).toBe(3)
+        expect(readded.participations[first]).toBe('normal')
+      },
+    )
+  })
+  it('clears legacy rollback backups at the end of member edits and invalidates stale route candidates', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-legacy-route-create',
+      name: 'Legacy Route Room',
+      memberIds: [first, second],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const now = Date.now()
+        setWorkspaceMemberParticipation(
+          local,
+          { requestId: 'repo-legacy-route-mention', agentId: first, participation: 'mentioned' },
+          now,
+        )
+        local.sql.exec('DELETE FROM kodama_workspace_members')
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_members (agent_id, position, added_at) VALUES ('${second}', 0, ${now})`,
+        )
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_requests (request_id, kind, payload_hash, created_at) VALUES ('repo-legacy-remove', 'members', 'legacy', ${now + 1})`,
+        )
+        const [backup] = local.sql
+          .exec('SELECT COUNT(*) AS count FROM kodama_workspace_member_rollback')
+          .toArray()
+        expect(backup?.count).toBe(0)
+        local.sql.exec('DELETE FROM kodama_workspace_members')
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_members (agent_id, position, added_at) VALUES ('${first}', 0, ${now + 2}), ('${second}', 1, ${now + 2})`,
+        )
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_requests (request_id, kind, payload_hash, created_at) VALUES ('repo-legacy-readd', 'members', 'legacy', ${now + 3})`,
+        )
+        const readded = workspaceSnapshot(local)
+        expect(readded.participations[first]).toBe('normal')
+        expect(readded.memberGenerations[first]).toBe(1)
+        const kept = sendWorkspaceMessage(local, {
+          requestId: 'repo-legacy-route-keep',
+          messageId: uuidv7(),
+          payloadHash: 'keep',
+          content: 'Keep route',
+          mentions: [],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [],
+          routingCandidates: [second],
+          createdAt: now + 4,
+        })
+        const dropped = sendWorkspaceMessage(local, {
+          requestId: 'repo-legacy-route-drop',
+          messageId: uuidv7(),
+          payloadHash: 'drop',
+          content: 'Drop route',
+          mentions: [],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [],
+          routingCandidates: [first],
+          createdAt: now + 5,
+        })
+        local.sql.exec('DELETE FROM kodama_workspace_members')
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_members (agent_id, position, added_at) VALUES ('${second}', 0, ${now + 2})`,
+        )
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_requests (request_id, kind, payload_hash, created_at) VALUES ('repo-legacy-route-edit', 'members', 'legacy', ${now + 6})`,
+        )
+        expect(workspaceRoute(local, kept.message.messageId)?.state).toBe('selecting')
+        expect(workspaceRoute(local, dropped.message.messageId)?.state).toBe('cancelled')
+      },
+    )
+  })
+  it('prunes rollback backups for members removed by the current worker', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-rollback-prune-create',
+      name: 'Prune Room',
+      memberIds: [first, second],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const now = Date.now()
+        setWorkspaceMemberParticipation(
+          local,
+          { requestId: 'repo-rollback-prune-mention', agentId: first, participation: 'mentioned' },
+          now,
+        )
+        changeWorkspaceMembers(
+          local,
+          { requestId: 'repo-rollback-prune-remove', memberIds: [second] },
+          now + 1,
+        )
+        const [backup] = local.sql
+          .exec(
+            `SELECT COUNT(*) AS count FROM kodama_workspace_member_rollback WHERE agent_id = '${first}'`,
+          )
+          .toArray()
+        expect(backup?.count).toBe(0)
+        local.sql.exec(
+          `INSERT INTO kodama_workspace_members (agent_id, position, added_at) VALUES ('${first}', 1, ${now + 2})`,
+        )
+        const legacy = workspaceSnapshot(local)
+        expect(legacy.participations[first]).toBe('normal')
+        expect(legacy.memberGenerations[first]).toBe(1)
       },
     )
   })

@@ -10,6 +10,7 @@ SELECT
   m.content,
   m.mentions_json AS mentionsJson,
   m.everyone,
+  m.silence,
   m.reply_to_message_id AS replyToMessageId,
   m.turn_id AS turnId,
   m.created_at AS createdAt,

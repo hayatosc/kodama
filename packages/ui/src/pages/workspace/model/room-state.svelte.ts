@@ -82,6 +82,9 @@ export function createWorkspaceRoomState(
   let workspace = $state<WorkspaceView>()
   let messages = $state<WorkspaceMessageView[]>([])
   let turns = $state<WorkspaceTurnView[]>([])
+  let routingMessageIds = $state<string[]>([])
+  let closedRouteMessageIds = $state<string[]>([])
+  let snapshotEpoch = $state(0)
   let readPosition = $state(0)
   let loaded = $state(false)
   let loadError = $state<string>()
@@ -92,7 +95,6 @@ export function createWorkspaceRoomState(
   let selectionGeneration = 0
   let activeAgentIds: Set<string> | undefined
   let blockedReadSeq = 0
-  let snapshotEpoch = 0
   let drafts = $state<Record<string, string>>({})
   let mentionMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
@@ -110,6 +112,9 @@ export function createWorkspaceRoomState(
     workspace = undefined
     messages = []
     turns = []
+    routingMessageIds = []
+    closedRouteMessageIds = []
+    snapshotEpoch = 0
     readPosition = 0
     loaded = false
     loadError = undefined
@@ -180,7 +185,6 @@ export function createWorkspaceRoomState(
     }
     if (event.workspaceId !== workspaceId) return
     if (event.type === 'snapshot') {
-      snapshotEpoch += 1
       blockedReadSeq = 0
       const snapshotMessages = event.messages
       const snapshotMin = snapshotMessages[0]?.seq
@@ -211,6 +215,15 @@ export function createWorkspaceRoomState(
       }
       messages = nextMessages
       turns = [...retained, ...event.turns.filter((turn) => messageIds.has(turn.messageId))]
+      const previousRouting = routingMessageIds
+      routingMessageIds = event.routingMessageIds ?? []
+      closedRouteMessageIds = [
+        ...new Set([
+          ...closedRouteMessageIds.filter((messageId) => !routingMessageIds.includes(messageId)),
+          ...previousRouting.filter((messageId) => !routingMessageIds.includes(messageId)),
+        ]),
+      ]
+      snapshotEpoch += 1
       readPosition = event.readPosition
       confirmedReadPosition = event.readPosition
       loaded = true
@@ -231,6 +244,17 @@ export function createWorkspaceRoomState(
     }
     if (event.type === 'turn') {
       turns = upsertTurn(turns, event.turn)
+      return
+    }
+    if (event.type === 'route') {
+      if (event.active) {
+        if (!closedRouteMessageIds.includes(event.messageId)) {
+          routingMessageIds = [...new Set([...routingMessageIds, event.messageId])]
+        }
+      } else {
+        routingMessageIds = routingMessageIds.filter((messageId) => messageId !== event.messageId)
+        closedRouteMessageIds = [...new Set([...closedRouteMessageIds, event.messageId])]
+      }
       return
     }
     if (event.type === 'turn_delta') {
@@ -266,6 +290,7 @@ export function createWorkspaceRoomState(
     if (before === undefined || before <= 1) return
     const selection = selectionGeneration
     const generation = ++historyGeneration
+    const historySnapshotEpoch = snapshotEpoch
     loadingOlder = true
     try {
       const { workspaceHistory } = await loadRemote()
@@ -289,7 +314,21 @@ export function createWorkspaceRoomState(
           return true
         })
         .toSorted((a, b) => a.seq - b.seq)
-      turns = page.turns.reduce((current, turn) => upsertTurn(current, turn), turns)
+      const snapshotChanged = snapshotEpoch !== historySnapshotEpoch
+      const historyTurns = snapshotChanged
+        ? page.turns.filter((turn) => turn.state !== 'pending' && turn.state !== 'running')
+        : page.turns
+      turns = historyTurns.reduce((current, turn) => upsertTurn(current, turn), turns)
+      if (!snapshotChanged && page.routingMessageIds !== undefined) {
+        routingMessageIds = [
+          ...new Set([
+            ...routingMessageIds,
+            ...page.routingMessageIds.filter(
+              (messageId) => !closedRouteMessageIds.includes(messageId),
+            ),
+          ]),
+        ]
+      }
     } catch {
       return
     } finally {
@@ -352,6 +391,12 @@ export function createWorkspaceRoomState(
     },
     get turns() {
       return turns
+    },
+    get routingMessageIds() {
+      return routingMessageIds
+    },
+    get snapshotEpoch() {
+      return snapshotEpoch
     },
     get readPosition() {
       return readPosition

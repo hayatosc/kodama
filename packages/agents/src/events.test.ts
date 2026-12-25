@@ -166,6 +166,7 @@ const workspaceEvents: WorkspaceStreamEvent[] = [
     workspace: { ...workspaceSummary, instructions: 'Be brief' },
     messages: [],
     turns: [],
+    routingMessageIds: [],
     readPosition: 0,
   },
   { type: 'summary', workspaceId: 'ws-1', workspace: workspaceSummary },
@@ -195,6 +196,7 @@ const workspaceEvents: WorkspaceStreamEvent[] = [
     },
   },
   { type: 'turn_delta', workspaceId: 'ws-1', turnId: 't1', delta: 'Hel' },
+  { type: 'route', workspaceId: 'ws-1', messageId: 'm1', active: true },
   { type: 'read', workspaceId: 'ws-1', readPosition: 1 },
 ]
 

@@ -156,6 +156,30 @@ describe('workspace room state', () => {
     expect(room.draft(otherId)).toBe('draft B')
   })
 
+  test('keeps terminal routes closed across delayed responses and snapshots', () => {
+    const room = loadedRoom()
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm1', active: true })
+    expect(room.routingMessageIds).toEqual(['m1'])
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm1', active: false })
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm1', active: true })
+    expect(room.routingMessageIds).toEqual([])
+    const epoch = room.snapshotEpoch
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace,
+      messages: [],
+      turns: [],
+      routingMessageIds: [],
+      readPosition: 1,
+    })
+    expect(room.snapshotEpoch).toBe(epoch + 1)
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm1', active: true })
+    expect(room.routingMessageIds).toEqual([])
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm2', active: true })
+    expect(room.routingMessageIds).toEqual(['m2'])
+  })
+
   test('keeps the newer summary revision', () => {
     const room = loadedRoom()
     room.applyEvent({
@@ -1068,5 +1092,103 @@ describe('workspace room state', () => {
     await room.markRead(2)
     expect(markWorkspaceRead).toHaveBeenCalledTimes(2)
     expect(room.readPosition).toBe(2)
+  })
+
+  test('does not revive routes or unsettled turns from history older than a snapshot', async () => {
+    const pending = Promise.withResolvers<void>()
+    workspaceHistory.mockReturnValueOnce({
+      refresh: () => pending.promise,
+      current: {
+        messages: [
+          {
+            seq: 1,
+            messageId: 'm1',
+            requestId: 'r1',
+            actor: { kind: 'operator' },
+            content: 'Old',
+            mentions: [],
+            createdAt: 1,
+          },
+        ],
+        turns: [
+          {
+            turnId: 'old-pending',
+            messageId: 'm1',
+            agentId,
+            state: 'pending',
+            attempt: 1,
+            createdAt: 1,
+          },
+          {
+            turnId: 'old-running',
+            messageId: 'm1',
+            agentId,
+            state: 'running',
+            attempt: 1,
+            createdAt: 1,
+          },
+          {
+            turnId: 'old-done',
+            messageId: 'm1',
+            agentId,
+            state: 'completed',
+            attempt: 1,
+            createdAt: 1,
+          },
+        ],
+        routingMessageIds: ['old-route'],
+        readPosition: 0,
+      },
+    })
+    const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
+    room.select(workspaceId)
+    room.applyEvent(
+      snapshot({
+        type: 'snapshot',
+        workspaceId,
+        workspace: { ...workspace, lastMessageSeq: 2 },
+        messages: [
+          {
+            seq: 2,
+            messageId: 'm2',
+            requestId: 'r2',
+            actor: { kind: 'operator' },
+            content: 'New',
+            mentions: [],
+            createdAt: 2,
+          },
+        ],
+        turns: [],
+        routingMessageIds: [],
+        readPosition: 2,
+      }),
+    )
+    const loading = room.loadOlder()
+    room.applyEvent(
+      snapshot({
+        type: 'snapshot',
+        workspaceId,
+        workspace: { ...workspace, lastMessageSeq: 2 },
+        messages: [
+          {
+            seq: 2,
+            messageId: 'm2',
+            requestId: 'r2',
+            actor: { kind: 'operator' },
+            content: 'New',
+            mentions: [],
+            createdAt: 2,
+          },
+        ],
+        turns: [],
+        routingMessageIds: [],
+        readPosition: 2,
+      }),
+    )
+    pending.resolve()
+    await loading
+    expect(room.messages.map((message) => message.seq)).toEqual([1, 2])
+    expect(room.routingMessageIds).toEqual([])
+    expect(room.turns.map((turn) => turn.turnId)).toEqual(['old-done'])
   })
 })

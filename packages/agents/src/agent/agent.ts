@@ -132,7 +132,13 @@ import type {
 import { workspaceObjectName } from '../lib/workspace-object-name.ts'
 import { openLocalDb } from './local-db/local.ts'
 import { runWorkspaceReply } from './workspace/reply.ts'
-import type { WorkspaceReplyRequest, WorkspaceReplyResponse } from './workspace/types.ts'
+import { runWorkspaceRoute } from './workspace/route.ts'
+import type {
+  WorkspaceReplyRequest,
+  WorkspaceReplyResponse,
+  WorkspaceRouteRequest,
+  WorkspaceRouteResponse,
+} from './workspace/types.ts'
 import {
   mcpCatalogNotices,
   mcpCredentialNotice,
@@ -1339,6 +1345,20 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
+  async workspaceRoute(request: WorkspaceRouteRequest): Promise<WorkspaceRouteResponse> {
+    return runWorkspaceRoute(
+      {
+        env: this.env,
+        storage: this.ctx.storage,
+        agentId: () => this.#agentId(),
+        local: () => this.#local,
+        credentials: this.#credentials,
+        refusal: this.#refusal,
+      },
+      request,
+    )
+  }
+
   async workspaceReply(request: WorkspaceReplyRequest): Promise<WorkspaceReplyResponse> {
     const controller = new AbortController()
     this.#workspaceReplies.set(request.turnId, controller)
@@ -1422,8 +1442,8 @@ export class Agent extends DurableObject<AgentEnv> {
         },
         request,
         controller.signal,
-        onDelta,
-        onReset,
+        request.optional === true ? undefined : onDelta,
+        request.optional === true ? undefined : onReset,
       )
       if (!controller.signal.aborted) await flush()
       return response

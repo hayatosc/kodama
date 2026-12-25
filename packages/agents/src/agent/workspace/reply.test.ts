@@ -619,4 +619,114 @@ describe('workspace short replies', () => {
     expect(bodies[1]).toContain('First answer')
     expect(bodies[1]).toContain('Second question')
   })
+
+  it('keeps the trigger message in an optional reply after a very long primary answer', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      if (bodies.length === 1) {
+        return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
+      }
+      if (bodies.length === 2) return textResponse(`PRIMARY_ANSWER_START${'x'.repeat(18_000)}`)
+      return textResponse('Optional answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'trigger-retain-create',
+      name: 'Trigger Retain Room',
+      memberIds: [first, second],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        sendWorkspaceMessage(local, {
+          requestId: 'trigger-retain-older',
+          messageId: uuidv7(),
+          payloadHash: 'older',
+          content: 'OLDER_MESSAGE_SHOULD_NOT_APPEAR',
+          mentions: [],
+          everyone: false,
+          silence: true,
+          replyToMessageId: null,
+          targetAgentIds: [],
+          createdAt: Date.now(),
+        })
+      },
+    )
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-retain-send',
+      content: 'Trigger question that must stay visible.',
+    })
+    expect(sent.routing).toBe(true)
+    await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.turns.every((turn) => turn.state === 'completed')).toBe(true)
+    expect(bodies[2]).toContain('Trigger question that must stay visible.')
+    expect(bodies[2]).toContain('Primary answer excerpt')
+    expect(bodies[2]).toContain('PRIMARY_ANSWER_START')
+    expect(bodies[2]).not.toContain('x'.repeat(5_000))
+    expect(bodies[2]).not.toContain('OLDER_MESSAGE_SHOULD_NOT_APPEAR')
+  })
+
+  it('keeps a bounded primary excerpt for an optional reply to a long ordinary question', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      if (bodies.length === 1) {
+        return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
+      }
+      if (bodies.length === 2) return textResponse(`PRIMARY_ANSWER_START${'x'.repeat(18_000)}`)
+      return textResponse('Optional answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'trigger-long-question-create',
+      name: 'Long Question Room',
+      memberIds: [first, second],
+    })
+    const question = `LONG_QUESTION_START${'q'.repeat(8_000)}LONG_QUESTION_END`
+    await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-long-question-send',
+      content: question,
+    })
+    await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    expect(bodies[2]).toContain('LONG_QUESTION_START')
+    expect(bodies[2]).toContain('LONG_QUESTION_END')
+    expect(bodies[2]).toContain('Primary answer excerpt')
+    expect(bodies[2]).toContain('PRIMARY_ANSWER_START')
+    expect(bodies[2]).not.toContain('x'.repeat(5_000))
+  })
+
+  it('includes the separate optional primary excerpt when the trigger fills the transcript budget', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      if (bodies.length === 1) {
+        return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
+      }
+      if (bodies.length === 2) return textResponse(`PRIMARY_ANSWER_START${'x'.repeat(18_000)}`)
+      return textResponse('Optional answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'trigger-full-question-create',
+      name: 'Full Question Room',
+      memberIds: [first, second],
+    })
+    const question = `${'q'.repeat(15_985)}FULLQUESTIONEND`
+    expect(question).toHaveLength(16_000)
+    await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-full-question-send',
+      content: question,
+    })
+    await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    expect(bodies[2]).toContain('FULLQUESTIONEND')
+    expect(bodies[2]).toContain('Primary answer excerpt')
+    expect(bodies[2]).toContain('PRIMARY_ANSWER_START')
+    expect(bodies[2]).not.toContain('x'.repeat(5_000))
+  })
 })
