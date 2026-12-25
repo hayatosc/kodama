@@ -148,7 +148,12 @@ export class WorkObject extends Agent {
 
   protected override async beforeModelCall(context: Context): Promise<void> {
     await this.invalidateCredentials()
-    await this.#assertAuthority()
+    try {
+      await this.#assertAuthority()
+    } catch (error) {
+      await this.#failWork(error instanceof Error ? error.message : String(error))
+      throw error
+    }
     const allowed = await this.#effectiveAllowedTools()
     if (context.tools !== undefined) {
       context.tools = context.tools.filter((tool) => allowed.has(tool.name))
@@ -186,7 +191,25 @@ export class WorkObject extends Agent {
     const db = this.#call().db
     const work = await getWork(db, workId)
     if (work === undefined || (work.status !== 'running' && work.status !== 'queued')) return
-    await updateWorkStatus(db, workId, work.revision, 'failed', Date.now(), undefined, reason)
+    const saved = await updateWorkStatus(
+      db,
+      workId,
+      work.revision,
+      'failed',
+      Date.now(),
+      undefined,
+      reason,
+    )
+    if (saved) return
+    const latest = await getWork(db, workId)
+    if (
+      latest === undefined ||
+      latest.status !== 'running' ||
+      latest.submissionId !== work.submissionId
+    ) {
+      return
+    }
+    await updateWorkStatus(db, workId, latest.revision, 'failed', Date.now(), undefined, reason)
   }
 
   protected override async beforeToolCall(toolName: string): Promise<void> {
@@ -373,8 +396,6 @@ export class WorkObject extends Agent {
       }
       throw error
     }
-    const final = await getWork(db, workId)
-    if (final === undefined) throw new TypeError(`Unknown work: ${workId}`)
-    return final
+    return await readWork(this.#call(), work.workspaceId, workId)
   }
 }
