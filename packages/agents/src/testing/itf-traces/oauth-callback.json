@@ -13,31 +13,21 @@
         }
       },
       {
-        "action": "expire",
-        "picks": {},
-        "vars": {
-          "claims": 0,
-          "phase": "reauth",
-          "sent": false,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 0,
-          "phase": "reauth",
-          "sent": false,
-          "serverOk": true
-        }
-      },
-      {
         "action": "rebind",
         "picks": {},
         "vars": {
           "claims": 0,
-          "phase": "reauth",
+          "phase": "pending",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "claimDeny",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -46,8 +36,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "reauth",
+          "claims": 1,
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -56,8 +46,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "reauth",
+          "claims": 1,
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -66,8 +56,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "reauth",
+          "claims": 1,
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -76,8 +66,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "reauth",
+          "claims": 1,
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -86,8 +76,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "reauth",
+          "claims": 1,
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -96,8 +86,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "reauth",
+          "claims": 1,
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -106,8 +96,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "reauth",
+          "claims": 1,
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -116,8 +106,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "reauth",
+          "claims": 1,
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -126,8 +116,18 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "reauth",
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -148,47 +148,47 @@
         }
       },
       {
+        "action": "rebind",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "pending",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
         "action": "claimCode",
         "picks": {},
         "vars": {
           "claims": 1,
           "phase": "exchanging",
           "sent": false,
-          "serverOk": true
+          "serverOk": false
         }
       },
       {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "exchanging",
-          "sent": false,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "exchanging",
-          "sent": false,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "markFailed",
+        "action": "expire",
         "picks": {},
         "vars": {
           "claims": 1,
           "phase": "reauth",
           "sent": false,
-          "serverOk": true
+          "serverOk": false
         }
       },
       {
-        "action": "rebind",
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "claims": 1,
@@ -283,32 +283,12 @@
         }
       },
       {
-        "action": "claimCode",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "exchanging",
-          "sent": false,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "send",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "exchanging",
-          "sent": true,
-          "serverOk": true
-        }
-      },
-      {
         "action": "expire",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": true
         }
       },
@@ -316,9 +296,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": true
         }
       },
@@ -326,9 +306,9 @@
         "action": "rebind",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -336,9 +316,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -346,9 +326,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -356,9 +336,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -366,9 +346,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -376,9 +356,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -386,9 +366,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -396,9 +376,29 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
           "serverOk": false
         }
       }
@@ -418,21 +418,21 @@
         }
       },
       {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
         "action": "unchanged",
         "picks": {},
         "vars": {
           "claims": 0,
-          "phase": "pending",
-          "sent": false,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "claimDeny",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": true
         }
@@ -441,18 +441,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "denied",
-          "sent": false,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "claims": 0,
+          "phase": "reauth",
           "sent": false,
           "serverOk": true
         }
@@ -461,8 +451,8 @@
         "action": "rebind",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "claims": 0,
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -471,8 +461,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "claims": 0,
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -481,8 +471,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "claims": 0,
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -491,8 +481,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "claims": 0,
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -501,8 +491,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "claims": 0,
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -511,8 +501,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "claims": 0,
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -521,8 +511,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "claims": 0,
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -531,8 +521,18 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -688,11 +688,11 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "claimCode",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "pending",
+          "claims": 1,
+          "phase": "exchanging",
           "sent": false,
           "serverOk": true
         }
@@ -701,18 +701,18 @@
         "action": "rebind",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "pending",
+          "claims": 1,
+          "phase": "exchanging",
           "sent": false,
           "serverOk": false
         }
       },
       {
-        "action": "claimCode",
+        "action": "markFailed",
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "exchanging",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -722,13 +722,13 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "exchanging",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
       },
       {
-        "action": "expire",
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "claims": 1,
@@ -823,11 +823,31 @@
         }
       },
       {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
         "action": "rebind",
         "picks": {},
         "vars": {
           "claims": 0,
-          "phase": "pending",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -837,38 +857,28 @@
         "picks": {},
         "vars": {
           "claims": 0,
-          "phase": "pending",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
       },
       {
-        "action": "claimCode",
+        "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "exchanging",
+          "claims": 0,
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
       },
       {
-        "action": "send",
+        "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "exchanging",
-          "sent": true,
-          "serverOk": false
-        }
-      },
-      {
-        "action": "expire",
-        "picks": {},
-        "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -876,9 +886,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -886,9 +896,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -896,9 +906,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -906,9 +916,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -916,9 +926,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       },
@@ -926,19 +936,9 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
+          "claims": 0,
           "phase": "reauth",
-          "sent": true,
-          "serverOk": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "reauth",
-          "sent": true,
+          "sent": false,
           "serverOk": false
         }
       }
@@ -958,82 +958,22 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "rebind",
         "picks": {},
         "vars": {
           "claims": 0,
           "phase": "pending",
           "sent": false,
-          "serverOk": true
+          "serverOk": false
         }
       },
       {
-        "action": "claimCode",
+        "action": "claimDeny",
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "exchanging",
+          "phase": "denied",
           "sent": false,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "send",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "exchanging",
-          "sent": true,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "expire",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "reauth",
-          "sent": true,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "reauth",
-          "sent": true,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "reauth",
-          "sent": true,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "reauth",
-          "sent": true,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "rebind",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "reauth",
-          "sent": true,
           "serverOk": false
         }
       },
@@ -1042,8 +982,8 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "reauth",
-          "sent": true,
+          "phase": "denied",
+          "sent": false,
           "serverOk": false
         }
       },
@@ -1052,8 +992,8 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "reauth",
-          "sent": true,
+          "phase": "denied",
+          "sent": false,
           "serverOk": false
         }
       },
@@ -1062,8 +1002,8 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "reauth",
-          "sent": true,
+          "phase": "denied",
+          "sent": false,
           "serverOk": false
         }
       },
@@ -1072,8 +1012,68 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "reauth",
-          "sent": true,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
           "serverOk": false
         }
       }
@@ -1093,11 +1093,21 @@
         }
       },
       {
-        "action": "claimDeny",
+        "action": "claimCode",
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
           "sent": false,
           "serverOk": true
         }
@@ -1107,7 +1117,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1117,7 +1127,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1127,7 +1137,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1137,7 +1147,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1147,7 +1157,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1157,7 +1167,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1167,7 +1177,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1177,7 +1187,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1187,7 +1197,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1197,17 +1207,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
-          "sent": false,
-          "serverOk": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1228,11 +1228,21 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "claimCode",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "pending",
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "markFailed",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
           "sent": false,
           "serverOk": true
         }
@@ -1241,8 +1251,8 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "pending",
+          "claims": 1,
+          "phase": "reauth",
           "sent": false,
           "serverOk": true
         }
@@ -1251,17 +1261,7 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "pending",
-          "sent": false,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "expire",
-        "picks": {},
-        "vars": {
-          "claims": 0,
+          "claims": 1,
           "phase": "reauth",
           "sent": false,
           "serverOk": true
@@ -1271,7 +1271,7 @@
         "action": "rebind",
         "picks": {},
         "vars": {
-          "claims": 0,
+          "claims": 1,
           "phase": "reauth",
           "sent": false,
           "serverOk": false
@@ -1281,7 +1281,7 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
+          "claims": 1,
           "phase": "reauth",
           "sent": false,
           "serverOk": false
@@ -1291,7 +1291,7 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
+          "claims": 1,
           "phase": "reauth",
           "sent": false,
           "serverOk": false
@@ -1301,7 +1301,7 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
+          "claims": 1,
           "phase": "reauth",
           "sent": false,
           "serverOk": false
@@ -1311,7 +1311,7 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
+          "claims": 1,
           "phase": "reauth",
           "sent": false,
           "serverOk": false
@@ -1321,7 +1321,7 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
+          "claims": 1,
           "phase": "reauth",
           "sent": false,
           "serverOk": false
@@ -1331,7 +1331,7 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
+          "claims": 1,
           "phase": "reauth",
           "sent": false,
           "serverOk": false
@@ -1341,7 +1341,7 @@
         "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 0,
+          "claims": 1,
           "phase": "reauth",
           "sent": false,
           "serverOk": false
@@ -1363,31 +1363,21 @@
         }
       },
       {
-        "action": "claimDeny",
+        "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "claims": 0,
+          "phase": "pending",
           "sent": false,
           "serverOk": true
         }
       },
       {
-        "action": "unchanged",
+        "action": "claimCode",
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
-          "sent": false,
-          "serverOk": true
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "phase": "exchanging",
           "sent": false,
           "serverOk": true
         }
@@ -1397,8 +1387,28 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "exchanging",
           "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "send",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": true,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1407,8 +1417,8 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
-          "sent": false,
+          "phase": "reauth",
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1417,8 +1427,8 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
-          "sent": false,
+          "phase": "reauth",
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1427,8 +1437,8 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
-          "sent": false,
+          "phase": "reauth",
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1437,8 +1447,8 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
-          "sent": false,
+          "phase": "reauth",
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1447,8 +1457,8 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
-          "sent": false,
+          "phase": "reauth",
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1457,8 +1467,8 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
-          "sent": false,
+          "phase": "reauth",
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1467,18 +1477,8 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
-          "sent": false,
-          "serverOk": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "denied",
-          "sent": false,
+          "phase": "reauth",
+          "sent": true,
           "serverOk": false
         }
       }
@@ -1498,31 +1498,31 @@
         }
       },
       {
-        "action": "claimDeny",
+        "action": "unchanged",
         "picks": {},
         "vars": {
-          "claims": 1,
-          "phase": "denied",
+          "claims": 0,
+          "phase": "pending",
           "sent": false,
           "serverOk": true
         }
       },
       {
-        "action": "unchanged",
+        "action": "claimCode",
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "exchanging",
           "sent": false,
           "serverOk": true
         }
       },
       {
-        "action": "unchanged",
+        "action": "expire",
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": true
         }
@@ -1532,7 +1532,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1542,7 +1542,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1552,7 +1552,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1562,7 +1562,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1572,7 +1572,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1582,7 +1582,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1592,7 +1592,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1602,7 +1602,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1612,7 +1612,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "denied",
+          "phase": "reauth",
           "sent": false,
           "serverOk": false
         }
@@ -1643,13 +1643,13 @@
         }
       },
       {
-        "action": "rebind",
+        "action": "markFailed",
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "exchanging",
+          "phase": "reauth",
           "sent": false,
-          "serverOk": false
+          "serverOk": true
         }
       },
       {
@@ -1657,13 +1657,13 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "exchanging",
+          "phase": "reauth",
           "sent": false,
-          "serverOk": false
+          "serverOk": true
         }
       },
       {
-        "action": "markFailed",
+        "action": "rebind",
         "picks": {},
         "vars": {
           "claims": 1,
@@ -1768,7 +1768,27 @@
         }
       },
       {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "pending",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
         "action": "rebind",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "pending",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "claims": 0,
@@ -1788,32 +1808,22 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "send",
         "picks": {},
         "vars": {
           "claims": 1,
           "phase": "exchanging",
-          "sent": false,
+          "sent": true,
           "serverOk": false
         }
       },
       {
-        "action": "expire",
+        "action": "markFailed",
         "picks": {},
         "vars": {
           "claims": 1,
           "phase": "reauth",
-          "sent": false,
-          "serverOk": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "reauth",
-          "sent": false,
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1823,7 +1833,7 @@
         "vars": {
           "claims": 1,
           "phase": "reauth",
-          "sent": false,
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1833,7 +1843,7 @@
         "vars": {
           "claims": 1,
           "phase": "reauth",
-          "sent": false,
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1843,7 +1853,7 @@
         "vars": {
           "claims": 1,
           "phase": "reauth",
-          "sent": false,
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1853,7 +1863,7 @@
         "vars": {
           "claims": 1,
           "phase": "reauth",
-          "sent": false,
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1863,7 +1873,7 @@
         "vars": {
           "claims": 1,
           "phase": "reauth",
-          "sent": false,
+          "sent": true,
           "serverOk": false
         }
       },
@@ -1873,17 +1883,7 @@
         "vars": {
           "claims": 1,
           "phase": "reauth",
-          "sent": false,
-          "serverOk": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "reauth",
-          "sent": false,
+          "sent": true,
           "serverOk": false
         }
       }
@@ -1903,21 +1903,21 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "claimDeny",
         "picks": {},
         "vars": {
-          "claims": 0,
-          "phase": "pending",
+          "claims": 1,
+          "phase": "denied",
           "sent": false,
           "serverOk": true
         }
       },
       {
-        "action": "claimCode",
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "exchanging",
+          "phase": "denied",
           "sent": false,
           "serverOk": true
         }
@@ -1927,17 +1927,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "exchanging",
-          "sent": false,
-          "serverOk": false
-        }
-      },
-      {
-        "action": "expire",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "reauth",
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -1947,7 +1937,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "reauth",
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -1957,7 +1947,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "reauth",
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -1967,7 +1957,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "reauth",
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -1977,7 +1967,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "reauth",
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -1987,7 +1977,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "reauth",
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -1997,7 +1987,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "reauth",
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -2007,7 +1997,7 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "reauth",
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -2017,7 +2007,17 @@
         "picks": {},
         "vars": {
           "claims": 1,
-          "phase": "reauth",
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
           "sent": false,
           "serverOk": false
         }
@@ -2038,7 +2038,567 @@
         }
       },
       {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "rebind",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 25,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "pending",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "rebind",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "pending",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 30,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "pending",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
         "action": "claimCode",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "rebind",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 49,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "pending",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "rebind",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "pending",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "claimCode",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "send",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": true,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": true,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": true,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "markFailed",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": true,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": true,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": true,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": true,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": true,
+          "serverOk": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 51,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "pending",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "claimCode",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "claims": 1,
@@ -2098,37 +2658,17 @@
         }
       },
       {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": true,
+          "serverOk": true
+        }
+      },
+      {
         "action": "rebind",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "reauth",
-          "sent": true,
-          "serverOk": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "reauth",
-          "sent": true,
-          "serverOk": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "reauth",
-          "sent": true,
-          "serverOk": false
-        }
-      },
-      {
-        "action": "unchanged",
         "picks": {},
         "vars": {
           "claims": 1,
@@ -2160,7 +2700,7 @@
     ]
   },
   {
-    "seed": 32,
+    "seed": 61,
     "steps": [
       {
         "action": "init",
@@ -2174,6 +2714,286 @@
       },
       {
         "action": "claimCode",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "markFailed",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "rebind",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "reauth",
+          "sent": false,
+          "serverOk": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 91,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "pending",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "pending",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "claimDeny",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "rebind",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "denied",
+          "sent": false,
+          "serverOk": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 224,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claims": 0,
+          "phase": "pending",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "claimCode",
+        "picks": {},
+        "vars": {
+          "claims": 1,
+          "phase": "exchanging",
+          "sent": false,
+          "serverOk": true
+        }
+      },
+      {
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "claims": 1,
@@ -2214,16 +3034,6 @@
       },
       {
         "action": "rebind",
-        "picks": {},
-        "vars": {
-          "claims": 1,
-          "phase": "completed",
-          "sent": true,
-          "serverOk": false
-        }
-      },
-      {
-        "action": "unchanged",
         "picks": {},
         "vars": {
           "claims": 1,
