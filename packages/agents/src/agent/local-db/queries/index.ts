@@ -1,3 +1,12 @@
+import markWorkspaceFileReady from './mark_workspace_file_ready.sql'
+import insertWorkspaceFile from './insert_workspace_file.sql'
+import getWorkspaceFile from './get_workspace_file.sql'
+import getWorkspaceFileByRequest from './get_workspace_file_by_request.sql'
+import listWorkspaceFiles from './list_workspace_files.sql'
+import updateWorkspaceFileState from './update_workspace_file_state.sql'
+import deleteWorkspaceFile from './delete_workspace_file.sql'
+import listWorkspaceFileCleanup from './list_workspace_file_cleanup.sql'
+import getWorkspaceFileCleanupBounds from './get_workspace_file_cleanup_bounds.sql'
 import cancelOptionalTurnsWithoutPrimary from './cancel_optional_turns_without_primary.sql'
 import cancelPendingOptionalWorkspaceTurnsForMessage from './cancel_pending_optional_workspace_turns_for_message.sql'
 import listPlanningWorkspaceRoutes from './list_planning_workspace_routes.sql'
@@ -448,4 +457,13 @@ export const queries = {
   updateStartMemoryJob,
   updateSuppressOutboxBySeqs,
   updateUsageCredential,
+  insertWorkspaceFile,
+  getWorkspaceFile,
+  getWorkspaceFileByRequest,
+  listWorkspaceFiles,
+  updateWorkspaceFileState,
+  deleteWorkspaceFile,
+  markWorkspaceFileReady,
+  listWorkspaceFileCleanup,
+  getWorkspaceFileCleanupBounds,
 } as const
