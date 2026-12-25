@@ -109,6 +109,13 @@ async function validatedCandidates(
     if (view === undefined || view.status !== 'active') {
       throw new TypeError(`handoff_destination_unavailable: ${id}`)
     }
+    if (
+      !view.members.some(
+        (member) => member.status === 'active' && member.participation !== 'mentioned',
+      )
+    ) {
+      throw new TypeError(`handoff_destination_unavailable: ${id}`)
+    }
   }
   return unique
 }
