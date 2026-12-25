@@ -571,6 +571,9 @@ export class WorkObject extends Agent {
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     await this.submitWorkMessage(request.requestId, input.content, input.mode, input.data)
     this.ctx.storage.kv.put(`work:submitted:${request.requestId}`, true)
+    await this.env.AGENTS.getByName(workspaceObjectName(work.workspaceId)).workspaceInvalidateWork(
+      workId,
+    )
     return (await getWork(this.#call().db, workId)) ?? next
   }
 
@@ -1058,7 +1061,14 @@ export class WorkObject extends Agent {
       () => undefined,
       () => undefined,
     )
-    return queued
+    const response = await queued
+    const work = await getWork(this.#call().db, workId)
+    if (work !== undefined) {
+      await this.env.AGENTS.getByName(
+        workspaceObjectName(work.workspaceId),
+      ).workspaceInvalidateWork(workId)
+    }
+    return response
   }
 
   protected override async onAlarm(purpose: AlarmPurpose): Promise<void> {

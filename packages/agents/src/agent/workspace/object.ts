@@ -1395,6 +1395,28 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     )
   }
 
+  async workspaceInvalidateWork(workId: string): Promise<void> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined || state.status !== 'active') return
+    const link = listWorkspaceWorkLinks(db, state.workspaceId).find(
+      (item) => item.workId === workId,
+    )
+    if (
+      link === undefined ||
+      !state.memberIds.includes(link.assigneeAgentId) ||
+      (state.memberGenerations[link.assigneeAgentId] ?? 1) !== link.memberGeneration
+    ) {
+      return
+    }
+    const next = { ...link, revision: link.revision + 1, updatedAt: Date.now() }
+    if (!upsertWorkspaceWorkLink(db, next)) return
+    this.#publish(
+      { type: 'work', workspaceId: state.workspaceId, workId, revision: next.revision },
+      { detailOnly: true },
+    )
+  }
+
   async workspaceWorks(): Promise<WorkspaceWorkLink[]> {
     const db = await this.#local
     const state = workspaceState(db)

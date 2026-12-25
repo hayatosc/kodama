@@ -322,7 +322,7 @@ async function safeWorks(
   db: ManagementDb,
   workspaceId: string,
 ): Promise<WorkspaceWorkSummary[]> {
-  return workspaceWorkSummaries(db, await stub.workspaceWorks(), workspaceId)
+  return workspaceWorkSummaries(db, await stub.workspaceWorks(), workspaceId, 100)
 }
 
 export async function workspaceOverview(
