@@ -921,7 +921,8 @@ export class WorkObject extends Agent {
         current === undefined ||
         current.status === 'failed' ||
         current.status === 'completed' ||
-        current.status === 'cancelled'
+        current.status === 'cancelled' ||
+        current.status === 'paused'
       )
         return
       const remaining = (await this.deferredCalls()).filter(
@@ -1317,13 +1318,12 @@ export class WorkObject extends Agent {
         const pendingCalls = (await this.deferredCalls()).filter(
           (call) => call.state === 'pending' && call.expiresAt > Date.now(),
         )
-        if (pendingCalls.length === 0) {
-          this.ctx.storage.kv.delete('work:resuming')
-          await this.#transition(work, 'failed', undefined, 'work_deferred_expired')
-          return
-        }
         if (submission === undefined) {
           this.ctx.storage.kv.delete('work:resuming')
+          if (pendingCalls.length === 0) {
+            await this.#transition(work, 'failed', undefined, 'work_deferred_expired')
+            return
+          }
           const status =
             work.status === 'waiting_input' || work.status === 'waiting_approval'
               ? work.status
