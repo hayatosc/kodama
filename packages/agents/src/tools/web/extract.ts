@@ -57,25 +57,31 @@ const CELL_LINE_LIMIT = 300
 /** Collects text with one line per table row. Pages may omit the end tags of cells and rows. */
 function pageText() {
   let text = ''
+  let lineOpen = false
   let tables = 0
   let cell: string | undefined
   let cells = 0
+  const write = (value: string) => {
+    if (!value) return
+    text += value
+    lineOpen = !value.endsWith('\n')
+  }
   const endLine = () => {
-    if (text && !text.endsWith('\n')) text += '\n'
+    if (lineOpen) write('\n')
   }
   const add = (value: string) => {
     if (cell !== undefined) cell += value
-    else if (tables === 0 || value.trim()) text += value
+    else if (tables === 0 || value.trim()) write(value)
   }
   const endCell = () => {
     if (cell === undefined) return
     const line = cell.replace(/\s+/gu, ' ').trim()
     if (line.length > CELL_LINE_LIMIT) {
       endLine()
-      text += `${cell.trim()}\n`
+      write(`${cell.trim()}\n`)
       cells = 0
     } else {
-      text += `${cells > 0 ? ' | ' : ''}${line}`
+      write(`${cells > 0 ? ' | ' : ''}${line}`)
       cells++
     }
     cell = undefined
@@ -96,7 +102,7 @@ function pageText() {
     startTable() {
       const outer = cell
       cell = undefined
-      if (outer?.trim()) text += outer
+      if (outer?.trim()) write(outer)
       endRow()
       tables++
     },
