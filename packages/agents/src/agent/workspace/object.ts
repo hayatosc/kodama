@@ -39,10 +39,8 @@ import {
   insertWorkspaceFile,
   listWorkspaceFiles,
   listWorkspaceFilesByWork,
-  markWorkspaceFileReady,
   setWorkspaceFileState,
   deleteWorkspaceFile,
-  purgeWorkspaceFile,
 } from '../local-db/workspace-files.repository.ts'
 import {
   cleanupWorkspaceFiles,
