@@ -22,6 +22,7 @@ import type {
   ProviderCatalog,
   ReviewedCredentialRevocation,
   RollbackConfigRequest,
+  SubscriptionLoginStart,
   UsageQuery,
 } from '@kodama/agents/protocol'
 
@@ -274,6 +275,18 @@ const providerCatalogValue: ProviderCatalog = {
         flow: 'redirect',
       },
     },
+    {
+      id: 'github-copilot',
+      name: 'GitHub Copilot',
+      modelCount: 2,
+      apiKey: true,
+      oauth: {
+        name: 'GitHub Copilot',
+        subscription: true,
+        label: 'GitHub Copilot',
+        flow: 'device',
+      },
+    },
     { id: 'google', name: 'Google', modelCount: 2, apiKey: true },
     {
       id: 'openai',
@@ -363,11 +376,20 @@ export const startSubscriptionLogin = (request: { provider: string }) => {
       expiresAt,
       prompt: { type: 'manual_code' as const, message: '' },
     })
-  if (request.provider === 'xai' || request.provider === 'github-copilot')
+  if (request.provider === 'github-copilot')
+    return answer({
+      provider: request.provider,
+      mode: 'prompt' as const,
+      authorizationUrl: '',
+      login: 'sealed-login',
+      expiresAt,
+      prompt: { type: 'text' as const, message: '' },
+    })
+  if (request.provider === 'xai')
     return answer({
       provider: request.provider,
       mode: 'device' as const,
-      authorizationUrl: 'https://github.com/login/device',
+      authorizationUrl: 'https://auth.x.ai/oauth2/device',
       userCode: 'ABCD-EFGH',
       login: 'sealed-login',
       expiresAt,
@@ -387,7 +409,7 @@ export const finishSubscriptionLogin = fn(
     login: string
     callbackUrl: string
     expectedCredentialId: string | null
-  }): Promise<CredentialMetadata> => {
+  }): Promise<CredentialMetadata | SubscriptionLoginStart> => {
     const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
     if (!template) throw new Error('No mock subscription')
     return answer({ ...template, credentialId: crypto.randomUUID(), createdAt: now.getTime() })

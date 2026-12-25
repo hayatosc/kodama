@@ -80,7 +80,7 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       }
       await settingsNav.getByRole('button', { name: 'エージェント', exact: true }).click()
       await expect(agentsRegion).toBeVisible({ timeout: 30_000 })
-      await expect(agentsTable).toBeVisible()
+      await expect(agentsTable).toHaveAttribute('aria-busy', 'false')
     }
     const closeSettings = async (): Promise<void> => {
       if (await settingsDialog.isVisible().catch(() => false)) {

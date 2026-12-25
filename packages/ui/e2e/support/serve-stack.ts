@@ -141,6 +141,10 @@ function tailLog(logPath: string, lines = 40): string {
   }
 }
 
+function describeExit({ name, code, logPath }: ExitInfo): string {
+  return `[serve-stack] ${name} exited (${code}); last log lines:\n${tailLog(logPath)}`
+}
+
 async function main(): Promise<void> {
   for (const port of [...(realKey ? [] : [Number(FAKE_PORT)]), AGENTS_PORT, UI_PORT]) {
     if (await httpResponds(port)) throw new Error(`Port ${port} is already in use`)
@@ -260,7 +264,11 @@ async function main(): Promise<void> {
       return false
     }
   }, 'UI dev server')
-  await Promise.all([agentsReady, uiReady])
+  const early = await Promise.race([
+    Promise.all([agentsReady, uiReady]).then(() => undefined),
+    exitPromise,
+  ])
+  if (early) throw new Error(describeExit(early))
   console.log('E2E_STACK_READY')
 
   if (agentsDown) {
@@ -299,9 +307,7 @@ async function main(): Promise<void> {
   }
 
   const exited = await exitPromise
-  console.error(
-    `[serve-stack] ${exited.name} exited (${exited.code}); last log lines:\n${tailLog(exited.logPath)}`,
-  )
+  console.error(describeExit(exited))
   await shutdown(1)
 }
 
