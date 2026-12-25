@@ -136,7 +136,7 @@ function snapshotOf(view: ConversationView): SnapshotEvent {
   return {
     type: 'snapshot',
     entries: view.entries,
-    ...(view.before === undefined ? {} : { earlier: true }),
+    ...(view.before === undefined ? {} : { before: view.before }),
     ...(live.run === undefined ? {} : { run: { inputs: live.run.inputs } }),
     ...(generation === undefined
       ? {}

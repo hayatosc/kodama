@@ -400,9 +400,9 @@ function append(
 
 function heldBefore(event: SnapshotEvent, previous: AgentLive): Partial<AgentLive> {
   const first = event.entries[0]?.id
-  if (!event.earlier || first === undefined) return {}
-  // Entries are missing between the two when the snapshot starts after everything held.
-  if (previous.newestId === undefined || previous.newestId < first) return { earlier: first }
+  if (event.before === undefined || first === undefined) return {}
+  // Entries are missing between the two when the one before the snapshot was never held.
+  if (previous.newestId === undefined || previous.newestId < event.before) return { earlier: first }
   if (previous.earlier !== undefined && previous.earlier >= first) return { earlier: first }
   const items = previous.items.filter(
     (item) => item.entryId < first || item.entryId === previous.headId,

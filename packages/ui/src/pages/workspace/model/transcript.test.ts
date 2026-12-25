@@ -887,6 +887,12 @@ describe('earlier history', () => {
     expect(Object.values(again.tools).map((tool) => tool.result)).toEqual(['new result'])
   })
 
+  test('a reconnect that continues right after the last entry held keeps the pages', () => {
+    const again = play([latest(4)], 2000, play([latest(1, 4)]))
+    expect(again.items.map((item) => item.entryId)).toEqual([2, 4, 5, 7])
+    expect(again.earlier).toBe(2)
+  })
+
   test('a reconnect that missed entries starts over instead of hiding the gap', () => {
     const again = play([latest(6)], 2000, play([latest(1, 4)]))
     expect(again.items.map((item) => item.entryId)).toEqual([7])

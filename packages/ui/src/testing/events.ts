@@ -155,7 +155,7 @@ export const event = {
   ): AgentEvent => ({
     type: 'snapshot',
     entries,
-    ...(options.earlier ? { earlier: true as const } : {}),
+    ...(options.earlier && entries[0] ? { before: id<EntryId>(entries[0].id - 1) } : {}),
     ...(options.partial ? { generation: { attempt: 1, message: options.partial } } : {}),
     ...(options.running ? { run: { inputs: [] } } : {}),
     tools: (options.tools ?? []).map(([callId, name, status = 'running']) => ({

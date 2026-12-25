@@ -84,10 +84,12 @@ const wholeTurns = (from: number, to: number) =>
 it('opens a long conversation at its latest entries and pages back to the first one', async () => {
   await withHarness({}, async (harness) => {
     for (let turn = 0; turn < 30; turn++) await appendTurn(harness, turn)
-    let history: HistoryPage = await openingSnapshot(harness)
-    expect(history.earlier).toBe(true)
-    expect(kindsAndTurns(history)).toEqual(wholeTurns(0, 30).slice(-50))
+    const snapshot = await openingSnapshot(harness)
+    expect(kindsAndTurns(snapshot)).toEqual(wholeTurns(0, 30).slice(-50))
+    const newest = await pageBefore(harness, snapshot.entries, 1)
+    expect(snapshot.before).toBe(newest.entries[0]?.id)
 
+    let history: HistoryPage = { entries: snapshot.entries, earlier: true }
     let pages = 0
     while (history.earlier) {
       const page = await pageBefore(harness, history.entries, 30)

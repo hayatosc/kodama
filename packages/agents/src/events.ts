@@ -111,7 +111,7 @@ const agentEventSchemas = {
   snapshot: v.looseObject({
     type: v.literal('snapshot'),
     entries: v.array(Entry),
-    earlier: v.optional(v.literal(true)),
+    before: v.optional(Id),
     run: v.optional(v.looseObject({ inputs: Ids })),
     generation: v.optional(
       v.looseObject({
@@ -214,7 +214,10 @@ const sendEventSchemas = {
   accepted: v.looseObject({ type: v.literal('accepted'), requestId: v.string(), submissionId: Id }),
 } satisfies Record<AgentSendEvent['type'], v.GenericSchema>
 
-const HistoryPageSchema = v.pick(agentEventSchemas.snapshot, ['entries', 'earlier'])
+const HistoryPageSchema = v.looseObject({
+  entries: v.array(Entry),
+  earlier: v.optional(v.literal(true)),
+})
 
 const AgentEventSchema = v.variant('type', Object.values(agentEventSchemas))
 const AgentSendEventSchema = v.variant('type', Object.values(sendEventSchemas))
