@@ -12,7 +12,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { on } from 'svelte/events'
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
@@ -71,19 +71,18 @@
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
-  const targetMessageId = $derived(page.url.searchParams.get('message') ?? undefined)
+  const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
   let deepLinkLoading = false
   let scrolledTarget: string | undefined
 
   async function followMessageLink(): Promise<void> {
     const target = targetMessageId
-    if (
-      target === undefined ||
-      deepLinkLoading ||
-      room.workspace === undefined ||
-      scrolledTarget === target
-    )
+    if (target === undefined) {
+      scrolledTarget = undefined
+      followingLatest = true
       return
+    }
+    if (deepLinkLoading || room.workspace === undefined || scrolledTarget === target) return
     deepLinkLoading = true
     followingLatest = false
     try {
@@ -91,14 +90,18 @@
         const before = messages.length
         await room.loadOlder()
         if (messages.length === before) break
+        if (targetMessageId !== target) return
       }
-      if (!messages.some((message) => message.messageId === target)) return
+      if (targetMessageId !== target || !messages.some((message) => message.messageId === target))
+        return
       scrolledTarget = target
       await tick()
+      if (targetMessageId !== target) return
       const element = document.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
       element?.scrollIntoView({ block: 'center' })
     } finally {
       deepLinkLoading = false
+      if (targetMessageId !== target) void followMessageLink()
     }
   }
 
@@ -110,11 +113,14 @@
     }),
     (next) => {
       if (next.workspaceId !== workspaceId) {
-        scrolledTarget = undefined
+        queueMicrotask(() => {
+          scrolledTarget = undefined
+          void followMessageLink()
+        })
         return
       }
       if (next.target !== scrolledTarget) {
-        void followMessageLink()
+        queueMicrotask(() => void followMessageLink())
       }
     },
   )
@@ -424,8 +430,7 @@
   let scrollBox: HTMLDivElement | null = $state(null)
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
-  // svelte-ignore state_referenced_locally
-  let followingLatest = $state(targetMessageId === undefined)
+  let followingLatest = $state(untrack(() => targetMessageId === undefined))
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
   const hasAgentProse = $derived(
@@ -460,6 +465,7 @@
     return on(document, 'visibilitychange', update)
   })
 
+  const pendingDeepLink = () => targetMessageId !== undefined && scrolledTarget !== targetMessageId
   const followLatest: Attachment<HTMLElement> = (content) => {
     const viewport = content.parentElement
     if (!viewport) return
@@ -471,11 +477,12 @@
       if (followingLatest !== value) followingLatest = value
     }
     const updatePosition = () => {
-      if (!following) return
+      if (!following || pendingDeepLink()) return
       viewport.scrollTop = viewport.scrollHeight
       followedTop = viewport.scrollTop
     }
     const onscroll = () => {
+      if (pendingDeepLink()) return
       if (following && viewport.scrollTop === followedTop) return
       setFollowing(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
     }
