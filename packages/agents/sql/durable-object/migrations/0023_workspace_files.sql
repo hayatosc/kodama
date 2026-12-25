@@ -11,7 +11,7 @@ CREATE TABLE workspace_files (
   media_type TEXT NOT NULL,
   size INTEGER NOT NULL,
   storage_key TEXT NOT NULL UNIQUE,
-  state TEXT NOT NULL CHECK (state IN ('uploading', 'ready', 'deleting')),
+  state TEXT NOT NULL CHECK (state IN ('uploading', 'ready', 'deleting', 'deleted')),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,

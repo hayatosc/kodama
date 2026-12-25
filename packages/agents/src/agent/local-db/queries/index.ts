@@ -5,6 +5,7 @@ import getWorkspaceFileByRequest from './get_workspace_file_by_request.sql'
 import listWorkspaceFiles from './list_workspace_files.sql'
 import updateWorkspaceFileState from './update_workspace_file_state.sql'
 import deleteWorkspaceFile from './delete_workspace_file.sql'
+import purgeWorkspaceFile from './purge_workspace_file.sql'
 import listWorkspaceFileCleanup from './list_workspace_file_cleanup.sql'
 import getWorkspaceFileCleanupBounds from './get_workspace_file_cleanup_bounds.sql'
 import cancelOptionalTurnsWithoutPrimary from './cancel_optional_turns_without_primary.sql'
@@ -463,6 +464,7 @@ export const queries = {
   listWorkspaceFiles,
   updateWorkspaceFileState,
   deleteWorkspaceFile,
+  purgeWorkspaceFile,
   markWorkspaceFileReady,
   listWorkspaceFileCleanup,
   getWorkspaceFileCleanupBounds,

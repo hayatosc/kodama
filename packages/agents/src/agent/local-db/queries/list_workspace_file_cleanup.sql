@@ -5,6 +5,6 @@ SELECT file_id AS fileId, workspace_id AS workspaceId, request_id AS requestId, 
   expires_at AS expiresAt
 FROM workspace_files
 WHERE state = 'deleting'
-  OR (state = 'ready' AND expires_at <= :now)
+  OR (state IN ('ready', 'deleted') AND expires_at <= :now)
   OR (state = 'uploading' AND created_at <= :uploadBefore)
 ORDER BY created_at ASC LIMIT 100;

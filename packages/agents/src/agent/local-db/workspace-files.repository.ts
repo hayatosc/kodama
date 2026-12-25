@@ -1,7 +1,7 @@
 import { queries } from './queries/index.ts'
 import type { LocalDb } from './local.ts'
 
-export const WORKSPACE_FILE_STATES = ['uploading', 'ready', 'deleting'] as const
+export const WORKSPACE_FILE_STATES = ['uploading', 'ready', 'deleting', 'deleted'] as const
 export type WorkspaceFileState = (typeof WORKSPACE_FILE_STATES)[number]
 export const WORKSPACE_FILE_SOURCE_KINDS = ['operator', 'dm_import', 'work'] as const
 export type WorkspaceFileSourceKind = (typeof WORKSPACE_FILE_SOURCE_KINDS)[number]
@@ -94,8 +94,17 @@ export function setWorkspaceFileState(
   queries.updateWorkspaceFileState.runSync(db.sql, { workspaceId, fileId, state, updatedAt })
 }
 
-export function deleteWorkspaceFile(db: LocalDb, workspaceId: string, fileId: string): void {
-  queries.deleteWorkspaceFile.runSync(db.sql, { workspaceId, fileId })
+export function deleteWorkspaceFile(
+  db: LocalDb,
+  workspaceId: string,
+  fileId: string,
+  updatedAt: number,
+): void {
+  queries.deleteWorkspaceFile.runSync(db.sql, { workspaceId, fileId, updatedAt })
+}
+
+export function purgeWorkspaceFile(db: LocalDb, workspaceId: string, fileId: string): void {
+  queries.purgeWorkspaceFile.runSync(db.sql, { workspaceId, fileId })
 }
 
 export function listWorkspaceFileCleanup(

@@ -40,6 +40,7 @@ import {
   markWorkspaceFileReady,
   setWorkspaceFileState,
   deleteWorkspaceFile,
+  purgeWorkspaceFile,
   listWorkspaceFileCleanup,
   workspaceFileCleanupBounds,
 } from '../local-db/workspace-files.repository.ts'
@@ -1463,9 +1464,13 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
       if (input.authorAgentId !== undefined) {
         const memberStillActive = current.memberIds.includes(input.authorAgentId)
+        const generationMatches =
+          (current.memberGenerations[input.authorAgentId] ?? 1) ===
+          (state.memberGenerations[input.authorAgentId] ?? 1)
         const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), input.authorAgentId)
         if (
           !memberStillActive ||
+          !generationMatches ||
           agent === undefined ||
           agent.kind !== 'working' ||
           agent.status !== 'active' ||
@@ -1480,7 +1485,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     } catch (error) {
       try {
         await this.env.ARCHIVE.delete(storageKey)
-        deleteWorkspaceFile(db, state.workspaceId, record.fileId)
+        deleteWorkspaceFile(db, state.workspaceId, record.fileId, Date.now())
       } catch {
         setWorkspaceFileState(db, state.workspaceId, record.fileId, 'deleting', Date.now())
         await this.#scheduleFileCleanup(db).catch(() => undefined)
@@ -1562,14 +1567,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   async workspaceDeleteFile(request: WorkspaceFileDeleteRequest): Promise<void> {
     const { db, state } = await this.#activeFilesState()
     const row = getWorkspaceFile(db, state.workspaceId, request.fileId)
-    if (row === undefined) return
+    if (row === undefined || row.state === 'deleted') return
     if (!row.storageKey.startsWith(this.#filePrefix(state.workspaceId))) {
       throw new Error('workspace_file_unavailable')
     }
     setWorkspaceFileState(db, state.workspaceId, row.fileId, 'deleting', Date.now())
     await this.#scheduleRetry(Date.now())
     await this.env.ARCHIVE.delete(row.storageKey)
-    deleteWorkspaceFile(db, state.workspaceId, row.fileId)
+    deleteWorkspaceFile(db, state.workspaceId, row.fileId, Date.now())
     this.#publishFiles(state.workspaceId)
     await this.#scheduleFileCleanup(db)
   }
@@ -1623,19 +1628,21 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const now = Date.now()
     const rows = listWorkspaceFileCleanup(db, now, now - WORKSPACE_FILE_UPLOAD_GRACE_MS)
     const changed = new Set<string>()
+    let failed = false
     for (const row of rows) {
       try {
         if (row.storageKey.startsWith(this.#filePrefix(row.workspaceId))) {
           await this.env.ARCHIVE.delete(row.storageKey)
         }
-        deleteWorkspaceFile(db, row.workspaceId, row.fileId)
+        purgeWorkspaceFile(db, row.workspaceId, row.fileId)
         changed.add(row.workspaceId)
       } catch {
-        // Retry on the next cleanup alarm.
+        failed = true
       }
     }
     for (const workspaceId of changed) this.#publishFiles(workspaceId)
     await this.#scheduleFileCleanup(db)
+    if (failed) await this.#scheduleRetry(Date.now() + 1000)
   }
 
   async #scheduleFileCleanup(db: LocalDb): Promise<void> {

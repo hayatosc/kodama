@@ -1331,7 +1331,7 @@ export interface WorkProgressView extends WorkView {
 
 export type WorkReportState = 'none' | 'pending' | 'published' | 'retryable' | 'rejected'
 
-export type WorkspaceFileState = 'uploading' | 'ready' | 'deleting'
+export type WorkspaceFileState = 'uploading' | 'ready' | 'deleting' | 'deleted'
 
 export interface WorkspaceFileView {
   fileId: string
