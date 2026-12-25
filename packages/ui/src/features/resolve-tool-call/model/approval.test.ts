@@ -10,7 +10,7 @@ import {
 import type { DeferredCallView } from '@kodama/agents/protocol'
 
 const shown = (toolName: string, input: unknown) =>
-  approvalFields({ toolName, argumentsJson: JSON.stringify(input) })
+  approvalFields({ toolName, argumentsJson: JSON.stringify(input), reason: '' })
 
 test('lists every argument of an external tool, keeping names and values as sent', () => {
   expect(
@@ -36,7 +36,18 @@ test('lists every argument of an external tool, keeping names and values as sent
     refers: false,
   })
   for (const argumentsJson of ['not json', '[]', '"text"'])
-    expect(approvalFields({ toolName: 'execute_code', argumentsJson }).fields).toEqual([])
+    expect(approvalFields({ toolName: 'execute_code', argumentsJson, reason: '' }).fields).toEqual(
+      [],
+    )
+})
+
+test('does not repeat a reason that the card already gives', () => {
+  const argumentsJson = JSON.stringify({ displayName: 'ばんごはん', reason: '呼びやすくします。' })
+  const call = { toolName: 'update_agent_config', argumentsJson }
+  expect(
+    approvalFields({ ...call, reason: 'こんだて の設定を更新: 呼びやすくします。' }).fields,
+  ).toEqual([{ name: '新しい名前', value: 'ばんごはん' }])
+  expect(approvalFields({ ...call, reason: '確認が必要です。' }).fields).toHaveLength(2)
 })
 
 test('writes a built-in tool in words, without internal references', () => {
@@ -72,8 +83,10 @@ test('never shows two different external tools, or the task being written, as th
   const [first, second] = ['a', 'b'].map((c) => `mcp_${c.repeat(20)}_${c.repeat(20)}`)
   const input = { tools: [first, second], toolPolicy: { [String(second)]: 'allow' } }
   const names = (map?: Parameters<typeof approvalFields>[1]) =>
-    approvalFields({ toolName: 'update_agent_config', argumentsJson: JSON.stringify(input) }, map)
-      .fields
+    approvalFields(
+      { toolName: 'update_agent_config', reason: '', argumentsJson: JSON.stringify(input) },
+      map,
+    ).fields
   expect(names({ [String(first)]: { serverName: 'GitHub', remoteName: 'merge' } })).toEqual([
     { name: '使えるツール', value: `GitHub / merge\nMCP ツール（${second}）` },
     { name: 'ツールごとの確認', value: `MCP ツール（${second}）: 確認なしで実行` },

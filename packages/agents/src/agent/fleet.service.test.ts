@@ -19,6 +19,7 @@ import {
   checkFleetMutation,
   inspectAgentForFleet,
   readAgentTranscriptForFleet,
+  promptChanges,
 } from './fleet.service.ts'
 import { classifyToolRisk } from './permissions.service.ts'
 import { defaultToolPolicy } from './runtime/tool-permissions.ts'
@@ -69,6 +70,14 @@ describe('fleet tools', () => {
     expect(transcriptRaw).toContain('Please keep replies short.')
   })
 
+  it('shows which sentences of the instructions change', () => {
+    expect(
+      promptChanges('献立を考えます。短く答えます。', '献立を考えます。20分以内にします。'),
+    ).toBe('\n追加：20分以内にします。\n削除：短く答えます。')
+    expect(promptChanges('Same. Text.', 'Same.\nText.')).toBe('')
+    expect(promptChanges('', 'あ'.repeat(500))).toBe(`\n追加：${'あ'.repeat(400)}…`)
+  })
+
   it('blocks self-modification and fleet tool escalation', async () => {
     const targetId = await newAgentId()
     const caller = await exports.default.createAgentFromPreset({
@@ -92,7 +101,12 @@ describe('fleet tools', () => {
       ),
     ).rejects.toThrow('cannot modify the calling agent itself')
 
-    const targetConfig = await exports.default.getConfig(targetId)
+    const { settings, version } = await exports.default.getConfig(targetId)
+    const restricted = await exports.default.updateConfig(targetId, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: version,
+      settings: { ...settings, tools: ['current_time'] },
+    })
     await expect(
       checkFleetMutation(
         env,
@@ -100,9 +114,9 @@ describe('fleet tools', () => {
         'update_agent_config',
         {
           target: targetId,
-          expectedVersion: targetConfig.version,
+          expectedVersion: restricted.version,
           reason: 'Grant fleet tool',
-          tools: [...targetConfig.settings.tools, 'update_agent_config'],
+          tools: ['current_time', 'update_agent_config'],
         },
         'task-escalate',
       ),

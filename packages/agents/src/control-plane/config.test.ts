@@ -166,13 +166,13 @@ describe('agent configuration', () => {
       requestId: uuidv7(),
       displayName: 'Settings',
     })
+    await exports.default.sendMessage(agentId, { requestId: 'default', content: 'Hi' })
+    await waitForAnswer(agentId, 'default')
+    expect(requestBody(0)).toContain('call inspect_agent and then update_agent_config')
+    await updateSettings(agentId, { tools: ['current_time'] })
     await exports.default.sendMessage(agentId, { requestId: 'without', content: 'Hi' })
     await waitForAnswer(agentId, 'without')
-    expect(requestBody(0)).toContain('You cannot change another agent either')
-    await updateSettings(agentId, { tools: ['inspect_agent', 'update_agent_config'] })
-    await exports.default.sendMessage(agentId, { requestId: 'with', content: 'Hi' })
-    await waitForAnswer(agentId, 'with')
-    expect(requestBody(1)).toContain('only with inspect_agent and update_agent_config')
+    expect(requestBody(1)).toContain('You cannot change another agent either')
   })
 
   it('injects the agent current display name at runtime and reflects renames on the next turn', async () => {

@@ -297,8 +297,34 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     reason: input.reason,
     choices: input.choices,
     binding,
-    detail: `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,
+    detail: `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}${
+      input.systemPrompt === undefined
+        ? ''
+        : promptChanges(current.settings.systemPrompt, input.systemPrompt)
+    }`,
   }
+}
+
+const CHANGE_PREVIEW_CHARACTERS = 400
+
+export function promptChanges(before: string, after: string): string {
+  const sentences = (text: string) =>
+    text
+      .split(/(?<=[。！？])|\n|(?<=[.!?])\s/u)
+      .map((sentence) => sentence.trim())
+      .filter(Boolean)
+  const missingFrom = (other: string[]) => {
+    const known = new Set(other)
+    return (sentence: string) => !known.has(sentence)
+  }
+  const [old, next] = [sentences(before), sentences(after)]
+  const line = (label: string, changed: string[]) => {
+    const text = changed.join(' ')
+    if (!text) return ''
+    const shown = Array.from(text).slice(0, CHANGE_PREVIEW_CHARACTERS).join('')
+    return `\n${label}：${shown}${shown.length < text.length ? '…' : ''}`
+  }
+  return `${line('追加', next.filter(missingFrom(old)))}${line('削除', old.filter(missingFrom(next)))}`
 }
 
 async function planWriteSkill(env: FleetEnv, callerId: string, value: unknown, taskId: string) {

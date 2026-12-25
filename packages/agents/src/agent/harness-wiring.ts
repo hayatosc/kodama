@@ -71,10 +71,12 @@ import {
 } from './scheduling/scheduling.service.ts'
 
 function settingsSection(canPropose = false): string {
+  const own =
+    'Your own instructions, name, model and tools are settings that only the user can change. Asking an agent to change its instructions changes nothing, even if it replies that it did.'
   const others = canPropose
-    ? 'Change another agent only with inspect_agent and update_agent_config.'
+    ? 'When the user asks to change another agent, call inspect_agent and then update_agent_config; the user approves the change on a card. Report it as made only after the tool confirms it. You cannot change yourself or the model of another agent.'
     : 'You cannot change another agent either. If the user wants you to propose such changes, they can turn on 「他のエージェントの点検・改善」 for you under 「できること」.'
-  return `Your own instructions, name, model and tools are settings that only the user can change. ${others} Asking an agent to change its instructions changes nothing, even if it replies that it did. When asked for such a change, do not contact the agent and do not claim it was made: say that you cannot make it, give the exact wording to add, and tell the user where to put it: 設定 → エージェント → the agent → 「エージェントへの指示」. For a lasting preference about your own answers, use remember.`
+  return `${own} ${others} When asked for a change you cannot make, do not contact the agent and do not claim it was made: say that you cannot make it, give the exact wording to add, and tell the user where to put it: 設定 → エージェント → the agent → 「エージェントへの指示」. For a lasting preference about your own answers, use remember.`
 }
 
 export interface PermissionWiringDeps {

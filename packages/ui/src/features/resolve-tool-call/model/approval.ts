@@ -82,6 +82,7 @@ const FIELD_LABELS: Record<string, string> = {
   dependencies: '使用するパッケージ',
   description: '説明',
   details: '詳細',
+  displayName: '新しい名前',
   endpoint: '接続先',
   evidence: '根拠',
   filename: 'ファイル名',
@@ -216,7 +217,7 @@ function builtinText(name: string, value: unknown, mcpTools?: McpToolDisplayMap)
 }
 
 export function approvalFields(
-  call: Pick<DeferredCallView, 'toolName' | 'argumentsJson'>,
+  call: Pick<DeferredCallView, 'toolName' | 'argumentsJson' | 'reason'>,
   mcpTools?: McpToolDisplayMap,
 ): {
   fields: { name: string; value: string }[]
@@ -237,7 +238,12 @@ export function approvalFields(
     }
   return {
     fields: entries
-      .filter(([name]) => !REFERENCES.has(name) && !INTERNAL.has(name))
+      .filter(
+        ([name, value]) =>
+          !REFERENCES.has(name) &&
+          !INTERNAL.has(name) &&
+          !(name === 'reason' && typeof value === 'string' && call.reason.includes(value)),
+      )
       .map(([name, value]) => ({
         name: FIELD_LABELS[name] ?? name,
         value: builtinText(name, value, mcpTools),

@@ -116,7 +116,7 @@
     </span>
   </h3>
   {#if message === undefined && (!call.grantTarget || refers) && !call.toolName.startsWith('mcp_')}
-    <p class="text-sm wrap-anywhere text-muted-foreground">{call.reason}</p>
+    <p class="text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">{call.reason}</p>
   {/if}
   {#snippet argumentsBlock()}
     <pre
