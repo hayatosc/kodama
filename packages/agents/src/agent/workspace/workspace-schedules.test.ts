@@ -7,6 +7,7 @@ import { management, newAgentId, seedOnce, updateSettings } from '../../testing/
 import { isMemoryAgentRequest, requestBody, textResponse } from '../../testing/model.ts'
 import { getWork } from '../../control-plane/work.repository.ts'
 import { updateAgentVersions } from '../../testing/test-db.repository.ts'
+import { WorkspaceObject } from './object.ts'
 
 beforeAll(seedOnce)
 
@@ -169,4 +170,145 @@ describe('workspace work schedules', () => {
       fetchSpy.mockRestore()
     }
   }, 90_000)
+
+  it('recovers failed occurrences and enforces schedule admission limits', async () => {
+    const research = await newAgentId()
+    await updateAgentVersions(management, {
+      agentId: research,
+      currentVersion: 1,
+      appliedVersion: 1,
+    })
+    await updateSettings(research, { tools: ['current_time'] })
+    const room = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '回復室',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+      requestId: uuidv7(),
+      content: '定期回復テスト',
+    })
+    const bodies: string[] = []
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      bodies.push(body)
+      return textResponse('回復結果です')
+    })
+    try {
+      const base = {
+        workspaceId: room.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '回復作業',
+        context: '',
+        everySeconds: 60,
+        maxExecutions: 2,
+      }
+      await expect(
+        Promise.resolve(
+          exports.default.createWorkSchedule({
+            ...base,
+            requestId: 'past-start',
+            startAt: Date.now() - 1000,
+          }),
+        ),
+      ).rejects.toThrow()
+
+      const uploaded = await exports.default.uploadWorkspaceFile(room.workspaceId, {
+        requestId: uuidv7(),
+        filename: 'short.txt',
+        mediaType: 'text/plain',
+        bytes: new Uint8Array([1, 2, 3]),
+      })
+      const stub = env.AGENTS.getByName(workspaceObjectName(room.workspaceId))
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.sql.exec(
+          'UPDATE workspace_files SET expires_at = ? WHERE file_id = ?',
+          Date.now() + 30_000,
+          uploaded.fileId,
+        )
+      })
+      await expect(
+        Promise.resolve(
+          exports.default.createWorkSchedule({
+            ...base,
+            requestId: 'expired-file',
+            startAt: Date.now() + 60_000,
+            inputIds: [uploaded.fileId],
+          }),
+        ),
+      ).rejects.toThrow()
+
+      const created = await exports.default.createWorkSchedule({
+        ...base,
+        requestId: 'recover-create',
+        startAt: Date.now() + 60_000,
+      })
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.sql.exec(
+          'UPDATE workspace_work_schedules SET next_due = ? WHERE schedule_id = ?',
+          Date.now() - 1,
+          created.scheduleId,
+        )
+      })
+      const linkSpy = vi
+        .spyOn(WorkspaceObject.prototype, 'workspaceLinkWork')
+        .mockRejectedValueOnce(new Error('transient link failure'))
+      try {
+        await runInDurableObject(stub, async (instance) => {
+          await instance.alarm()
+        })
+        await expect
+          .poll(
+            async () => {
+              const listed = (await exports.default.listWorkSchedules(room.workspaceId)).find(
+                (item) => item.scheduleId === created.scheduleId,
+              )
+              if (listed?.latestWorkId === undefined) return undefined
+              return (await getWork(management, listed.latestWorkId))?.status
+            },
+            { timeout: 20_000 },
+          )
+          .toBe('completed')
+      } finally {
+        linkSpy.mockRestore()
+      }
+      const recovered = (await exports.default.listWorkSchedules(room.workspaceId)).find(
+        (item) => item.scheduleId === created.scheduleId,
+      )
+      expect(recovered?.executions).toBe(1)
+      expect(bodies.filter((body) => body.includes('Work: 回復作業'))).toHaveLength(1)
+
+      const paused = await exports.default.controlWorkSchedule(
+        room.workspaceId,
+        created.scheduleId,
+        { requestId: 'resume-race-pause', action: 'pause' },
+      )
+      expect(paused.state).toBe('paused')
+      const results = await Promise.allSettled([
+        Promise.resolve(
+          exports.default.controlWorkSchedule(room.workspaceId, created.scheduleId, {
+            requestId: 'resume-race',
+            action: 'resume',
+          }),
+        ),
+        Promise.resolve(
+          exports.default.controlWorkSchedule(room.workspaceId, created.scheduleId, {
+            requestId: 'resume-race',
+            action: 'resume',
+          }),
+        ),
+      ])
+      expect(results.some((result) => result.status === 'fulfilled')).toBe(true)
+      const listed = (await exports.default.listWorkSchedules(room.workspaceId)).find(
+        (item) => item.scheduleId === created.scheduleId,
+      )
+      expect(listed?.state).toBe('active')
+      expect(listed?.executions).toBe(1)
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  }, 120_000)
 })

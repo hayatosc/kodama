@@ -1356,7 +1356,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
             }
             continue
           }
-          if (recovered.status === 'queued') {
+          if (
+            recovered.status === 'queued' ||
+            (recovered.status === 'running' && recovered.submissionId === undefined)
+          ) {
             try {
               const call = await this.#scheduleCall()
               work = await startWorkFlow(
@@ -1396,7 +1399,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         after.executions !== row.executions
       ) {
         const nextExecutions = after.executions + 1
-        const exhausted = nextExecutions >= after.maxExecutions
+        const exhausted = nextExecutions >= after.maxExecutions && after.state !== 'cancelled'
         updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
           ...(exhausted ? { state: 'exhausted' as const, nextDue: null } : {}),
           executions: nextExecutions,
@@ -1436,7 +1439,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         latestState.executions !== row.executions
       ) {
         const nextExecutions = latestState.executions + 1
-        const exhausted = nextExecutions >= latestState.maxExecutions
+        const exhausted =
+          nextExecutions >= latestState.maxExecutions && latestState.state !== 'cancelled'
         updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
           ...(exhausted ? { state: 'exhausted' as const, nextDue: null } : {}),
           executions: nextExecutions,
