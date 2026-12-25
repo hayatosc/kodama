@@ -1,4 +1,5 @@
 import { env, exports } from 'cloudflare:workers'
+import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, updateSettings } from '../testing/management.ts'
 import { holdAlarms, wakeInbox } from '../testing/inbox.ts'

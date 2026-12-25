@@ -2444,6 +2444,105 @@ describe('independent work runtime', () => {
     }
   }, 60_000)
 
+  it('keeps a pending sibling actionable when one approval expires', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, {
+      tools: ['current_time', 'create_artifact'],
+      toolPolicy: { create_artifact: 'ask' },
+    })
+    await waitApplied(research)
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '期限切れ兄弟',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '兄弟承認を開始',
+    })
+    const original = vi.mocked(fetch).getMockImplementation()
+    let calls = 0
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      calls += 1
+      if (calls === 1) {
+        return toolCallResponse(
+          { name: 'create_artifact', arguments: { filename: 'one.txt', content: 'one' } },
+          { name: 'create_artifact', arguments: { filename: 'two.txt', content: 'two' } },
+        )
+      }
+      if (calls === 2) return textResponse('Second approval continued')
+      return textResponse('Work answer')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'expired-sibling-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '兄弟承認作業',
+        context: '兄弟承認',
+        allowedTools: ['create_artifact'],
+      })
+      await expect
+        .poll(
+          async () =>
+            (await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)).length,
+          { timeout: 20_000 },
+        )
+        .toBe(2)
+      const pending = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
+      const first = pending[0]
+      const second = pending[1]
+      if (first === undefined || second === undefined) throw new Error('Missing approvals')
+      const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.sql
+          .exec(
+            'UPDATE kodama_deferred_calls SET expires_at = ? WHERE approval_id = ?',
+            Date.now() - 1,
+            first.approvalId,
+          )
+          .toArray()
+      })
+      await expect(
+        Promise.resolve(
+          exports.default.resolveWorkApproval(workspace.workspaceId, work.workId, {
+            requestId: 'expire-first',
+            approvalId: first.approvalId,
+            decision: 'approve',
+          }),
+        ),
+      ).rejects.toThrow('approval_expired')
+      expect((await getWork(management, work.workId))?.status).toBe('waiting_approval')
+      const remaining = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
+      expect(
+        remaining.some((call) => call.approvalId === second.approvalId && call.state === 'pending'),
+      ).toBe(true)
+      const decision = await exports.default.resolveWorkApproval(
+        workspace.workspaceId,
+        work.workId,
+        {
+          requestId: 'approve-second-after-expiry',
+          approvalId: second.approvalId,
+          decision: 'approve',
+        },
+      )
+      expect(decision.state).toBe('approved')
+      await runInDurableObject(stub, async (instance, state) => {
+        await setAlarm(state.storage, 'inbox', Date.now() - 1)
+        await instance.alarm()
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 90_000)
+
   it('terminates expired pending decisions without a D1 receipt', async () => {
     const research = await readyAgent()
     await updateSettings(research, { tools: ['current_time', 'send_outbox'] })
