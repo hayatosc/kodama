@@ -7,7 +7,6 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import ClipboardList from '@lucide/svelte/icons/clipboard-list'
   import ClipboardPlus from '@lucide/svelte/icons/clipboard-plus'
-  import FileText from '@lucide/svelte/icons/file-text'
   import Info from '@lucide/svelte/icons/info'
   import Pencil from '@lucide/svelte/icons/pencil'
   import Plus from '@lucide/svelte/icons/plus'
@@ -1626,6 +1625,7 @@
                       <WorkFileLinks
                         {workspaceId}
                         workId={message.workId}
+                        epoch={room.filesEpoch}
                         onselect={openFileFrom}
                       />
                     {/if}
