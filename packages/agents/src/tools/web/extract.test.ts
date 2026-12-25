@@ -86,3 +86,32 @@ it('decodes character references in text and links', async () => {
   expect(result).toMatchObject({ title: 'Q&A', hrefs: ['/q?a=1&b=2'] })
   expect(result.text).toContain('A & B <x> é😀')
 })
+
+it('writes one line per table row, also without end tags', async () => {
+  const signal = new AbortController().signal
+  const read = async (html: string) => (await extractHtml(html, 5000, signal)).text
+  expect(
+    await read(`<main><p>Plans</p><table>
+      <thead><tr><th>Plan</th> <th>Price</th></tr></thead>
+      <tbody>
+        <tr><td><div>Free</div></td><td></td><td><p>1</p> <p>seat</p></td></tr>
+        <tr><td>Team &amp; Pro</td><td>¥1,200</td><td>5</td></tr>
+      </tbody></table><p>After</p></main>`),
+  ).toBe('Plans\nPlan | Price\nFree |  | 1 seat\nTeam & Pro | ¥1,200 | 5\n\nAfter')
+  expect(await read('<body><table><tr><td>a<td>b<tr><td>c<td>d</table></body>')).toBe(
+    'a | b\nc | d',
+  )
+})
+
+it('keeps the paragraphs of a page laid out with tables', async () => {
+  const long = 'A sentence of the article. '.repeat(20).trim()
+  const { text } = await extractHtml(
+    `<body><table><tr><td>Menu</td><td><p>${long}</p><p>Second <a>one</a> <a>two</a></p><table><tr><td>x</td><td>1</td></tr></table>Tail <b>end</b> <i>here</i></td></tr></table></body>`,
+    5000,
+    new AbortController().signal,
+  )
+  expect(text).toContain(`${long}\n`)
+  expect(text).toContain('Second one two')
+  expect(text).toContain('x | 1\n')
+  expect(text).toContain('Tail end here')
+})
