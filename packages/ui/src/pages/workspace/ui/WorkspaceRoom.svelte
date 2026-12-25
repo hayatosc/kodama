@@ -1269,19 +1269,27 @@
       </section>
 
       {#if showWork}
-        <FilePanel
-          {workspaceId}
-          {files}
-          {agents}
-          members={workspace.members}
-          selectedId={selectedFileId}
-          onrefresh={() => filesQuery.refresh()}
-          onselect={openFileFrom}
-          onclose={closeFile}
-          onrequest={requestWorkForFile}
-          hasMore={filesPage.length >= 50}
-          onloadmore={loadMoreFiles}
-        />
+        {#if !workDetailOpen || selectedFileId !== undefined}
+          <FilePanel
+            {workspaceId}
+            {files}
+            {agents}
+            members={workspace.members}
+            selectedId={selectedFileId}
+            onrefresh={() => filesQuery.refresh()}
+            onselect={openFileFrom}
+            onclose={closeFile}
+            onrequest={requestWorkForFile}
+            hasMore={filesPage.length >= 50}
+            onloadmore={loadMoreFiles}
+            disabled={workspace.status !== 'active'}
+            onmissing={() =>
+              void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
+                reset: false,
+              })
+            }
+          />
+        {/if}
 
         <WorkPanel
           {workspaceId}

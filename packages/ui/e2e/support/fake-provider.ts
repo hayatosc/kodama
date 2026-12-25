@@ -549,6 +549,12 @@ function workEmissionFor(
       args: { filename: 'work-report.txt', content: '作業の成果物' },
     }
   }
+  if (text.includes('Selected workspace files') && toolNames.includes('read_artifact')) {
+    const match = text.match(/"artifactId":"([^"]+)"/)
+    if (match?.[1] !== undefined) {
+      return { name: 'read_artifact', args: { artifactId: match[1] } }
+    }
+  }
   return undefined
 }
 

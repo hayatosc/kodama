@@ -34,7 +34,7 @@
           url = URL.createObjectURL(blob)
           node.src = url
         })
-        .catch(() => undefined)
+        .catch(() => (imageError = true))
       return () => {
         disposed = true
         if (url) URL.revokeObjectURL(url)

@@ -156,7 +156,12 @@
     const message = operatorMessages.find((item) => item.messageId === messageId)
     startSourceId = message?.messageId ?? ''
     startMemberId = activeMembers[0]?.agentId ?? ''
-    startTitle = defaultTitle(message)
+    startTitle =
+      message === undefined
+        ? files.find((file) => file.fileId === startFiles[0])?.filename !== undefined
+          ? `${files.find((file) => file.fileId === startFiles[0])?.filename ?? 'ファイル'} について確認`
+          : ''
+        : defaultTitle(message)
     startContext = ''
     startTools = []
     startFilterTools = false

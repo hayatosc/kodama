@@ -5,6 +5,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import Upload from '@lucide/svelte/icons/upload'
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import {
     agentArtifacts,
@@ -28,6 +29,8 @@
     onrequest,
     hasMore = false,
     onloadmore,
+    disabled = false,
+    onmissing,
   }: {
     workspaceId: string
     files: readonly WorkspaceFileView[]
@@ -40,6 +43,8 @@
     onrequest: (file: WorkspaceFileView) => void
     hasMore?: boolean
     onloadmore?: () => void | Promise<void>
+    disabled?: boolean
+    onmissing?: () => void
   } = $props()
 
   let busy = $state(false)
@@ -50,8 +55,13 @@
   let artifactId = $state('')
   const maxFileBytes = 10 * 1024 * 1024
   let uploadRequestId = $state(crypto.randomUUID())
+  let uploadKey = ''
   let importRequestId = $state(crypto.randomUUID())
+  let importKey = ''
+  let expanded = $state(false)
+  const visibleFiles = $derived(expanded ? files : files.slice(0, 3))
   const selected = $derived(files.find((file) => file.fileId === selectedId))
+  const missing = $derived(selectedId !== undefined && selected === undefined)
   const artifactsQuery = $derived(
     memberId === '' ? undefined : agentArtifacts({ agentId: memberId }),
   )
@@ -94,10 +104,15 @@
     if (!(input instanceof HTMLInputElement)) return
     const file = input.files?.[0]
     input.value = ''
-    if (file === undefined || busy) return
+    if (file === undefined || busy || disabled) return
     if (file.size > maxFileBytes) {
       error = 'ファイルサイズが上限を超えています'
       return
+    }
+    const key = `${file.name}:${file.size}:${file.lastModified}:${file.type}`
+    if (key !== uploadKey) {
+      uploadKey = key
+      uploadRequestId = crypto.randomUUID()
     }
     busy = true
     error = undefined
@@ -138,7 +153,12 @@
     }
   }
   async function importDm(): Promise<void> {
-    if (busy || memberId === '' || artifactId === '') return
+    if (busy || disabled || memberId === '' || artifactId === '') return
+    const key = `${memberId}:${artifactId}`
+    if (key !== importKey) {
+      importKey = key
+      importRequestId = crypto.randomUUID()
+    }
     busy = true
     error = undefined
     try {
@@ -188,7 +208,10 @@
   <div class="flex items-center justify-between gap-2">
     <h2 class="text-xs font-normal text-muted-foreground">ファイル</h2>
     <label
-      class="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted"
+      class={cn(
+        'inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground',
+        disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-muted',
+      )}
     >
       <Upload class="size-3.5" aria-hidden="true" />
       アップロード
@@ -196,12 +219,21 @@
         class="sr-only"
         type="file"
         aria-label="ファイルをアップロード"
-        disabled={busy}
+        disabled={busy || disabled}
         onchange={(event) => void upload(event)}
       />
     </label>
   </div>
   {#if error}<p role="alert" class="text-xs text-destructive">{error}</p>{/if}
+  {#if missing}
+    <p role="alert" class="text-xs text-destructive">ファイルは削除されたか利用できません</p>
+    {#if onmissing}
+      <Button variant="secondary" size="sm" class="self-start" onclick={onmissing}>戻る</Button>
+    {/if}
+  {/if}
+  {#if disabled}
+    <p class="text-xs text-muted-foreground">アーカイブ中のためファイルは変更できません</p>
+  {/if}
   {#if selected !== undefined}
     <section
       class="flex min-w-0 flex-col gap-2 rounded-lg border p-3"
@@ -238,9 +270,7 @@
         このファイルについて依頼
       </Button>
       {#key `${workspaceId}:${selected.fileId}`}
-        {#key `${workspaceId}:${selected.fileId}`}
-          <WorkspaceFilePreview {workspaceId} file={selected} />
-        {/key}
+        <WorkspaceFilePreview {workspaceId} file={selected} />
       {/key}
     </section>
   {/if}
@@ -250,7 +280,7 @@
     </p>
   {:else}
     <ul class="flex flex-col gap-2">
-      {#each files as file (file.fileId)}
+      {#each visibleFiles as file (file.fileId)}
         <li class="flex min-w-0 flex-col gap-1 rounded-lg border p-2">
           <div class="flex items-start gap-2">
             <FileText class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -292,6 +322,11 @@
         </li>
       {/each}
     </ul>
+    {#if files.length > 3}
+      <Button variant="ghost" size="sm" class="self-start" onclick={() => (expanded = !expanded)}>
+        {expanded ? '折りたたむ' : 'すべて表示'}
+      </Button>
+    {/if}
     {#if hasMore && onloadmore}
       <Button variant="ghost" size="sm" class="self-start" onclick={() => void onloadmore()}>
         もっと読み込む
@@ -304,7 +339,7 @@
         variant="ghost"
         size="sm"
         class="self-start"
-        disabled={busy}
+        disabled={busy || disabled}
         onclick={() => (importing = true)}
       >
         DMの成果物を共有
