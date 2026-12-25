@@ -631,9 +631,9 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   async listWorkspaceWorkFiles(workspaceId: string, workId: string): Promise<WorkspaceFileView[]> {
-    return this.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceWorkFiles(
-      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
-    )
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceWorkFiles(parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId))
   }
 
   async uploadWorkspaceFile(
