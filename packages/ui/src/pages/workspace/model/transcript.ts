@@ -1023,11 +1023,13 @@ function matchSends(items: readonly UserItem[], echoes: readonly OptimisticSend[
     }
     if (echo.attachments?.length) continue
     const keys = used.get(echo.text) ?? []
+    const seen = users.findLast((item) => echo.seenKeys.includes(item.key))
+    const newest = echo.newestId ?? seen?.entryId ?? -1
     const match = users.find(
       (item) =>
         !item.requestId &&
         item.text === echo.text &&
-        (item.entryId ?? Infinity) > (echo.newestId ?? -1) &&
+        (item.entryId ?? Infinity) > newest &&
         !echo.seenKeys.includes(item.key) &&
         !keys.includes(item.key),
     )

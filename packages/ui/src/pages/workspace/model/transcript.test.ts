@@ -970,6 +970,11 @@ describe('pendingEchoes', () => {
     expect(pendingEchoes([older], [hello])).toEqual([hello])
     const landed = { kind: 'user', key: 'e6', entryId: 6, text: 'hello' }
     expect(pendingEchoes([older, landed], [hello])).toEqual([])
+
+    const stored = echo('hello', ['e5'])
+    const seen = { kind: 'user', key: 'e5', entryId: 5, text: 'other' }
+    expect(pendingEchoes([older, seen], [stored])).toEqual([stored])
+    expect(pendingEchoes([older, seen, landed], [stored])).toEqual([])
   })
 
   test('two sends of the same text consume two new items, in order', () => {
