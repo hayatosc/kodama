@@ -1,3 +1,4 @@
+import { MAX_ARTIFACT_BYTES } from '../../contracts.ts'
 import { DurableObject } from 'cloudflare:workers'
 import type { AgentEnv } from '../../env.ts'
 import { encodeWorkspaceEvent } from '../../events.ts'
