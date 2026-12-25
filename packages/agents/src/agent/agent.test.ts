@@ -653,6 +653,9 @@ describe('always-on proactive behavior', () => {
     })
     await waitForAnswer(id, 'concurrent-qa')
 
+    await expect
+      .poll(async () => (await exports.default.deferredCalls(id)).length, { timeout: 15_000 })
+      .toBe(1)
     const pending = (await exports.default.deferredCalls(id))[0]
     if (!pending) throw new Error('Expected pending deferred call')
     vi.mocked(fetch)
