@@ -7,6 +7,7 @@ import { memoryDb, parseScope } from './store/db.ts'
 import { applyOperation } from './store/records.service.ts'
 import * as recordsRepository from './store/records.repository.ts'
 import { findMemoryRecordById, listActiveRecordContents } from './store/records.repository.ts'
+import { WorkspaceObject } from '../agent/workspace/object.ts'
 
 beforeAll(seedOnce)
 
@@ -707,12 +708,21 @@ it('revokes a shared quote when either room loses shared permission', async () =
   const open = () =>
     exports.default.openWorkspaceMemorySource(roomB.workspaceId, { memoryId: written.recordId })
   await expect.poll(async () => (await open()).available, { timeout: 15_000 }).toBe(true)
-  await updateSettings(other, { sharedSpaces: [] })
-  await expect.poll(async () => (await open()).available, { timeout: 15_000 }).toBe(false)
+  const openWithMidQuoteRevocation = async (agentId: string) => {
+    const originalQuote = WorkspaceObject.prototype.workspaceMemorySourceQuote
+    using spy = vi
+      .spyOn(WorkspaceObject.prototype, 'workspaceMemorySourceQuote')
+      .mockImplementation(async function (this: WorkspaceObject, request) {
+        const result = await originalQuote.call(this, request)
+        await updateSettings(agentId, { sharedSpaces: [] })
+        return result
+      })
+    return await open()
+  }
+  expect(await openWithMidQuoteRevocation(other)).toEqual({ available: false })
   await updateSettings(other, { sharedSpaces: ['global'] })
   await expect.poll(async () => (await open()).available, { timeout: 15_000 }).toBe(true)
-  await updateSettings(research, { sharedSpaces: [] })
-  await expect.poll(async () => (await open()).available, { timeout: 15_000 }).toBe(false)
+  expect(await openWithMidQuoteRevocation(research)).toEqual({ available: false })
 })
 
 it('replays a concurrent operator receipt race deterministically', async () => {
