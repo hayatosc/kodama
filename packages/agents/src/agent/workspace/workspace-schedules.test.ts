@@ -3,11 +3,11 @@ import { env, exports } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
+import { WorkspaceObject } from './object.ts'
 import { management, newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { isMemoryAgentRequest, requestBody, textResponse } from '../../testing/model.ts'
 import { getWork } from '../../control-plane/work.repository.ts'
 import { updateAgentVersions } from '../../testing/test-db.repository.ts'
-import { WorkspaceObject } from './object.ts'
 
 beforeAll(seedOnce)
 
@@ -253,8 +253,12 @@ describe('workspace work schedules', () => {
           created.scheduleId,
         )
       })
-      const originalLink = WorkspaceObject.prototype.workspaceLinkWork
       let injected = false
+      const originalLink: unknown = Object.getOwnPropertyDescriptor(
+        WorkspaceObject.prototype,
+        'workspaceLinkWork',
+      )?.value
+      if (typeof originalLink !== 'function') throw new TypeError('workspaceLinkWork missing')
       const linkSpy = vi
         .spyOn(WorkspaceObject.prototype, 'workspaceLinkWork')
         .mockImplementation(async function (this: WorkspaceObject, link) {
@@ -262,7 +266,7 @@ describe('workspace work schedules', () => {
             injected = true
             throw new Error('transient link failure')
           }
-          return originalLink.call(this, link)
+          return Reflect.apply(originalLink, this, [link])
         })
       try {
         await runInDurableObject(stub, async (instance) => {
