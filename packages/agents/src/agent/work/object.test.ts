@@ -11,7 +11,7 @@ import {
 import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb, workspaceScope } from '../../memory/store/db.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
-import { insertWork, getWork } from '../../control-plane/work.repository.ts'
+import { insertWork, getWork, getWorkByRequest } from '../../control-plane/work.repository.ts'
 import { aggregateUsage } from '../../control-plane/workflows/usage-sync.service.ts'
 import { readUsage } from '../../control-plane/usage.service.ts'
 import { credentialCall } from '../../testing/credentials.ts'
@@ -290,17 +290,30 @@ describe('independent work runtime', () => {
   })
 
   it('fails closed when the source agent configuration is not applied', async () => {
+    const sender = await readyAgent()
     const research = await newAgentId()
     const workspace = await exports.default.createWorkspace({
       requestId: uuidv7(),
       name: '未適用設定',
       instructions: '',
-      memberIds: [research],
+      memberIds: [sender, research],
     })
     const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: uuidv7(),
       content: '開始しないでください',
+      mentions: [sender],
     })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const member = await findAgentById(management, research)
+    expect(member?.currentVersion).not.toBe(member?.appliedVersion)
     const work = await exports.default.startWork({
       requestId: 'unapplied-config',
       workspaceId: workspace.workspaceId,
@@ -812,5 +825,64 @@ describe('independent work runtime', () => {
       .run()
     const stale = await readUsage(management, { ...query, limit: 20 }, staleTime)
     expect(stale.freshness.incomplete).toBe(true)
+  }, 60_000)
+
+  it('preserves a concurrent failure when saving the submission id', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '送信ID保存確認',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '送信ID保存確認を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      return textResponse('完了')
+    })
+    await management
+      .prepare(
+        `CREATE TRIGGER test_work_submission_failure
+         BEFORE UPDATE OF submission_id ON works
+         WHEN NEW.submission_id IS NOT NULL AND NEW.source_request_id = 'submission-race'
+         BEGIN
+           UPDATE works SET status = 'failed', error = 'tool_guard_failed' WHERE work_id = NEW.work_id;
+           SELECT RAISE(IGNORE);
+         END`,
+      )
+      .run()
+    try {
+      const result = await exports.default.startWork({
+        requestId: 'submission-race',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '送信ID保存',
+        context: '送信ID保存',
+      })
+      expect(result.status).toBe('failed')
+      expect(result.error).toBe('tool_guard_failed')
+      const persisted = await getWorkByRequest(management, workspace.workspaceId, 'submission-race')
+      expect(persisted?.status).toBe('failed')
+      expect(persisted?.error).toBe('tool_guard_failed')
+      expect(persisted?.submissionId).toBeUndefined()
+    } finally {
+      await management.prepare('DROP TRIGGER IF EXISTS test_work_submission_failure').run()
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
   }, 60_000)
 })

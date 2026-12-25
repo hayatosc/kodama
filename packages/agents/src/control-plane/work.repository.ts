@@ -157,3 +157,19 @@ export async function listWorkIdsByAssigneePage(
 export async function deleteWork(db: ManagementDb, workId: string): Promise<void> {
   await queries.deleteWork.run(db, { workId })
 }
+
+export async function saveWorkSubmission(
+  db: ManagementDb,
+  workId: string,
+  expectedRevision: number,
+  submissionId: number,
+  now: number,
+): Promise<boolean> {
+  const result = await prepareQuery(db, queries.updateWorkSubmission, {
+    workId,
+    expectedRevision,
+    submissionId,
+    updatedAt: now,
+  }).run()
+  return result.meta.changes === 1
+}

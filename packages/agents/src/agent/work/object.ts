@@ -4,7 +4,11 @@ import { createAgentModels } from '../../control-plane/models.ts'
 import { currentConfig } from '../../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
 import { readWork } from '../../control-plane/workflows/work.service.ts'
-import { getWork, updateWorkStatus } from '../../control-plane/work.repository.ts'
+import {
+  getWork,
+  saveWorkSubmission,
+  updateWorkStatus,
+} from '../../control-plane/work.repository.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
@@ -338,16 +342,16 @@ export class WorkObject extends Agent {
       const current = await getWork(db, workId)
       if (current === undefined) throw new TypeError(`Unknown work: ${workId}`)
       if (current.submissionId === submission.id) return current
-      const saved = await updateWorkStatus(
+      const saved = await saveWorkSubmission(
         db,
         workId,
         current.revision,
-        'running',
-        Date.now(),
         submission.id,
+        Date.now(),
       )
       const latest = await getWork(db, workId)
       if (latest === undefined) throw new TypeError(`Unknown work: ${workId}`)
+      if (latest.status !== 'running') return latest
       if (latest.submissionId !== undefined) return latest
       if (!saved) throw new Error('work_conflict')
     } catch (error) {

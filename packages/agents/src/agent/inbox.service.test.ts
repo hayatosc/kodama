@@ -95,29 +95,42 @@ describe('event inbox', () => {
       bodies.push(requestBody(init))
       return textResponse('Handled both webhook events.')
     })
+    let preWakeFetchCalls = -1
+    let preWakeRows = -1
     const [first, replay, second] = await runInDurableObject(
       env.AGENTS.getByName(id),
-      async (instance) => [
-        await instance.ingestEvent({
-          requestId: 'wh-1',
-          source: 'webhook',
-          content: 'CI workflow failed on main',
-          metadata: { label: 'github' },
-        }),
-        await instance.ingestEvent({
-          requestId: 'wh-1',
-          source: 'webhook',
-          content: 'CI workflow failed on main',
-          metadata: { label: 'github' },
-        }),
-        await instance.ingestEvent({
-          requestId: 'wh-2',
-          source: 'webhook',
-          content: 'Deploy preview failed',
-          metadata: { label: 'cloudflare' },
-        }),
-      ],
+      async (instance, state) => {
+        const results = await state.blockConcurrencyWhile(async () => {
+          const ingested = [
+            await instance.ingestEvent({
+              requestId: 'wh-1',
+              source: 'webhook',
+              content: 'CI workflow failed on main',
+              metadata: { label: 'github' },
+            }),
+            await instance.ingestEvent({
+              requestId: 'wh-1',
+              source: 'webhook',
+              content: 'CI workflow failed on main',
+              metadata: { label: 'github' },
+            }),
+            await instance.ingestEvent({
+              requestId: 'wh-2',
+              source: 'webhook',
+              content: 'Deploy preview failed',
+              metadata: { label: 'cloudflare' },
+            }),
+          ] as const
+          preWakeFetchCalls = vi.mocked(fetch).mock.calls.length
+          const local = await openLocalDb(state.storage)
+          preWakeRows = listAllEventInbox(local.sql).length
+          return ingested
+        })
+        return results
+      },
     )
+    expect(preWakeFetchCalls).toBe(0)
+    expect(preWakeRows).toBe(2)
 
     expect(first).toEqual({
       agentId: id,
@@ -127,12 +140,6 @@ describe('event inbox', () => {
     })
     expect(replay.eventId).toBe(first.eventId)
     expect(second.eventId).not.toBe(first.eventId)
-    expect(fetch).not.toHaveBeenCalled()
-
-    await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
-      const local = await openLocalDb(state.storage)
-      expect(listAllEventInbox(local.sql)).toHaveLength(2)
-    })
 
     await wakeInbox(id)
     await waitForAnswer(id, 'wh-1')
