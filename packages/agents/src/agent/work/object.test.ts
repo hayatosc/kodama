@@ -19,6 +19,7 @@ import {
   getWork,
   getWorkByRequest,
   getWorkOperation,
+  finishWorkOperation,
   reserveWorkOperation,
   saveWorkSubmission,
   updateWorkStatus,

@@ -1141,6 +1141,19 @@ export class WorkObject extends Agent {
           (call) => call.state === 'pending' && call.expiresAt > Date.now(),
         )
         if (submission === undefined) {
+          const inboxWake = nextInboxWake(local)
+          if (pendingInboxEvents(local, Date.now()).length > 0 || inboxWake !== undefined) {
+            const expiry = pendingCalls.reduce(
+              (min, call) => Math.min(min, call.expiresAt),
+              Infinity,
+            )
+            await setAlarmNoLaterThan(
+              this.ctx.storage,
+              'recovery',
+              Math.min(expiry, inboxWake ?? Date.now() + 500),
+            )
+            return
+          }
           this.ctx.storage.kv.delete('work:resuming')
           if (pendingCalls.length === 0) {
             await this.#transition(work, 'failed', undefined, 'work_deferred_expired')
