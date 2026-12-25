@@ -26,16 +26,23 @@ test('replies stay readable while formatting loads and can be formatted after a 
     },
     { times: 1 },
   )
+  const later = `LATER-${crypto.randomUUID()}`
+  const laterContent = `**${later}** <em>later</em>`
+  const laterReply = page.locator('[data-role="assistant"]').filter({ hasText: later })
   try {
     await page.reload({ waitUntil: 'commit' })
-    await expect(reply).toContainText(content)
-    await expect(reply.locator('em')).toHaveCount(0)
-    await expect(composer).toBeEditable()
+    await expect(formatted).toBeVisible()
+    await expect(reply.locator('em')).toHaveText('sample')
+    await waitTranscriptLoaded(page)
+    await composer.fill(laterContent)
+    await composer.press('Enter')
+    await expect(laterReply).toContainText(laterContent, { timeout: 30_000 })
+    await expect(laterReply.locator('em')).toHaveCount(0)
   } finally {
     release.resolve()
   }
   await page.getByRole('button', { name: '書式を再読み込み' }).click()
-  await expect(formatted).toBeVisible()
-  await expect(reply.locator('em')).toHaveText('sample')
+  await expect(laterReply.locator('strong').filter({ hasText: later })).toBeVisible()
+  await expect(laterReply.locator('em')).toHaveText('later')
   await expect(reply).toHaveCount(1)
 })

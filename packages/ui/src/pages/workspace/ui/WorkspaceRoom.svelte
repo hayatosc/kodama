@@ -114,7 +114,12 @@
       ? undefined
       : workspaceFile({ workspaceId, fileId: selectedFileId }),
   )
-  const selectedFile = $derived(selectedFileQuery?.current)
+  const selectedFile = $derived(
+    selectedFileQuery?.error !== undefined
+      ? undefined
+      : (selectedFileQuery?.current ??
+          files.find((file) => file.fileId === selectedFileId)),
+  )
   watch(
     () => ({ epoch: room.workEpoch, workspaceId: room.workspace?.workspaceId }),
     (next) => {
@@ -1440,7 +1445,7 @@
       </Button>
     {/if}
     <div class="flex min-w-0 flex-1 items-baseline gap-2">
-      <h1 class="min-w-0 truncate font-display text-lg/6 font-semibold tracking-tight">
+      <h1 class="min-w-0 truncate text-lg/6 font-semibold tracking-tight">
         {workspace?.name ?? 'Workspace'}
       </h1>
       {#if workspace?.status === 'archived'}

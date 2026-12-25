@@ -1,4 +1,5 @@
-import { sseFrames } from '@kodama/agents/events'
+import { isAgentEvent, sseFrames } from '@kodama/agents/events'
+import type { AgentEvent } from '@kodama/agents/protocol'
 
 export { sseFrames }
 
@@ -24,6 +25,16 @@ export function agentFrame(agentId: string, data: string): string {
 
 export function workspaceFrame(data: string): string {
   return `event: workspace\ndata: ${data.replaceAll('\n', '\ndata: ')}\n\n`
+}
+
+export async function readSnapshot(
+  stream: ReadableStream<Uint8Array>,
+): Promise<Extract<AgentEvent, { type: 'snapshot' }>> {
+  for await (const frame of sseFrames(stream)) {
+    const event: unknown = JSON.parse(frame.data)
+    if (isAgentEvent(event) && event.type === 'snapshot') return event
+  }
+  throw new Error('Agent event stream ended before its snapshot')
 }
 
 export function mergeEventStreams(
