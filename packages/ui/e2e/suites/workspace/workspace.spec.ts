@@ -269,6 +269,15 @@ test.describe.serial('Workspace acceptance', () => {
         .poll(() => events.slice(), { timeout: 15_000 })
         .toEqual(['send-request', 'save-response'])
       await waitIdle(page)
+      await page.reload()
+      await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+        timeout: 60_000,
+      })
+      const reloadedProactive = page
+        .getByRole('complementary')
+        .getByLabel('reviewer の参加スタイル')
+      await expect(reloadedProactive).toBeVisible({ timeout: 60_000 })
+      await expect(reloadedProactive).toHaveValue('proactive')
 
       gate = new Promise<void>((resolve) => {
         release = resolve
@@ -289,6 +298,13 @@ test.describe.serial('Workspace acceptance', () => {
         .poll(() => events.slice(), { timeout: 15_000 })
         .toEqual(['save-response', 'send-request'])
       await waitIdle(page)
+      await page.reload()
+      await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+        timeout: 60_000,
+      })
+      const reloadedNormal = page.getByRole('complementary').getByLabel('reviewer の参加スタイル')
+      await expect(reloadedNormal).toBeVisible({ timeout: 60_000 })
+      await expect(reloadedNormal).toHaveValue('normal')
     } finally {
       release()
       page.off('request', onRequest)
