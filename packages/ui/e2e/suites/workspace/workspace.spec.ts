@@ -760,6 +760,9 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(
       page.getByText('DM の好みを覚えて: レポートは箇条書きで書くこと。').first(),
     ).toBeVisible({ timeout: 60_000 })
+    await expect(
+      page.getByText('承知しました。レポートは箇条書きで書きます。', { exact: true }),
+    ).toBeVisible({ timeout: 120_000 })
     await waitIdle(page)
     await page
       .getByRole('link', { name: new RegExp(workspaceName) })
@@ -768,10 +771,15 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
       timeout: 60_000,
     })
-    await page.getByRole('button', { name: 'メモリ' }).click()
     const dialog = page.getByRole('dialog', { name: 'Workspace のメモリ' })
-    await expect(dialog).toBeVisible()
-    await expect(dialog.getByText('出典・research とのDM')).toBeVisible({ timeout: 120_000 })
+    await expect(async () => {
+      if (await dialog.isVisible()) {
+        const close = dialog.getByRole('button', { name: '閉じる', exact: true })
+        if (await close.isVisible()) await close.click()
+      }
+      await page.getByRole('button', { name: 'メモリ' }).click()
+      await expect(dialog.getByText('出典・research とのDM')).toBeVisible({ timeout: 5000 })
+    }).toPass({ timeout: 120_000, intervals: [2000] })
     const dmCard = dialog.getByText('レポートは箇条書きで書くこと。', { exact: true }).locator('..')
     await dmCard.getByRole('button', { name: '出典を開く' }).click()
     await expect(dialog.getByText('research とのDM', { exact: true })).toBeVisible()
