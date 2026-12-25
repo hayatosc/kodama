@@ -300,11 +300,27 @@ export const workProgress = fn(() => ({
   current: workProgressView,
   refresh: fn(async () => undefined),
 }))
-export const startWork = fn(async () => workProgressView)
-export const followUpWork = fn(async () => workProgressView)
-export const pauseWork = fn(async () => ({ ...workProgressView, status: 'paused' as const }))
-export const resumeWork = fn(async () => workProgressView)
-export const stopWork = fn(async () => ({ ...workProgressView, status: 'cancelled' as const }))
-export const retryWork = fn(async () => workProgressView)
-export const resolveWorkApproval = fn(async () => workProgressView)
-export const answerWork = fn(async () => workProgressView)
+const workView = {
+  workId: workProgressView.workId,
+  workspaceId: workProgressView.workspaceId,
+  sourceAgentId: workProgressView.sourceAgentId,
+  sourceMessageId: workProgressView.sourceMessageId,
+  sourceRequestId: workProgressView.sourceRequestId,
+  assigneeAgentId: workProgressView.assigneeAgentId,
+  title: workProgressView.title,
+  context: workProgressView.context,
+  inputIds: workProgressView.inputIds,
+  status: workProgressView.status,
+  revision: workProgressView.revision,
+  createdAt: workProgressView.createdAt,
+  updatedAt: workProgressView.updatedAt,
+}
+const resolvedDecision = { approvalId: 'approval-1', state: 'approved' as const }
+export const startWork = fn(async () => workView)
+export const followUpWork = fn(async () => workView)
+export const pauseWork = fn(async () => ({ ...workView, status: 'paused' as const }))
+export const resumeWork = fn(async () => workView)
+export const stopWork = fn(async () => ({ ...workView, status: 'cancelled' as const }))
+export const retryWork = fn(async () => workView)
+export const resolveWorkApproval = fn(async () => resolvedDecision)
+export const answerWork = fn(async () => resolvedDecision)

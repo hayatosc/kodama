@@ -127,9 +127,6 @@
     if (!desktop.current) detailsOpen = true
   }
   const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
-||||||| bbd84e50
-  const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
-
   let deepLinkLoading = false
   let scrolledTarget: string | undefined
 
