@@ -1,12 +1,11 @@
-import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
-import { setAlarm } from './runtime/alarms.ts'
 import * as config from './runtime/config-apply.ts'
 import * as registry from '../control-plane/registry.service.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { memoryDb } from '../memory/store/db.ts'
 import { readSkill } from '../memory/store/skills.service.ts'
 import { newAgentId } from '../testing/management.ts'
+import { holdAlarms, wakeInbox } from '../testing/inbox.ts'
 import { requestBody, textResponse, toolCallResponse, toolOutputs } from '../testing/model.ts'
 import { rpcRejection, useMockModel, waitForAnswer, waitForAssistantText } from '../testing/rpc.ts'
 import {
@@ -18,13 +17,7 @@ import { classifyToolRisk } from './permissions.service.ts'
 import { defaultToolPolicy } from './runtime/tool-permissions.ts'
 
 useMockModel()
-
-async function wakeInbox(id: string) {
-  await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
-    await setAlarm(state.storage, 'inbox', Date.now() - 1)
-    await instance.alarm()
-  })
-}
+holdAlarms()
 
 describe('fleet tools', () => {
   it('marks fleet mutation tools as ask and high risk', () => {
