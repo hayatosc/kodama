@@ -557,6 +557,7 @@
   name="Elapsed time includes reconnect"
   args={{ live: applyEvent(completed, event.snapshot([...history, nextResult]), now + 5000) }}
   play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByText('作業 2件'))
     await expect(canvas.getByText('32s')).toBeVisible()
     await expect(canvas.getByText('4.0s')).toBeVisible()
     await expect(canvas.getByText('First page').closest('details')).toContainElement(
@@ -604,11 +605,44 @@
       'data-state',
       'done',
     )
-    await expect(canvas.getByText('実行中').closest('details')).toHaveAttribute(
-      'data-state',
-      'running',
-    )
+    const [run, call] = canvas.getAllByText('実行中')
+    await expect(run?.closest('details')).toHaveAttribute('data-slot', 'tool-run')
+    await expect(call?.closest('details')).toHaveAttribute('data-state', 'running')
+    await userEvent.click(canvas.getAllByText('ウェブページの取得')[0]!)
     await expect(canvas.getByText('32s')).toBeVisible()
+  }}
+/>
+
+<Story
+  name="Consecutive work folds into one row"
+  args={{
+    live: applyEvent(
+      emptyLive(),
+      event.snapshot([
+        userEntry(1, '週末の東京の予定を考えて'),
+        assistantEntry(2, [
+          block.toolCall('s1', 'web_search', { query: '東京 天気 週末' }),
+          block.toolCall('s2', 'web_search', { query: '東京 イベント 週末' }),
+        ]),
+        toolResultEntry(3, 's1', 'web_search', '晴れ', { durationMs: 1200 }),
+        toolResultEntry(4, 's2', 'web_search', '花火', { durationMs: 1500 }),
+        assistantEntry(5, [
+          block.thinking('会場のページも見る'),
+          block.toolCall('s3', 'web_fetch', { url: 'https://example.com/hanabi' }),
+        ]),
+        toolResultEntry(6, 's3', 'web_fetch', '開場は18時', { durationMs: 900 }),
+        assistantEntry(7, [block.text('土曜は花火がおすすめです。')]),
+      ]),
+      0,
+    ),
+  }}
+  play={async ({ canvas }) => {
+    const call = canvas.getByText('東京 イベント 週末')
+    await expect(call).not.toBeVisible()
+    await expect(canvas.getByText('ウェブ検索 2件、ウェブページの取得 1件')).toBeVisible()
+    await userEvent.click(canvas.getByText('作業 3件'))
+    await expect(call).toBeVisible()
+    await expect(canvas.getByText('会場のページも見る')).toBeVisible()
   }}
 />
 

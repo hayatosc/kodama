@@ -26,6 +26,7 @@
     Message,
     ProseTree,
     ToolCall,
+    ToolRun,
     UserText,
     type PeerSender,
   } from '#entities/message/index.js'
@@ -47,6 +48,7 @@
   import { Skeleton } from '#shared/ui/skeleton/index.js'
   import { resolveTarget } from '../model/agent-reference.js'
   import { createdFiles, type ToolFile } from '../model/builtin-result.js'
+  import { foldToolRuns, toolRunView } from '../model/tool-runs.js'
   import { toolView } from '../model/tool-view.js'
   import {
     approvalEntryKey,
@@ -169,6 +171,31 @@
     return row
   }
 
+  function isQuiet(item: ToolItem): boolean {
+    const progress = live.tools[item.key]
+    return (
+      !approvalRows.slots.has(item.key) &&
+      !progress?.artifacts?.length &&
+      rowOf(item, progress).files.length === 0 &&
+      !createdAgent(item)
+    )
+  }
+
+  function runView(items: readonly TurnItem[]) {
+    return toolRunView(
+      items.flatMap((item) =>
+        item.kind === 'tool'
+          ? [
+              {
+                name: formatToolDisplayName(item.name, mcpTools),
+                view: rowOf(item, live.tools[item.key]).view,
+              },
+            ]
+          : [],
+      ),
+    )
+  }
+
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
   const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
@@ -194,6 +221,7 @@
     }),
   )
   const older = $derived(Math.min(backlog.current?.count ?? Infinity, excess))
+  const entries = $derived(foldToolRuns(shown.slice(older), isQuiet))
   let root: HTMLDivElement | undefined
   let expandedAgent = $state<string>()
   const showsMore = $derived(
@@ -432,6 +460,106 @@
   {/if}
 {/snippet}
 
+{#snippet entry(item: (typeof shown)[number])}
+  {#if item.kind === 'user'}
+    <Message role="user" entryKey={item.key}>{@render userContent(item)}</Message>
+  {:else if item.kind === 'peer'}
+    <Message role="peer" entryKey={item.key} from={senderOf(item)}>
+      {@render prose(item.text, false, item.key)}
+    </Message>
+  {:else if item.kind === 'scheduled'}
+    <p
+      data-entry-key={item.key}
+      class="flex items-center justify-center gap-1.5 rounded-lg text-xs text-muted-foreground"
+    >
+      <CalendarClock class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+      予約で起動 ·
+      <time datetime={new Date(item.nominalAt).toISOString()}>{clock(item.nominalAt)}</time>
+    </p>
+  {:else if item.kind === 'event'}
+    {#if item.source !== 'approval'}
+      <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+        <Inbox class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+        {SOURCE_WORDS[item.source] ?? '外部サービス'} から {item.count} 件
+      </p>
+    {/if}
+  {:else if item.kind === 'thinking'}
+    <Message role="thinking" typing={cue === 'typing' && item.key === live.items.at(-1)?.key}>
+      {lastLine(item.text)}
+    </Message>
+  {:else if item.kind === 'assistant'}
+    <Message role="assistant" entryKey={item.key}>
+      {#if item.plain}
+        <p class="whitespace-pre-wrap">{item.text}</p>
+      {:else}
+        {@render prose(item.text, false, item.key)}
+      {/if}
+    </Message>
+    {@render downloads(item.files ?? [])}
+  {:else if item.kind === 'attempt-error' && live.retrying && item.key === live.items.at(-1)?.key}
+    {const cause = $derived(formatFailureCause(item.detail))}
+    <Callout.Root role="status" variant="neutral" class="max-w-message">
+      <RotateCcw aria-hidden="true" />
+      <Callout.Title>自動でやり直しています</Callout.Title>
+      {#if cause}<Callout.Description>{cause}</Callout.Description>{/if}
+    </Callout.Root>
+  {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
+    <Callout.Root
+      variant={item.kind === 'failed' ? 'destructive' : 'neutral'}
+      class="max-w-message"
+    >
+      <CircleAlert aria-hidden="true" />
+      <Callout.Title>
+        {item.kind === 'failed' ? '応答できませんでした' : 'モデルの呼び出しでエラーが発生しました'}
+      </Callout.Title>
+      {#if item.detail}
+        <Callout.Description>
+          {formatFailureReason(item.detail)}
+        </Callout.Description>
+      {/if}
+    </Callout.Root>
+  {:else}
+    {const progress = $derived(live.tools[item.key])}
+    {const toolName = $derived(formatToolDisplayName(item.name, mcpTools))}
+    {const slot = $derived(approvalRows.slots.get(item.key))}
+    {#if typeof slot === 'string'}
+      {const report = $derived(approvalRows.reports.get(item.key))}
+      {#if report}
+        <Message role="assistant"><p class="whitespace-pre-wrap">{report}</p></Message>
+      {/if}
+      <p role="status" class="text-sm text-muted-foreground">
+        {report ? slot : `${toolName} · ${slot}`}
+      </p>
+    {:else if slot}
+      {@render request(slot)}
+    {:else}
+      {const row = $derived(rowOf(item, progress))}
+      {const cards = $derived(agentId && loadArtifact ? (progress?.artifacts ?? []) : [])}
+      {#if item.name !== 'create_artifact' || cards.length === 0}
+        <ToolCall class="w-full max-w-message" name={toolName} {...row.view} />
+      {/if}
+      {#if loadArtifact}
+        {#each cards as file (file.artifactId)}
+          <ArtifactDialog {file} {agentId} load={loadArtifact} />
+        {/each}
+      {/if}
+      {@render downloads(row.files)}
+      {const created = $derived(createdAgent(item))}
+      {#if created}
+        <Button
+          size="sm"
+          variant="secondary"
+          class="max-w-full gap-0 self-start"
+          onclick={() => onopenagent?.(created.agentId)}
+        >
+          <span class="truncate">{created.displayName}</span>
+          <span class="shrink-0">と話す</span>
+        </Button>
+      {/if}
+    {/if}
+  {/if}
+{/snippet}
+
 <div
   bind:this={root}
   data-slot="transcript"
@@ -469,105 +597,13 @@
       さらに以前の会話を表示
     </Button>
   {/if}
-  {#each shown.slice(older) as item (item.key)}
-    {#if item.kind === 'user'}
-      <Message role="user" entryKey={item.key}>{@render userContent(item)}</Message>
-    {:else if item.kind === 'peer'}
-      <Message role="peer" entryKey={item.key} from={senderOf(item)}>
-        {@render prose(item.text, false, item.key)}
-      </Message>
-    {:else if item.kind === 'scheduled'}
-      <p
-        data-entry-key={item.key}
-        class="flex items-center justify-center gap-1.5 rounded-lg text-xs text-muted-foreground"
-      >
-        <CalendarClock class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-        予約で起動 ·
-        <time datetime={new Date(item.nominalAt).toISOString()}>{clock(item.nominalAt)}</time>
-      </p>
-    {:else if item.kind === 'event'}
-      {#if item.source !== 'approval'}
-        <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-          <Inbox class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-          {SOURCE_WORDS[item.source] ?? '外部サービス'} から {item.count} 件
-        </p>
-      {/if}
-    {:else if item.kind === 'thinking'}
-      <Message role="thinking" typing={cue === 'typing' && item.key === live.items.at(-1)?.key}>
-        {lastLine(item.text)}
-      </Message>
-    {:else if item.kind === 'assistant'}
-      <Message role="assistant" entryKey={item.key}>
-        {#if item.plain}
-          <p class="whitespace-pre-wrap">{item.text}</p>
-        {:else}
-          {@render prose(item.text, false, item.key)}
-        {/if}
-      </Message>
-      {@render downloads(item.files ?? [])}
-    {:else if item.kind === 'attempt-error' && live.retrying && item.key === live.items.at(-1)?.key}
-      {const cause = $derived(formatFailureCause(item.detail))}
-      <Callout.Root role="status" variant="neutral" class="max-w-message">
-        <RotateCcw aria-hidden="true" />
-        <Callout.Title>自動でやり直しています</Callout.Title>
-        {#if cause}<Callout.Description>{cause}</Callout.Description>{/if}
-      </Callout.Root>
-    {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
-      <Callout.Root
-        variant={item.kind === 'failed' ? 'destructive' : 'neutral'}
-        class="max-w-message"
-      >
-        <CircleAlert aria-hidden="true" />
-        <Callout.Title>
-          {item.kind === 'failed'
-            ? '応答できませんでした'
-            : 'モデルの呼び出しでエラーが発生しました'}
-        </Callout.Title>
-        {#if item.detail}
-          <Callout.Description>
-            {formatFailureReason(item.detail)}
-          </Callout.Description>
-        {/if}
-      </Callout.Root>
+  {#each entries as item (item.key)}
+    {#if item.kind === 'run'}
+      <ToolRun class="w-full max-w-message" {...runView(item.items)}>
+        {#each item.items as step (step.key)}{@render entry(step)}{/each}
+      </ToolRun>
     {:else}
-      {const progress = $derived(live.tools[item.key])}
-      {const toolName = $derived(formatToolDisplayName(item.name, mcpTools))}
-      {const slot = $derived(approvalRows.slots.get(item.key))}
-      {#if typeof slot === 'string'}
-        {const report = $derived(approvalRows.reports.get(item.key))}
-        {#if report}
-          <Message role="assistant"><p class="whitespace-pre-wrap">{report}</p></Message>
-        {/if}
-        <p role="status" class="text-sm text-muted-foreground">
-          {report ? slot : `${toolName} · ${slot}`}
-        </p>
-      {:else if slot}
-        {@render request(slot)}
-      {:else}
-        {const row = $derived(rowOf(item, progress))}
-        {const cards = $derived(agentId && loadArtifact ? (progress?.artifacts ?? []) : [])}
-        {#if item.name !== 'create_artifact' || cards.length === 0}
-          <ToolCall class="w-full max-w-message" name={toolName} {...row.view} />
-        {/if}
-        {#if loadArtifact}
-          {#each cards as file (file.artifactId)}
-            <ArtifactDialog {file} {agentId} load={loadArtifact} />
-          {/each}
-        {/if}
-        {@render downloads(row.files)}
-        {const created = $derived(createdAgent(item))}
-        {#if created}
-          <Button
-            size="sm"
-            variant="secondary"
-            class="max-w-full gap-0 self-start"
-            onclick={() => onopenagent?.(created.agentId)}
-          >
-            <span class="truncate">{created.displayName}</span>
-            <span class="shrink-0">と話す</span>
-          </Button>
-        {/if}
-      {/if}
+      {@render entry(item)}
     {/if}
   {/each}
   {#if fresh}

@@ -1,11 +1,11 @@
 <script lang="ts">
-  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { useClampedText } from '#shared/lib/clamped-text.svelte.js'
-  import { useInterval } from '#shared/lib/effects/index.js'
   import { cn, variants } from '#shared/lib/utils.js'
   import { CopyButton, ExpandButton } from '#shared/ui/button/index.js'
   import { Progress } from '#shared/ui/progress/index.js'
-  import { formatDuration, formatElapsed, jsonTokens } from '../model/format.js'
+  import { useToolTime } from '../model/elapsed.svelte.js'
+  import { jsonTokens } from '../model/format.js'
+  import ToolSummary from './ToolSummary.svelte'
 
   type Props = {
     name: string
@@ -54,21 +54,7 @@
     })
   })
 
-  let now = $state(Date.now())
-  const startedAt = $derived(props.startedAt ?? Date.now() - props.durationMs)
-  const elapsedMs = $derived(
-    props.state === 'running' ? Math.max(props.durationMs, now - startedAt) : props.durationMs,
-  )
-  const time = $derived(
-    props.state === 'running' ? formatElapsed(elapsedMs) : formatDuration(elapsedMs),
-  )
-
-  useInterval(
-    () => {
-      now = Date.now()
-    },
-    () => (props.state === 'running' ? 1000 : null),
-  )
+  const time = useToolTime(() => props)
 
   const body = useClampedText()
   const resultFade = cn(
@@ -80,60 +66,14 @@
   bind:open
   data-slot="tool-call"
   data-state={props.state}
-  class={cn('group/tool @container/tool', props.class)}
+  class={cn('@container/tool', props.class)}
 >
-  <summary
-    class={cn(
-      'flex h-9 items-center gap-2 rounded-lg contain-inline-size pointer-coarse:min-h-11',
-      'text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
-      '@max-md/tool:grid @max-md/tool:h-auto @max-md/tool:min-h-10 @max-md/tool:grid-cols-[1rem_minmax(0,1fr)_auto] @max-md/tool:gap-y-0 @max-md/tool:py-1',
-    )}
-  >
-    {#if props.state === 'running'}
-      <span
-        class="mx-1 size-2 shrink-0 rounded-full bg-running motion-safe:animate-running"
-        aria-hidden="true"
-      ></span>
-    {:else}
-      <ChevronRight
-        class={cn(
-          'size-4 shrink-0 group-open/tool:rotate-90',
-          'motion-safe:transition-transform motion-safe:duration-150',
-        )}
-        aria-hidden="true"
-      />
-    {/if}
-    <span
-      class={cn(
-        'min-w-0 truncate font-semibold text-foreground',
-        props.state === 'error' && 'text-destructive',
-      )}
-    >
-      {props.name}
-    </span>
-    {#if props.state === 'running'}
-      <span class="sr-only">実行中</span>
-    {:else if props.state === 'error'}
-      <span class="sr-only">失敗</span>
-    {/if}
-    {#if props.summary}
-      <span
-        class="min-w-0 flex-1 basis-0 truncate @max-md/tool:col-span-2 @max-md/tool:col-start-2 @max-md/tool:row-start-2 @max-md/tool:text-sm"
-        title={props.summary}
-      >
-        <span aria-hidden="true" class="@max-md/tool:hidden">·</span>
-        {props.summary}
-      </span>
-    {/if}
-    <span
-      class={cn(
-        'ms-auto shrink-0 font-mono text-xs tabular-nums @max-md/tool:col-start-3 @max-md/tool:row-start-1',
-        props.state === 'error' && 'text-destructive',
-      )}
-    >
-      {props.state === 'pending' ? '実行待ち' : time}
-    </span>
-  </summary>
+  <ToolSummary
+    name={props.name}
+    summary={props.summary}
+    state={props.state}
+    note={props.state === 'pending' ? '実行待ち' : time.current}
+  />
   <div class="mt-1 overflow-hidden rounded-lg border bg-card">
     {#if tokens.length > 0}
       <div class="flex items-center justify-between px-3 pt-1.5 text-xs text-muted-foreground">
@@ -151,7 +91,7 @@
     {/if}
     {#if props.state === 'running'}
       <div class="bg-muted text-muted-foreground not-first:border-t">
-        <p class="px-3 pt-1.5 text-xs">実行中 · {time}</p>
+        <p class="px-3 pt-1.5 text-xs">実行中 · {time.current}</p>
         <Progress
           aria-label="返信を待っています"
           class="mt-2.5 block h-0.5 rounded-none bg-border text-muted-foreground"
