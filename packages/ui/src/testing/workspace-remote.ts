@@ -321,6 +321,7 @@ export const startWork = fn(async () => workView)
 const emptySchedules: WorkScheduleView[] = []
 export const workSchedules = fn(() => ({
   current: emptySchedules,
+  refresh: fn(async () => undefined),
   error: undefined,
 }))
 const scheduleView: WorkScheduleView = {
