@@ -1438,7 +1438,9 @@ export class WorkObject extends Agent {
       const content = [
         `Work: ${work.title}`,
         `Source message (operator request):\n${work.sourceContent}`,
-        `Context (selected by operator):\n${work.context}`,
+        ...(work.context.trim().length > 0
+          ? [`Context (selected by operator):\n${work.context}`]
+          : []),
       ].join('\n\n')
       this.#nextCancelEpoch()
       this.ctx.storage.kv.put('work:lastRequestId', `work-${work.workId}`)

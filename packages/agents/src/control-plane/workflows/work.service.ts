@@ -36,7 +36,7 @@ function sameWorkPayload(
     record.sourceMessageId === input.sourceMessageId &&
     record.assigneeAgentId === input.assigneeAgentId &&
     record.title === input.title &&
-    record.context === input.context &&
+    record.context === (input.context ?? '') &&
     record.sourceContent === sourceContent &&
     record.memberGeneration === memberGeneration &&
     JSON.stringify(record.allowedTools) ===
@@ -98,7 +98,7 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
     sourceRequestId: input.requestId,
     assigneeAgentId: input.assigneeAgentId,
     title: input.title,
-    context: input.context,
+    context: input.context ?? '',
     sourceContent: source.message.content,
     workspaceRevision: source.revision,
     memberGeneration,

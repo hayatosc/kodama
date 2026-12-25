@@ -547,7 +547,7 @@ export const startWork = command(
     sourceMessageId: v.pipe(v.string(), v.minLength(1)),
     assigneeAgentId: AgentId,
     title: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
-    context: v.pipe(v.string(), v.maxLength(4000)),
+    context: v.optional(v.pipe(v.string(), v.maxLength(4000))),
     allowedTools: v.optional(v.array(v.string())),
   }),
   async (input) => attempt(() => service().startWork(input)),

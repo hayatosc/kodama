@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
@@ -38,6 +40,7 @@
     stopWorkspace,
     updateWorkspace,
     workspaceMemories,
+    workspaceWorks,
   } from '../api/workspace.remote.js'
   import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
   import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
@@ -48,6 +51,7 @@
     AgentSummary,
     WorkspaceMemberView,
     WorkspaceMemoryView,
+    WorkspaceWorkSummary,
   } from '@kodama/agents/protocol'
   import type { Attachment } from 'svelte/attachments'
 
@@ -72,6 +76,48 @@
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
+  const desktop = new MediaQuery('(width >= 80rem)', false)
+  const worksQuery = $derived(workspaceWorks({ workspaceId }))
+  const works = $derived(worksQuery.current ?? [])
+  let startRequest = $state<string | undefined>()
+  watch(
+    () => room.workEpoch,
+    () => {
+      void worksQuery.refresh()
+    },
+  )
+  watch(
+    () => page.url.searchParams.get('work'),
+    (workId) => {
+      if (workId !== undefined && !desktop.current) queueMicrotask(() => (detailsOpen = true))
+    },
+  )
+  function workStatusLabel(status: WorkspaceWorkSummary['status']): string {
+    const labels: Record<WorkspaceWorkSummary['status'], string> = {
+      queued: '待機中',
+      running: '進行中',
+      waiting_input: '質問あり',
+      waiting_approval: '承認待ち',
+      paused: '一時停止',
+      completed: '完了',
+      failed: '失敗',
+      cancelled: '中止',
+    }
+    return labels[status]
+  }
+  function openWorkDetail(workId: string): void {
+    if (!desktop.current) detailsOpen = true
+    void goto(
+      resolve(`/(workspace)/workspaces/[workspaceId]?work=${encodeURIComponent(workId)}`, {
+        workspaceId,
+      }),
+      { reset: false },
+    )
+  }
+  function requestWorkFrom(messageId: string): void {
+    startRequest = messageId
+    if (!desktop.current) detailsOpen = true
+  }
   const targetMessageId = $derived(page.url.searchParams.get('message') ?? undefined)
   let deepLinkLoading = false
   let scrolledTarget: string | undefined
@@ -1069,7 +1115,7 @@
   {/if}
 {/snippet}
 
-{#snippet memberPanel()}
+{#snippet memberPanel(showWork: boolean)}
   {#if workspace !== undefined}
     <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
       <section class="flex flex-col gap-2">
@@ -1120,7 +1166,19 @@
         {/if}
       </section>
 
-      <WorkPanel {workspaceId} {room} {agents} onback={phone.current ? onback : undefined} />
+      {#if showWork}
+        <WorkPanel
+          {workspaceId}
+          {room}
+          {agents}
+          {works}
+          onworksrefresh={() => worksQuery.refresh()}
+          ondetailback={() => {
+            if (!desktop.current) detailsOpen = false
+          }}
+          bind:startRequest
+        />
+      {/if}
 
       <section class="flex flex-col gap-2">
         <h2 class="text-xs font-normal text-muted-foreground">メンバー</h2>
@@ -1321,6 +1379,15 @@
                           >
                             <Reply class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
                           </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            class="rounded-full text-xs text-muted-foreground opacity-70 group-hover:opacity-100"
+                            disabled={archived}
+                            onclick={() => requestWorkFrom(message.messageId)}
+                          >
+                            作業を依頼
+                          </Button>
                           <Message role="user" class="ms-0">{message.content}</Message>
                         </div>
                       {:else if message.actor.kind === 'agent'}
@@ -1357,6 +1424,24 @@
                       </p>
                     {/if}
 
+                    {#each
+                      works.filter((work) =>
+                        message.actor.kind === 'operator'
+                          ? work.sourceMessageId === message.messageId
+                          : message.actor.kind === 'agent' &&
+                            work.reportMessageId === message.messageId,
+                      ) as work (work.workId)
+                    }
+                      <button
+                        type="button"
+                        class="flex max-w-message items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:bg-accent"
+                        onclick={() => openWorkDetail(work.workId)}
+                      >
+                        <span class="font-semibold text-foreground">作業</span>
+                        <span class="max-w-64 truncate">{work.title}</span>
+                        <span>{workStatusLabel(work.status)}</span>
+                      </button>
+                    {/each}
                     {#if room.routingMessageIds.includes(message.messageId)}
                       <div class="flex items-center gap-1.5 text-sm text-muted-foreground">
                         <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
@@ -1638,7 +1723,7 @@
     </div>
 
     <aside class="hidden w-72 shrink-0 border-s xl:flex xl:flex-col">
-      {@render memberPanel()}
+      {@render memberPanel(desktop.current)}
     </aside>
   </div>
 </div>
@@ -1658,7 +1743,7 @@
         <X aria-hidden="true" strokeWidth={1.75} />
       </Drawer.Close>
     </div>
-    {@render memberPanel()}
+    {@render memberPanel(!desktop.current)}
   </Drawer.Content>
 </Drawer.Root>
 

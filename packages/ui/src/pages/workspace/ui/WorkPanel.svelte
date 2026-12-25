@@ -20,7 +20,6 @@
     startWork,
     stopWork,
     workProgress,
-    workspaceWorks,
   } from '../api/workspace.remote.js'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type {
@@ -34,12 +33,18 @@
     workspaceId,
     room,
     agents,
-    onback,
+    works,
+    onworksrefresh,
+    ondetailback,
+    startRequest = $bindable(),
   }: {
     workspaceId: string
     room: ReturnType<typeof createWorkspaceRoomState>
     agents: readonly AgentSummary[]
-    onback?: () => void
+    works: readonly WorkspaceWorkSummary[]
+    onworksrefresh: () => void | Promise<void>
+    ondetailback?: () => void
+    startRequest?: string | undefined
   } = $props()
 
   const statusLabels: Record<WorkStatus, string> = {
@@ -52,8 +57,6 @@
     failed: '失敗',
     cancelled: '中止',
   }
-  const worksQuery = $derived(workspaceWorks({ workspaceId }))
-  const works = $derived(worksQuery.current ?? [])
   const selectedId = $derived(page.url.searchParams.get('work') ?? undefined)
   const detailQuery = $derived(
     selectedId === undefined ? undefined : workProgress({ workspaceId, workId: selectedId }),
@@ -80,7 +83,8 @@
   )
   let busy = $state(false)
   let error = $state<string | undefined>()
-  let followText = $state('')
+  let followDrafts = $state<Record<string, string>>({})
+  const followText = $derived(detail === undefined ? '' : (followDrafts[detail.workId] ?? ''))
   let approvalNotes = $state<Record<string, string>>({})
   let selections = $state<Record<string, number[]>>({})
   const actionRequests = new SvelteMap<string, string>()
@@ -93,13 +97,61 @@
   let startFilterTools = $state(false)
   let confirmStart = $state(false)
 
+  const allowedTools = [
+    ['current_time', '現在時刻'],
+    ['create_artifact', '成果物の作成'],
+    ['read_artifact', '成果物の参照'],
+    ['list_artifacts', '成果物の一覧'],
+    ['web_search', 'Web 検索'],
+    ['web_fetch', 'Web ページの取得'],
+    ['skill_read', 'スキルの参照'],
+    ['list_skills', 'スキルの一覧'],
+    ['memory_search', 'メモリの検索'],
+    ['send_outbox', '確認の依頼'],
+  ] as const
+  function toolLabel(tool: string): string {
+    return allowedTools.find(([name]) => name === tool)?.[1] ?? '操作'
+  }
+  function selectSource(id: string): void {
+    const previous = operatorMessages.find((message) => message.messageId === startSourceId)
+    const next = operatorMessages.find((message) => message.messageId === id)
+    if (startTitle.trim() === '' || startTitle === defaultTitle(previous)) {
+      startTitle = defaultTitle(next)
+    }
+    startSourceId = id
+  }
+  function closeDetail(): void {
+    openWork(undefined)
+    ondetailback?.()
+  }
   watch(
     () => room.workEpoch,
     (epoch) => {
       if (epoch >= 0) {
-        void worksQuery.refresh()
+        void onworksrefresh()
         if (detailQuery !== undefined) void detailQuery.refresh()
       }
+    },
+  )
+  function openStartRequest(messageId: string): void {
+    const message = operatorMessages.find((item) => item.messageId === messageId)
+    if (message === undefined) return
+    startSourceId = messageId
+    startMemberId = room.workspace?.members[0]?.agentId ?? ''
+    startTitle = defaultTitle(message)
+    startContext = ''
+    startTools = []
+    startFilterTools = false
+    confirmStart = false
+    error = undefined
+    startOpen = true
+    startRequest = undefined
+  }
+  watch(
+    () => startRequest,
+    (messageId) => {
+      if (messageId === undefined) return
+      queueMicrotask(() => openStartRequest(messageId))
     },
   )
   function requestId(key = 'default'): string {
@@ -140,7 +192,7 @@
       return false
     }
     await Promise.allSettled([
-      worksQuery.refresh(),
+      Promise.resolve().then(() => onworksrefresh()),
       ...(detailQuery === undefined ? [] : [detailQuery.refresh()]),
     ])
     busy = false
@@ -153,7 +205,8 @@
   async function submitStart(): Promise<void> {
     const source = operatorMessages.find((message) => message.messageId === startSourceId)
     if (source === undefined || startMemberId === '' || startTitle.trim() === '') return
-    const key = `start:${workspaceId}:${source.messageId}`
+    const toolsKey = startFilterTools ? [...startTools].sort().join(',') : 'default'
+    const key = `start:${workspaceId}:${source.messageId}:${startMemberId}:${startTitle.trim()}:${startContext.trim()}:${toolsKey}`
     await run(key, async (id) => {
       const created = await startWork({
         requestId: id,
@@ -161,7 +214,7 @@
         sourceMessageId: source.messageId,
         assigneeAgentId: startMemberId,
         title: startTitle.trim(),
-        context: startContext.trim(),
+        ...(startContext.trim().length > 0 ? { context: startContext.trim() } : {}),
         ...(startFilterTools ? { allowedTools: startTools } : {}),
       })
       confirmStart = false
@@ -243,12 +296,9 @@
 <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
   {#if selectedId !== undefined}
     <div class="flex items-center justify-between gap-2">
-      <Button variant="ghost" size="sm" class="rounded-full" onclick={() => openWork(undefined)}>
-        <ArrowLeft class="size-3.5" aria-hidden="true" /> 作業一覧
+      <Button variant="ghost" size="sm" class="rounded-full" onclick={closeDetail}>
+        <ArrowLeft class="size-3.5" aria-hidden="true" /> 会話へ戻る
       </Button>
-      {#if onback}
-        <Button variant="ghost" size="sm" class="rounded-full" onclick={onback}>元の会話へ</Button>
-      {/if}
     </div>
     {#if detail === undefined}
       <p class="text-sm text-muted-foreground">作業を読み込んでいます…</p>
@@ -344,7 +394,7 @@
             <h3 class="font-semibold">{call.kind === 'question' ? '質問' : '承認の確認'}</h3>
             {#if call.question}<p class="whitespace-pre-wrap">{call.question}</p>{/if}
             {#if call.toolName}
-              <p class="text-xs text-muted-foreground">操作: {call.toolName}</p>
+              <p class="text-xs text-muted-foreground">確認: {toolLabel(call.toolName)}</p>
             {/if}
             {#if call.target}<p class="text-xs text-muted-foreground">対象: {call.target}</p>{/if}
             {#if call.reason}<p class="text-xs text-muted-foreground">理由: {call.reason}</p>{/if}
@@ -469,14 +519,15 @@
         {/each}
       {/if}
 
-      {#if
-        detail.status === 'running' ||
-        detail.status === 'waiting_input' ||
-        detail.status === 'waiting_approval'
-      }
+      {#if detail.status === 'running' || detail.status === 'waiting_input'}
         <section class="flex flex-col gap-2">
           <Textarea
-            bind:value={followText}
+            value={followText}
+            oninput={(event) => {
+              if (detail !== undefined) {
+                followDrafts = { ...followDrafts, [detail.workId]: event.currentTarget.value }
+              }
+            }}
             rows={2}
             aria-label="追加の指示"
             placeholder="追加の指示や方針変更"
@@ -496,7 +547,11 @@
                       content: followText.trim(),
                       mode: 'followUp',
                     })
-                    followText = ''
+                    if (detail !== undefined) {
+                      const next = { ...followDrafts }
+                      delete next[detail.workId]
+                      followDrafts = next
+                    }
                   },
                 )
               }
@@ -518,7 +573,11 @@
                       content: followText.trim(),
                       mode: 'steer',
                     })
-                    followText = ''
+                    if (detail !== undefined) {
+                      const next = { ...followDrafts }
+                      delete next[detail.workId]
+                      followDrafts = next
+                    }
                   },
                 )
               }
@@ -592,7 +651,9 @@
           startTitle = defaultTitle(operatorMessages.at(-1))
           startContext = ''
           startTools = []
+          startFilterTools = false
           confirmStart = false
+          error = undefined
           startOpen = true
         }}
       >
@@ -640,7 +701,8 @@
         <label class="flex flex-col gap-1 text-xs">
           元の発言<select
             class="h-9 rounded-md border bg-background px-2"
-            bind:value={startSourceId}
+            value={startSourceId}
+            onchange={(event) => selectSource(event.currentTarget.value)}
           >
             {#each operatorMessages as message (message.messageId)}
               <option value={message.messageId}>{message.content.slice(0, 80)}</option>
@@ -663,34 +725,27 @@
         <label class="flex flex-col gap-1 text-xs">
           文脈（任意）<Textarea bind:value={startContext} rows={3} aria-label="作業の文脈" />
         </label>
-        <fieldset>
-          <legend class="text-xs">許可する操作</legend>
-          {#each
-            [
-              'current_time',
-              'memory_search',
-              'skill_read',
-              'web_search',
-              'create_artifact',
-              'send_outbox',
-            ] as tool (tool)
-          }
-            <label class="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                checked={startTools.includes(tool)}
-                onchange={() => toggleTool(tool)}
-              />{tool}
-            </label>
-          {/each}
-        </fieldset>
+        <label class="flex items-center gap-2 text-xs">
+          <input type="checkbox" bind:checked={startFilterTools} />
+          許可する操作を絞る（未チェックは既定の範囲）
+        </label>
+        {#if startFilterTools}
+          <fieldset>
+            <legend class="text-xs">許可する操作（すべて外すと操作なし）</legend>
+            {#each allowedTools as [tool, label] (tool)}
+              <label class="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={startTools.includes(tool)}
+                  onchange={() => toggleTool(tool)}
+                />{label}
+              </label>
+            {/each}
+          </fieldset>
+        {/if}
+        {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
         <Button
-          disabled={
-            startSourceId === '' ||
-            startMemberId === '' ||
-            startTitle.trim() === '' ||
-            startContext.trim() === ''
-          }
+          disabled={startSourceId === '' || startMemberId === '' || startTitle.trim() === ''}
           onclick={() => {
             confirmStart = true
           }}
@@ -716,9 +771,10 @@
           {startFilterTools
             ? startTools.length === 0
               ? 'なし'
-              : startTools.join('、')
+              : startTools.map(toolLabel).join('、')
             : '既定の範囲'}
         </p>
+        {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
         <div class="flex gap-2">
           <Button disabled={busy} onclick={() => void submitStart()}>依頼する</Button><Button
             variant="ghost"
