@@ -13,6 +13,7 @@ html {
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 @custom-variant anchored (@supports (position-area: block-end));
 @custom-variant unanchored (@supports not (position-area: block-end));
+@custom-variant scroll-anchored (@supports (overflow-anchor: auto));
 @custom-variant base-select (@supports (appearance: base-select));
 @custom-variant icon (& > .lucide);
 @custom-variant has-icon (&:has(> .lucide));

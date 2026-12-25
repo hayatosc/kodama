@@ -3,6 +3,7 @@
   import { highlight, styleOf, type Highlighted } from '#shared/lib/streamdown/highlight.js'
   import ProseCodeBlock from './ProseCodeBlock.svelte'
   import type { CodeBlock } from '#shared/lib/streamdown/hast.js'
+  import type { Attachment } from 'svelte/attachments'
 
   let {
     code,
@@ -13,6 +14,20 @@
   }: CodeBlock & {
     incomplete?: boolean
   } = $props()
+
+  let near = $state(false)
+  const watchNear: Attachment<HTMLElement> = (figure) => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        near = true
+        observer.disconnect()
+      },
+      { scrollMargin: '100%' },
+    )
+    observer.observe(figure)
+    return () => observer.disconnect()
+  }
 
   let shown = $state.raw<{ code: string; result: Highlighted }>()
 
@@ -28,8 +43,9 @@
   })
 
   watch(
-    () => ({ code, language, incomplete }),
+    () => (near ? { code, language, incomplete } : undefined),
     (request) => {
+      if (!request) return
       let current = true
       highlight(request, (result) => {
         if (current) shown = { code: request.code, result }
@@ -46,6 +62,7 @@
   {codeId}
   language={language || 'text'}
   data-incomplete={incomplete || undefined}
+  {@attach watchNear}
 >
   {#each runs as run, index (index)}<span style={run.style || undefined}>{run.content}</span>{/each}
 </ProseCodeBlock>

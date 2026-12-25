@@ -8,13 +8,14 @@ import {
   emptyLive,
   failed,
   lookOf,
+  withEarlier,
   type AgentLive,
   type TurnItem,
 } from './transcript.js'
 import type { AgentPose, RunState } from '#entities/agent/index.js'
 import type { QueuedMessage } from '#features/compose-message/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
-import type { AgentEvent } from '@kodama/agents/protocol'
+import type { AgentEvent, HistoryPage } from '@kodama/agents/protocol'
 
 export const UNLABELED_QUEUE_TEXT = 'メッセージ（本文なし）'
 
@@ -221,6 +222,10 @@ export function createLiveWorkspace(
       } else lastAt[agentId] = now
       wake()
       if (changesApprovals(item)) onapprovals(agentId)
+    },
+    prepend(agentId: string, before: number, page: HistoryPage): void {
+      const live = lives[agentId]
+      if (live?.earlier === before) lives[agentId] = withEarlier(live, page, clock())
     },
     labelOnAck(agentId: string, text: string): (submissionId: number) => void {
       const snapshot = snapshots.get(agentId)

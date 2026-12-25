@@ -142,9 +142,22 @@ export type AgentCompactionFailure = {
   error: string
 }
 
+export type HistoryPage = {
+  entries: readonly EntryRecord[]
+  /** The conversation has entries before `entries`. */
+  earlier?: true
+}
+
+export interface HistoryQuery {
+  before: number
+  limit?: number
+}
+
 export type SnapshotEvent = {
   type: 'snapshot'
   entries: readonly EntryRecord[]
+  /** The entry just before `entries`; `earlierHistory()` returns it and those before it. */
+  before?: EntryId
   run?: { inputs: readonly SubmissionId[] }
   generation?: {
     attempt: number

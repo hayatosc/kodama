@@ -44,6 +44,7 @@
   import type { OpeningTranscript } from '../model/opening.js'
   import type { AttachmentRef } from '@kodama/agents/events'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
+  import type { Attachment } from 'svelte/attachments'
 
   let {
     live,
@@ -59,6 +60,7 @@
     readOnly = false,
     onresolve,
     onretry,
+    onearlier,
   }: {
     live: AgentLive
     settled?: boolean
@@ -78,6 +80,7 @@
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
     onretry?: (text: string, attachments?: AttachmentRef[]) => void
+    onearlier?: () => Promise<void>
   } = $props()
 
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
@@ -114,18 +117,57 @@
   }
 
   watch(
-    () => Streamdown === undefined && (hasProse || !live.loaded),
+    () => Streamdown === undefined && (!live.loaded || hasPlainProse || (settled && hasProse)),
     (needed) => {
       if (needed) void loadFormatting()
     },
   )
 
+  let earlierFailed = $state(false)
+
+  let loadingBefore: number | undefined
+
+  async function loadEarlier(): Promise<void> {
+    const before = live.earlier
+    if (before === undefined || before === loadingBefore) return
+    loadingBefore = before
+    earlierFailed = false
+    try {
+      await onearlier?.()
+    } catch {
+      earlierFailed = live.earlier === before
+    } finally {
+      if (loadingBefore === before) loadingBefore = undefined
+    }
+  }
+
+  function whenNear(_oldest: number): Attachment<HTMLElement> {
+    return (element) => {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return
+          observer.disconnect()
+          void loadEarlier()
+        },
+        { scrollMargin: '100%' },
+      )
+      observer.observe(element)
+      return () => observer.disconnect()
+    }
+  }
+
   let seenAgent = ''
   let seenMark = ''
+  let seenFrom = 0
   watch(
-    () => (live.loaded && settled ? { id: agentId, mark: replyMark } : undefined),
+    () =>
+      live.loaded && settled
+        ? { id: agentId, mark: replyMark, from: items[0]?.entryId ?? live.earlier ?? 0 }
+        : undefined,
     (next) => {
       if (!next) return
+      const known = seenFrom
+      seenFrom = next.from
       if (seenAgent !== next.id) {
         seenAgent = next.id
         seenMark = next.mark
@@ -135,7 +177,7 @@
       const previous = new Set(seenMark.split('\n'))
       seenMark = next.mark
       for (const item of items) {
-        if (item.kind !== 'assistant' || previous.has(item.key)) continue
+        if (item.kind !== 'assistant' || previous.has(item.key) || item.entryId < known) continue
         announce(replyAnnouncement(item.text))
       }
     },
@@ -259,6 +301,20 @@
       <Skeleton class="ms-auto h-10 w-2/5 rounded-3xl" />
       <Skeleton class="h-16 w-3/5 max-w-message rounded-2xl" />
       <Skeleton class="ms-auto h-10 w-1/3 rounded-3xl" />
+    </div>
+  {/if}
+  {#if onearlier && settled && live.earlier !== undefined}
+    <div class="flex h-9 shrink-0 items-center justify-center">
+      {#if earlierFailed}
+        <Button type="button" size="sm" variant="secondary" onclick={() => void loadEarlier()}>
+          <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+          以前のメッセージを再読み込み
+        </Button>
+      {:else}
+        <p class="text-sm text-muted-foreground" {@attach whenNear(live.earlier)}>
+          以前のメッセージを読み込んでいます
+        </p>
+      {/if}
     </div>
   {/if}
   {#each items.filter((item) => !approvalRows.hidden.has(item.key)) as item (item.key)}

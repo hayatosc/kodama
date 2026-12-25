@@ -32,6 +32,7 @@ import {
   workingCue,
   type AgentLive,
   type OptimisticSend,
+  withEarlier,
   unplacedSends,
 } from './transcript.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
@@ -803,6 +804,142 @@ describe('workingCue', () => {
   })
 })
 
+describe('earlier history', () => {
+  const entries = [
+    userEntry(1, 'first'),
+    assistantEntry(2, [block.toolCall('old', 'read_file', {})]),
+    toolResultEntry(3, 'old', 'read_file', 'old result'),
+    userEntry(4, 'second'),
+    assistantEntry(5, [block.toolCall('new', 'read_file', {})]),
+    toolResultEntry(6, 'new', 'read_file', 'new result'),
+    userEntry(7, 'third'),
+  ]
+  const latest = (from: number, to = entries.length) =>
+    event.snapshot(entries.slice(from, to), { earlier: true })
+  const whole = play([event.snapshot(entries)])
+
+  test('adding every page gives what the whole conversation gives', () => {
+    const opened = play([latest(6)])
+    expect(opened.earlier).toBe(7)
+    const second = withEarlier(opened, { entries: entries.slice(3, 6), earlier: true }, 1000)
+    expect(second.earlier).toBe(4)
+    expect(withEarlier(second, { entries: entries.slice(0, 3) }, 1000)).toEqual(whole)
+  })
+
+  test('results opened without their calls are kept until the calls are loaded', () => {
+    const calls = assistantEntry(1, [
+      block.toolCall('a', 'read_file', {}),
+      block.toolCall('b', 'read_file', {}),
+    ])
+    const results = [
+      toolResultEntry(2, 'a', 'read_file', 'A'),
+      toolResultEntry(3, 'b', 'read_file', 'B'),
+    ]
+    const complete = play([event.snapshot([calls, ...results])])
+    const opened = play([event.snapshot(results, { earlier: true })])
+    expect(opened.items).toEqual([])
+    expect(withEarlier(opened, { entries: [calls] }, 1000)).toEqual(complete)
+
+    const live = play([
+      event.snapshot(results.slice(0, 1), { earlier: true, tools: [['b', 'read_file']] }),
+      event.toolEnd('b', 'read_file', results[1]),
+    ])
+    const loaded = withEarlier(live, { entries: [calls] }, 1000)
+    expect(Object.values(loaded.tools).map(({ state, result }) => [state, result])).toEqual([
+      ['done', 'A'],
+      ['done', 'B'],
+    ])
+  })
+
+  test('a result seen live keeps its duration once its call is loaded', () => {
+    const call = assistantEntry(1, [block.toolCall('x', 'read_file', {})])
+    const opened = play([
+      event.snapshot([userEntry(2, 'later')], { earlier: true, tools: [['x', 'read_file']] }),
+    ])
+    const done = applyEvent(
+      opened,
+      event.toolEnd('x', 'read_file', toolResultEntry(3, 'x', 'read_file', 'ok')),
+      6000,
+    )
+    const loaded = withEarlier(done, { entries: [call] }, 9000)
+    expect(loaded.tools).toEqual({
+      'e1.0': expect.objectContaining({ state: 'done', result: 'ok', durationMs: 5000 }),
+    })
+  })
+
+  test('a running call that reuses a provider ID keeps running when its page is loaded', () => {
+    const call = (id: number) => assistantEntry(id, [block.toolCall('x', 'read_file', {})])
+    const page = { entries: [call(1), toolResultEntry(2, 'x', 'read_file', 'first'), call(3)] }
+    const opened = play([
+      event.snapshot([userEntry(4, 'later')], { earlier: true, tools: [['x', 'read_file']] }),
+    ])
+    const loaded = withEarlier(opened, page, 1000)
+    const states = loaded.items.flatMap((item) => loaded.tools[item.key]?.state ?? [])
+    expect(states).toEqual(['done', 'running'])
+  })
+
+  test('a page read before a compaction adds nothing from behind it', () => {
+    const marker = { ...userEntry(8, ''), kind: 'pi.compaction', head: entries[3]?.id }
+    const compacted = play([latest(6), event.messageEnd(marker)])
+    const page = { entries: entries.slice(0, 6), earlier: true as const }
+    expect(withEarlier(compacted, page, 1000)).toEqual(
+      play([event.snapshot(entries), event.messageEnd(marker)]),
+    )
+    const all = { entries: entries.slice(0, 3), earlier: true as const }
+    const kept = withEarlier({ ...compacted, earlier: 4 }, all, 1000)
+    expect(kept.items).toEqual(compacted.items)
+    expect(kept.earlier).toBeUndefined()
+  })
+
+  test('a reconnect keeps the pages already read and continues from the oldest', () => {
+    const read = withEarlier(
+      play([latest(4, 6)]),
+      { entries: entries.slice(3, 4), earlier: true },
+      1000,
+    )
+    const again = play([latest(5)], 2000, read)
+    expect(again.items.map((item) => item.entryId)).toEqual([4, 5, 7])
+    expect(again.earlier).toBe(4)
+    expect(Object.values(again.tools).map((tool) => tool.result)).toEqual(['new result'])
+  })
+
+  test('a reconnect that continues right after the last entry held keeps the pages', () => {
+    const again = play([latest(4)], 2000, play([latest(1, 4)]))
+    expect(again.items.map((item) => item.entryId)).toEqual([2, 4, 5, 7])
+    expect(again.earlier).toBe(2)
+  })
+
+  test('a reconnect that repeats a compaction does not bring back what it removed', () => {
+    const marker = { ...userEntry(8, ''), kind: 'pi.compaction', head: entries[6]?.id }
+    const compacted = play([latest(3), event.entry(marker)])
+    expect(compacted.items.map((item) => item.entryId)).toEqual([7])
+    const snapshot = event.snapshot([...entries.slice(4), marker], { earlier: true })
+    const again = play([snapshot], 2000, compacted)
+    expect(again.items).toEqual(compacted.items)
+    expect(again.earlier).toBeUndefined()
+  })
+
+  test('a reconnect that missed entries starts over instead of hiding the gap', () => {
+    const again = play([latest(6)], 2000, play([latest(1, 4)]))
+    expect(again.items.map((item) => item.entryId)).toEqual([7])
+    expect(again.earlier).toBe(7)
+  })
+
+  test('nothing earlier is left once a compaction covers the oldest entry held', () => {
+    const marker = { ...userEntry(8, ''), kind: 'pi.compaction', head: entries[4]?.id }
+    const live = play([latest(3), event.entry(marker)])
+    expect(live.earlier).toBeUndefined()
+    expect(live.items.map((item) => item.entryId)).toEqual([5, 7])
+    const partial = play([latest(6), event.entry(marker)])
+    expect(partial.earlier).toBe(7)
+    expect(
+      withEarlier(partial, { entries: entries.slice(4, 6) }, 1000).items.map(
+        (item) => item.entryId,
+      ),
+    ).toEqual([5, 7])
+  })
+})
+
 describe('pendingEchoes', () => {
   const echo = (text: string, seenKeys: string[], requestId = text): OptimisticSend => ({
     requestId,
@@ -825,6 +962,19 @@ describe('pendingEchoes', () => {
         [hello],
       ),
     ).toEqual([])
+  })
+
+  test('an older message added above does not settle a send with the same text', () => {
+    const hello = { ...echo('hello', []), newestId: 5 }
+    const older = { kind: 'user', key: 'e1', entryId: 1, text: 'hello' }
+    expect(pendingEchoes([older], [hello])).toEqual([hello])
+    const landed = { kind: 'user', key: 'e6', entryId: 6, text: 'hello' }
+    expect(pendingEchoes([older, landed], [hello])).toEqual([])
+
+    const stored = echo('hello', ['e5'])
+    const seen = { kind: 'user', key: 'e5', entryId: 5, text: 'other' }
+    expect(pendingEchoes([older, seen], [stored])).toEqual([stored])
+    expect(pendingEchoes([older, seen, landed], [stored])).toEqual([])
   })
 
   test('two sends of the same text consume two new items, in order', () => {

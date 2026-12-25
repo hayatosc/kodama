@@ -1,5 +1,10 @@
 import { command, getRequestEvent, query } from '$app/server'
-import { AttachmentFilename, AttachmentIds, MAX_ATTACHMENT_BYTES } from '@kodama/agents/events'
+import {
+  AttachmentFilename,
+  AttachmentIds,
+  decodeHistoryPage,
+  MAX_ATTACHMENT_BYTES,
+} from '@kodama/agents/events'
 import * as v from 'valibot'
 import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
 import { MessageContent } from '#shared/config/message-limit.js'
@@ -79,6 +84,15 @@ export const agentDetails = query(AgentId, async (agentId) => {
 
 export const openingTranscript = query(AgentId, async (agentId) =>
   openingTranscriptOf(await readSnapshot(await service().subscribe(agentId)), Date.now()),
+)
+
+export const earlierHistory = command(
+  v.object({ agentId: AgentId, before: v.pipe(v.number(), v.safeInteger(), v.minValue(1)) }),
+  async ({ agentId, before }) => {
+    const page = decodeHistoryPage(await service().earlierHistory(agentId, { before }))
+    if (!page) throw new Error('Invalid history page')
+    return page
+  },
 )
 
 export const memoryReports = query(() => service().memoryReports())

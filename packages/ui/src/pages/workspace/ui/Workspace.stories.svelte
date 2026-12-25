@@ -25,7 +25,7 @@
 </script>
 
 <script lang="ts">
-  import { expect, userEvent, waitFor } from 'storybook/test'
+  import { expect, fn, spyOn, userEvent, waitFor } from 'storybook/test'
   import { onDestroy } from 'svelte'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
@@ -55,7 +55,7 @@
   } from '#testing/workspace.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import Transcript from './Transcript.svelte'
-  import type { AgentEvent, DeferredCallView } from '@kodama/agents/protocol'
+  import type { AgentEvent, DeferredCallView, HistoryPage } from '@kodama/agents/protocol'
 
   let registry = $state(registryRows.map((row) => ({ ...row, avatar: { ...row.avatar } })))
   const live = createLiveWorkspace(() => registry)
@@ -73,6 +73,18 @@
 
   function emit(agentId: string, item: AgentEvent): void {
     live.dispatch(agentId, item)
+  }
+
+  let workspace = $state<ReturnType<typeof Workspace>>()
+  let earlierPages: (() => HistoryPage | Promise<HistoryPage>)[] = []
+
+  async function loadEarlier(): Promise<void> {
+    const agentId = currentAgentId
+    const before = live.live(agentId).earlier
+    const page = await earlierPages.shift()?.()
+    if (before === undefined || !page) throw new Error('No earlier page')
+    await wait(1)
+    workspace?.insertAbove(() => live.prepend(agentId, before, page))
   }
 
   const wait = (ms: number) =>
@@ -376,6 +388,7 @@
 
 {#snippet screen(args: { pane?: 'list' | 'conversation'; detailsOpen?: boolean; class?: string })}
   <Workspace
+    bind:this={workspace}
     agents={agentsNow}
     {mainAgentId}
     {account}
@@ -400,6 +413,7 @@
       onretry={(text) => {
         emit(currentAgentId, event.entry(userEntry(nextEntry++, text)))
       }}
+      onearlier={loadEarlier}
       onresolve={({ approvalId, decision }) => {
         approvals = {
           ...approvals,
@@ -445,6 +459,19 @@
     await canvas.findByText('New message 41')
     await waitFor(() => expect(atBottom()).toBe(true))
 
+    // Scroll anchoring moves the position down when earlier messages above it grow.
+    await frame()
+    const content = scroll().firstElementChild
+    if (!(content instanceof HTMLElement)) throw new Error('The scroller has no content')
+    content.style.paddingBlock = '300px 100px'
+    scroll().scrollTop += 300
+    await frame()
+    await frame()
+    await expect(atBottom()).toBe(true)
+    await expect(canvas.queryByRole('button', { name: '最新へ' })).toBeNull()
+    content.style.paddingBlock = ''
+    await waitFor(() => expect(atBottom()).toBe(true))
+
     scroll().scrollTop = 50
     await frame()
     append(42)
@@ -472,6 +499,106 @@
     await userEvent.click(canvas.getByRole('button', { name: /^メイン Kodama/ }))
     await canvas.findByText('New message 43')
     await waitFor(() => expect(atBottom()).toBe(true))
+  }}
+>
+  {@render screen({})}
+</Story>
+
+<Story
+  name="Load earlier messages"
+  asChild
+  globals={{ viewport: { value: 'desktop', isRotated: false } }}
+  play={async ({ canvas }) => {
+    const scroll = () => canvas.getByRole('region', { name: '会話履歴' })
+    const atBottom = () => scroll().scrollHeight - scroll().clientHeight - scroll().scrollTop <= 1
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    const entries = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, index) => {
+        const id = from + index
+        return id % 2
+          ? userEntry(id, `Question ${id}`)
+          : assistantEntry(id, [block.text(`**Reply ${id}**\n\n${'A longer answer. '.repeat(40)}`)])
+      })
+
+    await canvas.findByRole('main', { name: 'Kodama との会話' })
+    const failure = () => {
+      throw new Error('offline')
+    }
+    const retried = Promise.withResolvers<void>()
+    const duplicate = fn(failure)
+    earlierPages = [
+      () => ({ entries: entries(41, 81), earlier: true }),
+      failure,
+      async () => {
+        await retried.promise
+        return { entries: entries(1, 41) }
+      },
+      duplicate,
+    ]
+    emit(ids.kodama, event.snapshot(entries(81, 121), { earlier: true }))
+    await canvas.findByText('Question 119')
+    await waitFor(() => expect(scroll().scrollTop).toBeGreaterThan(0))
+    await waitFor(() => expect(atBottom()).toBe(true))
+    await expect(canvas.queryByText('Question 79')).toBeNull()
+
+    const announce = spyOn(document, 'ariaNotify')
+    // A reader's scroll reaches the page before its next layout, unlike one made in a frame callback.
+    const toTop = async () => {
+      await wait(1)
+      scroll().scrollTop = 0
+    }
+    await toTop()
+    const reading = await canvas.findByText('Question 81')
+    const top = reading.getBoundingClientRect().top
+    await canvas.findByText('Question 41')
+    for (let i = 0; i < 5; i++) await frame()
+    await expect(Math.abs(reading.getBoundingClientRect().top - top)).toBeLessThanOrEqual(1)
+
+    await toTop()
+    await userEvent.click(
+      await canvas.findByRole('button', { name: /以前のメッセージを再読み込み/ }),
+    )
+    // The loading row is back in view while the retry is still waiting for its page.
+    await canvas.findByText('以前のメッセージを読み込んでいます')
+    for (let i = 0; i < 5; i++) await frame()
+    retried.resolve()
+    await canvas.findByText('Question 1')
+    await expect(duplicate).not.toHaveBeenCalled()
+    await expect(canvas.queryByText('以前のメッセージを読み込んでいます')).toBeNull()
+    await expect(announce).not.toHaveBeenCalled()
+
+    // A reconnect brings only the latest entries again.
+    emit(ids.kodama, event.snapshot(entries(83, 123), { earlier: true }))
+    await canvas.findByText('Question 121')
+    await expect(canvas.getByText('Question 1')).toBeInTheDocument()
+    await waitFor(() => expect(announce).toHaveBeenCalledOnce())
+
+    // The latest entries can be nothing but results of calls on the page before.
+    const opened = Promise.withResolvers<void>()
+    earlierPages = [
+      async () => {
+        await opened.promise
+        return {
+          entries: [
+            userEntry(200, 'Question 200'),
+            assistantEntry(201, [
+              block.text('Reply 201'),
+              block.toolCall('late', 'read_file', { path: 'notes.md' }),
+            ]),
+          ],
+        }
+      },
+    ]
+    emit(
+      ids.kodama,
+      event.snapshot([toolResultEntry(202, 'late', 'read_file', 'notes')], { earlier: true }),
+    )
+    await waitFor(() => expect(canvas.queryByText('Question 121')).toBeNull())
+    for (let i = 0; i < 5; i++) await frame()
+    opened.resolve()
+    await canvas.findByText('Reply 201')
+    for (let i = 0; i < 5; i++) await frame()
+    await expect(announce).toHaveBeenCalledOnce()
   }}
 >
   {@render screen({})}

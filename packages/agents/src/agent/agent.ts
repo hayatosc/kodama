@@ -87,6 +87,7 @@ import { devClockNowMs, devExtractIdleDelayMs, openaiBaseUrl, type AgentEnv } fr
 import { serialQueue } from '../lib/serial.ts'
 import { hasBackgroundInput, isolatedInput, scopedInput } from './runtime/background-context.ts'
 import { sendEvents, subscribeEvents } from './runtime/events.ts'
+import { historyBefore } from './runtime/history.ts'
 import { exclusiveSection, isIdle, openHarness } from './runtime/harness.ts'
 import { createContactCoordinator } from './contact/contact-coordinator.ts'
 import {
@@ -118,6 +119,7 @@ import type {
   IngestEventRequest,
   IngestEventResponse,
   NotificationPage,
+  HistoryQuery,
   NotificationQuery,
   NotificationRead,
   ApplyResult,
@@ -151,6 +153,7 @@ import {
   parseRequestId,
   parseResolveDeferredCall,
   VersionSchema,
+  HistoryQuerySchema,
   NotificationQuerySchema,
   NotificationReadSchema,
   ScheduledTaskQuerySchema,
@@ -1225,6 +1228,11 @@ export class Agent extends DurableObject<AgentEnv> {
 
   async subscribe(): Promise<ReadableStream<Uint8Array>> {
     return subscribeEvents(await this.#harness)
+  }
+
+  async earlierHistory(query: HistoryQuery): Promise<string> {
+    const input = parseInput(HistoryQuerySchema, query)
+    return JSON.stringify(await historyBefore(await this.#harness, input))
   }
 
   async applyConfig(pushed: PushedConfig): Promise<ApplyResult> {

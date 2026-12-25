@@ -4,6 +4,7 @@
   import Info from '@lucide/svelte/icons/info'
   import Mail from '@lucide/svelte/icons/mail'
   import X from '@lucide/svelte/icons/x'
+  import { flushSync } from 'svelte'
   import { on } from 'svelte/events'
   import { createSubscriber, MediaQuery } from 'svelte/reactivity'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
@@ -155,12 +156,20 @@
       followedTop = viewport.scrollTop
     }
     const onscroll = () => {
-      if (following && viewport.scrollTop === followedTop) return
+      if (following && viewport.scrollTop >= followedTop) {
+        updatePosition()
+        return
+      }
       publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
     }
     const observer = new ResizeObserver(updatePosition)
     observer.observe(content)
     observer.observe(viewport)
+    const firstLayout = new MutationObserver(updatePosition)
+    firstLayout.observe(content, {
+      attributeFilter: ['data-rendered', 'data-loaded'],
+      subtree: true,
+    })
     const stopScroll = on(viewport, 'scroll', onscroll)
     const giveUp = setTimeout(() => content.classList.remove('invisible'), 8000)
     updatePosition()
@@ -168,8 +177,23 @@
       clearTimeout(giveUp)
       if (scroller === viewport) scroller = undefined
       stopScroll()
+      firstLayout.disconnect()
       observer.disconnect()
     }
+  }
+
+  export function insertAbove(insert: () => void): void {
+    const viewport = scroller
+    if (!viewport || followingLatest) {
+      insert()
+      return
+    }
+    const fromEnd = viewport.scrollHeight - viewport.scrollTop
+    // Browsers that anchor the scroll position would otherwise move it a second time.
+    viewport.style.overflowAnchor = 'none'
+    flushSync(insert)
+    viewport.scrollTop = viewport.scrollHeight - fromEnd
+    viewport.style.overflowAnchor = ''
   }
 
   function jumpToLatest(): void {
