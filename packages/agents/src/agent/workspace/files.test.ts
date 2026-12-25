@@ -284,6 +284,15 @@ describe('workspace shared files', () => {
       await expect
         .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
         .toBe('completed')
+      const timeline = await exports.default.workspaceTimeline(room.workspaceId, { limit: 50 })
+      const posted = timeline.messages.find((message) =>
+        message.content.includes('成果物を作成して報告します'),
+      )
+      expect(posted).toMatchObject({
+        actor: expect.objectContaining({ kind: 'agent' }),
+        replyToMessageId: sent.message.messageId,
+        workId: work.workId,
+      })
       const files = await exports.default.listWorkspaceFiles(room.workspaceId)
       const file = files.find((item) => item.filename === 'report.txt')
       if (file === undefined) throw new Error('Missing workspace file')
@@ -320,14 +329,12 @@ describe('workspace shared files', () => {
       await expect
         .poll(async () => (await getWork(management, reuse.workId))?.status, { timeout: 20_000 })
         .toBe('completed')
-      const reuseBodies = bodies.filter(
-        (body) => body.includes('再利用確認') || body.includes('Selected workspace files'),
-      )
-      expect(
-        reuseBodies.some((body) => body.includes(file.filename) && body.includes(file.fileId)),
-      ).toBe(true)
+      const reuseBodies = bodies.filter((body) => body.includes('Work: 再利用確認'))
+      expect(reuseBodies).toHaveLength(2)
+      expect(reuseBodies[0]).toContain(file.filename)
+      expect(reuseBodies[0]).toContain(file.fileId)
       expect(reuseBodies[0]).not.toContain('固有本文')
-      expect(bodies.some((body) => body.includes('固有本文'))).toBe(true)
+      expect(reuseBodies[1]).toContain('固有本文')
       const unselected = await exports.default.startWork({
         requestId: 'unselected-file-work',
         workspaceId: room.workspaceId,
@@ -343,11 +350,10 @@ describe('workspace shared files', () => {
           timeout: 20_000,
         })
         .toBe('completed')
-      expect(
-        bodies
-          .filter((body) => body.includes('未選択確認'))
-          .every((body) => !body.includes('固有本文')),
-      ).toBe(true)
+      const unselectedBodies = bodies.filter((body) => body.includes('Work: 未選択確認'))
+      expect(unselectedBodies).toHaveLength(2)
+      expect(unselectedBodies[1]).toContain('artifact_unavailable')
+      expect(unselectedBodies.every((body) => !body.includes('固有本文'))).toBe(true)
     } finally {
       fetchSpy.mockRestore()
     }
