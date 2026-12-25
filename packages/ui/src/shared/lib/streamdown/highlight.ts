@@ -27,7 +27,7 @@ const CACHE_MAX_ENTRIES = 5_000
 const CHARS_PER_COST = 64
 const PREFIXES_PER_LANGUAGE = 4
 // Shiki's default time limit leaves the rest of a line plain on a slow device.
-const LIMITS = { tokenizeTimeLimit: 0, tokenizeMaxLineLength: 20_000 }
+const LIMITS = { tokenizeTimeLimit: 2_000, tokenizeMaxLineLength: 20_000 }
 
 export type Highlighted = { tokens: ThemedToken[][] }
 

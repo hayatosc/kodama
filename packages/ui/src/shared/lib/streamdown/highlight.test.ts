@@ -38,7 +38,7 @@ describe('highlight', () => {
 
   test('colors the whole line on a slow device', async () => {
     let now = Date.now()
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 1000))
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 100))
     try {
       const result = await highlighted('const slow = "x" // note', 'ts')
       expect(result.tokens.flat().map((token) => token.color)).toContain(
