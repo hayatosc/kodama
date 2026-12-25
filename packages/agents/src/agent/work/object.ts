@@ -205,7 +205,9 @@ export class WorkObject extends Agent {
     if (
       latest === undefined ||
       latest.status !== 'running' ||
-      latest.submissionId !== work.submissionId
+      work.submissionId !== undefined ||
+      latest.submissionId === undefined ||
+      latest.revision !== work.revision + 1
     ) {
       return
     }
