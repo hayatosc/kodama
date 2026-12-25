@@ -2492,6 +2492,7 @@ describe('independent work runtime', () => {
     vi.mocked(fetch).mockImplementation(async (_input, init) => {
       const body = requestBody(init)
       if (isMemoryAgentRequest(body)) return textResponse('')
+      if (!body.includes('Work: 兄弟承認作業')) return textResponse('Understood')
       calls += 1
       if (calls === 1) {
         return toolCallResponse(
