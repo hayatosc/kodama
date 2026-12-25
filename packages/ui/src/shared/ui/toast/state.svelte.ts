@@ -25,6 +25,7 @@ export type Toast = ToastOptions & {
 }
 
 const EXIT_MS = 200
+const SUCCESS_MS = 4000
 
 const toasts = $state<Toast[]>([])
 let count = 0
@@ -63,6 +64,7 @@ export function toast(title: string, options: ToastOptions = {}): string {
     id: `toast-${count}`,
     title,
     variant: options.variant ?? 'neutral',
+    duration: options.duration ?? (options.variant === 'success' ? SUCCESS_MS : undefined),
     origin: document.activeElement,
     host: currentHost(),
     closing: false,

@@ -195,7 +195,7 @@
   async function forget(agentId: string, memoryId: string): Promise<void> {
     try {
       await forgetMemory({ agentId, memoryId })
-      toast('記憶を削除しました', { variant: 'success', duration: 4000 })
+      toast('記憶を削除しました', { variant: 'success' })
     } catch (failure) {
       toast(isRefused(failure) ? '記憶を削除できませんでした' : '記憶を削除できたか分かりません', {
         description: formatFailureReason(failure),
@@ -705,8 +705,7 @@
     const words = RESERVATION_WORDS[operation]
     try {
       const { status } = await manageReservation({ agentId, taskId, operation })
-      if (status === 'updated' || status === 'cancelled')
-        toast(words.done, { variant: 'success', duration: 4000 })
+      if (status === 'updated' || status === 'cancelled') toast(words.done, { variant: 'success' })
       else toast('この予約はすでに終わっています')
     } catch (failure) {
       toast(isRefused(failure) ? words.refused : words.unknown, {

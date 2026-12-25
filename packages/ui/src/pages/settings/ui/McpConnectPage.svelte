@@ -12,7 +12,7 @@
   import * as Callout from '#shared/ui/callout/index.js'
   import { Toaster, toast } from '#shared/ui/toast/index.js'
   import { attachMcpCredential, mcpCatalog, mcpServerDetail } from '../api/settings.remote.js'
-  import { toastMcpFailure } from '../model/feedback.js'
+  import { refreshServer, toastAttachFailure, toastAttached } from '../model/mcp-actions.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpConnectDialog from './McpConnectDialog.svelte'
   import McpCredentialPicker from './McpCredentialPicker.svelte'
@@ -39,7 +39,7 @@
 
   async function refresh(): Promise<void> {
     if (!serverId) return
-    await Promise.all([mcpDetailReads.refresh(serverId), mcpCatalogReads.refresh()])
+    await refreshServer(serverId)
   }
 
   async function attachCredential(credentialId: string): Promise<void> {
@@ -49,15 +49,9 @@
       const attached = await attachMcpCredential({ requestId, credentialId })
       attachedDiscovery = attached.discovery
       await refresh()
-      toast('認証情報をチャット依頼に紐付けました', { variant: 'success', duration: 4000 })
+      toastAttached()
     } catch (error) {
-      toastMcpFailure(
-        {
-          refused: '既存の認証情報を紐付けられませんでした',
-          unknown: '既存の認証情報を紐付けられたか分かりません',
-        },
-        error,
-      )
+      toastAttachFailure(error)
     } finally {
       attaching = false
     }

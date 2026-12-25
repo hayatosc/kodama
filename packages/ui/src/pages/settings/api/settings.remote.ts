@@ -1,6 +1,7 @@
 import { dev } from '$app/env'
 import { command, getRequestEvent, query } from '$app/server'
 import * as v from 'valibot'
+import { HISTORY_PAGE } from '#features/manage-agent/model/agent.js'
 import {
   McpAssignResultSchema,
   McpAttachResultSchema,
@@ -29,7 +30,6 @@ import {
   requireSameOrigin,
 } from '#shared/server/mcp-oauth.server.js'
 import { summarizeMcpServer, syncMcpServerToAgents } from '#shared/server/mcp-sync.server.js'
-import { HISTORY_PAGE } from '../model/admin.js'
 import {
   CallbackInput,
   ConfigComment,

@@ -11,6 +11,8 @@
     setAgentAvatar,
   } from '#features/manage-agent/api/agent-management.remote.js'
   import { AgentActions, AgentPresetCard, reportApplyPreset } from '#features/manage-agent/index.js'
+  import { LIFECYCLE_WORDS, newestAgent } from '#features/manage-agent/model/agent.js'
+  import { changedName } from '#features/manage-agent/model/name.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { reconciled } from '#shared/lib/reconciled.svelte.js'
   import { issueOf } from '#shared/lib/validation.js'
@@ -25,12 +27,9 @@
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { configHistoryPage, rollbackConfig, writeConfig } from '../api/settings.remote.js'
   import {
-    LIFECYCLE_WORDS,
-    changedName,
     changedSettings,
     versionNote,
     formatTime,
-    newestAgent,
     olderHistoryBefore,
     olderHistoryCursors,
   } from '../model/admin.js'

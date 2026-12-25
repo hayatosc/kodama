@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { tick } from 'svelte'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { formatFailureReason } from '#shared/api/failure.js'
@@ -104,7 +103,7 @@
     revokingNow = true
     try {
       const status = await review.confirm(credential.credentialId, revokeReviewedCredential)
-      if (status === 'revoked') toast('失効させました', { variant: 'success', duration: 4000 })
+      if (status === 'revoked') toast('失効させました', { variant: 'success' })
     } catch (error) {
       const now = await readCredentials().then(
         (rows) =>
@@ -238,20 +237,13 @@
         {#each current as credential (credential.credentialId)}
           <Table.Record>
             <Table.RecordCell kind="title">
-              <button
-                type="button"
-                class="flex min-h-8 max-w-full items-center gap-2 rounded-md text-start font-semibold wrap-anywhere underline-offset-4 hover:underline pointer-coarse:min-h-10"
+              <Table.RecordLink
                 {@attach lists.item(credential.provider)}
                 onclick={() => onopen(credential.provider)}
               >
                 <ProviderIcon provider={credential.provider} size="sm" />
                 {providerName(credential.provider, providerNames)}
-                <ChevronRight
-                  class="size-3.5 shrink-0 text-muted-foreground"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              </button>
+              </Table.RecordLink>
               <div class="text-xs text-muted-foreground tabular-nums">
                 {formatTime(credential.createdAt)} に登録
               </div>

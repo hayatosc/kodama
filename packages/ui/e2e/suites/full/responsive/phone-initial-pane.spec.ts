@@ -97,6 +97,8 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
     await expect(trigger).toBeFocused()
     await row.press('Shift+F10')
     await expect(menu.getByRole('menuitem').first()).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(menu.getByRole('menuitem').nth(1)).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(trigger).toBeFocused()
   })

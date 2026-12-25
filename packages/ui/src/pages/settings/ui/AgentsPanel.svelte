@@ -1,15 +1,15 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
-  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { AgentActions, AgentCreateMenu } from '#features/manage-agent/index.js'
+  import { LIFECYCLE_WORDS } from '#features/manage-agent/model/agent.js'
   import { settingsHash } from '#shared/config/settings-route.js'
   import { searchKey } from '#shared/lib/search.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { LIFECYCLE_WORDS, formatTime, orderedAgents } from '../model/admin.js'
+  import { formatTime, orderedAgents } from '../model/admin.js'
   import { registryReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { ListNavigation } from '../model/list-navigation.svelte.js'
@@ -95,9 +95,9 @@
       {#each visibleRows as agent (agent.agentId)}
         <Table.Record>
           <Table.RecordCell kind="title">
-            <a
+            <Table.RecordLink
               {@attach lists.item(agent.agentId)}
-              class="flex min-h-6 w-fit max-w-full items-center gap-1 rounded-md font-semibold wrap-anywhere underline-offset-4 hover:underline @max-2xl:w-full pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+              class="@max-2xl:w-full"
               href={
                 page.route.id === '/(workspace)/agents/[id]' && page.params.id
                   ? resolve(
@@ -106,19 +106,14 @@
                     )
                   : resolve(settingsHash({ section: 'agents', agentId: agent.agentId }))
               }
-              onclick={(event) => {
+              onclick={(event: MouseEvent) => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
                 event.preventDefault()
                 onopen(agent.agentId)
               }}
             >
               <span class="min-w-0">{agent.displayName}</span>
-              <ChevronRight
-                class="size-3.5 shrink-0 text-muted-foreground"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-            </a>
+            </Table.RecordLink>
           </Table.RecordCell>
           <Table.RecordCell kind="status">
             <Badge variant={statusVariant(agent)}>{LIFECYCLE_WORDS[agent.status]}</Badge>

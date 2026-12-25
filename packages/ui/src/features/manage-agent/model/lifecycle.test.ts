@@ -71,7 +71,6 @@ test('rename reports success and returns true', async () => {
   expect(refresh).toHaveBeenCalledWith(agent.agentId)
   expect(toast).toHaveBeenCalledWith('名前を変更しました', {
     variant: 'success',
-    duration: 4000,
   })
 })
 
@@ -89,7 +88,6 @@ test('create reports success and returns the new agent', async () => {
   })
   expect(toast).toHaveBeenCalledWith('エージェントを作成しました', {
     variant: 'success',
-    duration: 4000,
   })
 })
 

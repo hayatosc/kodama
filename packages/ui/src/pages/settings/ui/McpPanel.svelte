@@ -5,10 +5,10 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { toast } from '#shared/ui/toast/index.js'
-  import { addMcpServer, mcpCatalog, updateMcpServer } from '../api/settings.remote.js'
+  import { addMcpServer, mcpCatalog } from '../api/settings.remote.js'
   import { toastMcpFailure } from '../model/feedback.js'
-  import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
+  import { refreshServer, toggleServer } from '../model/mcp-actions.js'
+  import { mcpCatalogReads } from '../model/settings-reads.js'
   import McpConnectDialog from './McpConnectDialog.svelte'
   import McpConnectionStatus from './McpConnectionStatus.svelte'
   import McpServerIcon from './McpServerIcon.svelte'
@@ -67,37 +67,14 @@
     if (togglingId) return
     togglingId = server.serverId
     try {
-      const updated = await updateMcpServer({
-        serverId: server.serverId,
-        expectedRevision: server.revision,
-        enabled: !server.enabled,
-      })
-      await Promise.all([mcpCatalogReads.refresh(), mcpDetailReads.refresh(server.serverId)])
-      await onchanged()
-      toast(`「${updated.name}」を${updated.enabled ? '有効にしました' : '無効にしました'}`, {
-        variant: 'success',
-        duration: 4000,
-      })
-    } catch (error) {
-      toastMcpFailure(
-        {
-          refused: `「${server.name}」を${server.enabled ? '無効' : '有効'}にできませんでした`,
-          unknown: `「${server.name}」を更新できたか分かりません`,
-        },
-        error,
-      )
-      await Promise.allSettled([
-        mcpCatalogReads.refresh(),
-        mcpDetailReads.refresh(server.serverId),
-        onchanged(),
-      ])
+      await toggleServer(server, onchanged)
     } finally {
       togglingId = undefined
     }
   }
 
   async function handleConnected(serverId: string): Promise<void> {
-    await Promise.all([mcpCatalogReads.refresh(), mcpDetailReads.refresh(serverId)])
+    await refreshServer(serverId)
     await onchanged()
   }
 </script>
@@ -152,9 +129,7 @@
             {const summary = $derived(summaries[server.serverId])}
             <Table.Record>
               <Table.RecordCell kind="full">
-                <button
-                  type="button"
-                  class="flex min-h-10 max-w-full items-center gap-3 rounded-md text-start"
+                <Table.RecordLink
                   {@attach lists.item(server.serverId)}
                   aria-describedby={`endpoint-${server.serverId}`}
                   onclick={() => onopen(server.serverId)}
@@ -165,12 +140,8 @@
                     iconDataUrl={server.iconDataUrl}
                     decorative
                   />
-                  <span
-                    class="min-w-0 font-semibold wrap-anywhere underline-offset-4 hover:underline"
-                  >
-                    {server.name}
-                  </span>
-                </button>
+                  <span class="min-w-0">{server.name}</span>
+                </Table.RecordLink>
                 <div
                   id={`endpoint-${server.serverId}`}
                   class="mono-xs truncate text-muted-foreground"

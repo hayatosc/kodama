@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { HISTORY_PAGE, confirms, movesOf, newestAgent } from '#features/manage-agent/model/agent.js'
+import { changedName } from '#features/manage-agent/model/name.js'
 import { agentRows, history } from '#testing/settings.js'
 import {
   auditAction,
   auditDetail,
   auditQueryOf,
   auditTarget,
-  confirms,
-  changedName,
   changedSettings,
   versionNote,
   credentialName,
@@ -20,13 +20,10 @@ import {
   isCallbackAddress,
   loginFailure,
   latestOnly,
-  movesOf,
   namesOf,
-  newestAgent,
   orderedAgents,
   olderHistoryBefore,
   olderHistoryCursors,
-  HISTORY_PAGE,
   reauthCommand,
   requestIds,
   usageLabel,

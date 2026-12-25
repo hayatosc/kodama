@@ -65,7 +65,7 @@ export async function reportMove(
     return
   }
   const title = action === 'delete' ? `${displayName} は削除予定です` : `${label}しました`
-  toast(title, { variant: 'success', duration: 4000 })
+  toast(title, { variant: 'success' })
 }
 
 export async function reportCreate(input: {
@@ -75,7 +75,7 @@ export async function reportCreate(input: {
 }): Promise<AgentSummary | undefined> {
   try {
     const created = await createAgent(input)
-    toast('エージェントを作成しました', { variant: 'success', duration: 4000 })
+    toast('エージェントを作成しました', { variant: 'success' })
     return created
   } catch (failure) {
     toast(
@@ -102,7 +102,7 @@ export async function reportCreateFromPreset(input: {
       ...input,
       timezone: input.timezone ?? browserTimezone(),
     })
-    toast(`${created.displayName} を追加しました`, { variant: 'success', duration: 4000 })
+    toast(`${created.displayName} を追加しました`, { variant: 'success' })
     return created
   } catch (failure) {
     toast(
@@ -130,7 +130,7 @@ export async function reportApplyPreset(
       timezone: input.timezone ?? browserTimezone(),
     })
     await changed(agentId)
-    toast('プリセットを適用しました', { variant: 'success', duration: 4000 })
+    toast('プリセットを適用しました', { variant: 'success' })
     return result
   } catch (failure) {
     await changed(agentId)
@@ -163,6 +163,6 @@ export async function reportRename(
     return false
   }
   await changed(agentId)
-  toast('名前を変更しました', { variant: 'success', duration: 4000 })
+  toast('名前を変更しました', { variant: 'success' })
   return true
 }

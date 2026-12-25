@@ -10,10 +10,10 @@
   import { on } from 'svelte/events'
   import { watch } from '#shared/lib/effects/index.js'
   import { placeByTrigger, placePopoverAt } from '#shared/lib/top-layer.js'
-  import { cn } from '#shared/lib/utils.js'
   import { issueOf } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
+  import * as DropdownMenu from '#shared/ui/dropdown-menu/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import {
@@ -73,11 +73,6 @@
   })
   const displayNameError = $derived(issueOf(DisplayName, draftName))
   const nextName = $derived(changedName(renaming?.displayName, draftName))
-
-  const item = cn(
-    'flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm select-none',
-    'hover:bg-accent focus-visible:bg-accent focus-visible:-outline-offset-2 pointer-coarse:min-h-11',
-  )
 
   function focusFirst(element: HTMLElement): void {
     element.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])')?.focus({
@@ -158,29 +153,8 @@
     void reportMove(agent, action, onchanged)
   }
 
-  function navigateMenu(event: KeyboardEvent): void {
-    const element = panel
-    if (!element) return
-    if (event.key === 'Escape' || event.key === 'Tab') {
-      closeMenu(true)
-      return
-    }
-    const items = Array.from(element.querySelectorAll('[role="menuitem"]')).filter(
-      (item): item is HTMLButtonElement => item instanceof HTMLButtonElement && !item.disabled,
-    )
-    if (items.length === 0) return
-    const current =
-      document.activeElement instanceof HTMLButtonElement
-        ? items.indexOf(document.activeElement)
-        : -1
-    let next: number | undefined
-    if (event.key === 'ArrowDown') next = (current + 1) % items.length
-    else if (event.key === 'ArrowUp') next = (current - 1 + items.length) % items.length
-    else if (event.key === 'Home') next = 0
-    else if (event.key === 'End') next = items.length - 1
-    if (next === undefined) return
-    event.preventDefault()
-    items[next]?.focus({ preventScroll: true })
+  function closeOnKey(event: KeyboardEvent): void {
+    if (event.key === 'Escape' || event.key === 'Tab') closeMenu(true)
   }
 
   async function submitRename(event: SubmitEvent): Promise<void> {
@@ -207,7 +181,7 @@
   bind:this={panel}
   popover="auto"
   data-slot="agent-menu"
-  class="fixed inset-auto m-0 max-h-[calc(var(--safe-height)-1rem)] min-w-48 scrollbar-thin overflow-y-auto overscroll-contain rounded-xl border bg-popover p-1 text-foreground shadow-lg"
+  class="fixed inset-auto m-0 max-h-[calc(var(--safe-height)-1rem)] min-w-48 scrollbar-thin overflow-y-auto overscroll-contain popover-surface p-1 text-foreground"
   style="left: 0; top: 0;"
   ontoggle={(event) => {
     const element = event.currentTarget
@@ -223,31 +197,44 @@
       tabindex="-1"
       aria-label={`${target.displayName} の操作`}
       class="flex flex-col outline-none"
-      onkeydown={navigateMenu}
+      onkeydown={closeOnKey}
+      focusgroup="menu nomemory"
+      {@attach DropdownMenu.menuKeys}
     >
       {#if onsettings}
-        <button type="button" role="menuitem" class={item} onclick={() => openSettings(target)}>
+        <button
+          type="button"
+          role="menuitem"
+          class={DropdownMenu.menuItemVariants()}
+          onpointermove={DropdownMenu.focusOnPointer}
+          onclick={() => openSettings(target)}
+        >
           <Settings class="size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
           設定を開く
         </button>
       {/if}
-      <button type="button" role="menuitem" class={item} onclick={() => startRename(target)}>
+      <button
+        type="button"
+        role="menuitem"
+        class={DropdownMenu.menuItemVariants()}
+        onpointermove={DropdownMenu.focusOnPointer}
+        onclick={() => startRename(target)}
+      >
         <Pencil class="size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
         名前を変更
       </button>
       {#if actions.length > 0}
-        <div role="separator" class="-mx-1 my-1 h-px bg-border"></div>
+        <DropdownMenu.Separator />
       {/if}
       {#each actions as action (action)}
         {const Icon = $derived(MOVE_ICONS[action])}
         <button
           type="button"
           role="menuitem"
-          class={cn(
-            item,
-            action === 'delete' &&
-              'text-destructive hover:bg-destructive/10 focus-visible:bg-destructive/10',
-          )}
+          class={DropdownMenu.menuItemVariants({
+            variant: action === 'delete' ? 'destructive' : 'default',
+          })}
+          onpointermove={DropdownMenu.focusOnPointer}
           onclick={() => choose(target, action)}
         >
           <Icon class="size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />

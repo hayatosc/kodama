@@ -1,5 +1,5 @@
 import { on } from 'svelte/events'
-import { variants } from '#shared/lib/utils.js'
+import { cn, variants } from '#shared/lib/utils.js'
 import type { DropdownMenuState } from './context.js'
 import type { Attachment } from 'svelte/attachments'
 
@@ -55,6 +55,8 @@ export function focusOnPointer(event: PointerEvent & { currentTarget: HTMLElemen
     event.currentTarget.focus({ focusVisible: false })
   }
 }
+
+export const menuLabel = cn('px-2 pt-1.5 pb-1 text-xs font-semibold text-muted-foreground')
 
 export const menuItemVariants = variants({
   base: [

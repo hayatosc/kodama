@@ -38,6 +38,7 @@
     syncMcpServer,
   } from '../api/settings.remote.js'
   import { mcpFailureMessage, toastMcpFailure } from '../model/feedback.js'
+  import { toastAttachFailure, toastAttached } from '../model/mcp-actions.js'
   import { launchMcpAuthorization } from '../model/mcp-authorization.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpCredentialPicker from './McpCredentialPicker.svelte'
@@ -348,12 +349,12 @@
       if (synced.pendingAgents > 0) {
         toast(
           `「${synced.server.name}」を接続し、${synced.committedAgents} 件のエージェントへ保存しました（${synced.pendingAgents} 件は反映待ち）`,
-          { variant: 'success', duration: 4000 },
+          { variant: 'success' },
         )
       } else {
         toast(
           `「${synced.server.name}」を接続し、${synced.tools.length} 件のツールを ${synced.assignedAgents} 件のエージェントへ同期しました`,
-          { variant: 'success', duration: 4000 },
+          { variant: 'success' },
         )
       }
       await onconnected?.(targetServerId)
@@ -389,7 +390,7 @@
 
       if (targetRequestId) {
         open = false
-        toast('OAuth 認可が完了しました', { variant: 'success', duration: 4000 })
+        toast('OAuth 認可が完了しました', { variant: 'success' })
         if (message.discovery) await onattached?.(message.discovery)
         await onconnected?.(targetServerId)
         return
@@ -397,7 +398,7 @@
 
       if (message.sync === 'synced') {
         open = false
-        toast('OAuth 認可とツール同期が完了しました', { variant: 'success', duration: 4000 })
+        toast('OAuth 認可とツール同期が完了しました', { variant: 'success' })
         await onconnected?.(targetServerId)
         return
       }
@@ -495,7 +496,7 @@
       })
       if (!isCurrent(targetServerId)) return
       clientSecret = ''
-      toast('事前登録 OAuth クライアントを保存しました', { variant: 'success', duration: 4000 })
+      toast('事前登録 OAuth クライアントを保存しました', { variant: 'success' })
       await startOAuth(targetServerId, issuer)
     } catch (error) {
       if (!isCurrent(targetServerId)) return
@@ -530,7 +531,7 @@
       if (!isCurrent(targetServerId)) return
       initSecret = ''
       initialTokenIdInput = saved.credentialId
-      toast('初期登録トークンを保存しました', { variant: 'success', duration: 4000 })
+      toast('初期登録トークンを保存しました', { variant: 'success' })
       await startOAuth(targetServerId, issuer)
     } catch (error) {
       if (!isCurrent(targetServerId)) return
@@ -587,7 +588,7 @@
           ])
           if (!isCurrent(targetServerId)) return
           open = false
-          toast('接続設定を保存しました', { variant: 'success', duration: 4000 })
+          toast('接続設定を保存しました', { variant: 'success' })
           await onattached?.(attached.discovery)
           await onconnected?.(targetServerId)
         } catch (error) {
@@ -626,18 +627,12 @@
       await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
       if (!isCurrent(targetServerId)) return
       open = false
-      toast('認証情報をチャット依頼に紐付けました', { variant: 'success', duration: 4000 })
+      toastAttached()
       await onattached?.(attached.discovery)
       await onconnected?.(targetServerId)
     } catch (error) {
       if (!isCurrent(targetServerId)) return
-      toastMcpFailure(
-        {
-          refused: '既存の認証情報を紐付けられませんでした',
-          unknown: '既存の認証情報を紐付けられたか分かりません',
-        },
-        error,
-      )
+      toastAttachFailure(error)
     } finally {
       attaching = false
     }

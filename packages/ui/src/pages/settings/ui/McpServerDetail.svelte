@@ -31,6 +31,7 @@
   } from '../api/settings.remote.js'
   import { formatTime } from '../model/admin.js'
   import { toastMcpFailure } from '../model/feedback.js'
+  import { refreshServer, toggleServer } from '../model/mcp-actions.js'
   import {
     reconcileServerEdits,
     sameTools,
@@ -38,7 +39,7 @@
     type ServerMeta,
     type ToolSelection,
   } from '../model/mcp-server-edits.js'
-  import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
+  import { mcpDetailReads } from '../model/settings-reads.js'
   import CredentialStatus from './CredentialStatus.svelte'
   import McpConnectDialog from './McpConnectDialog.svelte'
   import McpServerFields from './McpServerFields.svelte'
@@ -124,35 +125,14 @@
     )
   })
 
-  async function refreshAll(): Promise<void> {
-    await Promise.all([mcpDetailReads.refresh(serverId), mcpCatalogReads.refresh()])
-  }
+  const refreshAll = () => refreshServer(serverId)
 
   async function toggleEnabled(): Promise<void> {
     const server = detail.current?.server
     if (!server || toggling) return
     toggling = true
     try {
-      const updated = await updateMcpServer({
-        serverId,
-        expectedRevision: server.revision,
-        enabled: !server.enabled,
-      })
-      await refreshAll()
-      await onchanged()
-      toast(`「${updated.name}」を${updated.enabled ? '有効にしました' : '無効にしました'}`, {
-        variant: 'success',
-        duration: 4000,
-      })
-    } catch (error) {
-      toastMcpFailure(
-        {
-          refused: `「${server.name}」を${server.enabled ? '無効' : '有効'}にできませんでした`,
-          unknown: `「${server.name}」を更新できたか分かりません`,
-        },
-        error,
-      )
-      await Promise.allSettled([refreshAll(), onchanged()])
+      await toggleServer(server, onchanged)
     } finally {
       toggling = false
     }
@@ -178,7 +158,7 @@
       removing = false
     }
     await Promise.allSettled([onchanged()])
-    toast('MCP サーバーを削除しました', { variant: 'success', duration: 4000 })
+    toast('MCP サーバーを削除しました', { variant: 'success' })
   }
 
   function submitMetadata(event: SubmitEvent): void {
@@ -205,7 +185,7 @@
       }
       await refreshAll()
       await onchanged()
-      toast('サーバー設定を更新しました', { variant: 'success', duration: 4000 })
+      toast('サーバー設定を更新しました', { variant: 'success' })
     } catch (error) {
       const outcome = toastMcpFailure(
         {
@@ -239,22 +219,20 @@
       } else if (!result.server.enabled) {
         toast(`${result.tools.length} 件のツールを取得しました（サーバーは無効のままです）`, {
           variant: 'success',
-          duration: 4000,
         })
       } else if (!result.server.syncEnabled) {
         toast(`${result.tools.length} 件のツールを取得しました（自動同期は未設定です）`, {
           variant: 'success',
-          duration: 4000,
         })
       } else if (result.pendingAgents > 0) {
         toast(
           `${result.tools.length} 件のツールを取得し、${result.committedAgents} 件のエージェントへ保存しました（${result.pendingAgents} 件は反映待ち）`,
-          { variant: 'success', duration: 4000 },
+          { variant: 'success' },
         )
       } else {
         toast(
           `${result.tools.length} 件のツールを取得し、${result.assignedAgents} 件のエージェントへ同期しました`,
-          { variant: 'success', duration: 4000 },
+          { variant: 'success' },
         )
       }
     } catch (error) {
@@ -301,17 +279,17 @@
       } else if (!result.server.enabled) {
         toast(
           `${result.enabledToolIds.length} 件のツール設定を保存しました（有効化時にエージェントへ反映されます）`,
-          { variant: 'success', duration: 4000 },
+          { variant: 'success' },
         )
       } else if (result.pendingAgents > 0) {
         toast(
           `${result.enabledToolIds.length} 件のツール設定を保存しました（${result.appliedAgents} 件適用済み / ${result.pendingAgents} 件反映待ち）`,
-          { variant: 'success', duration: 4000 },
+          { variant: 'success' },
         )
       } else {
         toast(
           `${result.enabledToolIds.length} 件のツール設定を ${result.assignedAgents} 件のエージェントへ反映しました`,
-          { variant: 'success', duration: 4000 },
+          { variant: 'success' },
         )
       }
     } catch (error) {
@@ -345,7 +323,6 @@
             ? '手元の保存情報は無効化しましたが、認可サーバー側での失効通知は失敗しました。'
             : undefined,
         variant: 'success',
-        duration: 4000,
       })
     } catch (error) {
       toastMcpFailure(

@@ -17,18 +17,6 @@ import type {
   UsageTotals,
 } from '@kodama/agents/protocol'
 
-export {
-  HISTORY_PAGE,
-  LIFECYCLE_WORDS,
-  MOVE_CONFIRMATION,
-  MOVE_WORDS,
-  confirms,
-  movesOf,
-  newestAgent,
-  type LifecycleMove,
-} from '#features/manage-agent/model/agent.js'
-export { changedName } from '#features/manage-agent/model/name.js'
-
 export function versionNote({ version, comment, settings, source }: ConfigVersion): string {
   if (!comment) return ''
   if (version === 1 && comment === 'create') return 'エージェントを作成'
