@@ -610,7 +610,8 @@
               disabled={busy || followText.trim() === ''}
               onclick={() => {
                 const workId = detail.workId
-                const content = followText.trim()
+                const original = followDrafts[workId] ?? ''
+                const content = original.trim()
                 void run(`followup:${workspaceId}:${workId}:${content}`, async (requestId) => {
                   await followUpWork({
                     workspaceId,
@@ -619,7 +620,7 @@
                     content,
                     mode: 'followUp',
                   })
-                  if (followDrafts[workId] === content) {
+                  if ((followDrafts[workId] ?? '') === original) {
                     const next = { ...followDrafts }
                     delete next[workId]
                     followDrafts = next
@@ -635,7 +636,8 @@
               disabled={busy || followText.trim() === ''}
               onclick={() => {
                 const workId = detail.workId
-                const content = followText.trim()
+                const original = followDrafts[workId] ?? ''
+                const content = original.trim()
                 void run(`steer:${workspaceId}:${workId}:${content}`, async (requestId) => {
                   await followUpWork({
                     workspaceId,
@@ -644,7 +646,7 @@
                     content,
                     mode: 'steer',
                   })
-                  if (followDrafts[workId] === content) {
+                  if ((followDrafts[workId] ?? '') === original) {
                     const next = { ...followDrafts }
                     delete next[workId]
                     followDrafts = next
