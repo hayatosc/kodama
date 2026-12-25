@@ -118,6 +118,11 @@
   function toolLabel(tool: string): string {
     return allowedTools.find(([name]) => name === tool)?.[1] ?? '操作'
   }
+  function approvalReason(reason: string): string {
+    return /^Tool .+ requires operator approval before execution$/.test(reason)
+      ? '実行前に確認が必要です'
+      : reason
+  }
   function selectSource(id: string): void {
     const previous = operatorMessages.find((message) => message.messageId === startSourceId)
     const next = operatorMessages.find((message) => message.messageId === id)
@@ -127,7 +132,9 @@
     startSourceId = id
   }
   function closeDetail(): void {
-    openWork(undefined)
+    const target = detail?.sourceMessageId ?? detail?.reportMessageId
+    if (target !== undefined) openMessage(target)
+    else openWork(undefined)
     ondetailback?.()
   }
   watch(
@@ -298,7 +305,7 @@
   </li>
 {/snippet}
 
-<div class="flex min-h-0 flex-1 flex-col gap-4">
+<div class="flex shrink-0 flex-col gap-4">
   {#if selectedId !== undefined}
     <div class="flex items-center justify-between gap-2">
       <Button variant="ghost" size="sm" class="rounded-full" onclick={closeDetail}>
@@ -400,11 +407,15 @@
           <section class="flex flex-col gap-2 rounded-xl border bg-card p-3 text-sm">
             <h3 class="font-semibold">{call.kind === 'question' ? '質問' : '承認の確認'}</h3>
             {#if call.question}<p class="whitespace-pre-wrap">{call.question}</p>{/if}
-            {#if call.toolName}
-              <p class="text-xs text-muted-foreground">確認: {toolLabel(call.toolName)}</p>
+            {#if call.kind === 'approval' && call.toolName}
+              <p class="text-xs text-muted-foreground">許可する操作: {toolLabel(call.toolName)}</p>
             {/if}
-            {#if call.target}<p class="text-xs text-muted-foreground">対象: {call.target}</p>{/if}
-            {#if call.reason}<p class="text-xs text-muted-foreground">理由: {call.reason}</p>{/if}
+            {#if call.target && call.target !== call.toolName}
+              <p class="text-xs text-muted-foreground">対象: {call.target}</p>
+            {/if}
+            {#if call.reason}
+              <p class="text-xs text-muted-foreground">理由: {approvalReason(call.reason)}</p>
+            {/if}
             {#if call.expiresAt}
               <p class="text-xs text-muted-foreground">
                 期限: {new Date(call.expiresAt).toLocaleString('ja-JP')}

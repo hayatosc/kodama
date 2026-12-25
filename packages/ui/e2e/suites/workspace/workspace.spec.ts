@@ -956,13 +956,17 @@ test.describe.serial('Workspace acceptance', () => {
       await page.getByRole('button', { name: '送信', exact: true }).click()
       await expect(page.getByText(content).first()).toBeVisible({ timeout: 30_000 })
     }
-    const startWork = async (source: string, context?: string) => {
+    const startWork = async (source: string, context?: string, tools?: readonly string[]) => {
       const previousWork = new URL(page.url()).searchParams.get('work')
       const message = page.locator('li[data-message-id]').filter({ hasText: source }).last()
       await message.getByRole('button', { name: '作業を依頼' }).click()
       const dialog = page.getByRole('dialog', { name: '作業を依頼' })
       await expect(dialog).toBeVisible()
       if (context !== undefined) await dialog.getByLabel('作業の文脈').fill(context)
+      if (tools !== undefined) {
+        await dialog.getByLabel('許可する操作を絞る（未チェックは既定の範囲）').check()
+        for (const tool of tools) await dialog.getByLabel(tool, { exact: true }).check()
+      }
       await dialog.getByRole('button', { name: '確認へ' }).click()
       await expect(dialog.getByText(/文脈:/)).toBeVisible()
       await dialog.getByRole('button', { name: '依頼する' }).click()
@@ -1024,12 +1028,55 @@ test.describe.serial('Workspace acceptance', () => {
     await sendOperator('検索精度に絞る方針を確認する')
     await startWork('検索精度に絞る方針を確認する')
     await expect(page.getByRole('heading', { name: '質問' })).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole('heading', { name: 'メンバー' })).toHaveCount(0)
+    await expect(page.getByText(/確認: 確認の依頼/)).toHaveCount(0)
     await page.screenshot({ path: shot('work-question-desktop.png') })
     await page.getByRole('checkbox').first().check()
     await page.getByRole('button', { name: '回答する' }).click()
     await expect(
       page
         .getByRole('heading', { name: '検索精度に絞る方針を確認する', level: 2 })
+        .locator('..')
+        .getByText(/完了/),
+    ).toBeVisible({ timeout: 60_000 })
+
+    await page
+      .getByRole('link', { name: /research/ })
+      .first()
+      .click()
+    await waitTranscriptLoaded(page)
+    const detailPanel = page.getByRole('complementary', { name: 'エージェントの詳細' })
+    await detailPanel.getByRole('tab', { name: 'できること' }).click()
+    await detailPanel.getByRole('radio', { name: '毎回確認する' }).check()
+    const dmComposer = page.getByRole('textbox', { name: 'researchにメッセージ' })
+    await dmComposer.fill('承認設定を保存')
+    await dmComposer.press('Enter')
+    await waitIdle(page)
+    await page.reload()
+    await waitTranscriptLoaded(page)
+    await detailPanel.getByRole('tab', { name: 'できること' }).click()
+    await expect(detailPanel.getByRole('radio', { name: '毎回確認する' })).toBeChecked()
+    await page
+      .getByRole('link', { name: new RegExp(workspaceName) })
+      .first()
+      .click()
+    await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+      timeout: 60_000,
+    })
+    await waitIdle(page)
+    await sendOperator('成果物を残す方針を確認する')
+    await startWork('成果物を残す方針を確認する', undefined, ['成果物の作成'])
+    await expect(page.getByRole('heading', { name: '承認の確認' })).toBeVisible({
+      timeout: 60_000,
+    })
+    await expect(page.getByText('許可する操作: 成果物の作成')).toBeVisible()
+    await expect(page.getByText(/create_artifact/)).toHaveCount(0)
+    await expect(page.getByText('理由: 実行前に確認が必要です')).toBeVisible()
+    await page.screenshot({ path: shot('work-approval-desktop.png') })
+    await page.getByRole('button', { name: '承認する' }).click()
+    await expect(
+      page
+        .getByRole('heading', { name: '成果物を残す方針を確認する', level: 2 })
         .locator('..')
         .getByText(/完了/),
     ).toBeVisible({ timeout: 60_000 })

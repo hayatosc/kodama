@@ -80,6 +80,7 @@
   const phone = new MediaQuery('(width < 64rem)', false)
   const desktop = new MediaQuery('(width >= 80rem)', false)
   const worksQuery = $derived(workspaceWorks({ workspaceId }))
+  const workDetailOpen = $derived((page.url.searchParams.get('work') ?? '') !== '')
   const works = $derived(worksQuery.current ?? [])
   let startRequest = $state<string | undefined>()
   watch(
@@ -1187,92 +1188,98 @@
         />
       {/if}
 
-      <section class="flex flex-col gap-2">
-        <h2 class="text-xs font-normal text-muted-foreground">メンバー</h2>
-        <ul class="flex flex-col gap-1">
-          {#each workspace.members as member (member.agentId)}
-            {const info = $derived(agentLook(member.agentId))}
-            <li class="flex items-start gap-2.5 rounded-lg px-1 py-1.5">
-              <AgentAvatar {...info.look} size={32} badge={false} />
-              <div class="flex min-w-0 flex-1 flex-col gap-1">
-                <div class="flex items-center gap-1">
-                  <span class="min-w-0 flex-1 truncate text-sm font-semibold">
-                    {member.displayName}
-                  </span>
-                  {#if workspace.members.length > 1 && !archived}
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      class="shrink-0 rounded-full text-muted-foreground"
-                      aria-label={`${member.displayName} を外す`}
-                      disabled={saving}
-                      onclick={() => removeMember(member.agentId)}
+      {#if !workDetailOpen}
+        <section class="flex flex-col gap-2">
+          <h2 class="text-xs font-normal text-muted-foreground">メンバー</h2>
+          <ul class="flex flex-col gap-1">
+            {#each workspace.members as member (member.agentId)}
+              {const info = $derived(agentLook(member.agentId))}
+              <li class="flex items-start gap-2.5 rounded-lg px-1 py-1.5">
+                <AgentAvatar {...info.look} size={32} badge={false} />
+                <div class="flex min-w-0 flex-1 flex-col gap-1">
+                  <div class="flex items-center gap-1">
+                    <span class="min-w-0 flex-1 truncate text-sm font-semibold">
+                      {member.displayName}
+                    </span>
+                    {#if workspace.members.length > 1 && !archived}
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        class="shrink-0 rounded-full text-muted-foreground"
+                        aria-label={`${member.displayName} を外す`}
+                        disabled={saving}
+                        onclick={() => removeMember(member.agentId)}
+                      >
+                        <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                      </Button>
+                    {/if}
+                  </div>
+                  {#if member.status === 'active'}
+                    <select
+                      class="h-7 w-full rounded-md border bg-background px-1.5 text-xs text-muted-foreground disabled:opacity-50"
+                      aria-label={`${member.displayName} の参加スタイル`}
+                      value={member.participation}
+                      disabled={saving || archived}
+                      onchange={(event) =>
+                        void saveParticipation(
+                          member.agentId,
+                          event.currentTarget.value as
+                            | 'proactive'
+                            | 'normal'
+                            | 'quiet'
+                            | 'mentioned',
+                        )
+                      }
                     >
-                      <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                    </Button>
+                      <option value="proactive">積極的</option>
+                      <option value="normal">通常</option>
+                      <option value="quiet">控えめ</option>
+                      <option value="mentioned">指名時のみ</option>
+                    </select>
+                    <span class="text-xs text-muted-foreground">
+                      {participationHint(member.participation)}
+                    </span>
+                  {:else}
+                    <span class="block text-xs text-muted-foreground">
+                      {member.status === 'paused' ? '一時停止中' : '利用不可'}
+                    </span>
                   {/if}
                 </div>
-                {#if member.status === 'active'}
-                  <select
-                    class="h-7 w-full rounded-md border bg-background px-1.5 text-xs text-muted-foreground disabled:opacity-50"
-                    aria-label={`${member.displayName} の参加スタイル`}
-                    value={member.participation}
-                    disabled={saving || archived}
-                    onchange={(event) =>
-                      void saveParticipation(
-                        member.agentId,
-                        event.currentTarget.value as 'proactive' | 'normal' | 'quiet' | 'mentioned',
-                      )
-                    }
-                  >
-                    <option value="proactive">積極的</option>
-                    <option value="normal">通常</option>
-                    <option value="quiet">控えめ</option>
-                    <option value="mentioned">指名時のみ</option>
-                  </select>
-                  <span class="text-xs text-muted-foreground">
-                    {participationHint(member.participation)}
-                  </span>
-                {:else}
-                  <span class="block text-xs text-muted-foreground">
-                    {member.status === 'paused' ? '一時停止中' : '利用不可'}
-                  </span>
-                {/if}
-              </div>
-            </li>
-          {/each}
-        </ul>
-        {#if !archived && availableToAdd.length > 0}
-          <div class="flex flex-col gap-1 pt-1">
-            <p class="px-1 text-xs text-muted-foreground">
-              {replaceSingleMember ? '置き換え' : '追加'}
-            </p>
-            {#each availableToAdd as agent (agent.agentId)}
-              {const look = $derived(
-                agentIdentity(
-                  agent.agentId,
-                  { kind: agent.kind, main: agent.agentId === mainAgentId },
-                  agent.avatar,
-                ),
-              )}
-              <button
-                type="button"
-                class="flex items-center gap-2.5 rounded-lg px-1 py-1.5 text-start hover:bg-accent"
-                disabled={saving}
-                onclick={() => void addMember(agent.agentId)}
-              >
-                <AgentAvatar {...look} size={32} badge={false} />
-                <span class="min-w-0 flex-1 truncate text-sm">{agent.displayName}</span>
-                <Plus
-                  class="size-3.5 text-muted-foreground"
-                  aria-hidden="true"
-                  strokeWidth={1.75}
-                />
-              </button>
+              </li>
             {/each}
-          </div>
-        {/if}
-      </section>
+          </ul>
+          {#if !archived && availableToAdd.length > 0}
+            <div class="flex flex-col gap-1 pt-1">
+              <p class="px-1 text-xs text-muted-foreground">
+                {replaceSingleMember ? '置き換え' : '追加'}
+              </p>
+              {#each availableToAdd as agent (agent.agentId)}
+                {const look = $derived(
+                  agentIdentity(
+                    agent.agentId,
+                    { kind: agent.kind, main: agent.agentId === mainAgentId },
+                    agent.avatar,
+                  ),
+                )}
+                <button
+                  type="button"
+                  class="flex items-center gap-2.5 rounded-lg px-1 py-1.5 text-start hover:bg-accent"
+                  disabled={saving}
+                  onclick={() => void addMember(agent.agentId)}
+                >
+                  <AgentAvatar {...look} size={32} badge={false} />
+                  <span class="min-w-0 flex-1 truncate text-sm">{agent.displayName}</span>
+                  <Plus
+                    class="size-3.5 text-muted-foreground"
+                    aria-hidden="true"
+                    strokeWidth={1.75}
+                  />
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </section>
+      {/if}
     </div>
   {/if}
 {/snippet}
