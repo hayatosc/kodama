@@ -1608,7 +1608,7 @@
                     {#each
                       files.filter(
                         (file) =>
-                          file.sourceKind === 'work' &&
+                          (file.sourceKind === 'work' && message.workId === file.sourceWorkId) ||
                           works.some(
                             (work) =>
                               work.workId === file.sourceWorkId &&

@@ -841,6 +841,23 @@
               <span class="truncate">{file.filename}</span>
             </label>
           {/each}
+          {#each
+            startFiles.filter(
+              (id) =>
+                !files.some(
+                  (file) =>
+                    file.fileId === id && file.state === 'ready' && file.expiresAt > Date.now(),
+                ),
+            ) as id (id)
+          }
+            <label class="flex items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked
+                onchange={() => (startFiles = startFiles.filter((value) => value !== id))}
+              />利用できないファイル（外す）
+            </label>
+          {/each}
           {#if files.length === 0}
             <span class="text-xs text-muted-foreground">添付できるファイルはありません</span>
           {/if}

@@ -371,7 +371,10 @@
         >
           <option value="">成果物を選択</option>
           {#each artifacts as artifact (artifact.artifactId)}
-            <option value={artifact.artifactId}>{artifact.filename}</option>
+            <option value={artifact.artifactId}>
+              {artifact.filename} · {new Date(artifact.createdAt).toLocaleDateString('ja-JP')} ·
+              {sizeText(artifact.size)}
+            </option>
           {/each}
         </select>
       {/if}
