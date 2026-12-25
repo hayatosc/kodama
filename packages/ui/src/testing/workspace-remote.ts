@@ -1,6 +1,7 @@
 import { fn } from 'storybook/test'
 import type {
   HandoffView,
+  WorkspaceFileView,
   WorkspaceMemoryPage,
   WorkspaceMessageView,
   WorkspaceSummary,
@@ -351,8 +352,9 @@ export const resolveWorkApproval = fn(async () => resolvedDecision)
 export const answerWork = fn(async () => resolvedDecision)
 
 export const workspaceFiles = fn(() => ({ current: [], refresh: fn(async () => undefined) }))
+const emptyWorkFiles: WorkspaceFileView[] = []
 export const workspaceWorkFiles = fn(() => ({
-  current: [] as import('@kodama/agents/protocol').WorkspaceFileView[],
+  current: emptyWorkFiles,
   refresh: fn(async () => undefined),
 }))
 export const uploadWorkspaceFile = fn(async () => ({
