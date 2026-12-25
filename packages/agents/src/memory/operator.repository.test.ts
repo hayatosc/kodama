@@ -1,12 +1,13 @@
 import { env, exports } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../lib/uuid.ts'
-import { management, newAgentId, seedOnce } from '../testing/management.ts'
+import { management, newAgentId, seedOnce, updateSettings } from '../testing/management.ts'
 import { updateAgentStatus } from '../testing/test-db.repository.ts'
 import { memoryDb, parseScope } from './store/db.ts'
 import { applyOperation } from './store/records.service.ts'
 import * as recordsRepository from './store/records.repository.ts'
 import { findMemoryRecordById, listActiveRecordContents } from './store/records.repository.ts'
+import { WorkspaceObject } from '../agent/workspace/object.ts'
 
 beforeAll(seedOnce)
 
@@ -659,6 +660,71 @@ describe('workspace operator memories', () => {
       }),
     ).toEqual({ available: false })
   })
+})
+
+it('revokes a shared quote when either room loses shared permission', async () => {
+  const research = await newAgentId()
+  const other = await newAgentId()
+  const roomA = await exports.default.createWorkspace({
+    requestId: 'operator-shared-source-a',
+    name: '共有引用元ルームA',
+    memberIds: [research],
+  })
+  const roomB = await exports.default.createWorkspace({
+    requestId: 'operator-shared-view-b',
+    name: '共有引用先ルームB',
+    memberIds: [other],
+  })
+  const sent = await exports.default.sendWorkspaceMessage(roomA.workspaceId, {
+    requestId: 'operator-shared-send',
+    content: '共有ルールの前提です。',
+    mentions: [research],
+  })
+  await exports.default.stopWorkspace(roomA.workspaceId, {})
+  const db = memoryDb(env.MEMORY_DB)
+  const written = await applyOperation(
+    db,
+    { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+    {
+      type: 'write',
+      record: {
+        scope: parseScope('shared:global'),
+        kind: 'instruction',
+        content: '共有ルールを守る',
+        origin: 'extraction',
+        sourceKind: 'workspace',
+        sourceAgentId: roomA.workspaceId,
+        sourceMeta: JSON.stringify({
+          actorKind: 'operator',
+          mentions: [research],
+          messageId: sent.message.messageId,
+        }),
+        sourceEntries: { from: 1, to: 1 },
+        observedAt: Date.now(),
+      },
+    },
+  )
+  if (written.status !== 'applied') throw new Error('seed failed')
+  const open = () =>
+    exports.default.openWorkspaceMemorySource(roomB.workspaceId, { memoryId: written.recordId })
+  await expect.poll(async () => (await open()).available, { timeout: 15_000 }).toBe(true)
+  const openWithMidQuoteRevocation = async (agentId: string) => {
+    const originalQuote = WorkspaceObject.prototype.workspaceMemorySourceQuote.bind(
+      WorkspaceObject.prototype,
+    )
+    using _spy = vi
+      .spyOn(WorkspaceObject.prototype, 'workspaceMemorySourceQuote')
+      .mockImplementation(async function (this: WorkspaceObject, request) {
+        const result = await originalQuote(request)
+        await updateSettings(agentId, { sharedSpaces: [] })
+        return result
+      })
+    return await open()
+  }
+  expect(await openWithMidQuoteRevocation(other)).toEqual({ available: false })
+  await updateSettings(other, { sharedSpaces: ['global'] })
+  await expect.poll(async () => (await open()).available, { timeout: 15_000 }).toBe(true)
+  expect(await openWithMidQuoteRevocation(research)).toEqual({ available: false })
 })
 
 it('replays a concurrent operator receipt race deterministically', async () => {
