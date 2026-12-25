@@ -124,6 +124,47 @@ describe('workspace work schedules', () => {
         { requestId: 'cmd-cancel', action: 'cancel' },
       )
       expect(cancelled.state).toBe('cancelled')
+      const second = await exports.default.createWorkSchedule({
+        ...create,
+        requestId: 'schedule-cap-1',
+        title: '上限確認作業',
+        maxExecutions: 1,
+        startAt: Date.now() + 60_000,
+      })
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.sql.exec(
+          'UPDATE workspace_work_schedules SET next_due = ? WHERE schedule_id = ?',
+          Date.now() - 1,
+          second.scheduleId,
+        )
+      })
+      await runInDurableObject(stub, async (instance) => {
+        await instance.alarm()
+      })
+      const exhausted = (await exports.default.listWorkSchedules(room.workspaceId)).find(
+        (item) => item.scheduleId === second.scheduleId,
+      )
+      expect(exhausted).toMatchObject({ state: 'exhausted', executions: 1 })
+      expect(exhausted?.nextDue).toBeUndefined()
+      const third = await exports.default.createWorkSchedule({
+        ...create,
+        requestId: 'schedule-archive-1',
+        title: '退室停止作業',
+        maxExecutions: 2,
+        startAt: Date.now() + 60_000,
+      })
+      await exports.default.archiveWorkspace(room.workspaceId, { requestId: uuidv7() })
+      expect(
+        (await exports.default.listWorkSchedules(room.workspaceId)).find(
+          (item) => item.scheduleId === third.scheduleId,
+        )?.state,
+      ).toBe('suspended')
+      await exports.default.restoreWorkspace(room.workspaceId, { requestId: uuidv7() })
+      expect(
+        (await exports.default.listWorkSchedules(room.workspaceId)).find(
+          (item) => item.scheduleId === third.scheduleId,
+        )?.state,
+      ).toBe('suspended')
     } finally {
       fetchSpy.mockRestore()
     }
