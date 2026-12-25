@@ -1008,14 +1008,22 @@
         <label class="flex flex-col gap-1 text-xs">
           担当メンバー<select
             class="h-9 rounded-md border bg-background px-2"
-            bind:value={startMemberId}
-            onchange={() => (startAssigneeManual = true)}
+            value={startMemberValid ? startMemberId : ''}
+            onchange={(event) => {
+              startMemberId = event.currentTarget.value
+              startAssigneeManual = true
+            }}
           >
             <option value="" disabled>担当を選択してください</option>
             {#each activeMembers as member (member.agentId)}
               <option value={member.agentId}>{member.displayName}</option>
             {/each}
           </select>
+          {#if startMemberId !== '' && !startMemberValid}
+            <span class="text-xs text-destructive" role="alert">
+              担当メンバーが参加していないため選び直してください。
+            </span>
+          {/if}
         </label>
         <label class="flex flex-col gap-1 text-xs">
           タイトル<Input bind:value={startTitle} aria-label="作業タイトル" />
