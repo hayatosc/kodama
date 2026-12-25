@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, within } from 'storybook/test'
+  import { expect, fn, within } from 'storybook/test'
   import { workSchedules } from '#testing/workspace-remote.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkPanel from './WorkPanel.svelte'
@@ -79,7 +79,7 @@
   }
   workSchedules.mockReturnValue({
     current: [schedule],
-    refresh: async () => undefined,
+    refresh: fn(async () => undefined),
     error: undefined,
   })
 </script>
