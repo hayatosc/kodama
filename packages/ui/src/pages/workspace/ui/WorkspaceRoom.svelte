@@ -99,6 +99,15 @@
       if (targetMessageId !== target) return
       const element = document.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
       element?.scrollIntoView({ block: 'center' })
+      await tick()
+      if (
+        targetMessageId === target &&
+        scroller !== undefined &&
+        scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1
+      ) {
+        followingLatest = true
+        scroller.scrollTop = scroller.scrollHeight
+      }
     } finally {
       deepLinkLoading = false
       if (targetMessageId !== target) void followMessageLink()
@@ -470,21 +479,16 @@
     const viewport = content.parentElement
     if (!viewport) return
     scroller = viewport
-    let following = followingLatest
     let followedTop = 0
-    const setFollowing = (value: boolean) => {
-      following = value
-      if (followingLatest !== value) followingLatest = value
-    }
     const updatePosition = () => {
-      if (!following || pendingDeepLink()) return
+      if (!followingLatest || pendingDeepLink()) return
       viewport.scrollTop = viewport.scrollHeight
       followedTop = viewport.scrollTop
     }
     const onscroll = () => {
       if (pendingDeepLink()) return
-      if (following && viewport.scrollTop === followedTop) return
-      setFollowing(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
+      if (followingLatest && viewport.scrollTop === followedTop) return
+      followingLatest = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
     }
     const observer = new ResizeObserver(updatePosition)
     observer.observe(content)
