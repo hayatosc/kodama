@@ -69,10 +69,11 @@
       : undefined,
   )
   const selected = $derived(
-    selectedFile ??
-      files.find((file) => file.fileId === selectedId) ??
-      selectedQuery?.current ??
-      undefined,
+    selectedId === undefined
+      ? undefined
+      : (files.find((file) => file.fileId === selectedId) ??
+          selectedFile ??
+          (selectedQuery?.error === undefined ? selectedQuery?.current : undefined)),
   )
   const missing = $derived(
     selectedId !== undefined &&
@@ -307,7 +308,7 @@
         このファイルについて依頼
       </Button>
       {#key `${workspaceId}:${selected.fileId}`}
-        <WorkspaceFilePreview {workspaceId} file={selected} />
+        {#key selected.fileId}<WorkspaceFilePreview {workspaceId} file={selected} />{/key}
       {/key}
     </section>
   {/if}

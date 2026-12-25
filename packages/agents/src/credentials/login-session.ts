@@ -12,7 +12,7 @@ import { googleAiUltraProvider } from '@earendil-works/pi-ai/providers/google-ai
 import { radiusProvider } from '@earendil-works/pi-ai/providers/radius'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
-import type { ManagementCall, ManagementEnv } from '../control-plane/workflows/agents.service.ts'
+import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
 import { isRecord } from '../lib/record.ts'
 import type { CredentialMetadata, SubscriptionLoginStart } from '../protocol.ts'
@@ -22,11 +22,12 @@ import { isOAuthProvider } from './provider-catalog.ts'
 
 const LOGIN_TTL_MS = 15 * 60_000
 const SEAL_KIND = 'pi'
+const DEVICE_CHECK = 'device'
 const RADIUS_DEFAULT_GATEWAY = 'https://radius.pi.dev'
 export const LOGIN_OBJECT_PREFIX = 'login:'
 
 interface LoginRuntime {
-  env: ManagementEnv & Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>
+  env: AgentEnv
   waitUntil(promise: Promise<unknown>): void
   setAlarm(time: number): Promise<void>
   deleteAlarm(): Promise<void>
@@ -172,7 +173,7 @@ function sleep(ms: number): Promise<void> {
 export class LoginHost {
   #abort = new AbortController()
   #pending: PendingPrompt | undefined
-  #version = 0
+  #step = 0
   #keepalive: ReturnType<typeof setInterval> | undefined
   #expected: string | null = null
   #requestId = ''
@@ -189,7 +190,7 @@ export class LoginHost {
   }
 
   async start(input: StartInput): Promise<SessionView> {
-    if (this.#requestId) return this.#wait(this.#version, 8_000)
+    if (this.#requestId) return this.#wait(this.#step, 8_000)
     this.#requestId = input.requestId
     this.#expected = input.expectedCredentialId
     this.#view = {
@@ -208,19 +209,16 @@ export class LoginHost {
     if (!this.#requestId) throw new Error('credential_login: invalid_login')
     if (this.#view.credential) return this.#view
     if (this.#view.error) throw new Error(`credential_login: ${this.#view.error}`)
-    const before = this.#version
-    const resolvingPrompt = this.#pending !== undefined && answer !== '' && answer !== 'device'
-    if (resolvingPrompt && this.#pending) {
-      const pending = this.#pending
+    const before = this.#step
+    const pending = this.#pending
+    const checking =
+      answer === DEVICE_CHECK || (answer === '' && this.#view.prompt?.type !== 'text')
+    if (pending && !checking) {
       this.#pending = undefined
       this.#view = { ...this.#view, prompt: undefined }
       pending.resolve(answer)
     }
-    const view = await this.#wait(
-      before,
-      answer === '' || answer === 'device' ? 400 : 20_000,
-      resolvingPrompt ? () => this.#view.prompt !== undefined : undefined,
-    )
+    const view = await this.#wait(before, checking ? 400 : 20_000)
     if (view.error) throw new Error(`credential_login: ${view.error}`)
     return view
   }
@@ -245,7 +243,7 @@ export class LoginHost {
       if (credential.type !== 'oauth') throw new Error('Invalid subscription credential')
       const saved = await this.#store(input, credential)
       this.#view = { ...this.#view, credential: saved, prompt: undefined }
-      this.#bump()
+      this.#nextStep()
     } catch (error) {
       if (!this.#view.credential) this.#fail(loginCategory(error))
     } finally {
@@ -271,10 +269,10 @@ export class LoginHost {
             authorizationUrl: event.verificationUri,
             mode: 'device',
           }
+          this.#nextStep()
         } else if (event.type === 'progress' || event.type === 'info') {
           this.#view = { ...this.#view, progress: event.message }
         }
-        this.#bump()
       },
       prompt: (prompt) => {
         const chosen = webMethod(this.#view.provider, prompt)
@@ -302,7 +300,7 @@ export class LoginHost {
             prompt: promptView(prompt),
             mode: prompt.type === 'manual_code' ? 'redirect' : 'prompt',
           }
-          this.#bump()
+          this.#nextStep()
         })
       },
     }
@@ -325,10 +323,10 @@ export class LoginHost {
     })
   }
 
-  async #wait(after: number, budgetMs: number, settled?: () => boolean): Promise<SessionView> {
+  async #wait(after: number, budgetMs: number): Promise<SessionView> {
     const deadline = Date.now() + budgetMs
     while (
-      (settled === undefined ? this.#version === after : !settled()) &&
+      this.#step === after &&
       !this.#view.error &&
       !this.#view.credential &&
       Date.now() < deadline
@@ -337,15 +335,15 @@ export class LoginHost {
     return this.#view
   }
 
-  #bump(): void {
-    this.#version += 1
+  #nextStep(): void {
+    this.#step += 1
   }
 
   #fail(category: string): void {
     this.#view = { ...this.#view, error: category }
     this.#pending?.reject(new Error('Login cancelled'))
     this.#pending = undefined
-    this.#bump()
+    this.#nextStep()
   }
 
   #stop(): void {
@@ -415,7 +413,8 @@ export async function advancePiSubscriptionLogin(
 ): Promise<CredentialMetadata | SubscriptionLoginStart> {
   const view = await session(env, loginId).submitLogin(answer)
   if (view.credential) return view.credential
-  if (view.mode === 'device' && !view.prompt) throw new Error('credential_login: pending')
+  if (!view.prompt && view.mode !== 'device') throw new Error('credential_login: in_progress')
+  if (!view.prompt && answer === DEVICE_CHECK) throw new Error('credential_login: pending')
   const login = await seal(
     JSON.stringify({ kind: SEAL_KIND, loginId }),
     SEAL_INFO,

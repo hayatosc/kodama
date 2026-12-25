@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
+import { event } from '#testing/events.js'
 import {
   agentFrame,
   mergeAgentEvents,
   mergeEventStreams,
+  readSnapshot,
   sseFrames,
   workspaceFrame,
 } from './events.server.js'
@@ -161,7 +163,6 @@ describe('mergeAgentEvents', () => {
     expect(lasting.cancelled()).toBe(true)
   })
 })
-
 describe('workspace frames', () => {
   it('emits discriminated workspace frames alongside agent frames and an initial list', async () => {
     const list = JSON.stringify({ type: 'list', workspaces: [] })
@@ -200,5 +201,18 @@ describe('workspace frames', () => {
     const frame = workspaceFrame(data)
     const frames = await Array.fromAsync(sseFrames(streamOf(frame)))
     expect(frames).toEqual([{ event: 'workspace', data }])
+  })
+})
+
+describe('readSnapshot', () => {
+  it('returns the snapshot and closes the stream behind it', async () => {
+    const snapshot = event.snapshot([])
+    const source = openStream(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`)
+    expect(await readSnapshot(source.stream)).toEqual(snapshot)
+    expect(source.cancelled()).toBe(true)
+  })
+
+  it('fails when the stream ends without one', async () => {
+    await expect(readSnapshot(streamOf(': no agents\n\n'))).rejects.toThrow('before its snapshot')
   })
 })

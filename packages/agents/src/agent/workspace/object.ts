@@ -247,6 +247,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   readonly #subscribers = new Set<WorkspaceSubscriber>()
   #projection: Promise<void> = Promise.resolve()
   #extractionFlush: Promise<void> = Promise.resolve()
+  #scheduleRun: Promise<void> = Promise.resolve()
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
@@ -1024,6 +1025,16 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         maxExecutions: request.maxExecutions ?? MAX_SCHEDULE_EXECUTIONS,
       }),
     )
+    const latestState = workspaceState(db)
+    if (latestState === undefined || latestState.status !== 'active') {
+      throw new TypeError('workspace_unavailable')
+    }
+    if (
+      !latestState.memberIds.includes(request.assigneeAgentId) ||
+      (latestState.memberGenerations[request.assigneeAgentId] ?? 1) !== generation
+    ) {
+      throw new TypeError('work_assignee_unavailable')
+    }
     const existing = getWorkScheduleByRequest(db, state.workspaceId, request.requestId)
     if (existing !== undefined) {
       if (existing.payloadHash !== payloadHash) throw new Error('work_schedule_conflict')
@@ -1196,6 +1207,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async #runWorkSchedules(db: LocalDb): Promise<void> {
+    const run = this.#scheduleRun.then(() => this.#runWorkSchedulesInner(db))
+    this.#scheduleRun = run.catch(() => undefined)
+    await run
+  }
+
+  async #runWorkSchedulesInner(db: LocalDb): Promise<void> {
     const state = workspaceState(db)
     if (state === undefined) return
     const now = Date.now()
@@ -1214,9 +1231,13 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       return
     }
     let wakeAt: number | undefined
+    let admitted = 0
     const dueRows = listDueWorkSchedules(db, state.workspaceId, now)
-    if (dueRows.length >= 20) wakeAt = now + 1000
     for (const row of dueRows) {
+      if (admitted >= 20) {
+        wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, now + 1000)
+        break
+      }
       const dueAt = row.nextDue
       if (dueAt === undefined) continue
       if (row.latestWorkId !== undefined) {
@@ -1255,62 +1276,68 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       ) {
         continue
       }
-      let work: Awaited<ReturnType<typeof startWorkFlow>>
-      try {
-        const call = await this.#scheduleCall()
-        work = await startWorkFlow(call, {
-          requestId,
-          workspaceId: state.workspaceId,
-          sourceMessageId: row.sourceMessageId,
-          assigneeAgentId: row.assigneeAgentId,
-          title: row.title,
-          context: row.context,
-          inputIds: row.inputIds,
-          ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
-        })
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('work_conflict')) {
-          suspend(row.scheduleId)
-          continue
-        }
-        const recovered = await getWorkByRequest(
-          managementDb(this.env.MANAGEMENT_DB),
-          state.workspaceId,
-          requestId,
-        )
-        if (recovered === undefined) {
-          if (error instanceof TypeError) {
-            updateScheduleOccurrence(db, occurrence.occurrenceId, {
-              state: 'failed',
-              updatedAt: now,
-            })
+      let work: Awaited<ReturnType<typeof startWorkFlow>> | undefined
+      if (existing?.state === 'started' && existing.workId !== undefined) {
+        const existingWork = await getWork(managementDb(this.env.MANAGEMENT_DB), existing.workId)
+        if (existingWork !== undefined) work = existingWork
+      }
+      if (work === undefined)
+        try {
+          const call = await this.#scheduleCall()
+          work = await startWorkFlow(call, {
+            requestId,
+            workspaceId: state.workspaceId,
+            sourceMessageId: row.sourceMessageId,
+            assigneeAgentId: row.assigneeAgentId,
+            title: row.title,
+            context: row.context,
+            inputIds: row.inputIds,
+            ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
+          })
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('work_conflict')) {
             suspend(row.scheduleId)
-          } else {
-            wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, now + 60_000)
-          }
-          continue
-        }
-        if (recovered.status === 'queued') {
-          try {
-            const call = await this.#scheduleCall()
-            work = await startWorkFlow(call, {
-              requestId,
-              workspaceId: state.workspaceId,
-              sourceMessageId: row.sourceMessageId,
-              assigneeAgentId: row.assigneeAgentId,
-              title: row.title,
-              context: row.context,
-              inputIds: row.inputIds,
-              ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
-            })
-          } catch {
-            wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, now + 60_000)
             continue
           }
-        } else {
-          work = recovered
+          const recovered = await getWorkByRequest(
+            managementDb(this.env.MANAGEMENT_DB),
+            state.workspaceId,
+            requestId,
+          )
+          if (recovered === undefined) {
+            if (error instanceof TypeError) {
+              updateScheduleOccurrence(db, occurrence.occurrenceId, {
+                state: 'failed',
+                updatedAt: now,
+              })
+              suspend(row.scheduleId)
+            } else {
+              wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, now + 60_000)
+            }
+            continue
+          }
+          if (recovered.status === 'queued') {
+            try {
+              const call = await this.#scheduleCall()
+              work = await startWorkFlow(call, {
+                requestId,
+                workspaceId: state.workspaceId,
+                sourceMessageId: row.sourceMessageId,
+                assigneeAgentId: row.assigneeAgentId,
+                title: row.title,
+                context: row.context,
+                inputIds: row.inputIds,
+                ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
+              })
+            } catch {
+              wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, now + 60_000)
+              continue
+            }
+          } else {
+            work = recovered
+          }
         }
-      }
+      admitted += 1
       const after = getWorkSchedule(db, state.workspaceId, row.scheduleId)
       if (after === undefined) continue
       updateScheduleOccurrence(db, occurrence.occurrenceId, {
@@ -1398,12 +1425,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         scheduleId: row.scheduleId,
       })
     }
-    const futureRows = listWorkSchedules(db, state.workspaceId).filter(
-      (row) => row.state === 'active' && row.nextDue !== undefined && row.nextDue > Date.now(),
+    const rows = listWorkSchedules(db, state.workspaceId).filter(
+      (row) => row.state === 'active' && row.nextDue !== undefined,
     )
+    const remainingDue = rows.some((row) => (row.nextDue ?? Infinity) <= Date.now())
+    if (remainingDue) wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, Date.now() + 1000)
     const earliest = Math.min(
       wakeAt ?? Number.MAX_SAFE_INTEGER,
-      ...futureRows.map((row) => row.nextDue ?? Number.MAX_SAFE_INTEGER),
+      ...rows.map((row) => row.nextDue ?? Number.MAX_SAFE_INTEGER),
     )
     if (earliest !== Number.MAX_SAFE_INTEGER) await this.#scheduleRetry(earliest)
   }
