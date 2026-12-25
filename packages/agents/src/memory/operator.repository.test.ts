@@ -709,17 +709,22 @@ it('revokes a shared quote when either room loses shared permission', async () =
     exports.default.openWorkspaceMemorySource(roomB.workspaceId, { memoryId: written.recordId })
   await expect.poll(async () => (await open()).available, { timeout: 15_000 }).toBe(true)
   const openWithMidQuoteRevocation = async (agentId: string) => {
-    const originalQuote = WorkspaceObject.prototype.workspaceMemorySourceQuote.bind(
-      WorkspaceObject.prototype,
-    )
+    const originalQuote = WorkspaceObject.prototype.workspaceMemorySourceQuote
+    let quoted = false
+    let changed = false
     using _spy = vi
       .spyOn(WorkspaceObject.prototype, 'workspaceMemorySourceQuote')
       .mockImplementation(async function (this: WorkspaceObject, request) {
-        const result = await originalQuote(request)
+        const result = await originalQuote.call(this, request)
+        quoted = true
         await updateSettings(agentId, { sharedSpaces: [] })
+        changed = true
         return result
       })
-    return await open()
+    const result = await open()
+    expect(quoted).toBe(true)
+    expect(changed).toBe(true)
+    return result
   }
   expect(await openWithMidQuoteRevocation(other)).toEqual({ available: false })
   await updateSettings(other, { sharedSpaces: ['global'] })
