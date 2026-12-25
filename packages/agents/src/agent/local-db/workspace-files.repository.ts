@@ -152,3 +152,22 @@ export function listWorkspaceFilesByWork(
     .runSync(db.sql, { workspaceId, sourceWorkId, now, limit })
     .map(parseRow)
 }
+
+export function claimWorkspaceFileState(
+  db: LocalDb,
+  workspaceId: string,
+  fileId: string,
+  expectedState: WorkspaceFileState,
+  nextState: WorkspaceFileState,
+  now: number,
+): boolean {
+  queries.claimWorkspaceFileState.runSync(db.sql, {
+    workspaceId,
+    fileId,
+    expectedState,
+    nextState,
+    now,
+  })
+  const row = getWorkspaceFile(db, workspaceId, fileId)
+  return row?.state === nextState && row.updatedAt === now
+}

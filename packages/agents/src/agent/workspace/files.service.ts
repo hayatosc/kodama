@@ -1,18 +1,17 @@
-import { EXTENSION_RETENTION_MS, MAX_ARTIFACT_BYTES } from '../../contracts.ts'
+import { EXTENSION_RETENTION_MS } from '../../contracts.ts'
 import type { AgentEnv } from '../../env.ts'
 import { managementDb } from '../../control-plane/db.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { getWork } from '../../control-plane/work.repository.ts'
-import { uuidv7 } from '../../lib/uuid.ts'
 import { sha256Hex } from '../../lib/hash.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import type { LocalDb } from '../local-db/local.ts'
 import type { WorkspaceState } from './types.ts'
 import { workspaceState } from '../local-db/workspace.repository.ts'
 import {
+  claimWorkspaceFileState,
   deleteWorkspaceFile,
   getWorkspaceFile,
-  getWorkspaceFileByRequest,
   insertWorkspaceFile,
   listWorkspaceFileCleanup,
   markWorkspaceFileReady,
@@ -60,11 +59,32 @@ export interface StoreWorkspaceFileInput {
   bytes: Uint8Array
 }
 
+async function assertWorkCanStore(
+  env: AgentEnv,
+  state: WorkspaceState,
+  input: StoreWorkspaceFileInput,
+): Promise<void> {
+  if (input.sourceKind !== 'work' || input.sourceWorkId === undefined) return
+  const work = await getWork(managementDb(env.MANAGEMENT_DB), input.sourceWorkId)
+  if (
+    work === undefined ||
+    work.workspaceId !== state.workspaceId ||
+    work.assigneeAgentId !== input.authorAgentId ||
+    input.authorAgentId === undefined ||
+    work.sourceMessageId !== input.sourceMessageId ||
+    work.memberGeneration !== (state.memberGenerations[input.authorAgentId] ?? 1) ||
+    !['running', 'waiting_input', 'waiting_approval'].includes(work.status)
+  ) {
+    throw new Error('workspace_file_unauthorized')
+  }
+}
+
 export async function storeWorkspaceFile(
   deps: StoreWorkspaceFileDeps,
   input: StoreWorkspaceFileInput,
 ): Promise<WorkspaceFileRecord> {
   const { db, env, state } = deps
+  await assertWorkCanStore(env, state, input)
   const now = Date.now()
   const storageKey = `${workspaceFilePrefix(state.workspaceId)}${input.fileId}`
   const record: WorkspaceFileRecord = {
@@ -111,6 +131,7 @@ export async function storeWorkspaceFile(
       ) {
         throw new Error('workspace_file_unauthorized')
       }
+      await assertWorkCanStore(env, state, input)
       const finalState = workspaceState(db)
       if (
         finalState === undefined ||
@@ -151,13 +172,22 @@ export async function cleanupWorkspaceFiles(deps: StoreWorkspaceFileDeps): Promi
   let failed = false
   for (const row of rows) {
     try {
+      let state = row.state
+      if (state === 'uploading' || state === 'ready') {
+        if (
+          !claimWorkspaceFileState(deps.db, row.workspaceId, row.fileId, state, 'deleting', now)
+        ) {
+          continue
+        }
+        state = 'deleting'
+      }
       if (row.storageKey.startsWith(workspaceFilePrefix(row.workspaceId))) {
         await deps.env.ARCHIVE.delete(row.storageKey)
       }
-      if (row.state === 'deleting') {
-        setWorkspaceFileState(deps.db, row.workspaceId, row.fileId, 'deleted', Date.now())
-      } else {
+      if (state === 'deleted') {
         purgeWorkspaceFile(deps.db, row.workspaceId, row.fileId)
+      } else {
+        setWorkspaceFileState(deps.db, row.workspaceId, row.fileId, 'deleted', Date.now())
       }
       changed.add(row.workspaceId)
     } catch {
@@ -174,11 +204,15 @@ export async function scheduleWorkspaceFileCleanup(
   scheduleRetry: (at: number) => Promise<void>,
 ): Promise<void> {
   const bounds = workspaceFileCleanupBounds(db)
+  const soon = Date.now() + 1000
+  const clamp = (at: number) => Math.max(at, soon)
   const times = [
-    ...(bounds.deletingCount > 0 ? [Date.now() + 1000] : []),
-    ...(bounds.readyAt === null ? [] : [bounds.readyAt]),
-    ...(bounds.deletedAt === null ? [] : [bounds.deletedAt]),
-    ...(bounds.uploadingAt === null ? [] : [bounds.uploadingAt + WORKSPACE_FILE_UPLOAD_GRACE_MS]),
+    ...(bounds.deletingCount > 0 ? [soon] : []),
+    ...(bounds.readyAt === null ? [] : [clamp(bounds.readyAt)]),
+    ...(bounds.deletedAt === null ? [] : [clamp(bounds.deletedAt)]),
+    ...(bounds.uploadingAt === null
+      ? []
+      : [clamp(bounds.uploadingAt + WORKSPACE_FILE_UPLOAD_GRACE_MS)]),
   ]
   if (times.length === 0) return
   await scheduleRetry(Math.min(...times))

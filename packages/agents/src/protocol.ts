@@ -1333,8 +1333,11 @@ export type WorkReportState = 'none' | 'pending' | 'published' | 'retryable' | '
 
 export type WorkspaceFileState = 'uploading' | 'ready' | 'deleting' | 'deleted'
 
+export type WorkspaceFileSourceKind = 'operator' | 'dm_import' | 'work'
+
 export interface WorkspaceFileView {
   fileId: string
+  sourceKind: WorkspaceFileSourceKind
   workspaceId: string
   authorAgentId?: string
   sourceWorkId?: string

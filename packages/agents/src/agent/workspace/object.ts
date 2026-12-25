@@ -208,6 +208,7 @@ function workspaceFileView(row: WorkspaceFileRecord): WorkspaceFileView {
     ...(row.authorAgentId === null ? {} : { authorAgentId: row.authorAgentId }),
     ...(row.sourceWorkId === null ? {} : { sourceWorkId: row.sourceWorkId }),
     ...(row.sourceMessageId === null ? {} : { sourceMessageId: row.sourceMessageId }),
+    sourceKind: row.sourceKind,
     filename: row.filename,
     mediaType: row.mediaType,
     size: row.size,
@@ -904,7 +905,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         if (next !== undefined) this.ctx.waitUntil(this.#runTurn(next.turnId))
       }
     }
-    await this.#cleanupFiles(db).catch(() => undefined)
+    await this.#cleanupFiles(db)
     if (projectionFailed) await this.#scheduleRetry(Date.now() + PROJECTION_RETRY_MS)
   }
 
@@ -1575,7 +1576,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       work.workspaceId !== state.workspaceId ||
       work.assigneeAgentId !== input.authorAgentId ||
       work.sourceMessageId !== input.sourceMessageId ||
-      work.memberGeneration !== input.memberGeneration
+      work.memberGeneration !== input.memberGeneration ||
+      work.status === 'cancelled' ||
+      work.status === 'completed' ||
+      work.status === 'failed'
     ) {
       throw new Error('workspace_file_unauthorized')
     }

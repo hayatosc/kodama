@@ -5,6 +5,7 @@ import getWorkspaceFileByRequest from './get_workspace_file_by_request.sql'
 import listWorkspaceFiles from './list_workspace_files.sql'
 import listWorkspaceFilesByWork from './list_workspace_files_by_work.sql'
 import updateWorkspaceFileState from './update_workspace_file_state.sql'
+import claimWorkspaceFileState from './claim_workspace_file_state.sql'
 import deleteWorkspaceFile from './delete_workspace_file.sql'
 import purgeWorkspaceFile from './purge_workspace_file.sql'
 import listWorkspaceFileCleanup from './list_workspace_file_cleanup.sql'
@@ -465,6 +466,7 @@ export const queries = {
   listWorkspaceFiles,
   listWorkspaceFilesByWork,
   updateWorkspaceFileState,
+  claimWorkspaceFileState,
   deleteWorkspaceFile,
   purgeWorkspaceFile,
   markWorkspaceFileReady,
