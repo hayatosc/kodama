@@ -1,5 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
+  import { expect, userEvent, within } from 'storybook/test'
+  import { dismissHandoff } from '#testing/workspace-remote.js'
   import HandoffCards from './HandoffCards.svelte'
 
   const { Story } = defineMeta({
@@ -85,5 +87,37 @@
 <Story name="Posted receipt">
   <div class="p-4">
     <HandoffCards {agentId} {requestId} {agents} workspaces={[]} items={receipt} />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Dismissed while receipt refresh fails"
+  play={async ({ canvasElement }) => {
+    const proposal = newProposal[0]
+    if (proposal === undefined) throw new Error('Missing proposal')
+    dismissHandoff.mockImplementationOnce(async () => ({
+      ...proposal,
+      state: 'dismissed' as const,
+      revision: 2,
+    }))
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: 'ここに残る' }))
+    await expect(await canvas.findByText('ここに残りました')).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'ここに残る' })).toBeNull()
+    await expect(canvas.queryByRole('button', { name: '開く' })).toBeNull()
+  }}
+>
+  <div class="p-4">
+    <HandoffCards
+      {agentId}
+      {requestId}
+      {agents}
+      workspaces={[]}
+      items={newProposal}
+      onchanged={async () => {
+        throw new Error('receipt refresh failed')
+      }}
+    />
   </div>
 </Story>

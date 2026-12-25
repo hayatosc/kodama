@@ -264,9 +264,12 @@ describe('create_agent', () => {
     await waitForAnswer(id, 'req-create-moved')
     const [approved] = await exports.default.deferredCalls(id)
     if (!approved) throw new Error('Expected a pending approval')
-    await exports.default.resolveDeferredCall(id, {
-      approvalId: approved.approvalId,
-      decision: 'approve',
+    await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
+      await instance.resolveDeferredCall({
+        approvalId: approved.approvalId,
+        decision: 'approve',
+      })
+      await state.storage.deleteAlarm()
     })
 
     await updateSettings(id, { model: { provider: 'openai', modelId: 'gpt-6-sol' } })

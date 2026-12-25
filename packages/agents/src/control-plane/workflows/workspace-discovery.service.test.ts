@@ -11,6 +11,7 @@ import {
   workspaceStatus,
 } from './workspace-discovery.service.ts'
 import { WorkspaceObject } from '../../agent/workspace/object.ts'
+import * as workspaceRepository from '../workspace.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
 
 describe('workspace discovery service', () => {
@@ -165,6 +166,16 @@ describe('workspace discovery service', () => {
       })
       created.push(workspace.workspaceId)
     }
+    const firstPage = await discoverWorkspaces(env, management, { limit: 20 })
+    expect(firstPage.workspaces.length).toBeLessThan(20)
+    const deferredId = created.find(
+      (workspaceId) => !firstPage.workspaces.some((item) => item.workspaceId === workspaceId),
+    )
+    if (deferredId === undefined) throw new Error('Missing deferred workspace')
+    await management
+      .prepare('UPDATE workspaces SET instructions = ? WHERE workspace_id = ?')
+      .bind('legacy-stale-instructions', deferredId)
+      .run()
     const seen = new Set<string>()
     const pageSizes: number[] = []
     let cursor: string | undefined
@@ -177,6 +188,14 @@ describe('workspace discovery service', () => {
         128 * 1024,
       )
       pageSizes.push(page.workspaces.length)
+      if (pageIndex === 0) {
+        expect(page.workspaces.some((item) => item.workspaceId === deferredId)).toBe(false)
+        const deferred = await management
+          .prepare('SELECT instructions FROM workspaces WHERE workspace_id = ?')
+          .bind(deferredId)
+          .first<{ instructions: string }>()
+        expect(deferred?.instructions).toBe('legacy-stale-instructions')
+      }
       for (const item of page.workspaces) {
         expect(seen.has(item.workspaceId)).toBe(false)
         seen.add(item.workspaceId)
@@ -187,5 +206,88 @@ describe('workspace discovery service', () => {
     expect(pageSizes[0]).toBeLessThan(20)
     expect(pageSizes.length).toBeGreaterThan(1)
     for (const workspaceId of created) expect(seen.has(workspaceId)).toBe(true)
+    const repaired = await management
+      .prepare('SELECT instructions FROM workspaces WHERE workspace_id = ?')
+      .bind(deferredId)
+      .first<{ instructions: string }>()
+    expect(repaired?.instructions).toBe(goals)
   }, 120_000)
+
+  it('omits a continuation cursor when only a filtered legacy final row remains', async () => {
+    const legacy = await exports.default.createWorkspace({
+      requestId: 'legacy-filtered-first',
+      name: '別名の古い部屋',
+      instructions: '一致しない目標',
+      memberIds: [await newAgentId()],
+    })
+    const match = await exports.default.createWorkspace({
+      requestId: 'legacy-filtered-match',
+      name: '該当する部屋',
+      instructions: '該当する目標',
+      memberIds: [await newAgentId()],
+    })
+    await management
+      .prepare('UPDATE workspaces SET name = ?, instructions = ? WHERE workspace_id = ?')
+      .bind('該当レガシー', '該当レガシー', legacy.workspaceId)
+      .run()
+    const page = await discoverWorkspaces(env, management, { query: '該当', limit: 10 })
+    expect(page.workspaces.map((item) => item.workspaceId)).toEqual([match.workspaceId])
+    expect(page.nextCursor).toBeUndefined()
+    expect(page.workspaces.some((item) => item.workspaceId === legacy.workspaceId)).toBe(false)
+  })
+
+  it('repairs a discarded legacy nonmatch so a repeated search reaches the matching row', async () => {
+    const match = await exports.default.createWorkspace({
+      requestId: 'discard-repair-match',
+      name: '該当する部屋',
+      instructions: '該当する目標',
+      memberIds: [await newAgentId()],
+    })
+    const legacy = await exports.default.createWorkspace({
+      requestId: 'discard-repair-legacy',
+      name: '古い部屋',
+      instructions: '別目標',
+      memberIds: [await newAgentId()],
+    })
+    await management
+      .prepare('UPDATE workspaces SET instructions = ? WHERE workspace_id = ?')
+      .bind('', legacy.workspaceId)
+      .run()
+    const first = await discoverWorkspaces(env, management, { query: '該当', limit: 1 })
+    expect(first.workspaces).toEqual([])
+    expect((await findWorkspaceById(management, legacy.workspaceId))?.instructions).toBe('別目標')
+    const second = await discoverWorkspaces(env, management, { query: '該当', limit: 1 })
+    expect(second.workspaces.map((item) => item.workspaceId)).toEqual([match.workspaceId])
+  })
+
+  it('keeps live results and other rows when one deferred projection repair fails', async () => {
+    const first = await exports.default.createWorkspace({
+      requestId: 'repair-failure-first',
+      name: '修復失敗A',
+      instructions: '障害確認の目標A',
+      memberIds: [await newAgentId()],
+    })
+    const second = await exports.default.createWorkspace({
+      requestId: 'repair-failure-second',
+      name: '修復失敗B',
+      instructions: '障害確認の目標B',
+      memberIds: [await newAgentId()],
+    })
+    await management
+      .prepare('UPDATE workspaces SET instructions = ? WHERE workspace_id IN (?, ?)')
+      .bind('', first.workspaceId, second.workspaceId)
+      .run()
+    const spy = vi
+      .spyOn(workspaceRepository, 'projectWorkspaceDirectory')
+      .mockRejectedValueOnce(new Error('projection write failed'))
+    try {
+      const page = await discoverWorkspaces(env, management, { query: '障害確認', limit: 10 })
+      expect(page.workspaces.map((item) => item.workspaceId).sort()).toEqual(
+        [first.workspaceId, second.workspaceId].sort(),
+      )
+      expect(page.workspaces.every((item) => item.goals.includes('障害確認の目標'))).toBe(true)
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })

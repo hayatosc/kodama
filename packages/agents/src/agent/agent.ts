@@ -474,7 +474,11 @@ export class Agent extends DurableObject<AgentEnv> {
 
   protected async beforeModelCall(_context: Context): Promise<void> {}
 
-  protected async beforeToolCall(_toolName: string): Promise<void> {}
+  protected async beforeToolCall(_toolName: string, _args?: unknown): Promise<void> {}
+
+  protected outboxQuestionOnly(): boolean {
+    return false
+  }
 
   #permissions(): PermissionDeps {
     const deps = createPermissionDeps({
@@ -489,8 +493,8 @@ export class Agent extends DurableObject<AgentEnv> {
     })
     return {
       ...deps,
-      beforeTool: (toolName) => this.beforeToolCall(toolName),
-      beforeConsume: (toolName) => this.beforeToolCall(toolName),
+      beforeTool: (toolName, args) => this.beforeToolCall(toolName, args),
+      beforeConsume: (toolName, args) => this.beforeToolCall(toolName, args),
     }
   }
 
@@ -531,6 +535,7 @@ export class Agent extends DurableObject<AgentEnv> {
       assertToolAllowed: () => this.#assertToolAllowed(),
       artifactWake: (at) => this.#artifactWake(at),
       contactTool: this.#contacts.handleToolCall,
+      outboxQuestionOnly: this.outboxQuestionOnly(),
       permissions: this.#permissions(),
       ...(this.workToolAllowlist() === undefined ? {} : { workTools: this.workToolAllowlist() }),
       onToolBlocked: (toolName, reason) => this.onToolBlocked(toolName, reason),
@@ -1280,6 +1285,7 @@ export class Agent extends DurableObject<AgentEnv> {
             whenBusy: 'followUp',
             content: resumeContent,
             ...(existing.inputEntries && { inputs: existing.inputEntries }),
+            ...(isWorkObjectName(this.ctx.id.name ?? '') ? { workThread: true } : {}),
             label: row.toolName,
           },
           now,

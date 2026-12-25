@@ -15,6 +15,7 @@
     retryHandoff,
     updateHandoff,
   } from '../api/workspace.remote.js'
+  import { finishHandoffAction, mergeHandoffOverrides } from '../model/handoff-confirm.js'
   import type {
     AgentSummary,
     HandoffView,
@@ -25,7 +26,7 @@
   let {
     agentId,
     requestId,
-    items,
+    items = [],
     workspaces,
     agents,
     onchanged,
@@ -59,6 +60,8 @@
   let selectedChoices = $state<Record<string, string | undefined>>({})
   let busy = $state<string | undefined>()
   let error = $state<string | undefined>()
+  let overrides = $state<Record<string, HandoffView>>({})
+  const displayItems = $derived(mergeHandoffOverrides(agentId, requestId, items, overrides))
   let active = true
   useMount(() => () => {
     active = false
@@ -109,6 +112,11 @@
     error = undefined
   }
 
+  function remember(view: HandoffView): void {
+    if (view.sourceAgentId !== agentId || view.sourceRequestId !== requestId) return
+    overrides = { ...overrides, [view.handoffKey]: view }
+  }
+
   function cancelEdit(): void {
     editingKey = undefined
     error = undefined
@@ -146,10 +154,6 @@
     await goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), { reset: false })
   }
 
-  function sameSource(item: HandoffView): boolean {
-    return item.sourceAgentId === agentId && item.sourceRequestId === requestId
-  }
-
   function sameSourcePath(): boolean {
     if (page.params.id !== undefined) return decodeAgentId(page.params.id) === agentId
     return page.url.pathname === '/' && agentId !== ''
@@ -168,8 +172,10 @@
   }
 
   async function refresh(): Promise<void> {
-    await onchanged?.()
-    if (destinationResult) await destinationResult.refresh()
+    const tasks: Promise<unknown>[] = []
+    if (onchanged !== undefined) tasks.push(Promise.resolve().then(() => onchanged()))
+    if (destinationResult !== undefined) tasks.push(destinationResult.refresh())
+    await Promise.allSettled(tasks)
   }
 
   async function saveAndConfirm(item: HandoffView): Promise<void> {
@@ -226,6 +232,7 @@
               : { newWorkspace: nextNew }),
           })
           revision = updated.revision
+          remember(updated)
         }
       }
       const confirmed = await confirmHandoff({
@@ -235,15 +242,16 @@
           ? { selectedWorkspaceId: choice }
           : {}),
       })
+      remember(confirmed)
       editingKey = undefined
-      await refresh()
-      if (
-        confirmed.destinationLink !== undefined &&
-        sameSource(confirmed) &&
-        stillOnConversation()
-      ) {
-        await navigateDestination(confirmed.destinationLink)
-      }
+      await finishHandoffAction({
+        confirmed,
+        agentId,
+        requestId,
+        stillOnConversation,
+        navigate: navigateDestination,
+        refresh,
+      })
     } catch (failure) {
       error = formatFailureReason(failure)
     } finally {
@@ -255,9 +263,13 @@
     busy = item.handoffKey
     error = undefined
     try {
-      await dismissHandoff({ handoffKey: item.handoffKey, expectedRevision: item.revision })
+      const dismissed = await dismissHandoff({
+        handoffKey: item.handoffKey,
+        expectedRevision: item.revision,
+      })
+      remember(dismissed)
       if (editingKey === item.handoffKey) cancelEdit()
-      await refresh()
+      void refresh()
     } catch (failure) {
       error = formatFailureReason(failure)
     } finally {
@@ -273,10 +285,15 @@
         handoffKey: item.handoffKey,
         expectedRevision: item.revision,
       })
-      await refresh()
-      if (next.destinationLink !== undefined && sameSource(next) && stillOnConversation()) {
-        await navigateDestination(next.destinationLink)
-      }
+      remember(next)
+      await finishHandoffAction({
+        confirmed: next,
+        agentId,
+        requestId,
+        stillOnConversation,
+        navigate: navigateDestination,
+        refresh,
+      })
     } catch (failure) {
       error = formatFailureReason(failure)
     } finally {
@@ -291,7 +308,7 @@
 </script>
 
 <div class="flex flex-col gap-2">
-  {#each items as item (item.handoffKey)}
+  {#each displayItems as item (item.handoffKey)}
     <section
       class="max-w-message rounded-2xl border bg-card p-3 text-sm shadow-sm"
       aria-label={
