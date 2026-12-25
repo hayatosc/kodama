@@ -31,12 +31,10 @@ import { sourceExtractionCheckpoint } from '../../memory/store/checkpoint.reposi
 import { memoryDb } from '../../memory/store/db.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import { MAX_ARTIFACT_BYTES, EXTENSION_RETENTION_MS } from '../../contracts.ts'
 import { sha256Hex } from '../../lib/hash.ts'
 import {
   getWorkspaceFile,
   getWorkspaceFileByRequest,
-  insertWorkspaceFile,
   listWorkspaceFiles,
   listWorkspaceFilesByWork,
   setWorkspaceFileState,
