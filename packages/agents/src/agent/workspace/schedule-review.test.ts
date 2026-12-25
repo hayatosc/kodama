@@ -96,7 +96,8 @@ it('replays, siblings, a waiting approval and a 21st schedule', async () => {
       .toMatchObject({ executions: 1, latestWorkId: first, latestWorkStatus: 'waiting_approval' })
     expect(calls).toBe(before)
     expect.soft(await exports.default.workDeferredCalls(workspaceId, first)).toHaveLength(1)
-    console.log('approval still pending, no overlap', calls)
+    const alarmAt = await runInDurableObject(stub, async (_o, state) => state.storage.getAlarm())
+    expect(alarmAt).toBeGreaterThan(Date.now() + 1_000)
     const ready = await exports.default.createWorkSchedule({
       ...create,
       requestId: uuidv7(),
@@ -120,7 +121,6 @@ it('replays, siblings, a waiting approval and a 21st schedule', async () => {
     await wake()
     await wake()
     const due21 = (await list()).find((row) => row.scheduleId === ready.scheduleId)
-    console.log('eligible after 20 busy', due21?.executions)
     await exports.default.changeWorkspaceMembers(workspaceId, {
       requestId: uuidv7(),
       memberIds: [other],
@@ -138,7 +138,6 @@ it('replays, siblings, a waiting approval and a 21st schedule', async () => {
         }),
       ),
     ).rejects.toThrow('work_assignee_unavailable')
-    console.log('old generation suspended; resume refused')
     expect(due21?.executions).toBe(1)
   } finally {
     spy.mockRestore()
