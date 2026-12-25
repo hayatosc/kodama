@@ -5,6 +5,8 @@
   import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
+  import ClipboardList from '@lucide/svelte/icons/clipboard-list'
+  import ClipboardPlus from '@lucide/svelte/icons/clipboard-plus'
   import Info from '@lucide/svelte/icons/info'
   import Pencil from '@lucide/svelte/icons/pencil'
   import Plus from '@lucide/svelte/icons/plus'
@@ -81,15 +83,20 @@
   const works = $derived(worksQuery.current ?? [])
   let startRequest = $state<string | undefined>()
   watch(
-    () => room.workEpoch,
-    () => {
-      void worksQuery.refresh()
+    () => ({ epoch: room.workEpoch, workspaceId: room.workspace?.workspaceId }),
+    (next) => {
+      if (next.workspaceId !== workspaceId) return
+      void worksQuery.refresh().catch(() => undefined)
     },
   )
   watch(
     () => page.url.searchParams.get('work'),
     (workId) => {
-      if (workId !== undefined && !desktop.current) queueMicrotask(() => (detailsOpen = true))
+      if (workId !== null && workId !== '') {
+        if (!desktop.current) queueMicrotask(() => (detailsOpen = true))
+        return
+      }
+      queueMicrotask(() => (detailsOpen = false))
     },
   )
   function workStatusLabel(status: WorkspaceWorkSummary['status']): string {
@@ -1381,12 +1388,14 @@
                           </Button>
                           <Button
                             variant="ghost"
-                            size="sm"
-                            class="rounded-full text-xs text-muted-foreground opacity-70 group-hover:opacity-100"
+                            size="icon-sm"
+                            class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100"
+                            aria-label="このメッセージで作業を依頼"
+                            title="このメッセージで作業を依頼"
                             disabled={archived}
                             onclick={() => requestWorkFrom(message.messageId)}
                           >
-                            作業を依頼
+                            <ClipboardPlus class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
                           </Button>
                           <Message role="user" class="ms-0">{message.content}</Message>
                         </div>
@@ -1432,15 +1441,31 @@
                             work.reportMessageId === message.messageId,
                       ) as work (work.workId)
                     }
-                      <button
-                        type="button"
-                        class="flex max-w-message items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:bg-accent"
-                        onclick={() => openWorkDetail(work.workId)}
+                      {const info = $derived(agentLook(work.assigneeAgentId))}
+                      <div
+                        class={cn(
+                          'flex',
+                          message.actor.kind === 'operator' ? 'justify-end' : 'justify-start',
+                        )}
                       >
-                        <span class="font-semibold text-foreground">作業</span>
-                        <span class="max-w-64 truncate">{work.title}</span>
-                        <span>{workStatusLabel(work.status)}</span>
-                      </button>
+                        <button
+                          type="button"
+                          class="flex w-fit max-w-full min-w-0 items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:bg-accent"
+                          onclick={() => openWorkDetail(work.workId)}
+                        >
+                          <ClipboardList
+                            class="size-3.5 shrink-0"
+                            aria-hidden="true"
+                            strokeWidth={1.75}
+                          />
+                          <span class="shrink-0 font-semibold text-foreground">作業</span>
+                          <span class="min-w-0 truncate">{work.title}</span>
+                          <span class="shrink-0">{info.member.displayName}</span>
+                          <span class="shrink-0 whitespace-nowrap">
+                            {workStatusLabel(work.status)}
+                          </span>
+                        </button>
+                      </div>
                     {/each}
                     {#if room.routingMessageIds.includes(message.messageId)}
                       <div class="flex items-center gap-1.5 text-sm text-muted-foreground">

@@ -935,4 +935,119 @@ test.describe.serial('Workspace acceptance', () => {
     )
     await fakeControl({ reset: true }).catch(() => {})
   })
+
+  test('starts, pauses, resumes and answers work from the workspace UI', async () => {
+    test.setTimeout(300_000)
+    const shot = (name: string) => test.info().outputPath(name)
+    await page.goto('/')
+    await waitTranscriptLoaded(page)
+    await page
+      .getByRole('link', { name: new RegExp(workspaceName) })
+      .first()
+      .click()
+    await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+      timeout: 60_000,
+    })
+    await waitIdle(page)
+    const workspaceId = new URL(page.url()).pathname.split('/').at(-1) ?? ''
+    const sendOperator = async (content: string) => {
+      const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
+      await composer.fill(content)
+      await page.getByRole('button', { name: '送信', exact: true }).click()
+      await expect(page.getByText(content).first()).toBeVisible({ timeout: 30_000 })
+    }
+    const startWork = async (source: string, context?: string) => {
+      const previousWork = new URL(page.url()).searchParams.get('work')
+      const message = page.locator('li[data-message-id]').filter({ hasText: source }).last()
+      await message.getByRole('button', { name: '作業を依頼' }).click()
+      const dialog = page.getByRole('dialog', { name: '作業を依頼' })
+      await expect(dialog).toBeVisible()
+      if (context !== undefined) await dialog.getByLabel('作業の文脈').fill(context)
+      await dialog.getByRole('button', { name: '確認へ' }).click()
+      await expect(dialog.getByText(/文脈:/)).toBeVisible()
+      await dialog.getByRole('button', { name: '依頼する' }).click()
+      await expect(dialog).toBeHidden({ timeout: 60_000 })
+      await expect.poll(() => new URL(page.url()).searchParams.get('work')).not.toBe(previousWork)
+      return new URL(page.url()).searchParams.get('work') ?? ''
+    }
+    await sendOperator('長文要約と検索精度の比較')
+    const firstWork = await startWork('長文要約と検索精度の比較')
+    expect(firstWork).not.toBe('')
+    await expect(
+      page.getByRole('heading', { name: '長文要約と検索精度の比較', level: 2 }),
+    ).toBeVisible({ timeout: 60_000 })
+    await expect(
+      page
+        .getByRole('heading', { name: '長文要約と検索精度の比較', level: 2 })
+        .locator('..')
+        .getByText(/完了/),
+    ).toBeVisible({ timeout: 60_000 })
+    await page.screenshot({ path: shot('work-detail-desktop.png') })
+    await page.getByRole('button', { name: '会話へ戻る' }).click()
+    await expect(page).not.toHaveURL(/\?work=/)
+    await expect(
+      page
+        .locator('li[data-message-id]')
+        .filter({ hasText: '長文要約と検索精度の比較' })
+        .getByText('作業', { exact: true })
+        .first(),
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(
+      page
+        .getByText('検索精度は上位5件の再現率、長文要約は根拠を示せた文の割合で比較します。')
+        .first(),
+    ).toBeVisible({ timeout: 30_000 })
+    await page.screenshot({ path: shot('work-card-desktop.png') })
+
+    await sendOperator('比較の進め方を整理する')
+    await waitIdle(page)
+    await fakeControl({ hold: true })
+    await startWork('比較の進め方を整理する', '比較の進め方を確認する')
+    await expect(
+      page.getByRole('heading', { name: '比較の進め方を整理する', level: 2 }),
+    ).toBeVisible({
+      timeout: 60_000,
+    })
+    await expect(page.getByText(/進行中/).first()).toBeVisible({ timeout: 60_000 })
+    await page.getByRole('button', { name: '一時停止' }).click()
+    await expect(page.getByRole('button', { name: '再開' })).toBeVisible({ timeout: 60_000 })
+    await fakeControl({ hold: false })
+    await page.getByRole('button', { name: '再開' }).click()
+    await expect(
+      page
+        .getByRole('heading', { name: '比較の進め方を整理する', level: 2 })
+        .locator('..')
+        .getByText(/完了/),
+    ).toBeVisible({ timeout: 60_000 })
+    await page.screenshot({ path: shot('work-paused-resumed-desktop.png') })
+
+    await sendOperator('検索精度に絞る方針を確認する')
+    await startWork('検索精度に絞る方針を確認する')
+    await expect(page.getByRole('heading', { name: '質問' })).toBeVisible({ timeout: 60_000 })
+    await page.screenshot({ path: shot('work-question-desktop.png') })
+    await page.getByRole('checkbox').first().check()
+    await page.getByRole('button', { name: '回答する' }).click()
+    await expect(
+      page
+        .getByRole('heading', { name: '検索精度に絞る方針を確認する', level: 2 })
+        .locator('..')
+        .getByText(/完了/),
+    ).toBeVisible({ timeout: 60_000 })
+
+    await phone.goto(`/workspaces/${workspaceId}?work=${firstWork}`)
+    const drawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
+    await expect(drawer).toBeVisible({ timeout: 60_000 })
+    await expect(
+      drawer.getByRole('heading', { name: '長文要約と検索精度の比較', level: 2 }),
+    ).toBeVisible({ timeout: 60_000 })
+    await phone.screenshot({ path: shot('work-detail-phone.png') })
+    await drawer.getByRole('button', { name: '会話へ戻る' }).click()
+    await expect(drawer).not.toBeVisible({ timeout: 30_000 })
+    await expect(phone).not.toHaveURL(/\?work=/)
+    await expect(phone.getByText('長文要約と検索精度の比較').first()).toBeVisible({
+      timeout: 30_000,
+    })
+    await phone.screenshot({ path: shot('work-return-phone.png') })
+    await fakeControl({ reset: true }).catch(() => {})
+  })
 })

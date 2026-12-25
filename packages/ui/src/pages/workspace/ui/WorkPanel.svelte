@@ -81,6 +81,12 @@
   const operatorMessages = $derived(
     room.messages.filter((message) => message.actor.kind === 'operator'),
   )
+  const activeMembers = $derived(
+    (room.workspace?.members ?? []).filter((member) => {
+      const agent = agents.find((item) => item.agentId === member.agentId)
+      return agent?.kind === 'working' && agent.status === 'active'
+    }),
+  )
   let busy = $state(false)
   let error = $state<string | undefined>()
   let followDrafts = $state<Record<string, string>>({})
@@ -127,9 +133,8 @@
   watch(
     () => room.workEpoch,
     (epoch) => {
-      if (epoch >= 0) {
-        void onworksrefresh()
-        if (detailQuery !== undefined) void detailQuery.refresh()
+      if (epoch >= 0 && detailQuery !== undefined) {
+        void detailQuery.refresh().catch(() => undefined)
       }
     },
   )
@@ -137,7 +142,7 @@
     const message = operatorMessages.find((item) => item.messageId === messageId)
     if (message === undefined) return
     startSourceId = messageId
-    startMemberId = room.workspace?.members[0]?.agentId ?? ''
+    startMemberId = activeMembers[0]?.agentId ?? ''
     startTitle = defaultTitle(message)
     startContext = ''
     startTools = []
@@ -293,7 +298,7 @@
   </li>
 {/snippet}
 
-<div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+<div class="flex min-h-0 flex-1 flex-col gap-4">
   {#if selectedId !== undefined}
     <div class="flex items-center justify-between gap-2">
       <Button variant="ghost" size="sm" class="rounded-full" onclick={closeDetail}>
@@ -315,7 +320,9 @@
           </div>
         </div>
         {#if detail.context}
-          <p class="text-sm whitespace-pre-wrap text-muted-foreground">{detail.context}</p>
+          <p class="text-sm wrap-break-word whitespace-pre-wrap text-muted-foreground">
+            {detail.context}
+          </p>
         {/if}
         {#if detail.error}
           <p class="text-sm text-destructive">{formatFailureReason(detail.error)}</p>
@@ -536,25 +543,24 @@
             <Button
               size="sm"
               disabled={busy || followText.trim() === ''}
-              onclick={() =>
-                void run(
-                  `followup:${workspaceId}:${detail.workId}:${followText.trim()}`,
-                  async (requestId) => {
-                    await followUpWork({
-                      workspaceId,
-                      workId: detail.workId,
-                      requestId,
-                      content: followText.trim(),
-                      mode: 'followUp',
-                    })
-                    if (detail !== undefined) {
-                      const next = { ...followDrafts }
-                      delete next[detail.workId]
-                      followDrafts = next
-                    }
-                  },
-                )
-              }
+              onclick={() => {
+                const workId = detail.workId
+                const content = followText.trim()
+                void run(`followup:${workspaceId}:${workId}:${content}`, async (requestId) => {
+                  await followUpWork({
+                    workspaceId,
+                    workId,
+                    requestId,
+                    content,
+                    mode: 'followUp',
+                  })
+                  if (followDrafts[workId] === content) {
+                    const next = { ...followDrafts }
+                    delete next[workId]
+                    followDrafts = next
+                  }
+                })
+              }}
             >
               追加で指示
             </Button>
@@ -562,25 +568,24 @@
               size="sm"
               variant="secondary"
               disabled={busy || followText.trim() === ''}
-              onclick={() =>
-                void run(
-                  `steer:${workspaceId}:${detail.workId}:${followText.trim()}`,
-                  async (requestId) => {
-                    await followUpWork({
-                      workspaceId,
-                      workId: detail.workId,
-                      requestId,
-                      content: followText.trim(),
-                      mode: 'steer',
-                    })
-                    if (detail !== undefined) {
-                      const next = { ...followDrafts }
-                      delete next[detail.workId]
-                      followDrafts = next
-                    }
-                  },
-                )
-              }
+              onclick={() => {
+                const workId = detail.workId
+                const content = followText.trim()
+                void run(`steer:${workspaceId}:${workId}:${content}`, async (requestId) => {
+                  await followUpWork({
+                    workspaceId,
+                    workId,
+                    requestId,
+                    content,
+                    mode: 'steer',
+                  })
+                  if (followDrafts[workId] === content) {
+                    const next = { ...followDrafts }
+                    delete next[workId]
+                    followDrafts = next
+                  }
+                })
+              }}
             >
               方針を変更
             </Button>
@@ -595,7 +600,7 @@
         {/if}
         {#each detail.history as item, index (index)}
           <p
-            class={`rounded-lg bg-muted/40 p-2 text-xs whitespace-pre-wrap${item.role === 'user' ? ' text-end' : ''}`}
+            class={`rounded-lg bg-muted/40 p-2 text-sm whitespace-pre-wrap${item.role === 'user' ? ' text-end' : ''}`}
           >
             <span class="block text-xs text-muted-foreground">
               {item.role === 'user' ? '依頼者' : '担当者'}
@@ -604,7 +609,7 @@
           </p>
         {/each}
       </section>
-      <div class="flex flex-wrap gap-2 text-xs">
+      <div class="flex flex-wrap gap-3 pb-2 text-xs">
         {#if detail.sourceMessageId}
           <a
             class="underline"
@@ -647,7 +652,7 @@
         disabled={room.workspace?.status !== 'active'}
         onclick={() => {
           startSourceId = operatorMessages.at(-1)?.messageId ?? ''
-          startMemberId = room.workspace?.members[0]?.agentId ?? ''
+          startMemberId = activeMembers[0]?.agentId ?? ''
           startTitle = defaultTitle(operatorMessages.at(-1))
           startContext = ''
           startTools = []
@@ -714,7 +719,7 @@
             class="h-9 rounded-md border bg-background px-2"
             bind:value={startMemberId}
           >
-            {#each room.workspace?.members ?? [] as member (member.agentId)}
+            {#each activeMembers as member (member.agentId)}
               <option value={member.agentId}>{member.displayName}</option>
             {/each}
           </select>
