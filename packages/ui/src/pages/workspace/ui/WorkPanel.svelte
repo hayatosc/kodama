@@ -419,7 +419,9 @@
               <p class="text-xs text-muted-foreground">許可する操作: {toolLabel(call.toolName)}</p>
             {/if}
             {#if call.target && call.target !== call.toolName}
-              <p class="text-xs text-muted-foreground">対象: {call.target}</p>
+              <p class="text-xs text-muted-foreground">
+                対象: {call.target.replace(/^filename:\s*/, '')}
+              </p>
             {/if}
             {#if call.reason}
               <p class="text-xs text-muted-foreground">理由: {approvalReason(call.reason)}</p>
