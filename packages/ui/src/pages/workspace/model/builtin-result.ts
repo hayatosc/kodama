@@ -39,6 +39,13 @@ const WEB_FAILURE_WORDS = new Map([
   ['aborted', '途中で停止しました。'],
 ])
 
+const OFFICE_WORDS = new Map([
+  ['legacy_office', '古い形式か、パスワードのかかった Office ファイルのため開けませんでした'],
+  ['unreadable_office', 'Office ファイルを読み取れませんでした。壊れている可能性があります'],
+  ['office_too_large', 'Office ファイルが大きすぎるため開けませんでした'],
+  ['office_without_text', '文字を取り出せない Office ファイルです。画像や図だけの可能性があります'],
+])
+
 const APPROVAL_WORDS = new Map([
   ['pending', '承認待ち'],
   ['approved', '承認済み'],
@@ -146,7 +153,7 @@ function artifactText(value: Fields): string {
           ? 'PDF を読み取れませんでした。壊れているか、パスワードが必要です'
           : content.status === 'pdf_timeout'
             ? 'PDF の処理が重すぎて、最後まで読めませんでした'
-            : '文章として表示できないファイルです',
+            : (OFFICE_WORDS.get(text(content.status)) ?? '文章として表示できないファイルです'),
     content.truncated === true && '（続きを省略しました）',
   ])
 }

@@ -1,0 +1,303 @@
+import { inflateRawSync } from 'node:zlib'
+
+const MAX_COLUMNS = 256
+const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }
+const DATE_FORMATS = [
+  [14, 22],
+  [27, 36],
+  [45, 47],
+  [50, 58],
+]
+
+export default {
+  async fetch(request) {
+    const { searchParams } = new URL(request.url)
+    const limits = { bytes: Number(searchParams.get('bytes')) }
+    const budget = { inflated: Number(searchParams.get('inflated')) }
+    const data = Buffer.from(await request.arrayBuffer())
+    let parts
+    let kind
+    try {
+      const files = archive(data, budget)
+      if (files.has('word/document.xml')) [kind, parts] = ['document', documentText(files)]
+      else if (files.has('xl/workbook.xml')) [kind, parts] = ['workbook', workbookText(files)]
+      else if (files.has('ppt/presentation.xml')) [kind, parts] = ['slides', slidesText(files)]
+      else return Response.json({ text: '', complete: true })
+      return Response.json({ ...collect(parts, limits.bytes), kind })
+    } catch (error) {
+      return new Response(null, { status: error?.code === 'ERR_BUFFER_TOO_LARGE' ? 413 : 422 })
+    }
+  },
+}
+
+function collect(parts, limit) {
+  const text = []
+  let size = 0
+  for (const part of parts) {
+    if (size > limit) return { text: text.join(''), complete: false }
+    text.push(part)
+    size += Buffer.byteLength(part)
+  }
+  return { text: text.join(''), complete: true }
+}
+
+function archive(data, budget) {
+  let end = data.length - 22
+  while (end >= 0 && data.readUInt32LE(end) !== 0x06054b50) end--
+  if (end < 0) throw new Error('not_a_zip')
+  const entries = new Map()
+  let at = data.readUInt32LE(end + 16)
+  for (let left = data.readUInt16LE(end + 10); left > 0; left--) {
+    if (data.readUInt32LE(at) !== 0x02014b50) throw new Error('damaged_zip')
+    const nameEnd = at + 46 + data.readUInt16LE(at + 28)
+    entries.set(data.toString('utf8', at + 46, nameEnd), {
+      method: data.readUInt16LE(at + 10),
+      size: data.readUInt32LE(at + 20),
+      start: data.readUInt32LE(at + 42),
+    })
+    at = nameEnd + data.readUInt16LE(at + 30) + data.readUInt16LE(at + 32)
+  }
+  return {
+    has: (name) => entries.has(name),
+    read(name) {
+      const entry = entries.get(name)
+      if (!entry) return ''
+      const { method, size, start } = entry
+      const from = start + 30 + data.readUInt16LE(start + 26) + data.readUInt16LE(start + 28)
+      const packed = data.subarray(from, from + size)
+      const bytes =
+        method === 0 ? packed : inflateRawSync(packed, { maxOutputLength: budget.inflated })
+      budget.inflated = Math.max(1, budget.inflated - bytes.length)
+      return bytes.toString('utf8')
+    },
+  }
+}
+
+function unescape(text) {
+  return text.replaceAll(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (whole, hex, decimal, name) => {
+    if (name) return ENTITIES[name] ?? whole
+    return String.fromCodePoint(hex ? parseInt(hex, 16) : Number(decimal))
+  })
+}
+
+function* tokens(xml) {
+  for (const [, close, name, attributes, empty, text] of xml.matchAll(
+    /<(\/?)(?:[\w.-]+:)?([\w.-]+)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>|([^<]+)/g,
+  )) {
+    if (text === undefined) yield { name, open: !close, close: Boolean(close || empty), attributes }
+    else yield { text: unescape(text) }
+  }
+}
+
+function attribute(attributes, name) {
+  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(attributes)
+  return match ? unescape(match[1] ?? match[2]) : undefined
+}
+
+function elements(xml, wanted) {
+  const found = []
+  for (const token of tokens(xml))
+    if (token.open && token.name === wanted) found.push(token.attributes)
+  return found
+}
+
+function relations(files, part) {
+  const [, folder, file] = /^(.*\/)([^/]+)$/.exec(part)
+  return new Map(
+    elements(files.read(`${folder}_rels/${file}.rels`), 'Relationship').map((attributes) => [
+      attribute(attributes, 'Id'),
+      {
+        type: attribute(attributes, 'Type') ?? '',
+        target: new URL(attribute(attributes, 'Target') ?? '', `file:///${folder}`).pathname.slice(
+          1,
+        ),
+      },
+    ]),
+  )
+}
+
+/** Paragraphs as lines and table rows as tab-separated lines. */
+function* paragraphs(xml) {
+  let line = ''
+  let reading = false
+  let skipped = 0
+  let cells = 0
+  for (const token of tokens(xml)) {
+    if (token.name === 'Fallback') skipped += token.open ? (token.close ? 0 : 1) : -1
+    if (skipped > 0) continue
+    if (token.text !== undefined) {
+      if (reading) line += token.text
+      continue
+    }
+    if (token.name === 't') reading = token.open && !token.close
+    else if (token.name === 'tab' && token.open && !token.attributes.includes('val=')) line += '\t'
+    else if ((token.name === 'br' || token.name === 'cr') && token.open) line += cells ? ' ' : '\n'
+    else if (token.name === 'tc') {
+      cells += token.open ? 1 : -1
+      if (token.close) line = `${line.trimEnd()}\t`
+    } else if (token.name === 'tr' && token.close) {
+      yield `${line.trimEnd()}\n`
+      line = ''
+    } else if (token.name === 'p' && token.close) {
+      if (cells) line += ' '
+      else {
+        yield `${line}\n`
+        line = ''
+      }
+    }
+  }
+}
+
+function* documentText(files) {
+  yield* paragraphs(files.read('word/document.xml'))
+  for (const [part, title] of [
+    ['word/footnotes.xml', 'Footnotes'],
+    ['word/comments.xml', 'Comments'],
+  ]) {
+    const notes = [...paragraphs(files.read(part))].filter((note) => note.trim())
+    if (notes.length > 0) yield `\n[${title}]\n${notes.join('')}`
+  }
+}
+
+function* slidesText(files) {
+  const slides = relations(files, 'ppt/presentation.xml')
+  let number = 0
+  for (const attributes of elements(files.read('ppt/presentation.xml'), 'sldId')) {
+    const slide = slides.get(attribute(attributes, '[\\w.-]+:id'))
+    if (!slide) continue
+    const xml = files.read(slide.target)
+    const hidden = /<(?:[\w.-]+:)?sld\s[^>]*\bshow="0"/.test(xml) ? ', hidden' : ''
+    yield `[Slide ${++number}${hidden}]\n`
+    for (const line of paragraphs(xml)) if (line.trim()) yield line
+    for (const { type, target } of relations(files, slide.target).values()) {
+      if (!type.endsWith('/notesSlide')) continue
+      const notes = [...paragraphs(files.read(target))].filter((line) => line.trim())
+      if (notes.length > 0) yield `[Notes]\n${notes.join('')}`
+    }
+    yield '\n'
+  }
+}
+
+function sharedStrings(xml) {
+  const strings = []
+  let text = ''
+  let reading = false
+  let phonetic = false
+  for (const token of tokens(xml)) {
+    if (token.text !== undefined) text += reading && !phonetic ? token.text : ''
+    else if (token.name === 'rPh') phonetic = !token.close
+    else if (token.name === 't') reading = !token.close
+    else if (token.name === 'si' && token.close) {
+      strings.push(text)
+      text = ''
+    }
+  }
+  return strings
+}
+
+function dateStyles(xml) {
+  const custom = new Map(
+    elements(xml, 'numFmt').map((attributes) => [
+      Number(attribute(attributes, 'numFmtId')),
+      attribute(attributes, 'formatCode') ?? '',
+    ]),
+  )
+  const isDate = (id) => {
+    const code = custom.get(id)
+    if (code === undefined) return DATE_FORMATS.some(([from, to]) => id >= from && id <= to)
+    return /[ymdhs]/i.test(
+      code.replaceAll(
+        /"[^"]*"|\\.|\[(?:\$[^\]]*|black|blue|cyan|green|magenta|red|white|yellow)\]|general/gi,
+        '',
+      ),
+    )
+  }
+  const formats = /<(?:[\w.-]+:)?cellXfs[\s\S]*?<\/(?:[\w.-]+:)?cellXfs>/.exec(xml)?.[0] ?? ''
+  return elements(formats, 'xf').map((attributes) =>
+    isDate(Number(attribute(attributes, 'numFmtId'))),
+  )
+}
+
+function dateText(serial, since1904) {
+  if (!Number.isFinite(serial) || serial < 0) return undefined
+  const days = since1904 ? serial + 1462 : serial < 60 ? serial + 1 : serial
+  const time = Math.round(days * 86_400) * 1000
+  const date = new Date(Date.UTC(1899, 11, 30) + time)
+  if (Number.isNaN(date.getTime())) return undefined
+  const [day, clock] = date.toISOString().split('T')
+  const hours = clock.slice(0, clock.startsWith(':00', 5) ? 5 : 8)
+  if (serial < 1 && !since1904) return hours
+  return time % 86_400_000 === 0 ? day : `${day} ${hours}`
+}
+
+function columnOf(reference) {
+  let column = 0
+  for (const letter of /^[A-Z]*/.exec(reference)[0])
+    column = column * 26 + letter.charCodeAt(0) - 64
+  return column - 1
+}
+
+function* workbookText(files) {
+  const workbook = files.read('xl/workbook.xml')
+  const targets = relations(files, 'xl/workbook.xml')
+  const strings = sharedStrings(files.read('xl/sharedStrings.xml'))
+  const dates = dateStyles(files.read('xl/styles.xml'))
+  const [properties = ''] = elements(workbook, 'workbookPr')
+  const since1904 = ['1', 'true'].includes(attribute(properties, 'date1904'))
+  for (const attributes of elements(workbook, 'sheet')) {
+    const sheet = targets.get(attribute(attributes, '[\\w.-]+:id'))
+    if (!sheet?.type.endsWith('/worksheet')) continue
+    const hidden = (attribute(attributes, 'state') ?? 'visible') === 'visible' ? '' : ', hidden'
+    yield `[Sheet ${JSON.stringify(attribute(attributes, 'name') ?? '')}${hidden}; each line is a row number and its cells from column A]\n`
+    yield* sheetRows(files.read(sheet.target), strings, dates, since1904)
+    yield '\n'
+  }
+}
+
+function* sheetRows(xml, strings, dates, since1904) {
+  let number = 0
+  let cells = []
+  let cell
+  let part
+  let phonetic = false
+  for (const token of tokens(xml)) {
+    if (token.text !== undefined) {
+      if (cell && part && !phonetic) cell[part] += token.text
+    } else if (token.name === 'row') {
+      if (token.open) {
+        number = Number(attribute(token.attributes, 'r') ?? number + 1)
+        cells = []
+      }
+      if (token.close && cells.some(Boolean))
+        yield `${number}\t${Array.from(cells, (value) => value ?? '').join('\t')}\n`
+    } else if (token.name === 'c') {
+      if (token.open) {
+        const reference = attribute(token.attributes, 'r')
+        cell = {
+          column: reference ? columnOf(reference) : cells.length,
+          type: attribute(token.attributes, 't'),
+          style: Number(attribute(token.attributes, 's') ?? 0),
+          v: '',
+          f: '',
+          t: '',
+        }
+      }
+      if (token.close) {
+        const text = cellText(cell, strings, dates, since1904).replaceAll(/\s+/g, ' ')
+        if (text && cell.column < MAX_COLUMNS) cells[cell.column] = text
+        cell = undefined
+      }
+    } else if (token.name === 'rPh') phonetic = !token.close
+    else if (['v', 'f', 't'].includes(token.name)) part = token.close ? undefined : token.name
+  }
+}
+
+function cellText({ type, style, v, f, t }, strings, dates, since1904) {
+  if (type === 's') return strings[Number(v)] ?? ''
+  if (type === 'inlineStr') return t
+  if (type === 'b') return v === '1' ? 'TRUE' : 'FALSE'
+  if (v === '') return f ? `=${f}` : ''
+  if (type === undefined || type === 'n')
+    return (dates[style] && dateText(Number(v), since1904)) || v
+  return v
+}

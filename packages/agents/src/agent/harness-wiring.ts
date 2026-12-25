@@ -20,7 +20,7 @@ import { memoryDb } from '../memory/store/db.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import type { AgentSettings } from '../protocol.ts'
 import { statusTools } from '../tools/status.ts'
-import { readArtifactFile } from '../tools/artifacts.ts'
+import { fileReaders, readArtifactFile } from '../tools/artifacts.ts'
 import { createPdfReader, createScanReader } from '../tools/pdf/read.ts'
 import type { createCodeExecutor } from '../tools/code/execute.ts'
 import type { ContactAgent } from '../tools/contact.ts'
@@ -309,7 +309,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       if ('text' in result) return result
       const text = await readArtifactFile(
         result,
-        createPdfReader(deps.env.CODE_LOADER, deps.agentId()),
+        fileReaders(deps.env.CODE_LOADER, deps.agentId()),
         call.operation === 'read' ? call.offset : undefined,
         signal,
       )

@@ -1,4 +1,5 @@
 import { attachFiles } from './runtime/attachments.ts'
+import { fileReaders, fileText } from '../tools/artifacts.ts'
 import { createCodeExecutor } from '../tools/code/execute.ts'
 import {
   cleanupArtifacts,
@@ -8,7 +9,7 @@ import {
   rearmArtifacts,
   uploadArtifact,
 } from './artifacts.service.ts'
-import type { ArtifactUpload } from '../contracts.ts'
+import { type ArtifactUpload, MAX_ARTIFACT_BYTES } from '../contracts.ts'
 import { createWebState } from '../tools/web/execute.ts'
 import { reconcileOwnerUrls, submitOwnerInput } from './owner-urls.service.ts'
 import type { MemoryJob } from '../memory/jobs.ts'
@@ -255,6 +256,15 @@ export class Agent extends DurableObject<AgentEnv> {
     super(ctx, env)
     this.#executeCode = createCodeExecutor(env.CODE_LOADER, this.#agentId(), {
       read: (id) => this.downloadArtifact(id),
+      text: async (file, signal) => {
+        const read = await fileText(
+          file,
+          fileReaders(env.CODE_LOADER, this.#agentId()),
+          MAX_ARTIFACT_BYTES,
+          signal,
+        )
+        return 'text' in read && read.complete ? read.text : undefined
+      },
       write: (file) => this.uploadArtifact(file),
       remove: (id) => this.deleteArtifact(id),
     })

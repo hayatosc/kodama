@@ -15,6 +15,9 @@ function fileStore(inputs: ArtifactUpload[] = []) {
       if (!file) throw new Error('artifact_unavailable')
       return file
     }),
+    text: vi.fn(async (file: ArtifactUpload) =>
+      file.mediaType === 'text/csv' ? new TextDecoder().decode(file.bytes) : undefined,
+    ),
     write: vi.fn(async (file: ArtifactUpload) => {
       outputs.push(file)
       return {
@@ -865,3 +868,26 @@ it.skipIf(!inject('codeNpmSmoke'))(
   },
   180_000,
 )
+
+describe('results of runs with files', () => {
+  const csv = {
+    filename: 'sales.csv',
+    mediaType: 'text/csv',
+    bytes: new TextEncoder().encode('a,1\nb,2'),
+  }
+
+  it.each([
+    ['a plain object', '({ total: files[0].text.length })', { total: 7 }],
+    ['values beside a result', '({ result: 1, difference: 2 })', { result: 1, difference: 2 }],
+    ['a number', 'files.length', 1],
+    ['nothing', 'undefined', null],
+    ['a wrapped value', '({ result: files[0].filename })', 'sales.csv'],
+  ])('keeps %s', async (_, expression, result) => {
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), fileStore([csv]))
+    const output = await execute(
+      { code: `export default (input, files) => ${expression}`, files: ['input0'] },
+      allow,
+    )
+    expect(JSON.parse(output)).toEqual({ result, files: [] })
+  })
+})

@@ -1,15 +1,14 @@
 import unpdf from 'unpdf?raw'
 import pdfjs from 'unpdf/pdfjs?raw'
 import * as v from 'valibot'
-import { deadline } from '../../lib/deadline.ts'
 import decoders from '../../../node_modules/unpdf/dist/pdfjs-decoders-workerd.mjs?raw'
 import jbig2 from '../../../node_modules/unpdf/dist/pdfjs-jbig2_nowasm_fallback.mjs?raw'
 import decoderLoader from '../../../node_modules/unpdf/dist/pdfjs-loader.mjs?raw'
 import openjpeg from '../../../node_modules/unpdf/dist/pdfjs-openjpeg_nowasm_fallback.mjs?raw'
+import { type IsolateLoader, READ_MS, readInIsolate } from '../read-isolate.ts'
 import isolate from './isolate.js?raw'
 
 const SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d]
-const READ_MS = 20_000
 export const MAX_PDF_PAGES = 1_000
 export const MAX_PAGE_CHARACTERS = 200_000
 export const MAX_SCANS = 8
@@ -36,8 +35,6 @@ export type ReadPdf = (
 export function isPdf(bytes: Uint8Array): boolean {
   return SIGNATURE.every((byte, index) => bytes[index] === byte)
 }
-
-type IsolateLoader = Pick<WorkerLoader, 'get'>
 
 export function createPdfReader(loader: IsolateLoader, agentId: string): ReadPdf {
   return async (bytes, minimumBytes, parent) =>
@@ -75,27 +72,20 @@ async function inIsolate(
   parent: AbortSignal | undefined,
   limits: Record<string, number>,
 ): Promise<unknown> {
-  using budget = deadline(READ_MS, parent)
-  budget.signal.throwIfAborted()
-  const query = new URLSearchParams(
-    Object.entries(limits).map(([name, limit]) => [name, String(limit)]),
-  )
   try {
-    const response = await loader
-      .get(`read-pdf:${agentId}`, workerCode)
-      .getEntrypoint()
-      .fetch(`https://pdf.invalid/${operation}?${query.toString()}`, {
-        method: 'POST',
-        body: new Uint8Array(bytes),
-        signal: budget.signal,
-      })
-    if (response.status === 422) throw new Error('unreadable_pdf')
-    if (!response.ok) throw new Error(`pdf_isolate_failed: HTTP ${response.status}`)
-    return await response.json()
+    return await readInIsolate(
+      loader,
+      `read-pdf:${agentId}`,
+      workerCode,
+      operation,
+      bytes,
+      limits,
+      parent,
+    )
   } catch (error) {
     parent?.throwIfAborted()
-    if (error instanceof Error && error.message === 'unreadable_pdf') throw error
-    throw new Error('pdf_timeout', { cause: error })
+    const unreadable = error instanceof Error && error.message === 'unreadable'
+    throw new Error(unreadable ? 'unreadable_pdf' : 'pdf_timeout', { cause: error })
   }
 }
 
