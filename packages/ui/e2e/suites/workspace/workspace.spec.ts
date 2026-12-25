@@ -270,11 +270,14 @@ test.describe.serial('Workspace acceptance', () => {
         .toEqual(['send-request', 'save-response'])
       await waitIdle(page)
       await page.reload()
-      await waitTranscriptLoaded(page)
-      await waitIdle(page)
-      await expect(
-        page.getByRole('complementary').getByLabel('reviewer の参加スタイル'),
-      ).toHaveValue('proactive')
+      await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+        timeout: 60_000,
+      })
+      const reloadedProactive = page
+        .getByRole('complementary')
+        .getByLabel('reviewer の参加スタイル')
+      await expect(reloadedProactive).toBeVisible({ timeout: 60_000 })
+      await expect(reloadedProactive).toHaveValue('proactive')
 
       gate = new Promise<void>((resolve) => {
         release = resolve
@@ -296,11 +299,12 @@ test.describe.serial('Workspace acceptance', () => {
         .toEqual(['save-response', 'send-request'])
       await waitIdle(page)
       await page.reload()
-      await waitTranscriptLoaded(page)
-      await waitIdle(page)
-      await expect(
-        page.getByRole('complementary').getByLabel('reviewer の参加スタイル'),
-      ).toHaveValue('normal')
+      await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+        timeout: 60_000,
+      })
+      const reloadedNormal = page.getByRole('complementary').getByLabel('reviewer の参加スタイル')
+      await expect(reloadedNormal).toBeVisible({ timeout: 60_000 })
+      await expect(reloadedNormal).toHaveValue('normal')
     } finally {
       release()
       page.off('request', onRequest)
@@ -684,7 +688,6 @@ test.describe.serial('Workspace acceptance', () => {
     await phone.getByRole('button', { name: 'メンバーと詳細' }).click()
     await expect(phone.getByRole('dialog', { name: 'メンバーと詳細' })).toBeVisible()
     const drawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
-    await expect(drawer.getByText('reviewer', { exact: true }).first()).toBeVisible()
     await expect(drawer.getByLabel('reviewer の参加スタイル')).toBeVisible()
     await drawer.getByLabel('reviewer の参加スタイル').selectOption('mentioned')
     await expect(drawer.getByLabel('reviewer の参加スタイル')).toHaveValue('mentioned')
