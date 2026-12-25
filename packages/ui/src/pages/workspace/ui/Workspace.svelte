@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { browser } from '$app/env'
   import ArrowDown from '@lucide/svelte/icons/arrow-down'
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
   import Info from '@lucide/svelte/icons/info'
@@ -241,13 +242,18 @@
   bind:this={root}
   data-slot="workspace"
   onfocusin={rememberPane}
-  class={cn('relative flex h-dvh overflow-hidden bg-background safe-frame', className)}
+  class={cn(
+    'relative flex h-dvh overflow-hidden bg-background safe-frame',
+    // The server does not know the reader's time zone.
+    !browser && '[&_[data-slot=activity-feed]_h4]:invisible **:[time]:invisible',
+    className,
+  )}
 >
   {#if !phone.current || pane === 'list'}
     <div
       bind:this={list}
       role={phone.current ? 'main' : undefined}
-      class="flex min-w-0 flex-1 lg:flex-none"
+      class={cn('flex min-w-0 flex-1 lg:flex-none', pane === 'conversation' && 'max-lg:hidden')}
     >
       <Sidebar
         bind:view={sidebarView}
@@ -272,7 +278,7 @@
     <main
       {@attach trackReading}
       aria-label={`${current.displayName} との会話`}
-      class="relative flex min-w-0 flex-1 flex-col"
+      class={cn('relative flex min-w-0 flex-1 flex-col', pane === 'list' && 'max-lg:hidden')}
     >
       <header class="flex h-14 shrink-0 items-center gap-2 border-b px-2 lg:px-5 xl:hidden">
         <Button

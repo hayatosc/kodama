@@ -39,6 +39,9 @@ for (const [name, viewport] of [
         }).toPass({ timeout: 30_000 })
         await expect(sent).toBeVisible()
         await expect(html.locator('[data-role="assistant"] p').last()).toBeInViewport()
+        await expect(html.getByRole('navigation', { name: 'エージェント' })).toBeVisible({
+          visible: name === 'desktop',
+        })
       }
     } finally {
       await context.close()
