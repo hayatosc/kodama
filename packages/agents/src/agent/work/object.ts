@@ -571,10 +571,20 @@ export class WorkObject extends Agent {
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     await this.submitWorkMessage(request.requestId, input.content, input.mode, input.data)
     this.ctx.storage.kv.put(`work:submitted:${request.requestId}`, true)
-    await this.env.AGENTS.getByName(workspaceObjectName(work.workspaceId)).workspaceInvalidateWork(
-      workId,
-    )
+    await this.#invalidateWork(work.workspaceId, workId)
     return (await getWork(this.#call().db, workId)) ?? next
+  }
+
+  async #invalidateWork(workspaceId: string, workId: string): Promise<void> {
+    try {
+      await this.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceInvalidateWork(
+        workId,
+      )
+      this.ctx.storage.kv.delete('work:invalidatePending')
+    } catch {
+      this.ctx.storage.kv.put('work:invalidatePending', true)
+      await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+    }
   }
 
   #nextCancelEpoch(): number {
@@ -905,6 +915,34 @@ export class WorkObject extends Agent {
       }
       clearOwnPending(true)
     }
+    const reconcileExpired = async () => {
+      const current = await getWork(db, workId)
+      if (
+        current === undefined ||
+        current.status === 'failed' ||
+        current.status === 'completed' ||
+        current.status === 'cancelled'
+      )
+        return
+      const remaining = (await this.deferredCalls()).filter(
+        (call) => call.state === 'pending' && call.expiresAt > Date.now(),
+      )
+      if (remaining.length === 0) {
+        await this.#transition(current, 'failed', undefined, 'work_deferred_expired')
+        return
+      }
+      const status =
+        current.status === 'waiting_input' || current.status === 'waiting_approval'
+          ? current.status
+          : remaining.some((call) => call.prompt?.kind === 'question')
+            ? 'waiting_input'
+            : 'waiting_approval'
+      if (current.status !== status) await this.#transition(current, status)
+      const expiry = remaining.reduce((min, call) => Math.min(min, call.expiresAt), Infinity)
+      if (Number.isFinite(expiry)) {
+        await setAlarmNoLaterThan(this.ctx.storage, 'recovery', expiry)
+      }
+    }
     if (work.status === 'cancelled' || work.status === 'completed') {
       await finishError('work_terminal')
       throw new Error('work_terminal')
@@ -935,15 +973,7 @@ export class WorkObject extends Agent {
           throw new Error('approval_expired')
         }
         await finishError('approval_expired')
-        const current = await getWork(db, workId)
-        if (
-          current !== undefined &&
-          current.status !== 'failed' &&
-          current.status !== 'completed' &&
-          current.status !== 'cancelled'
-        ) {
-          await this.#transition(current, 'failed', undefined, 'work_deferred_expired')
-        }
+        await reconcileExpired()
         throw new Error('approval_expired')
       }
       if (existing === undefined) throw new Error('approval_not_pending')
@@ -1017,21 +1047,37 @@ export class WorkObject extends Agent {
       await finishWorkOperation(db, workId, request.requestId, JSON.stringify({ error: message }))
       clearOwnPending()
       this.ctx.storage.kv.delete('work:resuming')
-      const current = await getWork(db, workId)
-      if (current !== undefined && current.status === 'running' && after?.state === 'pending') {
-        await this.#transition(
-          current,
-          work.status === 'waiting_input' ? 'waiting_input' : 'waiting_approval',
-        )
-      } else if (
-        current !== undefined &&
-        current.status !== 'failed' &&
-        current.status !== 'completed' &&
-        current.status !== 'cancelled'
-      ) {
-        await this.#transition(current, 'failed', undefined, 'work_deferred_expired')
+      if (message === 'approval_expired') {
+        await reconcileExpired()
+      } else {
+        const current = await getWork(db, workId)
+        if (current !== undefined && current.status === 'running' && after?.state === 'pending') {
+          await this.#transition(
+            current,
+            work.status === 'waiting_input' ? 'waiting_input' : 'waiting_approval',
+          )
+        } else if (
+          current !== undefined &&
+          current.status !== 'failed' &&
+          current.status !== 'completed' &&
+          current.status !== 'cancelled'
+        ) {
+          await this.#transition(current, 'failed', undefined, 'work_deferred_expired')
+        }
       }
       throw error
+    }
+    if (response.state === 'expired') {
+      await finishWorkOperation(
+        db,
+        workId,
+        request.requestId,
+        JSON.stringify({ error: 'approval_expired' }),
+      )
+      clearOwnPending(true)
+      this.ctx.storage.kv.delete('work:resuming')
+      await reconcileExpired()
+      throw new Error('approval_expired')
     }
     await finishWorkOperation(db, workId, request.requestId, JSON.stringify(response))
     clearOwnPending()
@@ -1064,9 +1110,7 @@ export class WorkObject extends Agent {
     const response = await queued
     const work = await getWork(this.#call().db, workId)
     if (work !== undefined) {
-      await this.env.AGENTS.getByName(
-        workspaceObjectName(work.workspaceId),
-      ).workspaceInvalidateWork(workId)
+      await this.#invalidateWork(work.workspaceId, workId)
     }
     return response
   }
@@ -1241,6 +1285,10 @@ export class WorkObject extends Agent {
     let work = await getWork(this.#call().db, workId)
     if (work === undefined) return
     await this.#link(work)
+    if (this.ctx.storage.kv.get<boolean>('work:invalidatePending') === true) {
+      await this.#invalidateWork(work.workspaceId, workId)
+      if (this.ctx.storage.kv.get<boolean>('work:invalidatePending') === true) return
+    }
     const pendingOps = await listPendingWorkOperations(this.#call().db, workId)
     const decisionOp = pendingOps.find((operation) => operation.action === 'resolve')
     if (decisionOp !== undefined) {
@@ -1266,7 +1314,29 @@ export class WorkObject extends Agent {
       }
       if (submission?.status !== 'done') {
         const local = await this.local()
-        const pendingCalls = (await this.deferredCalls()).filter((call) => call.state === 'pending')
+        const pendingCalls = (await this.deferredCalls()).filter(
+          (call) => call.state === 'pending' && call.expiresAt > Date.now(),
+        )
+        if (pendingCalls.length === 0) {
+          this.ctx.storage.kv.delete('work:resuming')
+          await this.#transition(work, 'failed', undefined, 'work_deferred_expired')
+          return
+        }
+        if (submission === undefined) {
+          this.ctx.storage.kv.delete('work:resuming')
+          const status =
+            work.status === 'waiting_input' || work.status === 'waiting_approval'
+              ? work.status
+              : pendingCalls.some((call) => call.prompt?.kind === 'question')
+                ? 'waiting_input'
+                : 'waiting_approval'
+          if (work.status !== status) await this.#transition(work, status)
+          const expiry = pendingCalls.reduce((min, call) => Math.min(min, call.expiresAt), Infinity)
+          if (Number.isFinite(expiry)) {
+            await setAlarmNoLaterThan(this.ctx.storage, 'recovery', expiry)
+          }
+          return
+        }
         const expiry = pendingCalls.reduce((min, call) => Math.min(min, call.expiresAt), Infinity)
         const inboxWake = nextInboxWake(local) ?? Infinity
         const wake = Math.min(expiry, inboxWake)

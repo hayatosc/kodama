@@ -7,7 +7,9 @@ import { isServiceRefusal } from '#shared/api/failure.js'
 import { MessageContent } from '#shared/config/message-limit.js'
 import { McpServerSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
+import { readSnapshot } from '#shared/server/events.server.js'
 import { applyEdit } from '../model/connect.js'
+import { openingTranscriptOf } from '../model/opening.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 
 const service = (): AgentServiceRpc => agentService()
@@ -39,8 +41,14 @@ const WorkspaceMemberIds = v.pipe(
 
 export const workspace = query(async () => {
   const rpc = service()
-  const agents = await rpc.listAgents()
-  const unread = Object.fromEntries(
+  const [agents, workspaces] = await Promise.all([rpc.listAgents(), rpc.listWorkspaces()])
+  return { agents, workspaces, operator: getRequestEvent().locals.operator }
+})
+
+export const unreadCounts = query(async (): Promise<Record<string, number | null>> => {
+  const { agents } = await workspace()
+  const rpc = service()
+  return Object.fromEntries(
     await Promise.all(
       agents
         .filter((agent) => agent.kind === 'working' && isReadable(agent.status))
@@ -53,8 +61,6 @@ export const workspace = query(async () => {
         }),
     ),
   )
-  const workspaces = await rpc.listWorkspaces()
-  return { agents, unread, workspaces, operator: getRequestEvent().locals.operator }
 })
 
 export const missingSeedProviders = query(async () => {
@@ -97,6 +103,10 @@ export const agentDetails = query(AgentId, async (agentId) => {
   return { config, mcpServers: servers.map(({ serverId, name }) => ({ serverId, name })) }
 })
 
+export const openingTranscript = query(AgentId, async (agentId) =>
+  openingTranscriptOf(await readSnapshot(await service().subscribe(agentId)), Date.now()),
+)
+
 export const memoryReports = query(() => service().memoryReports())
 
 export const agentOperations = query(AgentId, async (agentId) => {
@@ -116,7 +126,7 @@ export const agentOperations = query(AgentId, async (agentId) => {
 
 export const readNotifications = command(AgentId, async (agentId) => {
   await service().markAllNotificationsRead(agentId)
-  void workspace().refresh()
+  void unreadCounts().refresh()
   void agentOperations(agentId).refresh()
 })
 
