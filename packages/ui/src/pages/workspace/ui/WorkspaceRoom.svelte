@@ -164,7 +164,8 @@
     if (!desktop.current) detailsOpen = false
     const reportMessageId =
       file.sourceKind === 'work'
-        ? room.messages.find((message) => message.workId === file.sourceWorkId)?.messageId
+        ? (room.messages.find((message) => message.workId === file.sourceWorkId)?.messageId ??
+          works.find((work) => work.workId === file.sourceWorkId)?.reportMessageId)
         : undefined
     const targetMessageId = reportMessageId ?? file.sourceMessageId
     if (targetMessageId !== undefined) {
