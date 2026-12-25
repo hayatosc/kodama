@@ -821,6 +821,20 @@
               <span class="shrink-0 text-muted-foreground">{scheduleStates[schedule.state]}</span>
             </div>
             <p class="text-muted-foreground">
+              担当:
+              {room.workspace?.members.find((member) => member.agentId === schedule.assigneeAgentId)
+                ?.displayName ?? 'メンバー'}
+              ・{schedule.everySeconds === 60
+                ? '1分ごと'
+                : schedule.everySeconds === 3600
+                  ? '1時間ごと'
+                  : schedule.everySeconds === 21600
+                    ? '6時間ごと'
+                    : schedule.everySeconds === 86400
+                      ? '毎日'
+                      : '毎週'}
+            </p>
+            <p class="text-muted-foreground">
               次回: {scheduleDate(schedule.nextDue)}・{schedule.executions}/{schedule.maxExecutions}
               回
             </p>
@@ -904,10 +918,12 @@
         {/each}
       </section>
     {/if}
-    {#if works.length === 0}
+    {#if works.length === 0 && schedules.length === 0}
       <p class="text-sm text-muted-foreground">
         まだ作業はありません。本人の発言から作業を依頼できます。
       </p>
+    {:else if works.length === 0 && schedules.length > 0}
+      <p class="text-sm text-muted-foreground">まだ実行された作業はありません。</p>
     {/if}
     {#if needsAction.length > 0}
       <section class="flex flex-col gap-2">
@@ -1131,11 +1147,17 @@
                   ? '毎日'
                   : '毎週'}
             （初回
-            {startFirstOffsetMinutes === 60
-              ? '1時間後'
-              : startFirstOffsetMinutes === 1440
-                ? '明日'
-                : '1週間後'}、上限 {startMaxExecutions} 回）
+            {startFirstOffsetMinutes === 1
+              ? '1分後'
+              : startFirstOffsetMinutes === 60
+                ? '1時間後'
+                : startFirstOffsetMinutes === 1440
+                  ? '明日'
+                  : '1週間後'}
+            {startScheduledAt === undefined
+              ? ''
+              : `（${new Date(startScheduledAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`}
+            、上限 {startMaxExecutions} 回）
           </p>
         {/if}
         {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
