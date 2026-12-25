@@ -26,22 +26,8 @@ const WorkspaceMemberIds = v.pipe(
 
 export const workspace = query(async () => {
   const rpc = service()
-  const agents = await rpc.listAgents()
-  const unread = Object.fromEntries(
-    await Promise.all(
-      agents
-        .filter((agent) => agent.kind === 'working' && isReadable(agent.status))
-        .map(async (agent) => {
-          try {
-            return [agent.agentId, await rpc.unreadNotificationCount(agent.agentId)] as const
-          } catch {
-            return [agent.agentId, null] as const
-          }
-        }),
-    ),
-  )
-  const workspaces = await rpc.listWorkspaces()
-  return { agents, unread, workspaces, operator: getRequestEvent().locals.operator }
+  const [agents, workspaces] = await Promise.all([rpc.listAgents(), rpc.listWorkspaces()])
+  return { agents, workspaces, operator: getRequestEvent().locals.operator }
 })
 
 export const unreadCounts = query(async (): Promise<Record<string, number | null>> => {
