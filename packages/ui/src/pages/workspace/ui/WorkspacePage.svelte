@@ -24,14 +24,9 @@
   import { Sidebar } from '#widgets/agent-sidebar/index.js'
   import { createWorkspaceReads, type InitialReads } from '../api/initial-reads.js'
   import {
-    agentApprovals,
     agentDetails,
-    agentOperations,
     agentVersions,
-    memoryReports,
-    catalog,
     createFirstAgent,
-    missingSeedProviders,
     downloadArtifact,
     readNotifications,
     resolveApproval,
