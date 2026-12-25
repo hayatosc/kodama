@@ -85,12 +85,11 @@
     )
       return
     deepLinkLoading = true
+    followingLatest = false
     try {
-      let guard = 0
-      while (!messages.some((message) => message.messageId === target) && guard < 20) {
+      while (!messages.some((message) => message.messageId === target)) {
         const before = messages.length
         await room.loadOlder()
-        guard += 1
         if (messages.length === before) break
       }
       if (!messages.some((message) => message.messageId === target)) return
@@ -425,7 +424,8 @@
   let scrollBox: HTMLDivElement | null = $state(null)
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
-  let followingLatest = $state(true)
+  // svelte-ignore state_referenced_locally
+  let followingLatest = $state(targetMessageId === undefined)
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
   const hasAgentProse = $derived(
