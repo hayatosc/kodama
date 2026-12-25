@@ -26,6 +26,7 @@
     agentVersions,
     createFirstAgent,
     downloadArtifact,
+    earlierHistory,
     readNotifications,
     resolveApproval,
     saveSettings,
@@ -195,6 +196,18 @@
     () => tools.current?.mcpTools,
   )
   useMount(() => () => live.dispose())
+
+  let workspace = $state<ReturnType<typeof Workspace>>()
+
+  async function loadEarlier(): Promise<void> {
+    const agentId = currentAgentId
+    const before = agentId === undefined ? undefined : live.live(agentId).earlier
+    if (agentId === undefined || before === undefined) return
+    const page = await earlierHistory({ agentId, before })
+    const prepend = () => live.prepend(agentId, before, page)
+    if (workspace && agentId === currentAgentId) workspace.insertAbove(prepend)
+    else prepend()
+  }
 
   const opening = $derived(
     readable && readable === reads.openedAgentId ? reads.transcript.current : undefined,
@@ -617,6 +630,7 @@
   />
 {:else}
   <Workspace
+    bind:this={workspace}
     agents={agentsNow}
     {mainAgentId}
     account={{ name: known?.operator.email ?? '' }}
@@ -659,6 +673,7 @@
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
         onretry={(text, files) => void composerState.send(text, 'steer', files)}
+        onearlier={loadEarlier}
       />
       {#if reports?.error}
         <p role="alert">整理結果を読み込めませんでした。</p>

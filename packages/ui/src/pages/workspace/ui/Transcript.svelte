@@ -17,7 +17,7 @@
   import { ArtifactDialog, type LoadArtifact } from '#features/preview-artifact/index.js'
   import { ApprovalRequest, ChoiceRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
-  import { useTimeout, watch } from '#shared/lib/effects/index.js'
+  import { watch } from '#shared/lib/effects/index.js'
   import {
     formatToolDisplayName,
     mcpFailureWords,
@@ -44,6 +44,7 @@
   import type { OpeningTranscript } from '../model/opening.js'
   import type { AttachmentRef } from '@kodama/agents/events'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
+  import type { Attachment } from 'svelte/attachments'
 
   let {
     live,
@@ -59,6 +60,7 @@
     readOnly = false,
     onresolve,
     onretry,
+    onearlier,
   }: {
     live: AgentLive
     settled?: boolean
@@ -78,6 +80,7 @@
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
     onretry?: (text: string, attachments?: AttachmentRef[]) => void
+    onearlier?: () => Promise<void>
   } = $props()
 
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
@@ -120,27 +123,44 @@
     },
   )
 
-  const FORMATTED_AT_ONCE = 8
-  const FORMATTED_PER_STEP = 2
-  let formattedFrom = $state(Infinity)
-  const firstFormatted = $derived(
-    Math.min(formattedFrom, Math.max(0, items.length - FORMATTED_AT_ONCE)),
-  )
-  const unformatted = $derived(new Set(items.slice(0, firstFormatted).map((item) => item.key)))
-  useTimeout(
-    () => {
-      formattedFrom = Math.max(0, firstFormatted - FORMATTED_PER_STEP)
-    },
-    () =>
-      typeof Streamdown === 'function' && live.loaded && settled && formattedFrom > 0 ? 0 : null,
-  )
+  let earlierFailed = $state(false)
+
+  async function loadEarlier(): Promise<void> {
+    earlierFailed = false
+    try {
+      await onearlier?.()
+    } catch {
+      earlierFailed = true
+    }
+  }
+
+  function whenNear(_oldest: number): Attachment<HTMLElement> {
+    return (element) => {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return
+          observer.disconnect()
+          void loadEarlier()
+        },
+        { scrollMargin: '100%' },
+      )
+      observer.observe(element)
+      return () => observer.disconnect()
+    }
+  }
 
   let seenAgent = ''
   let seenMark = ''
+  let seenFrom = 0
   watch(
-    () => (live.loaded && settled ? { id: agentId, mark: replyMark } : undefined),
+    () =>
+      live.loaded && settled
+        ? { id: agentId, mark: replyMark, from: items[0]?.entryId ?? 0 }
+        : undefined,
     (next) => {
       if (!next) return
+      const known = seenFrom
+      seenFrom = next.from
       if (seenAgent !== next.id) {
         seenAgent = next.id
         seenMark = next.mark
@@ -150,7 +170,7 @@
       const previous = new Set(seenMark.split('\n'))
       seenMark = next.mark
       for (const item of items) {
-        if (item.kind !== 'assistant' || previous.has(item.key)) continue
+        if (item.kind !== 'assistant' || previous.has(item.key) || item.entryId < known) continue
         announce(replyAnnouncement(item.text))
       }
     },
@@ -255,7 +275,7 @@
     {#each trees as tree, index (index)}
       <ProseTree {tree} />
     {/each}
-  {:else if typeof Streamdown === 'function' && (key === undefined || !unformatted.has(key))}
+  {:else if typeof Streamdown === 'function'}
     <Streamdown {content} {streaming} />
   {:else}
     <p class="whitespace-pre-wrap">{content}</p>
@@ -274,6 +294,20 @@
       <Skeleton class="ms-auto h-10 w-2/5 rounded-3xl" />
       <Skeleton class="h-16 w-3/5 max-w-message rounded-2xl" />
       <Skeleton class="ms-auto h-10 w-1/3 rounded-3xl" />
+    </div>
+  {/if}
+  {#if onearlier && settled && live.earlier !== undefined}
+    <div class="flex h-9 shrink-0 items-center justify-center">
+      {#if earlierFailed}
+        <Button type="button" size="sm" variant="secondary" onclick={() => void loadEarlier()}>
+          <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+          以前のメッセージを再読み込み
+        </Button>
+      {:else}
+        <p class="text-sm text-muted-foreground" {@attach whenNear(live.earlier)}>
+          以前のメッセージを読み込んでいます
+        </p>
+      {/if}
     </div>
   {/if}
   {#each items.filter((item) => !approvalRows.hidden.has(item.key)) as item (item.key)}

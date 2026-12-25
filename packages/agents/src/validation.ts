@@ -63,6 +63,11 @@ export const NotificationQuerySchema = v.strictObject({
   limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)), 50),
 })
 
+export const HistoryQuerySchema = v.strictObject({
+  before: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)), 50),
+})
+
 export const ScheduledTaskQuerySchema = v.strictObject({
   state: v.optional(v.picklist(['open', 'active', 'paused', 'completed', 'cancelled', 'failed'])),
   cursor: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),

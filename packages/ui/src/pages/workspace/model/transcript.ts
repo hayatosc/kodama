@@ -4,7 +4,12 @@ import { isRecord } from '#shared/lib/record.js'
 import type { AgentIdentity, AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
 import type { DraftFile } from '#features/compose-message/index.js'
-import type { AgentEvent, DeferredCallView, MemoryReport } from '@kodama/agents/protocol'
+import type {
+  AgentEvent,
+  DeferredCallView,
+  HistoryPage,
+  MemoryReport,
+} from '@kodama/agents/protocol'
 
 type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
 type SnapshotEvent = Extract<AgentEvent, { type: 'snapshot' }>
@@ -44,6 +49,9 @@ export type AgentLive = {
   loaded: boolean
   items: (TurnItem & { entryId: number })[]
   headId?: number
+  /** The oldest entry held, while the conversation has earlier ones. */
+  earlier?: number
+  newestId?: number
   delivered?: number[]
   tools: Record<string, ToolProgress>
   draft: DraftBlock[] | undefined
@@ -306,9 +314,14 @@ function append(
   pending = false,
   observed = live.tools,
 ): AgentLive {
+  if (entry.id > (live.newestId ?? -1)) live = { ...live, newestId: entry.id }
   if (entry.head !== undefined) {
     if (live.headId === entry.id) return live
     const head = entry.head
+    if (live.earlier !== undefined && live.earlier <= head) {
+      const { earlier: _earlier, ...rest } = live
+      live = rest
+    }
     const items = live.items.filter((item) => item.entryId !== live.headId && item.entryId >= head)
     const calls = new Set(items.flatMap((item) => (item.kind === 'tool' ? [item.key] : [])))
     live = {
@@ -376,9 +389,64 @@ function append(
   }
 }
 
+function heldBefore(event: SnapshotEvent, previous: AgentLive): Partial<AgentLive> {
+  const first = event.entries[0]?.id
+  if (!event.earlier || first === undefined) return {}
+  // Entries are missing between the two when the snapshot starts after everything held.
+  if (previous.newestId === undefined || previous.newestId < first) return { earlier: first }
+  if (previous.earlier !== undefined && previous.earlier >= first) return { earlier: first }
+  const items = previous.items.filter(
+    (item) => item.entryId < first || item.entryId === previous.headId,
+  )
+  return {
+    items,
+    tools: Object.fromEntries(
+      items.flatMap((item) => {
+        const tool = previous.tools[item.key]
+        return tool?.state === 'done' || tool?.state === 'error' ? [[item.key, tool]] : []
+      }),
+    ),
+    ...(previous.headId === undefined ? {} : { headId: previous.headId }),
+    ...(previous.delivered === undefined ? {} : { delivered: previous.delivered }),
+    ...(previous.earlier === undefined ? {} : { earlier: previous.earlier }),
+  }
+}
+
+export function withEarlier(live: AgentLive, page: HistoryPage, at: number): AgentLive {
+  const { earlier: _earlier, ...held } = live
+  const first = page.entries[0]?.id
+  let older = emptyLive()
+  for (const entry of page.entries) older = append(older, entry, at)
+  const isHead = (item: AgentLive['items'][number]) => item.entryId === live.headId
+  const added = older.items.filter(
+    (item) => live.headId === undefined || item.entryId !== older.headId,
+  )
+  const headId = live.headId ?? older.headId
+  const delivered = [...new Set([...(older.delivered ?? []), ...(live.delivered ?? [])])]
+  return {
+    ...held,
+    items: [...live.items.filter(isHead), ...added, ...live.items.filter((item) => !isHead(item))],
+    tools: {
+      ...Object.fromEntries(
+        added.flatMap((item) =>
+          item.kind === 'tool'
+            ? [[item.key, { state: 'error' as const, result: '', durationMs: 0 }]]
+            : [],
+        ),
+      ),
+      ...older.tools,
+      ...live.tools,
+    },
+    ...(headId === undefined ? {} : { headId }),
+    ...(delivered.length ? { delivered } : {}),
+    ...(page.earlier && first !== undefined ? { earlier: first } : {}),
+  }
+}
+
 function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): AgentLive {
   let live: AgentLive = {
     ...emptyLive(),
+    ...heldBefore(event, previous),
     loaded: true,
     running: event.run !== undefined,
     inbox: event.inbox,
@@ -920,12 +988,8 @@ export type UserItem = { kind: string; key: string; text?: string; requestId?: s
 
 function matchSends(items: readonly UserItem[], echoes: readonly OptimisticSend[]) {
   const requests = new Set<string>()
-  const legacy: UserItem[] = []
-  for (const item of items) {
-    if (item.kind !== 'user') continue
-    if (item.requestId) requests.add(item.requestId)
-    else legacy.push(item)
-  }
+  const users = items.filter((item) => item.kind === 'user')
+  for (const item of users) if (item.requestId) requests.add(item.requestId)
   const landed = new Set<string>()
   const used = new Map<string, string[]>()
   for (const echo of echoes) {
@@ -935,10 +999,10 @@ function matchSends(items: readonly UserItem[], echoes: readonly OptimisticSend[
     }
     if (echo.attachments?.length) continue
     const keys = used.get(echo.text) ?? []
-    const match = legacy.find(
-      (item) =>
-        item.text === echo.text && !echo.seenKeys.includes(item.key) && !keys.includes(item.key),
-    )
+    const seen = users.findLastIndex((item) => echo.seenKeys.includes(item.key))
+    const match = users
+      .slice(seen + 1)
+      .find((item) => !item.requestId && item.text === echo.text && !keys.includes(item.key))
     if (!match) continue
     keys.push(match.key)
     used.set(echo.text, keys)

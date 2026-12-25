@@ -24,6 +24,7 @@ import {
 } from '@earendil-works/pi-durable'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { isRecord } from '../../lib/record.ts'
+import { withoutOrphanedResults } from './history.ts'
 import type {
   AgentCompactionStatus,
   AgentEvent,
@@ -135,7 +136,9 @@ function snapshotOf(view: ConversationView): SnapshotEvent {
   const generation = live.generation
   return {
     type: 'snapshot',
-    entries: view.entries,
+    ...(view.before === undefined
+      ? { entries: view.entries }
+      : { entries: withoutOrphanedResults(view.entries), earlier: true }),
     ...(live.run === undefined ? {} : { run: { inputs: live.run.inputs } }),
     ...(generation === undefined
       ? {}

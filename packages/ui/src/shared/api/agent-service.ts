@@ -27,6 +27,7 @@ import type {
   UsageQuery,
   UsageReport,
   DeferredCallView,
+  HistoryQuery,
   MemoryPage,
   MemoryReport,
   MemoryQuery,
@@ -54,6 +55,7 @@ export interface AgentServiceRpc {
   updateConfig(agentId: string, request: UpdateConfigRequest): Promise<ConfigWriteResult>
   catalog(): Promise<AgentCatalog>
   subscribe(agentId: string): Promise<ReadableStream<Uint8Array>>
+  earlierHistory(agentId: string, query: HistoryQuery): Promise<string>
   uploadArtifact(agentId: string, file: ArtifactUpload): Promise<ArtifactMetadata>
   downloadArtifact(
     agentId: string,

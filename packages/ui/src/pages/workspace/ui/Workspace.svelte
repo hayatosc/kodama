@@ -4,6 +4,7 @@
   import Info from '@lucide/svelte/icons/info'
   import Mail from '@lucide/svelte/icons/mail'
   import X from '@lucide/svelte/icons/x'
+  import { flushSync } from 'svelte'
   import { on } from 'svelte/events'
   import { createSubscriber, MediaQuery } from 'svelte/reactivity'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
@@ -179,6 +180,20 @@
       firstLayout.disconnect()
       observer.disconnect()
     }
+  }
+
+  export function insertAbove(insert: () => void): void {
+    const viewport = scroller
+    if (!viewport || followingLatest) {
+      insert()
+      return
+    }
+    const fromEnd = viewport.scrollHeight - viewport.scrollTop
+    // Browsers that anchor the scroll position would otherwise move it a second time.
+    viewport.style.overflowAnchor = 'none'
+    flushSync(insert)
+    viewport.scrollTop = viewport.scrollHeight - fromEnd
+    viewport.style.overflowAnchor = ''
   }
 
   function jumpToLatest(): void {

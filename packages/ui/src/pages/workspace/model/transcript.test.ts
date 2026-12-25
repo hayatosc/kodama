@@ -32,6 +32,7 @@ import {
   workingCue,
   type AgentLive,
   type OptimisticSend,
+  withEarlier,
   unplacedSends,
 } from './transcript.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
@@ -803,6 +804,61 @@ describe('workingCue', () => {
   })
 })
 
+describe('earlier history', () => {
+  const entries = [
+    userEntry(1, 'first'),
+    assistantEntry(2, [block.toolCall('old', 'read_file', {})]),
+    toolResultEntry(3, 'old', 'read_file', 'old result'),
+    userEntry(4, 'second'),
+    assistantEntry(5, [block.toolCall('new', 'read_file', {})]),
+    toolResultEntry(6, 'new', 'read_file', 'new result'),
+    userEntry(7, 'third'),
+  ]
+  const latest = (from: number, to = entries.length) =>
+    event.snapshot(entries.slice(from, to), { earlier: true })
+  const whole = play([event.snapshot(entries)])
+
+  test('adding every page gives what the whole conversation gives', () => {
+    const opened = play([latest(6)])
+    expect(opened.earlier).toBe(7)
+    const second = withEarlier(opened, { entries: entries.slice(3, 6), earlier: true }, 1000)
+    expect(second.earlier).toBe(4)
+    expect(withEarlier(second, { entries: entries.slice(0, 3) }, 1000)).toEqual(whole)
+  })
+
+  test('a reconnect keeps the pages already read and continues from the oldest', () => {
+    const read = withEarlier(
+      play([latest(4, 6)]),
+      { entries: entries.slice(3, 4), earlier: true },
+      1000,
+    )
+    const again = play([latest(5)], 2000, read)
+    expect(again.items.map((item) => item.entryId)).toEqual([4, 5, 7])
+    expect(again.earlier).toBe(4)
+    expect(Object.values(again.tools).map((tool) => tool.result)).toEqual(['new result'])
+  })
+
+  test('a reconnect that missed entries starts over instead of hiding the gap', () => {
+    const again = play([latest(6)], 2000, play([latest(1, 4)]))
+    expect(again.items.map((item) => item.entryId)).toEqual([7])
+    expect(again.earlier).toBe(7)
+  })
+
+  test('nothing earlier is left once a compaction covers the oldest entry held', () => {
+    const marker = { ...userEntry(8, ''), kind: 'pi.compaction', head: entries[4]?.id }
+    const live = play([latest(3), event.entry(marker)])
+    expect(live.earlier).toBeUndefined()
+    expect(live.items.map((item) => item.entryId)).toEqual([5, 7])
+    const partial = play([latest(6), event.entry(marker)])
+    expect(partial.earlier).toBe(7)
+    expect(
+      withEarlier(partial, { entries: entries.slice(4, 6) }, 1000).items.map(
+        (item) => item.entryId,
+      ),
+    ).toEqual([5, 7])
+  })
+})
+
 describe('pendingEchoes', () => {
   const echo = (text: string, seenKeys: string[], requestId = text): OptimisticSend => ({
     requestId,
@@ -825,6 +881,15 @@ describe('pendingEchoes', () => {
         [hello],
       ),
     ).toEqual([])
+  })
+
+  test('an older message added above does not settle a send with the same text', () => {
+    const hello = echo('hello', ['e5'])
+    const items = [
+      { kind: 'user', key: 'e1', text: 'hello' },
+      { kind: 'user', key: 'e5', text: 'other', requestId: 'r' },
+    ]
+    expect(pendingEchoes(items, [hello])).toEqual([hello])
   })
 
   test('two sends of the same text consume two new items, in order', () => {
