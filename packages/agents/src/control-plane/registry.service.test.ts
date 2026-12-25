@@ -25,6 +25,13 @@ function rejection(promise: Promise<unknown>): Promise<string> {
   )
 }
 
+it('explains the memory agent to an agent that looks for it by name', async () => {
+  await seedOnce()
+  const found = await discoverAgents(management, { query: 'メモ鳥' })
+  expect(found).toMatchObject({ agents: [], note: expect.stringContaining('cannot be contacted') })
+  expect(await discoverAgents(management, { query: 'no-such-bird' })).not.toHaveProperty('note')
+})
+
 describe('AgentService admission', () => {
   it('rejects non-v7, unregistered, and dedicated IDs before any object storage exists', async () => {
     const { memoryAgentId } = await seedOnce()

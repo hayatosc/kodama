@@ -1,5 +1,6 @@
 import * as v from 'valibot'
 import { toolPage } from '../lib/tool-output.ts'
+import { MEMORY_AGENT_NAME } from '../memory/jobs.ts'
 import { parseAgentRef } from '../validation.ts'
 import { isUuid } from '../lib/uuid.ts'
 import type { AgentStatus, AgentSummary } from '../protocol.ts'
@@ -113,7 +114,15 @@ export async function discoverAgents(
       : rows.length > 50
         ? rows[49]?.agentId
         : undefined
-  return { agents, nextCursor }
+  const keeper = query && (await agentRowByObjectName(db, MEMORY_AGENT_NAME))
+  const asked = keeper && keeper.displayName.toLowerCase().includes(query)
+  return {
+    agents,
+    nextCursor,
+    ...(asked && {
+      note: `${JSON.stringify(keeper.displayName)} exists: it collects the shared memory of this workspace in the background. It cannot be contacted. Tell the user so, and use the memory tools for what it has stored.`,
+    }),
+  }
 }
 
 export async function listAgentRows(
