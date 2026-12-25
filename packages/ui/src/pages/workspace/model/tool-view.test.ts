@@ -280,3 +280,29 @@ test('lists only the files a tool call saved', () => {
   expect(createdFiles('list_artifacts', {}, JSON.stringify([file]))).toEqual([])
   expect(createdFiles('execute_code', { files: [] }, 'code_disabled')).toEqual([])
 })
+
+test.each([
+  [
+    'create_artifact',
+    '<harness>\n[error] file_does_not_open: "申請書.docx" is not a Word document.\n</harness>',
+    '作成したファイルが正しく開けない状態だったため、保存しませんでした。',
+  ],
+  [
+    'execute_code',
+    'TypeError: 合計 is not iterable',
+    'コードにエラーがあり、最後まで実行できませんでした。',
+  ],
+  [
+    'execute_code',
+    'code_build_failed\nExpected "]" but found "}"',
+    'コードにエラーがあり、最後まで実行できませんでした。',
+  ],
+])('words a failed %s without its internal text', (name, result, error) => {
+  const view = toolView(
+    { name, args: {} },
+    { state: 'error', result, startedAt: 0, durationMs: 1 },
+    false,
+    [],
+  )
+  expect(view).toMatchObject({ state: 'error', error })
+})

@@ -9,7 +9,7 @@ import { newAgentId, updateSettings } from '../testing/management.ts'
 import { toolCallResponse } from '../testing/model.ts'
 import { invokeTool, useMockModel } from '../testing/rpc.ts'
 import { updateArtifactExpiresAt } from '../testing/test-db.repository.ts'
-import { sampleWorkbook } from '../testing/office.ts'
+import { sampleDocument, sampleWorkbook } from '../testing/office.ts'
 import { samplePdf } from '../testing/pdf.ts'
 import { createArtifactTools, fileReaders, readArtifactFile } from './artifacts.ts'
 import { isRegisteredTool } from './index.ts'
@@ -480,4 +480,32 @@ it('hands the text of a workbook to code, so that every row can be added up', as
     files: [artifactId],
   })
   expect(JSON.parse(output)).toMatchObject({ result: 12_497_500 })
+})
+
+it('reads a document that is one long line to the end in consecutive parts', async () => {
+  const text = 'あいう🌲'.repeat(9_000)
+  const bytes = sampleDocument(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`)
+  let joined = ''
+  let offset: number | undefined = 0
+  while (offset !== undefined) {
+    const { content }: { content: { text: string; nextOffset?: number } } = JSON.parse(
+      await readArtifactFile(
+        {
+          artifactId: 'long',
+          filename: 'long.docx',
+          mediaType: 'application/octet-stream',
+          size: bytes.byteLength,
+          createdAt: 1,
+          expiresAt: 2,
+          bytes,
+        },
+        readers,
+        offset,
+      ),
+    )
+    expect(content.text.length).toBeGreaterThan(0)
+    joined += content.text
+    offset = content.nextOffset
+  }
+  expect(joined.trimEnd()).toBe(text)
 })

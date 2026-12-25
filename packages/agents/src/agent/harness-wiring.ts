@@ -24,6 +24,8 @@ import { fileReaders, readArtifactFile } from '../tools/artifacts.ts'
 import { createPdfReader, createScanReader } from '../tools/pdf/read.ts'
 import type { createCodeExecutor } from '../tools/code/execute.ts'
 import type { ContactAgent } from '../tools/contact.ts'
+import { assertOpens } from '../tools/created-file.ts'
+import { createOfficeReader } from '../tools/office/read.ts'
 import { executeWeb, type createWebState } from '../tools/web/execute.ts'
 import {
   deleteArtifact,
@@ -289,6 +291,11 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           throw new Error('artifacts_disabled')
         const local = await deps.local()
         if (call.operation === 'create') {
+          await assertOpens(
+            call.upload,
+            createOfficeReader(deps.env.CODE_LOADER, deps.agentId()),
+            signal,
+          )
           const file = await uploadArtifact(
             local,
             deps.env.ARCHIVE,

@@ -1,5 +1,7 @@
 import { inflateRawSync } from 'node:zlib'
 
+// The most characters a cell can hold in Excel.
+const MAX_CELL_CHARACTERS = 32_767
 const MAX_COLUMNS = 256
 const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }
 const DATE_FORMATS = [
@@ -34,9 +36,15 @@ function collect(parts, limit) {
   const text = []
   let size = 0
   for (const part of parts) {
-    if (size > limit) return { text: text.join(''), complete: false }
+    const bytes = Buffer.from(part)
+    if (size + bytes.length > limit) {
+      let end = limit - size
+      while (end > 0 && (bytes[end] & 0xc0) === 0x80) end--
+      text.push(bytes.toString('utf8', 0, end))
+      return { text: text.join(''), complete: false }
+    }
     text.push(part)
-    size += Buffer.byteLength(part)
+    size += bytes.length
   }
   return { text: text.join(''), complete: true }
 }
@@ -283,7 +291,9 @@ function* sheetRows(xml, strings, dates, since1904) {
         }
       }
       if (token.close) {
-        const text = cellText(cell, strings, dates, since1904).replaceAll(/\s+/g, ' ')
+        const text = cellText(cell, strings, dates, since1904)
+          .slice(0, MAX_CELL_CHARACTERS)
+          .replaceAll(/\s+/g, ' ')
         if (text && cell.column < MAX_COLUMNS) cells[cell.column] = text
         cell = undefined
       }

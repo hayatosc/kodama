@@ -18,6 +18,7 @@ function fileStore(inputs: ArtifactUpload[] = []) {
     text: vi.fn(async (file: ArtifactUpload) =>
       file.mediaType === 'text/csv' ? new TextDecoder().decode(file.bytes) : undefined,
     ),
+    check: vi.fn(async (_file: ArtifactUpload) => undefined),
     write: vi.fn(async (file: ArtifactUpload) => {
       outputs.push(file)
       return {
@@ -890,4 +891,63 @@ describe('results of runs with files', () => {
     )
     expect(JSON.parse(output)).toEqual({ result, files: [] })
   })
+})
+
+it('shows the source around a syntax error in a one-line program', async () => {
+  const code = `export default () => { const rows = [f({ cells: [g('備考') }), 2]; return rows }`
+  await expect(executeCode({ code }, allow)).rejects.toThrow(
+    /code_build_failed\n.*\n {2}line 1: .*g\('備考'\).*<<<HERE>>>/,
+  )
+})
+
+it('leaves out text that does not fit the budget shared by all input files', async () => {
+  const files = ['a.csv', 'b.csv'].map((filename) => ({
+    filename,
+    mediaType: 'text/csv',
+    bytes: new Uint8Array(1),
+  }))
+  const store = fileStore(files)
+  store.text.mockImplementation(async () => 'x'.repeat(MAX_ARTIFACT_BYTES * 0.6))
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const output = await execute(
+    {
+      code: 'export default (input, files) => files.map((file) => typeof file.text)',
+      files: ['input0', 'input1'],
+    },
+    allow,
+  )
+  expect(JSON.parse(output)).toMatchObject({ result: ['string', 'undefined'] })
+})
+
+it('saves none of the files when one of them would not open', async () => {
+  const store = fileStore()
+  store.check.mockImplementation(async (file) => {
+    if (file.filename === 'b.docx') throw new TypeError('file_does_not_open')
+  })
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const file = (filename: string) =>
+    `{ filename: '${filename}', mediaType: 'text/plain', bytes: new Uint8Array(1) }`
+  await expect(
+    execute(
+      {
+        code: `export default () => ({ files: [${file('a.txt')}, ${file('b.docx')}] })`,
+        files: [],
+      },
+      allow,
+    ),
+  ).rejects.toThrow('file_does_not_open')
+  expect(store.write).not.toHaveBeenCalled()
+})
+
+it('saves returned files even when the call names no input files', async () => {
+  const store = fileStore()
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const code = `export default () => ({ result: 'made', files: [{ filename: 'a.txt', mediaType: 'text/plain', bytes: new Uint8Array([65]) }] })`
+  expect(JSON.parse(await execute({ code }, allow))).toMatchObject({
+    result: 'made',
+    files: [{ filename: 'a.txt' }],
+  })
+  expect(store.outputs).toHaveLength(1)
+  const listing = `export default () => ({ files: ['a.txt'] })`
+  expect(JSON.parse(await execute({ code: listing }, allow))).toEqual({ files: ['a.txt'] })
 })

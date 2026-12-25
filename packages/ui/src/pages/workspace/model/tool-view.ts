@@ -287,6 +287,16 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
   }
 }
 
+function failureWords(name: string, result: string): string {
+  const reason = result.replace(/^<harness>\s*\[\w+\] ([\s\S]*?)\s*<\/harness>$/, '$1')
+  const known = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?=:|$)/.exec(reason)?.[0]
+  if (known === 'file_does_not_open')
+    return '作成したファイルが正しく開けない状態だったため、保存しませんでした。'
+  if (name === 'execute_code' && (!known || known === 'code_build_failed'))
+    return 'コードにエラーがあり、最後まで実行できませんでした。'
+  return mcpFailureWords(reason)
+}
+
 export function toolView(
   tool: Tool,
   progress: AgentLive['tools'][string] | undefined,
@@ -306,7 +316,7 @@ export function toolView(
     return {
       ...common,
       state: 'error' as const,
-      error: progress?.result ? mcpFailureWords(progress.result) : '結果がありません',
+      error: progress?.result ? failureWords(tool.name, progress.result) : '結果がありません',
     }
   return { ...common, state: progress.state, startedAt: progress.startedAt }
 }

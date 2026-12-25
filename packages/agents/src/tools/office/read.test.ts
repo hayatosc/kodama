@@ -56,3 +56,8 @@ it('tells other archives, damaged files, and files that are too large apart', as
     read(sampleDocument(`<w:p>${' '.repeat(50 * 1024 * 1024)}</w:p>`), 100),
   ).rejects.toThrow('timeout')
 })
+
+it('keeps to the limit inside one long line, at a character boundary', async () => {
+  const long = sampleDocument(`<w:p><w:r><w:t>${'あ'.repeat(1_000)}</w:t></w:r></w:p>`)
+  expect(await read(long, 100)).toMatchObject({ text: 'あ'.repeat(33), complete: false })
+})
