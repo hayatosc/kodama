@@ -1004,9 +1004,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       throw new TypeError('work_tool_forbidden')
     }
     const inputIds = [...new Set(request.inputIds ?? [])]
+    let resolvedInputs: Awaited<ReturnType<typeof this.workspaceResolveWorkInputs>> = []
     if (inputIds.length > 0) {
       try {
-        await this.workspaceResolveWorkInputs(inputIds)
+        resolvedInputs = await this.workspaceResolveWorkInputs(inputIds)
       } catch {
         throw new TypeError('work_inputs_unavailable')
       }
@@ -1040,6 +1041,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       if (existing.payloadHash !== payloadHash) throw new Error('work_schedule_conflict')
       return this.#scheduleView(existing)
     }
+    if (request.startAt !== undefined && request.startAt <= now) {
+      throw new TypeError('work_schedule_start_expired')
+    }
     const schedule = normalizeSchedule(
       {
         kind: 'interval',
@@ -1052,6 +1056,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     )
     const firstDue = nextAfter(schedule, now)
     if (firstDue === undefined) throw new TypeError('schedule_empty')
+    if (resolvedInputs.some((file) => file.expiresAt <= firstDue)) {
+      throw new TypeError('work_inputs_unavailable')
+    }
     const row: ScheduleRow = {
       scheduleId: uuidv7(now),
       workspaceId: state.workspaceId,
@@ -1146,6 +1153,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
       if (row.executions >= row.maxExecutions) throw new TypeError('work_schedule_exhausted')
       if (!(await this.#scheduleEligible(db, row))) throw new TypeError('work_assignee_unavailable')
+      const racedCommand = getWorkScheduleCommand(db, state.workspaceId, request.requestId)
+      if (racedCommand !== undefined) {
+        if (racedCommand.scheduleId !== scheduleId || racedCommand.action !== request.action) {
+          throw new Error('work_schedule_conflict')
+        }
+        const current = getWorkSchedule(db, state.workspaceId, scheduleId)
+        if (current !== undefined) return this.#scheduleView(current)
+      }
       const spec = normalizeSchedule(
         {
           kind: 'interval',
@@ -1241,6 +1256,19 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
       const dueAt = row.nextDue
       if (dueAt === undefined) continue
+      if (row.executions >= row.maxExecutions) {
+        updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
+          state: 'exhausted',
+          nextDue: null,
+          updatedAt: now,
+        })
+        this.#publish({
+          type: 'schedule',
+          workspaceId: state.workspaceId,
+          scheduleId: row.scheduleId,
+        })
+        continue
+      }
       if (row.latestWorkId !== undefined) {
         const latest = await getWork(managementDb(this.env.MANAGEMENT_DB), row.latestWorkId)
         if (
@@ -1281,7 +1309,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       let work: Awaited<ReturnType<typeof startWorkFlow>> | undefined
       if (existing?.state === 'started' && existing.workId !== undefined) {
         const existingWork = await getWork(managementDb(this.env.MANAGEMENT_DB), existing.workId)
-        if (existingWork !== undefined) work = existingWork
+        if (
+          existingWork !== undefined &&
+          !(existingWork.status === 'running' && existingWork.submissionId === undefined)
+        ) {
+          work = existingWork
+        }
       }
       if (work === undefined)
         try {
@@ -1362,8 +1395,11 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         after.nextDue !== dueAt ||
         after.executions !== row.executions
       ) {
+        const nextExecutions = after.executions + 1
+        const exhausted = nextExecutions >= after.maxExecutions
         updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
-          executions: after.executions + 1,
+          ...(exhausted ? { state: 'exhausted' as const, nextDue: null } : {}),
+          executions: nextExecutions,
           latestWorkId: work.workId,
           latestRequestId: requestId,
           updatedAt: now,
@@ -1399,8 +1435,11 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         latestState.nextDue !== dueAt ||
         latestState.executions !== row.executions
       ) {
+        const nextExecutions = latestState.executions + 1
+        const exhausted = nextExecutions >= latestState.maxExecutions
         updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
-          executions: latestState.executions + 1,
+          ...(exhausted ? { state: 'exhausted' as const, nextDue: null } : {}),
+          executions: nextExecutions,
           latestWorkId: work.workId,
           latestRequestId: requestId,
           updatedAt: now,
