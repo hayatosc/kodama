@@ -417,6 +417,37 @@ describe('workspace lifecycle RPC', () => {
     expect(directory?.memberIds).toEqual([agentId])
   })
 
+  it('re-projects a pending directory change when membership replay succeeds', async () => {
+    await seedOnce()
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const created = await exports.default.createWorkspace({
+      requestId: 'replay-projection-create',
+      name: 'Replay projection',
+      memberIds: [first],
+    })
+    const request = {
+      requestId: 'replay-projection-members',
+      memberIds: [second],
+    }
+    await management
+      .prepare('UPDATE workspaces SET member_ids_json = ? WHERE workspace_id = ?')
+      .bind(JSON.stringify([first]), created.workspaceId)
+      .run()
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(created.workspaceId)),
+      async (_instance, state) => {
+        state.storage.sql.exec(
+          'UPDATE kodama_workspace SET projection_pending_revision = revision WHERE id = 1',
+        )
+      },
+    )
+    const replayed = await exports.default.changeWorkspaceMembers(created.workspaceId, request)
+    expect(replayed.members.map((member) => member.agentId)).toEqual([second])
+    const directory = await findWorkspaceById(management, created.workspaceId)
+    expect(directory?.memberIds).toEqual([second])
+  })
+
   it('keeps listing workspaces when a projected member is missing', async () => {
     await seedOnce()
     const active = await newAgentId()
