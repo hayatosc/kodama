@@ -18,7 +18,6 @@ import type {
   WorkspaceWorkSummary,
 } from '../../protocol.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
-import { getWork } from '../work.repository.ts'
 import {
   listWorkspaceDirectoryPage,
   projectWorkspaceDirectory,

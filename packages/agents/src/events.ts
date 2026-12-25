@@ -1,5 +1,4 @@
 import * as v from 'valibot'
-import { WORK_STATUSES } from './protocol.ts'
 import type { AgentEvent, AgentSendEvent, WorkspaceStreamEvent } from './protocol.ts'
 export {
   attachedInput,
