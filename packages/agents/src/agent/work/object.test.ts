@@ -11,7 +11,12 @@ import {
 import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb, workspaceScope } from '../../memory/store/db.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
-import { insertWork, getWork, getWorkByRequest } from '../../control-plane/work.repository.ts'
+import {
+  insertWork,
+  getWork,
+  getWorkByRequest,
+  saveWorkSubmission,
+} from '../../control-plane/work.repository.ts'
 import { aggregateUsage } from '../../control-plane/workflows/usage-sync.service.ts'
 import { readUsage } from '../../control-plane/usage.service.ts'
 import { credentialCall } from '../../testing/credentials.ts'
@@ -857,11 +862,14 @@ describe('independent work runtime', () => {
     await management
       .prepare(
         `CREATE TRIGGER test_work_submission_failure
-         BEFORE UPDATE OF submission_id ON works
-         WHEN NEW.submission_id IS NOT NULL AND NEW.source_request_id = 'submission-race'
+         AFTER UPDATE OF status ON works
+         WHEN OLD.status = 'queued' AND NEW.status = 'running'
+           AND NEW.source_request_id = 'submission-race'
          BEGIN
-           UPDATE works SET status = 'failed', error = 'tool_guard_failed' WHERE work_id = NEW.work_id;
-           SELECT RAISE(IGNORE);
+           UPDATE works
+           SET status = 'failed', error = 'tool_guard_failed',
+               revision = revision + 1, updated_at = NEW.updated_at
+           WHERE work_id = NEW.work_id;
          END`,
       )
       .run()
@@ -877,9 +885,22 @@ describe('independent work runtime', () => {
       expect(result.status).toBe('failed')
       expect(result.error).toBe('tool_guard_failed')
       const persisted = await getWorkByRequest(management, workspace.workspaceId, 'submission-race')
-      expect(persisted?.status).toBe('failed')
-      expect(persisted?.error).toBe('tool_guard_failed')
-      expect(persisted?.submissionId).toBeUndefined()
+      if (persisted === undefined) throw new Error('Missing persisted work')
+      expect(persisted.status).toBe('failed')
+      expect(persisted.error).toBe('tool_guard_failed')
+      expect(persisted.submissionId).toBeUndefined()
+      const saved = await saveWorkSubmission(
+        management,
+        persisted.workId,
+        persisted.revision,
+        999,
+        Date.now(),
+      )
+      expect(saved).toBe(false)
+      const unchanged = await getWork(management, persisted.workId)
+      expect(unchanged?.status).toBe('failed')
+      expect(unchanged?.error).toBe('tool_guard_failed')
+      expect(unchanged?.revision).toBe(persisted.revision)
     } finally {
       await management.prepare('DROP TRIGGER IF EXISTS test_work_submission_failure').run()
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
