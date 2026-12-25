@@ -78,6 +78,9 @@ import type {
   WorkProgressView,
   WorkView,
   WorkStartRequest,
+  WorkScheduleCreateRequest,
+  WorkScheduleControlRequest,
+  WorkScheduleView,
   WorkFollowUpRequest,
   WorkControlRequest,
   WorkApprovalDecisionRequest,
@@ -212,6 +215,13 @@ export interface AgentServiceRpc {
   listWorks(workspaceId: string): Promise<WorkspaceWorkSummary[]>
   workProgress(workspaceId: string, workId: string): Promise<WorkProgressView>
   startWork(request: WorkStartRequest): Promise<WorkView>
+  createWorkSchedule(request: WorkScheduleCreateRequest): Promise<WorkScheduleView>
+  listWorkSchedules(workspaceId: string): Promise<WorkScheduleView[]>
+  controlWorkSchedule(
+    workspaceId: string,
+    scheduleId: string,
+    request: WorkScheduleControlRequest,
+  ): Promise<WorkScheduleView>
   followUpWork(workspaceId: string, workId: string, request: WorkFollowUpRequest): Promise<WorkView>
   pauseWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
   resumeWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>

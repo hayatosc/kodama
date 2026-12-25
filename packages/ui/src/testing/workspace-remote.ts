@@ -6,6 +6,7 @@ import type {
   WorkspaceSummary,
   WorkspaceTurnView,
   WorkspaceView,
+  WorkScheduleView,
 } from '@kodama/agents/protocol'
 
 const workspaceId = '019abf00-0000-7000-8000-000000000010'
@@ -317,6 +318,29 @@ const workView = {
 }
 const resolvedDecision = { approvalId: 'approval-1', state: 'approved' as const }
 export const startWork = fn(async () => workView)
+const emptySchedules: WorkScheduleView[] = []
+export const workSchedules = fn(() => ({
+  current: emptySchedules,
+  error: undefined,
+}))
+const scheduleView: WorkScheduleView = {
+  scheduleId: 'schedule-story-1',
+  workspaceId: '019abf00-0000-7000-8000-000000000010',
+  sourceMessageId: 'message-story-1',
+  assigneeAgentId: '019abf00-0000-7000-8000-000000000011',
+  title: '定期確認',
+  context: '',
+  inputIds: [],
+  everySeconds: 86400,
+  startAt: 0,
+  maxExecutions: 100,
+  executions: 0,
+  state: 'active',
+  createdAt: 0,
+  updatedAt: 0,
+}
+export const createWorkSchedule = fn(async () => scheduleView)
+export const controlWorkSchedule = fn(async () => scheduleView)
 export const followUpWork = fn(async () => workView)
 export const pauseWork = fn(async () => ({ ...workView, status: 'paused' as const }))
 export const resumeWork = fn(async () => workView)

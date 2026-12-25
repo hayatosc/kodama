@@ -194,7 +194,8 @@ export function createWorkspaceRoomState(
       return
     }
     if (event.workspaceId !== workspaceId) return
-    if (event.type === 'work' || event.type === 'snapshot') workEpoch += 1
+    if (event.type === 'work' || event.type === 'schedule' || event.type === 'snapshot')
+      workEpoch += 1
     if (event.type === 'files' || event.type === 'snapshot') filesEpoch += 1
     if (event.type === 'snapshot') {
       blockedReadSeq = 0
