@@ -301,14 +301,11 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           return { text: JSON.stringify(file), artifacts: [file] }
         }
         if (call.operation === 'read') {
-          if (deps.readWorkspaceArtifact !== undefined) {
-            const workspaceArtifact = await deps.readWorkspaceArtifact(call.artifactId)
-            if (workspaceArtifact === undefined) throw new Error('artifact_unavailable')
-            return { text: artifactReadResult(workspaceArtifact) }
-          }
+          const workspaceArtifact = await deps.readWorkspaceArtifact?.(call.artifactId)
           return {
             text: artifactReadResult(
-              await downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId),
+              workspaceArtifact ??
+                (await downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId)),
             ),
           }
         }

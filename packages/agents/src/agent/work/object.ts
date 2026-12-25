@@ -182,6 +182,10 @@ export class WorkObject extends Agent {
     })
   }
 
+  protected override workspaceArtifactReader() {
+    return (artifactId: string) => this.readWorkspaceArtifact(artifactId)
+  }
+
   protected override async readWorkspaceArtifact(
     artifactId: string,
   ): Promise<(ArtifactMetadata & { bytes: Uint8Array }) | undefined> {
@@ -189,9 +193,8 @@ export class WorkObject extends Agent {
     if (name === undefined) throw new Error('workspace_file_unauthorized')
     const workId = workObjectWorkId(name)
     const work = await getWork(this.#call().db, workId)
-    if (work === undefined || !work.inputIds.includes(artifactId)) {
-      throw new Error('workspace_file_unauthorized')
-    }
+    if (work === undefined) throw new Error('workspace_file_unauthorized')
+    if (!work.inputIds.includes(artifactId)) return undefined
     await this.#assertAuthority()
     const download = await this.env.AGENTS.getByName(
       workspaceObjectName(work.workspaceId),

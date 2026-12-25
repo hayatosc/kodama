@@ -1480,6 +1480,16 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         ) {
           throw new Error('workspace_file_unauthorized')
         }
+        const finalState = workspaceState(db)
+        if (
+          finalState === undefined ||
+          finalState.status !== 'active' ||
+          !finalState.memberIds.includes(input.authorAgentId) ||
+          (finalState.memberGenerations[input.authorAgentId] ?? 1) !==
+            (state.memberGenerations[input.authorAgentId] ?? 1)
+        ) {
+          throw new Error('workspace_file_unauthorized')
+        }
       }
       if (!markWorkspaceFileReady(db, state.workspaceId, record.fileId, Date.now())) {
         throw new Error('workspace_file_unavailable')
@@ -1490,7 +1500,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         deleteWorkspaceFile(db, state.workspaceId, record.fileId, Date.now())
       } catch {
         setWorkspaceFileState(db, state.workspaceId, record.fileId, 'deleting', Date.now())
-        await this.#scheduleFileCleanup(db).catch(() => undefined)
+        await this.#scheduleFileCleanup(db).catch(async () => {
+          await this.#scheduleRetry(Date.now() + 1000)
+        })
       }
       throw error
     }
@@ -1563,7 +1575,19 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (object === null || object.size !== row.size) throw new Error('workspace_file_unavailable')
     const bytes = new Uint8Array(await object.arrayBuffer())
     if (bytes.byteLength !== row.size) throw new Error('workspace_file_unavailable')
-    return { file: workspaceFileView(row), bytes }
+    const finalState = workspaceState(db)
+    const finalRow = getWorkspaceFile(db, state.workspaceId, fileId)
+    if (
+      finalState === undefined ||
+      finalState.status !== 'active' ||
+      finalRow === undefined ||
+      finalRow.state !== 'ready' ||
+      finalRow.expiresAt <= Date.now() ||
+      finalRow.size !== row.size
+    ) {
+      throw new Error('workspace_file_unavailable')
+    }
+    return { file: workspaceFileView(finalRow), bytes }
   }
 
   async workspaceDeleteFile(request: WorkspaceFileDeleteRequest): Promise<void> {
@@ -1734,7 +1758,11 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         if (row.storageKey.startsWith(this.#filePrefix(row.workspaceId))) {
           await this.env.ARCHIVE.delete(row.storageKey)
         }
-        purgeWorkspaceFile(db, row.workspaceId, row.fileId)
+        if (row.state === 'deleting') {
+          setWorkspaceFileState(db, row.workspaceId, row.fileId, 'deleted', Date.now())
+        } else {
+          purgeWorkspaceFile(db, row.workspaceId, row.fileId)
+        }
         changed.add(row.workspaceId)
       } catch {
         failed = true
@@ -1750,6 +1778,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const times = [
       ...(bounds.deletingCount > 0 ? [Date.now() + 1000] : []),
       ...(bounds.readyAt === null ? [] : [bounds.readyAt]),
+      ...(bounds.deletedAt === null ? [] : [bounds.deletedAt]),
       ...(bounds.uploadingAt === null ? [] : [bounds.uploadingAt + WORKSPACE_FILE_UPLOAD_GRACE_MS]),
     ]
     if (times.length === 0) return

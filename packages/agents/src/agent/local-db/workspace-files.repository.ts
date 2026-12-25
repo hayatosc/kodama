@@ -117,6 +117,7 @@ export function listWorkspaceFileCleanup(
 
 export function workspaceFileCleanupBounds(db: LocalDb): {
   readyAt: number | null
+  deletedAt: number | null
   uploadingAt: number | null
   deletingCount: number
 } {

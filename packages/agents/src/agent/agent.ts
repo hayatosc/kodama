@@ -493,6 +493,12 @@ export class Agent extends DurableObject<AgentEnv> {
 
   protected async beforeToolCall(_toolName: string, _args?: unknown): Promise<void> {}
 
+  protected workspaceArtifactReader():
+    | ((artifactId: string) => Promise<(ArtifactMetadata & { bytes: Uint8Array }) | undefined>)
+    | undefined {
+    return undefined
+  }
+
   protected outboxQuestionOnly(): boolean {
     return false
   }
@@ -552,7 +558,7 @@ export class Agent extends DurableObject<AgentEnv> {
       assertToolAllowed: () => this.#assertToolAllowed(),
       artifactWake: (at) => this.#artifactWake(at),
       onArtifactCreated: (upload, file) => this.onArtifactCreated(upload, file),
-      readWorkspaceArtifact: (artifactId) => this.readWorkspaceArtifact(artifactId),
+      readWorkspaceArtifact: this.workspaceArtifactReader(),
       contactTool: this.#contacts.handleToolCall,
       outboxQuestionOnly: this.outboxQuestionOnly(),
       permissions: this.#permissions(),
