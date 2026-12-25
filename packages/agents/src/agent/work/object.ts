@@ -571,10 +571,20 @@ export class WorkObject extends Agent {
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     await this.submitWorkMessage(request.requestId, input.content, input.mode, input.data)
     this.ctx.storage.kv.put(`work:submitted:${request.requestId}`, true)
-    await this.env.AGENTS.getByName(workspaceObjectName(work.workspaceId)).workspaceInvalidateWork(
-      workId,
-    )
+    await this.#invalidateWork(work.workspaceId, workId)
     return (await getWork(this.#call().db, workId)) ?? next
+  }
+
+  async #invalidateWork(workspaceId: string, workId: string): Promise<void> {
+    try {
+      await this.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceInvalidateWork(
+        workId,
+      )
+      this.ctx.storage.kv.delete('work:invalidatePending')
+    } catch {
+      this.ctx.storage.kv.put('work:invalidatePending', true)
+      await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+    }
   }
 
   #nextCancelEpoch(): number {
@@ -1100,9 +1110,7 @@ export class WorkObject extends Agent {
     const response = await queued
     const work = await getWork(this.#call().db, workId)
     if (work !== undefined) {
-      await this.env.AGENTS.getByName(
-        workspaceObjectName(work.workspaceId),
-      ).workspaceInvalidateWork(workId)
+      await this.#invalidateWork(work.workspaceId, workId)
     }
     return response
   }
@@ -1277,6 +1285,10 @@ export class WorkObject extends Agent {
     let work = await getWork(this.#call().db, workId)
     if (work === undefined) return
     await this.#link(work)
+    if (this.ctx.storage.kv.get<boolean>('work:invalidatePending') === true) {
+      await this.#invalidateWork(work.workspaceId, workId)
+      if (this.ctx.storage.kv.get<boolean>('work:invalidatePending') === true) return
+    }
     const pendingOps = await listPendingWorkOperations(this.#call().db, workId)
     const decisionOp = pendingOps.find((operation) => operation.action === 'resolve')
     if (decisionOp !== undefined) {
