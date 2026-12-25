@@ -41,6 +41,21 @@ test('lists every argument of an external tool, keeping names and values as sent
     )
 })
 
+test('writes reading limits in words and hides positions in a list', () => {
+  expect(shown('read_agent_transcript', { target: '0192ab', mode: 'recent', limit: 50 })).toEqual({
+    fields: [
+      { name: '読み方', value: '最近の会話' },
+      { name: '読み取る件数', value: '50' },
+    ],
+    refers: true,
+  })
+  expect(shown('list_scheduled_tasks', { filter: 'paused', cursor: 'abc' })).toEqual({
+    fields: [{ name: '状態', value: '停止中' }],
+    refers: true,
+  })
+  expect(shown('list_artifacts', { cursor: 'abc' })).toEqual({ fields: [], refers: true })
+})
+
 test('does not repeat a reason that the card already gives', () => {
   const argumentsJson = JSON.stringify({ displayName: 'ばんごはん', reason: '呼びやすくします。' })
   const call = { toolName: 'update_agent_config', argumentsJson }

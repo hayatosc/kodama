@@ -70,8 +70,25 @@ export function formatArguments(argumentsJson: string): string {
   }
 }
 
-const REFERENCES = new Set(['target', 'taskId', 'task_id', 'artifactId'])
-const INTERNAL = new Set(['expectedVersion', 'expectedRevision', 'revision'])
+const REFERENCES = new Set([
+  'agentId',
+  'artifactId',
+  'contact_id',
+  'proposalId',
+  'serverId',
+  'target',
+  'taskId',
+  'task_id',
+])
+const INTERNAL = new Set([
+  'before',
+  'cursor',
+  'expectedRevision',
+  'expectedVersion',
+  'offset',
+  'page',
+  'revision',
+])
 
 const FIELD_LABELS: Record<string, string> = {
   action: '操作',
@@ -86,11 +103,16 @@ const FIELD_LABELS: Record<string, string> = {
   endpoint: '接続先',
   evidence: '根拠',
   filename: 'ファイル名',
+  files: '使うファイル',
+  filter: '状態',
   input: '入力',
   instruction: '依頼内容',
+  label: 'ラベル',
   labels: 'ラベル',
+  limit: '読み取る件数',
   max_chars: '読み取る文字数の上限',
   mediaType: 'ファイルの種類',
+  message: '依頼内容',
   mode: '読み方',
   name: '名前',
   operation: '操作',
@@ -103,11 +125,14 @@ const FIELD_LABELS: Record<string, string> = {
   status: '状態',
   summary: '要約',
   systemPrompt: '指示文',
+  timezone: 'タイムゾーン',
   title: 'タイトル',
+  toolIds: '使うツール',
   toolPolicy: 'ツールごとの確認',
   tools: '使えるツール',
   urgency: '急ぎ度',
   url: 'URL',
+  virtualModules: '追加のコード',
 }
 
 const CONVERSATION_WORDS = { new: '毎回新しい会話で実行', resume: '前回の会話を続けて実行' }
@@ -125,6 +150,13 @@ const OPERATION_WORDS = {
 }
 const VALUE_WORDS: Record<string, Record<string, string>> = {
   action: OPERATION_WORDS,
+  filter: {
+    active: '予約済み',
+    paused: '停止中',
+    completed: '実行済み',
+    cancelled: '取り消し済み',
+    failed: '実行に失敗しました',
+  },
   operation: OPERATION_WORDS,
   sessionMode: CONVERSATION_WORDS,
   session_mode: CONVERSATION_WORDS,
@@ -211,7 +243,8 @@ function builtinText(name: string, value: unknown, mcpTools?: McpToolDisplayMap)
           `${distinctToolName(tool, mcpTools)}: ${POLICY_WORDS[String(policy)] ?? String(policy)}`,
       )
       .join('\n')
-  if (name === 'artifactIds' && Array.isArray(value)) return `${value.length}件`
+  if ((name === 'artifactIds' || name === 'files' || name === 'toolIds') && Array.isArray(value))
+    return `${value.length}件`
   const word = typeof value === 'string' ? VALUE_WORDS[name]?.[value] : undefined
   return word ?? argumentText(value)
 }
@@ -248,7 +281,7 @@ export function approvalFields(
         name: FIELD_LABELS[name] ?? name,
         value: builtinText(name, value, mcpTools),
       })),
-    refers: entries.some(([name]) => REFERENCES.has(name)),
+    refers: entries.some(([name]) => REFERENCES.has(name) || INTERNAL.has(name)),
   }
 }
 
