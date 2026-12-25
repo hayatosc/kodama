@@ -20,8 +20,9 @@
     oncreated?: (agent: AgentSummary) => void | Promise<void>
   } = $props()
 
-  const presetQuery = agentPresets()
-  const presets = $derived(presetQuery.current ?? [])
+  const presetRead = held(() => (open ? agentPresets() : undefined), undefined)
+  const presetQuery = $derived(presetRead.current)
+  const presets = $derived(presetQuery?.current ?? [])
 
   function blankView() {
     const view = $state<{
@@ -68,18 +69,18 @@
       <Dialog.Description>気になる小鳥をワンクリックでお迎えできます。</Dialog.Description>
     </Dialog.Header>
 
-    {#if presetQuery.error}
+    {#if presetQuery?.error}
       <div
         class="flex flex-col items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"
       >
         <p class="text-destructive">
           プリセット一覧を読み込めませんでした: {formatFailureReason(presetQuery.error)}
         </p>
-        <Button variant="secondary" size="sm" onclick={() => void presetQuery.refresh()}>
+        <Button variant="secondary" size="sm" onclick={() => void presetQuery?.refresh()}>
           再試行
         </Button>
       </div>
-    {:else if presetQuery.loading && presets.length === 0}
+    {:else if presetQuery?.loading && presets.length === 0}
       <p class="text-sm text-muted-foreground">読み込み中…</p>
     {:else if presets.length === 0}
       <p class="text-sm text-muted-foreground">利用できるプリセットはありません。</p>

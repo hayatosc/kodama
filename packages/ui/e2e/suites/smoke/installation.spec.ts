@@ -57,6 +57,7 @@ test.describe.serial('installationから最初のメッセージまで', () => {
     await page.goBack()
     await expect(greeting).toBeVisible()
     await page.reload()
+    await waitTranscriptLoaded(page)
     await expect(greeting).toHaveCount(1)
   })
 
