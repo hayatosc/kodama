@@ -1167,6 +1167,7 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 30_000,
     })
     await waitIdle(page)
+    allowSandboxConsole = true
     await page.locator('input[type="file"]').setInputFiles({
       name: '検索精度の比較.html',
       mimeType: 'text/html',
@@ -1178,17 +1179,12 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(preview).toBeVisible({ timeout: 60_000 })
     await expect(preview.getByText('検索精度の比較.html').first()).toBeVisible()
     const frame = preview.locator('iframe[title="検索精度の比較.html"]')
-    allowSandboxConsole = true
-    try {
-      await expect(frame).toHaveAttribute('sandbox', '')
-      await expect(frame).toHaveAttribute('srcdoc', /再現率/)
-      const desktopFrame = preview.frameLocator('iframe[title="検索精度の比較.html"]')
-      await expect(desktopFrame.locator('script')).toHaveCount(0)
-      await expect(desktopFrame.locator('img[src]')).toHaveCount(0)
-      await expect(desktopFrame.locator('a[href]')).toHaveCount(0)
-    } finally {
-      allowSandboxConsole = false
-    }
+    await expect(frame).toHaveAttribute('sandbox', '')
+    await expect(frame).toHaveAttribute('srcdoc', /再現率/)
+    const desktopFrame = preview.frameLocator('iframe[title="検索精度の比較.html"]')
+    await expect(desktopFrame.locator('script')).toHaveCount(0)
+    await expect(desktopFrame.locator('img[src]')).toHaveCount(0)
+    await expect(desktopFrame.locator('a[href]')).toHaveCount(0)
     await page.screenshot({ path: shot('file-preview-desktop.png') })
 
     await preview.getByRole('button', { name: 'このファイルについて依頼' }).click()
@@ -1231,6 +1227,9 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(phoneDrawer.getByRole('region', { name: 'ファイルプレビュー' })).toBeVisible({
       timeout: 60_000,
     })
+    const phoneFrame = phoneDrawer.locator('iframe[title="検索精度の比較.html"]')
+    await expect(phoneFrame).toHaveAttribute('sandbox', '')
+    await expect(phoneFrame).toHaveAttribute('srcdoc', /再現率/)
     await expect(
       phoneDrawer
         .frameLocator('iframe[title="検索精度の比較.html"]')
@@ -1246,6 +1245,9 @@ test.describe.serial('Workspace acceptance', () => {
     await deleteButton.click()
     await page.getByRole('button', { name: '削除する' }).click()
     await expect(page.getByText('検索精度の比較.html')).toHaveCount(0, { timeout: 30_000 })
+    await expect(preview.getByText('利用できません')).toBeVisible({ timeout: 30_000 })
+    await expect(preview.getByRole('button', { name: '戻る' })).toBeVisible()
+    allowSandboxConsole = false
 
     await page.locator('input[type="file"]').setInputFiles({
       name: '確認メモ.txt',
@@ -1290,9 +1292,14 @@ test.describe.serial('Workspace acceptance', () => {
     })
     const reportOption = artifactSelect.getByRole('option', { name: /^report\.md · / })
     await expect(reportOption).toBeAttached({ timeout: 30_000 })
-    const reportLabel = (await reportOption.textContent())?.trim() ?? ''
+    const reportLabel = await reportOption.evaluate((el) =>
+      el instanceof HTMLOptionElement ? el.label : '',
+    )
+    const reportValue = await reportOption.evaluate((el) =>
+      el instanceof HTMLOptionElement ? el.value : '',
+    )
     expect(reportLabel).toMatch(/report\.md · .+\d{2}:\d{2}:\d{2}/)
-    await artifactSelect.selectOption({ label: reportLabel })
+    await artifactSelect.selectOption({ value: reportValue })
     await page.getByRole('button', { name: '共有する', exact: true }).click()
     await expect(page.getByText('DMから共有').first()).toBeVisible({ timeout: 30_000 })
 
