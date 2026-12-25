@@ -35,6 +35,7 @@
     room,
     agents,
     works,
+    selectedFile,
     onworksrefresh,
     ondetailback,
     startRequest = $bindable(),
@@ -46,6 +47,7 @@
     room: ReturnType<typeof createWorkspaceRoomState>
     agents: readonly AgentSummary[]
     works: readonly WorkspaceWorkSummary[]
+    selectedFile?: WorkspaceFileView | undefined
     onworksrefresh: () => void | Promise<void>
     ondetailback?: () => void
     startRequest?: string | undefined
@@ -54,6 +56,11 @@
     onselectfile?: (file: WorkspaceFileView) => void
   } = $props()
 
+  const availableFiles = $derived(
+    selectedFile === undefined || files.some((file) => file.fileId === selectedFile.fileId)
+      ? files
+      : [selectedFile, ...files],
+  )
   const statusLabels: Record<WorkStatus, string> = {
     queued: '待機中',
     running: '進行中',
@@ -158,8 +165,8 @@
     startMemberId = activeMembers[0]?.agentId ?? ''
     startTitle =
       message === undefined
-        ? files.find((file) => file.fileId === startFiles[0])?.filename !== undefined
-          ? `${files.find((file) => file.fileId === startFiles[0])?.filename ?? 'ファイル'} について確認`
+        ? availableFiles.find((file) => file.fileId === startFiles[0])?.filename !== undefined
+          ? `${availableFiles.find((file) => file.fileId === startFiles[0])?.filename ?? 'ファイル'} について確認`
           : ''
         : defaultTitle(message)
     startContext = ''
@@ -244,7 +251,7 @@
     if (
       inputIds.some(
         (id) =>
-          !files.some(
+          !availableFiles.some(
             (file) => file.fileId === id && file.state === 'ready' && file.expiresAt > Date.now(),
           ),
       )
@@ -651,7 +658,9 @@
         </section>
       {/if}
 
-      {const detailFiles = $derived(files.filter((file) => file.sourceWorkId === detail.workId))}
+      {const detailFiles = $derived(
+        availableFiles.filter((file) => file.sourceWorkId === detail.workId),
+      )}
       {#if detailFiles.length > 0}
         <section class="flex flex-col gap-2">
           <h3 class="text-xs text-muted-foreground">この作業のファイル</h3>
@@ -824,7 +833,7 @@
         <div class="flex flex-col gap-1">
           <span class="text-xs text-muted-foreground">既存のファイルを添付（任意）</span>
           {#each
-            files.filter(
+            availableFiles.filter(
               (file) => file.state === 'ready' && file.expiresAt > Date.now(),
             ) as file (file.fileId)
           }
@@ -844,7 +853,7 @@
           {#each
             startFiles.filter(
               (id) =>
-                !files.some(
+                !availableFiles.some(
                   (file) =>
                     file.fileId === id && file.state === 'ready' && file.expiresAt > Date.now(),
                 ),
@@ -858,7 +867,7 @@
               />利用できないファイル {index + 1}（削除または期限切れ・外す）
             </label>
           {/each}
-          {#if files.length === 0}
+          {#if availableFiles.length === 0}
             <span class="text-xs text-muted-foreground">添付できるファイルはありません</span>
           {/if}
         </div>
@@ -895,7 +904,9 @@
           {startFiles.length === 0
             ? 'なし'
             : startFiles
-                .map((id) => files.find((file) => file.fileId === id)?.filename ?? 'ファイル')
+                .map(
+                  (id) => availableFiles.find((file) => file.fileId === id)?.filename ?? 'ファイル',
+                )
                 .join('、')}
         </p>
         <p>

@@ -1216,6 +1216,8 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(preview).not.toBeVisible({ timeout: 30_000 })
     await page.getByRole('button', { name: '検索精度の比較.html' }).first().click()
     await expect(preview).toBeVisible({ timeout: 30_000 })
+    await expect(frame).toHaveAttribute('sandbox', '')
+    await expect(frame).toHaveAttribute('srcdoc', /再現率/)
     await expect(
       preview
         .frameLocator('iframe[title="検索精度の比較.html"]')
@@ -1286,7 +1288,11 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(artifactSelect.getByRole('option', { name: 'report.md' })).toBeAttached({
       timeout: 30_000,
     })
-    await artifactSelect.selectOption({ label: 'report.md' })
+    const reportOption = artifactSelect.getByRole('option', { name: /^report\.md · / })
+    await expect(reportOption).toBeAttached({ timeout: 30_000 })
+    const reportLabel = (await reportOption.textContent())?.trim() ?? ''
+    expect(reportLabel).toMatch(/report\.md · .+\d{2}:\d{2}:\d{2}/)
+    await artifactSelect.selectOption({ label: reportLabel })
     await page.getByRole('button', { name: '共有する', exact: true }).click()
     await expect(page.getByText('DMから共有').first()).toBeVisible({ timeout: 30_000 })
 

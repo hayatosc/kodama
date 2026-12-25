@@ -24,6 +24,7 @@
     agents,
     members,
     selectedId,
+    selectedFile,
     onrefresh,
     onselect,
     onclose,
@@ -38,6 +39,7 @@
     agents: readonly AgentSummary[]
     members: readonly { agentId: string; displayName: string }[]
     selectedId?: string | undefined
+    selectedFile?: WorkspaceFileView | undefined
     onrefresh: () => void | Promise<void>
     onselect: (file: WorkspaceFileView) => void
     onclose: (file: WorkspaceFileView) => void
@@ -67,7 +69,10 @@
       : undefined,
   )
   const selected = $derived(
-    files.find((file) => file.fileId === selectedId) ?? selectedQuery?.current ?? undefined,
+    selectedFile ??
+      files.find((file) => file.fileId === selectedId) ??
+      selectedQuery?.current ??
+      undefined,
   )
   const missing = $derived(
     selectedId !== undefined &&
@@ -406,7 +411,16 @@
           <option value="">成果物を選択</option>
           {#each artifacts as artifact (artifact.artifactId)}
             <option value={artifact.artifactId}>
-              {artifact.filename} · {new Date(artifact.createdAt).toLocaleDateString('ja-JP')} ·
+              {artifact.filename} ·
+              {new Date(artifact.createdAt).toLocaleString('ja-JP', {
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })}
+              ·
               {sizeText(artifact.size)}
             </option>
           {/each}

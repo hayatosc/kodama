@@ -43,6 +43,7 @@
     stopWorkspace,
     updateWorkspace,
     workspaceFiles,
+    workspaceFile,
     workspaceMemories,
     workspaceWorks,
   } from '../api/workspace.remote.js'
@@ -108,6 +109,12 @@
   const selectedFileId = $derived(
     fileDetailOpen ? (page.url.searchParams.get('file') ?? undefined) : undefined,
   )
+  const selectedFileQuery = $derived(
+    selectedFileId === undefined
+      ? undefined
+      : workspaceFile({ workspaceId, fileId: selectedFileId }),
+  )
+  const selectedFile = $derived(selectedFileQuery?.current)
   watch(
     () => ({ epoch: room.workEpoch, workspaceId: room.workspace?.workspaceId }),
     (next) => {
@@ -124,6 +131,7 @@
         olderFiles = []
       })
       void filesQuery.refresh().catch(() => undefined)
+      void selectedFileQuery?.refresh().catch(() => undefined)
     },
   )
   watch(
@@ -156,7 +164,7 @@
     if (!desktop.current) detailsOpen = false
     const reportMessageId =
       file.sourceKind === 'work'
-        ? works.find((work) => work.workId === file.sourceWorkId)?.reportMessageId
+        ? room.messages.find((message) => message.workId === file.sourceWorkId)?.messageId
         : undefined
     const targetMessageId = reportMessageId ?? file.sourceMessageId
     if (targetMessageId !== undefined) {
@@ -1288,6 +1296,7 @@
             {agents}
             members={workspace.members}
             selectedId={selectedFileId}
+            {selectedFile}
             onrefresh={() => filesQuery.refresh()}
             onselect={openFileFrom}
             onclose={closeFile}
@@ -1308,6 +1317,7 @@
           {room}
           {agents}
           {works}
+          {selectedFile}
           onworksrefresh={() => worksQuery.refresh()}
           ondetailback={() => {
             if (!desktop.current) detailsOpen = false
