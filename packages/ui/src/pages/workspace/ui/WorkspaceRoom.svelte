@@ -117,8 +117,7 @@
   const selectedFile = $derived(
     selectedFileQuery?.error !== undefined
       ? undefined
-      : (selectedFileQuery?.current ??
-          files.find((file) => file.fileId === selectedFileId)),
+      : (selectedFileQuery?.current ?? files.find((file) => file.fileId === selectedFileId)),
   )
   watch(
     () => ({ epoch: room.workEpoch, workspaceId: room.workspace?.workspaceId }),
