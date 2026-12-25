@@ -2317,4 +2317,207 @@ describe('independent work runtime', () => {
       await exports.default.resumeAgent(research)
     }
   }, 60_000)
+
+  it('keeps paused work paused when an answered continuation is aborted and resumes once', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, { tools: ['current_time', 'send_outbox'] })
+    await waitApplied(research)
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '中断継続',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '中断継続を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    const seen: string[] = []
+    let calls = 0
+    let secondStarted = () => {}
+    const secondReady = new Promise<void>((resolve) => {
+      secondStarted = resolve
+    })
+    let aborted = false
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      seen.push(body)
+      calls += 1
+      if (calls === 1) {
+        return toolCallResponse({
+          name: 'send_outbox',
+          arguments: {
+            summary: '中断する質問',
+            choices: [
+              { label: 'A案', detail: 'Aを選ぶ' },
+              { label: 'B案', detail: 'Bを選ぶ' },
+            ],
+          },
+        })
+      }
+      if (calls === 2) {
+        secondStarted()
+        const signal = init?.signal ?? (_input instanceof Request ? _input.signal : undefined)
+        return new Promise((_resolve, reject) => {
+          if (signal?.aborted) {
+            aborted = true
+            reject(new DOMException('Aborted', 'AbortError'))
+            return
+          }
+          signal?.addEventListener('abort', () => {
+            aborted = true
+            reject(new DOMException('Aborted', 'AbortError'))
+          })
+        })
+      }
+      return textResponse('再開後に完了')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'pause-continuation-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '中断継続作業',
+        context: '中断継続',
+        allowedTools: ['send_outbox'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('waiting_input')
+      const pending = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
+      const approvalId = pending[0]?.approvalId
+      if (approvalId === undefined) throw new Error('Missing question')
+      await exports.default.answerWork(workspace.workspaceId, work.workId, {
+        requestId: 'answer-pause-continuation',
+        approvalId,
+        selected: [0],
+      })
+      await secondReady
+      const paused = await exports.default.pauseWork(workspace.workspaceId, work.workId, {
+        requestId: 'pause-continuation',
+      })
+      expect(paused.status).toBe('paused')
+      await expect.poll(() => aborted, { timeout: 10_000 }).toBe(true)
+      const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
+      await runDurableObjectAlarm(stub)
+      expect((await getWork(management, work.workId))?.status).toBe('paused')
+      await exports.default.resumeWork(workspace.workspaceId, work.workId, {
+        requestId: 'resume-continuation',
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+      expect(calls).toBe(3)
+      expect(
+        (await exports.default.workDeferredCalls(workspace.workspaceId, work.workId))[0]?.state,
+      ).toBe('consumed')
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 60_000)
+
+  it('terminates expired pending decisions without a D1 receipt', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, { tools: ['current_time', 'send_outbox'] })
+    await waitApplied(research)
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '期限切れ決定',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '期限切れ決定を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    let calls = 0
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      calls += 1
+      if (calls === 1) {
+        return toolCallResponse({
+          name: 'send_outbox',
+          arguments: {
+            summary: '期限切れの質問',
+            choices: [
+              { label: 'A案', detail: 'Aを選ぶ' },
+              { label: 'B案', detail: 'Bを選ぶ' },
+            ],
+          },
+        })
+      }
+      return textResponse('完了')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'expired-decision-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '期限切れ決定作業',
+        context: '期限切れ決定',
+        allowedTools: ['send_outbox'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('waiting_input')
+      const pending = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
+      const call = pending[0]
+      if (call === undefined) throw new Error('Missing question')
+      const request = {
+        requestId: 'expired-decision-op',
+        approvalId: call.approvalId,
+        selected: [0],
+      }
+      const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.sql
+          .exec(
+            'UPDATE kodama_deferred_calls SET expires_at = ? WHERE approval_id = ?',
+            Date.now() - 1,
+            call.approvalId,
+          )
+          .toArray()
+        state.storage.kv.put(
+          'work:pendingDecision',
+          JSON.stringify({ requestId: request.requestId, request }),
+        )
+        await state.storage.setAlarm(Date.now())
+      })
+      await runDurableObjectAlarm(stub)
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('failed')
+      expect((await getWork(management, work.workId))?.error).toBe('work_deferred_expired')
+      const remaining = await runInDurableObject(stub, (_instance, state) =>
+        state.storage.kv.get<string>('work:pendingDecision'),
+      )
+      expect(remaining).toBeUndefined()
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 60_000)
 })

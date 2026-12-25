@@ -879,21 +879,15 @@ export class WorkObject extends Agent {
       await finishError(message)
       throw new Error(message)
     }
-    if (existingCall.state !== 'pending') {
+    if (existingCall.state !== 'pending' || existingCall.expiresAt <= Date.now()) {
       const state =
-        existingCall.state === 'approved' || existingCall.state === 'consumed'
-          ? 'approved'
-          : existingCall.state === 'denied'
-            ? 'denied'
-            : 'expired'
-      if (existing === undefined) throw new Error('approval_not_pending')
-      if (
-        state !== 'expired' &&
-        !isAnswer &&
-        (request.decision === 'approve') !== (state === 'approved')
-      ) {
-        throw new Error('approval_not_pending')
-      }
+        existingCall.state === 'pending'
+          ? 'expired'
+          : existingCall.state === 'approved' || existingCall.state === 'consumed'
+            ? 'approved'
+            : existingCall.state === 'denied'
+              ? 'denied'
+              : 'expired'
       if (state === 'expired') {
         await finishError('approval_expired')
         const current = await getWork(db, workId)
@@ -906,6 +900,10 @@ export class WorkObject extends Agent {
           await this.#transition(current, 'failed', undefined, 'work_deferred_expired')
         }
         throw new Error('approval_expired')
+      }
+      if (existing === undefined) throw new Error('approval_not_pending')
+      if (!isAnswer && (request.decision === 'approve') !== (state === 'approved')) {
+        throw new Error('approval_not_pending')
       }
       const response: ResolveDeferredCallResponse = { approvalId: request.approvalId, state }
       if (existing !== undefined) {
@@ -1070,6 +1068,10 @@ export class WorkObject extends Agent {
       return
     }
     if (this.ctx.storage.kv.get<boolean>('work:resuming') === true) {
+      if (work.status === 'paused' || work.status === 'cancelled') {
+        this.ctx.storage.kv.delete('work:resuming')
+        return
+      }
       const resumeId = this.ctx.storage.kv.get<string>('work:lastRequestId')
       const submission =
         resumeId === undefined ? undefined : await this.internalSubmission(resumeId)
