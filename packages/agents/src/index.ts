@@ -710,7 +710,9 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   async listWorkSchedules(workspaceId: string): Promise<WorkScheduleView[]> {
-    return this.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceWorkSchedules()
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceWorkSchedules()
   }
 
   async controlWorkSchedule(
@@ -718,7 +720,9 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     scheduleId: string,
     request: WorkScheduleControlRequest,
   ): Promise<WorkScheduleView> {
-    return this.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceControlWorkSchedule(
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceControlWorkSchedule(
       parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), scheduleId),
       parseInput(WorkScheduleControlSchema, request),
     )

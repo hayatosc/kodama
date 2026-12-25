@@ -1,0 +1,131 @@
+import { runInDurableObject } from 'cloudflare:test'
+import { env, exports } from 'cloudflare:workers'
+import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { uuidv7 } from '../../lib/uuid.ts'
+import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
+import { management, newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
+import { isMemoryAgentRequest, requestBody, textResponse } from '../../testing/model.ts'
+import { getWork } from '../../control-plane/work.repository.ts'
+import { updateAgentVersions } from '../../testing/test-db.repository.ts'
+
+beforeAll(seedOnce)
+
+describe('workspace work schedules', () => {
+  it('runs durable occurrences once, reports latest outcome and keeps commands idempotent', async () => {
+    const research = await newAgentId()
+    await updateAgentVersions(management, {
+      agentId: research,
+      currentVersion: 1,
+      appliedVersion: 1,
+    })
+    await updateSettings(research, { tools: ['current_time'] })
+    const room = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '定期室',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+      requestId: uuidv7(),
+      content: '定期確認をお願いします',
+    })
+    const bodies: string[] = []
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      bodies.push(body)
+      return textResponse('定期確認の結果です')
+    })
+    try {
+      const create = {
+        requestId: 'schedule-create-1',
+        workspaceId: room.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '定期確認作業',
+        context: '毎回確認する',
+        everySeconds: 60,
+        startAt: Date.now() + 60_000,
+        maxExecutions: 2,
+      }
+      const created = await exports.default.createWorkSchedule(create)
+      expect(created).toMatchObject({ state: 'active', executions: 0, maxExecutions: 2 })
+      expect(created.nextDue).toBeGreaterThan(Date.now())
+      expect(await exports.default.createWorkSchedule(create)).toMatchObject({
+        scheduleId: created.scheduleId,
+      })
+      await expect(
+        Promise.resolve(exports.default.createWorkSchedule({ ...create, title: '別の作業' })),
+      ).rejects.toThrow()
+
+      const stub = env.AGENTS.getByName(workspaceObjectName(room.workspaceId))
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.sql.exec(
+          'UPDATE workspace_work_schedules SET next_due = ? WHERE schedule_id = ?',
+          Date.now() - 1,
+          created.scheduleId,
+        )
+      })
+      await runInDurableObject(stub, async (instance) => {
+        await instance.alarm()
+      })
+      await expect
+        .poll(async () => {
+          const schedules = await exports.default.listWorkSchedules(room.workspaceId)
+          return schedules[0]?.latestWorkId
+        })
+        .toBeTruthy()
+      const afterFirst = (await exports.default.listWorkSchedules(room.workspaceId))[0]
+      expect(afterFirst).toMatchObject({ state: 'active', executions: 1 })
+      expect(afterFirst?.nextDue).toBeGreaterThan(Date.now())
+      const latest = await getWork(management, afterFirst?.latestWorkId ?? '')
+      await expect
+        .poll(async () => (await getWork(management, afterFirst?.latestWorkId ?? ''))?.status, {
+          timeout: 20_000,
+        })
+        .toBe('completed')
+      expect(latest?.workspaceId).toBe(room.workspaceId)
+
+      await runInDurableObject(stub, async (instance) => {
+        await instance.alarm()
+      })
+      expect((await exports.default.listWorkSchedules(room.workspaceId))[0]).toMatchObject({
+        executions: 1,
+      })
+      expect(bodies.some((body) => body.includes('Work: 定期確認作業'))).toBe(true)
+
+      const paused = await exports.default.controlWorkSchedule(
+        room.workspaceId,
+        created.scheduleId,
+        {
+          requestId: 'cmd-pause',
+          action: 'pause',
+        },
+      )
+      expect(paused.state).toBe('paused')
+      const resumed = await exports.default.controlWorkSchedule(
+        room.workspaceId,
+        created.scheduleId,
+        {
+          requestId: 'cmd-resume',
+          action: 'resume',
+        },
+      )
+      expect(resumed.state).toBe('active')
+      const replayPause = await exports.default.controlWorkSchedule(
+        room.workspaceId,
+        created.scheduleId,
+        { requestId: 'cmd-pause', action: 'pause' },
+      )
+      expect(replayPause.state).toBe('active')
+      const cancelled = await exports.default.controlWorkSchedule(
+        room.workspaceId,
+        created.scheduleId,
+        { requestId: 'cmd-cancel', action: 'cancel' },
+      )
+      expect(cancelled.state).toBe('cancelled')
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  }, 90_000)
+})
