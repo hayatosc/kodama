@@ -14,6 +14,7 @@ const work: WorkRecord = {
   title: 't',
   context: '',
   sourceContent: 's',
+  workspaceRevision: 1,
   inputIds: [],
   allowedTools: undefined,
   status: 'waiting_approval',
@@ -30,6 +31,7 @@ const approval = (overrides: Partial<DeferredCallView>): DeferredCallView => ({
   argumentsJson: JSON.stringify({ filename: 'report.md', url: 'https://example.test' }),
   state: 'pending',
   expiresAt: Date.now() + 60_000,
+  createdAt: 1,
   ...overrides,
 })
 
