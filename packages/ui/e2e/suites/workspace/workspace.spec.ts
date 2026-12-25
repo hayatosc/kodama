@@ -417,11 +417,14 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(page.getByRole('button', { name: 'このラウンドの返信を停止' })).toBeVisible({
         timeout: 60_000,
       })
-      await page.getByRole('button', { name: 'このラウンドの返信を停止' }).click()
-      const roundStopMessage = page
+      const roundStopButton = page.getByRole('button', { name: 'このラウンドの返信を停止' })
+      const roundMessageId = await page
         .locator('li[data-message-id]')
-        .filter({ has: page.getByText('ラウンド停止テストです。', { exact: true }) })
-      await expect(roundStopMessage).toHaveCount(1)
+        .filter({ has: roundStopButton })
+        .getAttribute('data-message-id')
+      if (roundMessageId === null) throw new Error('Missing round stop message id')
+      await roundStopButton.click()
+      const roundStopMessage = page.locator(`li[data-message-id="${roundMessageId}"]`)
       await expect(
         roundStopMessage.getByText('research の返信を停止しました。', { exact: true }),
       ).toBeVisible({ timeout: 60_000 })
@@ -443,11 +446,14 @@ test.describe.serial('Workspace acceptance', () => {
     try {
       await sendMessage(page, '停止テストです。', 'research')
       await expect(page.getByText('research が返信中…')).toBeVisible({ timeout: 60_000 })
-      await page.getByRole('button', { name: 'research の返信を停止' }).click()
-      const stopMessage = page
+      const stopButton = page.getByRole('button', { name: 'research の返信を停止' })
+      const stopMessageId = await page
         .locator('li[data-message-id]')
-        .filter({ has: page.getByText('停止テストです。', { exact: true }) })
-      await expect(stopMessage).toHaveCount(1)
+        .filter({ has: stopButton })
+        .getAttribute('data-message-id')
+      if (stopMessageId === null) throw new Error('Missing stop message id')
+      await stopButton.click()
+      const stopMessage = page.locator(`li[data-message-id="${stopMessageId}"]`)
       await expect(
         stopMessage.getByText('research の返信を停止しました。', { exact: true }),
       ).toBeVisible({ timeout: 60_000 })
