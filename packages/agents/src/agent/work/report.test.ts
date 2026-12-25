@@ -4,7 +4,12 @@ import { workObjectName } from '../../lib/work-object-name.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId } from '../../testing/management.ts'
-import { isMemoryAgentRequest, requestBody, textResponse } from '../../testing/model.ts'
+import {
+  isMemoryAgentRequest,
+  requestBody,
+  textResponse,
+  toolCallResponse,
+} from '../../testing/model.ts'
 import { getWork } from '../../control-plane/work.repository.ts'
 import { WorkspaceObject } from '../workspace/object.ts'
 import { updateAgentStatus, updateAgentVersions } from '../../testing/test-db.repository.ts'
@@ -89,6 +94,54 @@ describe('work reports', () => {
     expect(
       afterNormal.messages.find((message) => message.content === '同名通常送信')?.workId,
     ).toBeUndefined()
+  }, 60_000)
+
+  it('omits tool-only history with secret arguments and reports only assistant prose', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '履歴安全確認',
+      instructions: '',
+      memberIds: [research],
+    })
+    let workCalls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (body.includes('Context (selected by operator):')) {
+        workCalls += 1
+        if (workCalls === 1) {
+          return toolCallResponse({
+            name: 'current_time',
+            arguments: { secret: 'TOP_SECRET_ARGUMENT' },
+          })
+        }
+        return textResponse('最終レポート本文')
+      }
+      return textResponse('了解しました')
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '履歴安全確認を依頼',
+    })
+    const work = await exports.default.startWork({
+      requestId: 'report-tool-history',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: '履歴安全確認',
+      context: '最終回答を報告',
+    })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+      .toBe('completed')
+    const progress = await exports.default.workProgress(workspace.workspaceId, work.workId)
+    expect(progress.history.some((item) => item.text.includes('TOP_SECRET_ARGUMENT'))).toBe(false)
+    expect(
+      progress.history.some(
+        (item) => item.role === 'assistant' && item.text.includes('最終レポート本文'),
+      ),
+    ).toBe(true)
   }, 60_000)
 
   it('keeps report text and retries when publication transiently fails', async () => {

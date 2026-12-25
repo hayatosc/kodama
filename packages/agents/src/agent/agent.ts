@@ -167,7 +167,12 @@ import {
   ScheduledTaskQuerySchema,
   ExtensionPageSchema,
 } from '../validation.ts'
-import { latestEntryId, readEntries, readWorkEntries } from '../memory/transcript.ts'
+import {
+  latestEntryId,
+  readAssistantEntryText,
+  readEntries,
+  readWorkEntries,
+} from '../memory/transcript.ts'
 import type { WorkEntryText } from '../memory/transcript.ts'
 import type { EntryPage } from '../memory/transcript.ts'
 import type { ConfigStore } from '../control-plane/config.ts'
@@ -1772,6 +1777,19 @@ export class Agent extends DurableObject<AgentEnv> {
         archive: this.env.ARCHIVE,
       },
       request,
+    )
+  }
+
+  async assistantEntryText(entryId: number): Promise<string | undefined> {
+    return readAssistantEntryText(
+      {
+        agentId: this.#agentId(),
+        harness: () => this.#harness,
+        local: () => this.#local,
+        db: memoryDb(this.env.MEMORY_DB),
+        archive: this.env.ARCHIVE,
+      },
+      entryId,
     )
   }
 

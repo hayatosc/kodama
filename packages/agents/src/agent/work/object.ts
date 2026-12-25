@@ -1131,15 +1131,7 @@ export class WorkObject extends Agent {
         await this.#transition(current, 'failed', undefined, 'work_report_missing')
         return
       }
-      const page = await this.readEntries({
-        after: Math.max(0, answerEntryId - 1),
-        limit: 1,
-        throughEntry: answerEntryId,
-      })
-      const answer = page.entries.find(
-        (entry) => entry.id === answerEntryId && entry.role === 'assistant',
-      )
-      text = answer?.text.trim() || undefined
+      text = (await this.assistantEntryText(answerEntryId))?.trim() || undefined
       if (text === undefined) {
         await this.#transition(current, 'failed', undefined, 'work_report_missing')
         return
