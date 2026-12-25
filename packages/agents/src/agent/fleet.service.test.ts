@@ -40,7 +40,7 @@ describe('fleet tools', () => {
       expect(classifyToolRisk(tool, {})).toBe('high')
     }
     expect(defaultToolPolicy('inspect_agent')).toBe('allow')
-    expect(defaultToolPolicy('read_agent_transcript')).toBe('allow')
+    expect(defaultToolPolicy('read_agent_transcript')).toBe('ask')
   })
 
   it('inspects another agent and reads its recent transcript as untrusted data', async () => {
@@ -184,6 +184,20 @@ describe('fleet tools', () => {
     const sent = JSON.stringify(vi.mocked(fetch).mock.calls.map(([, init]) => init?.body))
     expect(sent).toContain('整理します。')
     expect(sent).not.toContain('合言葉')
+  })
+
+  it('asks before a new agent reads the conversations of another', async () => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'read_agent_transcript', arguments: { target } }),
+    )
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, { requestId, content: 'Read it' })
+    await waitForAnswer(agentId, requestId)
+    expect(await exports.default.deferredCalls(agentId)).toMatchObject([
+      { toolName: 'read_agent_transcript', state: 'pending' },
+    ])
   })
 
   it('names the file an agent asks to delete', async () => {
