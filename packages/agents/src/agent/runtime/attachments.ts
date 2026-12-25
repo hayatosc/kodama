@@ -1,5 +1,11 @@
 import type { ImageContent, Message, TextContent } from '@earendil-works/pi-ai'
-import { defineExtension, GenerationTask, hook, type UserInput } from '@earendil-works/pi-durable'
+import {
+  defineExtension,
+  GenerationTask,
+  hook,
+  type Harness,
+  type UserInput,
+} from '@earendil-works/pi-durable'
 import {
   attachedInput,
   type AttachmentRef,
@@ -12,6 +18,7 @@ import { isZip } from '../../tools/office/read.ts'
 import { isPdf, type PdfScans, type ReadScans } from '../../tools/pdf/read.ts'
 import { artifactRow } from '../local-db/artifacts.repository.ts'
 import type { LocalDb } from '../local-db/local.ts'
+import { currentRunInputs } from './inputs.ts'
 
 const FOLLOW_UPS_WITH_FILES = 4
 
@@ -78,6 +85,7 @@ export async function scannedPages(
 export function attachmentExtension(
   download: (id: string) => Promise<{ bytes: Uint8Array }>,
   readScans: ReadScans,
+  harness: () => Promise<Harness>,
 ) {
   const cached = new Map<string, Promise<PdfScans>>()
   const scansOf = (artifactId: string, bytes: Uint8Array) => {
@@ -94,7 +102,7 @@ export function attachmentExtension(
     name: 'kodama-attachments',
     hooks: [
       hook(GenerationTask, {
-        async beforeRequest({ messages }) {
+        async beforeRequest({ messages }, _api, context) {
           const result: Message[] = [...messages]
           const latest = messages.findLastIndex(
             (message) => message.role === 'user' && attachedInput(message.content),
@@ -102,6 +110,10 @@ export function attachmentExtension(
           const followUps = messages
             .slice(latest + 1)
             .filter((message) => message.role === 'user').length
+          const running = (await currentRunInputs(await harness(), context))?.length ?? 0
+          const [unanswered = messages.length] = messages
+            .flatMap((message, i) => (message.role === 'user' ? [i] : []))
+            .slice(-running || messages.length)
           for (const [i, message] of messages.entries()) {
             if (message.role !== 'user') continue
             const input = attachedInput(message.content)
@@ -112,7 +124,7 @@ export function attachmentExtension(
               type: 'text',
               text: `\n${attachmentListing(input.attachments)}`,
             })
-            if (i !== latest || followUps > FOLLOW_UPS_WITH_FILES) {
+            if (i < unanswered && (i !== latest || followUps > FOLLOW_UPS_WITH_FILES)) {
               content.push({
                 type: 'text',
                 text: '\nImages and scanned pages among these files are no longer shown to you. Ask the user to attach them again if you need to look at them.',

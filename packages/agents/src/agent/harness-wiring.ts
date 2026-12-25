@@ -58,6 +58,7 @@ import { backgroundContextExtension } from './runtime/background-context.ts'
 import { chatDiagnosticsExtension } from './runtime/diagnostics.ts'
 import { currentRunProvenance } from './runtime/inputs.ts'
 import { assertAllowed, toolGuardExtension, type Refusal } from './runtime/restrictions.ts'
+import { unansweredExtension } from './runtime/unanswered.ts'
 import { USAGE_CONTEXT_KEY } from './runtime/usage.ts'
 import {
   armScheduling,
@@ -179,7 +180,9 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       attachmentExtension(
         async (id) => downloadArtifact(await deps.local(), deps.env.ARCHIVE, deps.agentId(), id),
         createScanReader(deps.env.CODE_LOADER, deps.agentId()),
+        deps.harness,
       ),
+      unansweredExtension(deps.harness),
       chatDiagnosticsExtension(deps.recordChat, deps.harness),
       defineExtension({
         name: 'kodama-identity',
