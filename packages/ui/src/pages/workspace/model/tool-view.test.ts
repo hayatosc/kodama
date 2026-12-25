@@ -116,6 +116,17 @@ describe('reservations', () => {
     expect(
       completed('update_scheduled_task', { task_id: agentId }, { status: 'not_found' }).result,
     ).toBe('予約が見つかりません')
+    const start = new Date(2026, 11, 26, 19).getTime()
+    expect(
+      completed(
+        'update_scheduled_task',
+        { task_id: agentId, schedule: { kind: 'once', run_at: '2026-12-26T19:00:00+09:00' } },
+        {
+          status: 'updated',
+          task: { state: 'active', schedule: { kind: 'once', start }, instruction: '買い物' },
+        },
+      ).summary,
+    ).toBe('12/26 19:00 に1回')
   })
 })
 

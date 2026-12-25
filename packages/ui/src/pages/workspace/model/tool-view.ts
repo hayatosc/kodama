@@ -4,7 +4,7 @@ import { preview } from '#shared/lib/preview.js'
 import { isRecord } from '#shared/lib/record.js'
 import { resolveTarget } from './agent-reference.js'
 import { builtinResult, webFailure } from './builtin-result.js'
-import { scheduleResult } from './schedule-view.js'
+import { changedTime, scheduleResult } from './schedule-view.js'
 import { resultObject, toolSubject, type AgentLive, type TurnItem } from './transcript.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
 
@@ -207,7 +207,10 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
   )
     return { args: {}, summary: subject, result: '承認を依頼しました' }
   if (scheduleTools.has(name)) {
-    const summary = subject || preview(asText(receipt?.title) || asText(receipt?.instruction))
+    const summary =
+      subject ||
+      preview(asText(receipt?.title) || asText(receipt?.instruction)) ||
+      changedTime(receipt)
     return { args: {}, summary, result: scheduleResult(receipt) }
   }
   if (name === 'task_read' || name === 'task_write')

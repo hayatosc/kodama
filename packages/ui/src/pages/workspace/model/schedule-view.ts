@@ -36,6 +36,13 @@ function scheduleLine(task: Record<string, unknown>): string {
     .join(' · ')
 }
 
+export function changedTime(receipt: Record<string, unknown> | undefined): string {
+  const rule = isRecord(receipt?.task)
+    ? scheduleRule(receipt.task.rule ?? receipt.task.schedule)
+    : undefined
+  return rule ? formatRule(rule) : ''
+}
+
 export function scheduleResult(receipt: Record<string, unknown> | undefined): string {
   const missing = '予約の状態を確認できません'
   if (!receipt) return missing
