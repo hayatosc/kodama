@@ -29,21 +29,21 @@ export function samplePdf(pages: readonly string[]): Uint8Array {
 }
 
 export function scannedPdf(
-  pages: readonly { color: string; text?: string; rotate?: number }[],
+  pages: readonly { color: string; text?: string; rotate?: number; side?: number }[],
 ): Uint8Array {
   const kids = pages.map((_, index) => `${4 + index * 3} 0 R`).join(' ')
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    ...pages.flatMap(({ color, text, rotate = 0 }, index) => {
+    ...pages.flatMap(({ color, text, rotate = 0, side }, index) => {
       const words = text ? `BT /F1 12 Tf 20 20 Td (${text}) Tj ET` : ''
       const content = `q 200 0 0 100 0 0 cm /Im Do Q ${words}`
       const pixels = `${color.repeat(2)}${'ffffff'.repeat(2)}`.repeat(2)
       return [
         `<< /Type /Page /Parent 2 0 R /Rotate ${rotate} /MediaBox [0 0 200 100] /Contents ${5 + index * 3} 0 R /Resources << /Font << /F1 3 0 R >> /XObject << /Im ${6 + index * 3} 0 R >> >> >>`,
         `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
-        `<< /Type /XObject /Subtype /Image /Width 4 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${pixels.length + 1} >>\nstream\n${pixels}>\nendstream`,
+        `<< /Type /XObject /Subtype /Image /Width ${side ?? 4} /Height ${side ?? 2} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${pixels.length + 1} >>\nstream\n${pixels}>\nendstream`,
       ]
     }),
   ]

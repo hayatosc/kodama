@@ -77,6 +77,7 @@ async function pageText(document, number, characters, signal) {
 async function readScans(document, limits, signal) {
   const pages = Math.min(document.numPages, limits.pages)
   const scans = []
+  const unread = []
   let size = 0
   for (let number = 1; number <= pages; number++) {
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -86,13 +87,16 @@ async function readScans(document, limits, signal) {
     const images = await extractImages(document, number)
     page.cleanup()
     const png = images.length > 0 ? drawPage(page, images, limits.side) : undefined
-    if (!png) continue
+    if (!png) {
+      if (unread.length < limits.unread) unread.push(number)
+      continue
+    }
     if (scans.length === limits.scans || size + png.byteLength > limits.bytes)
-      return { scans, complete: false }
+      return { scans, unread, complete: false }
     size += png.byteLength
     scans.push({ page: number, png: png.toString('base64') })
   }
-  return { scans, complete: pages === document.numPages }
+  return { scans, unread, complete: pages === document.numPages }
 }
 
 function drawPage(page, images, side) {

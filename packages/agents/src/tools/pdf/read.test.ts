@@ -89,6 +89,15 @@ it('draws only the pages without text, turned the way the reader sees them', asy
   expect([turned?.at(0, 0), turned?.at(0, 3)]).toEqual(['0000ff', 'ffffff'])
 })
 
+it('names the pages it could neither read nor draw', async () => {
+  const { scans, unread, complete } = await readScans(
+    scannedPdf([{ color: 'ff0000' }, { color: '00ff00', side: 4_000 }]),
+  )
+  expect(scans.map(({ page }) => page)).toEqual([1])
+  expect(unread).toEqual([2])
+  expect(complete).toBe(true)
+})
+
 it('says when it left scanned pages out', async () => {
   const many = Array.from({ length: MAX_SCANS + 1 }, () => ({ color: '112233' }))
   const { scans, complete } = await readScans(scannedPdf(many))

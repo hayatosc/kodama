@@ -13,6 +13,7 @@ const READ_MS = 20_000
 export const MAX_PDF_PAGES = 1_000
 export const MAX_PAGE_CHARACTERS = 200_000
 export const MAX_SCANS = 8
+const MAX_UNREAD_PAGES = 20
 const MAX_SCAN_BYTES = 4 * 1024 * 1024
 const SCAN_SIDE = 2_000
 const MAX_IMAGE_PIXELS = 12_000_000
@@ -21,6 +22,7 @@ const PdfTextSchema = v.object({ text: v.string(), complete: v.boolean() })
 export type PdfText = v.InferOutput<typeof PdfTextSchema>
 const PdfScansSchema = v.object({
   scans: v.array(v.object({ page: v.number(), png: v.string() })),
+  unread: v.array(v.number()),
   complete: v.boolean(),
 })
 export type PdfScans = v.InferOutput<typeof PdfScansSchema>
@@ -58,6 +60,7 @@ export function createScanReader(loader: IsolateLoader, agentId: string): ReadSc
         pages: MAX_PDF_PAGES,
         characters: MAX_PAGE_CHARACTERS,
         scans: MAX_SCANS,
+        unread: MAX_UNREAD_PAGES,
         side: SCAN_SIDE,
         pixels: MAX_IMAGE_PIXELS,
       }),
