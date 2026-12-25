@@ -281,32 +281,41 @@ describe('workspace work schedules', () => {
       expect(recovered?.executions).toBe(1)
       expect(bodies.filter((body) => body.includes('Work: 回復作業'))).toHaveLength(1)
 
-      const paused = await exports.default.controlWorkSchedule(
-        room.workspaceId,
-        created.scheduleId,
-        { requestId: 'resume-race-pause', action: 'pause' },
-      )
-      expect(paused.state).toBe('paused')
-      const results = await Promise.allSettled([
-        Promise.resolve(
-          exports.default.controlWorkSchedule(room.workspaceId, created.scheduleId, {
-            requestId: 'resume-race',
-            action: 'resume',
-          }),
+      const secondSchedule = await exports.default.createWorkSchedule({
+        ...base,
+        requestId: 'resume-race-second',
+        startAt: Date.now() + 60_000,
+      })
+      for (const scheduleId of [created.scheduleId, secondSchedule.scheduleId]) {
+        const paused = await exports.default.controlWorkSchedule(room.workspaceId, scheduleId, {
+          requestId: `resume-race-pause-${scheduleId}`,
+          action: 'pause',
+        })
+        expect(paused.state).toBe('paused')
+      }
+      const results = await Promise.allSettled(
+        [created.scheduleId, secondSchedule.scheduleId].map((scheduleId) =>
+          Promise.resolve(
+            exports.default.controlWorkSchedule(room.workspaceId, scheduleId, {
+              requestId: 'resume-race',
+              action: 'resume',
+            }),
+          ),
         ),
-        Promise.resolve(
-          exports.default.controlWorkSchedule(room.workspaceId, created.scheduleId, {
-            requestId: 'resume-race',
-            action: 'resume',
-          }),
-        ),
-      ])
-      expect(results.some((result) => result.status === 'fulfilled')).toBe(true)
-      const listed = (await exports.default.listWorkSchedules(room.workspaceId)).find(
-        (item) => item.scheduleId === created.scheduleId,
       )
-      expect(listed?.state).toBe('active')
-      expect(listed?.executions).toBe(1)
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+      const rejected = results.find((result) => result.status === 'rejected')
+      expect(rejected?.status === 'rejected' ? String(rejected.reason) : '').toContain(
+        'work_schedule_conflict',
+      )
+      const listed = await exports.default.listWorkSchedules(room.workspaceId)
+      expect(
+        listed
+          .filter((item) =>
+            [created.scheduleId, secondSchedule.scheduleId].includes(item.scheduleId),
+          )
+          .filter((item) => item.state === 'active'),
+      ).toHaveLength(1)
     } finally {
       fetchSpy.mockRestore()
     }
