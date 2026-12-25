@@ -7,6 +7,7 @@ import { management, newAgentId } from '../../testing/management.ts'
 import {
   isMemoryAgentRequest,
   requestBody,
+  textAndToolCallResponse,
   textResponse,
   toolCallResponse,
 } from '../../testing/model.ts'
@@ -111,7 +112,7 @@ describe('work reports', () => {
       if (body.includes('Context (selected by operator):')) {
         workCalls += 1
         if (workCalls === 1) {
-          return toolCallResponse({
+          return textAndToolCallResponse('途中の本文', {
             name: 'current_time',
             arguments: { secret: 'TOP_SECRET_ARGUMENT' },
           })
@@ -135,13 +136,23 @@ describe('work reports', () => {
     await expect
       .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
       .toBe('completed')
+    expect(workCalls).toBeGreaterThanOrEqual(2)
     const progress = await exports.default.workProgress(workspace.workspaceId, work.workId)
     expect(progress.history.some((item) => item.text.includes('TOP_SECRET_ARGUMENT'))).toBe(false)
+    expect(
+      progress.history.some(
+        (item) => item.role === 'assistant' && item.text.includes('途中の本文'),
+      ),
+    ).toBe(true)
     expect(
       progress.history.some(
         (item) => item.role === 'assistant' && item.text.includes('最終レポート本文'),
       ),
     ).toBe(true)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(
+      timeline.messages.some((message) => message.content.includes('TOP_SECRET_ARGUMENT')),
+    ).toBe(false)
   }, 60_000)
 
   it('keeps report text and retries when publication transiently fails', async () => {

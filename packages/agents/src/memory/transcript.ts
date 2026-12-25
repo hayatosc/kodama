@@ -68,8 +68,8 @@ export function entryAssistantProse(entry: EntryRecord): string | undefined {
   if (roleOf(entry.kind) !== 'assistant' || entry.model === undefined) return undefined
   const parts: string[] = []
   for (const message of entry.model) {
-    if (!isRecord(message) || message['role'] !== 'assistant') continue
-    const content = message['content']
+    if (message.role !== 'assistant') continue
+    const content: unknown = message.content
     if (typeof content === 'string') {
       parts.push(content)
       continue

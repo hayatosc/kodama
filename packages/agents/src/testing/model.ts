@@ -115,3 +115,47 @@ export function isSummaryRequest(body: string): boolean {
 export function isMemoryAgentRequest(body: string): boolean {
   return body.includes('You keep the long-term memory of the Kodama agents')
 }
+
+export function textAndToolCallResponse(text: string, call: ToolCall): Response {
+  const messageItem = {
+    type: 'message',
+    id: 'msg_test',
+    role: 'assistant',
+    status: 'completed',
+    content: [{ type: 'output_text', text, annotations: [] }],
+  }
+  const fcId = `fc_${crypto.randomUUID().replaceAll('-', '')}`
+  const callId = `call_${crypto.randomUUID().replaceAll('-', '')}`
+  const args = JSON.stringify(call.arguments)
+  const fcItem = {
+    type: 'function_call',
+    id: fcId,
+    call_id: callId,
+    name: call.name,
+    arguments: args,
+    status: 'completed',
+  }
+  return stream([
+    { type: 'response.created', response: { id: 'resp_mixed' } },
+    { type: 'response.output_item.added', output_index: 0, item: { ...messageItem, content: [] } },
+    { type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: text },
+    { type: 'response.output_item.done', output_index: 0, item: messageItem },
+    {
+      type: 'response.output_item.added',
+      output_index: 1,
+      item: { ...fcItem, arguments: '', status: 'in_progress' },
+    },
+    { type: 'response.function_call_arguments.delta', output_index: 1, item_id: fcId, delta: args },
+    {
+      type: 'response.function_call_arguments.done',
+      output_index: 1,
+      item_id: fcId,
+      arguments: args,
+    },
+    { type: 'response.output_item.done', output_index: 1, item: fcItem },
+    {
+      type: 'response.completed',
+      response: { id: 'resp_mixed', status: 'completed', output: [messageItem, fcItem], usage },
+    },
+  ])
+}
