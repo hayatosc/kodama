@@ -2190,4 +2190,131 @@ describe('independent work runtime', () => {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }
   }, 60_000)
+
+  it('fails work when model authority is rejected before the first call', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'モデル前認可',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'モデル前認可を確認',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    await management
+      .prepare(
+        `CREATE TRIGGER test_work_model_guard
+         AFTER UPDATE OF status ON works
+         WHEN OLD.status = 'queued' AND NEW.status = 'running'
+           AND NEW.source_request_id = 'model-guard'
+         BEGIN
+           UPDATE agents SET status = 'paused'
+           WHERE agent_id = NEW.assignee_agent_id;
+         END`,
+      )
+      .run()
+    try {
+      await exports.default.startWork({
+        requestId: 'model-guard',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: 'モデル前認可',
+        context: 'モデル前認可',
+      })
+      await expect
+        .poll(
+          async () =>
+            (await getWorkByRequest(management, workspace.workspaceId, 'model-guard'))?.status,
+          { timeout: 15_000 },
+        )
+        .toBe('failed')
+      const failed = await getWorkByRequest(management, workspace.workspaceId, 'model-guard')
+      expect(failed?.error).toBe('work_unauthorized')
+    } finally {
+      await management.prepare('DROP TRIGGER IF EXISTS test_work_model_guard').run()
+      await exports.default.resumeAgent(research)
+    }
+  }, 60_000)
+
+  it('retries a failed status write that lost the submission save race', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '失敗書込競合',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '失敗書込競合を確認',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    await management
+      .prepare(
+        `CREATE TRIGGER test_work_fail_cas_race
+         BEFORE UPDATE OF status ON works
+         WHEN OLD.status = 'running' AND NEW.status = 'failed'
+           AND OLD.submission_id IS NULL AND OLD.source_request_id = 'fail-cas'
+         BEGIN
+           UPDATE works SET submission_id = 777, revision = revision + 1
+           WHERE work_id = OLD.work_id;
+         END`,
+      )
+      .run()
+    await management
+      .prepare(
+        `CREATE TRIGGER test_work_fail_model_guard
+         AFTER UPDATE OF status ON works
+         WHEN OLD.status = 'queued' AND NEW.status = 'running'
+           AND NEW.source_request_id = 'fail-cas'
+         BEGIN
+           UPDATE agents SET status = 'paused'
+           WHERE agent_id = NEW.assignee_agent_id;
+         END`,
+      )
+      .run()
+    try {
+      await exports.default.startWork({
+        requestId: 'fail-cas',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '失敗書込競合',
+        context: '失敗書込競合',
+      })
+      await expect
+        .poll(
+          async () =>
+            (await getWorkByRequest(management, workspace.workspaceId, 'fail-cas'))?.status,
+          { timeout: 15_000 },
+        )
+        .toBe('failed')
+      const failed = await getWorkByRequest(management, workspace.workspaceId, 'fail-cas')
+      expect(failed?.error).toBe('work_unauthorized')
+    } finally {
+      await management.prepare('DROP TRIGGER IF EXISTS test_work_fail_cas_race').run()
+      await management.prepare('DROP TRIGGER IF EXISTS test_work_fail_model_guard').run()
+      await exports.default.resumeAgent(research)
+    }
+  }, 60_000)
 })
