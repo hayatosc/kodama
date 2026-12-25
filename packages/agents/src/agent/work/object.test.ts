@@ -338,6 +338,8 @@ describe('independent work runtime', () => {
     })
     expect(work.status).toBe('failed')
     expect(work.error).toBe('work_agent_unavailable')
+    const listed = await exports.default.listWorks(workspace.workspaceId)
+    expect(listed.find((item) => item.workId === work.workId)?.status).toBe('failed')
   })
 
   it('tracks independent usage cursors for two work rooms and the agent DM', async () => {
