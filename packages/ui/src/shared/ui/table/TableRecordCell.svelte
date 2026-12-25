@@ -7,12 +7,15 @@
     kind = 'field',
     label,
     colspan,
+    blank = false,
     class: className,
     children,
   }: {
     kind?: 'title' | 'status' | 'field' | 'actions' | 'metric' | 'full'
     label?: string
     colspan?: number
+    /** Whether a stacked record leaves the field out. */
+    blank?: boolean
     class?: string
     children: Snippet
   } = $props()
@@ -34,6 +37,7 @@
     kind === 'metric' &&
       'text-end tabular-nums @max-2xl:flex @max-2xl:flex-col @max-2xl:self-start @max-2xl:text-start',
     kind === 'full' && '@max-2xl:col-span-full',
+    blank && '@max-2xl:hidden',
     className,
   )}
 >

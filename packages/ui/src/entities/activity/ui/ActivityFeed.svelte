@@ -114,7 +114,15 @@
 <div data-slot="activity-feed" class={cn(compact ? 'text-sm' : 'text-base', className)}>
   {#if shown.length}
     {#each groups as [label, rows], index (label)}
-      <h4 class={cn('px-1 pb-1 text-sm font-semibold', index > 0 && 'pt-3')}>{label}</h4>
+      <h4
+        class={cn(
+          'px-1 pb-1',
+          compact ? 'text-xs text-muted-foreground' : 'text-sm font-semibold',
+          index > 0 && 'pt-3',
+        )}
+      >
+        {label}
+      </h4>
       <ol class="m-0 list-none p-0">
         {#each rows as item (item.id)}
           {const key = $derived(item.entryKey)}

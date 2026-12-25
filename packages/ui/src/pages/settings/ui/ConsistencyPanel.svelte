@@ -87,12 +87,14 @@
         {/if}
       </Callout.Root>
     {/if}
-    <div class="flex flex-wrap gap-2">
-      {#each CHECKS as check (check)}
-        {const failed = $derived(current.failed.includes(check))}
-        <Badge variant={failed || current.counts[check] > 0 ? 'destructive' : 'neutral'}>
+    {const found = $derived(
+      CHECKS.filter((check) => current.failed.includes(check) || current.counts[check] > 0),
+    )}
+    <div class="flex flex-wrap gap-2 empty:hidden">
+      {#each found as check (check)}
+        <Badge variant="destructive">
           {CHECK_WORDS[check]}
-          {failed ? '不明' : current.counts[check]}
+          {current.failed.includes(check) ? '不明' : current.counts[check]}
         </Badge>
       {/each}
     </div>

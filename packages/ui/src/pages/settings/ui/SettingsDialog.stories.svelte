@@ -1626,13 +1626,13 @@
     await canvas.findByText('失敗したチェックがあります')
     await waitFor(() => expect(canvas.getByText('所有者のいない記憶 不明')).toBeVisible())
     await expect(canvas.queryByText('所有者のいない記憶 0')).toBeNull()
-    await expect(canvas.getByText('未適用の設定 0')).toBeVisible()
+    await expect(canvas.queryByText('未適用の設定 0')).toBeNull()
     await expect(canvas.queryByText('不整合は見つかりませんでした。')).toBeNull()
     await leaveSettings(canvas.getByRole('dialog'))
     scenario.consistency = clean
     page.url = url
     await waitFor(() => expect(canvas.getByText('不整合は見つかりませんでした。')).toBeVisible())
-    await expect(canvas.getByText('所有者のいない記憶 0')).toBeVisible()
+    await expect(canvas.queryByText(/所有者のいない記憶/)).toBeNull()
   }}
 >
   {@render screen()}

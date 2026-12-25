@@ -240,6 +240,7 @@
     {#each pages as page, index (index)}
       {#each page.current?.entries ?? [] as entry (entry.seq)}
         {const actionWord = $derived(auditAction(entry.action))}
+        {const detail = $derived(auditDetail(entry.detail, name, providerNames))}
         <Table.Record>
           <Table.RecordCell label="日時" class="tabular-nums">
             {formatTime(entry.at)}
@@ -249,8 +250,12 @@
           <Table.RecordCell kind="status" class="text-xs text-muted-foreground">
             {entry.source === 'operator' ? '手動' : 'システム'}
           </Table.RecordCell>
-          <Table.RecordCell label="内容" class="text-xs wrap-break-word text-muted-foreground">
-            {auditDetail(entry.detail, name, providerNames) || '—'}
+          <Table.RecordCell
+            label="内容"
+            blank={!detail}
+            class="text-xs wrap-break-word text-muted-foreground"
+          >
+            {detail || '—'}
           </Table.RecordCell>
         </Table.Record>
       {/each}

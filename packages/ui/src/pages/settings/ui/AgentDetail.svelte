@@ -518,7 +518,8 @@
             <Table.RecordCell label="変更元">
               {version.source === 'operator' ? '手動' : 'システム'}
             </Table.RecordCell>
-            <Table.RecordCell label="メモ">{versionNote(version)}</Table.RecordCell>
+            {const note = $derived(versionNote(version))}
+            <Table.RecordCell label="メモ" blank={!note}>{note}</Table.RecordCell>
             <Table.RecordCell kind="actions">
               {#if version.version !== config.version}
                 <Button

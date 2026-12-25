@@ -125,7 +125,7 @@
               </div>
             {/if}
           </Table.RecordCell>
-          <Table.RecordCell label="設定" class="text-end">
+          <Table.RecordCell label="設定" blank={!agent.pending} class="text-end">
             <Badge variant={agent.pending ? 'running' : 'neutral'}>
               {agent.pending ? '適用待ち' : '適用済み'}
             </Badge>
@@ -133,7 +133,7 @@
           <Table.RecordCell label="更新" class="text-muted-foreground tabular-nums">
             {formatTime(agent.updatedAt)}
           </Table.RecordCell>
-          <Table.RecordCell kind="actions">
+          <Table.RecordCell kind="actions" class="@max-2xl:hidden">
             <div class="flex flex-wrap justify-end gap-2 @max-2xl:justify-start">
               <AgentActions {agent} agents={rows} {onchanged} size="sm" />
             </div>

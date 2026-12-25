@@ -394,8 +394,15 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
     const list = page.getByRole('region', { name: 'エージェント一覧' })
     await page.getByRole('searchbox', { name: 'エージェント一覧を検索' }).fill('Kodama')
     const row = list.getByRole('row').filter({ hasText: 'Kodama' })
-    await expect(row.getByRole('button', { name: 'アーカイブ' })).toBeInViewport({ ratio: 1 })
+    await expect(row).toBeVisible()
+    await expect(row.getByRole('button', { name: 'アーカイブ' })).toHaveCount(0)
     expect(await list.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0)
+    await row.getByRole('link', { name: 'Kodama' }).click()
+    const settings = page.getByRole('dialog')
+    await expect(settings.getByRole('button', { name: '一時停止', exact: true })).toBeInViewport({
+      ratio: 1,
+    })
+    await settings.getByRole('button', { name: 'エージェントの一覧へ戻る', exact: true }).click()
     await page.getByRole('button', { name: '新しいエージェント', exact: true }).click()
     await page
       .locator('[data-slot="dropdown-menu-item"]:visible', { hasText: '名前を付けて作成' })
