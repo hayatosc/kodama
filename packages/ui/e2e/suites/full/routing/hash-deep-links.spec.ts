@@ -82,7 +82,7 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
     try {
       await page.goto('/#settings/usage')
       await expect(settingsDialog).toBeVisible()
-      await expect(page.getByRole('region', { name: '使用量の集計' })).toBeVisible()
+      await expect(settingsDialog.getByLabel('期間のプリセット')).toBeVisible()
       await expect
         .poll(() => new URL(page.url()).hash, { timeout: 30_000, intervals: [250] })
         .toBe('#settings/usage')

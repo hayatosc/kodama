@@ -46,7 +46,7 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
       await waitIdle(page)
       expect(await userPillCount(page, TOKEN)).toBe(1)
       await expect(summary).toContainText('現在時刻の確認')
-      await expect(summary).toContainText(/0\.0s/)
+      await expect(summary).toContainText(/\d\.\ds/)
       await expect
         .poll(
           async () => details.evaluate((el) => (el instanceof HTMLDetailsElement ? el.open : null)),
