@@ -826,6 +826,31 @@ describe('earlier history', () => {
     expect(withEarlier(second, { entries: entries.slice(0, 3) }, 1000)).toEqual(whole)
   })
 
+  test('results opened without their calls are kept until the calls are loaded', () => {
+    const calls = assistantEntry(1, [
+      block.toolCall('a', 'read_file', {}),
+      block.toolCall('b', 'read_file', {}),
+    ])
+    const results = [
+      toolResultEntry(2, 'a', 'read_file', 'A'),
+      toolResultEntry(3, 'b', 'read_file', 'B'),
+    ]
+    const complete = play([event.snapshot([calls, ...results])])
+    const opened = play([event.snapshot(results, { earlier: true })])
+    expect(opened.items).toEqual([])
+    expect(withEarlier(opened, { entries: [calls] }, 1000)).toEqual(complete)
+
+    const live = play([
+      event.snapshot(results.slice(0, 1), { earlier: true, tools: [['b', 'read_file']] }),
+      event.toolEnd('b', 'read_file', results[1]),
+    ])
+    const loaded = withEarlier(live, { entries: [calls] }, 1000)
+    expect(Object.values(loaded.tools).map(({ state, result }) => [state, result])).toEqual([
+      ['done', 'A'],
+      ['done', 'B'],
+    ])
+  })
+
   test('a reconnect keeps the pages already read and continues from the oldest', () => {
     const read = withEarlier(
       play([latest(4, 6)]),

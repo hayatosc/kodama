@@ -125,12 +125,19 @@
 
   let earlierFailed = $state(false)
 
+  let loadingBefore: number | undefined
+
   async function loadEarlier(): Promise<void> {
+    const before = live.earlier
+    if (before === undefined || before === loadingBefore) return
+    loadingBefore = before
     earlierFailed = false
     try {
       await onearlier?.()
     } catch {
-      earlierFailed = true
+      earlierFailed = live.earlier === before
+    } finally {
+      if (loadingBefore === before) loadingBefore = undefined
     }
   }
 

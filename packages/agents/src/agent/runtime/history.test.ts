@@ -86,8 +86,7 @@ it('opens a long conversation at its latest entries and pages back to the first 
     for (let turn = 0; turn < 30; turn++) await appendTurn(harness, turn)
     let history: HistoryPage = await openingSnapshot(harness)
     expect(history.earlier).toBe(true)
-    // The latest 50 entries start with the result and the reply of turn 17.
-    expect(kindsAndTurns(history)).toEqual([['reply', { turn: 17 }], ...wholeTurns(18, 30)])
+    expect(kindsAndTurns(history)).toEqual(wholeTurns(0, 30).slice(-50))
 
     let pages = 0
     while (history.earlier) {
@@ -97,17 +96,6 @@ it('opens a long conversation at its latest entries and pages back to the first 
     }
     expect(pages).toBe(3)
     expect(kindsAndTurns(history)).toEqual(wholeTurns(0, 30))
-  })
-})
-
-it('keeps going when a page holds nothing but results', async () => {
-  await withHarness({}, async (harness) => {
-    await appendTurn(harness, 0)
-    const { entries, earlier } = await openingSnapshot(harness)
-    expect(earlier).toBeUndefined()
-    const page = await pageBefore(harness, entries.slice(3), 1)
-    expect(kindsAndTurns(page)).toEqual([['result', { turn: 0 }]])
-    expect(page.earlier).toBe(true)
   })
 })
 

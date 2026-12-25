@@ -2,22 +2,6 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID, type EntryId, type Harness } from '@earendil-works/pi-durable'
 import type { HistoryPage } from '../../protocol.ts'
 
-type Entries = HistoryPage['entries']
-
-/** A cut can fall between a tool call and its results; those results belong to the page before it. */
-export function withoutOrphanedResults(entries: Entries): Entries {
-  const calls = new Set<string>()
-  let from = 0
-  for (const [index, entry] of entries.entries()) {
-    for (const message of entry.model ?? []) {
-      if (message.role === 'assistant')
-        for (const block of message.content) if (block.type === 'toolCall') calls.add(block.id)
-      if (message.role === 'toolResult' && !calls.has(message.toolCallId)) from = index + 1
-    }
-  }
-  return from < entries.length ? entries.slice(from) : entries
-}
-
 function isEntryId(value: number): value is EntryId {
   return Number.isSafeInteger(value) && value >= 0
 }
@@ -40,8 +24,6 @@ export async function historyBefore(
       limit,
     )
     const entries = page.items.toReversed()
-    return page.next === undefined
-      ? { entries }
-      : { entries: withoutOrphanedResults(entries), earlier: true }
+    return page.next === undefined ? { entries } : { entries, earlier: true }
   }, BACKGROUND_CONTEXT)
 }

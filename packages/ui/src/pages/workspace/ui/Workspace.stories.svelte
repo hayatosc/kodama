@@ -25,7 +25,7 @@
 </script>
 
 <script lang="ts">
-  import { expect, spyOn, userEvent, waitFor } from 'storybook/test'
+  import { expect, fn, spyOn, userEvent, waitFor } from 'storybook/test'
   import { onDestroy } from 'svelte'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
@@ -76,12 +76,12 @@
   }
 
   let workspace = $state<ReturnType<typeof Workspace>>()
-  let earlierPages: (() => HistoryPage)[] = []
+  let earlierPages: (() => HistoryPage | Promise<HistoryPage>)[] = []
 
   async function loadEarlier(): Promise<void> {
     const agentId = currentAgentId
     const before = live.live(agentId).earlier
-    const page = earlierPages.shift()?.()
+    const page = await earlierPages.shift()?.()
     if (before === undefined || !page) throw new Error('No earlier page')
     await wait(1)
     workspace?.insertAbove(() => live.prepend(agentId, before, page))
@@ -524,10 +524,16 @@
     const failure = () => {
       throw new Error('offline')
     }
+    const retried = Promise.withResolvers<void>()
+    const duplicate = fn(failure)
     earlierPages = [
       () => ({ entries: entries(41, 81), earlier: true }),
       failure,
-      () => ({ entries: entries(1, 41) }),
+      async () => {
+        await retried.promise
+        return { entries: entries(1, 41) }
+      },
+      duplicate,
     ]
     emit(ids.kodama, event.snapshot(entries(81, 121), { earlier: true }))
     await canvas.findByText('Question 119')
@@ -552,7 +558,12 @@
     await userEvent.click(
       await canvas.findByRole('button', { name: /以前のメッセージを再読み込み/ }),
     )
+    // The loading row is back in view while the retry is still waiting for its page.
+    await canvas.findByText('以前のメッセージを読み込んでいます')
+    for (let i = 0; i < 5; i++) await frame()
+    retried.resolve()
     await canvas.findByText('Question 1')
+    await expect(duplicate).not.toHaveBeenCalled()
     await expect(canvas.queryByText('以前のメッセージを読み込んでいます')).toBeNull()
     await expect(announce).not.toHaveBeenCalled()
 

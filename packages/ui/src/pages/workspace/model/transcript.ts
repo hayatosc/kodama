@@ -52,6 +52,8 @@ export type AgentLive = {
   /** The oldest entry held, while the conversation has earlier ones. */
   earlier?: number
   newestId?: number
+  /** Results whose tool calls are among the earlier entries. */
+  unmatched?: EntryRecord[]
   delivered?: number[]
   tools: Record<string, ToolProgress>
   draft: DraftBlock[] | undefined
@@ -319,7 +321,7 @@ function append(
     if (live.headId === entry.id) return live
     const head = entry.head
     if (live.earlier !== undefined && live.earlier <= head) {
-      const { earlier: _earlier, ...rest } = live
+      const { earlier: _earlier, unmatched: _unmatched, ...rest } = live
       live = rest
     }
     const items = live.items.filter((item) => item.entryId !== live.headId && item.entryId >= head)
@@ -350,7 +352,11 @@ function append(
   if (result) {
     const key = toolKey(live, result.toolCallId, entry.id)
     const before = live.tools[key]
-    if (!before && key.startsWith('slot:')) return live
+    if (key.startsWith('slot:')) {
+      if (live.earlier !== undefined && !live.unmatched?.some(({ id }) => id === entry.id))
+        live = { ...live, unmatched: [...(live.unmatched ?? []), entry] }
+      if (!before) return live
+    }
     const prior = observed[key]
     return {
       ...live,
@@ -398,8 +404,10 @@ function heldBefore(event: SnapshotEvent, previous: AgentLive): Partial<AgentLiv
   const items = previous.items.filter(
     (item) => item.entryId < first || item.entryId === previous.headId,
   )
+  const unmatched = previous.unmatched?.filter((entry) => entry.id < first)
   return {
     items,
+    ...(unmatched?.length ? { unmatched } : {}),
     tools: Object.fromEntries(
       items.flatMap((item) => {
         const tool = previous.tools[item.key]
@@ -413,33 +421,32 @@ function heldBefore(event: SnapshotEvent, previous: AgentLive): Partial<AgentLiv
 }
 
 export function withEarlier(live: AgentLive, page: HistoryPage, at: number): AgentLive {
-  const { earlier: _earlier, ...held } = live
+  const { earlier: _earlier, unmatched = [], ...held } = live
   const first = page.entries[0]?.id
-  let older = emptyLive()
-  for (const entry of page.entries) older = append(older, entry, at)
+  const earlier = page.earlier && first !== undefined ? { earlier: first } : {}
+  let older: AgentLive = { ...emptyLive(), ...earlier }
+  for (const entry of [...page.entries, ...unmatched]) older = append(older, entry, at)
   const isHead = (item: AgentLive['items'][number]) => item.entryId === live.headId
   const added = older.items.filter(
     (item) => live.headId === undefined || item.entryId !== older.headId,
   )
+  const tools = { ...older.tools, ...live.tools }
+  for (const item of added) {
+    if (item.kind !== 'tool') continue
+    const slot = `slot:${item.toolCallId}`
+    tools[item.key] ??= tools[slot] ?? { state: 'error', result: '', durationMs: 0 }
+    delete tools[slot]
+  }
   const headId = live.headId ?? older.headId
   const delivered = [...new Set([...(older.delivered ?? []), ...(live.delivered ?? [])])]
   return {
     ...held,
     items: [...live.items.filter(isHead), ...added, ...live.items.filter((item) => !isHead(item))],
-    tools: {
-      ...Object.fromEntries(
-        added.flatMap((item) =>
-          item.kind === 'tool'
-            ? [[item.key, { state: 'error' as const, result: '', durationMs: 0 }]]
-            : [],
-        ),
-      ),
-      ...older.tools,
-      ...live.tools,
-    },
+    tools,
+    ...(older.unmatched === undefined ? {} : { unmatched: older.unmatched }),
     ...(headId === undefined ? {} : { headId }),
     ...(delivered.length ? { delivered } : {}),
-    ...(page.earlier && first !== undefined ? { earlier: first } : {}),
+    ...earlier,
   }
 }
 
