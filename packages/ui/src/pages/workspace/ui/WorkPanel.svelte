@@ -267,6 +267,7 @@
     }
     await Promise.allSettled([
       Promise.resolve().then(() => onworksrefresh()),
+      schedulesQuery.refresh(),
       ...(detailQuery === undefined ? [] : [detailQuery.refresh()]),
     ])
     busy = false
@@ -293,6 +294,12 @@
       return
     }
     const everySeconds = startEveryMinutes * 60
+    if (startRecurring && (startScheduledAt === undefined || startScheduledAt <= Date.now())) {
+      error = '初回の予定時刻が過ぎました。もう一度確認してください'
+      confirmStart = false
+      startScheduledAt = undefined
+      return
+    }
     const startAt = startScheduledAt ?? Date.now() + startFirstOffsetMinutes * 60_000
     const scheduleKey = startRecurring
       ? `:${everySeconds}:${startFirstOffsetMinutes}:${startMaxExecutions}:${startAt}`
@@ -1096,9 +1103,13 @@
         <Button
           disabled={startSourceId === '' || startMemberId === '' || startTitle.trim() === ''}
           onclick={() => {
-            startScheduledAt = startRecurring
-              ? Date.now() + startFirstOffsetMinutes * 60_000
-              : undefined
+            if (
+              startRecurring &&
+              (startScheduledAt === undefined || startScheduledAt <= Date.now())
+            ) {
+              startScheduledAt = Date.now() + startFirstOffsetMinutes * 60_000
+            }
+            if (!startRecurring) startScheduledAt = undefined
             confirmStart = true
           }}
         >
