@@ -24,10 +24,11 @@ const WorkspaceMemberIds = v.pipe(
   v.check((ids) => new Set(ids).size === ids.length),
 )
 
-export const workspace = query(async () => ({
-  agents: await service().listAgents(),
-  operator: getRequestEvent().locals.operator,
-}))
+export const workspace = query(async () => {
+  const rpc = service()
+  const [agents, workspaces] = await Promise.all([rpc.listAgents(), rpc.listWorkspaces()])
+  return { agents, workspaces, operator: getRequestEvent().locals.operator }
+})
 
 export const unreadCounts = query(async (): Promise<Record<string, number | null>> => {
   const { agents } = await workspace()
@@ -45,9 +46,6 @@ export const unreadCounts = query(async (): Promise<Record<string, number | null
         }),
     ),
   )
-  const workspaces = await rpc.listWorkspaces()
-  return { agents, unread, workspaces, operator: getRequestEvent().locals.operator }
-
 })
 
 export const missingSeedProviders = query(async () => {
