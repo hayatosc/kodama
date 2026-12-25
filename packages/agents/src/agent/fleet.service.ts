@@ -297,12 +297,18 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     reason: input.reason,
     choices: input.choices,
     binding,
-    detail: `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}${
+    detail: singleLine(
+      `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,
+    ),
+    operatorDetail:
       input.systemPrompt === undefined
-        ? ''
-        : promptChanges(current.settings.systemPrompt, input.systemPrompt)
-    }`,
+        ? undefined
+        : promptChanges(current.settings.systemPrompt, input.systemPrompt),
   }
+}
+
+function singleLine(text: string): string {
+  return text.replace(/[\s\p{Cc}]+/gu, ' ').trim()
 }
 
 const CHANGE_PREVIEW_CHARACTERS = 400
@@ -311,7 +317,7 @@ export function promptChanges(before: string, after: string): string {
   const sentences = (text: string) =>
     text
       .split(/(?<=[。！？])|\n|(?<=[.!?])\s/u)
-      .map((sentence) => sentence.trim())
+      .map(singleLine)
       .filter(Boolean)
   const missingFrom = (other: string[]) => {
     const known = new Set(other)
@@ -373,7 +379,9 @@ async function planWriteSkill(env: FleetEnv, callerId: string, value: unknown, t
     input,
     opId,
     binding,
-    detail: `${row.displayName} にスキル「${input.name}」を${verb}: ${input.description}`,
+    detail: singleLine(
+      `${row.displayName} にスキル「${input.name}」を${verb}: ${input.description}`,
+    ),
   }
 }
 
@@ -414,7 +422,7 @@ async function planManageSchedule(env: FleetEnv, callerId: string, value: unknow
     input,
     sourceKey,
     binding,
-    detail: `${row.displayName} の定期実行を${opWord}: ${input.reason}`,
+    detail: singleLine(`${row.displayName} の定期実行を${opWord}: ${input.reason}`),
   }
 }
 
@@ -426,6 +434,7 @@ export async function checkFleetMutation(
   taskId: string,
 ): Promise<{
   detail: string
+  operatorDetail?: string
   binding: string
   committed: boolean
   elevation?: boolean
@@ -438,6 +447,7 @@ export async function checkFleetMutation(
     }
     return {
       detail: plan.detail,
+      ...(plan.operatorDetail && { operatorDetail: plan.operatorDetail }),
       binding: plan.binding,
       targetId: plan.row.agentId,
       committed: false,

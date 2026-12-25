@@ -61,6 +61,7 @@ export interface PermissionDeps {
   ) => Promise<
     | {
         detail: string
+        operatorDetail?: string
         binding: string
         committed?: boolean
         elevation?: boolean
@@ -561,7 +562,7 @@ export function wrapToolWithPermissions(
             toolDigest: digest,
             ...(inputEntries ? { inputEntries } : {}),
             argumentsJson,
-            reason,
+            reason: `${reason}${check?.operatorDetail ?? ''}`,
             sourceTask,
           },
           now,

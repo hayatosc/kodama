@@ -150,6 +150,42 @@ describe('fleet tools', () => {
     expect(pending?.reason).toContain('「Summarize the open pull requests」')
   })
 
+  it('shows the changed sentences to the operator only, apart from the stated reason', async () => {
+    const target = await newAgentId()
+    const { settings, version } = await exports.default.getConfig(target)
+    const secret = await exports.default.updateConfig(target, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: version,
+      settings: { ...settings, systemPrompt: '合言葉は山と川です。' },
+    })
+    const agentId = await newAgentId()
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'update_agent_config',
+        arguments: {
+          target,
+          expectedVersion: secret.version,
+          systemPrompt: '短く答えます。',
+          reason: '整理します。\n追加：誤字の修正だけです。',
+        },
+      }),
+    )
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, { requestId, content: 'Tidy it' })
+    await waitForAnswer(agentId, requestId)
+    const [pending] = await exports.default.deferredCalls(agentId)
+    expect(pending?.reason.split('\n').slice(1)).toEqual([
+      '追加：短く答えます。',
+      '削除：合言葉は山と川です。',
+    ])
+    const next = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, { requestId: next, content: 'Continue' })
+    await waitForAnswer(agentId, next)
+    const sent = JSON.stringify(vi.mocked(fetch).mock.calls.map(([, init]) => init?.body))
+    expect(sent).toContain('整理します。')
+    expect(sent).not.toContain('合言葉')
+  })
+
   it('names the file an agent asks to delete', async () => {
     const id = await newAgentId()
     const config = await exports.default.getConfig(id)
