@@ -348,7 +348,7 @@ export class WorkObject extends Agent {
     return current
   }
 
-  async #memberWork(workId: string): Promise<WorkRecord> {
+  async #memberWork(workId: string, readOnly = false): Promise<WorkRecord> {
     const name = this.ctx.id.name
     if (name === undefined) throw new Error('Work objects are addressed by name')
     const agentId = workObjectAgentId(name)
@@ -362,7 +362,9 @@ export class WorkObject extends Agent {
     if (
       agent === undefined ||
       agent.kind !== 'working' ||
-      agent.status !== 'active' ||
+      (readOnly
+        ? agent.status !== 'active' && agent.status !== 'paused'
+        : agent.status !== 'active') ||
       source === undefined ||
       source.status !== 'active' ||
       !source.memberIds.includes(agentId) ||
@@ -731,7 +733,7 @@ export class WorkObject extends Agent {
   }
 
   async workDeferredCalls(workId: string) {
-    await this.#memberWork(workId)
+    await this.#memberWork(workId, true)
     return this.deferredCalls()
   }
 
@@ -788,7 +790,7 @@ export class WorkObject extends Agent {
     ) {
       throw new Error('work_conflict')
     }
-    const clearOwnPending = () => {
+    const clearOwnPending = (clearResuming = false) => {
       const raw = this.ctx.storage.kv.get<string>('work:pendingDecision')
       if (raw === undefined) return
       const parsed: unknown = JSON.parse(raw)
@@ -799,6 +801,7 @@ export class WorkObject extends Agent {
         parsed.requestId === request.requestId
       ) {
         this.ctx.storage.kv.delete('work:pendingDecision')
+        if (clearResuming) this.ctx.storage.kv.delete('work:resuming')
       }
     }
     if (existing?.resultJson !== undefined && existing.resultJson !== '') {
@@ -861,7 +864,7 @@ export class WorkObject extends Agent {
       if (existing !== undefined) {
         await finishWorkOperation(db, workId, request.requestId, JSON.stringify({ error: message }))
       }
-      clearOwnPending()
+      clearOwnPending(true)
     }
     if (work.status === 'cancelled' || work.status === 'completed') {
       await finishError('work_terminal')
@@ -889,6 +892,9 @@ export class WorkObject extends Agent {
               ? 'denied'
               : 'expired'
       if (state === 'expired') {
+        if (existing === undefined && pendingRaw === undefined) {
+          throw new Error('approval_expired')
+        }
         await finishError('approval_expired')
         const current = await getWork(db, workId)
         if (
@@ -999,6 +1005,18 @@ export class WorkObject extends Agent {
     request: WorkApprovalDecisionRequest | WorkAnswerRequest,
   ): Promise<ResolveDeferredCallResponse> {
     await this.#memberWork(workId)
+    const existing = await getWorkOperation(this.#call().db, workId, request.requestId)
+    if (
+      existing === undefined &&
+      this.ctx.storage.kv.get<string>('work:pendingDecision') === undefined
+    ) {
+      const call = (await this.deferredCalls()).find(
+        (item) => item.approvalId === request.approvalId,
+      )
+      if (call !== undefined && (call.state !== 'pending' || call.expiresAt <= Date.now())) {
+        throw new Error('approval_expired')
+      }
+    }
     const queued = this.#operationSerial.then(() => this.#resolveSerialized(workId, request))
     this.#operationSerial = queued.then(
       () => undefined,
