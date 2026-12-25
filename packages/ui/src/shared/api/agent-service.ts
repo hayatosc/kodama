@@ -197,6 +197,7 @@ export interface AgentServiceRpc {
     workspaceId: string,
     query?: { before?: string; limit?: number },
   ): Promise<WorkspaceFileView[]>
+  listWorkspaceWorkFiles(workspaceId: string, workId: string): Promise<WorkspaceFileView[]>
   uploadWorkspaceFile(
     workspaceId: string,
     request: WorkspaceFileUploadRequest,

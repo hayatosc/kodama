@@ -351,6 +351,10 @@ export const resolveWorkApproval = fn(async () => resolvedDecision)
 export const answerWork = fn(async () => resolvedDecision)
 
 export const workspaceFiles = fn(() => ({ current: [], refresh: fn(async () => undefined) }))
+export const workspaceWorkFiles = fn(() => ({
+  current: [] as import('@kodama/agents/protocol').WorkspaceFileView[],
+  refresh: fn(async () => undefined),
+}))
 export const uploadWorkspaceFile = fn(async () => ({
   fileId: 'file-1',
   workspaceId,
