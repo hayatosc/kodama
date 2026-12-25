@@ -36,6 +36,20 @@ describe('highlight', () => {
     expect(again).toHaveBeenCalledExactlyOnceWith(result)
   })
 
+  test('a slow device still colors the whole line', async () => {
+    const code = 'const slow = "x" // note'
+    const start = Date.now()
+    let calls = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => start + 1_000 * calls++)
+    try {
+      const colors = (await highlighted(code, 'ts')).tokens.flat().map((token) => token.color)
+      expect(colors).toContain('var(--shiki-token-string-expression, var(--running))')
+      expect(colors).toContain('var(--shiki-token-comment, var(--muted-foreground))')
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   test('a growing block keeps its offsets and lines as it grows', async () => {
     const lines = ['const a = 1', 'const b = `', 'two`', 'const c = 3']
     for (let count = 1; count <= lines.length; count += 1) {

@@ -5,7 +5,7 @@
   import { decodeAgentId } from '#shared/lib/agent-id-url.js'
   import type { LayoutProps } from './$types'
 
-  let { children }: LayoutProps = $props()
+  let { children, data }: LayoutProps = $props()
 
   let workspace: WorkspacePage | undefined = $state()
   let workspaceSaves = $state(0)
@@ -18,7 +18,12 @@
   <title>Kodama</title>
 </svelte:head>
 
-<WorkspacePage bind:this={workspace} {routeAgentId} onsettingssaved={() => workspaceSaves++} />
+<WorkspacePage
+  bind:this={workspace}
+  {routeAgentId}
+  initial={data.initial}
+  onsettingssaved={() => workspaceSaves++}
+/>
 <SettingsDialog
   observedAgents={workspace?.observedAgents()}
   {workspaceSaves}

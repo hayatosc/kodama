@@ -95,7 +95,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       }
       await settingsNav.getByRole('button', { name: 'エージェント', exact: true }).click()
       await expect(agentsRegion).toBeVisible()
-      await expect(agentsTable).toBeVisible()
+      await expect(agentsTable).toHaveAttribute('aria-busy', 'false')
     }
     const closeSettings = async (): Promise<void> => {
       if (await settingsDialog.isVisible().catch(() => false)) {
