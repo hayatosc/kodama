@@ -494,9 +494,18 @@ export async function openWorkspaceMemorySource(
     })
     .catch(() => undefined)
   if (quote === undefined) return unavailable
-  const [sourceCurrent, viewCurrent] = await Promise.all([
+  const sharedSpace = scopeValue.startsWith('shared:')
+    ? scopeValue.slice('shared:'.length)
+    : undefined
+  const [sourceCurrent, viewCurrent, sourceExtraction, viewExtraction] = await Promise.all([
     sourceStub.workspaceState().catch(() => undefined),
     stub.workspaceState().catch(() => undefined),
+    sharedSpace === undefined
+      ? Promise.resolve(undefined)
+      : sourceStub.workspaceExtractionContext().catch(() => undefined),
+    sharedSpace === undefined
+      ? Promise.resolve(undefined)
+      : stub.workspaceExtractionContext().catch(() => undefined),
   ])
   if (
     sourceCurrent === undefined ||
@@ -508,7 +517,13 @@ export async function openWorkspaceMemorySource(
         (sourceCurrent.memberGenerations[ownerId] ?? 1) !==
           (sourceInitial.memberGenerations[ownerId] ?? 1) ||
         !viewCurrent.memberIds.includes(ownerId) ||
-        (viewCurrent.memberGenerations[ownerId] ?? 1) !== (state.memberGenerations[ownerId] ?? 1)))
+        (viewCurrent.memberGenerations[ownerId] ?? 1) !==
+          (state.memberGenerations[ownerId] ?? 1))) ||
+    (sharedSpace !== undefined &&
+      (sourceExtraction === undefined ||
+        viewExtraction === undefined ||
+        !sourceExtraction.sharedSpaces.includes(sharedSpace) ||
+        !viewExtraction.sharedSpaces.includes(sharedSpace)))
   ) {
     return unavailable
   }
