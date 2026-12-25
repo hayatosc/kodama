@@ -11,6 +11,7 @@ import { manageMcp } from '../mcp/registration/operations.service.ts'
 import { discoverMcp } from '../mcp/registration/servers.service.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../testing/management.ts'
+import { holdAlarms, wakeInbox } from '../testing/inbox.ts'
 import {
   isSummaryRequest,
   requestBody,
@@ -59,16 +60,9 @@ import {
   type PermissionDeps,
 } from './permissions.service.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
-import { setAlarm } from './runtime/alarms.ts'
 
 useMockModel()
-
-async function wakeInbox(id: string) {
-  await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
-    await setAlarm(state.storage, 'inbox', Date.now() - 1)
-    await instance.alarm()
-  })
-}
+holdAlarms()
 
 async function permissionProbe(
   agentId: string,

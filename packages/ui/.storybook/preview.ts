@@ -1,3 +1,4 @@
+import '../src/app/styles/fonts.css'
 import '../src/app/styles/index.css'
 import { page } from '$app/state'
 import { withThemeByDataAttribute } from '@storybook/addon-themes'
