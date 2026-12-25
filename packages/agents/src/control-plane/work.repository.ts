@@ -196,7 +196,6 @@ export async function reserveWorkOperation(
     requestId: operation.requestId,
     action: operation.action,
     payloadHash: operation.payloadHash,
-    resultJson: operation.resultJson,
     createdAt: Date.now(),
   }).run()
   return result.meta.changes === 1
