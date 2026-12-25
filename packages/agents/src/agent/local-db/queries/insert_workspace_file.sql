@@ -3,5 +3,5 @@ INSERT INTO workspace_files (
   source_message_id, filename, media_type, size, storage_key, state, ever_ready, created_at, updated_at, expires_at
 ) VALUES (
   :fileId, :workspaceId, :requestId, :sourceKind, :payloadHash, :authorAgentId, :sourceWorkId,
-  :sourceMessageId, :filename, :mediaType, :size, :storageKey, :state, 0, :createdAt, :updatedAt, :expiresAt
+  :sourceMessageId, :filename, :mediaType, :size, :storageKey, :state, :everReady, :createdAt, :updatedAt, :expiresAt
 );
