@@ -600,6 +600,14 @@ export class WorkObject extends Agent {
     recovering = false,
   ): Promise<WorkView> {
     const work = await this.#memberWork(workId)
+    const resumeRequestId = `resume-${request.requestId}`
+    if (
+      recovering &&
+      (work.status === 'waiting_approval' || work.status === 'waiting_input') &&
+      this.ctx.storage.kv.get<string>('work:lastRequestId') === resumeRequestId
+    ) {
+      return work
+    }
     if (work.status === 'running' && !recovering) return work
     if (work.status !== 'paused' && !(recovering && work.status === 'running'))
       throw new Error('work_not_paused')
@@ -611,7 +619,7 @@ export class WorkObject extends Agent {
         : pausedFrom === 'waiting_input' && pending.some((call) => call.prompt?.kind === 'question')
           ? 'waiting_input'
           : 'running'
-    const requestId = `resume-${request.requestId}`
+    const requestId = resumeRequestId
     const input = {
       content:
         '[Resume the paused work. Continue from the persisted conversation; do not repeat completed side effects.]',
@@ -699,6 +707,8 @@ export class WorkObject extends Agent {
         undefined,
         error,
       )
+      const failed = await getWork(db, workId)
+      if (failed !== undefined) await this.#link(failed)
     }
   }
 
