@@ -200,6 +200,74 @@ describe('workspace shared files', () => {
     })
   }, 60_000)
 
+  it('releases failed uploads for retry while explicit deletes stay tombstones', async () => {
+    const research = await newAgentId()
+    const room = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '失敗予約室',
+      instructions: '',
+      memberIds: [research],
+    })
+    const bytes = new TextEncoder().encode('再試行本文')
+    const upload = {
+      requestId: 'retry-upload',
+      filename: 'retry.txt',
+      mediaType: 'text/plain',
+      bytes,
+    }
+    const putSpy = vi.spyOn(env.ARCHIVE, 'put').mockRejectedValueOnce(new Error('put failed'))
+    const deleteSpy = vi
+      .spyOn(env.ARCHIVE, 'delete')
+      .mockRejectedValueOnce(new Error('delete failed'))
+    try {
+      await expect(
+        Promise.resolve(exports.default.uploadWorkspaceFile(room.workspaceId, upload)),
+      ).rejects.toThrow('put failed')
+      putSpy.mockRestore()
+      deleteSpy.mockRestore()
+      const stub = env.AGENTS.getByName(workspaceObjectName(room.workspaceId))
+      await runInDurableObject(stub, async (instance, state) => {
+        await state.storage.setAlarm(Date.now())
+        await instance.alarm()
+      })
+      const retried = await exports.default.uploadWorkspaceFile(room.workspaceId, upload)
+      expect(retried).toMatchObject({ filename: 'retry.txt', state: 'ready' })
+      expect(
+        await exports.default.downloadWorkspaceFile(room.workspaceId, retried.fileId),
+      ).toMatchObject({ bytes })
+      await runInDurableObject(stub, async (instance, state) => {
+        await state.storage.setAlarm(Date.now())
+        await instance.alarm()
+      })
+      expect(
+        await exports.default.downloadWorkspaceFile(room.workspaceId, retried.fileId),
+      ).toMatchObject({ bytes })
+    } finally {
+      putSpy.mockRestore()
+      deleteSpy.mockRestore()
+    }
+    const explicit = await exports.default.uploadWorkspaceFile(room.workspaceId, {
+      requestId: 'explicit-delete',
+      filename: 'explicit.txt',
+      mediaType: 'text/plain',
+      bytes,
+    })
+    await exports.default.deleteWorkspaceFile(room.workspaceId, {
+      requestId: 'explicit-delete-op',
+      fileId: explicit.fileId,
+    })
+    await expect(
+      Promise.resolve(
+        exports.default.uploadWorkspaceFile(room.workspaceId, {
+          requestId: 'explicit-delete',
+          filename: 'explicit.txt',
+          mediaType: 'text/plain',
+          bytes,
+        }),
+      ),
+    ).rejects.toThrow()
+  }, 60_000)
+
   it('creates a workspace file through real work approval and reuses it for another member only when selected', async () => {
     const research = await newAgentId()
     const reviewer = await newAgentId()
@@ -354,6 +422,36 @@ describe('workspace shared files', () => {
       expect(unselectedBodies).toHaveLength(2)
       expect(unselectedBodies[1]).toContain('artifact_unavailable')
       expect(unselectedBodies.every((body) => !body.includes('固有本文'))).toBe(true)
+      await exports.default.deleteWorkspaceFile(room.workspaceId, {
+        requestId: 'delete-reused-file',
+        fileId: file.fileId,
+      })
+      const replayed = await exports.default.startWork({
+        requestId: 'reuse-file-work',
+        workspaceId: room.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: reviewer,
+        title: '再利用確認',
+        context: '再利用確認',
+        inputIds: [file.fileId],
+        allowedTools: ['read_artifact'],
+      })
+      expect(replayed.workId).toBe(reuse.workId)
+      expect(replayed.status).toBe('completed')
+      await expect(
+        Promise.resolve(
+          exports.default.startWork({
+            requestId: 'reuse-new-after-delete',
+            workspaceId: room.workspaceId,
+            sourceMessageId: sent.message.messageId,
+            assigneeAgentId: reviewer,
+            title: '再利用確認',
+            context: '再利用確認',
+            inputIds: [file.fileId],
+            allowedTools: ['read_artifact'],
+          }),
+        ),
+      ).rejects.toThrow('work_inputs_unavailable')
     } finally {
       fetchSpy.mockRestore()
     }
