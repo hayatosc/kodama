@@ -152,7 +152,11 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
         unknownLabels.get(message.requestId) ??
         deps.live.labelOnAck(message.agentId, messageLabel(message.content, attachments))
       try {
-        const ack = await sendInput({ ...message, ...(attachmentIds.length && { attachmentIds }) })
+        const ack = await sendInput({
+          ...message,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ...(attachmentIds.length && { attachmentIds }),
+        })
         if (ack !== 'stale' && 'unavailable' in ack) {
           outgoing.patch(message.requestId, {
             attachments: attachments.map(({ artifactId, filename, size }) =>

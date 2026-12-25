@@ -1,3 +1,4 @@
+import { localTime } from '../../lib/timezone.ts'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -254,7 +255,11 @@ describe('agent-managed reservations', () => {
         )
       }
     })
-    const { tasks } = await rows(id)
+    const { tasks: stored } = await rows(id)
+    const tasks = stored.map((task) => ({
+      ...task,
+      nextRun: localTime(task.nextDue ?? 0, 'UTC'),
+    }))
     expect(tasks).toHaveLength(2)
     const cursor = tasks[0]?.taskId
     expect(JSON.parse(await invokeTool(id, 'list_scheduled_tasks', {}))).toEqual({

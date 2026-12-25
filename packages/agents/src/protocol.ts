@@ -395,6 +395,7 @@ export interface SendMessageRequest {
   expectedVersion?: number
   sessionMode?: SessionMode
   whenBusy?: 'followUp' | 'steer' | 'interrupt'
+  timezone?: string
 }
 
 export interface AgentOrigin {

@@ -225,6 +225,8 @@ export const HistoryPageSchema = v.strictObject({
 const MESSAGE_CONTENT_MAX_LENGTH = 16_000
 const contentMessage = `content must contain 1–${MESSAGE_CONTENT_MAX_LENGTH} characters and cannot be blank`
 
+export const TimezoneSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(100))
+
 const SendMessageRequestSchema = v.object(
   {
     requestId: RequestIdSchema,
@@ -241,6 +243,7 @@ const SendMessageRequestSchema = v.object(
         'whenBusy must be followUp, steer, or interrupt',
       ),
     ),
+    timezone: v.optional(TimezoneSchema),
   },
   'Expected a message with requestId and content',
 ) satisfies v.GenericSchema<unknown, SendMessageRequest>
@@ -310,8 +313,6 @@ export const PresetIdSchema = v.pipe(
   v.string(presetIdMessage),
   v.regex(/^[a-z0-9-]{1,64}$/, presetIdMessage),
 )
-
-export const TimezoneSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(100))
 
 export const CreateAgentFromPresetSchema = v.strictObject({
   requestId: RequestIdSchema,

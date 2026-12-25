@@ -147,6 +147,20 @@ describe('agent configuration', () => {
     expect(requestBody(1)).toContain('remember')
   })
 
+  it('tells the agent the time zone of the latest message, and ignores an unknown one', async () => {
+    const { agentId } = await exports.default.createAgent({
+      requestId: uuidv7(),
+      displayName: 'Clock',
+    })
+    for (const [index, timezone] of ['Asia/Tokyo', 'Mars/Base'].entries()) {
+      const requestId = `zone-${index}`
+      await exports.default.sendMessage(agentId, { requestId, content: 'Hi', timezone })
+      await waitForAnswer(agentId, requestId)
+      expect(requestBody(index)).toContain('time zone is Asia/Tokyo')
+      expect(requestBody(index)).not.toContain('Mars')
+    }
+  })
+
   it('injects the agent current display name at runtime and reflects renames on the next turn', async () => {
     const created = await exports.default.createAgent({
       requestId: uuidv7(),

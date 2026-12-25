@@ -62,6 +62,7 @@ import { currentRunProvenance } from './runtime/inputs.ts'
 import { assertAllowed, toolGuardExtension, type Refusal } from './runtime/restrictions.ts'
 import { unansweredExtension } from './runtime/unanswered.ts'
 import { USAGE_CONTEXT_KEY } from './runtime/usage.ts'
+import { timezoneSection, userTimezone } from './runtime/user-timezone.ts'
 import {
   armScheduling,
   mutateSchedule,
@@ -197,6 +198,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
             if (!row) return undefined
             return `Your current name is "${row.displayName}".`
           }),
+          section('time-zone', async () => timezoneSection(deps.storage)),
         ],
       }),
       defineExtension({
@@ -241,7 +243,8 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         if (!settings?.tools.includes(tool) || settings.toolPolicy?.[tool] === 'deny')
           throw new Error('schedule_disabled')
         const local = await deps.local()
-        if (call.operation === 'list') return JSON.stringify(readSchedules(local, call))
+        if (call.operation === 'list')
+          return JSON.stringify(readSchedules(local, call, userTimezone(deps.storage)))
         await armScheduling(deps.storage)
         const result = await mutateSchedule(
           local,
@@ -252,6 +255,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           () => assertAllowed(deps.refusal),
           () => consumeMutationApproval(api),
           mutationResume(api),
+          userTimezone(deps.storage),
         )
         await rearmScheduling(local, deps.storage)
         return JSON.stringify(result)

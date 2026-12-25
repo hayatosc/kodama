@@ -232,6 +232,7 @@ export const sendInput = command(
       content: v.union([MessageContent, v.literal('')]),
       attachmentIds: v.optional(AttachmentIds),
       whenBusy: v.picklist(['steer', 'followUp']),
+      timezone: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
       expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
     }),
     v.check(({ content, attachmentIds }) => content !== '' || attachmentIds !== undefined),

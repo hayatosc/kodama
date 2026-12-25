@@ -37,6 +37,7 @@ import { setAlarm, setAlarmNoLaterThan } from '../runtime/alarms.ts'
 import { isIdle } from '../runtime/harness.ts'
 import { submissionOf, toSubmissionStatus } from '../runtime/views.ts'
 import type { ScheduleCall } from '../../tools/scheduled-tasks.ts'
+import { localTime } from '../../lib/timezone.ts'
 import { toolPage } from '../../lib/tool-output.ts'
 
 const CreateSchema = v.object({
@@ -90,6 +91,7 @@ export async function mutateSchedule(
   checkAllowed: () => void,
   consumeApproval?: () => void,
   resume?: MutationResume,
+  timezone?: string,
 ): Promise<unknown> {
   invocation.abortSignal?.throwIfAborted()
   if (api.conversationId !== ROOT_CONVERSATION_ID) throw new Error('schedule_owner_required')
@@ -196,7 +198,10 @@ export async function mutateSchedule(
         clearDeferredPresetSchedule(local, input.task_id)
       }
       return result.status === 'updated'
-        ? { ...result, task: scheduleReceipt(result.task) }
+        ? {
+            ...result,
+            task: { ...scheduleReceipt(result.task), ...nextRun(result.task.nextDue, timezone) },
+          }
         : result
     }
     const input = v.parse(CreateSchema, call)
@@ -205,7 +210,7 @@ export async function mutateSchedule(
     }
     const args = JSON.stringify(input)
     const replay = reservationReplay(local, String(api.taskId), args)
-    if (replay) return scheduleReceipt(replay)
+    if (replay) return { ...scheduleReceipt(replay), ...nextRun(replay.nextDue, timezone) }
     const nextHop = ownerOnly ? 0 : currentHop + 1
     if (!ownerOnly && nextHop > MAX_FOLLOWUP_HOPS) {
       throw new Error(
@@ -232,13 +237,22 @@ export async function mutateSchedule(
       now,
       consumeApproval,
     )
-    return scheduleReceipt(task)
+    return { ...scheduleReceipt(task), ...nextRun(task.nextDue, timezone) }
   }, invocation)
 }
 
-export function readSchedules(local: LocalDb, call: Extract<ScheduleCall, { operation: 'list' }>) {
+export function nextRun(nextDue: number | null | undefined, timezone = 'UTC') {
+  return typeof nextDue === 'number' ? { nextRun: localTime(nextDue, timezone) } : {}
+}
+
+export function readSchedules(
+  local: LocalDb,
+  call: Extract<ScheduleCall, { operation: 'list' }>,
+  timezone?: string,
+) {
   const page = listReservations(local, call.filter, call.cursor)
-  const tasks = toolPage(page.tasks, { tasks: [], nextCursor: page.tasks[0]?.taskId })
+  const listed = page.tasks.map((task) => ({ ...task, ...nextRun(task.nextDue, timezone) }))
+  const tasks = toolPage(listed, { tasks: [], nextCursor: page.tasks[0]?.taskId })
   const nextCursor = tasks.length < page.tasks.length ? tasks.at(-1)?.taskId : page.nextCursor
   return { tasks, nextCursor }
 }

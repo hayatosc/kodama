@@ -28,7 +28,7 @@ function scheduleRule(value: unknown): ScheduleRule | undefined {
 }
 
 function scheduleLine(task: Record<string, unknown>): string {
-  const rule = scheduleRule(task.rule)
+  const rule = scheduleRule(task.rule ?? task.schedule)
   const state = typeof task.state === 'string' ? states.get(task.state) : undefined
   const title = typeof task.title === 'string' ? task.title : task.instruction
   return [state, rule && formatRule(rule), typeof title === 'string' && title]

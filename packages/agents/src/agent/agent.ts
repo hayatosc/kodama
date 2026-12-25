@@ -175,6 +175,7 @@ import {
   runExtraction,
   scheduleExtraction,
 } from './memory.service.ts'
+import { rememberTimezone } from './runtime/user-timezone.ts'
 import { snapshotOf, submissionOf, attentionOf } from './runtime/views.ts'
 import { chatDiagnostics, recordSettledChats } from './runtime/diagnostics.ts'
 import { archiveChatBatch, chatRecorder, scheduleChatArchive } from './runtime/chat-archive.ts'
@@ -1005,6 +1006,8 @@ export class Agent extends DurableObject<AgentEnv> {
       parseAgentId(origin.senderAgentId)
       if (!Number.isInteger(origin.hop) || origin.hop < 1 || origin.hop > MAX_CONTACT_HOPS)
         throw new TypeError('Invalid delegation hop')
+    } else if (message.timezone) {
+      rememberTimezone(this.ctx.storage, message.timezone)
     }
     return this.#admitMessage(message, origin, 'public', onSessionReset)
   }

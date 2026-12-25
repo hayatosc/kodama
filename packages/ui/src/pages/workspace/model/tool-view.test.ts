@@ -99,7 +99,9 @@ describe('reservations', () => {
   }
   test('uses the actual scheduled time and instruction on creation and listing', () => {
     const created = completed('schedule_task', { instruction: task.instruction }, task)
-    const list = completed('list_scheduled_tasks', { cursor: 'cursor' }, { tasks: [task] })
+    const { id: taskId, rule: schedule, ...rest } = task
+    const listed = { taskId, schedule, ...rest }
+    const list = completed('list_scheduled_tasks', { cursor: 'cursor' }, { tasks: [listed] })
     expect(created.result).toBe('予約済み · 9/12 16:00 に1回 · 日報を作成')
     expect(list.result).toBe(created.result)
     expect(Object.keys(list.args)).toHaveLength(0)

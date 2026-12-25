@@ -35,8 +35,19 @@ const scheduleParameter = union([
   obj(
     {
       kind: lit('once'),
-      run_at: opt(str()),
-      delay_seconds: opt(int({ minimum: 60, maximum: 31536000 })),
+      run_at: opt(
+        str({
+          description:
+            'For a clock time such as 9 a.m.: RFC 3339 with the offset of the user, e.g. 2027-01-05T09:00:00+09:00.',
+        }),
+      ),
+      delay_seconds: opt(
+        int({
+          minimum: 60,
+          maximum: 31536000,
+          description: 'Only when the user asks for a delay such as in 30 minutes.',
+        }),
+      ),
     },
     { open: true },
   ),
@@ -69,7 +80,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
       name: 'schedule_task',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
-        'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. Only an owner run may create recurring schedules. Each reservation stops after 100 executions (365 when it runs at most once a day) or at end_at, whichever comes first. Updates and resumes do not replenish the budget. A scheduled-only run may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called.',
+        'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. Only an owner run may create recurring schedules. Each reservation stops after 100 executions (365 when it runs at most once a day) or at end_at, whichever comes first. Updates and resumes do not replenish the budget. A scheduled-only run may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called. The result has nextRun: tell the user that date and time as written.',
       replay: 'safe',
       parameters: obj(
         {
@@ -85,7 +96,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
       name: 'list_scheduled_tasks',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
-        "List this agent's reservations, next nominal times and retained execution receipts. submitted means accepted, not successful. Pass nextCursor to continue.",
+        "List this agent's reservations, next run times (nextRun) and retained execution receipts. Tell the user the date and time of nextRun as written. submitted means accepted, not successful. Pass nextCursor to continue.",
       replay: 'safe',
       parameters: obj(
         {
