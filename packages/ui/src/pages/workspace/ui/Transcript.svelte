@@ -198,13 +198,31 @@
     earlier?.onmore?.()
   }
 
-  function renderOlder(count: number): void {
-    const anchor = root?.querySelector('[data-entry-key]') ?? root?.lastElementChild
+  function readingAnchor(scroller: Element): Element | undefined {
+    const { top, bottom } = scroller.getBoundingClientRect()
+    const entries = [...(root?.querySelectorAll('[data-entry-key]') ?? [])]
+    const starts = (entry: Element) => entry.getBoundingClientRect().top
+    return (
+      entries.find((entry) => starts(entry) >= top && starts(entry) < bottom) ??
+      entries.findLast((entry) => starts(entry) < top) ??
+      root?.lastElementChild ??
+      undefined
+    )
+  }
+
+  function holdPosition(change: () => void): void {
     const scroller = root?.closest('[role="region"]')
+    const anchor = scroller && readingAnchor(scroller)
     const top = anchor?.getBoundingClientRect().top ?? 0
-    backlog.current = { count: Math.max(0, older - count), prepended }
+    change()
     flushSync()
     if (anchor && scroller) scroller.scrollTop += anchor.getBoundingClientRect().top - top
+  }
+
+  function renderOlder(count: number): void {
+    holdPosition(() => {
+      backlog.current = { count: Math.max(0, older - count), prepended }
+    })
   }
 
   export function renderAll(): void {
@@ -233,7 +251,15 @@
     if (loadingFormatting) return
     loadingFormatting = true
     try {
-      Streamdown = await loadStreamdown()
+      const component = await loadStreamdown()
+      const scroller = root?.closest('[role="region"]')
+      const atLatest =
+        !scroller || scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1
+      const apply = () => {
+        Streamdown = component
+      }
+      if (atLatest) apply()
+      else holdPosition(apply)
     } catch {
       Streamdown = 'failed'
     } finally {

@@ -32,6 +32,11 @@ test('An activity opens its message before a long history has finished rendering
     await waitIdle(page)
   }
 
+  const { promise: gate, resolve: applyFormatting } = Promise.withResolvers<void>()
+  await page.route(/Streamdown/, async (route) => {
+    await gate
+    await route.continue()
+  })
   await page.reload()
   await waitTranscriptLoaded(page)
   const hidden = transcript
@@ -49,6 +54,15 @@ test('An activity opens its message before a long history has finished rendering
     .first()
     .click()
   await expect(hidden).toBeFocused()
+  const content = () =>
+    page
+      .getByRole('region')
+      .filter({ has: transcript })
+      .last()
+      .evaluate((region) => region.scrollHeight)
+  const unformatted = await content()
+  applyFormatting()
+  await expect.poll(content).toBeLessThan(unformatted)
   await page.waitForTimeout(300)
   await expect(hidden).toBeInViewport()
 })
