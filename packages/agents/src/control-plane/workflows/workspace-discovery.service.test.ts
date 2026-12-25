@@ -11,6 +11,7 @@ import {
   workspaceStatus,
 } from './workspace-discovery.service.ts'
 import { WorkspaceObject } from '../../agent/workspace/object.ts'
+import * as workspaceRepository from '../workspace.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
 
 describe('workspace discovery service', () => {
@@ -233,5 +234,60 @@ describe('workspace discovery service', () => {
     expect(page.workspaces.map((item) => item.workspaceId)).toEqual([match.workspaceId])
     expect(page.nextCursor).toBeUndefined()
     expect(page.workspaces.some((item) => item.workspaceId === legacy.workspaceId)).toBe(false)
+  })
+
+  it('repairs a discarded legacy nonmatch so a repeated search reaches the matching row', async () => {
+    const match = await exports.default.createWorkspace({
+      requestId: 'discard-repair-match',
+      name: '該当する部屋',
+      instructions: '該当する目標',
+      memberIds: [await newAgentId()],
+    })
+    const legacy = await exports.default.createWorkspace({
+      requestId: 'discard-repair-legacy',
+      name: '古い部屋',
+      instructions: '別目標',
+      memberIds: [await newAgentId()],
+    })
+    await management
+      .prepare('UPDATE workspaces SET instructions = ? WHERE workspace_id = ?')
+      .bind('', legacy.workspaceId)
+      .run()
+    const first = await discoverWorkspaces(env, management, { query: '該当', limit: 1 })
+    expect(first.workspaces).toEqual([])
+    expect((await findWorkspaceById(management, legacy.workspaceId))?.instructions).toBe('別目標')
+    const second = await discoverWorkspaces(env, management, { query: '該当', limit: 1 })
+    expect(second.workspaces.map((item) => item.workspaceId)).toEqual([match.workspaceId])
+  })
+
+  it('keeps live results and other rows when one deferred projection repair fails', async () => {
+    const first = await exports.default.createWorkspace({
+      requestId: 'repair-failure-first',
+      name: '修復失敗A',
+      instructions: '障害確認の目標A',
+      memberIds: [await newAgentId()],
+    })
+    const second = await exports.default.createWorkspace({
+      requestId: 'repair-failure-second',
+      name: '修復失敗B',
+      instructions: '障害確認の目標B',
+      memberIds: [await newAgentId()],
+    })
+    await management
+      .prepare('UPDATE workspaces SET instructions = ? WHERE workspace_id IN (?, ?)')
+      .bind('', first.workspaceId, second.workspaceId)
+      .run()
+    const spy = vi
+      .spyOn(workspaceRepository, 'projectWorkspaceDirectory')
+      .mockRejectedValueOnce(new Error('projection write failed'))
+    try {
+      const page = await discoverWorkspaces(env, management, { query: '障害確認', limit: 10 })
+      expect(page.workspaces.map((item) => item.workspaceId).sort()).toEqual(
+        [first.workspaceId, second.workspaceId].sort(),
+      )
+      expect(page.workspaces.every((item) => item.goals.includes('障害確認の目標'))).toBe(true)
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
