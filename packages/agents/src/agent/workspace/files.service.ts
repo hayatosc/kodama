@@ -10,7 +10,6 @@ import type { WorkspaceState } from './types.ts'
 import { workspaceState } from '../local-db/workspace.repository.ts'
 import {
   claimWorkspaceFileState,
-  deleteWorkspaceFile,
   getWorkspaceFile,
   insertWorkspaceFile,
   listWorkspaceFileCleanup,
