@@ -1,4 +1,4 @@
-import { findAgentById, listRegistryAgentsByIds } from '../registry.repository.ts'
+import { findAgentById } from '../registry.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
 import { getWork, getWorkByRequest, insertWork, type WorkRecord } from '../work.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
