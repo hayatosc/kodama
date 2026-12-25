@@ -101,7 +101,13 @@ export function createWorkspaceRoomState(
   let pendingSends = $state<
     Record<
       string,
-      | { requestId: string; content: string; mentions: string[]; replyToMessageId?: string }
+      | {
+          requestId: string
+          content: string
+          mentions: string[]
+          everyone?: boolean
+          replyToMessageId?: string
+        }
       | undefined
     >
   >({})
@@ -206,7 +212,13 @@ export function createWorkspaceRoomState(
           messageIds.has(turn.messageId) &&
           !snapshotMessageIds.has(turn.messageId) &&
           !snapshotTurnIds.has(turn.turnId) &&
-          (turn.state === 'completed' || turn.state === 'failed' || turn.state === 'cancelled'),
+          (turn.state === 'completed' || turn.state === 'failed' || turn.state === 'cancelled') &&
+          !nextMessages.some(
+            (message) =>
+              message.actor.kind === 'agent' &&
+              message.actor.agentId === turn.agentId &&
+              message.replyToMessageId === turn.messageId,
+          ),
       )
       if (workspace === undefined || event.workspace.revision >= workspace.revision) {
         syncMembership(event.workspace)
@@ -449,7 +461,13 @@ export function createWorkspaceRoomState(
     },
     setPendingSend(
       id: string,
-      value: { requestId: string; content: string; mentions: string[]; replyToMessageId?: string },
+      value: {
+        requestId: string
+        content: string
+        mentions: string[]
+        everyone?: boolean
+        replyToMessageId?: string
+      },
     ): void {
       pendingSends = { ...pendingSends, [id]: value }
     },

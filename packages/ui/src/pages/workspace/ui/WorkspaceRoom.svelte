@@ -12,10 +12,10 @@
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
-  import { MediaQuery } from 'svelte/reactivity'
+  import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
   import { loadStreamdown, Message } from '#entities/message/index.js'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -29,17 +29,17 @@
     restoreWorkspace,
     retryWorkspaceTurn,
     sendWorkspaceMessage,
+    setWorkspaceMemberParticipation,
     stopWorkspace,
     updateWorkspace,
   } from '../api/workspace.remote.js'
-  import {
-    memberActive,
-    resolveRoomRecipients,
-    singleMemberReplacementNeeded,
-  } from '../model/member-selection.js'
+  import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
+  import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
   import type { Attachment } from 'svelte/attachments'
+
+  const WORKSPACE_MENTION_LIMIT = 10 satisfies typeof WorkspaceMentionLimit
 
   let {
     workspaceId,
@@ -69,7 +69,7 @@
     ) ?? [],
   )
   const memberMap = $derived(
-    new Map((workspace?.members ?? []).map((member) => [member.agentId, member])),
+    new SvelteMap((workspace?.members ?? []).map((member) => [member.agentId, member])),
   )
   const activeTurns = $derived(
     turns.filter((turn) => turn.state === 'pending' || turn.state === 'running'),
@@ -79,11 +79,15 @@
   const draft = $derived(room.draft(workspaceId))
   let sending = $state(false)
   let pickerOpen = $state(false)
+  let everyoneEpoch = $state<number | null>(null)
+  const everyone = $derived(everyoneEpoch === room.membershipEpoch && activeMembers.length > 1)
   let detailsOpen = $state(false)
   let editOpen = $state(false)
   let editName = $state('')
   let editInstructions = $state('')
   let saving = $state(false)
+  const pendingParticipation = new SvelteSet<string>()
+  const participationQueues = new SvelteMap<string, Promise<void>>()
   let scrollBox: HTMLDivElement | null = $state(null)
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
@@ -268,7 +272,13 @@
       (turn.state === 'failed' || turn.state === 'cancelled') &&
       isLatestAttempt(turn) &&
       !archived &&
-      activeMembers.some((member) => member.agentId === turn.agentId)
+      activeMembers.some((member) => member.agentId === turn.agentId) &&
+      !messages.some(
+        (message) =>
+          message.actor.kind === 'agent' &&
+          message.actor.agentId === turn.agentId &&
+          message.replyToMessageId === turn.messageId,
+      )
     )
   }
 
@@ -276,11 +286,13 @@
     content: string,
     mentions: string[],
     replyToMessageId: string | undefined,
+    everyone: boolean,
   ): string {
     const pending = room.pendingSend(workspaceId)
     if (
       pending !== undefined &&
       pending.content === content &&
+      (pending.everyone ?? false) === everyone &&
       pending.replyToMessageId === replyToMessageId &&
       pending.mentions.length === mentions.length &&
       pending.mentions.every((id, index) => id === mentions[index])
@@ -292,6 +304,7 @@
       requestId,
       content,
       mentions,
+      everyone,
       ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
     })
     return requestId
@@ -300,65 +313,110 @@
   async function send(forcedMention?: string): Promise<void> {
     const id = workspaceId
     if (sending || archived || room.workspaceId !== id) return
-    const draftBefore = room.draft(id)
-    const replyBefore = room.replyTarget(id)
-    const mentionsBefore = room.mentions(id)
     const content = draft.trim()
     if (content.length === 0) return
-    let mentions = forcedMention === undefined ? mentionsBefore.slice(0, 1) : [forcedMention]
-    const replyTarget = replyBefore
-    const replyToAgent = replyTarget?.actor.kind === 'agent'
+    const replyTarget = room.replyTarget(id)
+    const draftBefore = room.draft(id)
+    const everyoneBefore = everyoneEpoch
+    const replyBefore = replyTarget
+    const sendEveryone = everyone && replyTarget === undefined
+    if (forcedMention !== undefined && !sendEveryone) room.setMentions(id, [forcedMention])
+    const mentionsBefore = room.mentions(id)
+    const mentions = sendEveryone
+      ? []
+      : forcedMention === undefined
+        ? mentionsBefore
+        : [forcedMention]
+    const replyToMessageId = replyTarget?.messageId
+    const routeEpoch = room.snapshotEpoch
+    const membershipBefore = room.membershipEpoch
+    const pendingQueues = [...participationQueues.values()]
+    const needsRegistry = sendEveryone || mentions.length > 0 || replyTarget?.actor.kind === 'agent'
     sending = true
     try {
-      let latestAgents: readonly AgentSummary[]
-      try {
-        latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
-      } catch {
-        toast('メッセージを送信できません', {
-          description: 'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
-          variant: 'destructive',
-        })
-        return
-      }
+      if (!needsRegistry) await Promise.allSettled(pendingQueues)
       if (room.workspaceId !== id) return
-      const currentMembers = room.workspace?.members ?? []
-      const resolution = resolveRoomRecipients(
-        mentions,
-        replyToAgent && replyTarget?.actor.kind === 'agent' ? replyTarget.actor.agentId : undefined,
-        latestAgents,
-        currentMembers,
-      )
-      if (resolution.kind === 'picker') {
-        pickerOpen = true
-        return
+      if (needsRegistry) {
+        let latestAgents: readonly AgentSummary[]
+        try {
+          latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
+        } catch {
+          toast('メッセージを送信できません', {
+            description:
+              'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
+            variant: 'destructive',
+          })
+          return
+        }
+        if (room.workspaceId !== id) return
+        if (sendEveryone && room.membershipEpoch !== membershipBefore) {
+          everyoneEpoch = null
+          toast('メッセージを送信できません', {
+            description:
+              '確認中にメンバーが変更されました。宛先を確認してからもう一度送信してください。',
+            variant: 'destructive',
+          })
+          return
+        }
+        const currentMembers = room.workspace?.members ?? []
+        if (
+          !currentMembers.some((member) =>
+            memberActive(member.agentId, latestAgents, currentMembers),
+          )
+        ) {
+          toast('メッセージを送信できません', {
+            description:
+              '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
+            variant: 'destructive',
+          })
+          return
+        }
+        if (mentions.some((agentId) => !memberActive(agentId, latestAgents, currentMembers))) {
+          toast('メッセージを送信できません', {
+            description:
+              '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。',
+            variant: 'destructive',
+          })
+          return
+        }
+        if (
+          mentions.length === 0 &&
+          replyTarget?.actor.kind === 'agent' &&
+          !memberActive(replyTarget.actor.agentId, latestAgents, currentMembers)
+        ) {
+          toast('メッセージを送信できません', {
+            description:
+              '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。',
+            variant: 'destructive',
+          })
+          return
+        }
       }
-      if (resolution.kind === 'unavailable') {
-        toast('メッセージを送信できません', {
-          description:
-            resolution.reason === 'mention'
-              ? '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。'
-              : resolution.reason === 'reply'
-                ? '返信先のメンバーは現在利用できないため送信できません。返信先を解除してから送信してください。'
-                : '現在送信できるメンバーがいません。',
-          variant: 'destructive',
-        })
-        return
-      }
-      mentions = resolution.mentions
-      const replyToMessageId = replyTarget?.messageId
-      const requestId = requestIdFor(content, mentions, replyToMessageId)
+      const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
       pickerOpen = false
       const result = await sendWorkspaceMessage({
         workspaceId: id,
         requestId,
         content,
         ...(mentions.length > 0 ? { mentions } : {}),
+        ...(sendEveryone ? { everyone: true } : {}),
         ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
       })
       const ownsRequest = room.pendingSend(id)?.requestId === requestId
+      room.clearPendingSend(id, requestId)
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
-      room.clearPendingSend(id, requestId)
+      for (const turn of result.cancelledTurns ?? []) {
+        room.applyEvent({ type: 'turn', workspaceId: id, turn })
+      }
+      if (room.snapshotEpoch === routeEpoch) {
+        room.applyEvent({
+          type: 'route',
+          workspaceId: id,
+          messageId: result.message.messageId,
+          active: result.routing === true,
+        })
+      }
       if (result.needsMemberSelection) {
         if (ownsRequest && room.draft(id) === draftBefore) room.setDraft(id, '')
         toast('メッセージの宛先を確定できませんでした', {
@@ -369,10 +427,12 @@
       }
       if (!ownsRequest) return
       if (room.draft(id) === draftBefore) room.setDraft(id, '')
-      const mentionsNow = room.mentions(id)
+      if (everyoneEpoch === everyoneBefore) everyoneEpoch = null
+      pickerOpen = false
+      const currentMentions = room.mentions(id)
       if (
-        mentionsNow.length === mentionsBefore.length &&
-        mentionsNow.every((agentId, index) => agentId === mentionsBefore[index])
+        currentMentions.length === mentionsBefore.length &&
+        currentMentions.every((item, index) => item === mentionsBefore[index])
       ) {
         room.setMentions(id, [])
       }
@@ -380,6 +440,10 @@
         room.setReplyTarget(id, undefined)
       }
     } catch (error) {
+      if (reasonOf(error).includes('workspace_member_selection_required')) {
+        pickerOpen = true
+        return
+      }
       toast('メッセージを送信できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',
@@ -389,11 +453,29 @@
     }
   }
 
+  async function stopTurn(turnId: string): Promise<void> {
+    try {
+      const stopped = await stopWorkspace({ workspaceId, turnId })
+      for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId, turn })
+      for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
+        room.applyEvent({ type: 'route', workspaceId, messageId, active: false })
+      }
+    } catch (error) {
+      toast('返信を停止できませんでした', {
+        description: formatFailureReason(error),
+        variant: 'destructive',
+      })
+    }
+  }
+
   async function stopAll(): Promise<void> {
     const id = workspaceId
     try {
       const stopped = await stopWorkspace({ workspaceId: id })
       for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
+      for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
+        room.applyEvent({ type: 'route', workspaceId: id, messageId, active: false })
+      }
     } catch (error) {
       toast('返信を停止できませんでした', {
         description: formatFailureReason(error),
@@ -421,12 +503,22 @@
 
   function toggleMention(agentId: string): void {
     const current = room.mentions(workspaceId)
-    room.setMentions(workspaceId, current.length === 1 && current[0] === agentId ? [] : [agentId])
+    const selected = current.includes(agentId)
+    if (!selected && current.length >= WORKSPACE_MENTION_LIMIT) return
+    if (!selected) {
+      everyoneEpoch = null
+    }
+    room.toggleMention(workspaceId, agentId)
   }
 
   function replyTo(message: (typeof messages)[number]): void {
     const current = room.replyTarget(workspaceId)
-    room.setReplyTarget(workspaceId, current?.messageId === message.messageId ? undefined : message)
+    if (current?.messageId === message.messageId) {
+      room.setReplyTarget(workspaceId, undefined)
+    } else {
+      everyoneEpoch = null
+      room.setReplyTarget(workspaceId, message)
+    }
     void tick().then(() => composerBox?.focus())
   }
 
@@ -471,6 +563,7 @@
         ? await restoreWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
         : await archiveWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
       room.setWorkspace(updated)
+      everyoneEpoch = null
       onupdated?.()
     } catch (error) {
       toast(
@@ -505,6 +598,76 @@
     } finally {
       saving = false
     }
+  }
+
+  function participationHint(participation: WorkspaceMemberView['participation']): string {
+    switch (participation) {
+      case 'proactive':
+        return '自発的に参加'
+      case 'normal':
+        return '標準'
+      case 'quiet':
+        return '関連する時のみ'
+      case 'mentioned':
+        return '指名時のみ返信'
+    }
+  }
+
+  function saveParticipation(
+    agentId: string,
+    participation: 'proactive' | 'normal' | 'quiet' | 'mentioned',
+  ): Promise<void> {
+    const previous = participationQueues.get(agentId) ?? Promise.resolve()
+    const task = previous
+      .catch(() => undefined)
+      .then(async () => {
+        const id = workspaceId
+        const currentWorkspace = room.workspace
+        if (currentWorkspace === undefined) return
+        const before = currentWorkspace.members.find(
+          (member) => member.agentId === agentId,
+        )?.participation
+        if (before === undefined || before === participation) return
+        pendingParticipation.add(agentId)
+        room.setWorkspace({
+          ...currentWorkspace,
+          members: currentWorkspace.members.map((member) =>
+            member.agentId === agentId ? { ...member, participation } : member,
+          ),
+        })
+        try {
+          await setWorkspaceMemberParticipation({
+            workspaceId: id,
+            requestId: crypto.randomUUID(),
+            agentId,
+            participation,
+          })
+          onupdated?.()
+        } catch (error) {
+          const current = room.workspace
+          if (current?.workspaceId === id) {
+            room.setWorkspace({
+              ...current,
+              members: current.members.map((member) =>
+                member.agentId === agentId && member.participation === participation
+                  ? { ...member, participation: before }
+                  : member,
+              ),
+            })
+          }
+          toast('参加スタイルを変更できませんでした', {
+            description: formatFailureReason(error),
+            variant: 'destructive',
+          })
+        } finally {
+          pendingParticipation.delete(agentId)
+        }
+      })
+    participationQueues.set(agentId, task)
+    void task.finally(() => {
+      if (participationQueues.get(agentId) === task) participationQueues.delete(agentId)
+    })
+    return task
   }
 
   function removeMember(agentId: string): void {
@@ -619,30 +782,53 @@
         <ul class="flex flex-col gap-1">
           {#each workspace.members as member (member.agentId)}
             {const info = $derived(agentLook(member.agentId))}
-            <li class="flex items-center gap-2.5 rounded-lg px-1 py-1.5">
+            <li class="flex items-start gap-2.5 rounded-lg px-1 py-1.5">
               <AgentAvatar {...info.look} size={32} badge={false} />
-              <span class="min-w-0 flex-1">
-                <span class="block truncate text-sm font-semibold">{member.displayName}</span>
-                <span class="block text-xs text-muted-foreground">
-                  {member.status === 'active'
-                    ? '参加中'
-                    : member.status === 'paused'
-                      ? '一時停止中'
-                      : '利用不可'}
-                </span>
-              </span>
-              {#if workspace.members.length > 1 && !archived}
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  class="rounded-full text-muted-foreground"
-                  aria-label={`${member.displayName} を外す`}
-                  disabled={saving}
-                  onclick={() => removeMember(member.agentId)}
-                >
-                  <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                </Button>
-              {/if}
+              <div class="flex min-w-0 flex-1 flex-col gap-1">
+                <div class="flex items-center gap-1">
+                  <span class="min-w-0 flex-1 truncate text-sm font-semibold">
+                    {member.displayName}
+                  </span>
+                  {#if workspace.members.length > 1 && !archived}
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      class="shrink-0 rounded-full text-muted-foreground"
+                      aria-label={`${member.displayName} を外す`}
+                      disabled={saving}
+                      onclick={() => removeMember(member.agentId)}
+                    >
+                      <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                    </Button>
+                  {/if}
+                </div>
+                {#if member.status === 'active'}
+                  <select
+                    class="h-7 w-full rounded-md border bg-background px-1.5 text-xs text-muted-foreground disabled:opacity-50"
+                    aria-label={`${member.displayName} の参加スタイル`}
+                    value={member.participation}
+                    disabled={saving || archived}
+                    onchange={(event) =>
+                      void saveParticipation(
+                        member.agentId,
+                        event.currentTarget.value as 'proactive' | 'normal' | 'quiet' | 'mentioned',
+                      )
+                    }
+                  >
+                    <option value="proactive">積極的</option>
+                    <option value="normal">通常</option>
+                    <option value="quiet">控えめ</option>
+                    <option value="mentioned">指名時のみ</option>
+                  </select>
+                  <span class="text-xs text-muted-foreground">
+                    {participationHint(member.participation)}
+                  </span>
+                {:else}
+                  <span class="block text-xs text-muted-foreground">
+                    {member.status === 'paused' ? '一時停止中' : '利用不可'}
+                  </span>
+                {/if}
+              </div>
             </li>
           {/each}
         </ul>
@@ -766,7 +952,9 @@
                         </p>
                       {/if}
                       {#if message.actor.kind === 'operator'}
-                        {#if message.mentions.length > 0}
+                        {#if message.everyone}
+                          <p class="max-w-3/4 truncate text-xs text-muted-foreground">宛先: 全員</p>
+                        {:else if message.mentions.length > 0}
                           <p class="max-w-3/4 truncate text-xs text-muted-foreground">
                             宛先: {mentionNames(message.mentions)}
                           </p>
@@ -809,22 +997,61 @@
                       {/if}
                     </div>
 
+                    {#if room.routingMessageIds.includes(message.messageId)}
+                      <div class="flex items-center gap-1.5 text-sm text-muted-foreground">
+                        <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                        <span>宛先を検討中…</span>
+                      </div>
+                    {/if}
+
                     {#each turnItems as turn (turn.turnId)}
                       {const info = $derived(agentLook(turn.agentId))}
                       {#if turn.state === 'running' || turn.state === 'pending'}
-                        {#if turn.partialText !== undefined && turn.partialText.length > 0}
-                          <Message
-                            role="peer"
-                            from={{ ...info.look, name: info.member.displayName, pose: 'idle' }}
-                            streaming
-                          >
-                            {@render prose(turn.partialText, true)}
-                          </Message>
-                        {:else if turn.state === 'running'}
-                          <Message role="thinking" typing>
-                            {info.member.displayName} が返信中…
-                          </Message>
-                        {/if}
+                        <div class="flex items-end gap-1">
+                          {#if turn.partialText !== undefined && turn.partialText.length > 0}
+                            <Message
+                              role="peer"
+                              from={{ ...info.look, name: info.member.displayName, pose: 'idle' }}
+                              streaming
+                            >
+                              {@render prose(turn.partialText, true)}
+                            </Message>
+                          {:else if turn.state === 'running'}
+                            <Message role="thinking" typing>
+                              {turn.optional
+                                ? `${info.member.displayName} が補足を検討中…`
+                                : `${info.member.displayName} が返信中…`}
+                            </Message>
+                          {/if}
+                          {#if turn.state === 'running'}
+                            {const stopsRound = activeTurns.some(
+                              (other) =>
+                                other.turnId !== turn.turnId &&
+                                other.messageId === turn.messageId &&
+                                other.roundId === turn.roundId &&
+                                (other.slot ?? 0) > (turn.slot ?? 0) &&
+                                other.attempt === 1,
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              class="rounded-full text-muted-foreground"
+                              aria-label={
+                                stopsRound
+                                  ? 'このラウンドの返信を停止'
+                                  : `${info.member.displayName} の返信を停止`
+                              }
+                              title={
+                                stopsRound
+                                  ? 'このラウンドの返信を停止'
+                                  : `${info.member.displayName} の返信を停止`
+                              }
+                              onclick={() => void stopTurn(turn.turnId)}
+                            >
+                              <Square class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                            </Button>
+                          {/if}
+                        </div>
                       {:else if turn.state === 'failed'}
                         <div
                           class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
@@ -910,25 +1137,64 @@
             </div>
           {/if}
           {#if workspace !== undefined && workspace.members.length > 1 && !pickerOpen}
-            <div class="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {#each workspace.members as member (member.agentId)}
-                {const info = $derived(agentLook(member.agentId))}
+            <div class="mb-2 flex min-w-0 flex-col gap-1">
+              <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                 <button
                   type="button"
-                  aria-pressed={mentions.includes(member.agentId)}
+                  aria-pressed={everyone}
                   class={cn(
-                    'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
-                    mentions.includes(member.agentId)
+                    'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
+                    everyone
                       ? 'border-primary bg-primary text-primary-foreground'
                       : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
                   )}
-                  disabled={!memberActive(member.agentId, agents, workspace.members)}
-                  onclick={() => toggleMention(member.agentId)}
+                  onclick={() => {
+                    const next = !everyone
+                    everyoneEpoch = next ? room.membershipEpoch : null
+                    if (next) {
+                      room.setMentions(workspaceId, [])
+                      room.setReplyTarget(workspaceId, undefined)
+                    }
+                  }}
                 >
-                  <AgentAvatar {...info.look} size={20} badge={false} />
-                  <span class="truncate">{member.displayName}</span>
+                  <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                  全員
                 </button>
-              {/each}
+                {#if !everyone}
+                  {#each workspace.members as member (member.agentId)}
+                    {const info = $derived(agentLook(member.agentId))}
+                    {const available = $derived(
+                      memberActive(member.agentId, agents, workspace.members),
+                    )}
+                    {const capped = $derived(
+                      !mentions.includes(member.agentId) &&
+                        mentions.length >= WORKSPACE_MENTION_LIMIT,
+                    )}
+                    <button
+                      type="button"
+                      aria-pressed={mentions.includes(member.agentId)}
+                      class={cn(
+                        'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+                        mentions.includes(member.agentId)
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+                      )}
+                      disabled={!available || capped}
+                      onclick={() => toggleMention(member.agentId)}
+                    >
+                      <AgentAvatar {...info.look} size={20} badge={false} />
+                      <span class="truncate">{member.displayName}</span>
+                    </button>
+                  {/each}
+                {/if}
+              </div>
+              {#if !everyone && mentions.length >= WORKSPACE_MENTION_LIMIT}
+                <p role="status" class="min-w-0 text-xs/5 wrap-break-word text-muted-foreground">
+                  選択できる宛先は最大{
+                    WORKSPACE_MENTION_LIMIT
+                  }人です。外すと別のメンバーを選べます。
+                </p>
+              {/if}
             </div>
           {/if}
           {#if pickerOpen}
@@ -951,6 +1217,7 @@
                     variant="secondary"
                     size="sm"
                     class="max-w-56 min-w-0 rounded-full"
+                    disabled={sending}
                     onclick={() => void send(member.agentId)}
                   >
                     <AgentAvatar {...info.look} size={20} badge={false} />
@@ -983,7 +1250,7 @@
                   }
                 }}
               />
-              {#if activeTurns.length > 0}
+              {#if activeTurns.length > 0 || room.routingMessageIds.length > 0}
                 <Button
                   type="button"
                   variant="secondary"

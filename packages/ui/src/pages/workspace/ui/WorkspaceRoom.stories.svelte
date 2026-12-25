@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent } from 'storybook/test'
+  import { expect, userEvent, waitFor, within } from 'storybook/test'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
 
@@ -110,8 +110,328 @@
     return room
   }
 
+  const limitAgents = Array.from({ length: 11 }, (_, index) => ({
+    agentId: `019abf00-0000-7000-8000-0000000001${String(index + 20)}`,
+    kind: 'working' as const,
+    displayName: `メンバー${index + 1}`,
+    status: 'active' as const,
+    desiredVersion: 1,
+    appliedVersion: 1,
+    pending: false,
+    createdAt: 1,
+    updatedAt: 1,
+  }))
+
+  function limitRoom() {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    const members = Array.from({ length: 11 }, (_, index) => ({
+      agentId: `019abf00-0000-7000-8000-0000000001${String(index + 20)}`,
+      displayName: `メンバー${index + 1}`,
+      status: 'active' as const,
+      participation: 'normal' as const,
+    }))
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '上限メンバー',
+        status: 'active',
+        members,
+        revision: 1,
+        lastMessageSeq: 0,
+        unreadCount: 0,
+        working: false,
+        createdAt: 1,
+        updatedAt: 1,
+        instructions: '簡潔に返す。',
+      },
+      messages: [],
+      turns: [],
+      readPosition: 0,
+    })
+    return room
+  }
+
+  function participationRoom() {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '研究メンバー',
+        status: 'active',
+        members: [
+          {
+            agentId: researchId,
+            displayName: 'research',
+            status: 'active',
+            participation: 'proactive',
+          },
+          {
+            agentId: reviewerId,
+            displayName: 'reviewer',
+            status: 'active',
+            participation: 'quiet',
+          },
+        ],
+        revision: 4,
+        lastMessageSeq: 4,
+        unreadCount: 0,
+        working: false,
+        createdAt: 1,
+        updatedAt: 2,
+        instructions: '根拠を添えて簡潔に返す。',
+      },
+      messages: [
+        {
+          seq: 1,
+          messageId: 'm1',
+          requestId: 'r1',
+          actor: { kind: 'operator' },
+          content: 'この計画の弱点とレビュー観点を挙げてください。',
+          mentions: [researchId, reviewerId],
+          createdAt: 1,
+        },
+        {
+          seq: 2,
+          messageId: 'm2',
+          requestId: 'r2',
+          actor: { kind: 'agent', agentId: researchId, displayName: 'research' },
+          content: '計測の前提が未定義です。まず評価指標を決める必要があります。',
+          mentions: [],
+          replyToMessageId: 'm1',
+          createdAt: 2,
+        },
+        {
+          seq: 3,
+          messageId: 'm3',
+          requestId: 'r3',
+          actor: { kind: 'operator' },
+          content: '全員で方針を確認してください。',
+          mentions: [],
+          everyone: true,
+          createdAt: 3,
+        },
+        {
+          seq: 4,
+          messageId: 'm4',
+          requestId: 'r4',
+          actor: { kind: 'agent', agentId: reviewerId, displayName: 'reviewer' },
+          content: '評価指標は先に固定し、再現手順も併記しましょう。',
+          mentions: [],
+          replyToMessageId: 'm3',
+          createdAt: 4,
+        },
+      ],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId: researchId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+          resultMessageId: 'm2',
+        },
+        {
+          turnId: 't2',
+          messageId: 'm1',
+          agentId: reviewerId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+        },
+        {
+          turnId: 't3',
+          messageId: 'm3',
+          agentId: reviewerId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 3,
+          resultMessageId: 'm4',
+        },
+      ],
+      readPosition: 4,
+    })
+    return room
+  }
+
+  function composingRoom() {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '研究メンバー',
+        status: 'active',
+        members: [
+          {
+            agentId: researchId,
+            displayName: 'research',
+            status: 'active',
+            participation: 'normal',
+          },
+          {
+            agentId: reviewerId,
+            displayName: 'reviewer',
+            status: 'active',
+            participation: 'normal',
+          },
+        ],
+        revision: 5,
+        lastMessageSeq: 1,
+        unreadCount: 0,
+        working: true,
+        createdAt: 1,
+        updatedAt: 2,
+        instructions: '根拠を添えて簡潔に返す。',
+      },
+      messages: [
+        {
+          seq: 1,
+          messageId: 'm1',
+          requestId: 'r1',
+          actor: { kind: 'operator' },
+          content: 'この計画の弱点を挙げてください。',
+          mentions: [],
+          createdAt: 1,
+        },
+      ],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId: researchId,
+          state: 'running',
+          attempt: 1,
+          createdAt: 1,
+          startedAt: 2,
+        },
+        {
+          turnId: 't2',
+          messageId: 'm1',
+          agentId: reviewerId,
+          state: 'running',
+          attempt: 1,
+          createdAt: 1,
+          startedAt: 2,
+          optional: true,
+        },
+      ],
+      readPosition: 1,
+    })
+    return room
+  }
+
+  function declinedRoom() {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '研究メンバー',
+        status: 'active',
+        members: [
+          {
+            agentId: researchId,
+            displayName: 'research',
+            status: 'active',
+            participation: 'normal',
+          },
+          {
+            agentId: reviewerId,
+            displayName: 'reviewer',
+            status: 'active',
+            participation: 'normal',
+          },
+        ],
+        revision: 7,
+        lastMessageSeq: 3,
+        unreadCount: 0,
+        working: false,
+        createdAt: 1,
+        updatedAt: 2,
+        instructions: '根拠を添えて簡潔に返す。',
+      },
+      messages: [
+        {
+          seq: 1,
+          messageId: 'm1',
+          requestId: 'r1',
+          actor: { kind: 'operator' },
+          content: '全員で方針を確認してください。',
+          mentions: [],
+          everyone: true,
+          createdAt: 1,
+        },
+        {
+          seq: 2,
+          messageId: 'm2',
+          requestId: 'r2',
+          actor: { kind: 'agent', agentId: researchId, displayName: 'research' },
+          content: 'まず評価指標を固定する方針で進めましょう。',
+          mentions: [],
+          replyToMessageId: 'm1',
+          createdAt: 2,
+        },
+        {
+          seq: 3,
+          messageId: 'm3',
+          requestId: 'r3',
+          actor: { kind: 'operator' },
+          content: '追加の調査をお願いします。',
+          mentions: [researchId],
+          createdAt: 3,
+        },
+      ],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId: researchId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+          resultMessageId: 'm2',
+        },
+        {
+          turnId: 't2',
+          messageId: 'm1',
+          agentId: reviewerId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+          optional: true,
+          declined: true,
+        },
+        {
+          turnId: 't3',
+          messageId: 'm3',
+          agentId: researchId,
+          state: 'cancelled',
+          attempt: 1,
+          createdAt: 3,
+        },
+      ],
+      readPosition: 3,
+    })
+    return room
+  }
+
   const activeRoom = roomFor('active')
   const archivedRoom = roomFor('archived')
+  const participation = participationRoom()
+  const limit = limitRoom()
+  const composing = composingRoom()
+  const declined = declinedRoom()
 </script>
 
 <Story name="Default" asChild>
@@ -127,21 +447,89 @@
 </Story>
 
 <Story
-  name="Single recipient selection"
+  name="ParticipationAndMentions"
   asChild
   play={async ({ canvas }) => {
-    const research = await canvas.findByRole('button', { name: /^research$/ })
-    const reviewer = canvas.getByRole('button', { name: /^reviewer$/ })
-    await userEvent.click(research)
-    await expect(research).toHaveAttribute('aria-pressed', 'true')
-    await userEvent.click(reviewer)
-    await expect(research).toHaveAttribute('aria-pressed', 'false')
-    await expect(reviewer).toHaveAttribute('aria-pressed', 'true')
-    await userEvent.click(reviewer)
-    await expect(reviewer).toHaveAttribute('aria-pressed', 'false')
+    const findFocusable = (): HTMLSelectElement | undefined => {
+      const selects = canvas
+        .getAllByLabelText('research の参加スタイル')
+        .filter((element): element is HTMLSelectElement => element instanceof HTMLSelectElement)
+      for (const candidate of selects) {
+        candidate.focus()
+        if (document.activeElement === candidate) return candidate
+      }
+      return undefined
+    }
+    let select = findFocusable()
+    if (select === undefined) {
+      await userEvent.click(canvas.getByRole('button', { name: 'メンバーと詳細' }))
+      await waitFor(() => expect(findFocusable()).toBeDefined())
+      select = findFocusable()
+    }
+    if (select === undefined) throw new Error('Expected a focusable select element')
+    select.focus()
+    await userEvent.selectOptions(select, 'proactive')
+    await userEvent.selectOptions(select, 'quiet')
+    await waitFor(() => expect(select.value).toBe('quiet'))
+    expect(document.activeElement).toBe(select)
   }}
 >
   <div class="h-dvh">
-    <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} />
+    <WorkspaceRoom {workspaceId} room={participation} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story name="ComposingAndStop" asChild>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={composing} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story name="DeclinedAndStopped" asChild>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={declined} agents={storyAgents} />
+  </div>
+</Story>
+<Story
+  name="MentionLimit"
+  parameters={{ layout: 'fullscreen' }}
+  asChild
+  play={async ({ canvas }) => {
+    const screen = within(document.body)
+    const chip = (name: string): HTMLElement | undefined =>
+      screen
+        .getAllByRole('button', { name })
+        .find((element): element is HTMLElement => element.getClientRects().length > 0)
+    if (chip('メンバー1') === undefined) {
+      await userEvent.click(canvas.getByRole('button', { name: 'メンバーと詳細' }))
+      await waitFor(() => expect(chip('メンバー1')).toBeDefined())
+    }
+    for (let index = 1; index <= 10; index++) {
+      const target = chip(`メンバー${index}`)
+      if (target === undefined) throw new Error('Missing member chip')
+      await userEvent.click(target)
+      await waitFor(() => expect(target.getAttribute('aria-pressed')).toBe('true'))
+    }
+    const hint = screen.getByText(/選択できる宛先は最大10人/)
+    await waitFor(() => expect(hint).toBeVisible())
+    expect(hint.closest('.overflow-x-auto')).toBeNull()
+    const hintBox = hint.getBoundingClientRect()
+    expect(hintBox.left).toBeGreaterThanOrEqual(0)
+    expect(hintBox.right).toBeLessThanOrEqual(window.innerWidth)
+    const eleventh = chip('メンバー11')
+    if (eleventh === undefined) throw new Error('Missing eleventh chip')
+    expect(eleventh.hasAttribute('disabled')).toBe(true)
+    expect(eleventh.getAttribute('aria-pressed')).toBe('false')
+    const first = chip('メンバー1')
+    if (first === undefined) throw new Error('Missing first chip')
+    await userEvent.click(first)
+    await waitFor(() => expect(first.getAttribute('aria-pressed')).toBe('false'))
+    expect(eleventh.hasAttribute('disabled')).toBe(false)
+    await userEvent.click(eleventh)
+    await waitFor(() => expect(eleventh.getAttribute('aria-pressed')).toBe('true'))
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={limit} agents={limitAgents} />
   </div>
 </Story>

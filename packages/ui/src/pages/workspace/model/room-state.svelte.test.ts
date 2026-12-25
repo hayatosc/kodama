@@ -548,6 +548,43 @@ describe('workspace room state', () => {
     expect(room.membershipEpoch).toBe(before + 1)
   })
 
+  test('drops a stale failed turn when a later reply from the same author succeeded', () => {
+    const room = loadedRoom()
+    room.applyEvent({
+      type: 'turn',
+      workspaceId,
+      turn: {
+        turnId: 't1',
+        messageId: 'm1',
+        agentId,
+        state: 'failed',
+        attempt: 1,
+        createdAt: 1,
+        error: 'failed',
+      },
+    })
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: { ...workspace, revision: 2 },
+      messages: [
+        {
+          seq: 2,
+          messageId: 'm2',
+          requestId: 'r2',
+          actor: { kind: 'agent', agentId, displayName: 'Research' },
+          content: 'Retried answer',
+          mentions: [],
+          replyToMessageId: 'm1',
+          createdAt: 2,
+        },
+      ],
+      turns: [],
+      readPosition: 0,
+    })
+    expect(room.turns).toEqual([])
+  })
+
   test('does not let an older room history load block a newly selected room', async () => {
     const first = Promise.withResolvers<void>()
     const second = vi.fn(async () => {})

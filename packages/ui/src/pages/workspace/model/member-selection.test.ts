@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import {
-  memberActive,
-  resolveRoomRecipients,
-  singleMemberReplacementNeeded,
-} from './member-selection.ts'
+import { memberActive, singleMemberReplacementNeeded } from './member-selection.ts'
 import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
 
 const member = (status: WorkspaceMemberView['status']): WorkspaceMemberView => ({
@@ -36,32 +32,8 @@ describe('member selection registry freshness', () => {
     expect(memberActive('agent-1', [agent('paused')], [member('active')])).toBe(false)
   })
 
-  it('prefers explicit mentions over an unavailable reply author', () => {
-    const members = [member('paused'), { ...member('active'), agentId: 'agent-2' }]
-    const agents = [agent('paused'), { ...agent('active'), agentId: 'agent-2' }]
-    expect(resolveRoomRecipients(['agent-2'], 'agent-1', agents, members)).toEqual({
-      kind: 'send',
-      mentions: ['agent-2'],
-    })
-    expect(resolveRoomRecipients([], 'agent-1', agents, members)).toEqual({
-      kind: 'unavailable',
-      reason: 'reply',
-    })
-    expect(resolveRoomRecipients([], undefined, agents, members)).toEqual({
-      kind: 'send',
-      mentions: ['agent-2'],
-    })
-    expect(
-      resolveRoomRecipients(
-        [],
-        undefined,
-        [agent('active'), { ...agent('active'), agentId: 'agent-2' }],
-        [member('active'), { ...member('active'), agentId: 'agent-2' }],
-      ),
-    ).toEqual({ kind: 'picker' })
-    expect(resolveRoomRecipients([], undefined, [agent('paused')], [member('paused')])).toEqual({
-      kind: 'unavailable',
-      reason: 'none',
-    })
+  it('uses the room member status when the registry has not seen the agent yet', () => {
+    expect(memberActive('agent-1', [], [member('active')])).toBe(true)
+    expect(memberActive('agent-1', [], [member('paused')])).toBe(false)
   })
 })
