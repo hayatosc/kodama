@@ -8,6 +8,7 @@ import type { ManagementCall, ManagementEnv } from '../control-plane/workflows/a
 import type { AgentEnv } from '../env.ts'
 
 type FleetEnv = ManagementEnv & Pick<AgentEnv, 'MEMORY_DB' | 'ARCHIVE'>
+import { nextRun } from './scheduling/scheduling.service.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 import { shortTitle } from '../lib/tool-output.ts'
@@ -99,7 +100,11 @@ async function resolveWorkingTarget(env: FleetEnv, ref: string) {
   return row
 }
 
-export async function inspectAgentForFleet(env: FleetEnv, ref: string): Promise<string> {
+export async function inspectAgentForFleet(
+  env: FleetEnv,
+  ref: string,
+  timezone?: string,
+): Promise<string> {
   const row = await resolveWorkingTarget(env, ref)
   const call = managementCall(env)
   const [config, skills, schedules] = await Promise.all([
@@ -130,7 +135,10 @@ export async function inspectAgentForFleet(env: FleetEnv, ref: string): Promise<
     tools: config.settings.tools,
     toolPolicy: config.settings.toolPolicy ?? {},
     skills: detailedSkills,
-    scheduledTasks: schedules.tasks,
+    scheduledTasks: schedules.tasks.map((task) => ({
+      ...task,
+      ...nextRun(task.nextDue, timezone),
+    })),
   })
 }
 
@@ -492,9 +500,10 @@ export async function executeFleetTool(
   approved: string | undefined,
   beforeMutate?: () => void,
   selection?: { approvalId: string; indices: number[] },
+  timezone?: string,
 ): Promise<string> {
   if (call.tool === 'inspect_agent') {
-    return inspectAgentForFleet(env, approved ?? call.input.target)
+    return inspectAgentForFleet(env, approved ?? call.input.target, timezone)
   }
   if (call.tool === 'read_agent_transcript') {
     return readAgentTranscriptForFleet(env, call.input)
@@ -600,7 +609,11 @@ export async function executeFleetTool(
     )
   }
   beforeMutate?.()
-  const managed = await env.AGENTS.getByName(plan.row.objectName).manageScheduledTask({
+  const {
+    status,
+    taskId: reservationId,
+    nextDue,
+  } = await env.AGENTS.getByName(plan.row.objectName).manageScheduledTask({
     sourceKey: plan.sourceKey,
     operation: plan.input.operation,
     ...(plan.input.taskId === undefined ? {} : { taskId: plan.input.taskId }),
@@ -611,6 +624,6 @@ export async function executeFleetTool(
   return JSON.stringify({
     agentId: plan.row.agentId,
     displayName: plan.row.displayName,
-    result: managed,
+    result: { status, taskId: reservationId, ...nextRun(nextDue, timezone) },
   })
 }

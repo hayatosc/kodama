@@ -1,6 +1,8 @@
-import { arr, int, lit, map, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
+import { arr, int, map, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
+import { choicesParameter } from './choices-parameter.ts'
+import { scheduleParameter } from './schedule-parameter.ts'
 import type { Context } from '@earendil-works/chord/context'
 import type { Schedule } from '../agent/scheduling/schedule-spec.ts'
 import type { SessionMode } from '../protocol.ts'
@@ -75,35 +77,6 @@ export type FleetToolHandler = (
   context: Context,
 ) => Promise<string>
 
-const bounds = { start_at: opt(str()), end_at: opt(str()) }
-const scheduleParameter = union([
-  obj(
-    {
-      kind: lit('once'),
-      run_at: opt(str()),
-      delay_seconds: opt(int({ minimum: 60, maximum: 31536000 })),
-    },
-    { open: true },
-  ),
-  obj(
-    {
-      kind: lit('interval'),
-      every_seconds: int({ minimum: 60, maximum: 31536000 }),
-      ...bounds,
-    },
-    { open: true },
-  ),
-  obj(
-    {
-      kind: lit('cron'),
-      expression: str({ maxLength: 256 }),
-      timezone: str({ maxLength: 100 }),
-      ...bounds,
-    },
-    { open: true },
-  ),
-])
-
 export function createFleetTools(handler?: FleetToolHandler) {
   const run = async (call: FleetCall, api: ToolExecutionApi, context: Context) => {
     if (!handler) throw new Error('fleet_tools_unavailable')
@@ -146,15 +119,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
         target: str({ minLength: 1, maxLength: 128 }),
         expectedVersion: int({ minimum: 1 }),
         reason: str({ minLength: 1, maxLength: 500 }),
-        choices: opt(
-          arr(
-            obj({
-              label: str({ minLength: 1, maxLength: 100 }),
-              detail: str({ minLength: 1, maxLength: 1000 }),
-            }),
-            { minItems: 1, maxItems: 8 },
-          ),
-        ),
+        choices: opt(choicesParameter),
         displayName: opt(str({ minLength: 1, maxLength: 100 })),
         systemPrompt: opt(str({ minLength: 1, maxLength: 64000 })),
         description: opt(str({ maxLength: 1000 })),
@@ -184,7 +149,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'manage_agent_schedule',
       description:
-        'Create, pause, resume, edit, or cancel a scheduled task on another working agent. Always requires operator approval. Cannot modify your own schedules (use schedule_task/update_scheduled_task/cancel_scheduled_task for yourself). The host displays pending approvals; do not announce them in chat.',
+        'Create, pause, resume, edit, or cancel a scheduled task on another working agent. Always requires operator approval. Cannot modify your own schedules (use schedule_task/update_scheduled_task/cancel_scheduled_task for yourself). The result has nextRun: tell the user that date and time as written. The host displays pending approvals; do not announce them in chat.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),

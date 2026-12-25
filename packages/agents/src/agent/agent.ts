@@ -219,6 +219,7 @@ import {
   activateDeferredSeededTasks,
   seedScheduledTasks,
   type DirectScheduleManageInput,
+  type DirectScheduleManageResult,
   type SeedScheduledTaskInput,
   type SeedScheduledTasksOptions,
 } from './scheduling/scheduling.service.ts'
@@ -1405,9 +1406,7 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
-  async manageScheduledTask(
-    input: DirectScheduleManageInput,
-  ): Promise<{ status: string; taskId?: string }> {
+  async manageScheduledTask(input: DirectScheduleManageInput): Promise<DirectScheduleManageResult> {
     this.#refuseAfterPurge()
     return this.#serial(() =>
       this.#local.then((local) => manageScheduledTaskDirect(local, this.ctx.storage, input)),

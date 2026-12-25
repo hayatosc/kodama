@@ -2,6 +2,7 @@ import { auditStatement } from '../../control-plane/audit.service.ts'
 import { parseSettings } from '../../control-plane/config.ts'
 import { versionRow, writeVersionStatements } from '../../control-plane/versions.service.ts'
 import { pushDesired } from '../../control-plane/workflows/agents.service.ts'
+import type { ManagementDb } from '../../control-plane/db.ts'
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
 import { insertCredentialGrantIgnoreStatement } from '../../credentials/grants.repository.ts'
 import { runBatch } from '../../lib/reylo.ts'
@@ -363,20 +364,7 @@ export async function assignMcp(
       credentialId: input.credentialId,
       createdAt: commitNow,
     }),
-    ...(syncPolicyFence
-      ? [
-          commitMcpSyncPolicyStatement(call.db, {
-            operationId: uuidv7(),
-            serverId: server.serverId,
-            revision: syncPolicyFence.revision,
-            syncVersion: syncPolicyFence.syncVersion,
-            requireEnabled: syncPolicyFence.requireEnabled ?? true,
-            requireSyncEnabled: syncPolicyFence.requireSyncEnabled ?? true,
-            expectedCatalogVersion: syncPolicyFence.expectedCatalogVersion ?? null,
-            createdAt: commitNow,
-          }),
-        ]
-      : []),
+    ...syncPolicyStatements(call.db, server.serverId, syncPolicyFence, commitNow),
     ...(intent ? consumeMcpIntent(call.db, intent) : []),
     ...(intent?.instruction.operation === 'assign'
       ? [
@@ -498,6 +486,27 @@ export async function prepareMcpReset(
   }
 }
 
+function syncPolicyStatements(
+  db: ManagementDb,
+  serverId: string,
+  fence: McpSyncPolicyFence | undefined,
+  createdAt: number,
+) {
+  if (!fence) return []
+  return [
+    commitMcpSyncPolicyStatement(db, {
+      operationId: uuidv7(),
+      serverId,
+      revision: fence.revision,
+      syncVersion: fence.syncVersion,
+      requireEnabled: fence.requireEnabled ?? true,
+      requireSyncEnabled: fence.requireSyncEnabled ?? true,
+      expectedCatalogVersion: fence.expectedCatalogVersion ?? null,
+      createdAt,
+    }),
+  ]
+}
+
 async function prepareUnassignment(
   call: ManagementCall,
   agentId: string,
@@ -531,20 +540,7 @@ async function prepareUnassignment(
       currentVersion: agent.currentVersion,
       createdAt: commitNow,
     }),
-    ...(syncPolicyFence
-      ? [
-          commitMcpSyncPolicyStatement(call.db, {
-            operationId: uuidv7(),
-            serverId,
-            revision: syncPolicyFence.revision,
-            syncVersion: syncPolicyFence.syncVersion,
-            requireEnabled: syncPolicyFence.requireEnabled ?? true,
-            requireSyncEnabled: syncPolicyFence.requireSyncEnabled ?? true,
-            expectedCatalogVersion: syncPolicyFence.expectedCatalogVersion ?? null,
-            createdAt: commitNow,
-          }),
-        ]
-      : []),
+    ...syncPolicyStatements(call.db, serverId, syncPolicyFence, commitNow),
     ...writeVersionStatements(
       call.db,
       { source: call.source, now: call.now, opId: uuidv7() },

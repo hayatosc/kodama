@@ -28,7 +28,7 @@ import { submissionOf, toSubmissionStatus } from '../runtime/views.ts'
 import { MAX_CONTACT_RESULT_BYTES } from '../../contracts.ts'
 import type { ContactResult } from '../../contracts.ts'
 import { mutationInputs, type MutationResume } from '../approval-resume.ts'
-import { currentRunInputs } from '../runtime/inputs.ts'
+import { currentRunInputs, isSameExecution } from '../runtime/inputs.ts'
 import type { AgentOrigin } from '../../protocol.ts'
 
 export const MAX_CONTACT_HOPS = 3
@@ -122,18 +122,10 @@ export async function reserveToolContact(
   )
   if (!live?.run || !inputs?.length) throw new Error('contact_execution_required')
   const origin = outgoingOrigin(senderAgentId, Math.max(...inputs.map(inputHop)))
-  const runId = live.run.taskId
-  const inputIds = JSON.stringify(live.run.inputs)
+  const { run } = live
   return harness.commit(async (tx) => {
     const current = await tx.doc(LiveDoc, ROOT_CONVERSATION_ID)
-    if (
-      current.run?.taskId !== runId ||
-      JSON.stringify(current.run.inputs) !== inputIds ||
-      ![...(current.tools ?? []), ...(current.nestedTools ?? [])].some(
-        (tool) => tool.taskId === api.taskId && tool.status === 'running',
-      )
-    )
-      throw new Error('contact_execution_changed')
+    if (!isSameExecution(current, run, api.taskId)) throw new Error('contact_execution_changed')
     invocation.abortSignal?.throwIfAborted()
     checkAllowed()
     const args = JSON.stringify({ target, message })

@@ -8,7 +8,12 @@ import { chatMcp, readMcpChatStatus } from './chat.service.ts'
 import { pushDesired } from '../../control-plane/workflows/agents.service.ts'
 import { parseMcpInstruction } from './chat-tool.ts'
 import type { McpRegistrationCall } from './chat-tool.ts'
-import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'
+import {
+  currentRunInputs,
+  isCallRunning,
+  isSameExecution,
+  operatorInput,
+} from '../../agent/runtime/inputs.ts'
 
 export function createMcpRegistrationCall(
   env: AgentEnv,
@@ -24,13 +29,7 @@ export function createMcpRegistrationCall(
     const db = managementDb(env.MANAGEMENT_DB)
     if (input.operation === 'status') {
       checkAllowed()
-      if (
-        !live?.run ||
-        ![...(live.tools ?? []), ...(live.nestedTools ?? [])].some(
-          (tool) => tool.taskId === api.taskId && tool.status === 'running',
-        )
-      )
-        throw new Error('mcp_execution_changed')
+      if (!live?.run || !isCallRunning(live, api.taskId)) throw new Error('mcp_execution_changed')
       return readMcpChatStatus(db, agentId, String(ROOT_CONVERSATION_ID), input)
     }
     const entries = await currentRunInputs(runtime, context)
@@ -69,18 +68,10 @@ export function createMcpRegistrationCall(
     const intent = matched?.instruction
       ? await rememberMcpIntent(db, evidence, matched.instruction)
       : undefined
-    const runId = live.run.taskId
-    const inputIds = JSON.stringify(live.run.inputs)
+    const { run } = live
     const result = await runtime.commit(async (tx) => {
       const current = await tx.doc(LiveDoc, ROOT_CONVERSATION_ID)
-      if (
-        current.run?.taskId !== runId ||
-        JSON.stringify(current.run.inputs) !== inputIds ||
-        ![...(current.tools ?? []), ...(current.nestedTools ?? [])].some(
-          (tool) => tool.taskId === api.taskId && tool.status === 'running',
-        )
-      )
-        throw new Error('mcp_execution_changed')
+      if (!isSameExecution(current, run, api.taskId)) throw new Error('mcp_execution_changed')
       context.abortSignal?.throwIfAborted()
       await requireMcpAgent(db, agentId)
       checkAllowed()

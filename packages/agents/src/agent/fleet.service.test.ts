@@ -2,6 +2,7 @@ import { env, exports } from 'cloudflare:workers'
 import * as config from './runtime/config-apply.ts'
 import * as registry from '../control-plane/registry.service.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
+import { localTime } from '../lib/timezone.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import { readSkill } from '../memory/store/skills.service.ts'
 import { newAgentId } from '../testing/management.ts'
@@ -422,6 +423,53 @@ describe('fleet tools', () => {
       'peer_tool_restricted',
     )
     expect((await exports.default.pendingApprovals(agentId)).calls).toHaveLength(0)
+  })
+
+  it('reports when a reservation of another agent runs, in the time zone of the user', async () => {
+    const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    const runAt = `${day}T09:00:00+09:00`
+    const local = localTime(Date.parse(runAt), 'Asia/Tokyo')
+    const target = await newAgentId()
+    const { agentId } = await exports.default.createAgentFromPreset({
+      requestId: crypto.randomUUID(),
+      presetId: 'agent-architect',
+      timezone: 'UTC',
+    })
+    const call = {
+      name: 'manage_agent_schedule',
+      arguments: {
+        target,
+        operation: 'create',
+        reason: 'Morning report',
+        schedule: { kind: 'once', run_at: runAt },
+        instruction: 'Report the plan of the day',
+      },
+    }
+    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+    await exports.default.sendMessage(agentId, {
+      requestId: 'reserve',
+      content: 'Reserve it',
+      timezone: 'Asia/Tokyo',
+    })
+    await waitForAnswer(agentId, 'reserve')
+    const [pending] = await exports.default.deferredCalls(agentId)
+    if (!pending) throw new Error('Missing schedule approval')
+    let outputs: string[] = []
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => toolCallResponse(call))
+      .mockImplementationOnce(async (_input, init) => {
+        outputs = toolOutputs(requestBody(init))
+        return textResponse('Reserved.')
+      })
+    await exports.default.resolveDeferredCall(agentId, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
+    await wakeInbox(agentId)
+    await waitForAssistantText(agentId, 'Reserved.')
+    expect(local).toContain('09:00:00 +0900')
+    expect(outputs.at(-1)).toContain(local)
+    expect(await inspectAgentForFleet(env, target, 'Asia/Tokyo')).toContain(local)
   })
 
   it('keeps a denied peer skill proposal from executing or reopening on replay', async () => {

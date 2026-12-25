@@ -32,7 +32,7 @@ import type { ScheduledOccurrence, ScheduledTask } from '../local-db/scheduled-t
 import { latestAtOrBefore, nextAfter, normalizeSchedule, ScheduleSchema } from './schedule-spec.ts'
 import { mutationInputs, type MutationResume } from '../approval-resume.ts'
 import { resumeInput } from '../runtime/background-context.ts'
-import { currentRunInputs } from '../runtime/inputs.ts'
+import { currentRunInputs, isSameExecution } from '../runtime/inputs.ts'
 import { setAlarm, setAlarmNoLaterThan } from '../runtime/alarms.ts'
 import { isIdle } from '../runtime/harness.ts'
 import { submissionOf, toSubmissionStatus } from '../runtime/views.ts'
@@ -124,18 +124,10 @@ export async function mutateSchedule(
       currentHop = Math.max(currentHop, data.hop)
     }
   }
-  const runId = live.run.taskId
-  const inputIds = JSON.stringify(live.run.inputs)
+  const { run } = live
   return harness.commit(async (tx) => {
     const current = await tx.doc(LiveDoc, ROOT_CONVERSATION_ID)
-    if (
-      current.run?.taskId !== runId ||
-      JSON.stringify(current.run.inputs) !== inputIds ||
-      ![...(current.tools ?? []), ...(current.nestedTools ?? [])].some(
-        (tool) => tool.taskId === api.taskId && tool.status === 'running',
-      )
-    )
-      throw new Error('schedule_execution_changed')
+    if (!isSameExecution(current, run, api.taskId)) throw new Error('schedule_execution_changed')
     invocation.abortSignal?.throwIfAborted()
     checkAllowed()
     if (call.operation === 'cancel') {
@@ -575,12 +567,18 @@ export interface DirectScheduleManageInput {
   sessionMode?: 'new' | 'resume'
 }
 
+export interface DirectScheduleManageResult {
+  status: string
+  taskId?: string
+  nextDue?: number | null | undefined
+}
+
 export async function manageScheduledTaskDirect(
   local: LocalDb,
   storage: DurableObjectStorage,
   input: DirectScheduleManageInput,
   now = Date.now(),
-): Promise<{ status: string; taskId?: string }> {
+): Promise<DirectScheduleManageResult> {
   if (input.operation === 'cancel') {
     if (!input.taskId) throw new TypeError('manage_agent_schedule cancel requires taskId')
     const result = cancelReservation(local, input.taskId, undefined, input.sourceKey)
@@ -602,7 +600,7 @@ export async function manageScheduledTaskDirect(
     if (replay) {
       await armScheduling(storage)
       await rearmScheduling(local, storage)
-      return { status: replay.state, taskId: replay.id }
+      return { status: replay.state, taskId: replay.id, nextDue: replay.nextDue }
     }
     const rule = normalizeSchedule(schedule, now)
     const first = nextAfter(rule, rule.start - 1)
@@ -624,7 +622,7 @@ export async function manageScheduledTaskDirect(
     )
     await armScheduling(storage)
     await rearmScheduling(local, storage)
-    return { status: inserted.state, taskId: inserted.id }
+    return { status: inserted.state, taskId: inserted.id, nextDue: inserted.nextDue }
   }
   if (!input.taskId) throw new TypeError(`manage_agent_schedule ${input.operation} requires taskId`)
   const target = getReservation(local, input.taskId)
@@ -655,5 +653,5 @@ export async function manageScheduledTaskDirect(
   }
   await armScheduling(storage)
   await rearmScheduling(local, storage)
-  return { status: updated.status, taskId: input.taskId }
+  return { status: updated.status, taskId: input.taskId, nextDue: updated.task?.nextDue }
 }

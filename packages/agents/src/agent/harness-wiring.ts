@@ -389,6 +389,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         approvedBinding(api),
         deps.assertToolAllowed,
         approvedSelection(api),
+        userTimezone(deps.storage),
       )
     },
   )

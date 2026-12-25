@@ -1,6 +1,7 @@
 import { arr, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
+import { choicesParameter } from './choices-parameter.ts'
 import type { Context } from '@earendil-works/chord/context'
 
 export interface OutboxCall {
@@ -25,15 +26,7 @@ export function createOutboxTool(send?: OutboxSend) {
     parameters: obj(
       {
         summary: str({ minLength: 1, maxLength: 2048 }),
-        choices: opt(
-          arr(
-            obj({
-              label: str({ minLength: 1, maxLength: 100 }),
-              detail: str({ minLength: 1, maxLength: 1000 }),
-            }),
-            { minItems: 1, maxItems: 8 },
-          ),
-        ),
+        choices: opt(choicesParameter),
         details: opt(str({ minLength: 1, maxLength: 16384 })),
         artifactIds: opt(arr(str({ minLength: 1, maxLength: 128 }), { maxItems: 16 })),
         urgency: opt(oneOf(['normal', 'immediate'])),
