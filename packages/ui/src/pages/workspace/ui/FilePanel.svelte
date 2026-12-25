@@ -308,7 +308,7 @@
         このファイルについて依頼
       </Button>
       {#key `${workspaceId}:${selected.fileId}`}
-        {#key selected.fileId}<WorkspaceFilePreview {workspaceId} file={selected} />{/key}
+        <WorkspaceFilePreview {workspaceId} file={selected} />
       {/key}
     </section>
   {/if}
