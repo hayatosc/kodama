@@ -97,6 +97,7 @@ test.describe.serial('Workspace acceptance', () => {
     phone = await phoneContext.newPage()
     watch(phone, 'phone')
     await phone.goto('/')
+    await waitTranscriptLoaded(phone)
     await expect(phone.getByRole('textbox').first()).toBeVisible({ timeout: 120_000 })
   })
 
@@ -675,6 +676,7 @@ test.describe.serial('Workspace acceptance', () => {
   test('phone layout supports list, detail drawer and conversation', async () => {
     test.setTimeout(300_000)
     await phone.goto('/')
+    await waitTranscriptLoaded(phone)
     await expect(phone.getByRole('textbox').first()).toBeVisible({ timeout: 120_000 })
     await phone.getByRole('button', { name: '戻る' }).click()
     await expect(phone.getByRole('link', { name: /メモ鳥/ }).first()).toBeVisible({
