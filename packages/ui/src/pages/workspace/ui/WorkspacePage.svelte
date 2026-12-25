@@ -585,7 +585,10 @@
     live,
     beforeSend: async (agentId) => {
       if (!editors.has(agentId)) {
-        await Promise.all([reads.details(agentId), tools])
+        await Promise.all([
+          reads.details(agentId).catch(() => undefined),
+          tools.catch(() => undefined),
+        ])
         await tick()
       }
       const editor = editors.get(agentId)
