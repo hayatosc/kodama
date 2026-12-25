@@ -211,7 +211,15 @@ export class WorkObject extends Agent {
     ) {
       return
     }
-    await updateWorkStatus(db, workId, latest.revision, 'failed', Date.now(), undefined, reason)
+    await updateWorkStatus(
+      db,
+      workId,
+      latest.revision,
+      'failed',
+      Date.now(),
+      latest.submissionId,
+      reason,
+    )
   }
 
   protected override async beforeToolCall(toolName: string): Promise<void> {

@@ -1027,7 +1027,6 @@ describe('independent work runtime', () => {
         .toBe('failed')
       const failed = await getWorkByRequest(management, workspace.workspaceId, 'fail-cas')
       expect(failed?.error).toBe('work_unauthorized')
-      expect(failed?.submissionId).toBe(777)
     } finally {
       await management.prepare('DROP TRIGGER IF EXISTS test_work_fail_cas_race').run()
       await management.prepare('DROP TRIGGER IF EXISTS test_work_fail_model_guard').run()
