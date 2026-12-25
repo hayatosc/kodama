@@ -1099,7 +1099,11 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async workspaceMembersReplay(input: ChangeWorkspaceMembersInput): Promise<WorkspaceState | null> {
-    return workspaceMembersReplay(await this.#local, input) ?? null
+    const local = await this.#local
+    const replayed = workspaceMembersReplay(local, input)
+    if (replayed === undefined) return null
+    if (workspaceProjectionPendingRevision(local) !== 0) await this.#project(replayed)
+    return replayed
   }
 
   async changeWorkspaceMembers(input: ChangeWorkspaceMembersInput): Promise<WorkspaceState> {
