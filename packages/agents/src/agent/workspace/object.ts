@@ -954,7 +954,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       ...(row.nextDue === undefined ? {} : { nextDue: row.nextDue }),
       ...(row.latestWorkId === undefined ? {} : { latestWorkId: row.latestWorkId }),
       ...(row.latestRequestId === undefined ? {} : { latestRequestId: row.latestRequestId }),
-      ...(work === undefined ? {} : { latestWorkStatus: work.status as WorkStatus }),
+      ...(work === undefined ? {} : { latestWorkStatus: work.status }),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     }

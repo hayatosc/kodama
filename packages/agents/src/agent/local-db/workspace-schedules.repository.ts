@@ -238,20 +238,18 @@ export interface ScheduleCommand {
 }
 
 export function getWorkScheduleCommand(db: LocalDb, workspaceId: string, requestId: string) {
-  const row = queries.getWorkScheduleCommand.runSync(db.sql, { workspaceId, requestId }) as {
-    request_id: string
-    workspace_id: string
-    schedule_id: string
-    action: 'pause' | 'resume' | 'cancel'
-  } | null
-  return row === null
-    ? undefined
-    : {
-        requestId: row.request_id,
-        workspaceId: row.workspace_id,
-        scheduleId: row.schedule_id,
-        action: row.action,
-      }
+  const row = queries.getWorkScheduleCommand.runSync(db.sql, { workspaceId, requestId })
+  if (row === null) return undefined
+  const action = row.action
+  if (action !== 'pause' && action !== 'resume' && action !== 'cancel') {
+    throw new Error('workspace_schedule_corrupt')
+  }
+  return {
+    requestId: row.request_id,
+    workspaceId: row.workspace_id,
+    scheduleId: row.schedule_id,
+    action,
+  }
 }
 
 export function insertWorkScheduleCommand(db: LocalDb, command: ScheduleCommand, now: number) {
