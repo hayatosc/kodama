@@ -145,12 +145,35 @@ export async function discoverWorkspaces(
     limit + 1,
   )
   const pageRows = rows.slice(0, limit)
-  const memberIds = [...new Set(pageRows.flatMap((row) => row.memberIds))]
+  const states: (WorkspaceState | undefined)[] = []
+  let nextStateIndex = 0
+  const stateWorker = async () => {
+    while (nextStateIndex < pageRows.length) {
+      const index = nextStateIndex++
+      const row = pageRows[index]
+      if (row === undefined) continue
+      try {
+        states[index] = await env.AGENTS.getByName(row.objectName).workspaceDiscoveryState()
+      } catch {
+        states[index] = undefined
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(8, pageRows.length) }, () => stateWorker()))
+  const memberIds = [
+    ...new Set(
+      pageRows.flatMap((row, index) => {
+        const state = states[index]
+        return state === undefined ? row.memberIds : [...row.memberIds, ...state.memberIds]
+      }),
+    ),
+  ]
   const agents = await agentDirectory(db, memberIds)
   const workspaces = await Promise.all(
     pageRows.map(
       async (
         row,
+        index,
       ): Promise<
         | {
             item: WorkspaceDiscoveryItem
@@ -158,37 +181,8 @@ export async function discoverWorkspaces(
           }
         | undefined
       > => {
-        const stub = env.AGENTS.getByName(row.objectName)
-        try {
-          const state = await stub.workspaceDiscoveryState()
-          const repair = rowFreshness(row, state) === 'stale' ? state : undefined
-          if (
-            query.query !== undefined &&
-            !matchesQuery(state.name, state.instructions, query.query)
-          ) {
-            if (repair !== undefined) {
-              await projectWorkspaceDirectory(db, repair).catch(() => undefined)
-            }
-            return undefined
-          }
-          const view = workspaceViewOf(state, agents)
-          return {
-            item: {
-              workspaceId: view.workspaceId,
-              name: view.name,
-              status: view.status,
-              goals: view.instructions.slice(0, MAX_GOAL),
-              members: view.members,
-              createdAt: view.createdAt,
-              updatedAt: view.updatedAt,
-              working: view.working,
-              lastMessageSeq: view.lastMessageSeq,
-              link: workspaceLink(view.workspaceId),
-              freshness: 'fresh',
-            },
-            ...(repair === undefined ? {} : { repair }),
-          }
-        } catch {
+        const state = states[index]
+        if (state === undefined) {
           if (query.query !== undefined && !matchesQuery(row.name, row.instructions, query.query))
             return undefined
           return {
@@ -206,6 +200,32 @@ export async function discoverWorkspaces(
               freshness: 'unavailable',
             },
           }
+        }
+        const repair = rowFreshness(row, state) === 'stale' ? state : undefined
+        if (
+          query.query !== undefined &&
+          !matchesQuery(state.name, state.instructions, query.query)
+        ) {
+          if (repair !== undefined)
+            await projectWorkspaceDirectory(db, repair).catch(() => undefined)
+          return undefined
+        }
+        const view = workspaceViewOf(state, agents)
+        return {
+          item: {
+            workspaceId: view.workspaceId,
+            name: view.name,
+            status: view.status,
+            goals: view.instructions.slice(0, MAX_GOAL),
+            members: view.members,
+            createdAt: view.createdAt,
+            updatedAt: view.updatedAt,
+            working: view.working,
+            lastMessageSeq: view.lastMessageSeq,
+            link: workspaceLink(view.workspaceId),
+            freshness: 'fresh',
+          },
+          ...(repair === undefined ? {} : { repair }),
         }
       },
     ),

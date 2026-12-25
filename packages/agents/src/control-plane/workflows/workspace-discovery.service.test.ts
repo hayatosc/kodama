@@ -75,6 +75,27 @@ describe('workspace discovery service', () => {
     expect(all.workspaces.map((item) => item.workspaceId)).toContain(archivedId)
   })
 
+  it('does not report live members deleted from a stale directory projection', async () => {
+    const liveFirst = await newAgentId()
+    const liveSecond = await newAgentId()
+    const created = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'Stale Directory Room',
+      instructions: 'Live membership check',
+      memberIds: [liveFirst, liveSecond],
+    })
+    await management
+      .prepare('UPDATE workspaces SET member_ids_json = json_array(?) WHERE workspace_id = ?')
+      .bind(liveFirst, created.workspaceId)
+      .run()
+    const page = await discoverWorkspaces(env, management, { query: 'Stale Directory Room' })
+    const item = page.workspaces.find((entry) => entry.workspaceId === created.workspaceId)
+    expect(item?.members.find((member) => member.agentId === liveSecond)?.status).not.toBe(
+      'deleted',
+    )
+    expect(item?.members.map((member) => member.agentId)).toContain(liveSecond)
+  })
+
   it('reads only room-scope decisions in overview and reports freshness', async () => {
     const now = Date.now()
     const context = { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now }
