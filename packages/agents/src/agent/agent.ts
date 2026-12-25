@@ -1780,7 +1780,7 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
-  async assistantEntryText(entryId: number): Promise<string | undefined> {
+  protected async assistantEntryText(entryId: number): Promise<string | undefined> {
     return readAssistantEntryText(
       {
         agentId: this.#agentId(),
