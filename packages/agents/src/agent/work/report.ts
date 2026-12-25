@@ -1,3 +1,5 @@
+import { sha256Hex } from '../../lib/hash.ts'
+
 export function workReportFailure(error: unknown): {
   state: 'rejected' | 'retryable'
   error: string
@@ -21,7 +23,7 @@ export async function workReportPayloadHash(input: {
   memberGeneration: number
   content: string
 }): Promise<string> {
-  const data = new TextEncoder().encode(
+  return sha256Hex(
     JSON.stringify([
       input.workspaceId,
       input.workId,
@@ -31,6 +33,4 @@ export async function workReportPayloadHash(input: {
       input.content,
     ]),
   )
-  const digest = await crypto.subtle.digest('SHA-256', data)
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }

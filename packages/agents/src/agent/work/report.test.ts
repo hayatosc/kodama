@@ -7,7 +7,7 @@ import { management, newAgentId } from '../../testing/management.ts'
 import { isMemoryAgentRequest, requestBody, textResponse } from '../../testing/model.ts'
 import { getWork } from '../../control-plane/work.repository.ts'
 import { WorkspaceObject } from '../workspace/object.ts'
-import { updateAgentVersions } from '../../testing/test-db.repository.ts'
+import { updateAgentStatus, updateAgentVersions } from '../../testing/test-db.repository.ts'
 
 async function readyAgent(): Promise<string> {
   const id = await newAgentId()
@@ -63,6 +63,18 @@ describe('work reports', () => {
     const progress = await exports.default.workProgress(workspace.workspaceId, work.workId)
     expect(progress.reportState).toBe('published')
     expect(progress.reportMessageId).toBe(published?.reportMessageId)
+    expect(reports[0]?.workId).toBe(work.workId)
+    await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: `work-report-${work.workId}`,
+      content: '同名通常送信',
+      mentions: [research],
+    })
+    const afterNormal = await exports.default.workspaceTimeline(workspace.workspaceId, {
+      limit: 50,
+    })
+    expect(
+      afterNormal.messages.find((message) => message.content === '同名通常送信')?.workId,
+    ).toBeUndefined()
   }, 60_000)
 
   it('keeps report text and retries when publication transiently fails', async () => {
@@ -94,6 +106,14 @@ describe('work reports', () => {
       title: '再送作業',
       context: '再送確認',
     })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 20_000 })
+      .toBe('retryable')
+    const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
+    await runInDurableObject(stub, async (instance) => {
+      await instance.alarm()
+    })
+    expect(spy).toHaveBeenCalledTimes(1)
     await expect
       .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 20_000 })
       .toBe('published')
@@ -146,6 +166,7 @@ describe('work reports', () => {
     await expect
       .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 20_000 })
       .toBe('retryable')
+    await updateAgentStatus(management, { agentId: research, status: 'paused' })
     const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
     await evictDurableObject(stub)
     await runInDurableObject(stub, async (instance) => {

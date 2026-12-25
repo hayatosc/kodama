@@ -3,6 +3,8 @@ SELECT
   m.message_id AS messageId,
   m.request_id AS requestId,
   m.payload_hash AS payloadHash,
+  m.work_id AS workId,
+  m.work_report_receipt AS workReportReceipt,
   m.actor_kind AS actorKind,
   m.actor_agent_id AS actorAgentId,
   m.actor_display_name AS actorDisplayName,

@@ -73,6 +73,7 @@ import {
   workspaceExtractionState,
   workspaceEvidenceMeta as readWorkspaceEvidenceMeta,
   publishWorkspaceReport,
+  workspaceWorkReportReceipt,
   upsertWorkspaceWorkLink,
   listWorkspaceWorkLinks,
   readWorkspaceEvidenceQuote,
@@ -1339,6 +1340,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#project(state)
     await this.ctx.storage.setAlarm(Date.now())
     return created
+  }
+
+  async workspaceWorkReportReceipt(input: {
+    workId: string
+    receipt: string
+    payloadHash: string
+  }) {
+    return workspaceWorkReportReceipt(await this.#local, input)
   }
 
   async workspacePublishWorkReport(

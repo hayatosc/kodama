@@ -35,6 +35,8 @@ interface WorkspaceMessageRow {
   messageId: string
   requestId: string
   payloadHash: string
+  workId: string | null
+  workReportReceipt: string | null
   actorKind: string
   actorAgentId: string | null
   actorDisplayName: string | null
@@ -75,6 +77,7 @@ function parseMessage(row: WorkspaceMessageRow): WorkspaceMessageRecord {
     messageId: row.messageId,
     requestId: row.requestId,
     payloadHash: row.payloadHash,
+    ...(row.workId === null ? {} : { workId: row.workId }),
     actorKind: parseEnum(WORKSPACE_ACTOR_KINDS, row.actorKind, 'workspace actor kind'),
     actorAgentId: row.actorAgentId,
     actorDisplayName: row.actorDisplayName,
@@ -498,10 +501,27 @@ function sendReplay(
   }
 }
 
+export function workspaceWorkReportReceipt(
+  db: LocalDb,
+  input: { workId: string; receipt: string; payloadHash: string },
+): WorkspaceMessageRecord | undefined {
+  const row = queries.getWorkspaceWorkReportMessage.runSync(db.sql, {
+    workId: input.workId,
+    receipt: input.receipt,
+  })
+  if (row === null) return undefined
+  const message = parseMessage(row)
+  if (message.payloadHash !== input.payloadHash) {
+    throw new TypeError('workspace_work_report_rejected:receipt_conflict')
+  }
+  return message
+}
+
 export function publishWorkspaceReport(
   db: LocalDb,
   input: {
-    requestId: string
+    workId: string
+    receipt: string
     messageId: string
     workspaceId: string
     authorAgentId: string
@@ -515,13 +535,8 @@ export function publishWorkspaceReport(
   },
 ): { created: boolean; message: WorkspaceMessageRecord } {
   return db.transactionSync(() => {
-    const existing = workspaceMessageByRequest(db, input.requestId)
-    if (existing !== undefined) {
-      if (existing.payloadHash !== input.payloadHash) {
-        throw new TypeError('Request ID already used for a different workspace report')
-      }
-      return { created: false, message: existing }
-    }
+    const existing = workspaceWorkReportReceipt(db, input)
+    if (existing !== undefined) return { created: false, message: existing }
     const state = workspaceSnapshot(db)
     if (state.workspaceId !== input.workspaceId) {
       throw new TypeError('workspace_work_report_rejected:workspace_mismatch')
@@ -542,8 +557,10 @@ export function publishWorkspaceReport(
     }
     const messageRow = queries.insertWorkspaceMessage.runSync(db.sql, {
       messageId: input.messageId,
-      requestId: input.requestId,
+      requestId: input.messageId,
       payloadHash: input.payloadHash,
+      workId: input.workId,
+      workReportReceipt: input.receipt,
       actorKind: 'agent',
       actorAgentId: input.authorAgentId,
       actorDisplayName: input.authorDisplayName,
@@ -558,12 +575,6 @@ export function publishWorkspaceReport(
       createdAt: input.createdAt,
     })
     if (messageRow === null) throw new Error('workspace_message_insert_failed')
-    queries.insertWorkspaceRequest.runSync(db.sql, {
-      requestId: input.requestId,
-      kind: 'work_report',
-      payloadHash: input.payloadHash,
-      createdAt: input.createdAt,
-    })
     bumpRevision(db)
     return { created: true, message: parseMessage(messageRow) }
   })
@@ -622,6 +633,8 @@ export function sendWorkspaceMessage(
       messageId: input.messageId,
       requestId: input.requestId,
       payloadHash: input.payloadHash,
+      workId: null,
+      workReportReceipt: null,
       actorKind: 'operator',
       actorAgentId: null,
       actorDisplayName: null,
@@ -968,6 +981,8 @@ export function completeWorkspaceTurn(
       messageId: input.messageId,
       requestId: input.requestId,
       payloadHash: input.payloadHash,
+      workId: null,
+      workReportReceipt: null,
       actorKind: 'agent',
       actorAgentId: input.actorAgentId,
       actorDisplayName: input.actorDisplayName,

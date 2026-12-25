@@ -58,6 +58,7 @@ export interface WorkspaceMessageRecord {
   messageId: string
   requestId: string
   payloadHash: string
+  workId?: string
   actorKind: WorkspaceActorKind
   actorAgentId: string | null
   actorDisplayName: string | null
@@ -288,7 +289,8 @@ export interface WorkspaceWorkLink {
 }
 
 export interface WorkspaceWorkReportInput {
-  requestId: string
+  workId: string
+  receipt: string
   messageId: string
   workspaceId: string
   authorAgentId: string

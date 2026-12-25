@@ -506,6 +506,10 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspacePublishWorkReport(input)
   }
 
+  workspaceWorkReportReceipt(input: { workId: string; receipt: string; payloadHash: string }) {
+    return this.#requireWorkspace().workspaceWorkReportReceipt(input)
+  }
+
   workspaceLinkWork(link: WorkspaceWorkLink): Promise<void> {
     return this.#requireWorkspace().workspaceLinkWork(link)
   }
