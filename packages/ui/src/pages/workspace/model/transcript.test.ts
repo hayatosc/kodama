@@ -851,6 +851,22 @@ describe('earlier history', () => {
     ])
   })
 
+  test('a result seen live keeps its duration once its call is loaded', () => {
+    const call = assistantEntry(1, [block.toolCall('x', 'read_file', {})])
+    const opened = play([
+      event.snapshot([userEntry(2, 'later')], { earlier: true, tools: [['x', 'read_file']] }),
+    ])
+    const done = applyEvent(
+      opened,
+      event.toolEnd('x', 'read_file', toolResultEntry(3, 'x', 'read_file', 'ok')),
+      6000,
+    )
+    const loaded = withEarlier(done, { entries: [call] }, 9000)
+    expect(loaded.tools).toEqual({
+      'e1.0': expect.objectContaining({ state: 'done', result: 'ok', durationMs: 5000 }),
+    })
+  })
+
   test('a running call that reuses a provider ID keeps running when its page is loaded', () => {
     const call = (id: number) => assistantEntry(id, [block.toolCall('x', 'read_file', {})])
     const page = { entries: [call(1), toolResultEntry(2, 'x', 'read_file', 'first'), call(3)] }
@@ -891,6 +907,16 @@ describe('earlier history', () => {
     const again = play([latest(4)], 2000, play([latest(1, 4)]))
     expect(again.items.map((item) => item.entryId)).toEqual([2, 4, 5, 7])
     expect(again.earlier).toBe(2)
+  })
+
+  test('a reconnect that repeats a compaction does not bring back what it removed', () => {
+    const marker = { ...userEntry(8, ''), kind: 'pi.compaction', head: entries[6]?.id }
+    const compacted = play([latest(3), event.entry(marker)])
+    expect(compacted.items.map((item) => item.entryId)).toEqual([7])
+    const snapshot = event.snapshot([...entries.slice(4), marker], { earlier: true })
+    const again = play([snapshot], 2000, compacted)
+    expect(again.items).toEqual(compacted.items)
+    expect(again.earlier).toBeUndefined()
   })
 
   test('a reconnect that missed entries starts over instead of hiding the gap', () => {
@@ -939,12 +965,11 @@ describe('pendingEchoes', () => {
   })
 
   test('an older message added above does not settle a send with the same text', () => {
-    const hello = echo('hello', ['e5'])
-    const items = [
-      { kind: 'user', key: 'e1', text: 'hello' },
-      { kind: 'user', key: 'e5', text: 'other', requestId: 'r' },
-    ]
-    expect(pendingEchoes(items, [hello])).toEqual([hello])
+    const hello = { ...echo('hello', []), newestId: 5 }
+    const older = { kind: 'user', key: 'e1', entryId: 1, text: 'hello' }
+    expect(pendingEchoes([older], [hello])).toEqual([hello])
+    const landed = { kind: 'user', key: 'e6', entryId: 6, text: 'hello' }
+    expect(pendingEchoes([older, landed], [hello])).toEqual([])
   })
 
   test('two sends of the same text consume two new items, in order', () => {

@@ -404,9 +404,7 @@ function heldBefore(event: SnapshotEvent, previous: AgentLive): Partial<AgentLiv
   // Entries are missing between the two when the one before the snapshot was never held.
   if (previous.newestId === undefined || previous.newestId < event.before) return { earlier: first }
   if (previous.earlier !== undefined && previous.earlier >= first) return { earlier: first }
-  const items = previous.items.filter(
-    (item) => item.entryId < first || item.entryId === previous.headId,
-  )
+  const items = previous.items.filter((item) => item.entryId < first)
   const unmatched = previous.unmatched?.filter((entry) => entry.id < first)
   return {
     items,
@@ -417,8 +415,9 @@ function heldBefore(event: SnapshotEvent, previous: AgentLive): Partial<AgentLiv
         return tool?.state === 'done' || tool?.state === 'error' ? [[item.key, tool]] : []
       }),
     ),
-    ...(previous.headId === undefined ? {} : { headId: previous.headId }),
-    ...(previous.keptFrom === undefined ? {} : { keptFrom: previous.keptFrom }),
+    ...(previous.headId === undefined || previous.headId >= first
+      ? {}
+      : { headId: previous.headId, keptFrom: previous.keptFrom }),
     ...(previous.delivered === undefined ? {} : { delivered: previous.delivered }),
     ...(previous.earlier === undefined ? {} : { earlier: previous.earlier }),
   }
@@ -440,7 +439,10 @@ export function withEarlier(live: AgentLive, page: HistoryPage, at: number): Age
   for (const item of added.toReversed()) {
     if (item.kind !== 'tool') continue
     const slot = `slot:${item.toolCallId}`
-    tools[item.key] ??= tools[slot] ?? { state: 'error', result: '', durationMs: 0 }
+    const seen = tools[slot]
+    const loaded = tools[item.key]
+    if (!loaded || (seen && seen.resultEntryId === loaded.resultEntryId))
+      tools[item.key] = seen ?? { state: 'error', result: '', durationMs: 0 }
     delete tools[slot]
   }
   const { headId, keptFrom: from } = live.headId === undefined ? older : live
@@ -989,6 +991,8 @@ export type OptimisticSend = {
   whenBusy: 'steer' | 'followUp'
   phase: 'sending' | 'failed'
   seenKeys: readonly string[]
+  /** The newest entry held when the message was sent. */
+  newestId?: number
   submissionId?: number
   seenQueued?: boolean
   session?: boolean
@@ -998,7 +1002,13 @@ export function userItemKeys(items: readonly { kind: string; key: string }[]): s
   return items.flatMap((item) => (item.kind === 'user' ? [item.key] : []))
 }
 
-export type UserItem = { kind: string; key: string; text?: string; requestId?: string }
+export type UserItem = {
+  kind: string
+  key: string
+  entryId?: number
+  text?: string
+  requestId?: string
+}
 
 function matchSends(items: readonly UserItem[], echoes: readonly OptimisticSend[]) {
   const requests = new Set<string>()
@@ -1013,10 +1023,14 @@ function matchSends(items: readonly UserItem[], echoes: readonly OptimisticSend[
     }
     if (echo.attachments?.length) continue
     const keys = used.get(echo.text) ?? []
-    const seen = users.findLastIndex((item) => echo.seenKeys.includes(item.key))
-    const match = users
-      .slice(seen + 1)
-      .find((item) => !item.requestId && item.text === echo.text && !keys.includes(item.key))
+    const match = users.find(
+      (item) =>
+        !item.requestId &&
+        item.text === echo.text &&
+        (item.entryId ?? Infinity) > (echo.newestId ?? -1) &&
+        !echo.seenKeys.includes(item.key) &&
+        !keys.includes(item.key),
+    )
     if (!match) continue
     keys.push(match.key)
     used.set(echo.text, keys)

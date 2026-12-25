@@ -63,6 +63,7 @@ const StoredSend: v.GenericSchema<OptimisticSend> = v.object({
   whenBusy: v.picklist(['steer', 'followUp']),
   phase: v.picklist(['sending', 'failed']),
   seenKeys: v.array(v.string()),
+  newestId: v.optional(v.number()),
   submissionId: v.optional(v.number()),
   seenQueued: v.optional(v.boolean()),
   session: v.optional(v.boolean()),

@@ -121,5 +121,5 @@ it('never pages behind the latest compaction', async () => {
 it('serves earlier history over RPC', async () => {
   const agentId = await newAgentId()
   const page = await exports.default.earlierHistory(agentId, { before: 1_000_000 })
-  expect(decodeHistoryPage(page)?.earlier).toBeUndefined()
+  expect(decodeHistoryPage(page)).toEqual({ entries: [] })
 })
