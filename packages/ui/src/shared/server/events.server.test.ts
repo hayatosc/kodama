@@ -9,7 +9,6 @@ import {
   workspaceFrame,
 } from './events.server.js'
 
-
 function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
   return new ReadableStream({
