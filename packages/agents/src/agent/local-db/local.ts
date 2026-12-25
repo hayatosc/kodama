@@ -51,7 +51,7 @@ export const localMigrations = [
   { name: '0022_workspace_work_report_receipts.sql', sql: m0022 },
   { name: '0023_workspace_files.sql', sql: m0023 },
   { name: '0024_workspace_file_ever_ready.sql', sql: m0024 },
-  { name: '0025_work_schedules.sql?raw', sql: m0025 },
+  { name: '0025_work_schedules.sql', sql: m0025 },
 ] as const
 
 export const LOCAL_MIGRATIONS_TABLE = '_kodama_migrations'
