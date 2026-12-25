@@ -100,7 +100,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       }
       await settingsNav.getByRole('button', { name: 'エージェント', exact: true }).click()
       await expect(agentsRegion).toBeVisible()
-      await expect(agentsTable).toBeVisible()
+      await expect(agentsTable).toHaveAttribute('aria-busy', 'false')
     }
     const closeSettings = async (): Promise<void> => {
       await page.keyboard.press('Escape')
