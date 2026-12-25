@@ -170,7 +170,7 @@
           }),
       )
       if (receipt) await onchanged(target)
-      else await Promise.all([readAgain(mainState), agents.refresh()])
+      else await Promise.all([readAgain(mainState), readAgain(agents)])
     } finally {
       mainSaving = false
     }
