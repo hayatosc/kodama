@@ -77,11 +77,16 @@
     createdAt: 1,
     updatedAt: 1,
   }
-  workSchedules.mockReturnValue({ current: [schedule], error: undefined })
+  workSchedules.mockReturnValue({
+    current: [schedule],
+    refresh: async () => undefined,
+    error: undefined,
+  })
 </script>
 
 <Story
   name="定期実行の一覧と操作"
+  asChild
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText('毎日の確認作業')).toBeVisible()
