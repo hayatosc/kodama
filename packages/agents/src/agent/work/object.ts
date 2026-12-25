@@ -19,7 +19,7 @@ import {
   updateWorkReport,
 } from '../../control-plane/work.repository.ts'
 import { isIdle } from '../runtime/harness.ts'
-import { nextInboxWake, pendingInboxEvents } from '../local-db/inbox.repository.ts'
+import { nextQueuedInboxWake, pendingInboxEvents } from '../local-db/inbox.repository.ts'
 import { setAlarmNoLaterThan, type AlarmPurpose } from '../runtime/alarms.ts'
 import type {
   WorkAnswerRequest,
@@ -1342,7 +1342,6 @@ export class WorkObject extends Agent {
     await this.#link(work)
     if (this.ctx.storage.kv.get<boolean>('work:invalidatePending') === true) {
       await this.#invalidateWork(work.workspaceId, workId)
-      if (this.ctx.storage.kv.get<boolean>('work:invalidatePending') === true) return
     }
     const pendingOps = await listPendingWorkOperations(this.#call().db, workId)
     const decisionOp = pendingOps.find((operation) => operation.action === 'resolve')
@@ -1373,7 +1372,7 @@ export class WorkObject extends Agent {
           (call) => call.state === 'pending' && call.expiresAt > Date.now(),
         )
         if (submission === undefined) {
-          const inboxWake = nextInboxWake(local)
+          const inboxWake = nextQueuedInboxWake(local)
           if (pendingInboxEvents(local, Date.now()).length > 0 || inboxWake !== undefined) {
             const expiry = pendingCalls.reduce(
               (min, call) => Math.min(min, call.expiresAt),
@@ -1405,7 +1404,7 @@ export class WorkObject extends Agent {
           return
         }
         const expiry = pendingCalls.reduce((min, call) => Math.min(min, call.expiresAt), Infinity)
-        const inboxWake = nextInboxWake(local) ?? Infinity
+        const inboxWake = nextQueuedInboxWake(local) ?? Infinity
         const wake = Math.min(expiry, inboxWake)
         await setAlarmNoLaterThan(
           this.ctx.storage,
@@ -1578,6 +1577,14 @@ export class WorkObject extends Agent {
     if (work.assigneeAgentId !== agentId) throw new Error('work_assignee_mismatch')
     if (work.status === 'completed') return work
     if (work.status === 'running' && work.submissionId !== undefined) return work
+    if (
+      work.status === 'waiting_input' ||
+      work.status === 'waiting_approval' ||
+      work.status === 'paused' ||
+      work.status === 'cancelled'
+    ) {
+      return work
+    }
     if (work.status !== 'queued' && work.status !== 'running') throw new Error('work_not_startable')
     const source = await this.env.AGENTS.getByName(
       workspaceObjectName(work.workspaceId),
