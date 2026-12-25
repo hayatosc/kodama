@@ -153,9 +153,12 @@
     const viewport = content.parentElement
     if (!viewport) return
     scroller = viewport
-    let following = true
-    followingLatest = true
+    const readBack = Math.max(0, -viewport.scrollTop)
+    viewport.classList.remove('flex', 'flex-col-reverse')
+    let following = readBack <= 1
+    followingLatest = following
     let followedTop = 0
+    if (!following) viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight - readBack
     const publish = (value: boolean) => {
       following = value
       if (followingLatest !== value) followingLatest = value
@@ -165,35 +168,21 @@
       viewport.scrollTop = viewport.scrollHeight
       followedTop = viewport.scrollTop
     }
-    const reveal = () => {
-      updatePosition()
-      const ready =
-        content.querySelector('[data-loaded="true"]') ??
-        content.querySelector('[data-slot="callout"]')
-      if (ready) content.classList.remove('invisible')
-    }
     const onscroll = () => {
       if (following && viewport.scrollTop === followedTop) return
       publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
     }
-    const observer = new ResizeObserver(reveal)
+    const observer = new ResizeObserver(updatePosition)
     observer.observe(content)
     observer.observe(viewport)
-    const mutations = new MutationObserver(reveal)
-    mutations.observe(content, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['data-loaded'],
-    })
     const stopScroll = on(viewport, 'scroll', onscroll)
     const giveUp = setTimeout(() => content.classList.remove('invisible'), 8000)
-    reveal()
+    updatePosition()
     return () => {
       clearTimeout(giveUp)
       if (scroller === viewport) scroller = undefined
       stopScroll()
       observer.disconnect()
-      mutations.disconnect()
     }
   }
 
@@ -234,7 +223,7 @@
           <AgentAvatar {...current.avatar} size={32} />
         </span>
         <div class="flex min-w-0 flex-1 flex-col">
-          <h1 class="truncate font-display text-base/snug font-semibold">
+          <h1 class="truncate text-base/snug font-semibold">
             {current.displayName}
           </h1>
           <p class="truncate text-xs text-muted-foreground">
@@ -258,10 +247,10 @@
             role="region"
             aria-label="会話履歴"
             tabindex="0"
-            class="h-full overflow-y-auto px-4 pt-4 pb-2 lg:px-10 lg:pt-12"
+            class="flex h-full flex-col-reverse overflow-y-auto px-4 pt-4 pb-2 lg:px-10 lg:pt-12"
           >
             <div
-              class="invisible mx-auto flex min-h-full max-w-conversation flex-col justify-end"
+              class="invisible mx-auto flex min-h-full w-full max-w-conversation shrink-0 flex-col justify-end has-data-[rendered=true]:visible has-data-[slot=callout]:visible"
               {@attach followLatest}
             >
               {@render children()}
