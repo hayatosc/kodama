@@ -4,7 +4,7 @@
   import { page } from '$app/state'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import { SvelteMap } from 'svelte/reactivity'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -134,6 +134,16 @@
     cancelled: '中止',
     exhausted: '完了',
   }
+  function scheduleFrequency(seconds: number): string {
+    if (seconds === 60) return '1分ごと'
+    if (seconds === 3600) return '1時間ごと'
+    if (seconds === 21600) return '6時間ごと'
+    if (seconds === 86400) return '毎日'
+    if (seconds === 604800) return '毎週'
+    if (seconds % 3600 === 0) return `${seconds / 3600}時間ごと`
+    if (seconds % 60 === 0) return `${seconds / 60}分ごと`
+    return `${seconds}秒ごと`
+  }
   function scheduleDate(value: number | undefined): string {
     return value === undefined
       ? '—'
@@ -261,7 +271,13 @@
       await action(requestId(key))
       actionRequests.delete(key)
     } catch (failure) {
-      error = formatFailureReason(failure)
+      if (key.startsWith('start:') && reasonOf(failure).includes('work_schedule_start_expired')) {
+        error = '初回の予定時刻が過ぎました。もう一度確認してください'
+        confirmStart = false
+        startScheduledAt = undefined
+      } else {
+        error = formatFailureReason(failure)
+      }
       busy = false
       return false
     }
@@ -820,6 +836,11 @@
       </Button>
     </section>
     {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+    {#if schedulesQuery.error && schedulesQuery.current === undefined}
+      <p class="text-xs text-destructive" role="alert">
+        定期実行を読み込めませんでした。時間をおいて再読み込みしてください。
+      </p>
+    {/if}
     {#if schedules.length > 0}
       <section class="flex flex-col gap-2">
         <h3 class="text-xs text-muted-foreground">定期実行</h3>
@@ -833,15 +854,7 @@
               担当:
               {room.workspace?.members.find((member) => member.agentId === schedule.assigneeAgentId)
                 ?.displayName ?? 'メンバー'}
-              ・{schedule.everySeconds === 60
-                ? '1分ごと'
-                : schedule.everySeconds === 3600
-                  ? '1時間ごと'
-                  : schedule.everySeconds === 21600
-                    ? '6時間ごと'
-                    : schedule.everySeconds === 86400
-                      ? '毎日'
-                      : '毎週'}
+              ・{scheduleFrequency(schedule.everySeconds)}
             </p>
             <p class="text-muted-foreground">
               次回: {scheduleDate(schedule.nextDue)}・{schedule.executions}/{schedule.maxExecutions}
@@ -927,7 +940,7 @@
         {/each}
       </section>
     {/if}
-    {#if works.length === 0 && schedules.length === 0}
+    {#if works.length === 0 && schedules.length === 0 && !schedulesQuery.error}
       <p class="text-sm text-muted-foreground">
         まだ作業はありません。本人の発言から作業を依頼できます。
       </p>
