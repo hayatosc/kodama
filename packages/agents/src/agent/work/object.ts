@@ -12,7 +12,6 @@ import {
   listPendingWorkOperations,
   reserveWorkOperation,
   saveWorkSubmission,
-  updateWorkStatus,
   updateWorkStatusGuarded,
 } from '../../control-plane/work.repository.ts'
 import { isIdle } from '../runtime/harness.ts'
@@ -209,7 +208,7 @@ export class WorkObject extends Agent {
       await this.invalidateCredentials()
       await this.#assertAuthority()
     } catch (error) {
-      await this.#failWork('work_unauthorized')
+      await this.#failWork(error instanceof Error ? error.message : String(error))
       throw error
     }
     const allowed = await this.#effectiveAllowedTools()
@@ -248,8 +247,8 @@ export class WorkObject extends Agent {
     const workId = workObjectWorkId(name)
     const db = this.#call().db
     const work = await getWork(db, workId)
-    if (work === undefined || work.status !== 'running') return
-    const ok = await updateWorkStatusGuarded(
+    if (work === undefined || (work.status !== 'running' && work.status !== 'queued')) return
+    let ok = await updateWorkStatusGuarded(
       db,
       workId,
       work.revision,
@@ -258,6 +257,25 @@ export class WorkObject extends Agent {
       undefined,
       reason,
     )
+    if (!ok) {
+      const latest = await getWork(db, workId)
+      if (
+        latest === undefined ||
+        latest.status !== 'running' ||
+        latest.submissionId !== work.submissionId
+      ) {
+        return
+      }
+      ok = await updateWorkStatusGuarded(
+        db,
+        workId,
+        latest.revision,
+        'failed',
+        Date.now(),
+        undefined,
+        reason,
+      )
+    }
     if (ok) {
       const current = await getWork(db, workId)
       if (current !== undefined) await this.#link(current)
@@ -1315,9 +1333,17 @@ export class WorkObject extends Agent {
       }
       throw error
     }
+<<<<<<< HEAD
     const final = await getWork(db, workId)
     if (final === undefined) throw new TypeError(`Unknown work: ${workId}`)
     await this.#link(final)
     return final
+||||||| b538902a
+    const final = await getWork(db, workId)
+    if (final === undefined) throw new TypeError(`Unknown work: ${workId}`)
+    return final
+=======
+    return await readWork(this.#call(), work.workspaceId, workId)
+>>>>>>> prepared-work-runtime
   }
 }
