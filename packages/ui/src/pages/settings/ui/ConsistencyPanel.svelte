@@ -58,7 +58,7 @@
         </time>
       </p>
     {/if}
-    <Button variant="secondary" disabled={running} onclick={() => void run()}>
+    <Button variant="secondary" class="ms-auto" disabled={running} onclick={() => void run()}>
       {running ? 'チェック中…' : '今すぐチェック'}
     </Button>
   </div>
