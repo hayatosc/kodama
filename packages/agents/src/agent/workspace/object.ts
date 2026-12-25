@@ -1409,10 +1409,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     ) {
       return
     }
-    const next = { ...link, revision: link.revision + 1, updatedAt: Date.now() }
-    if (!upsertWorkspaceWorkLink(db, next)) return
     this.#publish(
-      { type: 'work', workspaceId: state.workspaceId, workId, revision: next.revision },
+      { type: 'work', workspaceId: state.workspaceId, workId, revision: link.revision },
       { detailOnly: true },
     )
   }

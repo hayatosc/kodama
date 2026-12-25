@@ -2419,6 +2419,22 @@ describe('independent work runtime', () => {
         requestId: 'pause-continuation',
       })
       expect(paused.status).toBe('paused')
+      const pausedProgress = await exports.default.workProgress(workspace.workspaceId, work.workId)
+      expect(pausedProgress.status).toBe('paused')
+      expect(pausedProgress.history.length).toBeGreaterThan(0)
+      await management
+        .prepare("UPDATE agents SET status = 'paused' WHERE agent_id = ?")
+        .bind(research)
+        .run()
+      const pausedAgentProgress = await exports.default.workProgress(
+        workspace.workspaceId,
+        work.workId,
+      )
+      expect(pausedAgentProgress.history.length).toBeGreaterThan(0)
+      await management
+        .prepare("UPDATE agents SET status = 'active' WHERE agent_id = ?")
+        .bind(research)
+        .run()
       await expect.poll(() => aborted, { timeout: 10_000 }).toBe(true)
       const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
       await runDurableObjectAlarm(stub)

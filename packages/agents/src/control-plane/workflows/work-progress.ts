@@ -114,7 +114,10 @@ export async function workspaceWorkSummaries(
   ])
   const working = new Set(
     agents
-      .filter((agent) => agent.kind === 'working' && agent.status !== 'deleted')
+      .filter(
+        (agent) =>
+          agent.kind === 'working' && (agent.status === 'active' || agent.status === 'paused'),
+      )
       .map((agent) => agent.agentId),
   )
   const byId = new Map(works.map((work) => [work.workId, work]))

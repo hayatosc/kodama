@@ -751,7 +751,7 @@ export class WorkObject extends Agent {
   }
 
   async workHistory(workId: string): Promise<{ role: 'user' | 'assistant'; text: string }[]> {
-    const work = await this.#memberWork(workId)
+    const work = await this.#memberWork(workId, true)
     const entries = await this.recentWorkEntries(60)
     const history: { role: 'user' | 'assistant'; text: string }[] = []
     if (work.sourceContent.trim().length > 0) {
