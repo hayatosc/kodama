@@ -12,6 +12,7 @@ import {
   listPendingWorkOperations,
   reserveWorkOperation,
   saveWorkSubmission,
+  updateWorkStatus,
   updateWorkStatusGuarded,
 } from '../../control-plane/work.repository.ts'
 import { isIdle } from '../runtime/harness.ts'
