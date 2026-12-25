@@ -145,7 +145,7 @@ export async function discoverWorkspaces(
     limit + 1,
   )
   const pageRows = rows.slice(0, limit)
-  const states: (WorkspaceState | undefined)[] = new Array(pageRows.length)
+  const states: (WorkspaceState | undefined)[] = []
   let nextStateIndex = 0
   const stateWorker = async () => {
     while (nextStateIndex < pageRows.length) {
