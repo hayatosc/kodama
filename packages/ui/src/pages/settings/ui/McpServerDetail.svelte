@@ -382,7 +382,11 @@
     <header class="flex flex-wrap items-start justify-between gap-4">
       <McpServerIdentity {server} {status} />
       <div class="flex flex-wrap items-center gap-2">
-        <Button type="button" onclick={() => (connectOpen = true)}>
+        <Button
+          variant={status === 'connected' ? 'secondary' : 'primary'}
+          type="button"
+          onclick={() => (connectOpen = true)}
+        >
           {connectionLabel}
         </Button>
         <Button

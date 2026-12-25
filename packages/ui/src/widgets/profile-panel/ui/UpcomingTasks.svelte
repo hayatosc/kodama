@@ -60,7 +60,7 @@
     bind:this={heading}
     tabindex="-1"
     id={`${id}-reservations`}
-    class="text-xs text-muted-foreground"
+    class="text-xs font-normal text-muted-foreground"
   >
     予約
   </h3>

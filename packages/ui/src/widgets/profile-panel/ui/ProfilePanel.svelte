@@ -368,7 +368,10 @@
               <section aria-labelledby={`${id}-activity`} class="flex flex-col gap-2">
                 <h3
                   id={`${id}-activity`}
-                  class={cn('px-1 text-xs text-muted-foreground', activity.length && 'sr-only')}
+                  class={cn(
+                    'px-1 text-xs font-normal text-muted-foreground',
+                    activity.length && 'sr-only',
+                  )}
                 >
                   アクティビティ
                 </h3>

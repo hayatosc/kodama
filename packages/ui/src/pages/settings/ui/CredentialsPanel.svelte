@@ -256,10 +256,14 @@
                 </div>
               {/if}
             </Table.RecordCell>
-            <Table.RecordCell label="最後の利用" class="tabular-nums">
+            <Table.RecordCell
+              label="最後の利用"
+              blank={!credential.lastUsedAt}
+              class="tabular-nums"
+            >
               {formatTime(credential.lastUsedAt)}
             </Table.RecordCell>
-            <Table.RecordCell label="有効期限" class="tabular-nums">
+            <Table.RecordCell label="有効期限" blank={!credential.expiresAt} class="tabular-nums">
               {formatTime(credential.expiresAt)}
             </Table.RecordCell>
             <Table.RecordCell kind="actions">

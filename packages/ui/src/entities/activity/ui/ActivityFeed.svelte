@@ -117,7 +117,7 @@
       <h4
         class={cn(
           'px-1 pb-1',
-          compact ? 'text-xs text-muted-foreground' : 'text-sm font-semibold',
+          compact ? 'text-xs font-normal text-muted-foreground' : 'text-sm font-semibold',
           index > 0 && 'pt-3',
         )}
       >
