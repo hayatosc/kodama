@@ -145,6 +145,8 @@ export function readResponses(
       actions.search++
       for (const entry of array(action['sources'] ?? [])) {
         const source = record(entry)
+        // OpenAI's own weather, sports and finance data has a name but no page.
+        if (source['type'] === 'api') continue
         sources.push({ url: text(source['url']), title: text(source['title'] ?? '') })
       }
     }

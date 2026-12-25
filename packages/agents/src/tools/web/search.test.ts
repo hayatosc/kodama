@@ -575,6 +575,34 @@ it.each(models)(
   },
 )
 
+it('keeps an answer from data that has no page, such as the weather', () => {
+  const output = [
+    {
+      type: 'web_search_call',
+      id: 'ws_1',
+      status: 'completed',
+      action: {
+        type: 'search',
+        query: 'weather: Tokyo, Japan',
+        sources: [
+          { type: 'api', name: 'oai-weather' },
+          { type: 'url', url: 'https://example.org/forecast' },
+        ],
+      },
+    },
+    {
+      type: 'message',
+      status: 'completed',
+      content: [{ type: 'output_text', text: 'Cloudy, 2 to 6 degrees', annotations: [] }],
+    },
+  ]
+  const result = readResponses([
+    JSON.stringify({ type: 'response.completed', response: { status: 'completed', output } }),
+  ])
+  expect(result.answer).toBe('Cloudy, 2 to 6 degrees')
+  expect(result.sources.map((source) => source.url)).toEqual(['https://example.org/forecast'])
+})
+
 it('counts posts searched on X as evidence and names cited posts by their URL', () => {
   const search = (status: string) => ({
     type: 'custom_tool_call',
