@@ -65,8 +65,10 @@ export function getWorkspaceFileByRequest(
 }
 
 export function insertWorkspaceFile(db: LocalDb, record: WorkspaceFileRecord): void {
-  const { everReady: _everReady, ...params } = record
-  queries.insertWorkspaceFile.runSync(db.sql, params)
+  queries.insertWorkspaceFile.runSync(db.sql, {
+    ...record,
+    everReady: record.everReady ? 1 : 0,
+  })
 }
 
 export function listWorkspaceFiles(
