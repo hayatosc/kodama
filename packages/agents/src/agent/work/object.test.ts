@@ -1974,11 +1974,16 @@ describe('independent work runtime', () => {
             requestId: request.requestId,
             action: 'resolve',
             payloadHash,
-            resultJson:
-              mode === 'finished-kv'
-                ? JSON.stringify({ approvalId: call.approvalId, state: 'approved' })
-                : '',
+            resultJson: '',
           })
+          if (mode === 'finished-kv') {
+            await finishWorkOperation(
+              management,
+              work.workId,
+              request.requestId,
+              JSON.stringify({ approvalId: call.approvalId, state: 'approved' }),
+            )
+          }
         }
         const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
         await runInDurableObject(stub, async (_instance, state) => {
