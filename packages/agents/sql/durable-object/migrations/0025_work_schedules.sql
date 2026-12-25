@@ -18,8 +18,6 @@ CREATE TABLE workspace_work_schedules (
   next_due INTEGER,
   latest_work_id TEXT,
   latest_request_id TEXT,
-  last_command_request_id TEXT,
-  last_command_action TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   UNIQUE(workspace_id, request_id)

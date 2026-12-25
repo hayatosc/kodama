@@ -339,6 +339,11 @@ const WorkspaceStreamEventSchema = v.variant('type', [
     workId: v.string(),
     revision: v.number(),
   }),
+  v.looseObject({
+    type: v.literal('schedule'),
+    workspaceId: v.string(),
+    scheduleId: v.string(),
+  }),
 ])
 
 export function isWorkspaceStreamEvent(value: unknown): value is WorkspaceStreamEvent {
