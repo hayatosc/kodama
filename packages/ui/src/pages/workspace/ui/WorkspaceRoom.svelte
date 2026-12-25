@@ -108,9 +108,17 @@
         followingLatest = true
         scroller.scrollTop = scroller.scrollHeight
       }
+    } catch {
+      // keep the thread usable when older history cannot be loaded
     } finally {
       deepLinkLoading = false
       if (targetMessageId !== target) void followMessageLink()
+      else if (
+        scrolledTarget !== target &&
+        !messages.some((message) => message.messageId === target)
+      ) {
+        scrolledTarget = target
+      }
     }
   }
 
@@ -486,7 +494,10 @@
       followedTop = viewport.scrollTop
     }
     const onscroll = () => {
-      if (pendingDeepLink()) return
+      if (pendingDeepLink()) {
+        if (targetMessageId === undefined) return
+        scrolledTarget = targetMessageId
+      }
       if (followingLatest && viewport.scrollTop === followedTop) return
       followingLatest = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
     }
@@ -503,6 +514,7 @@
   }
 
   function jumpToLatest(): void {
+    if (targetMessageId !== undefined) scrolledTarget = targetMessageId
     const viewport = scroller
     if (!viewport) return
     viewport.scrollTop = viewport.scrollHeight
