@@ -8,6 +8,10 @@
 import type { Operator } from '#shared/server/access.js'
 
 declare global {
+  interface Window {
+    takeEarlyClick(): HTMLButtonElement | null | undefined
+  }
+
   namespace App {
     interface Locals {
       /** Set by `hooks.server.ts` for every request it lets through. */

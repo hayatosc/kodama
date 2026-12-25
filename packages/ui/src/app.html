@@ -13,6 +13,16 @@
       }
       applyTheme()
       dark.addEventListener('change', applyTheme)
+
+      let earlyClick
+      const keepClick = ({ target }) => {
+        earlyClick = target.closest('button:not([popovertarget], [commandfor])')
+      }
+      addEventListener('click', keepClick, true)
+      window.takeEarlyClick = () => {
+        removeEventListener('click', keepClick, true)
+        return earlyClick
+      }
     </script>
     %sveltekit.head%
   </head>
