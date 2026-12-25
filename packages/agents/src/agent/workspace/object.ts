@@ -33,6 +33,8 @@ import {
   getScheduleOccurrenceByDue,
   insertScheduleOccurrence,
   updateScheduleOccurrence,
+  getWorkScheduleCommand,
+  insertWorkScheduleCommand,
   type ScheduleRow,
 } from '../local-db/workspace-schedules.repository.ts'
 import {
@@ -1084,28 +1086,47 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (state === undefined) throw new TypeError('workspace_unavailable')
     const row = getWorkSchedule(db, state.workspaceId, scheduleId)
     if (row === undefined) throw new TypeError('work_schedule_unavailable')
-    if (row.lastCommandRequestId === request.requestId) {
-      if (row.lastCommandAction !== request.action) throw new Error('work_schedule_conflict')
+    const existingCommand = getWorkScheduleCommand(db, state.workspaceId, request.requestId)
+    if (existingCommand !== undefined) {
+      if (existingCommand.scheduleId !== scheduleId || existingCommand.action !== request.action) {
+        throw new Error('work_schedule_conflict')
+      }
       return this.#scheduleView(row)
     }
     const now = Date.now()
     if (request.action === 'cancel') {
+      insertWorkScheduleCommand(
+        db,
+        {
+          requestId: request.requestId,
+          workspaceId: state.workspaceId,
+          scheduleId,
+          action: request.action,
+        },
+        now,
+      )
       updateWorkSchedule(db, state.workspaceId, scheduleId, {
         state: 'cancelled',
         nextDue: null,
-        lastCommandRequestId: request.requestId,
-        lastCommandAction: request.action,
         updatedAt: now,
       })
     } else if (request.action === 'pause') {
       if (row.state !== 'active' && row.state !== 'paused') {
         throw new TypeError('work_schedule_unavailable')
       }
+      insertWorkScheduleCommand(
+        db,
+        {
+          requestId: request.requestId,
+          workspaceId: state.workspaceId,
+          scheduleId,
+          action: request.action,
+        },
+        now,
+      )
       updateWorkSchedule(db, state.workspaceId, scheduleId, {
         state: 'paused',
         nextDue: null,
-        lastCommandRequestId: request.requestId,
-        lastCommandAction: request.action,
         updatedAt: now,
       })
     } else {
@@ -1124,11 +1145,19 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       )
       const next = nextAfter(spec, now)
       if (next === undefined) throw new TypeError('work_schedule_exhausted')
+      insertWorkScheduleCommand(
+        db,
+        {
+          requestId: request.requestId,
+          workspaceId: state.workspaceId,
+          scheduleId,
+          action: request.action,
+        },
+        now,
+      )
       updateWorkSchedule(db, state.workspaceId, scheduleId, {
         state: 'active',
         nextDue: next,
-        lastCommandRequestId: request.requestId,
-        lastCommandAction: request.action,
         updatedAt: now,
       })
       await this.#scheduleRetry(next)

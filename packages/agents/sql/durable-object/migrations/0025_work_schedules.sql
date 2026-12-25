@@ -37,3 +37,11 @@ CREATE TABLE workspace_work_schedule_occurrences (
   updated_at INTEGER NOT NULL,
   UNIQUE(schedule_id, due_at)
 );
+CREATE TABLE workspace_work_schedule_commands (
+  request_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  schedule_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, request_id)
+);
