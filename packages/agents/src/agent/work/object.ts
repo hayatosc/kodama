@@ -1288,7 +1288,6 @@ export class WorkObject extends Agent {
     await this.#link(work)
     if (this.ctx.storage.kv.get<boolean>('work:invalidatePending') === true) {
       await this.#invalidateWork(work.workspaceId, workId)
-      if (this.ctx.storage.kv.get<boolean>('work:invalidatePending') === true) return
     }
     const pendingOps = await listPendingWorkOperations(this.#call().db, workId)
     const decisionOp = pendingOps.find((operation) => operation.action === 'resolve')
