@@ -530,6 +530,27 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceImportDmArtifact(request)
   }
 
+  workspaceSaveWorkArtifact(input: {
+    workId: string
+    sourceMessageId: string
+    authorAgentId: string
+    memberGeneration: number
+    artifactId: string
+    filename: string
+    mediaType: string
+    bytes: Uint8Array
+  }): Promise<WorkspaceFileView> {
+    return this.#requireWorkspace().workspaceSaveWorkArtifact(input)
+  }
+
+  workspaceWorkFiles(workId: string): Promise<WorkspaceFileView[]> {
+    return this.#requireWorkspace().workspaceWorkFiles(workId)
+  }
+
+  workspaceResolveWorkInputs(fileIds: readonly string[]): Promise<WorkspaceFileView[]> {
+    return this.#requireWorkspace().workspaceResolveWorkInputs(fileIds)
+  }
+
   workspacePublishWorkReport(input: WorkspaceWorkReportInput): Promise<WorkspaceWorkReportResult> {
     return this.#requireWorkspace().workspacePublishWorkReport(input)
   }

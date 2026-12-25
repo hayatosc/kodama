@@ -41,6 +41,7 @@ import {
   parseInput,
 } from '../validation.ts'
 import { artifactReadResult } from '../tools/artifacts.ts'
+import type { ArtifactMetadata, ArtifactUpload } from '../contracts.ts'
 import type { createCodeExecutor } from '../tools/code/execute.ts'
 import type { ContactAgent } from '../tools/contact.ts'
 import { executeWeb, type createWebState } from '../tools/web/execute.ts'
@@ -152,6 +153,10 @@ export interface AgentHarnessDeps {
   toolSettings: () => Promise<AgentSettings | undefined>
   assertToolAllowed: () => void
   artifactWake: (at: number | undefined) => Promise<void>
+  onArtifactCreated?: (upload: ArtifactUpload, file: ArtifactMetadata) => Promise<void>
+  readWorkspaceArtifact?: (
+    artifactId: string,
+  ) => Promise<(ArtifactMetadata & { bytes: Uint8Array }) | undefined>
   contactTool: ContactAgent
   permissions: PermissionDeps
   workTools?: ReadonlySet<string>
@@ -292,14 +297,21 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
             call.upload,
             (at) => deps.artifactWake(at),
           )
+          await deps.onArtifactCreated?.(call.upload, file)
           return { text: JSON.stringify(file), artifacts: [file] }
         }
-        if (call.operation === 'read')
+        if (call.operation === 'read') {
+          if (deps.readWorkspaceArtifact !== undefined) {
+            const workspaceArtifact = await deps.readWorkspaceArtifact(call.artifactId)
+            if (workspaceArtifact === undefined) throw new Error('artifact_unavailable')
+            return { text: artifactReadResult(workspaceArtifact) }
+          }
           return {
             text: artifactReadResult(
               await downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId),
             ),
           }
+        }
         if (call.operation === 'list') {
           const { operation: _operation, ...page } = call
           return { text: JSON.stringify(toolPage(readArtifacts(local, page))) }

@@ -13,6 +13,7 @@ import type {
 } from '../../protocol.ts'
 import { managementDb } from '../../control-plane/db.ts'
 import { parseStoredSettings } from '../../control-plane/config.ts'
+import { getWork } from '../../control-plane/work.repository.ts'
 import {
   findWorkspaceById,
   projectWorkspaceDirectory,
@@ -37,6 +38,7 @@ import {
   getWorkspaceFileByRequest,
   insertWorkspaceFile,
   listWorkspaceFiles,
+  listWorkspaceFilesByWork,
   markWorkspaceFileReady,
   setWorkspaceFileState,
   deleteWorkspaceFile,
@@ -1622,6 +1624,104 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       bytes: artifact.bytes,
     })
     return workspaceFileView(record)
+  }
+
+  async workspaceSaveWorkArtifact(input: {
+    workId: string
+    sourceMessageId: string
+    authorAgentId: string
+    memberGeneration: number
+    artifactId: string
+    filename: string
+    mediaType: string
+    bytes: Uint8Array
+  }): Promise<WorkspaceFileView> {
+    const { db, state } = await this.#activeFilesState()
+    if (input.bytes.byteLength > MAX_ARTIFACT_BYTES) throw new Error('workspace_file_too_large')
+    if (
+      !state.memberIds.includes(input.authorAgentId) ||
+      (state.memberGenerations[input.authorAgentId] ?? 1) !== input.memberGeneration
+    ) {
+      throw new Error('workspace_file_unauthorized')
+    }
+    const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), input.authorAgentId)
+    const work = await getWork(managementDb(this.env.MANAGEMENT_DB), input.workId)
+    if (
+      work === undefined ||
+      work.workspaceId !== state.workspaceId ||
+      work.assigneeAgentId !== input.authorAgentId ||
+      work.sourceMessageId !== input.sourceMessageId ||
+      work.memberGeneration !== input.memberGeneration
+    ) {
+      throw new Error('workspace_file_unauthorized')
+    }
+    if (
+      agent === undefined ||
+      agent.kind !== 'working' ||
+      agent.status !== 'active' ||
+      agent.currentVersion !== agent.appliedVersion
+    ) {
+      throw new Error('workspace_file_unauthorized')
+    }
+    const requestId = `work:${input.workId}:${input.artifactId}`
+    const payloadHash = await sha256Hex(
+      stableArgsJson({
+        workId: input.workId,
+        artifactId: input.artifactId,
+        filename: input.filename,
+        mediaType: input.mediaType,
+        size: input.bytes.byteLength,
+        digest: await sha256Hex(input.bytes),
+      }),
+    )
+    const existing = getWorkspaceFileByRequest(db, state.workspaceId, 'work', requestId)
+    if (existing !== undefined) {
+      if (existing.payloadHash !== payloadHash) throw new Error('workspace_file_conflict')
+      if (existing.state !== 'ready' || existing.expiresAt <= Date.now()) {
+        throw new Error('workspace_file_unavailable')
+      }
+      return workspaceFileView(existing)
+    }
+    const record = await this.#storeFile(db, state, {
+      fileId: uuidv7(),
+      requestId,
+      sourceKind: 'work',
+      payloadHash,
+      authorAgentId: input.authorAgentId,
+      sourceWorkId: input.workId,
+      sourceMessageId: input.sourceMessageId,
+      filename: input.filename,
+      mediaType: input.mediaType,
+      bytes: input.bytes,
+    })
+    return workspaceFileView(record)
+  }
+
+  async workspaceWorkFiles(workId: string): Promise<WorkspaceFileView[]> {
+    const { db, state } = await this.#activeFilesState()
+    return listWorkspaceFilesByWork(db, state.workspaceId, workId, Date.now()).map(
+      workspaceFileView,
+    )
+  }
+
+  async workspaceResolveWorkInputs(fileIds: readonly string[]): Promise<WorkspaceFileView[]> {
+    const { db, state } = await this.#activeFilesState()
+    const now = Date.now()
+    const views: WorkspaceFileView[] = []
+    for (const fileId of [...new Set(fileIds)]) {
+      const row = getWorkspaceFile(db, state.workspaceId, fileId)
+      if (
+        row === undefined ||
+        row.state !== 'ready' ||
+        row.expiresAt <= now ||
+        row.size > MAX_ARTIFACT_BYTES ||
+        !row.storageKey.startsWith(this.#filePrefix(state.workspaceId))
+      ) {
+        throw new Error('workspace_file_unavailable')
+      }
+      views.push(workspaceFileView(row))
+    }
+    return views
   }
 
   async #cleanupFiles(db: LocalDb): Promise<void> {

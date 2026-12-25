@@ -139,3 +139,15 @@ export function markWorkspaceFileReady(
   const row = getWorkspaceFile(db, workspaceId, fileId)
   return row?.state === 'ready' && row.updatedAt === updatedAt
 }
+
+export function listWorkspaceFilesByWork(
+  db: LocalDb,
+  workspaceId: string,
+  sourceWorkId: string,
+  now: number,
+  limit = 100,
+): WorkspaceFileRecord[] {
+  return queries.listWorkspaceFilesByWork
+    .runSync(db.sql, { workspaceId, sourceWorkId, now, limit })
+    .map(parseRow)
+}

@@ -52,16 +52,25 @@ function startExisting(call: ManagementCall, assigneeAgentId: string, workId: st
 }
 
 export async function startWork(call: ManagementCall, input: WorkStartRequest): Promise<WorkView> {
-  if ((input.inputIds?.length ?? 0) > 0) throw new TypeError('work_inputs_unavailable')
   const allowedTools =
     input.allowedTools === undefined ? undefined : [...new Set(input.allowedTools)].sort()
   if (allowedTools?.some((tool) => !WORK_ALLOWED_TOOLS.has(tool))) {
     throw new TypeError('work_tool_forbidden')
   }
+  const inputIds = [...new Set(input.inputIds ?? [])]
   const workspace = await findWorkspaceById(call.db, input.workspaceId)
   const assignee = await findAgentById(call.db, input.assigneeAgentId)
   if (workspace === undefined || workspace.status !== 'active') {
     throw new TypeError('workspace_unavailable')
+  }
+  if (inputIds.length > 0) {
+    try {
+      await call.env.AGENTS.getByName(
+        workspaceObjectName(input.workspaceId),
+      ).workspaceResolveWorkInputs(inputIds)
+    } catch {
+      throw new TypeError('work_inputs_unavailable')
+    }
   }
   if (
     assignee === undefined ||

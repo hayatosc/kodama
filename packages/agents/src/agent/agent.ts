@@ -9,7 +9,7 @@ import {
   rearmArtifacts,
   uploadArtifact,
 } from './artifacts.service.ts'
-import type { ArtifactUpload } from '../contracts.ts'
+import type { ArtifactMetadata, ArtifactUpload } from '../contracts.ts'
 import { createWebState } from '../tools/web/execute.ts'
 import { reconcileOwnerUrls, submitOwnerInput } from './owner-urls.service.ts'
 import type { MemoryJob } from '../memory/jobs.ts'
@@ -478,6 +478,17 @@ export class Agent extends DurableObject<AgentEnv> {
     assertExecutionPermission(toolSettings(this.ctx.storage))
   }
 
+  protected async onArtifactCreated(
+    _upload: ArtifactUpload,
+    _file: ArtifactMetadata,
+  ): Promise<void> {}
+
+  protected async readWorkspaceArtifact(
+    _artifactId: string,
+  ): Promise<(ArtifactMetadata & { bytes: Uint8Array }) | undefined> {
+    return undefined
+  }
+
   protected async beforeModelCall(_context: Context): Promise<void> {}
 
   protected async beforeToolCall(_toolName: string, _args?: unknown): Promise<void> {}
@@ -540,6 +551,8 @@ export class Agent extends DurableObject<AgentEnv> {
       toolSettings: () => this.#toolSettings(),
       assertToolAllowed: () => this.#assertToolAllowed(),
       artifactWake: (at) => this.#artifactWake(at),
+      onArtifactCreated: (upload, file) => this.onArtifactCreated(upload, file),
+      readWorkspaceArtifact: (artifactId) => this.readWorkspaceArtifact(artifactId),
       contactTool: this.#contacts.handleToolCall,
       outboxQuestionOnly: this.outboxQuestionOnly(),
       permissions: this.#permissions(),

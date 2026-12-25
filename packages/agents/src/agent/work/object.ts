@@ -38,6 +38,7 @@ import { sha256Hex } from '../../lib/hash.ts'
 import { choicePrompt, selectionNote } from '../choices.ts'
 import type { Context } from '@earendil-works/pi-ai'
 import type { ResolveDeferredCallResponse, WorkView } from '../../protocol.ts'
+import type { ArtifactMetadata, ArtifactUpload } from '../../contracts.ts'
 import { toolRefusal } from '../runtime/restrictions.ts'
 import { parseSavedWorkInput, sameWorkSettings, workExecutionSettings } from './config.ts'
 
@@ -156,6 +157,55 @@ export class WorkObject extends Agent {
 
   protected override allowMcp(): boolean {
     return false
+  }
+
+  protected override async onArtifactCreated(
+    upload: ArtifactUpload,
+    file: ArtifactMetadata,
+  ): Promise<void> {
+    const name = this.ctx.id.name
+    if (name === undefined) return
+    const workId = workObjectWorkId(name)
+    const work = await getWork(this.#call().db, workId)
+    if (work === undefined) return
+    await this.env.AGENTS.getByName(
+      workspaceObjectName(work.workspaceId),
+    ).workspaceSaveWorkArtifact({
+      workId: work.workId,
+      sourceMessageId: work.sourceMessageId,
+      authorAgentId: work.assigneeAgentId,
+      memberGeneration: work.memberGeneration,
+      artifactId: file.artifactId,
+      filename: file.filename,
+      mediaType: file.mediaType,
+      bytes: upload.bytes,
+    })
+  }
+
+  protected override async readWorkspaceArtifact(
+    artifactId: string,
+  ): Promise<(ArtifactMetadata & { bytes: Uint8Array }) | undefined> {
+    const name = this.ctx.id.name
+    if (name === undefined) throw new Error('workspace_file_unauthorized')
+    const workId = workObjectWorkId(name)
+    const work = await getWork(this.#call().db, workId)
+    if (work === undefined || !work.inputIds.includes(artifactId)) {
+      throw new Error('workspace_file_unauthorized')
+    }
+    await this.#assertAuthority()
+    const download = await this.env.AGENTS.getByName(
+      workspaceObjectName(work.workspaceId),
+    ).workspaceDownloadFile(artifactId)
+    await this.#assertAuthority()
+    return {
+      artifactId: download.file.fileId,
+      filename: download.file.filename,
+      mediaType: download.file.mediaType,
+      size: download.file.size,
+      createdAt: download.file.createdAt,
+      expiresAt: download.file.expiresAt,
+      bytes: download.bytes,
+    }
   }
 
   protected override outboxQuestionOnly(): boolean {
@@ -1074,6 +1124,7 @@ export class WorkObject extends Agent {
     { state: 'published'; messageId: string } | { state: 'rejected' | 'retryable'; error: string }
   > {
     const workspace = this.env.AGENTS.getByName(workspaceObjectName(work.workspaceId))
+    const content = text
     const receipt = `work-report:${work.workId}`
     const payloadHash = await workReportPayloadHash({
       workspaceId: work.workspaceId,
@@ -1081,7 +1132,7 @@ export class WorkObject extends Agent {
       sourceMessageId: work.sourceMessageId,
       assigneeAgentId: work.assigneeAgentId,
       memberGeneration: work.memberGeneration,
-      content: text,
+      content,
     })
     try {
       const existing = await workspace.workspaceWorkReportReceipt({
@@ -1110,7 +1161,7 @@ export class WorkObject extends Agent {
         authorDisplayName: agent.displayName,
         memberGeneration: work.memberGeneration,
         sourceMessageId: work.sourceMessageId,
-        content: text,
+        content,
         payloadHash,
         expectedRevision: work.workspaceRevision,
         createdAt: Date.now(),
