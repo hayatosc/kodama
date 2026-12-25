@@ -1232,6 +1232,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     }
     let wakeAt: number | undefined
     let admitted = 0
+    const deferred = new Set<string>()
     const dueRows = listDueWorkSchedules(db, state.workspaceId, now)
     for (const row of dueRows) {
       if (admitted >= 20) {
@@ -1248,6 +1249,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
             latest.status,
           )
         ) {
+          deferred.add(row.scheduleId)
           wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, now + 60_000)
           continue
         }
@@ -1428,11 +1430,15 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const rows = listWorkSchedules(db, state.workspaceId).filter(
       (row) => row.state === 'active' && row.nextDue !== undefined,
     )
-    const remainingDue = rows.some((row) => (row.nextDue ?? Infinity) <= Date.now())
+    const remainingDue = rows.some(
+      (row) => (row.nextDue ?? Infinity) <= Date.now() && !deferred.has(row.scheduleId),
+    )
     if (remainingDue) wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, Date.now() + 1000)
     const earliest = Math.min(
       wakeAt ?? Number.MAX_SAFE_INTEGER,
-      ...rows.map((row) => row.nextDue ?? Number.MAX_SAFE_INTEGER),
+      ...rows
+        .filter((row) => (row.nextDue ?? Infinity) > Date.now())
+        .map((row) => row.nextDue ?? Number.MAX_SAFE_INTEGER),
     )
     if (earliest !== Number.MAX_SAFE_INTEGER) await this.#scheduleRetry(earliest)
   }
