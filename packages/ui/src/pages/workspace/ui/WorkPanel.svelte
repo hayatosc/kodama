@@ -235,6 +235,7 @@
       queueMicrotask(() => {
         confirmStart = false
         startFiles = []
+        startScheduledAt = undefined
         error = undefined
       })
     },
@@ -316,13 +317,14 @@
       return
     }
     const everySeconds = startEveryMinutes * 60
-    if (startRecurring && (startScheduledAt === undefined || startScheduledAt <= Date.now())) {
-      error = '初回の予定時刻が過ぎました。もう一度確認してください'
+    if (startRecurring && startScheduledAt === undefined) {
+      error = '初回の予定時刻を確認してください'
       confirmStart = false
-      startScheduledAt = undefined
       return
     }
-    const startAt = startScheduledAt ?? Date.now() + startFirstOffsetMinutes * 60_000
+    const startAt = startRecurring
+      ? (startScheduledAt ?? 0)
+      : Date.now() + startFirstOffsetMinutes * 60_000
     const scheduleKey = startRecurring
       ? `:${everySeconds}:${startFirstOffsetMinutes}:${startMaxExecutions}:${startAt}`
       : ''
@@ -823,6 +825,7 @@
           startEveryMinutes = 1440
           startFirstOffsetMinutes = 60
           startMaxExecutions = 100
+          startScheduledAt = undefined
           confirmStart = false
           startFiles = []
           error = undefined
@@ -1128,10 +1131,7 @@
             startFiles.length > 50
           }
           onclick={() => {
-            if (
-              startRecurring &&
-              (startScheduledAt === undefined || startScheduledAt <= Date.now())
-            ) {
+            if (startRecurring && startScheduledAt === undefined) {
               startScheduledAt = Date.now() + startFirstOffsetMinutes * 60_000
             }
             if (!startRecurring) startScheduledAt = undefined
