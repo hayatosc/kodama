@@ -77,7 +77,7 @@ export async function fetchPage(
     }
     if (!response.ok) {
       await response.body?.cancel()
-      throw new Error('fetch_failed')
+      throw new Error([401, 403, 429].includes(response.status) ? 'page_refused' : 'fetch_failed')
     }
     const contentType = response.headers.get('content-type') ?? ''
     const format = contentType.split(';')[0]?.trim().toLowerCase()

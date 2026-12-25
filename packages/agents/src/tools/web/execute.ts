@@ -29,7 +29,7 @@ export const webLimits = {
   concurrency: 3,
   keylessConcurrency: 1,
   maxQueued: 16,
-  searchesPerMinute: 10,
+  searchesPerMinute: 20,
   fetchesPerMinute: 30,
   nativeTimeoutMs: 60_000,
   xaiTimeoutMs: 120_000,
@@ -190,6 +190,7 @@ const errors = new Set([
   'invalid_redirect',
   'redirect_downgrade',
   'fetch_failed',
+  'page_refused',
   'response_too_large',
   'unsupported_charset',
   'invalid_encoding',
@@ -202,6 +203,8 @@ const errors = new Set([
 const hints: Partial<Record<string, string>> = {
   unverified_url:
     'Use an exact URL from the owner, web_search sources or homepages, or fetched links. For a domain, start at its listed HTTPS homepage and follow its links.',
+  page_refused:
+    'This site does not let automated readers in. Do not try its other pages: answer from the search results or use another site.',
   query_contains_url:
     'A search query may not contain a URL. Search with words instead, or fetch a URL from earlier results.',
 }

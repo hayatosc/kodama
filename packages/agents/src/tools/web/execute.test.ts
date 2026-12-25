@@ -868,7 +868,7 @@ it('enforces rolling rate limits and keyless provider cooldowns', () => {
   const state = createWebState()
   const now = 100_000
 
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < webLimits.searchesPerMinute; i++) {
     checkAdmissionRate(state, 'web_search', now)
     recordAdmission(state, 'web_search', now)
   }

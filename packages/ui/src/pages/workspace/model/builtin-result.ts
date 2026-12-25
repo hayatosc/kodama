@@ -23,6 +23,7 @@ const WEB_FAILURE_WORDS = new Map([
   ['invalid_query', '検索語を読み取れませんでした。'],
   ['invalid_url', '開けない形式の URL です。'],
   ['fetch_failed', 'ページを開けませんでした。'],
+  ['page_refused', 'このサイトは自動での読み取りを受け付けていません。'],
   ['unsupported_content_type', '文章として読めない種類のファイルです。'],
   ['unreadable_pdf', 'PDF を読み取れませんでした。壊れているか、パスワードが必要です。'],
   ['pdf_timeout', 'PDF の処理が重すぎて、最後まで読めませんでした。'],

@@ -188,3 +188,13 @@ describe('fetchPage', () => {
     expect(request).not.toHaveBeenCalled()
   })
 })
+
+it.each([
+  [403, 'page_refused'],
+  [429, 'page_refused'],
+  [404, 'fetch_failed'],
+  [500, 'fetch_failed'],
+])('tells a site that refuses readers from a page that is missing (%i)', async (status, reason) => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status }))
+  await expect(fetchPage('https://example.org/news')).rejects.toThrow(reason)
+})
