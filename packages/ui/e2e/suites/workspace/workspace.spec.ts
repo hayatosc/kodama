@@ -718,10 +718,18 @@ test.describe.serial('Workspace acceptance', () => {
       .getByRole('link', { name: /research/ })
       .first()
       .click()
-    const dmComposer = page.getByRole('textbox').first()
+    await expect(page.getByRole('heading', { name: 'research', level: 1 })).toBeVisible({
+      timeout: 60_000,
+    })
+    await waitTranscriptLoaded(page)
+    await waitIdle(page)
+    const dmComposer = page.getByRole('textbox', { name: 'Kodamaにメッセージ' })
     await expect(dmComposer).toBeVisible({ timeout: 60_000 })
     await dmComposer.fill('DM の好みを覚えて: レポートは箇条書きで書くこと。')
     await dmComposer.press('Enter')
+    await expect(
+      page.getByText('DM の好みを覚えて: レポートは箇条書きで書くこと。').first(),
+    ).toBeVisible({ timeout: 60_000 })
     await waitIdle(page)
     await page
       .getByRole('link', { name: new RegExp(workspaceName) })
