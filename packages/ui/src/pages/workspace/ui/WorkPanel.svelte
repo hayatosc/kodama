@@ -24,6 +24,11 @@
     workProgress,
     workSchedules,
   } from '../api/workspace.remote.js'
+  import {
+    initialWorkAssignee,
+    isWorkAssigneeAvailable,
+    workAssigneeOnSourceChange,
+  } from '../model/work-assignee.js'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type {
     AgentSummary,
@@ -115,6 +120,7 @@
   let startOpen = $state(false)
   let startSourceId = $state('')
   let startMemberId = $state('')
+  let startAssigneeManual = $state(false)
   let startTitle = $state('')
   let startContext = $state('')
   let startTools = $state<string[]>([])
@@ -125,6 +131,11 @@
   let startMaxExecutions = $state(100)
   let startScheduledAt = $state<number | undefined>()
   let confirmStart = $state(false)
+  const startSourceValid = $derived(
+    operatorMessages.some((message) => message.messageId === startSourceId),
+  )
+  const startMemberValid = $derived(isWorkAssigneeAvailable(startMemberId, activeMembers))
+  const startValid = $derived(startSourceValid && startMemberValid && startTitle.trim() !== '')
   const schedulesQuery = $derived(workSchedules({ workspaceId }))
   const schedules = $derived(schedulesQuery.current ?? [])
   const scheduleStates: Record<WorkScheduleView['state'], string> = {
@@ -171,6 +182,12 @@
     if (startTitle.trim() === '' || startTitle === defaultTitle(previous)) {
       startTitle = defaultTitle(next)
     }
+    startMemberId = workAssigneeOnSourceChange({
+      manual: startAssigneeManual,
+      current: startMemberId,
+      source: next,
+      activeMembers,
+    })
     startSourceId = id
   }
   function closeDetail(): void {
@@ -190,7 +207,8 @@
   function openStartRequest(messageId: string): void {
     const message = operatorMessages.find((item) => item.messageId === messageId)
     startSourceId = message?.messageId ?? ''
-    startMemberId = activeMembers[0]?.agentId ?? ''
+    startMemberId = initialWorkAssignee(message, activeMembers)
+    startAssigneeManual = false
     startTitle =
       message === undefined
         ? availableFiles.find((file) => file.fileId === startFiles[0])?.filename !== undefined
@@ -223,6 +241,7 @@
       if (open) return
       queueMicrotask(() => {
         confirmStart = false
+        startAssigneeManual = false
         startFiles = []
         error = undefined
       })
@@ -279,7 +298,15 @@
   }
   async function submitStart(): Promise<void> {
     const source = operatorMessages.find((message) => message.messageId === startSourceId)
-    if (source === undefined || startMemberId === '' || startTitle.trim() === '') return
+    if (
+      source === undefined ||
+      !isWorkAssigneeAvailable(startMemberId, activeMembers) ||
+      startTitle.trim() === ''
+    ) {
+      confirmStart = false
+      error = '元の発言または担当メンバーが利用できなくなったため、確認をやり直してください'
+      return
+    }
     const toolsKey = startFilterTools ? [...startTools].sort().join(',') : 'default'
     const inputIds = [...startFiles].sort()
     if (
@@ -798,20 +825,8 @@
         class="h-7 rounded-full px-2 text-xs"
         disabled={room.workspace?.status !== 'active'}
         onclick={() => {
-          startSourceId = operatorMessages.at(-1)?.messageId ?? ''
-          startMemberId = activeMembers[0]?.agentId ?? ''
-          startTitle = defaultTitle(operatorMessages.at(-1))
-          startContext = ''
-          startTools = []
-          startFilterTools = false
-          startRecurring = false
-          startEveryMinutes = 1440
-          startFirstOffsetMinutes = 60
-          startMaxExecutions = 100
-          confirmStart = false
           startFiles = []
-          error = undefined
-          startOpen = true
+          openStartRequest(operatorMessages.at(-1)?.messageId ?? '')
         }}
       >
         作業を依頼
@@ -979,7 +994,9 @@
           担当メンバー<select
             class="h-9 rounded-md border bg-background px-2"
             bind:value={startMemberId}
+            onchange={() => (startAssigneeManual = true)}
           >
+            <option value="" disabled>担当を選択してください</option>
             {#each activeMembers as member (member.agentId)}
               <option value={member.agentId}>{member.displayName}</option>
             {/each}
@@ -1101,7 +1118,7 @@
           </p>
         {/if}
         <Button
-          disabled={startSourceId === '' || startMemberId === '' || startTitle.trim() === ''}
+          disabled={!startValid}
           onclick={() => {
             if (
               startRecurring &&
@@ -1115,6 +1132,23 @@
         >
           確認へ
         </Button>
+      </div>
+    {:else if !startValid}
+      <div class="flex flex-col gap-3 text-sm">
+        <p class="text-destructive" role="alert">
+          元の発言または担当メンバーが利用できなくなったため、確認をやり直してください。
+        </p>
+        <div>
+          <Button
+            variant="ghost"
+            onclick={() => {
+              startScheduledAt = undefined
+              confirmStart = false
+            }}
+          >
+            戻る
+          </Button>
+        </div>
       </div>
     {:else}
       <div class="flex flex-col gap-3 text-sm">
