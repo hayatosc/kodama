@@ -303,6 +303,10 @@ export function retryInboxBatch(db: LocalDb, rows: readonly InboxEventRow[], now
   })
 }
 
+export function nextQueuedInboxWake(db: LocalDb): number | undefined {
+  return queries.getNextQueuedInbox.runSync(db.sql)?.at
+}
+
 export function nextInboxWake(db: LocalDb): number | undefined {
   const nextQueued = queries.getNextQueuedInbox.runSync(db.sql)?.at
   const nextSettled = queries.getNextSettledInbox.runSync(db.sql)?.at
