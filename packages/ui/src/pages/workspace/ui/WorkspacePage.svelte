@@ -222,6 +222,19 @@
     },
   )
   const selected = $derived(summaries.find((agent) => agent.agentId === currentAgentId))
+  let shownAgentId = untrack(() => currentAgentId)
+  watch(
+    () => currentAgentId,
+    (agentId) => {
+      if (!agentId || agentId === shownAgentId) return
+      const firstShown = shownAgentId === undefined && agentId === reads.openedAgentId
+      shownAgentId = agentId
+      if (firstShown) return
+      if (details?.ready) void detailReads.refresh(agentId)
+      if (approvals?.ready) void readAgain(approvals)
+      if (operations?.ready) void readAgain(operations)
+    },
+  )
   function versionOf(
     { config, mcpServers }: Awaited<ReturnType<typeof agentDetails>>,
     available: AgentCatalog,
@@ -817,7 +830,9 @@
   >
     {#if currentAgentId}
       <Transcript
-        live={reports ? reportHistory : live.live(currentAgentId)}
+        live={reports ? reportHistory : conversation}
+        settled={received.loaded}
+        prose={opening?.prose}
         loadArtifact={downloadArtifact}
         agents={agentsNow}
         agentId={currentAgentId}
