@@ -158,7 +158,7 @@
 >
   {#if mobile}
     <div class="flex items-center gap-2 px-2 pb-1">
-      <h1 class="flex-1 font-display text-3xl/9 font-semibold tracking-tight">Kodama</h1>
+      <h1 class="flex-1 text-3xl/9 font-semibold tracking-tight">Kodama</h1>
       <Button
         variant="secondary"
         size="icon-sm"

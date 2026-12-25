@@ -9,7 +9,7 @@
       docs: {
         description: {
           component:
-            'The text styles, from page titles down to UUID prefixes. Text is set in Gen Interface JP (Display for headings) and Geist Mono, with only two weights, 400 and 600. The samples are real Japanese UI copy, because the product speaks Japanese and line height is tuned for it. Conversation text adds a taller leading on top of type-base; see the Sentence story.',
+            'The text styles, from page titles down to UUID prefixes. Text is set in Gen Interface JP and Geist Mono, with only two weights, 400 and 600. The samples are real Japanese UI copy, because the product speaks Japanese and line height is tuned for it. Conversation text adds a taller leading on top of type-base; see the Sentence story.',
         },
       },
     },
@@ -20,13 +20,13 @@
   const styles: TextStyle[] = [
     {
       name: 'type-2xl',
-      spec: '24/32 · 600 · Display',
+      spec: '24/32 · 600',
       use: 'Page titles on settings and empty states.',
       sample: 'エージェントを作成',
     },
     {
       name: 'type-lg',
-      spec: '18/28 · 600 · Display',
+      spec: '18/28 · 600',
       use: 'The main agent’s name and pane headings.',
       sample: 'assistant',
     },
