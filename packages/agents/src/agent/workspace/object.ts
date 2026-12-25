@@ -46,6 +46,13 @@ import {
   listWorkspaceFileCleanup,
   workspaceFileCleanupBounds,
 } from '../local-db/workspace-files.repository.ts'
+import {
+  cleanupWorkspaceFiles,
+  scheduleWorkspaceFileCleanup,
+  storeWorkspaceFile,
+  workspaceFilePayloadHash,
+  workspaceFilePrefix,
+} from './files.service.ts'
 import type { WorkspaceFileRecord } from '../local-db/workspace-files.repository.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { openLocalDb } from '../local-db/local.ts'
@@ -215,21 +222,6 @@ function workspaceFileView(row: WorkspaceFileRecord): WorkspaceFileView {
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
   }
-}
-
-function workspaceFilePayloadHash(
-  filename: string,
-  mediaType: string,
-  bytes: Uint8Array,
-): Promise<string> {
-  const meta = new TextEncoder().encode(
-    stableArgsJson({ filename, mediaType, size: bytes.byteLength }),
-  )
-  const combined = new Uint8Array(meta.byteLength + 1 + bytes.byteLength)
-  combined.set(meta, 0)
-  combined[meta.byteLength] = 0
-  combined.set(bytes, meta.byteLength + 1)
-  return sha256Hex(combined)
 }
 
 export class WorkspaceObject extends DurableObject<AgentEnv> {
@@ -1402,7 +1394,18 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   #filePrefix(workspaceId: string): string {
-    return `workspace-files/${encodeURIComponent(workspaceId)}/`
+    return workspaceFilePrefix(workspaceId)
+  }
+
+  #fileDeps(db: LocalDb, state: WorkspaceState) {
+    return {
+      env: this.env,
+      db,
+      state,
+      scheduleRetry: (at: number) => this.#scheduleRetry(at),
+      scheduleCleanup: (target: LocalDb) => this.#scheduleFileCleanup(target),
+      publishFiles: (workspaceId: string) => this.#publishFiles(workspaceId),
+    }
   }
 
   #publishFiles(workspaceId: string): void {
@@ -1416,102 +1419,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const state = workspaceState(db)
     if (state === undefined || state.status !== 'active') throw new Error('workspace_unavailable')
     return { db, state }
-  }
-
-  async #storeFile(
-    db: LocalDb,
-    state: WorkspaceState,
-    input: {
-      fileId: string
-      requestId: string
-      sourceKind: 'operator' | 'dm_import' | 'work'
-      payloadHash: string
-      authorAgentId?: string
-      sourceWorkId?: string
-      sourceMessageId?: string
-      filename: string
-      mediaType: string
-      bytes: Uint8Array
-    },
-  ): Promise<WorkspaceFileRecord> {
-    const now = Date.now()
-    const storageKey = `${this.#filePrefix(state.workspaceId)}${input.fileId}`
-    const record: WorkspaceFileRecord = {
-      fileId: input.fileId,
-      workspaceId: state.workspaceId,
-      requestId: input.requestId,
-      sourceKind: input.sourceKind,
-      payloadHash: input.payloadHash,
-      authorAgentId: input.authorAgentId ?? null,
-      sourceWorkId: input.sourceWorkId ?? null,
-      sourceMessageId: input.sourceMessageId ?? null,
-      filename: input.filename,
-      mediaType: input.mediaType,
-      size: input.bytes.byteLength,
-      storageKey,
-      state: 'uploading',
-      createdAt: now,
-      updatedAt: now,
-      expiresAt: now + EXTENSION_RETENTION_MS,
-    }
-    insertWorkspaceFile(db, record)
-    await this.#scheduleRetry(now)
-    try {
-      await this.env.ARCHIVE.put(storageKey, input.bytes, {
-        httpMetadata: { contentType: 'application/octet-stream' },
-      })
-      const current = workspaceState(db)
-      if (current === undefined || current.status !== 'active') {
-        throw new Error('workspace_unavailable')
-      }
-      if (input.authorAgentId !== undefined) {
-        const memberStillActive = current.memberIds.includes(input.authorAgentId)
-        const generationMatches =
-          (current.memberGenerations[input.authorAgentId] ?? 1) ===
-          (state.memberGenerations[input.authorAgentId] ?? 1)
-        const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), input.authorAgentId)
-        if (
-          !memberStillActive ||
-          !generationMatches ||
-          agent === undefined ||
-          agent.kind !== 'working' ||
-          agent.status !== 'active' ||
-          agent.currentVersion !== agent.appliedVersion
-        ) {
-          throw new Error('workspace_file_unauthorized')
-        }
-        const finalState = workspaceState(db)
-        if (
-          finalState === undefined ||
-          finalState.status !== 'active' ||
-          !finalState.memberIds.includes(input.authorAgentId) ||
-          (finalState.memberGenerations[input.authorAgentId] ?? 1) !==
-            (state.memberGenerations[input.authorAgentId] ?? 1)
-        ) {
-          throw new Error('workspace_file_unauthorized')
-        }
-      }
-      if (!markWorkspaceFileReady(db, state.workspaceId, record.fileId, Date.now())) {
-        throw new Error('workspace_file_unavailable')
-      }
-    } catch (error) {
-      try {
-        await this.env.ARCHIVE.delete(storageKey)
-        deleteWorkspaceFile(db, state.workspaceId, record.fileId, Date.now())
-      } catch {
-        setWorkspaceFileState(db, state.workspaceId, record.fileId, 'deleting', Date.now())
-        await this.#scheduleFileCleanup(db).catch(async () => {
-          await this.#scheduleRetry(Date.now() + 1000)
-        })
-      }
-      throw error
-    }
-    const ready = getWorkspaceFile(db, state.workspaceId, record.fileId)
-    if (ready === undefined || ready.state !== 'ready')
-      throw new Error('workspace_file_unavailable')
-    this.#publishFiles(state.workspaceId)
-    await this.#scheduleFileCleanup(db)
-    return ready
   }
 
   async workspaceFiles(query: WorkspaceFileListQuery = {}): Promise<WorkspaceFileView[]> {
@@ -1547,7 +1454,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
       return workspaceFileView(existing)
     }
-    const record = await this.#storeFile(db, state, {
+    const record = await storeWorkspaceFile(this.#fileDeps(db, state), {
       fileId: uuidv7(),
       requestId: request.requestId,
       sourceKind: 'operator',
@@ -1637,7 +1544,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       request.artifactId,
     )
     if (artifact.bytes.byteLength > MAX_ARTIFACT_BYTES) throw new Error('workspace_file_too_large')
-    const record = await this.#storeFile(db, state, {
+    const record = await storeWorkspaceFile(this.#fileDeps(db, state), {
       fileId: uuidv7(),
       requestId: request.requestId,
       sourceKind: 'dm_import',
@@ -1706,7 +1613,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
       return workspaceFileView(existing)
     }
-    const record = await this.#storeFile(db, state, {
+    const record = await storeWorkspaceFile(this.#fileDeps(db, state), {
       fileId: uuidv7(),
       requestId,
       sourceKind: 'work',
@@ -1749,40 +1656,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async #cleanupFiles(db: LocalDb): Promise<void> {
-    const now = Date.now()
-    const rows = listWorkspaceFileCleanup(db, now, now - WORKSPACE_FILE_UPLOAD_GRACE_MS)
-    const changed = new Set<string>()
-    let failed = false
-    for (const row of rows) {
-      try {
-        if (row.storageKey.startsWith(this.#filePrefix(row.workspaceId))) {
-          await this.env.ARCHIVE.delete(row.storageKey)
-        }
-        if (row.state === 'deleting') {
-          setWorkspaceFileState(db, row.workspaceId, row.fileId, 'deleted', Date.now())
-        } else {
-          purgeWorkspaceFile(db, row.workspaceId, row.fileId)
-        }
-        changed.add(row.workspaceId)
-      } catch {
-        failed = true
-      }
-    }
-    for (const workspaceId of changed) this.#publishFiles(workspaceId)
-    await this.#scheduleFileCleanup(db)
+    const state = workspaceState(db)
+    if (state === undefined) return
+    const failed = await cleanupWorkspaceFiles(this.#fileDeps(db, state))
     if (failed) await this.#scheduleRetry(Date.now() + 1000)
   }
 
   async #scheduleFileCleanup(db: LocalDb): Promise<void> {
-    const bounds = workspaceFileCleanupBounds(db)
-    const times = [
-      ...(bounds.deletingCount > 0 ? [Date.now() + 1000] : []),
-      ...(bounds.readyAt === null ? [] : [bounds.readyAt]),
-      ...(bounds.deletedAt === null ? [] : [bounds.deletedAt]),
-      ...(bounds.uploadingAt === null ? [] : [bounds.uploadingAt + WORKSPACE_FILE_UPLOAD_GRACE_MS]),
-    ]
-    if (times.length === 0) return
-    await this.#scheduleRetry(Math.min(...times))
+    await scheduleWorkspaceFileCleanup(db, (at) => this.#scheduleRetry(at))
   }
 
   async workspaceWorkReportReceipt(input: {
