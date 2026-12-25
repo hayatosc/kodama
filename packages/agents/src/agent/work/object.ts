@@ -212,7 +212,7 @@ export class WorkObject extends Agent {
       await this.invalidateCredentials()
       await this.#assertAuthority()
     } catch (error) {
-      await this.#failWork('work_unauthorized')
+      await this.#failWork(error instanceof Error ? error.message : String(error))
       throw error
     }
     const allowed = await this.#effectiveAllowedTools()
@@ -251,8 +251,8 @@ export class WorkObject extends Agent {
     const workId = workObjectWorkId(name)
     const db = this.#call().db
     const work = await getWork(db, workId)
-    if (work === undefined || work.status !== 'running') return
-    const ok = await updateWorkStatusGuarded(
+    if (work === undefined || (work.status !== 'running' && work.status !== 'queued')) return
+    let ok = await updateWorkStatusGuarded(
       db,
       workId,
       work.revision,
@@ -261,6 +261,27 @@ export class WorkObject extends Agent {
       undefined,
       reason,
     )
+    if (!ok) {
+      const latest = await getWork(db, workId)
+      if (
+        latest === undefined ||
+        latest.status !== 'running' ||
+        work.submissionId !== undefined ||
+        latest.submissionId === undefined ||
+        latest.revision !== work.revision + 1
+      ) {
+        return
+      }
+      ok = await updateWorkStatusGuarded(
+        db,
+        workId,
+        latest.revision,
+        'failed',
+        Date.now(),
+        latest.submissionId,
+        reason,
+      )
+    }
     if (ok) {
       const current = await getWork(db, workId)
       if (current !== undefined) await this.#link(current)
@@ -894,21 +915,15 @@ export class WorkObject extends Agent {
       await finishError(message)
       throw new Error(message)
     }
-    if (existingCall.state !== 'pending') {
+    if (existingCall.state !== 'pending' || existingCall.expiresAt <= Date.now()) {
       const state =
-        existingCall.state === 'approved' || existingCall.state === 'consumed'
-          ? 'approved'
-          : existingCall.state === 'denied'
-            ? 'denied'
-            : 'expired'
-      if (existing === undefined) throw new Error('approval_not_pending')
-      if (
-        state !== 'expired' &&
-        !isAnswer &&
-        (request.decision === 'approve') !== (state === 'approved')
-      ) {
-        throw new Error('approval_not_pending')
-      }
+        existingCall.state === 'pending'
+          ? 'expired'
+          : existingCall.state === 'approved' || existingCall.state === 'consumed'
+            ? 'approved'
+            : existingCall.state === 'denied'
+              ? 'denied'
+              : 'expired'
       if (state === 'expired') {
         await finishError('approval_expired')
         const current = await getWork(db, workId)
@@ -921,6 +936,10 @@ export class WorkObject extends Agent {
           await this.#transition(current, 'failed', undefined, 'work_deferred_expired')
         }
         throw new Error('approval_expired')
+      }
+      if (existing === undefined) throw new Error('approval_not_pending')
+      if (!isAnswer && (request.decision === 'approve') !== (state === 'approved')) {
+        throw new Error('approval_not_pending')
       }
       const response: ResolveDeferredCallResponse = { approvalId: request.approvalId, state }
       if (existing !== undefined) {
@@ -1205,6 +1224,10 @@ export class WorkObject extends Agent {
       return
     }
     if (this.ctx.storage.kv.get<boolean>('work:resuming') === true) {
+      if (work.status === 'paused' || work.status === 'cancelled') {
+        this.ctx.storage.kv.delete('work:resuming')
+        return
+      }
       const resumeId = this.ctx.storage.kv.get<string>('work:lastRequestId')
       const submission =
         resumeId === undefined ? undefined : await this.internalSubmission(resumeId)
@@ -1486,6 +1509,6 @@ export class WorkObject extends Agent {
     const final = await getWork(db, workId)
     if (final === undefined) throw new TypeError(`Unknown work: ${workId}`)
     await this.#link(final)
-    return final
+    return await readWork(this.#call(), work.workspaceId, workId)
   }
 }

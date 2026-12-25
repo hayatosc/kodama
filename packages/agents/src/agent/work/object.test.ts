@@ -2200,4 +2200,334 @@ describe('independent work runtime', () => {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }
   }, 60_000)
+
+  it('fails work when model authority is rejected before the first call', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'モデル前認可',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'モデル前認可を確認',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    await management
+      .prepare(
+        `CREATE TRIGGER test_work_model_guard
+         AFTER UPDATE OF status ON works
+         WHEN OLD.status = 'queued' AND NEW.status = 'running'
+           AND NEW.source_request_id = 'model-guard'
+         BEGIN
+           UPDATE agents SET status = 'paused'
+           WHERE agent_id = NEW.assignee_agent_id;
+         END`,
+      )
+      .run()
+    try {
+      await exports.default.startWork({
+        requestId: 'model-guard',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: 'モデル前認可',
+        context: 'モデル前認可',
+      })
+      await expect
+        .poll(
+          async () =>
+            (await getWorkByRequest(management, workspace.workspaceId, 'model-guard'))?.status,
+          { timeout: 15_000 },
+        )
+        .toBe('failed')
+      const failed = await getWorkByRequest(management, workspace.workspaceId, 'model-guard')
+      expect(failed?.error).toBe('work_unauthorized')
+    } finally {
+      await management.prepare('DROP TRIGGER IF EXISTS test_work_model_guard').run()
+      await exports.default.resumeAgent(research)
+    }
+  }, 60_000)
+
+  it('retries a failed status write that lost the submission save race', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '失敗書込競合',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '失敗書込競合を確認',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    await management
+      .prepare(
+        `CREATE TRIGGER test_work_fail_cas_race
+         BEFORE UPDATE OF status ON works
+         WHEN OLD.status = 'running' AND NEW.status = 'failed'
+           AND OLD.submission_id IS NULL AND OLD.source_request_id = 'fail-cas'
+         BEGIN
+           UPDATE works SET submission_id = 777, revision = revision + 1
+           WHERE work_id = OLD.work_id;
+         END`,
+      )
+      .run()
+    await management
+      .prepare(
+        `CREATE TRIGGER test_work_fail_model_guard
+         AFTER UPDATE OF status ON works
+         WHEN OLD.status = 'queued' AND NEW.status = 'running'
+           AND NEW.source_request_id = 'fail-cas'
+         BEGIN
+           UPDATE agents SET status = 'paused'
+           WHERE agent_id = NEW.assignee_agent_id;
+         END`,
+      )
+      .run()
+    try {
+      await exports.default.startWork({
+        requestId: 'fail-cas',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '失敗書込競合',
+        context: '失敗書込競合',
+      })
+      await expect
+        .poll(
+          async () =>
+            (await getWorkByRequest(management, workspace.workspaceId, 'fail-cas'))?.status,
+          { timeout: 15_000 },
+        )
+        .toBe('failed')
+      const failed = await getWorkByRequest(management, workspace.workspaceId, 'fail-cas')
+      expect(failed?.error).toBe('work_unauthorized')
+    } finally {
+      await management.prepare('DROP TRIGGER IF EXISTS test_work_fail_cas_race').run()
+      await management.prepare('DROP TRIGGER IF EXISTS test_work_fail_model_guard').run()
+      await exports.default.resumeAgent(research)
+    }
+  }, 60_000)
+
+  it('keeps paused work paused when an answered continuation is aborted and resumes once', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, { tools: ['current_time', 'send_outbox'] })
+    await waitApplied(research)
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '中断継続',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '中断継続を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    const seen: string[] = []
+    let calls = 0
+    let secondStarted = () => {}
+    const secondReady = new Promise<void>((resolve) => {
+      secondStarted = resolve
+    })
+    let aborted = false
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      seen.push(body)
+      calls += 1
+      if (calls === 1) {
+        return toolCallResponse({
+          name: 'send_outbox',
+          arguments: {
+            summary: '中断する質問',
+            choices: [
+              { label: 'A案', detail: 'Aを選ぶ' },
+              { label: 'B案', detail: 'Bを選ぶ' },
+            ],
+          },
+        })
+      }
+      if (calls === 2) {
+        secondStarted()
+        const signal = init?.signal ?? (_input instanceof Request ? _input.signal : undefined)
+        return new Promise((_resolve, reject) => {
+          if (signal?.aborted) {
+            aborted = true
+            reject(new DOMException('Aborted', 'AbortError'))
+            return
+          }
+          signal?.addEventListener('abort', () => {
+            aborted = true
+            reject(new DOMException('Aborted', 'AbortError'))
+          })
+        })
+      }
+      return textResponse('再開後に完了')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'pause-continuation-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '中断継続作業',
+        context: '中断継続',
+        allowedTools: ['send_outbox'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('waiting_input')
+      const pending = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
+      const approvalId = pending[0]?.approvalId
+      if (approvalId === undefined) throw new Error('Missing question')
+      await exports.default.answerWork(workspace.workspaceId, work.workId, {
+        requestId: 'answer-pause-continuation',
+        approvalId,
+        selected: [0],
+      })
+      await secondReady
+      const paused = await exports.default.pauseWork(workspace.workspaceId, work.workId, {
+        requestId: 'pause-continuation',
+      })
+      expect(paused.status).toBe('paused')
+      await expect.poll(() => aborted, { timeout: 10_000 }).toBe(true)
+      const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
+      await runDurableObjectAlarm(stub)
+      expect((await getWork(management, work.workId))?.status).toBe('paused')
+      await exports.default.resumeWork(workspace.workspaceId, work.workId, {
+        requestId: 'resume-continuation',
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+      expect(calls).toBe(3)
+      expect(
+        (await exports.default.workDeferredCalls(workspace.workspaceId, work.workId))[0]?.state,
+      ).toBe('consumed')
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 60_000)
+
+  it('terminates expired pending decisions without a D1 receipt', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, { tools: ['current_time', 'send_outbox'] })
+    await waitApplied(research)
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '期限切れ決定',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '期限切れ決定を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    let calls = 0
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      calls += 1
+      if (calls === 1) {
+        return toolCallResponse({
+          name: 'send_outbox',
+          arguments: {
+            summary: '期限切れの質問',
+            choices: [
+              { label: 'A案', detail: 'Aを選ぶ' },
+              { label: 'B案', detail: 'Bを選ぶ' },
+            ],
+          },
+        })
+      }
+      return textResponse('完了')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'expired-decision-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '期限切れ決定作業',
+        context: '期限切れ決定',
+        allowedTools: ['send_outbox'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('waiting_input')
+      const pending = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
+      const call = pending[0]
+      if (call === undefined) throw new Error('Missing question')
+      const request = {
+        requestId: 'expired-decision-op',
+        approvalId: call.approvalId,
+        selected: [0],
+      }
+      const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.sql
+          .exec(
+            'UPDATE kodama_deferred_calls SET expires_at = ? WHERE approval_id = ?',
+            Date.now() - 1,
+            call.approvalId,
+          )
+          .toArray()
+        state.storage.kv.put(
+          'work:pendingDecision',
+          JSON.stringify({ requestId: request.requestId, request }),
+        )
+        await state.storage.setAlarm(Date.now())
+      })
+      await runDurableObjectAlarm(stub)
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('failed')
+      expect((await getWork(management, work.workId))?.error).toBe('work_deferred_expired')
+      const remaining = await runInDurableObject(stub, (_instance, state) =>
+        state.storage.kv.get<string>('work:pendingDecision'),
+      )
+      expect(remaining).toBeUndefined()
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 60_000)
 })
