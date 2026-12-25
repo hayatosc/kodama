@@ -7,7 +7,7 @@ import {
 } from '../../../support/boot.ts'
 
 const TURNS = 24
-const TALL_TURNS = 9
+const TALL_TURNS = 3
 const KEPT_TURNS = 80
 
 test('An activity opens its message before a long history has finished rendering', async ({
@@ -25,7 +25,7 @@ test('An activity opens its message before a long history has finished rendering
   const transcript = page.locator('[data-slot="transcript"]')
   for (let turn = 1; turn <= TURNS; turn++) {
     await composer.fill(
-      `Long history ${turn}.${turn <= TALL_TURNS ? '\nMore detail.'.repeat(60) : ''}`,
+      `Long history ${turn}.${turn <= TALL_TURNS ? '\nMore detail.'.repeat(180) : ''}`,
     )
     await composer.press('Enter')
     await expect(transcript.getByText(`fake-answer[Long history ${turn}.`)).toBeVisible()
@@ -33,7 +33,7 @@ test('An activity opens its message before a long history has finished rendering
   }
 
   const { promise: gate, resolve: applyFormatting } = Promise.withResolvers<void>()
-  await page.route(/Streamdown/, async (route) => {
+  await page.route(/\/Streamdown\.svelte/, async (route) => {
     await gate
     await route.continue()
   })
@@ -81,7 +81,7 @@ test('A reload keeps every message of a conversation longer than one delivery', 
     transcript.locator('[data-role="user"]').filter({ hasText: `Kept message ${turn}.` })
   for (let turn = 1; turn <= KEPT_TURNS; turn++) {
     await composer.fill(
-      `Kept message ${turn}.${turn <= TALL_TURNS ? '\nMore detail.'.repeat(60) : ''}`,
+      `Kept message ${turn}.${turn <= TALL_TURNS ? '\nMore detail.'.repeat(180) : ''}`,
     )
     await composer.press('Enter')
     await expect(transcript.getByText(`fake-answer[Kept message ${turn}.`)).toBeVisible()
