@@ -155,6 +155,59 @@ describe('work reports', () => {
     ).toBe(false)
   }, 60_000)
 
+  it('omits tool-only history with secret arguments', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'ツール履歴確認',
+      instructions: '',
+      memberIds: [research],
+    })
+    let workCalls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (body.includes('Context (selected by operator):')) {
+        workCalls += 1
+        if (workCalls === 1) {
+          return toolCallResponse({
+            name: 'current_time',
+            arguments: { secret: 'TOOL_ONLY_SECRET' },
+          })
+        }
+        return textResponse('ツール後の報告')
+      }
+      return textResponse('了解しました')
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'ツール履歴確認を依頼',
+    })
+    const work = await exports.default.startWork({
+      requestId: 'report-tool-only-history',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: 'ツール履歴確認',
+      context: '報告する',
+    })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+      .toBe('completed')
+    expect(workCalls).toBeGreaterThanOrEqual(2)
+    const progress = await exports.default.workProgress(workspace.workspaceId, work.workId)
+    expect(progress.history.some((item) => item.text.includes('TOOL_ONLY_SECRET'))).toBe(false)
+    expect(
+      progress.history.some(
+        (item) => item.role === 'assistant' && item.text.includes('ツール後の報告'),
+      ),
+    ).toBe(true)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.messages.some((message) => message.content.includes('TOOL_ONLY_SECRET'))).toBe(
+      false,
+    )
+  }, 60_000)
+
   it('keeps report text and retries when publication transiently fails', async () => {
     const research = await readyAgent()
     const workspace = await exports.default.createWorkspace({
