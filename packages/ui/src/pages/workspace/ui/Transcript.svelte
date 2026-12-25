@@ -188,9 +188,18 @@
   )
   const older = $derived(Math.min(backlog.current?.count ?? Infinity, excess))
   let root: HTMLDivElement | undefined
+  let expandedAgent = $state<string>()
+  const showsMore = $derived(
+    older === 0 ? earlier?.onmore !== undefined : expandedAgent === agentId,
+  )
+
+  function showMore(): void {
+    expandedAgent = agentId
+    earlier?.onmore?.()
+  }
 
   function renderOlder(count: number): void {
-    const anchor = root?.firstElementChild
+    const anchor = root?.querySelector('[data-entry-key]') ?? root?.lastElementChild
     const scroller = root?.closest('[role="region"]')
     const top = anchor?.getBoundingClientRect().top ?? 0
     backlog.current = { count: Math.max(0, older - count), prepended }
@@ -405,13 +414,13 @@
         再読み込み
       </Button>
     </div>
-  {:else if older === 0 && earlier?.onmore}
+  {:else if showsMore}
     <Button
       variant="ghost"
       size="sm"
       class="self-center"
-      disabled={earlier.loading}
-      onclick={earlier.onmore}
+      disabled={older > 0 || earlier?.loading}
+      onclick={showMore}
     >
       さらに以前の会話を表示
     </Button>

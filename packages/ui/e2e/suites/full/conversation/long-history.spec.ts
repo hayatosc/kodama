@@ -99,5 +99,5 @@ test('A reload keeps every message of a conversation longer than one delivery', 
   await expect(sent(1)).toHaveCount(1)
   await expect(more).toHaveCount(0)
   await expect(sent(1).getByRole('button', { name: '全文を表示' })).toBeVisible()
-  expect(Math.abs((await top()) - before)).toBeLessThan(60)
+  expect(Math.abs((await top()) - before)).toBeLessThan(2)
 })
