@@ -113,7 +113,7 @@
   aria-label={label}
   data-slot="toaster"
   class={cn(
-    'inset-auto right-(--safe-right) bottom-(--safe-bottom) m-0 max-h-(--safe-height) w-full max-w-(--safe-width) overflow-y-auto border-0 bg-transparent p-4',
+    'inset-auto right-(--safe-right) bottom-[calc(var(--safe-bottom)+4.5rem)] m-0 max-h-[calc(var(--safe-height)-4.5rem)] w-full max-w-(--safe-width) overflow-y-auto border-0 bg-transparent p-4',
     'sm:w-96',
     className,
   )}
