@@ -1,14 +1,30 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
-import { beforeAll, describe, expect, it } from 'vite-plus/test'
+import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { insertWork, updateWorkStatus } from '../../control-plane/work.repository.ts'
-import { management, newAgentId, seedOnce } from '../../testing/management.ts'
+import { management, newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
+import { findAgentById } from '../../control-plane/registry.repository.ts'
+import {
+  isMemoryAgentRequest,
+  requestBody,
+  textResponse,
+  toolCallResponse,
+} from '../../testing/model.ts'
+import { getWork } from '../../control-plane/work.repository.ts'
 import { updateAgentVersions } from '../../testing/test-db.repository.ts'
 import { openLocalDb } from '../local-db/local.ts'
 
 beforeAll(seedOnce)
+
+async function waitApplied(agentId: string): Promise<void> {
+  await expect
+    .poll(async () => (await findAgentById(management, agentId))?.appliedVersion, {
+      timeout: 15_000,
+    })
+    .toBe((await findAgentById(management, agentId))?.currentVersion)
+}
 
 describe('workspace shared files', () => {
   it('uploads idempotently, downloads, rejects other rooms, imports DM artifacts and deletes', async () => {
@@ -50,6 +66,8 @@ describe('workspace shared files', () => {
       mediaType: 'text/plain',
       bytes,
     })
+    const dmDownload = await exports.default.downloadArtifact(research, artifact.artifactId)
+    expect(dmDownload.bytes).toEqual(bytes)
     const imported = await exports.default.importWorkspaceDmArtifact(room.workspaceId, {
       requestId: 'import-1',
       agentId: research,
@@ -180,5 +198,158 @@ describe('workspace shared files', () => {
         local.sql.exec<{ file_id: string }>('SELECT file_id FROM workspace_files').toArray(),
       ).toEqual([{ file_id: saved.fileId }])
     })
+  }, 60_000)
+
+  it('creates a workspace file through real work approval and reuses it for another member only when selected', async () => {
+    const research = await newAgentId()
+    const reviewer = await newAgentId()
+    await updateAgentVersions(management, {
+      agentId: research,
+      currentVersion: 1,
+      appliedVersion: 1,
+    })
+    await updateAgentVersions(management, {
+      agentId: reviewer,
+      currentVersion: 1,
+      appliedVersion: 1,
+    })
+    await updateSettings(research, {
+      tools: ['current_time', 'create_artifact', 'read_artifact'],
+      toolPolicy: { create_artifact: 'ask' },
+    })
+    await waitApplied(research)
+    const room = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '本物のファイル室',
+      instructions: '',
+      memberIds: [research, reviewer],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+      requestId: uuidv7(),
+      content: '本物の成果物を作成',
+    })
+    const bodies: string[] = []
+    let workCalls = 0
+    let fileId = ''
+    let reuseCalls = 0
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      bodies.push(body)
+      if (body.includes('Work: 本物の成果物作業')) {
+        workCalls += 1
+        if (workCalls <= 2) {
+          return toolCallResponse({
+            name: 'create_artifact',
+            arguments: { filename: 'report.txt', content: '固有本文' },
+          })
+        }
+        return textResponse('成果物を作成して報告します')
+      }
+      if (body.includes('Work: 再利用確認')) {
+        reuseCalls += 1
+        if (reuseCalls === 1)
+          return toolCallResponse({ name: 'read_artifact', arguments: { artifactId: fileId } })
+        return textResponse('内容を確認しました')
+      }
+      if (body.includes('Work: 未選択確認')) {
+        if (!body.includes('artifact_unavailable') && !body.includes('固有本文')) {
+          return toolCallResponse({ name: 'read_artifact', arguments: { artifactId: fileId } })
+        }
+        return textResponse('読めませんでした')
+      }
+      return textResponse('了解しました')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'real-file-work',
+        workspaceId: room.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '本物の成果物作業',
+        context: '本物の成果物を作成',
+        allowedTools: ['create_artifact'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('waiting_approval')
+      const pending = await exports.default.workDeferredCalls(room.workspaceId, work.workId)
+      const approval = pending[0]
+      if (approval === undefined) throw new Error('Missing approval')
+      await exports.default.resolveWorkApproval(room.workspaceId, work.workId, {
+        requestId: 'approve-real-file',
+        approvalId: approval.approvalId,
+        decision: 'approve',
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+      const files = await exports.default.listWorkspaceFiles(room.workspaceId)
+      const file = files.find((item) => item.filename === 'report.txt')
+      if (file === undefined) throw new Error('Missing workspace file')
+      fileId = file.fileId
+      expect(file).toMatchObject({
+        sourceWorkId: work.workId,
+        sourceMessageId: sent.message.messageId,
+        sourceKind: 'work',
+      })
+      await exports.default.resolveWorkApproval(room.workspaceId, work.workId, {
+        requestId: 'approve-real-file',
+        approvalId: approval.approvalId,
+        decision: 'approve',
+      })
+      expect(
+        (await exports.default.listWorkspaceFiles(room.workspaceId)).filter(
+          (item) => item.filename === 'report.txt',
+        ),
+      ).toHaveLength(1)
+      await exports.default.changeWorkspaceMembers(room.workspaceId, {
+        requestId: uuidv7(),
+        memberIds: [reviewer],
+      })
+      const reuse = await exports.default.startWork({
+        requestId: 'reuse-file-work',
+        workspaceId: room.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: reviewer,
+        title: '再利用確認',
+        context: '再利用確認',
+        inputIds: [file.fileId],
+        allowedTools: ['read_artifact'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, reuse.workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+      const reuseBodies = bodies.filter(
+        (body) => body.includes('再利用確認') || body.includes('Selected workspace files'),
+      )
+      expect(
+        reuseBodies.some((body) => body.includes(file.filename) && body.includes(file.fileId)),
+      ).toBe(true)
+      expect(reuseBodies[0]).not.toContain('固有本文')
+      expect(bodies.some((body) => body.includes('固有本文'))).toBe(true)
+      const unselected = await exports.default.startWork({
+        requestId: 'unselected-file-work',
+        workspaceId: room.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: reviewer,
+        title: '未選択確認',
+        context: '未選択確認',
+        inputIds: [],
+        allowedTools: ['read_artifact'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, unselected.workId))?.status, {
+          timeout: 20_000,
+        })
+        .toBe('completed')
+      expect(
+        bodies
+          .filter((body) => body.includes('未選択確認'))
+          .every((body) => !body.includes('固有本文')),
+      ).toBe(true)
+    } finally {
+      fetchSpy.mockRestore()
+    }
   }, 60_000)
 })
