@@ -41,6 +41,7 @@
   } from '../api/workspace.remote.js'
   import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
   import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
+  import WorkPanel from './WorkPanel.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type {
@@ -1118,6 +1119,8 @@
           <p class="text-sm text-muted-foreground">アーカイブ済みです。履歴は読めます。</p>
         {/if}
       </section>
+
+      <WorkPanel {workspaceId} {room} {agents} onback={phone.current ? onback : undefined} />
 
       <section class="flex flex-col gap-2">
         <h2 class="text-xs font-normal text-muted-foreground">メンバー</h2>
