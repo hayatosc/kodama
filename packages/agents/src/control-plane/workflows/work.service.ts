@@ -1,4 +1,4 @@
-import { findAgentById, listRegistryAgentsByIds } from '../registry.repository.ts'
+import { findAgentById } from '../registry.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
 import { getWork, getWorkByRequest, insertWork, type WorkRecord } from '../work.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
@@ -142,7 +142,7 @@ export async function readWork(
     (source.memberGenerations[row.assigneeAgentId] ?? 1) !== row.memberGeneration ||
     agent === undefined ||
     agent.kind !== 'working' ||
-    agent.status !== 'active'
+    (agent.status !== 'active' && agent.status !== 'paused')
   ) {
     throw new TypeError(`Unknown work: ${workId}`)
   }
@@ -164,18 +164,7 @@ export async function listWorks(
   const links = (
     await call.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceWorks()
   ).filter((link) => link.workspaceId === workspaceId)
-  const assignees = [...new Set(links.map((link) => link.assigneeAgentId))]
-  const agents = await listRegistryAgentsByIds(call.db, assignees)
-  const visible = new Set(
-    agents
-      .filter((agent) => agent.kind === 'working' && agent.status === 'active')
-      .map((agent) => agent.agentId),
-  )
-  return workspaceWorkSummaries(
-    call.db,
-    links.filter((link) => visible.has(link.assigneeAgentId)),
-    workspaceId,
-  )
+  return workspaceWorkSummaries(call.db, links, workspaceId)
 }
 
 export async function workProgress(
