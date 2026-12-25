@@ -193,7 +193,6 @@ export function createWorkspaceRoomState(
       if (event.type === 'summary') applySummary(event.workspace)
       return
     }
-    if (workspace === undefined || event.workspaceId !== workspace.workspaceId) return
     if (event.workspaceId !== workspaceId) return
     if (event.type === 'work' || event.type === 'snapshot') workEpoch += 1
     if (event.type === 'files' || event.type === 'snapshot') filesEpoch += 1
