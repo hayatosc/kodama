@@ -11,6 +11,7 @@
     agentArtifacts,
     deleteWorkspaceFile,
     downloadWorkspaceFile,
+    workspaceFile,
     importWorkspaceDmArtifact,
     uploadWorkspaceFile,
   } from '../api/workspace.remote.js'
@@ -60,8 +61,20 @@
   let importKey = ''
   let expanded = $state(false)
   const visibleFiles = $derived(expanded ? files : files.slice(0, 3))
-  const selected = $derived(files.find((file) => file.fileId === selectedId))
-  const missing = $derived(selectedId !== undefined && selected === undefined)
+  const selectedQuery = $derived(
+    selectedId !== undefined && !files.some((file) => file.fileId === selectedId)
+      ? workspaceFile({ workspaceId, fileId: selectedId })
+      : undefined,
+  )
+  const selected = $derived(
+    files.find((file) => file.fileId === selectedId) ?? selectedQuery?.current ?? undefined,
+  )
+  const missing = $derived(
+    selectedId !== undefined &&
+      selected === undefined &&
+      selectedQuery?.current !== null &&
+      selectedQuery?.error !== undefined,
+  )
   let artifactCursor = $state<string | undefined>()
   let olderArtifacts = $state<ArtifactMetadata[]>([])
   const artifactsQuery = $derived(

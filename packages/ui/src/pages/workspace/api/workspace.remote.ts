@@ -550,6 +550,11 @@ export const uploadWorkspaceFile = command(
     attempt(() => service().uploadWorkspaceFile(workspaceId, request)),
 )
 
+export const workspaceFile = query(
+  v.object({ workspaceId: WorkspaceId, fileId: v.pipe(v.string(), v.minLength(1)) }),
+  async ({ workspaceId, fileId }) => attempt(() => service().workspaceFile(workspaceId, fileId)),
+)
+
 export const downloadWorkspaceFile = command(
   v.object({ workspaceId: WorkspaceId, fileId: v.pipe(v.string(), v.minLength(1)) }),
   async ({ workspaceId, fileId }) => {

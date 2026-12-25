@@ -639,6 +639,12 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     )
   }
 
+  async workspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileView> {
+    return this.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceFile(
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), fileId),
+    )
+  }
+
   async downloadWorkspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileDownload> {
     return this.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceDownloadFile(
       parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), fileId),

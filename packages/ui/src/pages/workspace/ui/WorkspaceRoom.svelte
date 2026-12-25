@@ -1608,12 +1608,9 @@
                     {#each
                       files.filter(
                         (file) =>
-                          (file.sourceKind === 'work' && message.workId === file.sourceWorkId) ||
-                          works.some(
-                            (work) =>
-                              work.workId === file.sourceWorkId &&
-                              work.reportMessageId === message.messageId,
-                          ),
+                          file.sourceKind === 'work' &&
+                          message.workId !== undefined &&
+                          message.workId === file.sourceWorkId,
                       ) as file (file.fileId)
                     }
                       <button

@@ -566,6 +566,8 @@ function workReplyFor(lastUserText: string, userTexts: readonly string[]): strin
     return '検索精度は上位5件の再現率、長文要約は根拠を示せた文の割合で比較します。'
   if (lastUserText.includes('Operator approved deferred tool call'))
     return '承認を受け取り、作業を完了しました。'
+  if (lastUserText.includes('再現率') && lastUserText.includes('評価データ100件'))
+    return '添付ファイルの検索精度の比較を確認しました。'
   return '検索精度は上位5件の再現率、長文要約は根拠を示せた文の割合で比較します。'
 }
 

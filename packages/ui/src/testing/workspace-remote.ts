@@ -337,6 +337,10 @@ export const uploadWorkspaceFile = fn(async () => ({
   createdAt: 1,
   expiresAt: Date.now() + 86_400_000,
 }))
+export const workspaceFile = fn(() => ({
+  current: null,
+  refresh: fn(async () => undefined),
+}))
 export const downloadWorkspaceFile = fn(async () => new TextEncoder().encode('file'))
 export const deleteWorkspaceFile = fn(async () => undefined)
 export const importWorkspaceDmArtifact = fn(async () => ({

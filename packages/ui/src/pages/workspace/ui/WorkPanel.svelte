@@ -848,14 +848,14 @@
                   (file) =>
                     file.fileId === id && file.state === 'ready' && file.expiresAt > Date.now(),
                 ),
-            ) as id (id)
+            ) as id, index (id)
           }
             <label class="flex items-center gap-2 text-xs text-muted-foreground">
               <input
                 type="checkbox"
                 checked
                 onchange={() => (startFiles = startFiles.filter((value) => value !== id))}
-              />利用できないファイル（外す）
+              />利用できないファイル {index + 1}（削除または期限切れ・外す）
             </label>
           {/each}
           {#if files.length === 0}

@@ -1167,7 +1167,6 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 30_000,
     })
     await waitIdle(page)
-    allowSandboxConsole = true
     await page.locator('input[type="file"]').setInputFiles({
       name: '検索精度の比較.html',
       mimeType: 'text/html',
@@ -1179,18 +1178,24 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(preview).toBeVisible({ timeout: 60_000 })
     await expect(preview.getByText('検索精度の比較.html').first()).toBeVisible()
     const frame = preview.locator('iframe[title="検索精度の比較.html"]')
-    await expect(frame).toHaveAttribute('sandbox', '')
-    await expect(frame).toHaveAttribute('srcdoc', /再現率/)
-    const desktopFrame = preview.frameLocator('iframe[title="検索精度の比較.html"]')
-    await expect(desktopFrame.locator('script')).toHaveCount(0)
-    await expect(desktopFrame.locator('img[src]')).toHaveCount(0)
-    await expect(desktopFrame.locator('a[href]')).toHaveCount(0)
+    allowSandboxConsole = true
+    try {
+      await expect(frame).toHaveAttribute('sandbox', '')
+      await expect(frame).toHaveAttribute('srcdoc', /再現率/)
+      const desktopFrame = preview.frameLocator('iframe[title="検索精度の比較.html"]')
+      await expect(desktopFrame.locator('script')).toHaveCount(0)
+      await expect(desktopFrame.locator('img[src]')).toHaveCount(0)
+      await expect(desktopFrame.locator('a[href]')).toHaveCount(0)
+    } finally {
+      allowSandboxConsole = false
+    }
     await page.screenshot({ path: shot('file-preview-desktop.png') })
 
     await preview.getByRole('button', { name: 'このファイルについて依頼' }).click()
     const dialog = page.getByRole('dialog', { name: '作業を依頼' })
     await expect(dialog).toBeVisible()
     await expect(dialog.getByLabel('検索精度の比較.html')).toBeChecked()
+    await dialog.getByLabel('担当メンバー').selectOption({ label: 'reviewer' })
     await dialog.getByRole('button', { name: '確認へ' }).click()
     await expect(dialog.getByText(/添付ファイル:/)).toContainText('検索精度の比較.html')
     await dialog.getByRole('button', { name: '依頼する' }).click()
@@ -1201,6 +1206,12 @@ test.describe.serial('Workspace acceptance', () => {
       .first()
     await expect(workHeading).toBeVisible({ timeout: 60_000 })
     await expect(workHeading.locator('..').getByText(/完了/)).toBeVisible({ timeout: 60_000 })
+    await expect(workHeading.locator('..').getByText(/reviewer/)).toBeVisible()
+    await expect(
+      page.getByText('添付ファイルの検索精度の比較を確認しました。').first(),
+    ).toBeVisible({
+      timeout: 30_000,
+    })
     await page.getByRole('button', { name: '会話へ戻る' }).click()
     await expect(preview).not.toBeVisible({ timeout: 30_000 })
     await page.getByRole('button', { name: '検索精度の比較.html' }).first().click()
