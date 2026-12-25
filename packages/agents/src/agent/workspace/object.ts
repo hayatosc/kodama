@@ -14,7 +14,6 @@ import type {
   WorkScheduleCreateRequest,
   WorkScheduleControlRequest,
   WorkScheduleView,
-  WorkStatus,
 } from '../../protocol.ts'
 import { managementDb } from '../../control-plane/db.ts'
 import { parseStoredSettings } from '../../control-plane/config.ts'

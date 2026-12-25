@@ -27,7 +27,7 @@ export interface ScheduleRow {
 }
 
 type Raw = {
-  schedule_id: string
+  schedule_id: string | null
   workspace_id: string
   request_id: string
   payload_hash: string
@@ -42,7 +42,7 @@ type Raw = {
   start_at: number
   max_executions: number
   executions: number
-  state: WorkScheduleState
+  state: string
   next_due: number | null
   latest_work_id: string | null
   latest_request_id: string | null
@@ -58,7 +58,21 @@ function parseStringArray(raw: string): string[] {
   return value
 }
 
+function parseState(value: string): WorkScheduleState {
+  if (
+    value !== 'active' &&
+    value !== 'paused' &&
+    value !== 'suspended' &&
+    value !== 'cancelled' &&
+    value !== 'exhausted'
+  ) {
+    throw new Error('workspace_schedule_corrupt')
+  }
+  return value
+}
+
 function parse(row: Raw): ScheduleRow {
+  if (row.schedule_id === null) throw new Error('workspace_schedule_corrupt')
   return {
     scheduleId: row.schedule_id,
     workspaceId: row.workspace_id,
@@ -77,7 +91,7 @@ function parse(row: Raw): ScheduleRow {
     startAt: row.start_at,
     maxExecutions: row.max_executions,
     executions: row.executions,
-    state: row.state,
+    state: parseState(row.state),
     ...(row.next_due === null ? {} : { nextDue: row.next_due }),
     ...(row.latest_work_id === null ? {} : { latestWorkId: row.latest_work_id }),
     ...(row.latest_request_id === null ? {} : { latestRequestId: row.latest_request_id }),
@@ -88,20 +102,20 @@ function parse(row: Raw): ScheduleRow {
 
 export function getWorkSchedule(db: LocalDb, workspaceId: string, scheduleId: string) {
   const row = queries.getWorkSchedule.runSync(db.sql, { workspaceId, scheduleId })
-  return row === null ? undefined : parse(row as Raw)
+  return row === null ? undefined : parse(row)
 }
 
 export function getWorkScheduleByRequest(db: LocalDb, workspaceId: string, requestId: string) {
   const row = queries.getWorkScheduleByRequest.runSync(db.sql, { workspaceId, requestId })
-  return row === null ? undefined : parse(row as Raw)
+  return row === null ? undefined : parse(row)
 }
 
 export function listWorkSchedules(db: LocalDb, workspaceId: string) {
-  return (queries.listWorkSchedules.runSync(db.sql, { workspaceId }) as Raw[]).map(parse)
+  return queries.listWorkSchedules.runSync(db.sql, { workspaceId }).map(parse)
 }
 
 export function listDueWorkSchedules(db: LocalDb, workspaceId: string, now: number) {
-  return (queries.listDueWorkSchedules.runSync(db.sql, { workspaceId, now }) as Raw[]).map(parse)
+  return queries.listDueWorkSchedules.runSync(db.sql, { workspaceId, now }).map(parse)
 }
 
 export function insertWorkSchedule(db: LocalDb, row: ScheduleRow): void {
@@ -170,16 +184,24 @@ export interface OccurrenceRow {
 }
 
 type RawOccurrence = {
-  occurrence_id: string
+  occurrence_id: string | null
   schedule_id: string
   workspace_id: string
   due_at: number
   request_id: string
   work_id: string | null
-  state: 'queued' | 'started' | 'failed'
+  state: string
+}
+
+function parseOccurrenceState(value: string): OccurrenceRow['state'] {
+  if (value !== 'queued' && value !== 'started' && value !== 'failed') {
+    throw new Error('workspace_schedule_corrupt')
+  }
+  return value
 }
 
 function parseOccurrence(row: RawOccurrence): OccurrenceRow {
+  if (row.occurrence_id === null) throw new Error('workspace_schedule_corrupt')
   return {
     occurrenceId: row.occurrence_id,
     scheduleId: row.schedule_id,
@@ -187,18 +209,18 @@ function parseOccurrence(row: RawOccurrence): OccurrenceRow {
     dueAt: row.due_at,
     requestId: row.request_id,
     ...(row.work_id === null ? {} : { workId: row.work_id }),
-    state: row.state,
+    state: parseOccurrenceState(row.state),
   }
 }
 
 export function getScheduleOccurrenceByDue(db: LocalDb, scheduleId: string, dueAt: number) {
   const row = queries.getWorkScheduleOccurrenceByDue.runSync(db.sql, { scheduleId, dueAt })
-  return row === null ? undefined : parseOccurrence(row as RawOccurrence)
+  return row === null ? undefined : parseOccurrence(row)
 }
 
 export function getScheduleOccurrence(db: LocalDb, occurrenceId: string) {
   const row = queries.getWorkScheduleOccurrence.runSync(db.sql, { occurrenceId })
-  return row === null ? undefined : parseOccurrence(row as RawOccurrence)
+  return row === null ? undefined : parseOccurrence(row)
 }
 
 export function insertScheduleOccurrence(db: LocalDb, row: OccurrenceRow, now: number): boolean {
