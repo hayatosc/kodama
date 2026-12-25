@@ -584,8 +584,10 @@ export const importWorkspaceDmArtifact = command(
     attempt(() => service().importWorkspaceDmArtifact(workspaceId, request)),
 )
 
-export const agentArtifacts = query(v.object({ agentId: AgentId }), async ({ agentId }) =>
-  attempt(() => service().listArtifacts(agentId)),
+export const agentArtifacts = query(
+  v.object({ agentId: AgentId, cursor: v.optional(v.string()) }),
+  async ({ agentId, cursor }) =>
+    attempt(() => service().listArtifacts(agentId, cursor === undefined ? {} : { cursor })),
 )
 
 export const workspaceWorks = query(

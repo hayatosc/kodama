@@ -15,7 +15,7 @@
     uploadWorkspaceFile,
   } from '../api/workspace.remote.js'
   import WorkspaceFilePreview from './WorkspaceFilePreview.svelte'
-  import type { AgentSummary, WorkspaceFileView } from '@kodama/agents/protocol'
+  import type { AgentSummary, ArtifactMetadata, WorkspaceFileView } from '@kodama/agents/protocol'
 
   let {
     workspaceId,
@@ -62,10 +62,29 @@
   const visibleFiles = $derived(expanded ? files : files.slice(0, 3))
   const selected = $derived(files.find((file) => file.fileId === selectedId))
   const missing = $derived(selectedId !== undefined && selected === undefined)
+  let artifactCursor = $state<string | undefined>()
+  let olderArtifacts = $state<ArtifactMetadata[]>([])
   const artifactsQuery = $derived(
-    memberId === '' ? undefined : agentArtifacts({ agentId: memberId }),
+    memberId === ''
+      ? undefined
+      : agentArtifacts({
+          agentId: memberId,
+          ...(artifactCursor === undefined ? {} : { cursor: artifactCursor }),
+        }),
   )
-  const artifacts = $derived(artifactsQuery?.current ?? [])
+  const artifacts = $derived([
+    ...olderArtifacts,
+    ...(artifactsQuery?.current ?? []).filter(
+      (artifact) => !olderArtifacts.some((old) => old.artifactId === artifact.artifactId),
+    ),
+  ])
+  function loadMoreArtifacts(): void {
+    const current = artifactsQuery?.current ?? []
+    const last = current.at(-1)
+    if (last === undefined) return
+    olderArtifacts = [...olderArtifacts, ...current]
+    artifactCursor = last.artifactId
+  }
   const activeMembers = $derived(
     members.filter((member) => {
       const agent = agents.find((item) => item.agentId === member.agentId)
@@ -355,6 +374,8 @@
         onchange={(event) => {
           memberId = event.currentTarget.value
           artifactId = ''
+          artifactCursor = undefined
+          olderArtifacts = []
         }}
       >
         <option value="">メンバーを選択</option>
@@ -377,6 +398,9 @@
             </option>
           {/each}
         </select>
+        {#if artifactsQuery?.current && artifactsQuery.current.length >= 50}
+          <Button size="sm" variant="ghost" onclick={loadMoreArtifacts}>もっと見る</Button>
+        {/if}
       {/if}
       <div class="flex gap-2">
         <Button size="sm" disabled={busy || artifactId === ''} onclick={() => void importDm()}>
