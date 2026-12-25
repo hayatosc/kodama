@@ -109,13 +109,6 @@ async function validatedCandidates(
     if (view === undefined || view.status !== 'active') {
       throw new TypeError(`handoff_destination_unavailable: ${id}`)
     }
-    if (
-      !view.members.some(
-        (member) => member.status === 'active' && member.participation !== 'mentioned',
-      )
-    ) {
-      throw new TypeError(`handoff_destination_unavailable: ${id}`)
-    }
   }
   return unique
 }
@@ -174,14 +167,30 @@ async function validateRecord(call: ManagementCall, record: HandoffRecord): Prom
       ),
     }
   }
-  if (record.selectedWorkspaceId !== undefined) {
-    if (!record.candidateWorkspaceIds.includes(record.selectedWorkspaceId)) {
+  const destinationId =
+    record.selectedWorkspaceId !== undefined
+      ? record.selectedWorkspaceId
+      : record.candidateWorkspaceIds.length === 1
+        ? record.candidateWorkspaceIds[0]
+        : undefined
+  if (destinationId !== undefined) {
+    if (!record.candidateWorkspaceIds.includes(destinationId)) {
       throw new TypeError('handoff_destination_required')
     }
-    await validatedCandidates(call, [record.selectedWorkspaceId])
-  } else if (record.candidateWorkspaceIds.length === 1) {
-    await validatedCandidates(call, record.candidateWorkspaceIds)
-  } else {
+    await validatedCandidates(call, [destinationId])
+    if (record.action !== 'open') {
+      const view = await getWorkspace(call, destinationId).catch(() => undefined)
+      if (
+        view === undefined ||
+        view.status !== 'active' ||
+        !view.members.some(
+          (member) => member.status === 'active' && member.participation !== 'mentioned',
+        )
+      ) {
+        throw new TypeError(`handoff_destination_unavailable: ${destinationId}`)
+      }
+    }
+  } else if (record.candidateWorkspaceIds.length !== 1) {
     throw new TypeError('handoff_destination_required')
   }
   return record

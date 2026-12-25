@@ -60,6 +60,56 @@ describe('workspace handoff service', () => {
     )
   }
 
+  it('rejects a send destination that requires mentions but allows open and reselection', async () => {
+    const mentioned = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '言及必須ルーム',
+      instructions: 'メンション必須',
+      memberIds: [other],
+    })
+    await exports.default.setWorkspaceMemberParticipation(mentioned.workspaceId, {
+      requestId: uuidv7(),
+      agentId: other,
+      participation: 'mentioned',
+    })
+    const opened = await propose(uuidv7(), {
+      action: 'open',
+      requestText: 'ルームを開く',
+      workspaceIds: [mentioned.workspaceId],
+      selectedWorkspaceId: mentioned.workspaceId,
+    })
+    const openResult = await exports.default.confirmHandoff(opened.handoffKey, {
+      expectedRevision: opened.revision,
+    })
+    expect(openResult.state).toBe('opened')
+    const proposal = await propose(uuidv7(), {
+      action: 'send',
+      requestText: 'メンションなしで届くか',
+      workspaceIds: [mentioned.workspaceId, destinationId],
+      selectedWorkspaceId: mentioned.workspaceId,
+    })
+    await expect(
+      Promise.resolve(
+        exports.default.confirmHandoff(proposal.handoffKey, {
+          expectedRevision: proposal.revision,
+        }),
+      ),
+    ).rejects.toThrow('handoff_destination_unavailable')
+    const failed = await getHandoff(management, proposal.handoffKey)
+    expect(failed?.state).toBe('proposed')
+    const updated = await exports.default.updateHandoff(proposal.handoffKey, {
+      expectedRevision: proposal.revision,
+      selectedWorkspaceId: destinationId,
+    })
+    const sent = await exports.default.confirmHandoff(proposal.handoffKey, {
+      expectedRevision: updated.revision,
+    })
+    expect(sent.state).toBe('sent')
+    expect(sent.resultWorkspaceId).toBe(destinationId)
+    const timeline = await exports.default.workspaceTimeline(mentioned.workspaceId, {})
+    expect(timeline.messages).toHaveLength(0)
+  })
+
   it('requires explicit directive for tool confirmation and sends only minimal request text', async () => {
     const requestId = uuidv7()
     const proposal = await propose(requestId, {
