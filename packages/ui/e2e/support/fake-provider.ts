@@ -548,6 +548,21 @@ function naturalHandoffEmission(
     }
   }
   if (
+    text.includes('候補の部屋に比較依頼を送って') &&
+    state.handoffWorkspaceId !== undefined &&
+    state.handoffSecondWorkspaceId !== undefined
+  ) {
+    return {
+      name: 'propose_handoff',
+      args: {
+        action: 'send',
+        requestText: '候補の部屋への比較依頼',
+        summary: '候補の部屋への送信確認',
+        workspaceIds: `${state.handoffWorkspaceId},${state.handoffSecondWorkspaceId}`,
+      },
+    }
+  }
+  if (
     text.includes('比較できる部屋をいくつか見せて') &&
     state.handoffWorkspaceId !== undefined &&
     state.handoffSecondWorkspaceId !== undefined
