@@ -63,15 +63,6 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
   if (workspace === undefined || workspace.status !== 'active') {
     throw new TypeError('workspace_unavailable')
   }
-  if (inputIds.length > 0) {
-    try {
-      await call.env.AGENTS.getByName(
-        workspaceObjectName(input.workspaceId),
-      ).workspaceResolveWorkInputs(inputIds)
-    } catch {
-      throw new TypeError('work_inputs_unavailable')
-    }
-  }
   if (
     assignee === undefined ||
     assignee.kind !== 'working' ||
@@ -97,6 +88,15 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
       throw new Error('work_conflict')
     }
     return startExisting(call, input.assigneeAgentId, existing.workId)
+  }
+  if (inputIds.length > 0) {
+    try {
+      await call.env.AGENTS.getByName(
+        workspaceObjectName(input.workspaceId),
+      ).workspaceResolveWorkInputs(inputIds)
+    } catch {
+      throw new TypeError('work_inputs_unavailable')
+    }
   }
   const workId = uuidv7(call.now)
   const created = await insertWork(call.db, {

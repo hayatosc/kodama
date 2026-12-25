@@ -172,6 +172,7 @@ describe('workspace files repository columns', () => {
         size: 12,
         storageKey: 'workspace-files/ws-1/file-1',
         state: 'ready' as const,
+        everReady: true,
         createdAt: now,
         updatedAt: now,
         expiresAt: now + 1000,
