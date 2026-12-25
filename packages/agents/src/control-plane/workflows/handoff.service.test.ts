@@ -82,10 +82,16 @@ describe('workspace handoff service', () => {
       expectedRevision: opened.revision,
     })
     expect(openResult.state).toBe('opened')
+    const safeDestination = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '再選択先ルーム',
+      instructions: '再選択テスト専用',
+      memberIds: [other],
+    })
     const proposal = await propose(uuidv7(), {
       action: 'send',
       requestText: 'メンションなしで届くか',
-      workspaceIds: [mentioned.workspaceId, destinationId],
+      workspaceIds: [mentioned.workspaceId, safeDestination.workspaceId],
       selectedWorkspaceId: mentioned.workspaceId,
     })
     await expect(
@@ -99,13 +105,13 @@ describe('workspace handoff service', () => {
     expect(failed?.state).toBe('proposed')
     const updated = await exports.default.updateHandoff(proposal.handoffKey, {
       expectedRevision: proposal.revision,
-      selectedWorkspaceId: destinationId,
+      selectedWorkspaceId: safeDestination.workspaceId,
     })
     const sent = await exports.default.confirmHandoff(proposal.handoffKey, {
       expectedRevision: updated.revision,
     })
     expect(sent.state).toBe('sent')
-    expect(sent.resultWorkspaceId).toBe(destinationId)
+    expect(sent.resultWorkspaceId).toBe(safeDestination.workspaceId)
     const timeline = await exports.default.workspaceTimeline(mentioned.workspaceId, {})
     expect(timeline.messages).toHaveLength(0)
   })
