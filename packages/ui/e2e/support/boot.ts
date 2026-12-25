@@ -31,7 +31,14 @@ export async function namedComposerVisible(page: Page): Promise<boolean> {
   )
 }
 
+export async function waitHydrated(page: Page): Promise<void> {
+  await expect(page.locator('link[rel="stylesheet"][media="all"]')).toBeAttached({
+    timeout: 60_000,
+  })
+}
+
 export async function waitTranscriptLoaded(page: Page): Promise<void> {
+  await waitHydrated(page)
   await expect(page.locator('[data-slot="transcript"][data-loaded="true"]')).toBeAttached({
     timeout: 60_000,
   })
@@ -43,6 +50,7 @@ export async function gotoEmptyState(page: Page): Promise<void> {
   await expect(
     page.getByText('プロバイダーを接続すると、最初のエージェントを作成できます。'),
   ).toBeVisible()
+  await waitHydrated(page)
 }
 
 export async function registerCredential(page: Page, secret: string): Promise<void> {
@@ -69,6 +77,7 @@ export async function registerCredential(page: Page, secret: string): Promise<vo
   await expect(page.getByRole('dialog')).toBeHidden()
   await page.reload()
   await expect(page.getByText('エージェントはまだいません')).toBeVisible({ timeout: 120_000 })
+  await waitHydrated(page)
   await page.getByRole('button', { name: '認証情報を登録' }).click()
   await openOpenaiDetail()
   await expect(page.getByRole('button', { name: /検索用モデル/ })).toContainText(name)
@@ -112,6 +121,7 @@ export async function ensureWorkspace(page: Page, secret: string): Promise<void>
       { timeout: 180_000, intervals: [1_000] },
     )
     .toBe(true)
+  await waitHydrated(page)
   if (state === 'empty') {
     await registerCredential(page, secret)
     await createFirstAgent(page)
