@@ -868,7 +868,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}\\?message=`), {
       timeout: 60_000,
     })
-    await waitTranscriptLoaded(page)
+    await expect(page.getByText(editedText).first()).toBeInViewport({ timeout: 60_000 })
     await expect(page.getByRole('button', { name: '最新へ' })).toHaveCount(0)
     await page.goto('/')
     await waitTranscriptLoaded(page)
