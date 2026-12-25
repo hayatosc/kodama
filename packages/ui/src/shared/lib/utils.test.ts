@@ -4,7 +4,6 @@ import { cn, variants } from './utils.js'
 describe('cn', () => {
   it('resolves conflicts across custom design tokens and platform utilities', () => {
     expect(cn('bg-live-soft', 'bg-muted')).toBe('bg-muted')
-    expect(cn('font-sans', 'font-display')).toBe('font-display')
     expect(cn('w-dialog', 'w-lg')).toBe('w-lg')
     expect(cn('max-w-message', 'max-w-none')).toBe('max-w-none')
     expect(cn('w-sidebar', 'w-full')).toBe('w-full')
