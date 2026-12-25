@@ -418,12 +418,16 @@ test.describe.serial('Workspace acceptance', () => {
         timeout: 60_000,
       })
       await page.getByRole('button', { name: 'このラウンドの返信を停止' }).click()
-      await expect(page.getByText('research の返信を停止しました。')).toBeVisible({
-        timeout: 60_000,
-      })
-      await expect(page.getByText('reviewer の返信を停止しました。')).toBeVisible({
-        timeout: 60_000,
-      })
+      const roundStopMessage = page
+        .locator('li[data-message-id]')
+        .filter({ has: page.getByText('ラウンド停止テストです。', { exact: true }) })
+      await expect(roundStopMessage).toHaveCount(1)
+      await expect(
+        roundStopMessage.getByText('research の返信を停止しました。', { exact: true }),
+      ).toBeVisible({ timeout: 60_000 })
+      await expect(
+        roundStopMessage.getByText('reviewer の返信を停止しました。', { exact: true }),
+      ).toBeVisible({ timeout: 60_000 })
       await fakeControl({ hold: false })
       await waitIdle(page)
       await expect(page.getByText(/調査担当です。ラウンド停止テストです。/)).toHaveCount(0)
@@ -440,9 +444,13 @@ test.describe.serial('Workspace acceptance', () => {
       await sendMessage(page, '停止テストです。', 'research')
       await expect(page.getByText('research が返信中…')).toBeVisible({ timeout: 60_000 })
       await page.getByRole('button', { name: 'research の返信を停止' }).click()
-      await expect(page.getByText('research の返信を停止しました。')).toBeVisible({
-        timeout: 60_000,
-      })
+      const stopMessage = page
+        .locator('li[data-message-id]')
+        .filter({ has: page.getByText('停止テストです。', { exact: true }) })
+      await expect(stopMessage).toHaveCount(1)
+      await expect(
+        stopMessage.getByText('research の返信を停止しました。', { exact: true }),
+      ).toBeVisible({ timeout: 60_000 })
       await fakeControl({ hold: false })
       await waitIdle(page)
       await expect(page.getByText(/調査担当です。停止テストです。/)).toHaveCount(0)
