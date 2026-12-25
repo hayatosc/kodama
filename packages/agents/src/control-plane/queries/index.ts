@@ -26,6 +26,7 @@ import updateWorkReport from './update_work_report.sql'
 import updateWorkStatus from './update_work_status.sql'
 import updateWorkSubmission from './update_work_submission.sql'
 import getWorkByRequest from './get_work_by_request.sql'
+import getWorksByIds from './get_works_by_ids.sql'
 import getWork from './get_work.sql'
 import getWorkOperation from './get_work_operation.sql'
 import listPendingWorkOperations from './list_pending_work_operations.sql'
@@ -137,6 +138,7 @@ export const queries = {
   updateWorkReport,
   updateWorkSubmission,
   getWorkByRequest,
+  getWorksByIds,
   getWork,
   insertWork,
   finishWorkOperation,

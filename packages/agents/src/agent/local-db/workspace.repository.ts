@@ -177,7 +177,7 @@ function projectionStats(db: LocalDb): {
   )
 }
 
-function bumpRevision(db: LocalDb): void {
+export function bumpRevision(db: LocalDb): void {
   queries.bumpWorkspaceRevision.runSync(db.sql)
 }
 
@@ -1474,8 +1474,8 @@ export function workspacePrimaryMessageId(db: LocalDb, messageId: string): strin
   )
 }
 
-export function upsertWorkspaceWorkLink(db: LocalDb, link: WorkspaceWorkLink): void {
-  queries.upsertWorkspaceWorkLink.runSync(db.sql, {
+export function upsertWorkspaceWorkLink(db: LocalDb, link: WorkspaceWorkLink): boolean {
+  const row = queries.upsertWorkspaceWorkLink.runSync(db.sql, {
     workId: link.workId,
     workspaceId: link.workspaceId,
     assigneeAgentId: link.assigneeAgentId,
@@ -1485,6 +1485,7 @@ export function upsertWorkspaceWorkLink(db: LocalDb, link: WorkspaceWorkLink): v
     revision: link.revision,
     updatedAt: link.updatedAt,
   })
+  return row !== null
 }
 
 export function listWorkspaceWorkLinks(db: LocalDb, workspaceId: string): WorkspaceWorkLink[] {

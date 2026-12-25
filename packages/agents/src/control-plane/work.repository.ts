@@ -1,7 +1,9 @@
 import { parseEnum, prepareQuery } from '../lib/reylo.ts'
 import type { ManagementDb } from './db.ts'
-import type { WorkStatus, WorkView } from '../protocol.ts'
+import type { WorkReportState, WorkStatus, WorkView } from '../protocol.ts'
 import { queries } from './queries/index.ts'
+
+const WORK_REPORT_STATES = ['none', 'pending', 'published', 'retryable', 'rejected'] as const
 
 const WORK_STATUSES = [
   'queued',
@@ -279,4 +281,55 @@ export async function saveWorkSubmission(
     updatedAt: now,
   }).run()
   return result.meta.changes === 1
+}
+
+export interface WorkMetadata {
+  workId: string
+  workspaceId: string
+  sourceAgentId: string
+  sourceMessageId: string
+  sourceRequestId: string
+  assigneeAgentId: string
+  title: string
+  workspaceRevision: number
+  memberGeneration: number
+  status: WorkStatus
+  submissionId?: number
+  error?: string
+  reportState?: WorkReportState
+  reportMessageId?: string
+  reportError?: string
+  revision: number
+  createdAt: number
+  updatedAt: number
+}
+
+export async function getWorksByIds(
+  db: ManagementDb,
+  workIds: readonly string[],
+): Promise<WorkMetadata[]> {
+  if (workIds.length === 0) return []
+  const rows = await queries.getWorksByIds.run(db, { workIdsJson: JSON.stringify(workIds) })
+  return rows.map((row) => ({
+    workId: row.workId,
+    workspaceId: row.workspaceId,
+    sourceAgentId: row.sourceAgentId,
+    sourceMessageId: row.sourceMessageId,
+    sourceRequestId: row.sourceRequestId,
+    assigneeAgentId: row.assigneeAgentId,
+    title: row.title,
+    workspaceRevision: row.workspaceRevision,
+    memberGeneration: row.memberGeneration,
+    status: parseEnum(WORK_STATUSES, row.status, 'work status'),
+    ...(row.submissionId === null ? {} : { submissionId: row.submissionId }),
+    ...(row.error === null ? {} : { error: row.error }),
+    ...(row.reportState === null
+      ? {}
+      : { reportState: parseEnum(WORK_REPORT_STATES, row.reportState, 'work report state') }),
+    ...(row.reportMessageId === null ? {} : { reportMessageId: row.reportMessageId }),
+    ...(row.reportError === null ? {} : { reportError: row.reportError }),
+    revision: row.revision,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }))
 }

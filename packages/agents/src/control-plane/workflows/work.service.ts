@@ -2,7 +2,6 @@ import { findAgentById, listRegistryAgentsByIds } from '../registry.repository.t
 import { findWorkspaceById } from '../workspace.repository.ts'
 import { getWork, getWorkByRequest, insertWork, type WorkRecord } from '../work.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import { parseEnum } from '../../lib/reylo.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
 import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
@@ -18,7 +17,7 @@ import type {
   WorkView,
 } from '../../protocol.ts'
 import type { ManagementCall } from './agents.service.ts'
-import { safeWorkProgress } from './work-progress.ts'
+import { safeWorkProgress, workspaceWorkSummaries } from './work-progress.ts'
 
 async function workspaceSource(call: ManagementCall, workspaceId: string, messageId: string) {
   return call.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceWorkSource({
@@ -129,17 +128,21 @@ export async function readWork(
   call: ManagementCall,
   workspaceId: string,
   workId: string,
-): Promise<WorkView> {
+): Promise<WorkRecord> {
   const row = await getWork(call.db, workId)
   if (row === undefined || row.workspaceId !== workspaceId) {
     throw new TypeError(`Unknown work: ${workId}`)
   }
   const source = await workspaceSource(call, workspaceId, row.sourceMessageId)
+  const agent = await findAgentById(call.db, row.assigneeAgentId)
   if (
     source === undefined ||
     source.status !== 'active' ||
     !source.memberIds.includes(row.assigneeAgentId) ||
-    (source.memberGenerations[row.assigneeAgentId] ?? 1) !== row.memberGeneration
+    (source.memberGenerations[row.assigneeAgentId] ?? 1) !== row.memberGeneration ||
+    agent === undefined ||
+    agent.kind !== 'working' ||
+    agent.status !== 'active'
   ) {
     throw new TypeError(`Unknown work: ${workId}`)
   }
@@ -166,42 +169,13 @@ export async function listWorks(
   const visible = new Set(
     agents
       .filter((agent) => agent.kind === 'working' && agent.status === 'active')
-      .map((a) => a.agentId),
+      .map((agent) => agent.agentId),
   )
-  const summaries = await Promise.all(
-    links
-      .filter((link) => visible.has(link.assigneeAgentId))
-      .map(async (link) => {
-        const work = await getWork(call.db, link.workId)
-        if (work === undefined || work.workspaceId !== workspaceId) return undefined
-        return {
-          workId: link.workId,
-          workspaceId: link.workspaceId,
-          assigneeAgentId: link.assigneeAgentId,
-          title: link.title,
-          sourceMessageId: work.sourceMessageId,
-          ...(work.reportState === undefined ? {} : { reportState: work.reportState }),
-          ...(work.reportMessageId === undefined ? {} : { reportMessageId: work.reportMessageId }),
-          status: parseEnum(
-            [
-              'queued',
-              'running',
-              'waiting_input',
-              'waiting_approval',
-              'paused',
-              'completed',
-              'failed',
-              'cancelled',
-            ] as const,
-            link.status,
-            'work status',
-          ),
-          revision: link.revision,
-          updatedAt: link.updatedAt,
-        }
-      }),
+  return workspaceWorkSummaries(
+    call.db,
+    links.filter((link) => visible.has(link.assigneeAgentId)),
+    workspaceId,
   )
-  return summaries.filter((item) => item !== undefined)
 }
 
 export async function workProgress(
@@ -213,8 +187,7 @@ export async function workProgress(
   const object = await workObject(call, workspaceId, workId)
   const calls = await object.workDeferredCalls(workId)
   const history = await object.workHistory(workId)
-  const row = await getWork(call.db, workId)
-  if (row === undefined) throw new TypeError(`Unknown work: ${workId}`)
+  const row = await readWork(call, workspaceId, workId)
   return safeWorkProgress(row, calls, history)
 }
 

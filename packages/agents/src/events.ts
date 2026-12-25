@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { WORK_STATUSES } from './protocol.ts'
 import type { AgentEvent, AgentSendEvent, WorkspaceStreamEvent } from './protocol.ts'
 export {
   attachedInput,
@@ -295,6 +296,7 @@ const WorkspaceTurn = v.looseObject({
   declined: v.optional(v.boolean()),
   createdAt: v.number(),
 })
+
 const WorkspaceStreamEventSchema = v.variant('type', [
   v.looseObject({ type: v.literal('list'), workspaces: v.array(WorkspaceSummary) }),
   v.looseObject({
@@ -331,6 +333,12 @@ const WorkspaceStreamEventSchema = v.variant('type', [
     active: v.boolean(),
   }),
   v.looseObject({ type: v.literal('read'), workspaceId: v.string(), readPosition: v.number() }),
+  v.looseObject({
+    type: v.literal('work'),
+    workspaceId: v.string(),
+    workId: v.string(),
+    revision: v.number(),
+  }),
 ])
 
 export function isWorkspaceStreamEvent(value: unknown): value is WorkspaceStreamEvent {

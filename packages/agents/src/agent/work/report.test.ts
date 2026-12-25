@@ -63,6 +63,20 @@ describe('work reports', () => {
     const progress = await exports.default.workProgress(workspace.workspaceId, work.workId)
     expect(progress.reportState).toBe('published')
     expect(progress.reportMessageId).toBe(published?.reportMessageId)
+    expect(progress.retryable).toBe(false)
+    expect(
+      progress.history.some((item) => item.role === 'user' && item.text === 'レポートを依頼'),
+    ).toBe(true)
+    expect(
+      progress.history.some(
+        (item) => item.role === 'assistant' && item.text.includes('最終レポート本文'),
+      ),
+    ).toBe(true)
+    expect(
+      progress.history.some(
+        (item) => item.text.startsWith('Work:') || item.text.includes('[Operator approved'),
+      ),
+    ).toBe(false)
     expect(reports[0]?.workId).toBe(work.workId)
     await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: `work-report-${work.workId}`,

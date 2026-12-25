@@ -26,6 +26,7 @@ import {
 } from '../workspace.repository.ts'
 import { listRegistryAgentsByIds } from '../registry.repository.ts'
 import type { ManagementDb } from '../db.ts'
+import { workspaceWorkSummaries } from './work-progress.ts'
 import { LARGE_TOOL_OUTPUT_BYTES } from '../../lib/tool-output.ts'
 
 export interface WorkspaceDiscoveryEnv {
@@ -302,26 +303,7 @@ async function safeWorks(
   db: ManagementDb,
   workspaceId: string,
 ): Promise<WorkspaceWorkSummary[]> {
-  const links = (await stub.workspaceWorks()).filter((link) => link.workspaceId === workspaceId)
-  const rows = await Promise.all(
-    links.map(async (link) => {
-      const work = await getWork(db, link.workId)
-      if (work === undefined || work.workspaceId !== workspaceId) return undefined
-      return {
-        workId: work.workId,
-        workspaceId: work.workspaceId,
-        assigneeAgentId: work.assigneeAgentId,
-        title: work.title,
-        status: work.status,
-        sourceMessageId: work.sourceMessageId,
-        ...(work.reportState === undefined ? {} : { reportState: work.reportState }),
-        ...(work.reportMessageId === undefined ? {} : { reportMessageId: work.reportMessageId }),
-        revision: link.revision,
-        updatedAt: link.updatedAt,
-      }
-    }),
-  )
-  return rows.filter((row) => row !== undefined)
+  return workspaceWorkSummaries(db, await stub.workspaceWorks(), workspaceId)
 }
 
 export async function workspaceOverview(
@@ -369,6 +351,12 @@ export async function workspaceOverview(
     decisions = []
     decisionsOk = false
   }
+  let works: WorkspaceWorkSummary[] = []
+  try {
+    works = await safeWorks(stub, db, workspaceId)
+  } catch {
+    works = []
+  }
   return {
     available: true,
     workspaceId: view.workspaceId,
@@ -383,6 +371,7 @@ export async function workspaceOverview(
     link: workspaceLink(view.workspaceId),
     recentTopics: topics,
     decisions,
+    works,
     freshness: historyOk && decisionsOk ? rowFreshness(row, state) : 'stale',
   }
 }

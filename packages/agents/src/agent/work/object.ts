@@ -725,15 +725,24 @@ export class WorkObject extends Agent {
   }
 
   async workHistory(workId: string): Promise<{ role: 'user' | 'assistant'; text: string }[]> {
-    await this.#memberWork(workId)
-    const page = await this.recentEntries(30)
-    return page.entries
-      .filter(
-        (entry): entry is { id: number; role: 'user' | 'assistant'; text: string } =>
-          (entry.role === 'user' || entry.role === 'assistant') && entry.text.trim().length > 0,
-      )
-      .slice(-20)
-      .map((entry) => ({ role: entry.role, text: entry.text.slice(0, 2000) }))
+    const work = await this.#memberWork(workId)
+    const entries = await this.recentWorkEntries(60)
+    const history: { role: 'user' | 'assistant'; text: string }[] = []
+    if (work.sourceContent.trim().length > 0) {
+      history.push({ role: 'user', text: work.sourceContent.slice(0, 2000) })
+    }
+    for (const entry of entries) {
+      if (entry.text.trim().length === 0) continue
+      if (entry.role === 'assistant') {
+        history.push({ role: 'assistant', text: entry.text.slice(0, 2000) })
+        continue
+      }
+      if (entry.role !== 'user') continue
+      if (entry.kind !== 'kodama.operator-message') continue
+      if (entry.operation !== 'followUp' && entry.operation !== 'steer') continue
+      history.push({ role: 'user', text: entry.text.slice(0, 2000) })
+    }
+    return history.slice(-20)
   }
 
   async workDeferredCalls(workId: string) {

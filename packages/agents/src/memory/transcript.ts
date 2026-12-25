@@ -136,6 +136,45 @@ export async function readEntries(
   }
 }
 
+export interface WorkEntryText {
+  role: 'user' | 'assistant'
+  text: string
+  kind: string
+  operation?: string
+}
+
+export async function readWorkEntries(
+  sources: EntrySources,
+  request: { after: number; limit: number },
+): Promise<WorkEntryText[]> {
+  const limit = Math.min(Math.max(1, request.limit), PAGE_LIMIT)
+  const first = request.after + 1
+  if (!isEntryId(first)) throw new TypeError('after must be an entry ID')
+  const harness = await sources.harness()
+  const page = await harness.commit(
+    (tx) =>
+      tx.scanEntries(
+        { conversationId: ROOT_CONVERSATION_ID, minEntryId: first, order: 'ascending' },
+        limit,
+      ),
+    context,
+  )
+  return page.items.flatMap((entry) => {
+    const text = entryText(entry)
+    if (text === undefined || (text.role !== 'user' && text.role !== 'assistant')) return []
+    return [
+      {
+        role: text.role,
+        text: text.text,
+        kind: entry.kind,
+        ...(isRecord(entry.data) && typeof entry.data.operation === 'string'
+          ? { operation: entry.data.operation }
+          : {}),
+      },
+    ]
+  })
+}
+
 async function readArchived(
   sources: EntrySources,
   after: number,

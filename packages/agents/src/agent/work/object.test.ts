@@ -1392,6 +1392,16 @@ describe('independent work runtime', () => {
       expect(bodies.some((body) => body.includes('割り込みその1'))).toBe(true)
       expect(bodies.some((body) => body.includes('並行追記2'))).toBe(true)
       expect(bodies.some((body) => body.includes('並行追記3'))).toBe(true)
+      const historyProgress = await exports.default.workProgress(workspace.workspaceId, workId)
+      expect(
+        historyProgress.history.some((item) => item.role === 'user' && item.text === '追記その1'),
+      ).toBe(true)
+      expect(historyProgress.history.some((item) => item.text === '割り込みその1')).toBe(true)
+      expect(
+        historyProgress.history.every(
+          (item) => !item.text.startsWith('Work:') && !item.text.startsWith('[Operator'),
+        ),
+      ).toBe(true)
     } finally {
       release()
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)

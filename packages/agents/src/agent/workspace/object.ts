@@ -1374,7 +1374,25 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (state === undefined || link.workspaceId !== state.workspaceId) {
       throw new Error('workspace_work_link_mismatch')
     }
-    upsertWorkspaceWorkLink(db, link)
+    if (!upsertWorkspaceWorkLink(db, link)) return
+    const next = workspaceState(db)
+    if (
+      next === undefined ||
+      next.status !== 'active' ||
+      !next.memberIds.includes(link.assigneeAgentId) ||
+      (next.memberGenerations[link.assigneeAgentId] ?? 1) !== link.memberGeneration
+    ) {
+      return
+    }
+    this.#publish(
+      {
+        type: 'work',
+        workspaceId: next.workspaceId,
+        workId: link.workId,
+        revision: link.revision,
+      },
+      { detailOnly: true },
+    )
   }
 
   async workspaceWorks(): Promise<WorkspaceWorkLink[]> {

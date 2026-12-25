@@ -167,7 +167,8 @@ import {
   ScheduledTaskQuerySchema,
   ExtensionPageSchema,
 } from '../validation.ts'
-import { latestEntryId, readEntries } from '../memory/transcript.ts'
+import { latestEntryId, readEntries, readWorkEntries } from '../memory/transcript.ts'
+import type { WorkEntryText } from '../memory/transcript.ts'
 import type { EntryPage } from '../memory/transcript.ts'
 import type { ConfigStore } from '../control-plane/config.ts'
 import { pruneSlice, refuseWhenFull, schedulePruneIfNeeded } from './runtime/pruning.ts'
@@ -1642,6 +1643,24 @@ export class Agent extends DurableObject<AgentEnv> {
     if (latest === undefined) return { entries: [], through: 0, end: true }
     const after = Math.max(0, latest - bounded)
     return this.onReadEntries({ after, limit: bounded })
+  }
+
+  async recentWorkEntries(limit: number): Promise<WorkEntryText[]> {
+    this.#refuseAfterPurge()
+    const bounded = Math.min(Math.max(Math.trunc(limit), 1), 100)
+    const latest = await latestEntryId(await this.#harness)
+    if (latest === undefined) return []
+    const after = Math.max(0, latest - bounded)
+    return readWorkEntries(
+      {
+        agentId: this.#agentId(),
+        harness: () => this.#harness,
+        local: () => this.#local,
+        db: memoryDb(this.env.MEMORY_DB),
+        archive: this.env.ARCHIVE,
+      },
+      { after, limit: bounded },
+    )
   }
 
   async notifications(query: NotificationQuery = {}): Promise<NotificationPage> {

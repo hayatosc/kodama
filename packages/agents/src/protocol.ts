@@ -582,6 +582,8 @@ export type WorkspaceStreamEvent =
       turns: WorkspaceTurnView[]
       routingMessageIds?: string[]
       readPosition: number
+      works?: WorkspaceWorkSummary[]
+      projectRevision?: number
     }
   | { type: 'summary'; workspaceId: string; workspace: WorkspaceSummary }
   | { type: 'message'; workspaceId: string; message: WorkspaceMessageView }
@@ -590,6 +592,7 @@ export type WorkspaceStreamEvent =
   | { type: 'turn_reset'; workspaceId: string; turnId: string }
   | { type: 'route'; workspaceId: string; messageId: string; active: boolean }
   | { type: 'read'; workspaceId: string; readPosition: number }
+  | { type: 'work'; workspaceId: string; workId: string; revision: number }
 
 export interface AgentPresetSummary {
   id: string
@@ -1277,6 +1280,17 @@ export interface WorkStartRequest {
   allowedTools?: string[]
 }
 
+export const WORK_STATUSES = [
+  'queued',
+  'running',
+  'waiting_input',
+  'waiting_approval',
+  'paused',
+  'completed',
+  'failed',
+  'cancelled',
+] as const
+
 export interface WorkspaceWorkSummary {
   workId: string
   workspaceId: string
@@ -1288,20 +1302,26 @@ export interface WorkspaceWorkSummary {
   reportMessageId?: string
   revision: number
   updatedAt: number
+  link?: string
 }
 
 export interface WorkProgressCall {
   approvalId: string
   kind: 'question' | 'approval'
   question?: string
-  choices?: { label: string; detail: string }[]
+  choices?: { index?: number; label: string; detail: string }[]
+  minSelections?: number
+  maxSelections?: number
   toolName?: string
   reason?: string
+  target?: string
+  expiresAt?: number
 }
 
 export interface WorkProgressView extends WorkView {
   pending: WorkProgressCall[]
   history: { role: 'user' | 'assistant'; text: string }[]
+  retryable?: boolean
 }
 
 export type WorkReportState = 'none' | 'pending' | 'published' | 'retryable' | 'rejected'
