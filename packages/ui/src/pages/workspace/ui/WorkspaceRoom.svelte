@@ -17,7 +17,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { on } from 'svelte/events'
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
@@ -220,35 +220,47 @@
     startRequest = source
     if (!desktop.current) detailsOpen = true
   }
-  const targetMessageId = $derived(page.url.searchParams.get('message') ?? undefined)
+  const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
+
   let deepLinkLoading = false
   let scrolledTarget: string | undefined
 
   async function followMessageLink(): Promise<void> {
     const target = targetMessageId
-    if (
-      target === undefined ||
-      deepLinkLoading ||
-      room.workspace === undefined ||
-      scrolledTarget === target
-    )
+    if (target === undefined) {
+      scrolledTarget = undefined
+      followingLatest = true
       return
+    }
+    if (deepLinkLoading || room.workspace === undefined || scrolledTarget === target) return
     deepLinkLoading = true
+    followingLatest = false
     try {
-      let guard = 0
-      while (!messages.some((message) => message.messageId === target) && guard < 20) {
+      while (!messages.some((message) => message.messageId === target)) {
         const before = messages.length
         await room.loadOlder()
-        guard += 1
         if (messages.length === before) break
+        if (targetMessageId !== target) return
       }
-      if (!messages.some((message) => message.messageId === target)) return
+      if (targetMessageId !== target || !messages.some((message) => message.messageId === target))
+        return
       scrolledTarget = target
       await tick()
+      if (targetMessageId !== target) return
       const element = document.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
       element?.scrollIntoView({ block: 'center' })
+      await tick()
+      if (
+        targetMessageId === target &&
+        scroller !== undefined &&
+        scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1
+      ) {
+        followingLatest = true
+        scroller.scrollTop = scroller.scrollHeight
+      }
     } finally {
       deepLinkLoading = false
+      if (targetMessageId !== target) void followMessageLink()
     }
   }
 
@@ -260,11 +272,14 @@
     }),
     (next) => {
       if (next.workspaceId !== workspaceId) {
-        scrolledTarget = undefined
+        queueMicrotask(() => {
+          scrolledTarget = undefined
+          void followMessageLink()
+        })
         return
       }
       if (next.target !== scrolledTarget) {
-        void followMessageLink()
+        queueMicrotask(() => void followMessageLink())
       }
     },
   )
@@ -574,7 +589,7 @@
   let scrollBox: HTMLDivElement | null = $state(null)
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
-  let followingLatest = $state(true)
+  let followingLatest = $state(untrack(() => targetMessageId === undefined))
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
   const hasAgentProse = $derived(
@@ -609,24 +624,21 @@
     return on(document, 'visibilitychange', update)
   })
 
+  const pendingDeepLink = () => targetMessageId !== undefined && scrolledTarget !== targetMessageId
   const followLatest: Attachment<HTMLElement> = (content) => {
     const viewport = content.parentElement
     if (!viewport) return
     scroller = viewport
-    let following = followingLatest
     let followedTop = 0
-    const setFollowing = (value: boolean) => {
-      following = value
-      if (followingLatest !== value) followingLatest = value
-    }
     const updatePosition = () => {
-      if (!following) return
+      if (!followingLatest || pendingDeepLink()) return
       viewport.scrollTop = viewport.scrollHeight
       followedTop = viewport.scrollTop
     }
     const onscroll = () => {
-      if (following && viewport.scrollTop === followedTop) return
-      setFollowing(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
+      if (pendingDeepLink()) return
+      if (followingLatest && viewport.scrollTop === followedTop) return
+      followingLatest = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
     }
     const observer = new ResizeObserver(updatePosition)
     observer.observe(content)

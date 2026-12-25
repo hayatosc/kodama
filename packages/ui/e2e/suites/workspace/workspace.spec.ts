@@ -898,6 +898,8 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}\\?message=`), {
       timeout: 60_000,
     })
+    await expect(page.getByText(editedText).first()).toBeInViewport({ timeout: 60_000 })
+    await expect(page.getByRole('button', { name: '最新へ' })).toHaveCount(0)
     await page.goto('/')
     await waitTranscriptLoaded(page)
     await sendDm('この比較の続きを新しい部屋で進めたい')
@@ -1114,6 +1116,7 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 60_000,
     })
     await expect(page.getByText('許可する操作: 成果物の作成')).toBeVisible()
+    await expect(page.getByText('対象: work-report.txt')).toBeVisible()
     await expect(page.getByText(/create_artifact/)).toHaveCount(0)
     await expect(page.getByText('理由: 実行前に確認が必要です')).toBeVisible()
     await page.screenshot({ path: shot('work-approval-desktop.png') })

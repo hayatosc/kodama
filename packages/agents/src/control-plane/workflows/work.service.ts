@@ -1,4 +1,4 @@
-import { findAgentById, listRegistryAgentsByIds } from '../registry.repository.ts'
+import { findAgentById } from '../registry.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
 import { getWork, getWorkByRequest, insertWork, type WorkRecord } from '../work.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
@@ -63,15 +63,6 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
   if (workspace === undefined || workspace.status !== 'active') {
     throw new TypeError('workspace_unavailable')
   }
-  if (inputIds.length > 0) {
-    try {
-      await call.env.AGENTS.getByName(
-        workspaceObjectName(input.workspaceId),
-      ).workspaceResolveWorkInputs(inputIds)
-    } catch {
-      throw new TypeError('work_inputs_unavailable')
-    }
-  }
   if (
     assignee === undefined ||
     assignee.kind !== 'working' ||
@@ -97,6 +88,15 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
       throw new Error('work_conflict')
     }
     return startExisting(call, input.assigneeAgentId, existing.workId)
+  }
+  if (inputIds.length > 0) {
+    try {
+      await call.env.AGENTS.getByName(
+        workspaceObjectName(input.workspaceId),
+      ).workspaceResolveWorkInputs(inputIds)
+    } catch {
+      throw new TypeError('work_inputs_unavailable')
+    }
   }
   const workId = uuidv7(call.now)
   const created = await insertWork(call.db, {
@@ -151,7 +151,7 @@ export async function readWork(
     (source.memberGenerations[row.assigneeAgentId] ?? 1) !== row.memberGeneration ||
     agent === undefined ||
     agent.kind !== 'working' ||
-    agent.status !== 'active'
+    (agent.status !== 'active' && agent.status !== 'paused')
   ) {
     throw new TypeError(`Unknown work: ${workId}`)
   }
@@ -173,18 +173,7 @@ export async function listWorks(
   const links = (
     await call.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceWorks()
   ).filter((link) => link.workspaceId === workspaceId)
-  const assignees = [...new Set(links.map((link) => link.assigneeAgentId))]
-  const agents = await listRegistryAgentsByIds(call.db, assignees)
-  const visible = new Set(
-    agents
-      .filter((agent) => agent.kind === 'working' && agent.status === 'active')
-      .map((agent) => agent.agentId),
-  )
-  return workspaceWorkSummaries(
-    call.db,
-    links.filter((link) => visible.has(link.assigneeAgentId)),
-    workspaceId,
-  )
+  return workspaceWorkSummaries(call.db, links, workspaceId)
 }
 
 export async function workProgress(

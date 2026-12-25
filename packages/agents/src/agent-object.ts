@@ -635,6 +635,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceMarkRead(input)
   }
 
+  workspaceInvalidateWork(
+    ...args: Parameters<WorkspaceObject['workspaceInvalidateWork']>
+  ): ReturnType<WorkspaceObject['workspaceInvalidateWork']> {
+    return this.#requireWorkspace().workspaceInvalidateWork(...args)
+  }
+
   workspaceSubscribe(
     ...args: Parameters<WorkspaceObject['workspaceSubscribe']>
   ): ReturnType<WorkspaceObject['workspaceSubscribe']> {

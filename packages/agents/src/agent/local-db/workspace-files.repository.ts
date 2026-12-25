@@ -20,14 +20,16 @@ export interface WorkspaceFileRecord {
   size: number
   storageKey: string
   state: WorkspaceFileState
+  everReady: boolean
   createdAt: number
   updatedAt: number
   expiresAt: number
 }
 
-type WorkspaceFileRow = Omit<WorkspaceFileRecord, 'state' | 'sourceKind'> & {
+type WorkspaceFileRow = Omit<WorkspaceFileRecord, 'state' | 'sourceKind' | 'everReady'> & {
   state: string
   sourceKind: string
+  everReady: number
 }
 
 function parseRow(row: WorkspaceFileRow): WorkspaceFileRecord {
@@ -36,7 +38,7 @@ function parseRow(row: WorkspaceFileRow): WorkspaceFileRecord {
   const sourceKind = WORKSPACE_FILE_SOURCE_KINDS.find((value) => value === row.sourceKind)
   if (sourceKind === undefined)
     throw new TypeError(`Invalid workspace file source: ${row.sourceKind}`)
-  return { ...row, state, sourceKind }
+  return { ...row, state, sourceKind, everReady: row.everReady === 1 }
 }
 
 export function getWorkspaceFile(
@@ -63,7 +65,8 @@ export function getWorkspaceFileByRequest(
 }
 
 export function insertWorkspaceFile(db: LocalDb, record: WorkspaceFileRecord): void {
-  queries.insertWorkspaceFile.runSync(db.sql, record)
+  const { everReady: _everReady, ...params } = record
+  queries.insertWorkspaceFile.runSync(db.sql, params)
 }
 
 export function listWorkspaceFiles(

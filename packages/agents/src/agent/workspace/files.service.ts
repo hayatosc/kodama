@@ -10,7 +10,6 @@ import type { WorkspaceState } from './types.ts'
 import { workspaceState } from '../local-db/workspace.repository.ts'
 import {
   claimWorkspaceFileState,
-  deleteWorkspaceFile,
   getWorkspaceFile,
   insertWorkspaceFile,
   listWorkspaceFileCleanup,
@@ -101,6 +100,7 @@ export async function storeWorkspaceFile(
     size: input.bytes.byteLength,
     storageKey,
     state: 'uploading',
+    everReady: false,
     createdAt: now,
     updatedAt: now,
     expiresAt: now + EXTENSION_RETENTION_MS,
@@ -149,7 +149,7 @@ export async function storeWorkspaceFile(
   } catch (error) {
     try {
       await env.ARCHIVE.delete(storageKey)
-      deleteWorkspaceFile(db, state.workspaceId, record.fileId, Date.now())
+      purgeWorkspaceFile(db, state.workspaceId, record.fileId)
     } catch {
       setWorkspaceFileState(db, state.workspaceId, record.fileId, 'deleting', Date.now())
       await deps.scheduleCleanup(db).catch(async () => {
@@ -184,7 +184,7 @@ export async function cleanupWorkspaceFiles(deps: StoreWorkspaceFileDeps): Promi
       if (row.storageKey.startsWith(workspaceFilePrefix(row.workspaceId))) {
         await deps.env.ARCHIVE.delete(row.storageKey)
       }
-      if (state === 'deleted') {
+      if (state === 'deleted' || !row.everReady) {
         purgeWorkspaceFile(deps.db, row.workspaceId, row.fileId)
       } else {
         setWorkspaceFileState(deps.db, row.workspaceId, row.fileId, 'deleted', Date.now())

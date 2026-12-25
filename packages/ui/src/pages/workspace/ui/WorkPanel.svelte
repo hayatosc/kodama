@@ -349,7 +349,11 @@
         <ArrowLeft class="size-3.5" aria-hidden="true" /> 会話へ戻る
       </Button>
     </div>
-    {#if detail === undefined}
+    {#if detail === undefined && detailQuery?.error}
+      <p class="text-sm text-destructive" role="alert">
+        この作業は表示できません。会話へ戻って状態を確認してください。
+      </p>
+    {:else if detail === undefined}
       <p class="text-sm text-muted-foreground">作業を読み込んでいます…</p>
     {:else}
       <section class="flex flex-col gap-2">
@@ -421,7 +425,11 @@
               再試行
             </Button>
           {/if}
-          {#if detail.status !== 'completed' && detail.status !== 'cancelled'}
+          {#if
+            detail.status !== 'completed' &&
+            detail.status !== 'cancelled' &&
+            detail.status !== 'failed'
+          }
             <Button
               size="sm"
               variant="ghost"
@@ -448,7 +456,9 @@
               <p class="text-xs text-muted-foreground">許可する操作: {toolLabel(call.toolName)}</p>
             {/if}
             {#if call.target && call.target !== call.toolName}
-              <p class="text-xs text-muted-foreground">対象: {call.target}</p>
+              <p class="text-xs text-muted-foreground">
+                対象: {call.target.replace(/^filename:\s*/, '')}
+              </p>
             {/if}
             {#if call.reason}
               <p class="text-xs text-muted-foreground">理由: {approvalReason(call.reason)}</p>

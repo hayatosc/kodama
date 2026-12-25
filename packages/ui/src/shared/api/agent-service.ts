@@ -76,6 +76,7 @@ import type {
   WorkspaceDmImportRequest,
   WorkspaceFileDownload,
   WorkProgressView,
+  WorkView,
   WorkStartRequest,
   WorkFollowUpRequest,
   WorkControlRequest,
@@ -209,42 +210,22 @@ export interface AgentServiceRpc {
   ): Promise<ArtifactMetadata[]>
   listWorks(workspaceId: string): Promise<WorkspaceWorkSummary[]>
   workProgress(workspaceId: string, workId: string): Promise<WorkProgressView>
-  startWork(request: WorkStartRequest): Promise<WorkProgressView>
-  followUpWork(
-    workspaceId: string,
-    workId: string,
-    request: WorkFollowUpRequest,
-  ): Promise<WorkProgressView>
-  pauseWork(
-    workspaceId: string,
-    workId: string,
-    request: WorkControlRequest,
-  ): Promise<WorkProgressView>
-  resumeWork(
-    workspaceId: string,
-    workId: string,
-    request: WorkControlRequest,
-  ): Promise<WorkProgressView>
-  stopWork(
-    workspaceId: string,
-    workId: string,
-    request: WorkControlRequest,
-  ): Promise<WorkProgressView>
-  retryWork(
-    workspaceId: string,
-    workId: string,
-    request: WorkControlRequest,
-  ): Promise<WorkProgressView>
+  startWork(request: WorkStartRequest): Promise<WorkView>
+  followUpWork(workspaceId: string, workId: string, request: WorkFollowUpRequest): Promise<WorkView>
+  pauseWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  resumeWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  stopWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  retryWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
   resolveWorkApproval(
     workspaceId: string,
     workId: string,
     request: WorkApprovalDecisionRequest,
-  ): Promise<WorkProgressView>
+  ): Promise<ResolveDeferredCallResponse>
   answerWork(
     workspaceId: string,
     workId: string,
     request: WorkAnswerRequest,
-  ): Promise<WorkProgressView>
+  ): Promise<ResolveDeferredCallResponse>
 
   seed(): Promise<SeedResult>
   seedProviders(): Promise<string[]>

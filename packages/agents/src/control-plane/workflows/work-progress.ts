@@ -7,7 +7,11 @@ import type { ManagementDb } from '../db.ts'
 import type { WorkspaceWorkSummary } from '../../protocol.ts'
 
 function safeApprovalTarget(call: DeferredCallView): string | undefined {
-  if (call.grantTarget !== undefined && call.grantTarget.trim().length > 0) {
+  if (
+    call.grantTarget !== undefined &&
+    call.grantTarget.trim().length > 0 &&
+    call.grantTarget.trim() !== call.toolName
+  ) {
     return call.grantTarget.trim().slice(0, 500)
   }
   try {
@@ -98,8 +102,9 @@ export async function workspaceWorkSummaries(
     updatedAt: number
   }[],
   workspaceId: string,
+  limit?: number,
 ): Promise<WorkspaceWorkSummary[]> {
-  const bounded = links.filter((link) => link.workspaceId === workspaceId).slice(0, 100)
+  const bounded = links.filter((link) => link.workspaceId === workspaceId)
   const works = await getWorksByIds(
     db,
     bounded.map((link) => link.workId),
@@ -107,9 +112,12 @@ export async function workspaceWorkSummaries(
   const agents = await listRegistryAgentsByIds(db, [
     ...new Set(works.map((work) => work.assigneeAgentId)),
   ])
-  const active = new Set(
+  const working = new Set(
     agents
-      .filter((agent) => agent.kind === 'working' && agent.status === 'active')
+      .filter(
+        (agent) =>
+          agent.kind === 'working' && (agent.status === 'active' || agent.status === 'paused'),
+      )
       .map((agent) => agent.agentId),
   )
   const byId = new Map(works.map((work) => [work.workId, work]))
@@ -121,7 +129,7 @@ export async function workspaceWorkSummaries(
       work.workspaceId !== workspaceId ||
       work.assigneeAgentId !== link.assigneeAgentId ||
       (link.memberGeneration !== undefined && work.memberGeneration !== link.memberGeneration) ||
-      !active.has(work.assigneeAgentId)
+      !working.has(work.assigneeAgentId)
     ) {
       continue
     }
@@ -139,5 +147,19 @@ export async function workspaceWorkSummaries(
       link: `/workspaces/${workspaceId}?work=${work.workId}`,
     })
   }
-  return summaries
+  const priority = [
+    'waiting_input',
+    'waiting_approval',
+    'failed',
+    'running',
+    'queued',
+    'paused',
+    'completed',
+    'cancelled',
+  ]
+  summaries.sort((left, right) => {
+    const delta = priority.indexOf(left.status) - priority.indexOf(right.status)
+    return delta !== 0 ? delta : right.updatedAt - left.updatedAt
+  })
+  return limit === undefined ? summaries : summaries.slice(0, limit)
 }
