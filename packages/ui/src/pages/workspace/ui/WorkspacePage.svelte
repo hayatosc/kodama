@@ -203,7 +203,6 @@
       mainAgentId,
     }),
   )
-  )
   const agentNotFound = $derived(agentRoute.notFound)
   const currentAgentId = $derived(
     routeWorkspaceId !== undefined
