@@ -17,9 +17,7 @@ async function createAgent(page: Page, name: string): Promise<void> {
   await dialog.getByLabel('名前').fill(name)
   await dialog.getByRole('button', { name: '作成', exact: true }).click()
   await expect(dialog).toBeHidden({ timeout: 60_000 })
-  await expect(page.getByRole('link', { name: new RegExp(name) }).first()).toBeVisible({
-    timeout: 60_000,
-  })
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({ timeout: 60_000 })
 }
 
 async function createWorkspace(
@@ -723,7 +721,7 @@ test.describe.serial('Workspace acceptance', () => {
     })
     await waitTranscriptLoaded(page)
     await waitIdle(page)
-    const dmComposer = page.getByRole('textbox', { name: 'Kodamaにメッセージ' })
+    const dmComposer = page.getByRole('textbox', { name: 'researchにメッセージ' })
     await expect(dmComposer).toBeVisible({ timeout: 60_000 })
     await dmComposer.fill('DM の好みを覚えて: レポートは箇条書きで書くこと。')
     await dmComposer.press('Enter')
@@ -873,10 +871,15 @@ test.describe.serial('Workspace acceptance', () => {
       0,
     )
     await sendDm('比較できる部屋をいくつか見せて')
-    const multiCard = page.getByRole('region', { name: 'ワークスペースを開く提案' }).last()
+    const multiCard = page
+      .getByRole('region', { name: 'ワークスペースを開く提案' })
+      .filter({ has: page.getByRole('radio') })
+      .last()
     await expect(multiCard).toBeVisible({ timeout: 60_000 })
+    await expect(multiCard.getByRole('radio')).toHaveCount(2)
     await expect(multiCard.getByRole('button', { name: '開く' })).toBeDisabled()
-    await scrollShot(page, multiCard, shot('multiple-desktop.png'))
+    await multiCard.getByRole('radio').nth(1).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: shot('multiple-desktop.png') })
     await multiCard.getByRole('radio').nth(1).check()
     await expect(multiCard.getByRole('button', { name: '開く' })).toBeEnabled()
     await multiCard.getByRole('button', { name: '開く' }).click()
