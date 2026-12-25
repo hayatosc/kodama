@@ -43,8 +43,6 @@ import {
   setWorkspaceFileState,
   deleteWorkspaceFile,
   purgeWorkspaceFile,
-  listWorkspaceFileCleanup,
-  workspaceFileCleanupBounds,
 } from '../local-db/workspace-files.repository.ts'
 import {
   cleanupWorkspaceFiles,
@@ -205,8 +203,6 @@ interface WorkspaceSubscriber {
   detail: boolean
   controller: ReadableStreamDefaultController<Uint8Array>
 }
-
-const WORKSPACE_FILE_UPLOAD_GRACE_MS = 60_000
 
 function workspaceFileView(row: WorkspaceFileRecord): WorkspaceFileView {
   return {
