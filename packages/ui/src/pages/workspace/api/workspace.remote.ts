@@ -545,6 +545,15 @@ export const workspaceFiles = query(
     ),
 )
 
+export const workspaceWorkFiles = query(
+  v.object({
+    workspaceId: WorkspaceId,
+    workId: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
+  }),
+  async ({ workspaceId, workId }) =>
+    attempt(() => service().listWorkspaceWorkFiles(workspaceId, workId)),
+)
+
 export const uploadWorkspaceFile = command(
   v.object({
     workspaceId: WorkspaceId,

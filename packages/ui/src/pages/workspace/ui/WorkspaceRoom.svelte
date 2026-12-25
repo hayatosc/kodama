@@ -50,6 +50,7 @@
   import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
   import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
   import FilePanel from './FilePanel.svelte'
+  import WorkFileLinks from './WorkFileLinks.svelte'
   import WorkPanel from './WorkPanel.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
@@ -1621,23 +1622,13 @@
                         </button>
                       </div>
                     {/each}
-                    {#each
-                      files.filter(
-                        (file) =>
-                          file.sourceKind === 'work' &&
-                          message.workId !== undefined &&
-                          message.workId === file.sourceWorkId,
-                      ) as file (file.fileId)
-                    }
-                      <button
-                        type="button"
-                        class="flex w-fit max-w-full items-center gap-1.5 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:bg-accent"
-                        onclick={() => openFileFrom(file)}
-                      >
-                        <FileText class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
-                        <span class="min-w-0 truncate">{file.filename}</span>
-                      </button>
-                    {/each}
+                    {#if message.workId !== undefined}
+                      <WorkFileLinks
+                        {workspaceId}
+                        workId={message.workId}
+                        onselect={openFileFrom}
+                      />
+                    {/if}
                     {#if room.routingMessageIds.includes(message.messageId)}
                       <div class="flex items-center gap-1.5 text-sm text-muted-foreground">
                         <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
