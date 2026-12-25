@@ -2,6 +2,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
   import { ChoiceOption } from '#shared/ui/choice-option/index.js'
+  import { isSingleInstruction } from '../model/approval.js'
   import type { ChoicePrompt, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let {
@@ -18,6 +19,7 @@
   let selected = $state<number[]>([])
   let busy = $state(false)
   const instructions = $derived(prompt.kind === 'instructions')
+  const single = $derived(isSingleInstruction(prompt))
   const all = $derived(selected.length === prompt.choices.length)
   async function submit(decision: 'approve' | 'deny') {
     if (busy || readOnly || !onresolve) return
@@ -26,7 +28,7 @@
       await onresolve({
         approvalId,
         decision,
-        ...(decision === 'approve' && { selected: [...selected] }),
+        ...(decision === 'approve' && { selected: single ? [0] : [...selected] }),
       })
     } finally {
       busy = false
@@ -43,37 +45,51 @@
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div class="min-w-0 flex-1 basis-48">
       <p class="text-sm font-semibold">
-        {instructions ? 'どれを指示文に追加しますか？' : 'どれを選びますか？'}
+        {single
+          ? 'この内容を指示文に追加しますか？'
+          : instructions
+            ? 'どれを指示文に追加しますか？'
+            : 'どれを選びますか？'}
       </p>
-      <p class="text-xs text-muted-foreground">
-        {instructions ? '選んだ項目の説明文だけを追記します。' : '複数選択できます。'}
-      </p>
+      {#if !single}
+        <p class="text-xs text-muted-foreground">
+          {instructions ? '選んだ項目の説明文だけを追記します。' : '複数選択できます。'}
+        </p>
+      {/if}
     </div>
-    <Button
-      variant="ghost"
-      size="sm"
-      onclick={() => (selected = all ? [] : prompt.choices.map((_, i) => i))}
-    >
-      {all ? '選択を解除' : 'すべて選択'}
-    </Button>
+    {#if !single}
+      <Button
+        variant="ghost"
+        size="sm"
+        onclick={() => (selected = all ? [] : prompt.choices.map((_, i) => i))}
+      >
+        {all ? '選択を解除' : 'すべて選択'}
+      </Button>
+    {/if}
   </div>
   {#each prompt.choices as choice, i (i)}
-    <ChoiceOption label={choice.label} detail={choice.detail}>
-      <Checkbox
-        class="mt-0.5"
-        checked={selected.includes(i)}
-        onchange={(event) =>
-          (selected = event.currentTarget.checked
-            ? [...selected, i]
-            : selected.filter((item) => item !== i))
-        }
-      />
-    </ChoiceOption>
+    {#if single}
+      <p class="rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap">
+        {choice.detail}
+      </p>
+    {:else}
+      <ChoiceOption label={choice.label} detail={choice.detail}>
+        <Checkbox
+          class="mt-0.5"
+          checked={selected.includes(i)}
+          onchange={(event) =>
+            (selected = event.currentTarget.checked
+              ? [...selected, i]
+              : selected.filter((item) => item !== i))
+          }
+        />
+      </ChoiceOption>
+    {/if}
   {/each}
   <div class="flex flex-wrap justify-end gap-2 border-t pt-3">
     <Button variant="ghost" size="sm" onclick={() => void submit('deny')}>今回は見送る</Button>
-    <Button size="sm" disabled={!selected.length} onclick={() => void submit('approve')}>
-      {selected.length}件を{instructions ? '反映' : '回答'}
+    <Button size="sm" disabled={!single && !selected.length} onclick={() => void submit('approve')}>
+      {single ? '追加する' : `${selected.length}件を${instructions ? '反映' : '回答'}`}
     </Button>
   </div>
 </fieldset>

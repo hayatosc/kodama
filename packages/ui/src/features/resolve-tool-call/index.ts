@@ -3,6 +3,7 @@ export { default as ApprovalRequest } from './ui/ApprovalRequest.svelte'
 export {
   APPROVAL_STATE_WORDS,
   bulkApprovable,
+  bulkDecision,
   formatArguments,
   formatDeadline,
 } from './model/approval.js'

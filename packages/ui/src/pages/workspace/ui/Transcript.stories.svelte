@@ -183,6 +183,11 @@
 
   const start = fn()
   const open = fn()
+  const additions = ['one', 'two'].map((approvalId) => ({
+    ...proposal,
+    approvalId,
+    prompt: { ...proposal.prompt, choices: proposal.prompt.choices.slice(0, 1) },
+  }))
   const several = ['one', 'two', 'three'].map((approvalId) => ({ ...pendingApproval, approvalId }))
   const creation = applyEvent(
     emptyLive(),
@@ -292,6 +297,35 @@
       approvalId: proposal.approvalId,
       decision: 'approve',
       selected: [0, 2],
+    })
+  }}
+/>
+
+<Story
+  name="Single instructions"
+  args={{
+    live: applyEvent(emptyLive(), event.snapshot([]), 0),
+    approvals: additions,
+    onresolve: choose,
+  }}
+  play={async ({ canvas }) => {
+    choose.mockClear()
+    await expect(canvas.queryByRole('checkbox')).not.toBeInTheDocument()
+    const [add] = canvas.getAllByRole('button', { name: '追加する' })
+    if (!add) throw new Error('Missing the add button')
+    await userEvent.click(add)
+    await expect(choose).toHaveBeenCalledExactlyOnceWith({
+      approvalId: 'one',
+      decision: 'approve',
+      selected: [0],
+    })
+    choose.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: 'すべて承認' }))
+    await waitFor(() => expect(choose).toHaveBeenCalledTimes(2))
+    await expect(choose).toHaveBeenLastCalledWith({
+      approvalId: 'two',
+      decision: 'approve',
+      selected: [0],
     })
   }}
 />

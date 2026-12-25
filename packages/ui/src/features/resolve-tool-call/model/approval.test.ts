@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vite-plus/test'
 import {
   approvalFields,
   bulkApprovable,
+  bulkDecision,
   creationProposal,
   formatArguments,
   formatDeadline,
@@ -152,6 +153,19 @@ test('groups only pending calls that need no individual choice', () => {
     plain,
   )
   expect(bulkApprovable([call('a'), creating])).toEqual([])
+  const choices = [{ label: '短く', detail: '3行以内で答えます。' }]
+  const adding = call('f', { prompt: { kind: 'instructions', question: '?', choices } })
+  const picking = call('g', {
+    prompt: { kind: 'instructions', question: '?', choices: [...choices, ...choices] },
+  })
+  expect(bulkApprovable([call('a'), adding, picking])).toEqual([call('a'), adding])
+  expect(bulkDecision(adding, 'approve')).toEqual({
+    approvalId: 'f',
+    decision: 'approve',
+    selected: [0],
+  })
+  expect(bulkDecision(adding, 'deny')).toEqual({ approvalId: 'f', decision: 'deny' })
+  expect(bulkDecision(call('a'), 'approve')).toEqual({ approvalId: 'a', decision: 'approve' })
 })
 
 test('uses only a recognized creation preset, defaulting legacy proposals to standard', () => {

@@ -32,6 +32,7 @@
   import {
     ApprovalRequest,
     bulkApprovable,
+    bulkDecision,
     ChoiceRequest,
   } from '#features/resolve-tool-call/index.js'
   import { formatFailureCause, formatFailureReason } from '#shared/api/failure.js'
@@ -116,9 +117,9 @@
     resolvingAll = true
     const target = agentId
     try {
-      for (const { approvalId } of bulk) {
+      for (const call of bulk) {
         if (agentId !== target) return
-        await onresolve?.({ approvalId, decision })
+        await onresolve?.(bulkDecision(call, decision))
       }
     } finally {
       resolvingAll = false

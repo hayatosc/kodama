@@ -4,7 +4,13 @@ import { AvatarChoiceSchema } from '#entities/agent/index.js'
 import { formatToolDisplayName, isBuiltinTool, type McpToolDisplayMap } from '#shared/lib/mcp.js'
 import { isRecord } from '#shared/lib/record.js'
 import { formatRule } from '#shared/lib/schedule.js'
-import type { AgentPermissions, AvatarChoice, DeferredCallView } from '@kodama/agents/protocol'
+import type {
+  AgentPermissions,
+  AvatarChoice,
+  ChoicePrompt,
+  DeferredCallView,
+  ResolveDeferredCallRequest,
+} from '@kodama/agents/protocol'
 
 export const PERMISSIONS = [
   { value: 'standard', label: '標準', detail: '全機能を許可し、重要な操作のみ確認します。' },
@@ -296,9 +302,27 @@ function argumentText(value: unknown): string {
   return JSON.stringify(value, null, 2)
 }
 
+export function isSingleInstruction(prompt: ChoicePrompt | undefined): boolean {
+  return prompt?.kind === 'instructions' && prompt.choices.length === 1
+}
+
+export function bulkDecision(
+  { approvalId, prompt }: DeferredCallView,
+  decision: ResolveDeferredCallRequest['decision'],
+): ResolveDeferredCallRequest {
+  return {
+    approvalId,
+    decision,
+    ...(decision === 'approve' && isSingleInstruction(prompt) && { selected: [0] }),
+  }
+}
+
 export function bulkApprovable(calls: readonly DeferredCallView[]): DeferredCallView[] {
   const plain = calls.filter(
-    (call) => call.state === 'pending' && !call.prompt && call.toolName !== 'create_agent',
+    (call) =>
+      call.state === 'pending' &&
+      (!call.prompt || isSingleInstruction(call.prompt)) &&
+      call.toolName !== 'create_agent',
   )
   return plain.length > 1 ? plain : []
 }
