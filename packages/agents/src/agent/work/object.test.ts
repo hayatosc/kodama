@@ -2173,6 +2173,22 @@ describe('independent work runtime', () => {
       expect(persisted.status).toBe('failed')
       expect(persisted.error).toBe('tool_guard_failed')
       expect(persisted.submissionId).toBeUndefined()
+      const replay = await exports.default.startWork({
+        requestId: 'submission-race',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '送信ID保存',
+        context: '送信ID保存',
+      })
+      expect(replay.workId).toBe(persisted.workId)
+      expect(replay.status).toBe('failed')
+      expect(replay.error).toBe('tool_guard_failed')
+      const works = await management
+        .prepare('SELECT COUNT(*) AS count FROM works WHERE source_request_id = ?')
+        .bind('submission-race')
+        .first<{ count: number }>()
+      expect(works?.count).toBe(1)
       const saved = await saveWorkSubmission(
         management,
         persisted.workId,
