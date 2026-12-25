@@ -950,6 +950,8 @@ test.describe.serial('Workspace acceptance', () => {
       phone.getByRole('region', { name: 'ワークスペースへの投稿提案' }).last(),
       shot('receipt-return-phone.png'),
     )
+    await page.goto('/')
+    await waitTranscriptLoaded(page)
     await sendDm('候補の部屋に比較依頼を送って')
     const candidateCard = page.getByRole('region', { name: 'ワークスペースへの投稿提案' }).last()
     await expect(candidateCard).toBeVisible({ timeout: 60_000 })
