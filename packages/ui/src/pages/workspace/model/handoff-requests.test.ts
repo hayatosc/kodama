@@ -150,3 +150,40 @@ describe('finishHandoffAction', () => {
     expect(refreshed).toBe(true)
   })
 })
+
+import { mergeHandoffOverrides } from './handoff-confirm.js'
+
+describe('mergeHandoffOverrides', () => {
+  const proposed = {
+    handoffKey: 'handoff-1',
+    state: 'proposed' as const,
+    action: 'open' as const,
+    sourceAgentId: 'agent-1',
+    sourceRequestId: 'request-1',
+    sourceSubmissionIds: ['request-1'],
+    mainAgentId: 'agent-1',
+    mainGeneration: 1,
+    candidateWorkspaceIds: ['ws-1'],
+    selectedWorkspaceId: 'ws-1',
+    requestText: '続ける',
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  it('keeps dismissed state against stale cached items and ignores other conversations', () => {
+    const dismissed = { ...proposed, state: 'dismissed' as const, revision: 2 }
+    expect(
+      mergeHandoffOverrides('agent-1', 'request-1', [proposed], { 'handoff-1': dismissed }),
+    ).toEqual([dismissed])
+    expect(
+      mergeHandoffOverrides('agent-2', 'request-1', [proposed], { 'handoff-1': dismissed }),
+    ).toEqual([proposed])
+    expect(
+      mergeHandoffOverrides('agent-1', 'request-2', [proposed], { 'handoff-1': dismissed }),
+    ).toEqual([proposed])
+    const newer = { ...proposed, requestText: '新しい依頼', revision: 3 }
+    expect(
+      mergeHandoffOverrides('agent-1', 'request-1', [newer], { 'handoff-1': dismissed }),
+    ).toEqual([newer])
+  })
+})

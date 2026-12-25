@@ -15,7 +15,7 @@
     retryHandoff,
     updateHandoff,
   } from '../api/workspace.remote.js'
-  import { finishHandoffAction } from '../model/handoff-confirm.js'
+  import { finishHandoffAction, mergeHandoffOverrides } from '../model/handoff-confirm.js'
   import type {
     AgentSummary,
     HandoffView,
@@ -26,7 +26,7 @@
   let {
     agentId,
     requestId,
-    items,
+    items = [],
     workspaces,
     agents,
     onchanged,
@@ -60,6 +60,8 @@
   let selectedChoices = $state<Record<string, string | undefined>>({})
   let busy = $state<string | undefined>()
   let error = $state<string | undefined>()
+  let overrides = $state<Record<string, HandoffView>>({})
+  const displayItems = $derived(mergeHandoffOverrides(agentId, requestId, items, overrides))
   let active = true
   useMount(() => () => {
     active = false
@@ -108,6 +110,11 @@
         (item.candidateWorkspaceIds.length === 1 ? item.candidateWorkspaceIds[0] : undefined),
     }
     error = undefined
+  }
+
+  function remember(view: HandoffView): void {
+    if (view.sourceAgentId !== agentId || view.sourceRequestId !== requestId) return
+    overrides = { ...overrides, [view.handoffKey]: view }
   }
 
   function cancelEdit(): void {
@@ -225,6 +232,7 @@
               : { newWorkspace: nextNew }),
           })
           revision = updated.revision
+          remember(updated)
         }
       }
       const confirmed = await confirmHandoff({
@@ -234,6 +242,7 @@
           ? { selectedWorkspaceId: choice }
           : {}),
       })
+      remember(confirmed)
       editingKey = undefined
       await finishHandoffAction({
         confirmed,
@@ -254,9 +263,13 @@
     busy = item.handoffKey
     error = undefined
     try {
-      await dismissHandoff({ handoffKey: item.handoffKey, expectedRevision: item.revision })
+      const dismissed = await dismissHandoff({
+        handoffKey: item.handoffKey,
+        expectedRevision: item.revision,
+      })
+      remember(dismissed)
       if (editingKey === item.handoffKey) cancelEdit()
-      await refresh()
+      void refresh()
     } catch (failure) {
       error = formatFailureReason(failure)
     } finally {
@@ -272,6 +285,7 @@
         handoffKey: item.handoffKey,
         expectedRevision: item.revision,
       })
+      remember(next)
       await finishHandoffAction({
         confirmed: next,
         agentId,
@@ -294,7 +308,7 @@
 </script>
 
 <div class="flex flex-col gap-2">
-  {#each items as item (item.handoffKey)}
+  {#each displayItems as item (item.handoffKey)}
     <section
       class="max-w-message rounded-2xl border bg-card p-3 text-sm shadow-sm"
       aria-label={

@@ -165,8 +165,12 @@ export async function discoverWorkspaces(
           if (
             query.query !== undefined &&
             !matchesQuery(state.name, state.instructions, query.query)
-          )
+          ) {
+            if (repair !== undefined) {
+              await projectWorkspaceDirectory(db, repair).catch(() => undefined)
+            }
             return undefined
+          }
           const view = workspaceViewOf(state, agents)
           return {
             item: {
@@ -227,7 +231,9 @@ export async function discoverWorkspaces(
       stoppedEarly = true
       break
     }
-    if (entry.repair !== undefined) await projectWorkspaceDirectory(db, entry.repair)
+    if (entry.repair !== undefined) {
+      await projectWorkspaceDirectory(db, entry.repair).catch(() => undefined)
+    }
     included.push(entry.item)
     lastIncludedRow = row
   }

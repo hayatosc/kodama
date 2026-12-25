@@ -11,6 +11,7 @@ import {
   getWorkOperation,
   listPendingWorkOperations,
   reserveWorkOperation,
+  saveWorkSubmission,
   updateWorkStatus,
   updateWorkStatusGuarded,
 } from '../../control-plane/work.repository.ts'
@@ -1283,16 +1284,16 @@ export class WorkObject extends Agent {
       const current = await getWork(db, workId)
       if (current === undefined) throw new TypeError(`Unknown work: ${workId}`)
       if (current.submissionId === submission.id) return current
-      const saved = await updateWorkStatusGuarded(
+      const saved = await saveWorkSubmission(
         db,
         workId,
         current.revision,
-        current.status,
-        Date.now(),
         submission.id,
+        Date.now(),
       )
       const latest = await getWork(db, workId)
       if (latest === undefined) throw new TypeError(`Unknown work: ${workId}`)
+      if (latest.status !== 'running') return latest
       if (latest.submissionId !== undefined) return latest
       if (!saved) throw new Error('work_conflict')
     } catch (error) {

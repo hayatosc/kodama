@@ -26,3 +26,23 @@ export async function finishHandoffAction(input: {
   void refresh
   await input.navigate(link)
 }
+
+export function mergeHandoffOverrides(
+  agentId: string,
+  requestId: string,
+  items: readonly HandoffView[],
+  overrides: Readonly<Record<string, HandoffView>>,
+): HandoffView[] {
+  return items.map((item) => {
+    const override = overrides[item.handoffKey]
+    if (
+      override === undefined ||
+      override.sourceAgentId !== agentId ||
+      override.sourceRequestId !== requestId ||
+      override.revision < item.revision
+    ) {
+      return item
+    }
+    return override
+  })
+}
