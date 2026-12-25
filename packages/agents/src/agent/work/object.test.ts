@@ -19,6 +19,7 @@ import {
   getWork,
   getWorkByRequest,
   getWorkOperation,
+  finishWorkOperation,
   reserveWorkOperation,
   saveWorkSubmission,
   updateWorkStatus,
@@ -1583,7 +1584,7 @@ describe('independent work runtime', () => {
             data: { workId: crashWorkId, workspaceId: workspace.workspaceId, operation: 'resume' },
           }),
         )
-        await state.storage.setAlarm(Date.now())
+        await setAlarm(state.storage, 'recovery', Date.now() - 1)
       })
       await evictDurableObject(stub)
       expect(await runDurableObjectAlarm(stub)).toBe(true)
@@ -1985,11 +1986,16 @@ describe('independent work runtime', () => {
             requestId: request.requestId,
             action: 'resolve',
             payloadHash,
-            resultJson:
-              mode === 'finished-kv'
-                ? JSON.stringify({ approvalId: call.approvalId, state: 'approved' })
-                : '',
+            resultJson: '',
           })
+          if (mode === 'finished-kv') {
+            await finishWorkOperation(
+              management,
+              work.workId,
+              request.requestId,
+              JSON.stringify({ approvalId: call.approvalId, state: 'approved' }),
+            )
+          }
         }
         const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
         await runInDurableObject(stub, async (_instance, state) => {
@@ -2007,7 +2013,7 @@ describe('independent work runtime', () => {
               )
               .toArray()
           }
-          await state.storage.setAlarm(Date.now())
+          await setAlarm(state.storage, 'recovery', Date.now() - 1)
         })
         await evictDurableObject(stub)
         expect(await runDurableObjectAlarm(stub)).toBe(true)
@@ -2107,7 +2113,7 @@ describe('independent work runtime', () => {
         state.storage.sql
           .exec('UPDATE kodama_deferred_calls SET expires_at = ?', Date.now() - 1000)
           .toArray()
-        await state.storage.setAlarm(Date.now())
+        await setAlarm(state.storage, 'recovery', Date.now() - 1)
       })
       await runInDurableObject(stub, async (instance) => {
         await instance.alarm()
@@ -2661,7 +2667,7 @@ describe('independent work runtime', () => {
           JSON.stringify({ requestId: request.requestId, request }),
         )
         state.storage.kv.put('work:resuming', true)
-        await state.storage.setAlarm(Date.now())
+        await setAlarm(state.storage, 'recovery', Date.now() - 1)
       })
       await runDurableObjectAlarm(stub)
       await expect
