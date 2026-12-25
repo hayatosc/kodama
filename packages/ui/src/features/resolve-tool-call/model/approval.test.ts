@@ -7,6 +7,7 @@ import {
   formatArguments,
   formatDeadline,
   proposedAvatar,
+  reasonParts,
 } from './approval.js'
 import type { DeferredCallView } from '@kodama/agents/protocol'
 
@@ -40,6 +41,25 @@ test('lists every argument of an external tool, keeping names and values as sent
     expect(approvalFields({ toolName: 'execute_code', argumentsJson, reason: '' }).fields).toEqual(
       [],
     )
+})
+
+test('separates the sentences that change from the statement', () => {
+  const reason = 'こんだて の設定を更新（指示文）: 短くします。\n追加：短く。\n削除：長く。'
+  expect(reasonParts({ toolName: 'update_agent_config', reason })).toEqual({
+    statement: 'こんだて の設定を更新（指示文）: 短くします。',
+    changes: [
+      { label: '追加', text: '短く。' },
+      { label: '削除', text: '長く。' },
+    ],
+  })
+  expect(reasonParts({ toolName: 'create_agent', reason })).toEqual({
+    statement: reason,
+    changes: [],
+  })
+  expect(reasonParts({ toolName: 'update_agent_config', reason: '一行目\n二行目' })).toEqual({
+    statement: '一行目\n二行目',
+    changes: [],
+  })
 })
 
 test('writes reading limits in words and hides positions in a list', () => {

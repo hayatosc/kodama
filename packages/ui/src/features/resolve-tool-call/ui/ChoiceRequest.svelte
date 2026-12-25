@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
   import { ChoiceOption } from '#shared/ui/choice-option/index.js'
@@ -69,7 +70,10 @@
   </div>
   {#each prompt.choices as choice, i (i)}
     {#if single}
-      <p class="rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap">
+      <p
+        {@attach focusableWhileScrolling}
+        class="max-h-60 scrollbar-thin overflow-y-auto overscroll-contain rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap"
+      >
         {choice.detail}
       </p>
     {:else}

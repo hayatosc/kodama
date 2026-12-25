@@ -217,6 +217,31 @@
 </Story>
 
 <Story
+  name="Long instruction change"
+  args={{
+    call: {
+      ...pendingApproval,
+      toolName: 'update_agent_config',
+      reason: `research の設定を更新（指示文）: 手順をそろえるため\n追加：${'出典を添えて答えてください。'.repeat(28)}\n削除：${'要点だけを答えてください。'.repeat(28)}`,
+      argumentsJson: JSON.stringify({
+        systemPrompt: '出典を添えて答えてください。'.repeat(60),
+        reason: '手順をそろえるため',
+      }),
+    },
+    onresolve: fn(),
+  }}
+  play={async ({ canvas }) => {
+    const added = canvas.getByText('追加')
+    const removed = canvas.getByText('削除')
+    await expect(
+      removed.getBoundingClientRect().top - added.getBoundingClientRect().top,
+    ).toBeLessThan(160)
+    await expect(canvas.getByRole('group').getBoundingClientRect().height).toBeLessThan(800)
+    await expect(canvas.queryByText('理由')).toBeNull()
+  }}
+/>
+
+<Story
   name="Read only"
   args={{
     call: { ...pendingApproval, grantTarget: pendingApproval.toolName },

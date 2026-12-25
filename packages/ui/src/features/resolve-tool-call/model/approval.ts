@@ -291,6 +291,21 @@ export function approvalFields(
   }
 }
 
+export function reasonParts({ toolName, reason }: Pick<DeferredCallView, 'toolName' | 'reason'>): {
+  statement: string
+  changes: { label: string; text: string }[]
+} {
+  if (toolName !== 'update_agent_config') return { statement: reason, changes: [] }
+  const [statement = '', ...lines] = reason.split('\n')
+  const changes = lines.flatMap((line) => {
+    const [, label, text] = /^(追加|削除)：(.+)$/u.exec(line) ?? []
+    return label && text ? [{ label, text }] : []
+  })
+  return changes.length === lines.length
+    ? { statement, changes }
+    : { statement: reason, changes: [] }
+}
+
 function argumentText(value: unknown): string {
   if (typeof value === 'string') return value
   if (

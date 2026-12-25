@@ -18,6 +18,7 @@
     creationProposal,
     contactMessage,
     proposedAvatar,
+    reasonParts,
   } from '../model/approval.js'
   import type {
     AgentPermissions,
@@ -65,6 +66,7 @@
     },
   ] as const
   const { fields, refers } = $derived(approvalFields(call, mcpTools))
+  const explained = $derived(reasonParts(call))
   let deciding = $state<ResolveDeferredCallRequest['decision']>()
   const locked = $derived(readOnly || deciding !== undefined)
 
@@ -116,7 +118,27 @@
     </span>
   </h3>
   {#if message === undefined && (!call.grantTarget || refers) && !call.toolName.startsWith('mcp_')}
-    <p class="text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">{call.reason}</p>
+    <p class="text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">
+      {explained.statement}
+    </p>
+    {#if explained.changes.length}
+      <dl class="m-0 flex flex-col gap-2 rounded-lg border px-3 py-2 text-sm">
+        {#each explained.changes as change (change.label)}
+          <div class="min-w-0">
+            <dt class="text-xs font-semibold">{change.label}</dt>
+            <dd
+              {@attach focusableWhileScrolling}
+              class={cn(
+                'm-0 max-h-26 scrollbar-thin overflow-y-auto overscroll-contain wrap-anywhere',
+                change.label === '削除' && 'text-muted-foreground line-through',
+              )}
+            >
+              {change.text}
+            </dd>
+          </div>
+        {/each}
+      </dl>
+    {/if}
   {/if}
   {#snippet argumentsBlock()}
     <pre
