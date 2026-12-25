@@ -1286,16 +1286,20 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       if (work === undefined)
         try {
           const call = await this.#scheduleCall()
-          work = await startWorkFlow(call, {
-            requestId,
-            workspaceId: state.workspaceId,
-            sourceMessageId: row.sourceMessageId,
-            assigneeAgentId: row.assigneeAgentId,
-            title: row.title,
-            context: row.context,
-            inputIds: row.inputIds,
-            ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
-          })
+          work = await startWorkFlow(
+            call,
+            {
+              requestId,
+              workspaceId: state.workspaceId,
+              sourceMessageId: row.sourceMessageId,
+              assigneeAgentId: row.assigneeAgentId,
+              title: row.title,
+              context: row.context,
+              inputIds: row.inputIds,
+              ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
+            },
+            row.memberGeneration,
+          )
         } catch (error) {
           if (error instanceof Error && error.message.includes('work_conflict')) {
             suspend(row.scheduleId)
@@ -1314,6 +1318,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
               })
               suspend(row.scheduleId)
             } else {
+              deferred.add(row.scheduleId)
               wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, now + 60_000)
             }
             continue
@@ -1321,17 +1326,22 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           if (recovered.status === 'queued') {
             try {
               const call = await this.#scheduleCall()
-              work = await startWorkFlow(call, {
-                requestId,
-                workspaceId: state.workspaceId,
-                sourceMessageId: row.sourceMessageId,
-                assigneeAgentId: row.assigneeAgentId,
-                title: row.title,
-                context: row.context,
-                inputIds: row.inputIds,
-                ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
-              })
+              work = await startWorkFlow(
+                call,
+                {
+                  requestId,
+                  workspaceId: state.workspaceId,
+                  sourceMessageId: row.sourceMessageId,
+                  assigneeAgentId: row.assigneeAgentId,
+                  title: row.title,
+                  context: row.context,
+                  inputIds: row.inputIds,
+                  ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
+                },
+                row.memberGeneration,
+              )
             } catch {
+              deferred.add(row.scheduleId)
               wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, now + 60_000)
               continue
             }

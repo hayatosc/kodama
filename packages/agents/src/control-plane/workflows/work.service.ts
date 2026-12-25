@@ -51,7 +51,11 @@ function startExisting(call: ManagementCall, assigneeAgentId: string, workId: st
   return call.env.AGENTS.getByName(workObjectName(assigneeAgentId, workId)).startWork(workId)
 }
 
-export async function startWork(call: ManagementCall, input: WorkStartRequest): Promise<WorkView> {
+export async function startWork(
+  call: ManagementCall,
+  input: WorkStartRequest,
+  expectedMemberGeneration?: number,
+): Promise<WorkView> {
   const allowedTools =
     input.allowedTools === undefined ? undefined : [...new Set(input.allowedTools)].sort()
   if (allowedTools?.some((tool) => !WORK_ALLOWED_TOOLS.has(tool))) {
@@ -82,6 +86,9 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
     throw new TypeError('work_source_not_operator')
   }
   const memberGeneration = source.memberGenerations[input.assigneeAgentId] ?? 1
+  if (expectedMemberGeneration !== undefined && memberGeneration !== expectedMemberGeneration) {
+    throw new TypeError('work_generation_changed')
+  }
   const existing = await getWorkByRequest(call.db, input.workspaceId, input.requestId)
   if (existing !== undefined) {
     if (!sameWorkPayload(existing, input, source.message.content, memberGeneration)) {
