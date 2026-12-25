@@ -53,6 +53,9 @@ import type {
   WorkspaceMemorySourceOpen,
   WorkspaceMemorySourceOpenResult,
   WorkStartRequest,
+  WorkScheduleCreateRequest,
+  WorkScheduleControlRequest,
+  WorkScheduleView,
   WorkspaceWorkSummary,
   WorkspaceFileListQuery,
   WorkspaceFileUploadRequest,
@@ -196,6 +199,8 @@ import {
   WorkspaceMemorySourceOpenSchema,
   HandoffKeySchema,
   WorkStartSchema,
+  WorkScheduleCreateSchema,
+  WorkScheduleControlSchema,
   WorkAnswerSchema,
   WorkApprovalDecisionSchema,
   WorkControlSchema,
@@ -694,6 +699,28 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       this.#call(),
       parseWorkspaceId(workspaceId),
       parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+    )
+  }
+
+  async createWorkSchedule(request: WorkScheduleCreateRequest): Promise<WorkScheduleView> {
+    const input = parseInput(WorkScheduleCreateSchema, request)
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(input.workspaceId),
+    ).workspaceCreateWorkSchedule(input)
+  }
+
+  async listWorkSchedules(workspaceId: string): Promise<WorkScheduleView[]> {
+    return this.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceWorkSchedules()
+  }
+
+  async controlWorkSchedule(
+    workspaceId: string,
+    scheduleId: string,
+    request: WorkScheduleControlRequest,
+  ): Promise<WorkScheduleView> {
+    return this.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceControlWorkSchedule(
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), scheduleId),
+      parseInput(WorkScheduleControlSchema, request),
     )
   }
 

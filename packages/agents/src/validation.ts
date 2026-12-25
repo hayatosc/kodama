@@ -668,3 +668,26 @@ export const WorkAnswerSchema = v.strictObject({
   approvalId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
   selected: v.optional(v.array(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(20)))),
 }) satisfies v.GenericSchema<unknown, WorkAnswerRequest>
+
+export const WorkScheduleCreateSchema = v.strictObject({
+  requestId: RequestIdSchema,
+  workspaceId: WorkspaceIdSchema,
+  sourceMessageId: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
+  assigneeAgentId: AgentIdSchema,
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
+  context: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(8_000))),
+  inputIds: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(200))), v.maxLength(20)),
+  ),
+  allowedTools: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100))), v.maxLength(20)),
+  ),
+  everySeconds: v.pipe(v.number(), v.integer(), v.minValue(60), v.maxValue(31_536_000)),
+  startAt: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+  maxExecutions: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100))),
+})
+
+export const WorkScheduleControlSchema = v.strictObject({
+  requestId: RequestIdSchema,
+  action: v.picklist(['pause', 'resume', 'cancel']),
+})

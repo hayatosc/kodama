@@ -11,10 +11,30 @@ import type {
   WorkspaceFileDeleteRequest,
   WorkspaceDmImportRequest,
   WorkspaceFileDownload,
+  WorkScheduleCreateRequest,
+  WorkScheduleControlRequest,
+  WorkScheduleView,
+  WorkStatus,
 } from '../../protocol.ts'
 import { managementDb } from '../../control-plane/db.ts'
 import { parseStoredSettings } from '../../control-plane/config.ts'
 import { getWork } from '../../control-plane/work.repository.ts'
+import { startWork as startWorkFlow } from '../../control-plane/workflows/work.service.ts'
+import { createAgentModels } from '../../control-plane/models.ts'
+import { normalizeSchedule, nextAfter } from '../scheduling/schedule-spec.ts'
+import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
+import {
+  getWorkSchedule,
+  getWorkScheduleByRequest,
+  insertWorkSchedule,
+  listDueWorkSchedules,
+  listWorkSchedules,
+  updateWorkSchedule,
+  getScheduleOccurrenceByDue,
+  insertScheduleOccurrence,
+  updateScheduleOccurrence,
+  type ScheduleRow,
+} from '../local-db/workspace-schedules.repository.ts'
 import {
   findWorkspaceById,
   projectWorkspaceDirectory,
@@ -906,7 +926,334 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
     }
     await this.#cleanupFiles(db)
+    await this.#runWorkSchedules(db)
     if (projectionFailed) await this.#scheduleRetry(Date.now() + PROJECTION_RETRY_MS)
+  }
+
+  async #scheduleView(row: ScheduleRow): Promise<WorkScheduleView> {
+    const work =
+      row.latestWorkId === undefined
+        ? undefined
+        : await getWork(managementDb(this.env.MANAGEMENT_DB), row.latestWorkId)
+    return {
+      scheduleId: row.scheduleId,
+      workspaceId: row.workspaceId,
+      sourceMessageId: row.sourceMessageId,
+      assigneeAgentId: row.assigneeAgentId,
+      title: row.title,
+      context: row.context,
+      inputIds: row.inputIds,
+      ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
+      everySeconds: row.everySeconds,
+      startAt: row.startAt,
+      maxExecutions: row.maxExecutions,
+      executions: row.executions,
+      state: row.state,
+      ...(row.nextDue === undefined ? {} : { nextDue: row.nextDue }),
+      ...(row.latestWorkId === undefined ? {} : { latestWorkId: row.latestWorkId }),
+      ...(row.latestRequestId === undefined ? {} : { latestRequestId: row.latestRequestId }),
+      ...(work === undefined ? {} : { latestWorkStatus: work.status as WorkStatus }),
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    }
+  }
+
+  async #scheduleCall() {
+    return {
+      env: this.env,
+      db: managementDb(this.env.MANAGEMENT_DB),
+      models: createAgentModels(),
+      source: 'system' as const,
+      now: Date.now(),
+    }
+  }
+
+  async #scheduleEligible(db: LocalDb, row: ScheduleRow): Promise<boolean> {
+    const state = workspaceState(db)
+    if (state === undefined || state.status !== 'active') return false
+    if (!state.memberIds.includes(row.assigneeAgentId)) return false
+    if ((state.memberGenerations[row.assigneeAgentId] ?? 1) !== row.memberGeneration) return false
+    const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), row.assigneeAgentId)
+    return agent !== undefined && agent.kind === 'working' && agent.status === 'active'
+  }
+
+  async workspaceCreateWorkSchedule(request: WorkScheduleCreateRequest): Promise<WorkScheduleView> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    const now = Date.now()
+    if (state === undefined || state.status !== 'active')
+      throw new TypeError('workspace_unavailable')
+    const source = workspaceMessageById(db, request.sourceMessageId)
+    if (source === undefined || source.actorKind !== 'operator') {
+      throw new TypeError('work_source_not_operator')
+    }
+    if (!state.memberIds.includes(request.assigneeAgentId)) {
+      throw new TypeError('work_assignee_unavailable')
+    }
+    const generation = state.memberGenerations[request.assigneeAgentId] ?? 1
+    const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), request.assigneeAgentId)
+    if (agent === undefined || agent.kind !== 'working' || agent.status !== 'active') {
+      throw new TypeError('work_assignee_unavailable')
+    }
+    const allowedTools =
+      request.allowedTools === undefined ? undefined : [...new Set(request.allowedTools)].sort()
+    if (allowedTools?.some((tool) => !WORK_ALLOWED_TOOLS.has(tool))) {
+      throw new TypeError('work_tool_forbidden')
+    }
+    const inputIds = [...new Set(request.inputIds ?? [])]
+    if (inputIds.length > 0) {
+      try {
+        await this.workspaceResolveWorkInputs(inputIds)
+      } catch {
+        throw new TypeError('work_inputs_unavailable')
+      }
+    }
+    const payloadHash = await sha256Hex(
+      stableArgsJson({
+        workspaceId: request.workspaceId,
+        sourceMessageId: request.sourceMessageId,
+        assigneeAgentId: request.assigneeAgentId,
+        title: request.title,
+        context: request.context ?? '',
+        inputIds,
+        allowedTools: allowedTools ?? [],
+        everySeconds: request.everySeconds,
+        startAt: request.startAt ?? 0,
+        maxExecutions: request.maxExecutions ?? 100,
+      }),
+    )
+    const existing = getWorkScheduleByRequest(db, state.workspaceId, request.requestId)
+    if (existing !== undefined) {
+      if (existing.payloadHash !== payloadHash) throw new Error('work_schedule_conflict')
+      return this.#scheduleView(existing)
+    }
+    const schedule = normalizeSchedule(
+      {
+        kind: 'interval',
+        every_seconds: request.everySeconds,
+        ...(request.startAt === undefined
+          ? {}
+          : { start_at: new Date(request.startAt).toISOString() }),
+      },
+      now,
+    )
+    const firstDue = nextAfter(schedule, now)
+    if (firstDue === undefined) throw new TypeError('schedule_empty')
+    const row: ScheduleRow = {
+      scheduleId: uuidv7(now),
+      workspaceId: state.workspaceId,
+      requestId: request.requestId,
+      payloadHash,
+      sourceMessageId: request.sourceMessageId,
+      assigneeAgentId: request.assigneeAgentId,
+      memberGeneration: generation,
+      title: request.title,
+      context: request.context ?? '',
+      inputIds,
+      ...(allowedTools === undefined ? {} : { allowedTools }),
+      everySeconds: request.everySeconds,
+      startAt: request.startAt ?? firstDue,
+      maxExecutions: request.maxExecutions ?? 100,
+      executions: 0,
+      state: 'active',
+      nextDue: firstDue,
+      createdAt: now,
+      updatedAt: now,
+    }
+    insertWorkSchedule(db, row)
+    await this.#scheduleRetry(firstDue)
+    this.#publish({ type: 'schedule', workspaceId: state.workspaceId, scheduleId: row.scheduleId })
+    return this.#scheduleView(row)
+  }
+
+  async workspaceWorkSchedules(): Promise<WorkScheduleView[]> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined) return []
+    return Promise.all(
+      listWorkSchedules(db, state.workspaceId).map((row) => this.#scheduleView(row)),
+    )
+  }
+
+  async workspaceControlWorkSchedule(
+    scheduleId: string,
+    request: WorkScheduleControlRequest,
+  ): Promise<WorkScheduleView> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined) throw new TypeError('workspace_unavailable')
+    const row = getWorkSchedule(db, state.workspaceId, scheduleId)
+    if (row === undefined) throw new TypeError('work_schedule_unavailable')
+    if (row.lastCommandRequestId === request.requestId) {
+      if (row.lastCommandAction !== request.action) throw new Error('work_schedule_conflict')
+      return this.#scheduleView(row)
+    }
+    const now = Date.now()
+    if (request.action === 'cancel') {
+      updateWorkSchedule(db, state.workspaceId, scheduleId, {
+        state: 'cancelled',
+        nextDue: null,
+        lastCommandRequestId: request.requestId,
+        lastCommandAction: request.action,
+        updatedAt: now,
+      })
+    } else if (request.action === 'pause') {
+      if (row.state !== 'active' && row.state !== 'paused') {
+        throw new TypeError('work_schedule_unavailable')
+      }
+      updateWorkSchedule(db, state.workspaceId, scheduleId, {
+        state: 'paused',
+        nextDue: null,
+        lastCommandRequestId: request.requestId,
+        lastCommandAction: request.action,
+        updatedAt: now,
+      })
+    } else {
+      if (row.state !== 'paused' && row.state !== 'suspended') {
+        throw new TypeError('work_schedule_unavailable')
+      }
+      if (row.executions >= row.maxExecutions) throw new TypeError('work_schedule_exhausted')
+      if (!(await this.#scheduleEligible(db, row))) throw new TypeError('work_assignee_unavailable')
+      const spec = normalizeSchedule(
+        {
+          kind: 'interval',
+          every_seconds: row.everySeconds,
+          start_at: new Date(now + 1000).toISOString(),
+        },
+        now,
+      )
+      const next = nextAfter(spec, now)
+      if (next === undefined) throw new TypeError('work_schedule_exhausted')
+      updateWorkSchedule(db, state.workspaceId, scheduleId, {
+        state: 'active',
+        nextDue: next,
+        lastCommandRequestId: request.requestId,
+        lastCommandAction: request.action,
+        updatedAt: now,
+      })
+      await this.#scheduleRetry(next)
+    }
+    this.#publish({ type: 'schedule', workspaceId: state.workspaceId, scheduleId })
+    const updated = getWorkSchedule(db, state.workspaceId, scheduleId)
+    if (updated === undefined) throw new TypeError('work_schedule_unavailable')
+    return this.#scheduleView(updated)
+  }
+
+  async #runWorkSchedules(db: LocalDb): Promise<void> {
+    const state = workspaceState(db)
+    if (state === undefined) return
+    const now = Date.now()
+    if (state.status !== 'active') {
+      for (const row of listWorkSchedules(db, state.workspaceId)) {
+        if (row.state === 'active') {
+          updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
+            state: 'suspended',
+            nextDue: null,
+            updatedAt: now,
+          })
+          this.#publish({
+            type: 'schedule',
+            workspaceId: state.workspaceId,
+            scheduleId: row.scheduleId,
+          })
+        }
+      }
+      return
+    }
+    for (const row of listDueWorkSchedules(db, state.workspaceId, now)) {
+      const dueAt = row.nextDue
+      if (dueAt === undefined) continue
+      const existing = getScheduleOccurrenceByDue(db, row.scheduleId, dueAt)
+      if (existing?.state === 'started' && existing.workId !== undefined) {
+        const work = await getWork(managementDb(this.env.MANAGEMENT_DB), existing.workId)
+        if (
+          work !== undefined &&
+          ['queued', 'running', 'waiting_input', 'waiting_approval', 'paused'].includes(work.status)
+        ) {
+          await this.#scheduleRetry(now + 60_000)
+          continue
+        }
+      }
+      if (!(await this.#scheduleEligible(db, row))) {
+        updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
+          state: 'suspended',
+          nextDue: null,
+          updatedAt: now,
+        })
+        this.#publish({
+          type: 'schedule',
+          workspaceId: state.workspaceId,
+          scheduleId: row.scheduleId,
+        })
+        continue
+      }
+      const requestId = `work-schedule-${row.scheduleId}-${dueAt}`
+      const occurrence = existing ?? {
+        occurrenceId: uuidv7(now),
+        scheduleId: row.scheduleId,
+        workspaceId: state.workspaceId,
+        dueAt,
+        requestId,
+        state: 'queued' as const,
+      }
+      if (existing === undefined) {
+        insertScheduleOccurrence(db, occurrence, now)
+      }
+      try {
+        const call = await this.#scheduleCall()
+        const work = await startWorkFlow(call, {
+          requestId,
+          workspaceId: state.workspaceId,
+          sourceMessageId: row.sourceMessageId,
+          assigneeAgentId: row.assigneeAgentId,
+          title: row.title,
+          context: row.context,
+          inputIds: row.inputIds,
+          ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
+        })
+        updateScheduleOccurrence(db, occurrence.occurrenceId, {
+          state: 'started',
+          workId: work.workId,
+          updatedAt: now,
+        })
+        const executions = row.executions + 1
+        const spec = normalizeSchedule(
+          {
+            kind: 'interval',
+            every_seconds: row.everySeconds,
+            start_at: new Date(row.startAt).toISOString(),
+          },
+          row.startAt - 1,
+        )
+        const next = executions >= row.maxExecutions ? undefined : nextAfter(spec, dueAt)
+        updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
+          state: next === undefined ? 'exhausted' : 'active',
+          executions,
+          nextDue: next ?? null,
+          latestWorkId: work.workId,
+          latestRequestId: requestId,
+          updatedAt: now,
+        })
+        this.#publish({
+          type: 'schedule',
+          workspaceId: state.workspaceId,
+          scheduleId: row.scheduleId,
+        })
+        if (next !== undefined) await this.#scheduleRetry(next)
+      } catch {
+        updateScheduleOccurrence(db, occurrence.occurrenceId, { state: 'failed', updatedAt: now })
+        updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
+          state: 'suspended',
+          nextDue: null,
+          updatedAt: now,
+        })
+        this.#publish({
+          type: 'schedule',
+          workspaceId: state.workspaceId,
+          scheduleId: row.scheduleId,
+        })
+      }
+    }
   }
 
   async initializeWorkspace(input: InitializeWorkspaceInput): Promise<WorkspaceState> {

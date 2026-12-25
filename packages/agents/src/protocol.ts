@@ -598,6 +598,7 @@ export type WorkspaceStreamEvent =
   | { type: 'read'; workspaceId: string; readPosition: number }
   | { type: 'work'; workspaceId: string; workId: string; revision: number }
   | { type: 'files'; workspaceId: string; revision: number }
+  | { type: 'schedule'; workspaceId: string; scheduleId: string }
 
 export interface AgentPresetSummary {
   id: string
@@ -1274,6 +1275,50 @@ export interface WorkAnswerRequest {
   approvalId: string
   selected?: number[]
 }
+
+export type WorkScheduleState = 'active' | 'paused' | 'suspended' | 'cancelled' | 'exhausted'
+
+export interface WorkScheduleCreateRequest {
+  requestId: string
+  workspaceId: string
+  sourceMessageId: string
+  assigneeAgentId: string
+  title: string
+  context?: string
+  inputIds?: string[]
+  allowedTools?: string[]
+  everySeconds: number
+  startAt?: number
+  maxExecutions?: number
+}
+
+export interface WorkScheduleControlRequest {
+  requestId: string
+  action: 'pause' | 'resume' | 'cancel'
+}
+
+export interface WorkScheduleView {
+  scheduleId: string
+  workspaceId: string
+  sourceMessageId: string
+  assigneeAgentId: string
+  title: string
+  context: string
+  inputIds: string[]
+  allowedTools?: string[]
+  everySeconds: number
+  startAt: number
+  maxExecutions: number
+  executions: number
+  state: WorkScheduleState
+  nextDue?: number
+  latestWorkId?: string
+  latestRequestId?: string
+  latestWorkStatus?: WorkStatus
+  createdAt: number
+  updatedAt: number
+}
+
 export interface WorkStartRequest {
   requestId: string
   workspaceId: string

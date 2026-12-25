@@ -36,6 +36,9 @@ import type {
   WorkspaceTurnRecord,
 } from './agent/workspace/types.ts'
 import type {
+  WorkScheduleCreateRequest,
+  WorkScheduleControlRequest,
+  WorkScheduleView,
   WorkspaceDmImportRequest,
   WorkspaceFileDeleteRequest,
   WorkspaceFileDownload,
@@ -565,6 +568,21 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   workspaceLinkWork(link: WorkspaceWorkLink): Promise<void> {
     return this.#requireWorkspace().workspaceLinkWork(link)
+  }
+
+  workspaceCreateWorkSchedule(request: WorkScheduleCreateRequest): Promise<WorkScheduleView> {
+    return this.#requireWorkspace().workspaceCreateWorkSchedule(request)
+  }
+
+  workspaceWorkSchedules(): Promise<WorkScheduleView[]> {
+    return this.#requireWorkspace().workspaceWorkSchedules()
+  }
+
+  workspaceControlWorkSchedule(
+    scheduleId: string,
+    request: WorkScheduleControlRequest,
+  ): Promise<WorkScheduleView> {
+    return this.#requireWorkspace().workspaceControlWorkSchedule(scheduleId, request)
   }
 
   workspaceWorks(): Promise<WorkspaceWorkLink[]> {
