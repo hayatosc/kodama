@@ -63,7 +63,7 @@ export async function scannedPages(
     scans.length > 0 &&
       `Pages without text in ${name}, as images in this order: ${scans.map(({ page }) => page).join(', ')}.`,
     unread.length > 0 &&
-      `Pages in ${name} with neither text nor an image that could be shown: ${unread.join(', ')}. They are blank or scanned at too high a resolution; tell the user if they matter.`,
+      `Pages in ${name} with neither text nor an image that could be shown: ${unread.join(', ')}. They are blank or scanned at too high a resolution, and no tool can open them, so do not try. If they matter, ask the user for a scan at 300 dpi or less.`,
     !complete && `Later pages of ${name} were not included; tell the user if they matter.`,
   ].filter((note) => note !== false)
   if (notes.length === 0) return []
