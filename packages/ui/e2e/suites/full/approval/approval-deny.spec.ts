@@ -122,7 +122,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(settingsDialog).toBeVisible()
       await settingsNav.getByRole('button', { name: 'エージェント', exact: true }).click()
       await expect(agentsRegion).toBeVisible()
-      await expect(agentsTable).toBeVisible()
+      await expect(agentsTable).toHaveAttribute('aria-busy', 'false')
       await expect(kodamaRow).toHaveCount(1)
       await expect
         .poll(async () => (await probeRow.count()) + (await probeSidebarButton.count()), {
