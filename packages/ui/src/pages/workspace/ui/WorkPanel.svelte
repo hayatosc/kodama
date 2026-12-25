@@ -29,6 +29,7 @@
     isWorkAssigneeAvailable,
     workAssigneeOnSourceChange,
   } from '../model/work-assignee.js'
+  import WorkFileLinks from './WorkFileLinks.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type {
     AgentSummary,
@@ -324,6 +325,11 @@
       return
     }
     const toolsKey = startFilterTools ? [...startTools].sort().join(',') : 'default'
+    if (startFiles.length > 50) {
+      error = '添付できるファイルは50件までです。選択済みのファイルを外してください。'
+      confirmStart = false
+      return
+    }
     const inputIds = [...startFiles].sort()
     if (
       inputIds.some(
@@ -769,22 +775,16 @@
         </section>
       {/if}
 
-      {const detailFiles = $derived(
-        availableFiles.filter((file) => file.sourceWorkId === detail.workId),
-      )}
-      {#if detailFiles.length > 0}
-        <section class="flex flex-col gap-2">
-          <h3 class="text-xs text-muted-foreground">この作業のファイル</h3>
-          {#each detailFiles as file (file.fileId)}
-            <button
-              class="flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-start text-xs"
-              onclick={() => onselectfile?.(file)}
-            >
-              <span class="truncate">{file.filename}</span>
-            </button>
-          {/each}
-        </section>
-      {/if}
+      <section class="flex flex-col gap-2">
+        <h3 class="text-xs text-muted-foreground">この作業のファイル</h3>
+        <div class="flex flex-wrap gap-2">
+          <WorkFileLinks
+            {workspaceId}
+            workId={detail.workId}
+            onselect={(file) => onselectfile?.(file)}
+          />
+        </div>
+      </section>
       <section class="flex flex-col gap-2">
         <h3 class="text-xs text-muted-foreground">履歴</h3>
         {#if detail.history.length === 0}
@@ -1094,7 +1094,14 @@
           </div>
         {/if}
         <div class="flex flex-col gap-1">
-          <span class="text-xs text-muted-foreground">既存のファイルを添付（任意）</span>
+          <span class="text-xs text-muted-foreground">
+            既存のファイルを添付（任意・最大50件・選択中 {startFiles.length}/50）
+          </span>
+          {#if startFiles.length >= 50}
+            <span class="text-xs text-muted-foreground" role="status">
+              上限に達しました。追加するには選択済みのファイルを外してください。
+            </span>
+          {/if}
           {#each
             availableFiles.filter(
               (file) => file.state === 'ready' && file.expiresAt > Date.now(),
@@ -1104,6 +1111,7 @@
               <input
                 type="checkbox"
                 checked={startFiles.includes(file.fileId)}
+                disabled={!startFiles.includes(file.fileId) && startFiles.length >= 50}
                 onchange={() =>
                   (startFiles = startFiles.includes(file.fileId)
                     ? startFiles.filter((id) => id !== file.fileId)
@@ -1141,7 +1149,7 @@
           </p>
         {/if}
         <Button
-          disabled={!startValid}
+          disabled={!startValid || startFiles.length > 50}
           onclick={() => {
             if (
               startRecurring &&
