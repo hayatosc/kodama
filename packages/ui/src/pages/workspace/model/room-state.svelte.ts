@@ -124,6 +124,7 @@ export function createWorkspaceRoomState(
     closedRouteMessageIds = []
     snapshotEpoch = 0
     workEpoch = 0
+    filesEpoch = 0
     readPosition = 0
     loaded = false
     loadError = undefined
@@ -188,13 +189,14 @@ export function createWorkspaceRoomState(
   }
 
   function applyEvent(event: WorkspaceStreamEvent): void {
-    if (event.type === 'work' || event.type === 'snapshot') workEpoch += 1
-    if (event.type === 'files' || event.type === 'snapshot') filesEpoch += 1
     if (event.type === 'list' || event.type === 'summary') {
       if (event.type === 'summary') applySummary(event.workspace)
       return
     }
+    if (workspace === undefined || event.workspaceId !== workspace.workspaceId) return
     if (event.workspaceId !== workspaceId) return
+    if (event.type === 'work' || event.type === 'snapshot') workEpoch += 1
+    if (event.type === 'files' || event.type === 'snapshot') filesEpoch += 1
     if (event.type === 'snapshot') {
       blockedReadSeq = 0
       const snapshotMessages = event.messages

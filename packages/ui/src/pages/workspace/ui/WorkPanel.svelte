@@ -154,8 +154,7 @@
   )
   function openStartRequest(messageId: string): void {
     const message = operatorMessages.find((item) => item.messageId === messageId)
-    if (message === undefined) return
-    startSourceId = messageId
+    startSourceId = message?.messageId ?? ''
     startMemberId = activeMembers[0]?.agentId ?? ''
     startTitle = defaultTitle(message)
     startContext = ''
@@ -832,6 +831,11 @@
           {/if}
         </div>
         {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+        {#if startSourceId === ''}
+          <p class="text-xs text-muted-foreground" role="status">
+            元の発言がありません。先に会話で依頼内容を送信してください。
+          </p>
+        {/if}
         <Button
           disabled={startSourceId === '' || startMemberId === '' || startTitle.trim() === ''}
           onclick={() => {

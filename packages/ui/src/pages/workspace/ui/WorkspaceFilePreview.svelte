@@ -54,5 +54,9 @@
 </script>
 
 <div class="min-w-0">
-  <ArtifactPreview file={metadata} {bytes} {loading} {error} compact />
+  {#if expired}
+    <p role="status" class="text-xs text-muted-foreground">保存期限が切れています</p>
+  {:else}
+    <ArtifactPreview file={metadata} {bytes} {loading} {error} compact />
+  {/if}
 </div>

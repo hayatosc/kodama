@@ -7,6 +7,7 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import ClipboardList from '@lucide/svelte/icons/clipboard-list'
   import ClipboardPlus from '@lucide/svelte/icons/clipboard-plus'
+  import FileText from '@lucide/svelte/icons/file-text'
   import Info from '@lucide/svelte/icons/info'
   import Pencil from '@lucide/svelte/icons/pencil'
   import Plus from '@lucide/svelte/icons/plus'
@@ -83,11 +84,25 @@
   const phone = new MediaQuery('(width < 64rem)', false)
   const desktop = new MediaQuery('(width >= 80rem)', false)
   const worksQuery = $derived(workspaceWorks({ workspaceId }))
-  const filesQuery = $derived(workspaceFiles({ workspaceId }))
+  let filesBefore = $state<string | undefined>()
+  let olderFiles = $state<WorkspaceFileView[]>([])
+  const filesQuery = $derived(
+    workspaceFiles(
+      filesBefore === undefined ? { workspaceId } : { workspaceId, before: filesBefore },
+    ),
+  )
   const workDetailOpen = $derived((page.url.searchParams.get('work') ?? '') !== '')
   const fileDetailOpen = $derived((page.url.searchParams.get('file') ?? '') !== '')
   const works = $derived(worksQuery.current ?? [])
-  const files = $derived(filesQuery.current ?? [])
+  const filesPage = $derived(filesQuery.current ?? [])
+  const files = $derived(
+    filesBefore === undefined
+      ? filesPage
+      : [
+          ...olderFiles,
+          ...filesPage.filter((file) => !olderFiles.some((old) => old.fileId === file.fileId)),
+        ],
+  )
   let startRequest = $state<string | undefined>()
   let startFiles = $state<string[]>([])
   const selectedFileId = $derived(
@@ -104,6 +119,10 @@
     () => ({ epoch: room.filesEpoch, workspaceId: room.workspace?.workspaceId }),
     (next) => {
       if (next.workspaceId !== workspaceId) return
+      queueMicrotask(() => {
+        filesBefore = undefined
+        olderFiles = []
+      })
       void filesQuery.refresh().catch(() => undefined)
     },
   )
@@ -153,12 +172,7 @@
     }
   }
   function requestWorkForFile(file: WorkspaceFileView): void {
-    const source =
-      file.sourceMessageId ??
-      [...room.messages].reverse().find((message) => message.actor.kind === 'operator')?.messageId
-    startFiles = [file.fileId]
-    startRequest = source
-    if (!desktop.current) detailsOpen = true
+    requestWorkForFileWithFallback(file)
   }
   function workStatusLabel(status: WorkspaceWorkSummary['status']): string {
     const labels: Record<WorkspaceWorkSummary['status'], string> = {
@@ -185,6 +199,25 @@
   function requestWorkFrom(messageId: string): void {
     startFiles = []
     startRequest = messageId
+    if (!desktop.current) detailsOpen = true
+  }
+  function loadMoreFiles(): void {
+    const last = filesPage.at(-1)
+    if (last === undefined) return
+    olderFiles = [
+      ...olderFiles,
+      ...filesPage.filter((file) => !olderFiles.some((old) => old.fileId === file.fileId)),
+    ]
+    filesBefore = last.fileId
+  }
+  function requestWorkForFileWithFallback(file: WorkspaceFileView): void {
+    const source =
+      file.sourceMessageId ??
+      [...room.messages].reverse().find((message) => message.actor.kind === 'operator')
+        ?.messageId ??
+      ''
+    startFiles = [file.fileId]
+    startRequest = source
     if (!desktop.current) detailsOpen = true
   }
   const targetMessageId = $derived(page.url.searchParams.get('message') ?? undefined)
@@ -1246,6 +1279,8 @@
           onselect={openFileFrom}
           onclose={closeFile}
           onrequest={requestWorkForFile}
+          hasMore={filesPage.length >= 50}
+          onloadmore={loadMoreFiles}
         />
 
         <WorkPanel
@@ -1549,6 +1584,26 @@
                           </span>
                         </button>
                       </div>
+                    {/each}
+                    {#each
+                      files.filter(
+                        (file) =>
+                          file.sourceKind === 'work' &&
+                          works.some(
+                            (work) =>
+                              work.workId === file.sourceWorkId &&
+                              work.reportMessageId === message.messageId,
+                          ),
+                      ) as file (file.fileId)
+                    }
+                      <button
+                        type="button"
+                        class="flex w-fit max-w-full items-center gap-1.5 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:bg-accent"
+                        onclick={() => openFileFrom(file)}
+                      >
+                        <FileText class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+                        <span class="min-w-0 truncate">{file.filename}</span>
+                      </button>
                     {/each}
                     {#if room.routingMessageIds.includes(message.messageId)}
                       <div class="flex items-center gap-1.5 text-sm text-muted-foreground">

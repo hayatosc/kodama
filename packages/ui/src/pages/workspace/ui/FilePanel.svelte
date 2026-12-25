@@ -26,6 +26,8 @@
     onselect,
     onclose,
     onrequest,
+    hasMore = false,
+    onloadmore,
   }: {
     workspaceId: string
     files: readonly WorkspaceFileView[]
@@ -36,6 +38,8 @@
     onselect: (file: WorkspaceFileView) => void
     onclose: (file: WorkspaceFileView) => void
     onrequest: (file: WorkspaceFileView) => void
+    hasMore?: boolean
+    onloadmore?: () => void | Promise<void>
   } = $props()
 
   let busy = $state(false)
@@ -288,6 +292,11 @@
         </li>
       {/each}
     </ul>
+    {#if hasMore && onloadmore}
+      <Button variant="ghost" size="sm" class="self-start" onclick={() => void onloadmore()}>
+        もっと読み込む
+      </Button>
+    {/if}
   {/if}
   <div class="flex flex-col gap-2 border-t pt-3">
     {#if !importing}
