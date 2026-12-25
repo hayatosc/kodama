@@ -35,6 +35,8 @@ const RESTING_LINE: Partial<Record<AgentSummary['status'], string>> = {
   archived: 'アーカイブ済み',
 }
 
+const DEDICATED_LINE = '記憶をまとめる係です'
+
 function restingPose(status: AgentSummary['status']): AgentPose {
   if (status === 'paused' || status === 'pausing') return 'paused'
   if (status === 'archived') return 'sleep'
@@ -61,7 +63,7 @@ export function sidebarRows(
       ),
       pose: restingPose(agent.status),
     },
-    latest: RESTING_LINE[agent.status] ?? '',
+    latest: RESTING_LINE[agent.status] ?? (agent.kind === 'dedicated' ? DEDICATED_LINE : ''),
     latestAt: new Date(agent.updatedAt).toISOString(),
     awaitingReply: awaiting.has(agent.agentId),
     unread: unread[agent.agentId] === null ? null : (unread[agent.agentId] ?? 0),

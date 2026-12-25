@@ -109,7 +109,10 @@ describe('registry rows', () => {
       avatar: { pose: 'paused' },
       latest: '一時停止中',
     })
-    expect(rows.find((row) => row.agentId === 'm')?.avatar.color).toBe('system')
+    expect(rows.find((row) => row.agentId === 'm')).toMatchObject({
+      avatar: { color: 'system' },
+      latest: '記憶をまとめる係です',
+    })
   })
 })
 
