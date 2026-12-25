@@ -1,3 +1,4 @@
+import { dev } from '$app/env'
 import { isReadable, mainAgentOf } from '#entities/agent/index.js'
 import {
   createStreamedQuery,
@@ -19,7 +20,8 @@ import {
 } from './workspace.remote.js'
 import type { RemoteQuery } from '$app/server'
 
-const CONTENT_BUDGET_MS = 500
+/** The development server answers several times slower than a deployed one. */
+const CONTENT_BUDGET_MS = dev ? 2_500 : 500
 
 type Value<Read extends (...args: never[]) => unknown> = Awaited<ReturnType<Read>>
 
