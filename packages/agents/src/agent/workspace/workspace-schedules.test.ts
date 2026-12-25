@@ -253,13 +253,22 @@ describe('workspace work schedules', () => {
           created.scheduleId,
         )
       })
+      const originalLink = WorkspaceObject.prototype.workspaceLinkWork
+      let injected = false
       const linkSpy = vi
         .spyOn(WorkspaceObject.prototype, 'workspaceLinkWork')
-        .mockRejectedValueOnce(new Error('transient link failure'))
+        .mockImplementation(async function (this: WorkspaceObject, link) {
+          if (!injected && link.status === 'running') {
+            injected = true
+            throw new Error('transient link failure')
+          }
+          return originalLink.call(this, link)
+        })
       try {
         await runInDurableObject(stub, async (instance) => {
           await instance.alarm()
         })
+        expect(injected).toBe(true)
         await expect
           .poll(
             async () => {
