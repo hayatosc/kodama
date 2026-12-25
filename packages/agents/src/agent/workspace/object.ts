@@ -1708,7 +1708,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const { db, state } = await this.#activeFilesState()
     const now = Date.now()
     const views: WorkspaceFileView[] = []
-    for (const fileId of [...new Set(fileIds)]) {
+    for (const fileId of new Set(fileIds)) {
       const row = getWorkspaceFile(db, state.workspaceId, fileId)
       if (
         row === undefined ||
