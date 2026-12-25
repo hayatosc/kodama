@@ -87,6 +87,7 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
     if (!sameWorkPayload(existing, input, source.message.content, memberGeneration)) {
       throw new Error('work_conflict')
     }
+    if (existing.status === 'failed') return existing
     return startExisting(call, input.assigneeAgentId, existing.workId)
   }
   const workId = uuidv7(call.now)
@@ -119,6 +120,7 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
       throw new Error('work_conflict')
     }
     if (raced === undefined) throw new Error('work_conflict')
+    if (raced.status === 'failed') return raced
     return startExisting(call, input.assigneeAgentId, raced.workId)
   }
   return startExisting(call, input.assigneeAgentId, workId)

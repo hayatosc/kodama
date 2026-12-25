@@ -2,9 +2,7 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { managementDb } from '../control-plane/db.ts'
-import * as modelCatalog from '../control-plane/models.ts'
 import { createAgentModels } from '../control-plane/models.ts'
-import { LoginHost } from './login-session.ts'
 import { isRecord } from '../lib/record.ts'
 import { decryptCredential } from './encryption.ts'
 import { SEAL_INFO, seal } from './login-seal.ts'
@@ -53,6 +51,31 @@ it('signs in to Anthropic in Settings by pasting the code, without a method choi
     })
     if (isLogin(registered)) throw new Error('Anthropic login did not finish')
     expect(registered).toMatchObject({ provider: 'anthropic', kind: 'oauth_subscription' })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+it('waits for the credential while Pi reports that it is exchanging the code', async () => {
+  await clear('anthropic')
+  const start = await startSubscriptionLogin(call(), env, 'anthropic')
+  const state = new URL(start.authorizationUrl).searchParams.get('state') ?? ''
+  const original = globalThis.fetch
+  globalThis.fetch = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    return Response.json({
+      access_token: 'anthropic-access-token',
+      refresh_token: 'anthropic-refresh-token',
+      expires_in: 3600,
+    })
+  }
+  try {
+    await expect(
+      finishSubscriptionLogin(call(), env, {
+        login: start.login,
+        callbackUrl: `anthropic-code#${state}`,
+      }),
+    ).resolves.toMatchObject({ provider: 'anthropic', kind: 'oauth_subscription' })
   } finally {
     globalThis.fetch = original
   }
@@ -128,6 +151,66 @@ it('keeps an xAI device login pending in the browser until Pi receives tokens', 
     }
     if (isLogin(registered) || registered === undefined) throw new Error('xAI login did not finish')
     expect(registered).toMatchObject({ provider: 'xai', kind: 'oauth_subscription' })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+it.each([
+  ['', 'github.com'],
+  ['company.ghe.com', 'company.ghe.com'],
+])('signs in to GitHub Copilot after the domain answer "%s"', async (answer, domain) => {
+  await clear('github-copilot')
+  let authorized = false
+  const original = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    if (url.href === `https://${domain}/login/device/code`)
+      return Response.json({
+        device_code: 'copilot-device',
+        user_code: 'COPI-1234',
+        verification_uri: `https://${domain}/login/device`,
+        expires_in: 60,
+        interval: 1,
+      })
+    if (url.href === `https://${domain}/login/oauth/access_token`)
+      return Response.json(
+        authorized ? { access_token: 'github-token' } : { error: 'authorization_pending' },
+      )
+    if (url.pathname === '/copilot_internal/v2/token')
+      return Response.json({
+        token: 'copilot-access-token',
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+      })
+    if (url.pathname === '/models') return Response.json({ data: [] })
+    return new Response('', { status: 404 })
+  }
+  try {
+    const start = await startSubscriptionLogin(call(), env, 'github-copilot')
+    expect(start).toMatchObject({ mode: 'prompt', prompt: { type: 'text' } })
+    const step = await finishSubscriptionLogin(call(), env, {
+      login: start.login,
+      callbackUrl: answer,
+    })
+    if (!isLogin(step)) throw new Error('GitHub Copilot login skipped the device code')
+    expect(step).toMatchObject({
+      mode: 'device',
+      userCode: 'COPI-1234',
+      authorizationUrl: `https://${domain}/login/device`,
+    })
+    expect(step.prompt).toBeUndefined()
+    const check = () =>
+      finishSubscriptionLogin(call(), env, { login: step.login, callbackUrl: 'device' })
+    await expect(check()).rejects.toThrow('credential_login: pending')
+    authorized = true
+    await vi.waitFor(
+      async () =>
+        expect(await check()).toMatchObject({
+          provider: 'github-copilot',
+          kind: 'oauth_subscription',
+        }),
+      { timeout: 10_000, interval: 200 },
+    )
   } finally {
     globalThis.fetch = original
   }
@@ -333,46 +416,4 @@ it('requires a Google desktop client before starting AI Ultra', async () => {
   await expect(startSubscriptionLogin(call(), env, 'google-ai-ultra')).rejects.toThrow(
     'credential_login: missing_client',
   )
-})
-
-it('waits for the next prompt or credential when a manual answer reports progress', async () => {
-  await clear('anthropic')
-  const models = createAgentModels()
-  const provider = models.getProviders().find((item) => item.id === 'anthropic')
-  const oauth = provider?.auth.oauth
-  if (!oauth) throw new Error('Anthropic OAuth is unavailable')
-  vi.spyOn(modelCatalog, 'createAgentModels').mockReturnValue(models)
-  vi.spyOn(oauth, 'login').mockImplementation(async (interaction) => {
-    interaction.notify({ type: 'auth_url', url: 'https://claude.ai/authorize' })
-    const answer = await interaction.prompt({ type: 'manual_code', message: 'Paste code' })
-    expect(answer).toBe('manual-code')
-    interaction.notify({ type: 'progress', message: 'Exchanging the code' })
-    await new Promise((resolve) => setTimeout(resolve, 120))
-    return {
-      type: 'oauth',
-      access: 'anthropic-access',
-      refresh: 'anthropic-refresh',
-      expires: Date.now() + 3_600_000,
-    }
-  })
-  const runtime = {
-    env,
-    waitUntil: (promise: Promise<unknown>) => {
-      void promise.catch(() => undefined)
-    },
-    setAlarm: async () => undefined,
-    deleteAlarm: async () => undefined,
-  }
-  const host = new LoginHost(runtime)
-  const started = await host.start({
-    provider: 'anthropic',
-    requestId: crypto.randomUUID(),
-    installId: 'install-test',
-    expectedCredentialId: null,
-  })
-  expect(started.prompt?.type).toBe('manual_code')
-  const submitted = await host.submit('manual-code')
-  expect(submitted.credential).toMatchObject({ provider: 'anthropic', kind: 'oauth_subscription' })
-  expect(submitted.prompt).toBeUndefined()
-  await clear('anthropic')
 })
