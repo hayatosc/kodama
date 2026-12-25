@@ -16,12 +16,12 @@
       {
         "action": "exchange",
         "picks": {
-          "escalate": true,
-          "pad": false
+          "escalate": false,
+          "pad": true
         },
         "vars": {
-          "escalated": true,
-          "padded": false,
+          "escalated": false,
+          "padded": true,
           "phase": "exchanged",
           "reauth": false,
           "saved": false
@@ -34,22 +34,8 @@
           "pad": false
         },
         "vars": {
-          "escalated": true,
-          "padded": false,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": false,
+          "escalated": false,
+          "padded": true,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -62,64 +48,8 @@
           "pad": false
         },
         "vars": {
-          "escalated": true,
-          "padded": false,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": false,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": false,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": false,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": false,
+          "escalated": false,
+          "padded": true,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -132,8 +62,22 @@
           "pad": true
         },
         "vars": {
-          "escalated": true,
-          "padded": false,
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -146,8 +90,8 @@
           "pad": false
         },
         "vars": {
-          "escalated": true,
-          "padded": false,
+          "escalated": false,
+          "padded": true,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -157,11 +101,25 @@
         "action": "idle",
         "picks": {
           "escalate": false,
-          "pad": false
+          "pad": true
         },
         "vars": {
-          "escalated": true,
-          "padded": false,
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -174,8 +132,50 @@
           "pad": true
         },
         "vars": {
-          "escalated": true,
-          "padded": false,
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -201,11 +201,11 @@
         "action": "exchange",
         "picks": {
           "escalate": true,
-          "pad": true
+          "pad": false
         },
         "vars": {
           "escalated": true,
-          "padded": true,
+          "padded": false,
           "phase": "exchanged",
           "reauth": false,
           "saved": false
@@ -214,68 +214,12 @@
       {
         "action": "decide",
         "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
           "escalate": false,
           "pad": false
         },
         "vars": {
           "escalated": true,
-          "padded": true,
+          "padded": false,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -285,25 +229,11 @@
         "action": "idle",
         "picks": {
           "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
           "pad": false
         },
         "vars": {
           "escalated": true,
-          "padded": true,
+          "padded": false,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -317,7 +247,35 @@
         },
         "vars": {
           "escalated": true,
-          "padded": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -331,7 +289,7 @@
         },
         "vars": {
           "escalated": true,
-          "padded": true,
+          "padded": false,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -340,12 +298,12 @@
       {
         "action": "idle",
         "picks": {
-          "escalate": false,
+          "escalate": true,
           "pad": false
         },
         "vars": {
           "escalated": true,
-          "padded": true,
+          "padded": false,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -359,7 +317,49 @@
         },
         "vars": {
           "escalated": true,
-          "padded": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -384,11 +384,11 @@
       {
         "action": "exchange",
         "picks": {
-          "escalate": false,
+          "escalate": true,
           "pad": true
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": true,
           "phase": "exchanged",
           "reauth": false,
@@ -399,10 +399,10 @@
         "action": "decide",
         "picks": {
           "escalate": true,
-          "pad": true
+          "pad": false
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": true,
           "phase": "settled",
           "reauth": true,
@@ -416,63 +416,7 @@
           "pad": true
         },
         "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": true,
           "phase": "settled",
           "reauth": true,
@@ -486,7 +430,7 @@
           "pad": false
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": true,
           "phase": "settled",
           "reauth": true,
@@ -497,38 +441,10 @@
         "action": "idle",
         "picks": {
           "escalate": true,
-          "pad": false
+          "pad": true
         },
         "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": true,
           "phase": "settled",
           "reauth": true,
@@ -542,7 +458,91 @@
           "pad": true
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
           "padded": true,
           "phase": "settled",
           "reauth": true,
@@ -569,11 +569,11 @@
         "action": "exchange",
         "picks": {
           "escalate": false,
-          "pad": false
+          "pad": true
         },
         "vars": {
           "escalated": false,
-          "padded": false,
+          "padded": true,
           "phase": "exchanged",
           "reauth": false,
           "saved": false
@@ -582,15 +582,43 @@
       {
         "action": "decide",
         "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
           "escalate": true,
           "pad": true
         },
         "vars": {
           "escalated": false,
-          "padded": false,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -601,10 +629,10 @@
         },
         "vars": {
           "escalated": false,
-          "padded": false,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -615,52 +643,24 @@
         },
         "vars": {
           "escalated": false,
-          "padded": false,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       },
       {
         "action": "idle",
         "picks": {
-          "escalate": false,
+          "escalate": true,
           "pad": false
         },
         "vars": {
           "escalated": false,
-          "padded": false,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -671,10 +671,52 @@
         },
         "vars": {
           "escalated": false,
-          "padded": false,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -685,52 +727,10 @@
         },
         "vars": {
           "escalated": false,
-          "padded": false,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       }
     ]
@@ -766,76 +766,6 @@
       {
         "action": "decide",
         "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
           "escalate": false,
           "pad": false
         },
@@ -865,7 +795,35 @@
         "action": "idle",
         "picks": {
           "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
           "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
         },
         "vars": {
           "escalated": false,
@@ -906,8 +864,50 @@
       {
         "action": "idle",
         "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
           "escalate": false,
           "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
         },
         "vars": {
           "escalated": false,
@@ -950,6 +950,104 @@
       {
         "action": "decide",
         "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
           "escalate": false,
           "pad": true
         },
@@ -978,48 +1076,6 @@
       {
         "action": "idle",
         "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
           "escalate": false,
           "pad": false
         },
@@ -1036,62 +1092,6 @@
         "picks": {
           "escalate": true,
           "pad": true
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
         },
         "vars": {
           "escalated": false,
@@ -1135,7 +1135,7 @@
         "action": "decide",
         "picks": {
           "escalate": true,
-          "pad": false
+          "pad": true
         },
         "vars": {
           "escalated": true,
@@ -1163,6 +1163,20 @@
         "action": "idle",
         "picks": {
           "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
           "pad": true
         },
         "vars": {
@@ -1205,20 +1219,6 @@
         "action": "idle",
         "picks": {
           "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": false,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
           "pad": true
         },
         "vars": {
@@ -1261,7 +1261,7 @@
         "action": "idle",
         "picks": {
           "escalate": true,
-          "pad": true
+          "pad": false
         },
         "vars": {
           "escalated": true,
@@ -1304,11 +1304,11 @@
       {
         "action": "exchange",
         "picks": {
-          "escalate": true,
+          "escalate": false,
           "pad": true
         },
         "vars": {
-          "escalated": true,
+          "escalated": false,
           "padded": true,
           "phase": "exchanged",
           "reauth": false,
@@ -1322,49 +1322,7 @@
           "pad": true
         },
         "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
+          "escalated": false,
           "padded": true,
           "phase": "settled",
           "reauth": true,
@@ -1378,63 +1336,7 @@
           "pad": true
         },
         "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
+          "escalated": false,
           "padded": true,
           "phase": "settled",
           "reauth": true,
@@ -1448,7 +1350,91 @@
           "pad": true
         },
         "vars": {
-          "escalated": true,
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
           "padded": true,
           "phase": "settled",
           "reauth": true,
@@ -1462,7 +1448,21 @@
           "pad": true
         },
         "vars": {
-          "escalated": true,
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
           "padded": true,
           "phase": "settled",
           "reauth": true,
@@ -1488,12 +1488,12 @@
       {
         "action": "exchange",
         "picks": {
-          "escalate": true,
-          "pad": true
+          "escalate": false,
+          "pad": false
         },
         "vars": {
-          "escalated": true,
-          "padded": true,
+          "escalated": false,
+          "padded": false,
           "phase": "exchanged",
           "reauth": false,
           "saved": false
@@ -1502,57 +1502,15 @@
       {
         "action": "decide",
         "picks": {
-          "escalate": false,
+          "escalate": true,
           "pad": true
         },
         "vars": {
-          "escalated": true,
-          "padded": true,
+          "escalated": false,
+          "padded": false,
           "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
+          "reauth": false,
+          "saved": true
         }
       },
       {
@@ -1562,81 +1520,11 @@
           "pad": true
         },
         "vars": {
-          "escalated": true,
-          "padded": true,
+          "escalated": false,
+          "padded": false,
           "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
+          "reauth": false,
+          "saved": true
         }
       },
       {
@@ -1646,11 +1534,123 @@
           "pad": false
         },
         "vars": {
-          "escalated": true,
-          "padded": true,
+          "escalated": false,
+          "padded": false,
           "phase": "settled",
-          "reauth": true,
-          "saved": false
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": false,
+          "phase": "settled",
+          "reauth": false,
+          "saved": true
         }
       }
     ]
@@ -1673,11 +1673,11 @@
         "action": "exchange",
         "picks": {
           "escalate": true,
-          "pad": true
+          "pad": false
         },
         "vars": {
           "escalated": true,
-          "padded": true,
+          "padded": false,
           "phase": "exchanged",
           "reauth": false,
           "saved": false
@@ -1687,137 +1687,11 @@
         "action": "decide",
         "picks": {
           "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
           "pad": true
         },
         "vars": {
           "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
+          "padded": false,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -1831,7 +1705,133 @@
         },
         "vars": {
           "escalated": true,
-          "padded": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -1856,11 +1856,11 @@
       {
         "action": "exchange",
         "picks": {
-          "escalate": false,
+          "escalate": true,
           "pad": true
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": true,
           "phase": "exchanged",
           "reauth": false,
@@ -1870,67 +1870,11 @@
       {
         "action": "decide",
         "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
           "escalate": true,
           "pad": false
         },
         "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": true,
           "phase": "settled",
           "reauth": true,
@@ -1944,63 +1888,7 @@
           "pad": true
         },
         "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": true,
           "phase": "settled",
           "reauth": true,
@@ -2014,7 +1902,119 @@
           "pad": true
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
           "padded": true,
           "phase": "settled",
           "reauth": true,
@@ -2041,11 +2041,11 @@
         "action": "exchange",
         "picks": {
           "escalate": true,
-          "pad": false
+          "pad": true
         },
         "vars": {
           "escalated": true,
-          "padded": false,
+          "padded": true,
           "phase": "exchanged",
           "reauth": false,
           "saved": false
@@ -2055,67 +2055,11 @@
         "action": "decide",
         "picks": {
           "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": false,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
           "pad": true
         },
         "vars": {
           "escalated": true,
-          "padded": false,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": false,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": false,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": false,
+          "padded": true,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -2129,7 +2073,7 @@
         },
         "vars": {
           "escalated": true,
-          "padded": false,
+          "padded": true,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -2138,12 +2082,12 @@
       {
         "action": "idle",
         "picks": {
-          "escalate": false,
+          "escalate": true,
           "pad": false
         },
         "vars": {
           "escalated": true,
-          "padded": false,
+          "padded": true,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -2152,12 +2096,12 @@
       {
         "action": "idle",
         "picks": {
-          "escalate": false,
+          "escalate": true,
           "pad": false
         },
         "vars": {
           "escalated": true,
-          "padded": false,
+          "padded": true,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -2171,21 +2115,7 @@
         },
         "vars": {
           "escalated": true,
-          "padded": false,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": false,
+          "padded": true,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -2199,7 +2129,77 @@
         },
         "vars": {
           "escalated": true,
-          "padded": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
           "phase": "settled",
           "reauth": true,
           "saved": false
@@ -2253,6 +2253,20 @@
         "action": "idle",
         "picks": {
           "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
           "pad": true
         },
         "vars": {
@@ -2267,7 +2281,7 @@
         "action": "idle",
         "picks": {
           "escalate": false,
-          "pad": false
+          "pad": true
         },
         "vars": {
           "escalated": true,
@@ -2295,6 +2309,48 @@
         "action": "idle",
         "picks": {
           "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
           "pad": false
         },
         "vars": {
@@ -2322,64 +2378,8 @@
       {
         "action": "idle",
         "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
           "escalate": true,
           "pad": false
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": true,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
         },
         "vars": {
           "escalated": true,
@@ -2436,50 +2436,8 @@
       {
         "action": "idle",
         "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": true
-        },
-        "vars": {
-          "escalated": false,
-          "padded": true,
-          "phase": "settled",
-          "reauth": true,
-          "saved": false
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
           "escalate": true,
-          "pad": true
+          "pad": false
         },
         "vars": {
           "escalated": false,
@@ -2493,7 +2451,7 @@
         "action": "idle",
         "picks": {
           "escalate": false,
-          "pad": true
+          "pad": false
         },
         "vars": {
           "escalated": false,
@@ -2534,8 +2492,50 @@
       {
         "action": "idle",
         "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": false,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
           "escalate": true,
-          "pad": false
+          "pad": true
         },
         "vars": {
           "escalated": false,
@@ -2548,8 +2548,8 @@
       {
         "action": "idle",
         "picks": {
-          "escalate": false,
-          "pad": false
+          "escalate": true,
+          "pad": true
         },
         "vars": {
           "escalated": false,
@@ -2562,8 +2562,8 @@
       {
         "action": "idle",
         "picks": {
-          "escalate": false,
-          "pad": false
+          "escalate": true,
+          "pad": true
         },
         "vars": {
           "escalated": false,
@@ -2592,11 +2592,11 @@
       {
         "action": "exchange",
         "picks": {
-          "escalate": false,
+          "escalate": true,
           "pad": false
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": false,
           "phase": "exchanged",
           "reauth": false,
@@ -2606,15 +2606,29 @@
       {
         "action": "decide",
         "picks": {
+          "escalate": true,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
           "escalate": false,
           "pad": true
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": false,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -2624,39 +2638,11 @@
           "pad": false
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": false,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -2666,25 +2652,11 @@
           "pad": true
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": false,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -2694,11 +2666,53 @@
           "pad": true
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": false,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": false,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -2708,11 +2722,11 @@
           "pad": true
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": false,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -2722,39 +2736,25 @@
           "pad": true
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": false,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       },
       {
         "action": "idle",
         "picks": {
-          "escalate": true,
-          "pad": false
+          "escalate": false,
+          "pad": true
         },
         "vars": {
-          "escalated": false,
+          "escalated": true,
           "padded": false,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       }
     ]
@@ -2776,12 +2776,12 @@
       {
         "action": "exchange",
         "picks": {
-          "escalate": false,
-          "pad": false
+          "escalate": true,
+          "pad": true
         },
         "vars": {
-          "escalated": false,
-          "padded": false,
+          "escalated": true,
+          "padded": true,
           "phase": "exchanged",
           "reauth": false,
           "saved": false
@@ -2790,29 +2790,15 @@
       {
         "action": "decide",
         "picks": {
-          "escalate": true,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
           "escalate": false,
-          "pad": false
+          "pad": true
         },
         "vars": {
-          "escalated": false,
-          "padded": false,
+          "escalated": true,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -2822,25 +2808,25 @@
           "pad": false
         },
         "vars": {
-          "escalated": false,
-          "padded": false,
+          "escalated": true,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       },
       {
         "action": "idle",
         "picks": {
-          "escalate": false,
+          "escalate": true,
           "pad": false
         },
         "vars": {
-          "escalated": false,
-          "padded": false,
+          "escalated": true,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -2850,53 +2836,11 @@
           "pad": true
         },
         "vars": {
-          "escalated": false,
-          "padded": false,
+          "escalated": true,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": false,
-          "pad": false
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
-        }
-      },
-      {
-        "action": "idle",
-        "picks": {
-          "escalate": true,
-          "pad": true
-        },
-        "vars": {
-          "escalated": false,
-          "padded": false,
-          "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -2906,11 +2850,39 @@
           "pad": false
         },
         "vars": {
-          "escalated": false,
-          "padded": false,
+          "escalated": true,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": true,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
         }
       },
       {
@@ -2920,25 +2892,53 @@
           "pad": true
         },
         "vars": {
-          "escalated": false,
-          "padded": false,
+          "escalated": true,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": true
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
+        }
+      },
+      {
+        "action": "idle",
+        "picks": {
+          "escalate": false,
+          "pad": false
+        },
+        "vars": {
+          "escalated": true,
+          "padded": true,
+          "phase": "settled",
+          "reauth": true,
+          "saved": false
         }
       },
       {
         "action": "idle",
         "picks": {
           "escalate": true,
-          "pad": true
+          "pad": false
         },
         "vars": {
-          "escalated": false,
-          "padded": false,
+          "escalated": true,
+          "padded": true,
           "phase": "settled",
-          "reauth": false,
-          "saved": true
+          "reauth": true,
+          "saved": false
         }
       }
     ]
