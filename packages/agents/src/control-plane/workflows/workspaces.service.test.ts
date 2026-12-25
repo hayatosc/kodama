@@ -454,9 +454,15 @@ describe('workspace lifecycle RPC', () => {
       requestId: 'replay-projection-members',
       memberIds: [second],
     }
+    const updated = await exports.default.changeWorkspaceMembers(created.workspaceId, request)
+    expect(updated.members.map((member) => member.agentId)).toEqual([second])
+    const before = await findWorkspaceById(management, created.workspaceId)
+    if (before === undefined) throw new Error('Missing workspace directory row')
     await management
-      .prepare('UPDATE workspaces SET member_ids_json = ? WHERE workspace_id = ?')
-      .bind(JSON.stringify([first]), created.workspaceId)
+      .prepare(
+        'UPDATE workspaces SET member_ids_json = ?, projection_revision = ? WHERE workspace_id = ?',
+      )
+      .bind(JSON.stringify([first]), before.projectionRevision - 1, created.workspaceId)
       .run()
     await runInDurableObject(
       env.AGENTS.getByName(workspaceObjectName(created.workspaceId)),
