@@ -157,6 +157,7 @@ describe('agent configuration', () => {
       await exports.default.sendMessage(agentId, { requestId, content: 'Hi', timezone })
       await waitForAnswer(agentId, requestId)
       expect(requestBody(index)).toContain('time zone is Asia/Tokyo')
+      expect(requestBody(index)).toMatch(/Today is \w{3}, \d{2} \w{3} \d{4}\. /u)
       expect(requestBody(index)).not.toContain('Mars')
     }
   })

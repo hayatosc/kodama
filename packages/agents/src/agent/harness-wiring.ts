@@ -207,7 +207,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
             if (!row) return undefined
             return `Your current name is "${row.displayName}".`
           }),
-          section('time-zone', async () => timezoneSection(deps.storage)),
+          section('time-zone', async () => timezoneSection(deps.storage, devClockNowMs(deps.env))),
           section('settings', async () =>
             settingsSection((await deps.toolSettings())?.tools.includes('update_agent_config')),
           ),
