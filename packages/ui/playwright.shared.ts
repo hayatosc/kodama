@@ -5,14 +5,14 @@ export interface StackPorts {
   uiPort: number
   agentsPort: number
   fakePort: number
-  stateSuffix: string
   testMatch: string
   agentsDown?: boolean
   env?: Record<string, string>
 }
 
-export function stackConfig(ports: StackPorts): PlaywrightTestConfig {
-  const stateRoot = path.resolve(import.meta.dirname, 'test-results', ports.stateSuffix)
+export function stackConfig(suite: string, ports: StackPorts): PlaywrightTestConfig {
+  const results = path.resolve(import.meta.dirname, 'test-results')
+  const stateRoot = path.join(results, `.stack-state-${suite}`)
   const registryPath = path.join(stateRoot, 'registry')
   process.env.MINIFLARE_REGISTRY_PATH = registryPath
   process.env.WRANGLER_REGISTRY_PATH = registryPath
@@ -32,6 +32,7 @@ export function stackConfig(ports: StackPorts): PlaywrightTestConfig {
   }
   return defineConfig({
     testDir: './e2e/suites',
+    outputDir: path.join(results, suite),
     testMatch: ports.testMatch,
     fullyParallel: false,
     workers: 1,

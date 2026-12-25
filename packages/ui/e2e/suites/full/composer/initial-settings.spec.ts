@@ -3,6 +3,7 @@ import {
   ensureWorkspace,
   fakeState,
   userPillCount,
+  waitHydrated,
   waitIdle,
   waitTranscriptLoaded,
 } from '../../../support/boot.ts'
@@ -27,7 +28,9 @@ test('a message sent while the first settings read is pending is admitted once',
   })
   const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ' })
   try {
-    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.goto('/auth/mcp/result')
+    await waitHydrated(page)
+    await page.getByRole('link', { name: 'ワークスペースへ戻る' }).click()
     await waitTranscriptLoaded(page)
     await expect.poll(() => waiting).toBe(true)
     await composer.fill(token)

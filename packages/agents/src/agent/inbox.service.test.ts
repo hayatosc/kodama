@@ -14,10 +14,11 @@ import {
   retryInboxBatch,
 } from './local-db/inbox.repository.ts'
 import { openLocalDb } from './local-db/local.ts'
-import { alarmAt, setAlarm } from './runtime/alarms.ts'
+import { alarmAt } from './runtime/alarms.ts'
 import { COMPACT_AFTER_TURN_7, compactedAgent, mockModel } from '../testing/conversation.ts'
 import { withHarness } from '../testing/harness.ts'
 import { newAgentId, updateSettings } from '../testing/management.ts'
+import { wakeInbox } from '../testing/inbox.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import { decodeEvents, rejectionInObject, useMockModel, waitForAnswer } from '../testing/rpc.ts'
 import {
@@ -30,13 +31,6 @@ import { PRUNE_LIMITS_KEY } from '../memory/prune/runs.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 
 useMockModel()
-
-async function wakeInbox(id: string) {
-  await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
-    await setAlarm(state.storage, 'inbox', Date.now() - 1)
-    await instance.alarm()
-  })
-}
 
 describe('event inbox', () => {
   it.each(['retry', 'reserved'] as const)(
