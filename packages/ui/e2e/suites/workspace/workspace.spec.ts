@@ -1106,7 +1106,7 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 60_000,
     })
     await expect(page.getByText('許可する操作: 成果物の作成')).toBeVisible()
-    await expect(page.getByText('対象: filename: work-report.txt')).toBeVisible()
+    await expect(page.getByText('対象: work-report.txt')).toBeVisible()
     await expect(page.getByText(/create_artifact/)).toHaveCount(0)
     await expect(page.getByText('理由: 実行前に確認が必要です')).toBeVisible()
     await page.screenshot({ path: shot('work-approval-desktop.png') })
