@@ -666,16 +666,13 @@
         </section>
       {/if}
 
-      <section class="flex flex-col gap-2">
-        <h3 class="text-xs text-muted-foreground">この作業のファイル</h3>
-        <div class="flex flex-wrap gap-2">
-          <WorkFileLinks
-            {workspaceId}
-            workId={detail.workId}
-            onselect={(file) => onselectfile?.(file)}
-          />
-        </div>
-      </section>
+      <WorkFileLinks
+        {workspaceId}
+        workId={detail.workId}
+        epoch={room.filesEpoch}
+        heading="この作業のファイル"
+        onselect={(file) => onselectfile?.(file)}
+      />
       <section class="flex flex-col gap-2">
         <h3 class="text-xs text-muted-foreground">履歴</h3>
         {#if detail.history.length === 0}
