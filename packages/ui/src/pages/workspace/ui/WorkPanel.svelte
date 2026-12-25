@@ -24,6 +24,7 @@
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type {
     AgentSummary,
+    WorkspaceFileView,
     WorkspaceMessageView,
     WorkspaceWorkSummary,
     WorkStatus,
@@ -37,6 +38,9 @@
     onworksrefresh,
     ondetailback,
     startRequest = $bindable(),
+    files = [],
+    startFiles = $bindable([]),
+    onselectfile,
   }: {
     workspaceId: string
     room: ReturnType<typeof createWorkspaceRoomState>
@@ -45,6 +49,9 @@
     onworksrefresh: () => void | Promise<void>
     ondetailback?: () => void
     startRequest?: string | undefined
+    files?: readonly WorkspaceFileView[]
+    startFiles?: string[]
+    onselectfile?: (file: WorkspaceFileView) => void
   } = $props()
 
   const statusLabels: Record<WorkStatus, string> = {
@@ -166,6 +173,17 @@
       queueMicrotask(() => openStartRequest(messageId))
     },
   )
+  watch(
+    () => startOpen,
+    (open) => {
+      if (open) return
+      queueMicrotask(() => {
+        confirmStart = false
+        startFiles = []
+        error = undefined
+      })
+    },
+  )
   function requestId(key = 'default'): string {
     const existing = actionRequests.get(key)
     if (existing !== undefined) return existing
@@ -218,7 +236,19 @@
     const source = operatorMessages.find((message) => message.messageId === startSourceId)
     if (source === undefined || startMemberId === '' || startTitle.trim() === '') return
     const toolsKey = startFilterTools ? [...startTools].sort().join(',') : 'default'
-    const key = `start:${workspaceId}:${source.messageId}:${startMemberId}:${startTitle.trim()}:${startContext.trim()}:${toolsKey}`
+    const inputIds = [...startFiles].sort()
+    if (
+      inputIds.some(
+        (id) =>
+          !files.some(
+            (file) => file.fileId === id && file.state === 'ready' && file.expiresAt > Date.now(),
+          ),
+      )
+    ) {
+      error = '選択したファイルは期限切れか削除されたため利用できません'
+      return
+    }
+    const key = `start:${workspaceId}:${source.messageId}:${startMemberId}:${startTitle.trim()}:${startContext.trim()}:${toolsKey}:${inputIds.join(',')}`
     await run(key, async (id) => {
       const created = await startWork({
         requestId: id,
@@ -228,9 +258,12 @@
         title: startTitle.trim(),
         ...(startContext.trim().length > 0 ? { context: startContext.trim() } : {}),
         ...(startFilterTools ? { allowedTools: startTools } : {}),
+        ...(inputIds.length > 0 ? { inputIds } : {}),
       })
       confirmStart = false
       startOpen = false
+      startFiles = []
+      startRequest = undefined
       openWork(created.workId)
     })
   }
@@ -604,6 +637,20 @@
         </section>
       {/if}
 
+      {const detailFiles = $derived(files.filter((file) => file.sourceWorkId === detail.workId))}
+      {#if detailFiles.length > 0}
+        <section class="flex flex-col gap-2">
+          <h3 class="text-xs text-muted-foreground">この作業のファイル</h3>
+          {#each detailFiles as file (file.fileId)}
+            <button
+              class="flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-start text-xs"
+              onclick={() => onselectfile?.(file)}
+            >
+              <span class="truncate">{file.filename}</span>
+            </button>
+          {/each}
+        </section>
+      {/if}
       <section class="flex flex-col gap-2">
         <h3 class="text-xs text-muted-foreground">履歴</h3>
         {#if detail.history.length === 0}
@@ -669,6 +716,7 @@
           startTools = []
           startFilterTools = false
           confirmStart = false
+          startFiles = []
           error = undefined
           startOpen = true
         }}
@@ -759,6 +807,30 @@
             {/each}
           </fieldset>
         {/if}
+        <div class="flex flex-col gap-1">
+          <span class="text-xs text-muted-foreground">既存のファイルを添付（任意）</span>
+          {#each
+            files.filter(
+              (file) => file.state === 'ready' && file.expiresAt > Date.now(),
+            ) as file (file.fileId)
+          }
+            <label class="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={startFiles.includes(file.fileId)}
+                onchange={() =>
+                  (startFiles = startFiles.includes(file.fileId)
+                    ? startFiles.filter((id) => id !== file.fileId)
+                    : [...startFiles, file.fileId])
+                }
+              />
+              <span class="truncate">{file.filename}</span>
+            </label>
+          {/each}
+          {#if files.length === 0}
+            <span class="text-xs text-muted-foreground">添付できるファイルはありません</span>
+          {/if}
+        </div>
         {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
         <Button
           disabled={startSourceId === '' || startMemberId === '' || startTitle.trim() === ''}
@@ -782,6 +854,14 @@
           {operatorMessages.find((message) => message.messageId === startSourceId)?.content}
         </p>
         <p>文脈: {startContext || 'なし'}</p>
+        <p>
+          添付ファイル:
+          {startFiles.length === 0
+            ? 'なし'
+            : startFiles
+                .map((id) => files.find((file) => file.fileId === id)?.filename ?? 'ファイル')
+                .join('、')}
+        </p>
         <p>
           許可する操作:
           {startFilterTools

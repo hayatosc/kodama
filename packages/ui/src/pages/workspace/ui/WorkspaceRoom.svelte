@@ -41,17 +41,20 @@
     setWorkspaceMemberParticipation,
     stopWorkspace,
     updateWorkspace,
+    workspaceFiles,
     workspaceMemories,
     workspaceWorks,
   } from '../api/workspace.remote.js'
   import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
   import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
+  import FilePanel from './FilePanel.svelte'
   import WorkPanel from './WorkPanel.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type {
     AgentSummary,
     WorkspaceMemberView,
+    WorkspaceFileView,
     WorkspaceMemoryView,
     WorkspaceWorkSummary,
   } from '@kodama/agents/protocol'
@@ -80,14 +83,28 @@
   const phone = new MediaQuery('(width < 64rem)', false)
   const desktop = new MediaQuery('(width >= 80rem)', false)
   const worksQuery = $derived(workspaceWorks({ workspaceId }))
+  const filesQuery = $derived(workspaceFiles({ workspaceId }))
   const workDetailOpen = $derived((page.url.searchParams.get('work') ?? '') !== '')
+  const fileDetailOpen = $derived((page.url.searchParams.get('file') ?? '') !== '')
   const works = $derived(worksQuery.current ?? [])
+  const files = $derived(filesQuery.current ?? [])
   let startRequest = $state<string | undefined>()
+  let startFiles = $state<string[]>([])
+  const selectedFileId = $derived(
+    fileDetailOpen ? (page.url.searchParams.get('file') ?? undefined) : undefined,
+  )
   watch(
     () => ({ epoch: room.workEpoch, workspaceId: room.workspace?.workspaceId }),
     (next) => {
       if (next.workspaceId !== workspaceId) return
       void worksQuery.refresh().catch(() => undefined)
+    },
+  )
+  watch(
+    () => ({ epoch: room.filesEpoch, workspaceId: room.workspace?.workspaceId }),
+    (next) => {
+      if (next.workspaceId !== workspaceId) return
+      void filesQuery.refresh().catch(() => undefined)
     },
   )
   watch(
@@ -100,6 +117,49 @@
       queueMicrotask(() => (detailsOpen = false))
     },
   )
+  watch(
+    () => page.url.searchParams.get('file'),
+    (fileId) => {
+      if (fileId !== null && fileId !== '' && !desktop.current) {
+        queueMicrotask(() => (detailsOpen = true))
+      }
+    },
+  )
+  function openFileFrom(file: WorkspaceFileView): void {
+    void goto(
+      resolve(`/(workspace)/workspaces/[workspaceId]?file=${encodeURIComponent(file.fileId)}`, {
+        workspaceId,
+      }),
+      { reset: false },
+    )
+  }
+  function closeFile(file: WorkspaceFileView): void {
+    if (!desktop.current) detailsOpen = false
+    const reportMessageId =
+      file.sourceKind === 'work'
+        ? works.find((work) => work.workId === file.sourceWorkId)?.reportMessageId
+        : undefined
+    const targetMessageId = reportMessageId ?? file.sourceMessageId
+    if (targetMessageId !== undefined) {
+      void goto(
+        resolve(
+          `/(workspace)/workspaces/[workspaceId]?message=${encodeURIComponent(targetMessageId)}`,
+          { workspaceId },
+        ),
+        { reset: false },
+      )
+    } else if (fileDetailOpen) {
+      void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), { reset: false })
+    }
+  }
+  function requestWorkForFile(file: WorkspaceFileView): void {
+    const source =
+      file.sourceMessageId ??
+      [...room.messages].reverse().find((message) => message.actor.kind === 'operator')?.messageId
+    startFiles = [file.fileId]
+    startRequest = source
+    if (!desktop.current) detailsOpen = true
+  }
   function workStatusLabel(status: WorkspaceWorkSummary['status']): string {
     const labels: Record<WorkspaceWorkSummary['status'], string> = {
       queued: '待機中',
@@ -123,6 +183,7 @@
     )
   }
   function requestWorkFrom(messageId: string): void {
+    startFiles = []
     startRequest = messageId
     if (!desktop.current) detailsOpen = true
   }
@@ -1175,6 +1236,18 @@
       </section>
 
       {#if showWork}
+        <FilePanel
+          {workspaceId}
+          {files}
+          {agents}
+          members={workspace.members}
+          selectedId={selectedFileId}
+          onrefresh={() => filesQuery.refresh()}
+          onselect={openFileFrom}
+          onclose={closeFile}
+          onrequest={requestWorkForFile}
+        />
+
         <WorkPanel
           {workspaceId}
           {room}
@@ -1185,10 +1258,13 @@
             if (!desktop.current) detailsOpen = false
           }}
           bind:startRequest
+          {files}
+          bind:startFiles
+          onselectfile={openFileFrom}
         />
       {/if}
 
-      {#if !workDetailOpen}
+      {#if !workDetailOpen && !fileDetailOpen}
         <section class="flex flex-col gap-2">
           <h2 class="text-xs font-normal text-muted-foreground">メンバー</h2>
           <ul class="flex flex-col gap-1">

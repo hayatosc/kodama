@@ -86,6 +86,7 @@ export function createWorkspaceRoomState(
   let closedRouteMessageIds = $state<string[]>([])
   let snapshotEpoch = $state(0)
   let workEpoch = $state(0)
+  let filesEpoch = $state(0)
   let readPosition = $state(0)
   let loaded = $state(false)
   let loadError = $state<string>()
@@ -188,6 +189,7 @@ export function createWorkspaceRoomState(
 
   function applyEvent(event: WorkspaceStreamEvent): void {
     if (event.type === 'work' || event.type === 'snapshot') workEpoch += 1
+    if (event.type === 'files' || event.type === 'snapshot') filesEpoch += 1
     if (event.type === 'list' || event.type === 'summary') {
       if (event.type === 'summary') applySummary(event.workspace)
       return
@@ -390,6 +392,9 @@ export function createWorkspaceRoomState(
   return {
     get workEpoch() {
       return workEpoch
+    },
+    get filesEpoch() {
+      return filesEpoch
     },
     select,
     retryBlockedRead,

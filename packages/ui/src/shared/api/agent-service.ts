@@ -70,6 +70,11 @@ import type {
   WorkspaceDiscoveryPage,
   WorkspaceDiscoveryQuery,
   WorkspaceWorkSummary,
+  WorkspaceFileView,
+  WorkspaceFileUploadRequest,
+  WorkspaceFileDeleteRequest,
+  WorkspaceDmImportRequest,
+  WorkspaceFileDownload,
   WorkProgressView,
   WorkStartRequest,
   WorkFollowUpRequest,
@@ -184,6 +189,24 @@ export interface AgentServiceRpc {
     agentId: string,
     request: ResolveDeferredCallRequest,
   ): Promise<ResolveDeferredCallResponse>
+  listWorkspaceFiles(
+    workspaceId: string,
+    query?: { before?: string; limit?: number },
+  ): Promise<WorkspaceFileView[]>
+  uploadWorkspaceFile(
+    workspaceId: string,
+    request: WorkspaceFileUploadRequest,
+  ): Promise<WorkspaceFileView>
+  downloadWorkspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileDownload>
+  deleteWorkspaceFile(workspaceId: string, request: WorkspaceFileDeleteRequest): Promise<void>
+  importWorkspaceDmArtifact(
+    workspaceId: string,
+    request: WorkspaceDmImportRequest,
+  ): Promise<WorkspaceFileView>
+  listArtifacts(
+    agentId: string,
+    page?: { cursor?: string; limit?: number },
+  ): Promise<ArtifactMetadata[]>
   listWorks(workspaceId: string): Promise<WorkspaceWorkSummary[]>
   workProgress(workspaceId: string, workId: string): Promise<WorkProgressView>
   startWork(request: WorkStartRequest): Promise<WorkProgressView>
