@@ -26,7 +26,8 @@
   } = $props()
 
   const agents = adminAgents()
-  const rows = $derived(agents.error ? [] : orderedAgents(agents.current ?? []))
+  const rows = $derived(orderedAgents(agents.current ?? []))
+  const refreshing = $derived(registryReads.pending())
   const needle = $derived(searchKey(lists.filters.agents))
   const visibleRows = $derived(
     needle === ''
@@ -72,11 +73,12 @@
     <AgentCreateMenu variant="button" oncreated={created} />
   </div>
 
-  {#if !agents.current && !agents.error}
+  {#if !agents.error && rows.length === 0 && (!agents.current || refreshing)}
     <p role="status" class="text-sm text-muted-foreground">エージェントを読み込んでいます…</p>
   {:else if !agents.error}
     <Table.Records
       label="エージェント一覧"
+      busy={refreshing}
       columns={[
         '名前',
         { label: '状態', class: 'w-24' },

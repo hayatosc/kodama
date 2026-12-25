@@ -233,7 +233,7 @@ test.describe.serial('5. Conversation - approvals (server clock seam)', () => {
       await expect(settingsDialog).toBeVisible()
       await settingsNav.getByRole('button', { name: 'エージェント', exact: true }).click()
       await expect(agentsRegion).toBeVisible()
-      await expect(agentsTable).toBeVisible()
+      await expect(agentsTable).toHaveAttribute('aria-busy', 'false')
       await expect(kodamaRow).toHaveCount(1)
       await expect
         .poll(

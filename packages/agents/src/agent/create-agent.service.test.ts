@@ -1,11 +1,10 @@
 import { createAgentModels } from '../control-plane/models.ts'
-import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, updateSettings } from '../testing/management.ts'
+import { holdAlarms, wakeInbox } from '../testing/inbox.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import {
-  decideWithoutResuming,
   rejectionInObject,
   useMockModel,
   waitForAssistantText,
@@ -16,16 +15,9 @@ import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.
 import * as audit from '../control-plane/audit.service.ts'
 import { classifyToolRisk } from './permissions.service.ts'
 import { defaultToolPolicy } from './runtime/tool-permissions.ts'
-import { setAlarm } from './runtime/alarms.ts'
 
 useMockModel()
-
-async function wakeInbox(id: string) {
-  await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
-    await setAlarm(state.storage, 'inbox', Date.now() - 1)
-    await instance.alarm()
-  })
-}
+holdAlarms()
 
 describe('create_agent', () => {
   it.each<{ proposal?: AvatarChoice; override?: AvatarChoice; expected?: AvatarChoice }>([
@@ -50,7 +42,7 @@ describe('create_agent', () => {
       const [pending] = await exports.default.deferredCalls(id)
       if (!pending) throw new Error('Expected a pending approval')
 
-      await decideWithoutResuming(id, {
+      await exports.default.resolveDeferredCall(id, {
         approvalId: pending.approvalId,
         decision: 'approve',
         ...(override && { agentAvatar: override }),
@@ -128,7 +120,7 @@ describe('create_agent', () => {
       expect(pending.reason).toContain(`設定です。「${displayName}」を作成します。`)
       expect(pending.reason).toContain(`モデルは ${modelName}、`)
 
-      await decideWithoutResuming(id, {
+      await exports.default.resolveDeferredCall(id, {
         approvalId: pending.approvalId,
         decision: 'approve',
         ...(override && { agentPermissions: override }),
@@ -275,7 +267,7 @@ describe('create_agent', () => {
     await waitForAnswer(id, 'req-create-moved')
     const [approved] = await exports.default.deferredCalls(id)
     if (!approved) throw new Error('Expected a pending approval')
-    await decideWithoutResuming(id, {
+    await exports.default.resolveDeferredCall(id, {
       approvalId: approved.approvalId,
       decision: 'approve',
     })

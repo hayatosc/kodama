@@ -128,13 +128,11 @@
   --radius-2xl: 16px;
   --radius-full: 9999px;
   --font-sans: 'Gen Interface JP', 'Hiragino Sans', 'Noto Sans JP', system-ui, sans-serif;
-  --font-display:
-    'Gen Interface JP Display', 'Gen Interface JP', 'Hiragino Sans', system-ui, sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 }
 
 .type-2xl {
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 1.5rem;
   line-height: 2rem;
   font-weight: 600;
@@ -142,7 +140,7 @@
 }
 
 .type-lg {
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 1.125rem;
   line-height: 1.75rem;
   font-weight: 600;

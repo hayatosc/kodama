@@ -6,7 +6,6 @@ export type { ClassValue }
 export const cn = createCn<'position-area' | 'position-try'>({
   extend: {
     theme: {
-      font: ['display'],
       spacing: ['sidebar', 'panel'],
       container: ['message', 'composer', 'conversation', 'dialog'],
       'inset-shadow': ['selected'],

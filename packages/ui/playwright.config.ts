@@ -5,28 +5,24 @@ const suites = {
     uiPort: 5174,
     agentsPort: 5187,
     fakePort: 4010,
-    stateSuffix: '.stack-state',
     testMatch: 'smoke/installation.spec.ts',
   },
   full: {
     uiPort: 5177,
     agentsPort: 5190,
     fakePort: 4013,
-    stateSuffix: '.stack-state-full',
     testMatch: 'full/**/*.spec.ts',
   },
   random: {
     uiPort: 5175,
     agentsPort: 5188,
     fakePort: 4011,
-    stateSuffix: '.stack-state-random',
     testMatch: 'random/random.spec.ts',
   },
   'connection-error': {
     uiPort: 5178,
     agentsPort: 5191,
     fakePort: 4014,
-    stateSuffix: '.stack-state-connerr',
     testMatch: 'connection-error/**/*.spec.ts',
     agentsDown: true,
   },
@@ -34,7 +30,6 @@ const suites = {
     uiPort: 5180,
     agentsPort: 5193,
     fakePort: 4016,
-    stateSuffix: '.stack-state-clock',
     testMatch: 'clock/**/*.spec.ts',
     env: { KODAMA_E2E_CLOCK_RESTART: '1' },
   },
@@ -42,7 +37,6 @@ const suites = {
     uiPort: 5181,
     agentsPort: 5194,
     fakePort: 4017,
-    stateSuffix: '.stack-state-extract',
     testMatch: 'extract-origin/**/*.spec.ts',
     env: { KODAMA_E2E_EXTRACT_IDLE_DELAY_MS: '1000' },
   },
@@ -50,14 +44,12 @@ const suites = {
     uiPort: 5182,
     agentsPort: 5195,
     fakePort: 4018,
-    stateSuffix: '.stack-state-shared',
     testMatch: 'shared-origin/**/*.spec.ts',
   },
   'agent-rename': {
     uiPort: 5179,
     agentsPort: 5192,
     fakePort: 4015,
-    stateSuffix: '.stack-state-agentrename',
     testMatch: 'agent-rename/**/*.spec.ts',
   },
 } satisfies Record<string, StackPorts>
@@ -75,4 +67,4 @@ if (!isSuite(requested)) {
   )
 }
 
-export default stackConfig(suites[requested])
+export default stackConfig(requested, suites[requested])

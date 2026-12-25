@@ -14,78 +14,12 @@
         }
       },
       {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
         "action": "unchanged",
         "picks": {},
         "vars": {
           "claim": "none",
           "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
+          "pending": "none",
           "protected": false,
           "survivor": false
         }
@@ -124,6 +58,17 @@
         }
       },
       {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
         "action": "schedule",
         "picks": {},
         "vars": {
@@ -143,6 +88,61 @@
           "pending": "due",
           "protected": false,
           "survivor": false
+        }
+      },
+      {
+        "action": "claimFresh",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "later",
+          "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "later",
+          "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "claimRetry",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
         }
       }
     ]
@@ -162,45 +162,12 @@
         }
       },
       {
-        "action": "schedule",
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "claim": "none",
           "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
+          "pending": "none",
           "protected": false,
           "survivor": false
         }
@@ -211,50 +178,6 @@
         "vars": {
           "claim": "none",
           "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "claimFresh",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 1,
           "pending": "none",
           "protected": false,
           "survivor": false
@@ -264,33 +187,110 @@
         "action": "schedule",
         "picks": {},
         "vars": {
-          "claim": "held",
-          "epoch": 1,
+          "claim": "none",
+          "epoch": 0,
           "pending": "later",
           "protected": false,
-          "survivor": true
+          "survivor": false
         }
       },
       {
-        "action": "claimRetry",
+        "action": "schedule",
         "picks": {},
         "vars": {
-          "claim": "held",
-          "epoch": 2,
+          "claim": "none",
+          "epoch": 0,
           "pending": "later",
-          "protected": true,
-          "survivor": true
+          "protected": false,
+          "survivor": false
         }
       },
       {
-        "action": "ackStale",
+        "action": "unchanged",
         "picks": {},
         "vars": {
-          "claim": "held",
-          "epoch": 2,
+          "claim": "none",
+          "epoch": 0,
           "pending": "later",
-          "protected": true,
-          "survivor": true
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
         }
       }
     ]
@@ -310,6 +310,83 @@
         }
       },
       {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
         "action": "schedule",
         "picks": {},
         "vars": {
@@ -321,45 +398,12 @@
         }
       },
       {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
         "action": "schedule",
         "picks": {},
         "vars": {
           "claim": "none",
           "epoch": 0,
           "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
           "protected": false,
           "survivor": false
         }
@@ -387,57 +431,13 @@
         }
       },
       {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
         "action": "unchanged",
         "picks": {},
         "vars": {
           "claim": "none",
           "epoch": 0,
-          "pending": "due",
+          "pending": "later",
           "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "claimFresh",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 1,
-          "pending": "none",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 1,
-          "pending": "none",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "claimRetry",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 2,
-          "pending": "none",
-          "protected": true,
           "survivor": false
         }
       }
@@ -469,7 +469,40 @@
         }
       },
       {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
         "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
         "picks": {},
         "vars": {
           "claim": "none",
@@ -513,40 +546,7 @@
         }
       },
       {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
         "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
         "picks": {},
         "vars": {
           "claim": "none",
@@ -579,7 +579,7 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "schedule",
         "picks": {},
         "vars": {
           "claim": "none",
@@ -617,28 +617,6 @@
         }
       },
       {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
         "action": "schedule",
         "picks": {},
         "vars": {
@@ -683,6 +661,17 @@
         }
       },
       {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
         "action": "claimRetry",
         "picks": {},
         "vars": {
@@ -694,14 +683,36 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "schedule",
         "picks": {},
         "vars": {
           "claim": "held",
           "epoch": 2,
-          "pending": "none",
+          "pending": "later",
           "protected": true,
-          "survivor": false
+          "survivor": true
+        }
+      },
+      {
+        "action": "ackStale",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "due",
+          "protected": true,
+          "survivor": true
         }
       },
       {
@@ -710,31 +721,20 @@
         "vars": {
           "claim": "held",
           "epoch": 2,
-          "pending": "none",
+          "pending": "due",
           "protected": true,
-          "survivor": false
+          "survivor": true
         }
       },
       {
-        "action": "unchanged",
+        "action": "schedule",
         "picks": {},
         "vars": {
           "claim": "held",
           "epoch": 2,
-          "pending": "none",
+          "pending": "later",
           "protected": true,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 2,
-          "pending": "none",
-          "protected": true,
-          "survivor": false
+          "survivor": true
         }
       }
     ]
@@ -765,6 +765,61 @@
         }
       },
       {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
         "action": "elapse",
         "picks": {},
         "vars": {
@@ -809,39 +864,6 @@
         }
       },
       {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 2,
-          "pending": "none",
-          "protected": true,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 2,
-          "pending": "none",
-          "protected": true,
-          "survivor": false
-        }
-      },
-      {
-        "action": "ackStale",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 2,
-          "pending": "none",
-          "protected": true,
-          "survivor": false
-        }
-      },
-      {
         "action": "schedule",
         "picks": {},
         "vars": {
@@ -853,35 +875,13 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "ack",
         "picks": {},
         "vars": {
-          "claim": "held",
+          "claim": "none",
           "epoch": 2,
           "pending": "later",
-          "protected": true,
-          "survivor": true
-        }
-      },
-      {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 2,
-          "pending": "due",
-          "protected": true,
-          "survivor": true
-        }
-      },
-      {
-        "action": "ackStale",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 2,
-          "pending": "due",
-          "protected": true,
+          "protected": false,
           "survivor": true
         }
       }
@@ -913,34 +913,12 @@
         }
       },
       {
-        "action": "schedule",
+        "action": "elapse",
         "picks": {},
         "vars": {
           "claim": "none",
           "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
+          "pending": "due",
           "protected": false,
           "survivor": false
         }
@@ -979,29 +957,7 @@
         }
       },
       {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
         "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
         "picks": {},
         "vars": {
           "claim": "none",
@@ -1023,6 +979,17 @@
         }
       },
       {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
         "action": "schedule",
         "picks": {},
         "vars": {
@@ -1030,6 +997,39 @@
           "epoch": 1,
           "pending": "later",
           "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "later",
+          "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "claimRetry",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
           "survivor": true
         }
       }
@@ -1061,23 +1061,12 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "schedule",
         "picks": {},
         "vars": {
           "claim": "none",
           "epoch": 0,
-          "pending": "none",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "none",
+          "pending": "later",
           "protected": false,
           "survivor": false
         }
@@ -1100,39 +1089,6 @@
           "claim": "none",
           "epoch": 0,
           "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
           "protected": false,
           "survivor": false
         }
@@ -1177,6 +1133,50 @@
           "claim": "none",
           "epoch": 0,
           "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
           "protected": false,
           "survivor": false
         }
@@ -1198,6 +1198,187 @@
         }
       },
       {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 10,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
         "action": "schedule",
         "picks": {},
         "vars": {
@@ -1242,29 +1423,100 @@
         }
       },
       {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 11,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
         "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
         "picks": {},
         "vars": {
           "claim": "none",
@@ -1286,18 +1538,29 @@
         }
       },
       {
-        "action": "schedule",
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "claim": "held",
           "epoch": 1,
-          "pending": "later",
+          "pending": "none",
           "protected": false,
-          "survivor": true
+          "survivor": false
         }
       },
       {
         "action": "claimRetry",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "none",
+          "protected": true,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
         "picks": {},
         "vars": {
           "claim": "held",
@@ -1328,143 +1591,6 @@
           "protected": true,
           "survivor": true
         }
-      }
-    ]
-  },
-  {
-    "seed": 10,
-    "steps": [
-      {
-        "action": "init",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "none",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "none",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "claimFresh",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 1,
-          "pending": "none",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 1,
-          "pending": "none",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "claimRetry",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 2,
-          "pending": "none",
-          "protected": true,
-          "survivor": false
-        }
       },
       {
         "action": "unchanged",
@@ -1472,157 +1598,31 @@
         "vars": {
           "claim": "held",
           "epoch": 2,
-          "pending": "none",
-          "protected": true,
-          "survivor": false
-        }
-      }
-    ]
-  },
-  {
-    "seed": 11,
-    "steps": [
-      {
-        "action": "init",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "none",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "none",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "none",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
           "pending": "due",
-          "protected": false,
-          "survivor": false
+          "protected": true,
+          "survivor": true
         }
       },
       {
         "action": "schedule",
         "picks": {},
         "vars": {
-          "claim": "none",
-          "epoch": 0,
+          "claim": "held",
+          "epoch": 2,
           "pending": "later",
-          "protected": false,
-          "survivor": false
+          "protected": true,
+          "survivor": true
         }
       },
       {
-        "action": "unchanged",
+        "action": "ackStale",
         "picks": {},
         "vars": {
-          "claim": "none",
-          "epoch": 0,
+          "claim": "held",
+          "epoch": 2,
           "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
+          "protected": true,
+          "survivor": true
         }
       }
     ]
@@ -1642,12 +1642,12 @@
         }
       },
       {
-        "action": "schedule",
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "claim": "none",
           "epoch": 0,
-          "pending": "later",
+          "pending": "none",
           "protected": false,
           "survivor": false
         }
@@ -1658,18 +1658,29 @@
         "vars": {
           "claim": "none",
           "epoch": 0,
-          "pending": "later",
+          "pending": "none",
           "protected": false,
           "survivor": false
         }
       },
       {
-        "action": "schedule",
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "claim": "none",
           "epoch": 0,
-          "pending": "later",
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
           "protected": false,
           "survivor": false
         }
@@ -1719,7 +1730,7 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "ackStale",
         "picks": {},
         "vars": {
           "claim": "held",
@@ -1730,36 +1741,14 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "schedule",
         "picks": {},
         "vars": {
           "claim": "held",
           "epoch": 2,
-          "pending": "none",
+          "pending": "later",
           "protected": true,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 2,
-          "pending": "none",
-          "protected": true,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 2,
-          "pending": "none",
-          "protected": true,
-          "survivor": false
+          "survivor": true
         }
       },
       {
@@ -1768,7 +1757,18 @@
         "vars": {
           "claim": "none",
           "epoch": 2,
-          "pending": "none",
+          "pending": "later",
+          "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 2,
+          "pending": "later",
           "protected": false,
           "survivor": false
         }
@@ -1790,40 +1790,18 @@
         }
       },
       {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
         "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
         "picks": {},
         "vars": {
           "claim": "none",
@@ -1845,7 +1823,18 @@
         }
       },
       {
-        "action": "unchanged",
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
         "picks": {},
         "vars": {
           "claim": "none",
@@ -1867,7 +1856,29 @@
         }
       },
       {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
         "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "later",
+          "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "unchanged",
         "picks": {},
         "vars": {
           "claim": "held",
@@ -1889,35 +1900,24 @@
         }
       },
       {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 2,
-          "pending": "due",
-          "protected": true,
-          "survivor": true
-        }
-      },
-      {
-        "action": "ackStale",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 2,
-          "pending": "due",
-          "protected": true,
-          "survivor": true
-        }
-      },
-      {
         "action": "unchanged",
         "picks": {},
         "vars": {
           "claim": "held",
           "epoch": 2,
-          "pending": "due",
+          "pending": "later",
           "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "ack",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 2,
+          "pending": "later",
+          "protected": false,
           "survivor": true
         }
       }
@@ -1949,6 +1949,17 @@
         }
       },
       {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
         "action": "unchanged",
         "picks": {},
         "vars": {
@@ -1966,6 +1977,50 @@
           "claim": "none",
           "epoch": 0,
           "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
           "protected": false,
           "survivor": false
         }
@@ -2012,61 +2067,6 @@
           "pending": "later",
           "protected": false,
           "survivor": false
-        }
-      },
-      {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "claimFresh",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 1,
-          "pending": "none",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 1,
-          "pending": "later",
-          "protected": false,
-          "survivor": true
-        }
-      },
-      {
-        "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "held",
-          "epoch": 1,
-          "pending": "later",
-          "protected": false,
-          "survivor": true
         }
       }
     ]
@@ -2108,6 +2108,61 @@
         }
       },
       {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
         "action": "schedule",
         "picks": {},
         "vars": {
@@ -2152,62 +2207,7 @@
         }
       },
       {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "later",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "elapse",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
         "action": "unchanged",
-        "picks": {},
-        "vars": {
-          "claim": "none",
-          "epoch": 0,
-          "pending": "due",
-          "protected": false,
-          "survivor": false
-        }
-      },
-      {
-        "action": "schedule",
         "picks": {},
         "vars": {
           "claim": "none",
@@ -2245,6 +2245,39 @@
         }
       },
       {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
         "action": "schedule",
         "picks": {},
         "vars": {
@@ -2267,18 +2300,100 @@
         }
       },
       {
-        "action": "elapse",
+        "action": "schedule",
         "picks": {},
         "vars": {
           "claim": "none",
           "epoch": 0,
-          "pending": "due",
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
           "protected": false,
           "survivor": false
         }
       },
       {
         "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 23,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
         "picks": {},
         "vars": {
           "claim": "none",
@@ -2333,7 +2448,632 @@
         }
       },
       {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "due",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "due",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
         "action": "ackStale",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "ack",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 2,
+          "pending": "later",
+          "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 2,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 34,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "claimFresh",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "later",
+          "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "claimRetry",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "ackStale",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "ack",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 2,
+          "pending": "later",
+          "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 2,
+          "pending": "due",
+          "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 2,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 37,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "claimFresh",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "claimRetry",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "none",
+          "protected": true,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "none",
+          "protected": true,
+          "survivor": false
+        }
+      },
+      {
+        "action": "ack",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 2,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 2,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 2,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 2,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 2,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 359,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "claimFresh",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "claimRetry",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "none",
+          "protected": true,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "ackStale",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 2,
+          "pending": "later",
+          "protected": true,
+          "survivor": true
+        }
+      }
+    ]
+  },
+  {
+    "seed": 723,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "later",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "elapse",
+        "picks": {},
+        "vars": {
+          "claim": "none",
+          "epoch": 0,
+          "pending": "due",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "claimFresh",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "none",
+          "protected": false,
+          "survivor": false
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "later",
+          "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "later",
+          "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "schedule",
+        "picks": {},
+        "vars": {
+          "claim": "held",
+          "epoch": 1,
+          "pending": "later",
+          "protected": false,
+          "survivor": true
+        }
+      },
+      {
+        "action": "claimRetry",
         "picks": {},
         "vars": {
           "claim": "held",

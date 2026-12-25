@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { held } from '#shared/lib/held.svelte.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -17,7 +18,8 @@
     oncreated?: AgentCreated
   } = $props()
 
-  const presetQuery = $derived(open ? agentPresets() : undefined)
+  const presetRead = held(() => (open ? agentPresets() : undefined), undefined)
+  const presetQuery = $derived(presetRead.current)
   const presets = $derived(presetQuery?.current ?? [])
 
   const creation = useAgentCreation(

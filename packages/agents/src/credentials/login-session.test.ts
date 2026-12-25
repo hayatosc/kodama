@@ -58,6 +58,31 @@ it('signs in to Anthropic in Settings by pasting the code, without a method choi
   }
 })
 
+it('waits for the credential while Pi reports that it is exchanging the code', async () => {
+  await clear('anthropic')
+  const start = await startSubscriptionLogin(call(), env, 'anthropic')
+  const state = new URL(start.authorizationUrl).searchParams.get('state') ?? ''
+  const original = globalThis.fetch
+  globalThis.fetch = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    return Response.json({
+      access_token: 'anthropic-access-token',
+      refresh_token: 'anthropic-refresh-token',
+      expires_in: 3600,
+    })
+  }
+  try {
+    await expect(
+      finishSubscriptionLogin(call(), env, {
+        login: start.login,
+        callbackUrl: `anthropic-code#${state}`,
+      }),
+    ).resolves.toMatchObject({ provider: 'anthropic', kind: 'oauth_subscription' })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 it('opens OpenAI Codex on the device code, without a method choice', async () => {
   await clear('openai-codex')
   const original = globalThis.fetch
@@ -133,54 +158,6 @@ it('keeps an xAI device login pending in the browser until Pi receives tokens', 
   }
 })
 
-it('shows the GitHub device code after a blank domain, and finishes once GitHub approves', async () => {
-  await clear('github-copilot')
-  let approved = false
-  const original = globalThis.fetch
-  globalThis.fetch = async (input) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (url === 'https://github.com/login/device/code') {
-      await new Promise((resolve) => setTimeout(resolve, 200))
-      return Response.json({
-        device_code: 'github-device-code',
-        user_code: 'GHUB-1234',
-        verification_uri: 'https://github.com/login/device',
-        expires_in: 60,
-        interval: 1,
-      })
-    }
-    if (url === 'https://github.com/login/oauth/access_token')
-      return Response.json(
-        approved ? { access_token: 'github-access-token' } : { error: 'authorization_pending' },
-      )
-    if (url.endsWith('/copilot_internal/v2/token'))
-      return Response.json({
-        token: 'copilot-access-token',
-        expires_at: Math.floor(Date.now() / 1000) + 3600,
-      })
-    return Response.json({ data: [] })
-  }
-  try {
-    const start = await startSubscriptionLogin(call(), env, 'github-copilot')
-    expect(start.prompt?.type).toBe('text')
-    const step = await finishSubscriptionLogin(call(), env, {
-      login: start.login,
-      callbackUrl: '',
-    })
-    if (!isLogin(step)) throw new Error('GitHub login skipped the device code')
-    expect(step).toMatchObject({ mode: 'device', userCode: 'GHUB-1234' })
-    const poll = () =>
-      finishSubscriptionLogin(call(), env, { login: step.login, callbackUrl: 'device' })
-    await expect(poll()).rejects.toThrow('credential_login: pending')
-    approved = true
-    await expect
-      .poll(() => poll().catch(() => undefined), { timeout: 20_000 })
-      .toMatchObject({ provider: 'github-copilot', kind: 'oauth_subscription' })
-  } finally {
-    globalThis.fetch = original
-  }
-})
-
 it.each([
   ['access_denied', 'authorization_rejected'],
   ['expired_token', 'expired'],
@@ -242,6 +219,68 @@ it('signs in to OpenRouter from the pasted redirect', async () => {
     await expect(
       finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: redirect.href }),
     ).resolves.toMatchObject({ provider: 'openrouter', kind: 'oauth_subscription' })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+it.each([
+  ['', 'github.com'],
+  ['company.ghe.com', 'company.ghe.com'],
+])('signs in to GitHub Copilot after the domain answer "%s"', async (answer, domain) => {
+  await clear('github-copilot')
+  let authorized = false
+  const original = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    if (url.href === `https://${domain}/login/device/code`) {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      return Response.json({
+        device_code: 'copilot-device',
+        user_code: 'COPI-1234',
+        verification_uri: `https://${domain}/login/device`,
+        expires_in: 60,
+        interval: 1,
+      })
+    }
+    if (url.href === `https://${domain}/login/oauth/access_token`)
+      return Response.json(
+        authorized ? { access_token: 'github-token' } : { error: 'authorization_pending' },
+      )
+    if (url.pathname === '/copilot_internal/v2/token')
+      return Response.json({
+        token: 'copilot-access-token',
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+      })
+    if (url.pathname === '/models') return Response.json({ data: [] })
+    return new Response('', { status: 404 })
+  }
+  try {
+    const start = await startSubscriptionLogin(call(), env, 'github-copilot')
+    expect(start).toMatchObject({ mode: 'prompt', prompt: { type: 'text' } })
+    const step = await finishSubscriptionLogin(call(), env, {
+      login: start.login,
+      callbackUrl: answer,
+    })
+    if (!isLogin(step)) throw new Error('GitHub Copilot login skipped the device code')
+    expect(step).toMatchObject({
+      mode: 'device',
+      userCode: 'COPI-1234',
+      authorizationUrl: `https://${domain}/login/device`,
+    })
+    expect(step.prompt).toBeUndefined()
+    const check = () =>
+      finishSubscriptionLogin(call(), env, { login: step.login, callbackUrl: 'device' })
+    await expect(check()).rejects.toThrow('credential_login: pending')
+    authorized = true
+    await vi.waitFor(
+      async () =>
+        expect(await check()).toMatchObject({
+          provider: 'github-copilot',
+          kind: 'oauth_subscription',
+        }),
+      { timeout: 10_000, interval: 200 },
+    )
   } finally {
     globalThis.fetch = original
   }

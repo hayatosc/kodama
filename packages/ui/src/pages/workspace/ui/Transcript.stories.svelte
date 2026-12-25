@@ -55,6 +55,18 @@
     event.thinking('出典のページを開いている'),
   ].reduce((state, item, index) => applyEvent(state, item, Date.now() + index), emptyLive())
 
+  const whole = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      assistantEntry(1, [block.text('Earlier reply')]),
+      assistantEntry(2, [block.text('Latest reply')]),
+    ]),
+    0,
+  )
+  const opening = { ...whole, items: whole.items.slice(-1) }
+  const announced = fn()
+  let handoff = $state.raw({ live: opening, settled: false })
+
   const report = applyEvent(
     emptyLive(),
     event.snapshot([
@@ -555,6 +567,34 @@
     )
   }}
 />
+
+<Story
+  name="Earlier history is not announced"
+  asChild
+  beforeEach={() => {
+    handoff = { live: opening, settled: false }
+    const original = document.ariaNotify
+    document.ariaNotify = announced
+    announced.mockClear()
+    return () => {
+      document.ariaNotify = original
+    }
+  }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('Latest reply')).toBeVisible()
+    handoff = { live: whole, settled: true }
+    await expect(await canvas.findByText('Earlier reply')).toBeVisible()
+    await expect(announced).not.toHaveBeenCalled()
+    handoff = {
+      live: applyEvent(whole, event.messageEnd(assistantEntry(3, [block.text('New reply')])), 0),
+      settled: true,
+    }
+    await expect(await canvas.findByText('New reply')).toBeVisible()
+    await expect(announced).toHaveBeenCalledOnce()
+  }}
+>
+  <Transcript {...handoff} {agents} agentId={ids.kodama} />
+</Story>
 
 <Story
   name="Reused call still running"

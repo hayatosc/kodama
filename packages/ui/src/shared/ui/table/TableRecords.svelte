@@ -10,15 +10,17 @@
   let {
     label,
     columns,
+    busy,
     children,
   }: {
     label: string
     columns: readonly (string | { label: string; class: string })[]
+    busy?: boolean
     children: Snippet
   } = $props()
 </script>
 
-<Root {label} class="table-fixed @max-2xl:block">
+<Root {label} aria-busy={busy} class="table-fixed @max-2xl:block">
   <Header class="@max-2xl:sr-only">
     <Row>
       {#each columns as column (typeof column === 'string' ? column : column.label)}

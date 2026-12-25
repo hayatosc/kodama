@@ -491,6 +491,8 @@
     await frame()
     await userEvent.click(canvas.getByRole('button', { name: /^research/ }))
     await canvas.findByRole('main', { name: 'research との会話' })
+    const loading = canvas.getByText('会話を読み込んでいます')
+    await expect(loading.checkVisibility({ visibilityProperty: true })).toBe(true)
     history(ids.research)
     await canvas.findByText(`${ids.research} message 40`)
     await waitFor(() => expect(scroll().scrollTop).toBeGreaterThan(0))

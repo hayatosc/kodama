@@ -192,9 +192,7 @@
 >
   {#if mobile}
     <div class="flex items-center gap-2 px-2 pb-1">
-      <h1
-        class="flex-1 font-display text-3xl/9 font-semibold tracking-tight @max-[14rem]/sidebar:hidden"
-      >
+      <h1 class="flex-1 text-3xl/9 font-semibold tracking-tight @max-[14rem]/sidebar:hidden">
         Kodama
       </h1>
       <Button

@@ -24,6 +24,7 @@
   import {
     loadStreamdown,
     Message,
+    ProseTree,
     ToolCall,
     UserText,
     type PeerSender,
@@ -65,11 +66,14 @@
   } from '../model/transcript.js'
   import FileLink from './FileLink.svelte'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
+  import type { OpeningTranscript } from '../model/opening.js'
   import type { AttachmentRef } from '@kodama/agents/events'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let {
     live: current,
+    settled = true,
+    prose: parsed = {},
     earlier,
     agents,
     agentId = '',
@@ -86,6 +90,8 @@
     onstart,
   }: {
     live: AgentLive
+    settled?: boolean
+    prose?: OpeningTranscript['prose'] | undefined
     earlier?: EarlierMessages | undefined
     agents: readonly SidebarAgent[]
     agentId?: string
@@ -245,6 +251,12 @@
     live.draft?.some((block) => block?.type === 'text' && block.text) ||
       items.some((item) => item.kind === 'assistant' || item.kind === 'peer'),
   )
+  const hasPlainProse = $derived(
+    live.draft?.some((block) => block?.type === 'text' && block.text) ||
+      items.some(
+        (item) => (item.kind === 'assistant' || item.kind === 'peer') && !(item.key in parsed),
+      ),
+  )
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
 
@@ -269,7 +281,7 @@
   }
 
   watch(
-    () => Streamdown === undefined && hasProse,
+    () => Streamdown === undefined && (hasProse || !live.loaded),
     (needed) => {
       if (needed) void loadFormatting()
     },
@@ -295,7 +307,7 @@
   let seenAgent = ''
   let seenMark = ''
   watch(
-    () => (live.loaded ? { id: agentId, mark: replyMark } : undefined),
+    () => (live.loaded && settled ? { id: agentId, mark: replyMark } : undefined),
     (next) => {
       if (!next) return
       if (seenAgent !== next.id) {
@@ -407,8 +419,13 @@
   </div>
 {/snippet}
 
-{#snippet prose(content: string, streaming = false)}
-  {#if typeof Streamdown === 'function'}
+{#snippet prose(content: string, streaming = false, key?: string)}
+  {const trees = $derived(key === undefined ? undefined : parsed[key])}
+  {#if trees}
+    {#each trees as tree, index (index)}
+      <ProseTree {tree} />
+    {/each}
+  {:else if typeof Streamdown === 'function'}
     <Streamdown {content} {streaming} />
   {:else}
     <p class="whitespace-pre-wrap">{content}</p>
@@ -418,7 +435,7 @@
 <div
   bind:this={root}
   data-slot="transcript"
-  data-loaded={live.loaded}
+  data-loaded={live.loaded && settled}
   class={cn(
     formatted && older > 0 && '[overflow-anchor:none]',
     'flex flex-col gap-3 **:data-entry-key:scroll-my-1 **:data-entry-key:focus:ring-2 **:data-entry-key:focus:ring-ring **:data-entry-key:focus:ring-offset-2 **:data-entry-key:focus:ring-offset-background',
@@ -457,7 +474,7 @@
       <Message role="user" entryKey={item.key}>{@render userContent(item)}</Message>
     {:else if item.kind === 'peer'}
       <Message role="peer" entryKey={item.key} from={senderOf(item)}>
-        {@render prose(item.text)}
+        {@render prose(item.text, false, item.key)}
       </Message>
     {:else if item.kind === 'scheduled'}
       <p
@@ -484,7 +501,7 @@
         {#if item.plain}
           <p class="whitespace-pre-wrap">{item.text}</p>
         {:else}
-          {@render prose(item.text)}
+          {@render prose(item.text, false, item.key)}
         {/if}
       </Message>
       {@render downloads(item.files ?? [])}
@@ -639,7 +656,7 @@
       </Message>
     </div>
   {/if}
-  {#if Streamdown === 'failed' && hasProse}
+  {#if Streamdown === 'failed' && hasPlainProse}
     <Callout.Root role="status">
       <CircleAlert aria-hidden="true" />
       <Callout.Title>書式を読み込めないため、返信をテキストで表示しています</Callout.Title>

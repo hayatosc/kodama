@@ -11,7 +11,9 @@ import { MessageContent } from '#shared/config/message-limit.js'
 import { McpServerSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { attempt, rejectWith } from '#shared/server/attempt.server.js'
+import { readSnapshot } from '#shared/server/events.server.js'
 import { applyEdit } from '../model/connect.js'
+import { openingTranscriptOf } from '../model/opening.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 import type { AgentEvent, HistoryPage, MemoryView } from '@kodama/agents/protocol'
 
@@ -24,6 +26,12 @@ export const workspace = query(async () => {
   const [agents, mainAgentId] = await attempt(() =>
     Promise.all([rpc.listAgents(), rpc.mainAgentId()]),
   )
+  return { agents, mainAgentId, operator: getRequestEvent().locals.operator }
+})
+
+export const unreadCounts = query(async () => {
+  const { agents } = await workspace()
+  const rpc = service()
   const notifications = Object.fromEntries(
     await Promise.all(
       agents
@@ -41,7 +49,7 @@ export const workspace = query(async () => {
     Object.entries(notifications).map(([id, value]) => [id, value?.unread ?? null] as const),
   )
   const waiting = Object.keys(notifications).filter((id) => notifications[id]?.awaitingReply)
-  return { agents, mainAgentId, unread, waiting, operator: getRequestEvent().locals.operator }
+  return { unread, waiting }
 })
 
 export const missingSeedProviders = query(async () => {
@@ -85,6 +93,13 @@ export const agentDetails = query(AgentId, async (agentId) => {
     : []
   return { config, mcpServers: servers.map(({ serverId, name }) => ({ serverId, name })) }
 })
+
+export const openingTranscript = query(AgentId, async (agentId) =>
+  openingTranscriptOf(
+    await attempt(async () => readSnapshot(await service().subscribe(agentId))),
+    Date.now(),
+  ),
+)
 
 export const memoryReports = query(() => attempt(() => service().memoryReports()))
 
@@ -184,7 +199,7 @@ export const manageReservation = command(
 
 export const readNotifications = command(AgentId, async (agentId) => {
   await attempt(() => service().markAllNotificationsRead(agentId))
-  void workspace().refresh()
+  void unreadCounts().refresh()
   void agentOperations(agentId).refresh()
 })
 

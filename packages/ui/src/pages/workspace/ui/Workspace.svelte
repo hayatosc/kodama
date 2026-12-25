@@ -158,9 +158,12 @@
     const viewport = content.parentElement
     if (!viewport) return
     scroller = viewport
-    let following = true
-    followingLatest = true
+    const readBack = Math.max(0, -viewport.scrollTop)
+    viewport.classList.remove('flex', 'flex-col-reverse')
+    let following = readBack <= 1
+    followingLatest = following
     let followedTop = 0
+    if (!following) viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight - readBack
     const publish = (value: boolean) => {
       following = value
       if (followingLatest !== value) followingLatest = value
@@ -186,7 +189,6 @@
     resumeFollowing = resume
     followIfAtLatest = settle
     updatePosition()
-    content.classList.remove('invisible')
     return () => {
       if (scroller === viewport) scroller = undefined
       if (resumeFollowing === resume) resumeFollowing = undefined
@@ -286,7 +288,7 @@
           <AgentAvatar {...current.avatar} size={32} />
         </span>
         <div class="flex min-w-0 flex-1 flex-col">
-          <h1 class="truncate font-display text-base/snug font-semibold">
+          <h1 class="truncate text-base/snug font-semibold">
             {current.displayName}
           </h1>
           <p class="min-w-0 text-xs">
@@ -313,10 +315,10 @@
             role="region"
             aria-label="会話履歴"
             tabindex="0"
-            class="relative h-full scrollbar-thin overflow-y-auto overscroll-contain px-4 pt-4 pb-2 lg:px-10 xl:pt-12"
+            class="relative flex h-full scrollbar-thin flex-col-reverse overflow-y-auto overscroll-contain px-4 pt-4 pb-2 lg:px-10 xl:pt-12"
           >
             <div
-              class="invisible mx-auto flex min-h-full max-w-conversation flex-col justify-end"
+              class="mx-auto flex min-h-full w-full max-w-conversation shrink-0 flex-col justify-end"
               {@attach followLatest}
             >
               {@render children()}

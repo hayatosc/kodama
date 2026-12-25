@@ -103,6 +103,7 @@ function tokenize(shiki: HighlighterCore, code: string, language: string): Highl
       theme: THEME,
       ...LIMITS,
       grammarState,
+      ...LIMITS,
     })
     lines.tokens.pop()
     shift(lines.tokens, prefix.length)
@@ -118,6 +119,7 @@ function tokenize(shiki: HighlighterCore, code: string, language: string): Highl
     theme: THEME,
     ...LIMITS,
     grammarState,
+    ...LIMITS,
   })
   shift(tail.tokens, lastLine)
   return { tokens: rows.concat(tail.tokens) }

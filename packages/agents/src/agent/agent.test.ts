@@ -22,7 +22,6 @@ import { parseMessage } from '../validation.ts'
 import { COMPACT_AFTER_TURN_7, FILLER, mockModel, say } from '../testing/conversation.ts'
 import { isSummaryRequest, requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import {
-  decideWithoutResuming,
   modelResponse,
   readEvents,
   rejectionInObject,
@@ -677,11 +676,6 @@ describe('always-on proactive behavior', () => {
 
     const pending = (await exports.default.deferredCalls(id))[0]
     if (!pending) throw new Error('Expected pending deferred call')
-    await decideWithoutResuming(id, {
-      approvalId: pending.approvalId,
-      decision: 'approve',
-    })
-
     vi.mocked(fetch)
       .mockImplementationOnce(async () =>
         toolCallResponse({
@@ -690,6 +684,11 @@ describe('always-on proactive behavior', () => {
         }),
       )
       .mockImplementationOnce(async () => textResponse('Saved incident-report.txt.'))
+
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
 
     await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
       await setAlarm(state.storage, 'inbox', Date.now() - 1)

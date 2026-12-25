@@ -19,10 +19,10 @@ import type {
   AvatarChoice,
   ConfigWriteResult,
   CredentialMetadata,
-  SubscriptionLoginStart,
   ProviderCatalog,
   ReviewedCredentialRevocation,
   RollbackConfigRequest,
+  SubscriptionLoginStart,
   UsageQuery,
 } from '@kodama/agents/protocol'
 
@@ -364,7 +364,7 @@ export const startSubscriptionLogin = (request: { provider: string }) => {
     return answer({
       provider: request.provider,
       mode: 'device' as const,
-      authorizationUrl: 'https://github.com/login/device',
+      authorizationUrl: 'https://auth.x.ai/oauth2/device',
       userCode: 'ABCD-EFGH',
       login: 'sealed-login',
       expiresAt,
