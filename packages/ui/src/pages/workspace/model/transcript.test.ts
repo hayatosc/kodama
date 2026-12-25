@@ -851,6 +851,17 @@ describe('earlier history', () => {
     ])
   })
 
+  test('a running call that reuses a provider ID keeps running when its page is loaded', () => {
+    const call = (id: number) => assistantEntry(id, [block.toolCall('x', 'read_file', {})])
+    const page = { entries: [call(1), toolResultEntry(2, 'x', 'read_file', 'first'), call(3)] }
+    const opened = play([
+      event.snapshot([userEntry(4, 'later')], { earlier: true, tools: [['x', 'read_file']] }),
+    ])
+    const loaded = withEarlier(opened, page, 1000)
+    const states = loaded.items.flatMap((item) => loaded.tools[item.key]?.state ?? [])
+    expect(states).toEqual(['done', 'running'])
+  })
+
   test('a reconnect keeps the pages already read and continues from the oldest', () => {
     const read = withEarlier(
       play([latest(4, 6)]),

@@ -431,7 +431,7 @@ export function withEarlier(live: AgentLive, page: HistoryPage, at: number): Age
     (item) => live.headId === undefined || item.entryId !== older.headId,
   )
   const tools = { ...older.tools, ...live.tools }
-  for (const item of added) {
+  for (const item of added.toReversed()) {
     if (item.kind !== 'tool') continue
     const slot = `slot:${item.toolCallId}`
     tools[item.key] ??= tools[slot] ?? { state: 'error', result: '', durationMs: 0 }
