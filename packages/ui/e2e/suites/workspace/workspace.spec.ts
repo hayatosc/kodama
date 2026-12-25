@@ -955,6 +955,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page).toHaveURL(/\/workspaces\//, { timeout: 60_000 })
     await fakeControl({ hold: false })
     await phone.goto('/')
+    await waitTranscriptLoaded(phone)
     await expect(phone.getByRole('textbox').first()).toBeVisible({ timeout: 120_000 })
     const phoneCard = phone.getByRole('region', { name: 'ワークスペースへの投稿提案' }).last()
     await expect(phoneCard.getByText(/に投稿しました/)).toBeVisible({ timeout: 60_000 })
