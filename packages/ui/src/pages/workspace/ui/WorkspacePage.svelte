@@ -200,6 +200,7 @@
 
   const known = $derived(registry.current)
   const summaries = $derived(known?.agents ?? [])
+  const hasWorkingAgent = $derived(summaries.some((agent) => agent.kind === 'working'))
   const mainAgentId = $derived(mainAgentOf(summaries))
   const rows = $derived(sidebarRows(summaries, unread.current ?? {}, mainAgentId))
   const routeAgentFound = $derived(
@@ -797,7 +798,7 @@
   registry.current && !mainAgentId && routeAgentId === undefined && routeWorkspaceId === undefined
 }
   <WorkspaceEmptyStates
-    mode={summaries.length > 0 ? 'choose-main' : 'onboarding'}
+    mode={hasWorkingAgent ? 'choose-main' : 'onboarding'}
     missingProviders={firstAgent.current}
     seedError={Boolean(firstAgent.error)}
     {creatingFirst}
