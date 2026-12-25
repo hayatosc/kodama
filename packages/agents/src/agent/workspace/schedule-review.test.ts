@@ -143,3 +143,56 @@ it('replays, siblings, a waiting approval and a 21st schedule', async () => {
     spy.mockRestore()
   }
 }, 100000)
+
+it('rejects a schedule occurrence after leave and rejoin changes the member generation', async () => {
+  const agentId = await newAgentId()
+  const other = await newAgentId()
+  for (const id of [agentId, other])
+    await updateAgentVersions(management, { agentId: id, currentVersion: 1, appliedVersion: 1 })
+  await updateSettings(agentId, { tools: ['current_time'] })
+  await expect
+    .poll(async () => (await findAgentById(management, agentId))?.appliedVersion, {
+      timeout: 20000,
+    })
+    .toBe((await findAgentById(management, agentId))?.currentVersion)
+  const { workspaceId } = await exports.default.createWorkspace({
+    requestId: uuidv7(),
+    name: '世代交代の予約',
+    instructions: '',
+    memberIds: [agentId, other],
+  })
+  const stub = env.AGENTS.getByName(workspaceObjectName(workspaceId))
+  const sent = await exports.default.sendWorkspaceMessage(workspaceId, {
+    requestId: uuidv7(),
+    content: '世代交代を確認する',
+    mentions: [agentId],
+  })
+  const { scheduleId } = await exports.default.createWorkSchedule({
+    requestId: uuidv7(),
+    workspaceId,
+    assigneeAgentId: agentId,
+    sourceMessageId: sent.message.messageId,
+    title: '世代交代の作業',
+    everySeconds: 60,
+    maxExecutions: 1,
+    allowedTools: [],
+  })
+  await exports.default.changeWorkspaceMembers(workspaceId, {
+    requestId: uuidv7(),
+    memberIds: [other],
+  })
+  await exports.default.changeWorkspaceMembers(workspaceId, {
+    requestId: uuidv7(),
+    memberIds: [other, agentId],
+  })
+  await runInDurableObject(stub, async (_o, state) => {
+    state.storage.sql.exec(
+      'UPDATE workspace_work_schedules SET next_due = ? WHERE schedule_id = ?',
+      Date.now() - 1000,
+      scheduleId,
+    )
+  })
+  await runInDurableObject(stub, async (o) => o.alarm())
+  expect((await exports.default.listWorkSchedules(workspaceId))[0]?.state).toBe('suspended')
+  expect(await exports.default.listWorks(workspaceId)).toHaveLength(0)
+}, 60000)
