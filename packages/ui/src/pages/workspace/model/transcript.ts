@@ -49,6 +49,8 @@ export type AgentLive = {
   loaded: boolean
   items: (TurnItem & { entryId: number })[]
   headId?: number
+  /** The first entry kept by the latest compaction or reset. */
+  keptFrom?: number
   /** The oldest entry held, while the conversation has earlier ones. */
   earlier?: number
   newestId?: number
@@ -329,6 +331,7 @@ function append(
     live = {
       ...live,
       headId: entry.id,
+      keptFrom: head,
       items,
       flash: undefined,
       outcome: undefined,
@@ -415,6 +418,7 @@ function heldBefore(event: SnapshotEvent, previous: AgentLive): Partial<AgentLiv
       }),
     ),
     ...(previous.headId === undefined ? {} : { headId: previous.headId }),
+    ...(previous.keptFrom === undefined ? {} : { keptFrom: previous.keptFrom }),
     ...(previous.delivered === undefined ? {} : { delivered: previous.delivered }),
     ...(previous.earlier === undefined ? {} : { earlier: previous.earlier }),
   }
@@ -423,9 +427,11 @@ function heldBefore(event: SnapshotEvent, previous: AgentLive): Partial<AgentLiv
 export function withEarlier(live: AgentLive, page: HistoryPage, at: number): AgentLive {
   const { earlier: _earlier, unmatched = [], ...held } = live
   const first = page.entries[0]?.id
-  const earlier = page.earlier && first !== undefined ? { earlier: first } : {}
+  const { keptFrom = 0 } = live
+  const earlier = page.earlier && first !== undefined && first > keptFrom ? { earlier: first } : {}
   let older: AgentLive = { ...emptyLive(), ...earlier }
-  for (const entry of [...page.entries, ...unmatched]) older = append(older, entry, at)
+  const kept = page.entries.filter((entry) => entry.id >= keptFrom)
+  for (const entry of [...kept, ...unmatched]) older = append(older, entry, at)
   const isHead = (item: AgentLive['items'][number]) => item.entryId === live.headId
   const added = older.items.filter(
     (item) => live.headId === undefined || item.entryId !== older.headId,
@@ -437,7 +443,7 @@ export function withEarlier(live: AgentLive, page: HistoryPage, at: number): Age
     tools[item.key] ??= tools[slot] ?? { state: 'error', result: '', durationMs: 0 }
     delete tools[slot]
   }
-  const headId = live.headId ?? older.headId
+  const { headId, keptFrom: from } = live.headId === undefined ? older : live
   const delivered = [...new Set([...(older.delivered ?? []), ...(live.delivered ?? [])])]
   return {
     ...held,
@@ -445,6 +451,7 @@ export function withEarlier(live: AgentLive, page: HistoryPage, at: number): Age
     tools,
     ...(older.unmatched === undefined ? {} : { unmatched: older.unmatched }),
     ...(headId === undefined ? {} : { headId }),
+    ...(from === undefined ? {} : { keptFrom: from }),
     ...(delivered.length ? { delivered } : {}),
     ...earlier,
   }

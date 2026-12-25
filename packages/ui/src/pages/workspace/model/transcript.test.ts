@@ -862,6 +862,19 @@ describe('earlier history', () => {
     expect(states).toEqual(['done', 'running'])
   })
 
+  test('a page read before a compaction adds nothing from behind it', () => {
+    const marker = { ...userEntry(8, ''), kind: 'pi.compaction', head: entries[3]?.id }
+    const compacted = play([latest(6), event.messageEnd(marker)])
+    const page = { entries: entries.slice(0, 6), earlier: true as const }
+    expect(withEarlier(compacted, page, 1000)).toEqual(
+      play([event.snapshot(entries), event.messageEnd(marker)]),
+    )
+    const all = { entries: entries.slice(0, 3), earlier: true as const }
+    const kept = withEarlier({ ...compacted, earlier: 4 }, all, 1000)
+    expect(kept.items).toEqual(compacted.items)
+    expect(kept.earlier).toBeUndefined()
+  })
+
   test('a reconnect keeps the pages already read and continues from the oldest', () => {
     const read = withEarlier(
       play([latest(4, 6)]),

@@ -162,7 +162,7 @@
   watch(
     () =>
       live.loaded && settled
-        ? { id: agentId, mark: replyMark, from: items[0]?.entryId ?? 0 }
+        ? { id: agentId, mark: replyMark, from: items[0]?.entryId ?? live.earlier ?? 0 }
         : undefined,
     (next) => {
       if (!next) return

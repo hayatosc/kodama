@@ -572,6 +572,33 @@
     await canvas.findByText('Question 121')
     await expect(canvas.getByText('Question 1')).toBeInTheDocument()
     await waitFor(() => expect(announce).toHaveBeenCalledOnce())
+
+    // The latest entries can be nothing but results of calls on the page before.
+    const opened = Promise.withResolvers<void>()
+    earlierPages = [
+      async () => {
+        await opened.promise
+        return {
+          entries: [
+            userEntry(200, 'Question 200'),
+            assistantEntry(201, [
+              block.text('Reply 201'),
+              block.toolCall('late', 'read_file', { path: 'notes.md' }),
+            ]),
+          ],
+        }
+      },
+    ]
+    emit(
+      ids.kodama,
+      event.snapshot([toolResultEntry(202, 'late', 'read_file', 'notes')], { earlier: true }),
+    )
+    await waitFor(() => expect(canvas.queryByText('Question 121')).toBeNull())
+    for (let i = 0; i < 5; i++) await frame()
+    opened.resolve()
+    await canvas.findByText('Reply 201')
+    for (let i = 0; i < 5; i++) await frame()
+    await expect(announce).toHaveBeenCalledOnce()
   }}
 >
   {@render screen({})}
