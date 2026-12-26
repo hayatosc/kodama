@@ -46,6 +46,19 @@ export async function inheritedReadAsks(db: ManagementDb, agentId: string, versi
   )
 }
 
+/** A tool that any earlier version enabled is missing because the operator removed it. */
+export async function hadAnyTool(
+  db: ManagementDb,
+  agentId: string,
+  tools: readonly string[],
+): Promise<boolean> {
+  const rows = await queries.listConfigToolsHistory.run(db, {
+    agentId,
+    toolsJson: JSON.stringify(tools),
+  })
+  return rows.length > 0
+}
+
 export async function listConfigVersionRows(
   db: ManagementDb,
   agentId: string,

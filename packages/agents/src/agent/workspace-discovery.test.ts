@@ -1,8 +1,10 @@
+import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test'
 import * as v from 'valibot'
 import { uuidv7 } from '../lib/uuid.ts'
-import { management, newAgentId } from '../testing/management.ts'
+import { desiredSettings, management, newAgentId, updateSettings } from '../testing/management.ts'
+import { toolCallResponse } from '../testing/model.ts'
 import {
   invokeTool,
   mockToolCall,
@@ -17,6 +19,7 @@ import {
   setMainAgent,
 } from '../control-plane/main-agent.repository.ts'
 import { updateAgentStatus } from '../testing/test-db.repository.ts'
+import { setAlarm } from './runtime/alarms.ts'
 import { WorkspaceObject } from './workspace/object.ts'
 import * as discoveryTools from '../tools/workspace-discovery.ts'
 
@@ -266,6 +269,91 @@ describe('workspace discovery tools', () => {
       gateResolve()
       spy.mockRestore()
       await updateAgentStatus(management, { agentId: main, status: 'active' })
+    }
+  })
+
+  it('runs after the operator approves a call that requires confirmation', async () => {
+    const settings = await desiredSettings(main)
+    await updateSettings(main, { toolPolicy: { workspace_status: 'ask' } })
+    const call = { name: 'workspace_status', arguments: { workspaceId } }
+    try {
+      const requestId = uuidv7()
+      const marker = `Approve status ${requestId}`
+      mockToolCall(marker, call)
+      await exports.default.sendMessage(main, { requestId, content: marker })
+      await waitForAnswer(main, requestId)
+      const [pending] = await exports.default.deferredCalls(main)
+      if (!pending) throw new Error('Expected pending deferred call')
+      const outcome = Promise.withResolvers<ToolOutcome>()
+      observeTool = (_call, result) => {
+        observeTool = undefined
+        void result.then(outcome.resolve)
+      }
+      vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+      await exports.default.resolveDeferredCall(main, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+      })
+      await runInDurableObject(env.AGENTS.getByName(main), async (instance, state) => {
+        await setAlarm(state.storage, 'inbox', Date.now() - 1)
+        await instance.alarm()
+      })
+      const result = await outcome.promise
+      if (!result.ok) throw result.error
+      expect(v.parse(StatusSchema, JSON.parse(result.output)).available).toBe(true)
+    } finally {
+      observeTool = undefined
+      await updateSettings(main, { toolPolicy: settings.toolPolicy ?? {} })
+    }
+  })
+
+  it('keeps the operator request across successive approvals and automatic reads', async () => {
+    const settings = await desiredSettings(main)
+    await updateSettings(main, {
+      toolPolicy: { workspace_status: 'ask', workspace_overview: 'ask' },
+    })
+    const status = { name: 'workspace_status', arguments: { workspaceId } }
+    const overview = { name: 'workspace_overview', arguments: { workspaceId } }
+    const discover = { name: 'discover_workspaces', arguments: {} }
+    const approve = async (toolName: string, ...responses: (typeof status | typeof discover)[]) => {
+      const pending = await vi.waitFor(async () => {
+        const calls = await exports.default.deferredCalls(main)
+        const call = calls.find((item) => item.toolName === toolName)
+        if (!call) throw new Error('Expected pending deferred call')
+        return call
+      })
+      for (const call of responses)
+        vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+      await exports.default.resolveDeferredCall(main, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+      })
+      await runInDurableObject(env.AGENTS.getByName(main), async (instance, state) => {
+        await setAlarm(state.storage, 'inbox', Date.now() - 1)
+        await instance.alarm()
+      })
+    }
+    const outcomes: [string, ToolOutcome][] = []
+    observeTool = (call, result) => {
+      void result.then((outcome) => outcomes.push([call.tool, outcome]))
+    }
+    try {
+      const requestId = uuidv7()
+      const marker = `Approve twice ${requestId}`
+      mockToolCall(marker, status)
+      await exports.default.sendMessage(main, { requestId, content: marker })
+      await waitForAnswer(main, requestId)
+      await approve('workspace_status', status, overview)
+      await approve('workspace_overview', overview, discover)
+      await vi.waitFor(() => expect(outcomes).toHaveLength(3))
+      expect(outcomes.map(([tool, outcome]) => [tool, outcome.ok])).toEqual([
+        ['workspace_status', true],
+        ['workspace_overview', true],
+        ['discover_workspaces', true],
+      ])
+    } finally {
+      observeTool = undefined
+      await updateSettings(main, { toolPolicy: settings.toolPolicy ?? {} })
     }
   })
 
