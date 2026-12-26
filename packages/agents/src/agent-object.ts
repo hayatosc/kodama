@@ -8,9 +8,18 @@ import { isWorkspaceObjectName } from './lib/workspace-object-name.ts'
 import type {
   ChangeWorkspaceMembersInput,
   InitializeWorkspaceInput,
+  MarkWorkspaceReadInput,
+  RetryWorkspaceTurnInput,
+  SendWorkspaceMessageInput,
+  StopWorkspaceInput,
   UpdateWorkspaceInput,
+  WorkspaceHistoryInput,
+  WorkspaceHistoryState,
   WorkspaceLifecycleInput,
+  WorkspaceSendState,
   WorkspaceState,
+  WorkspaceStopState,
+  WorkspaceTurnRecord,
 } from './agent/workspace/types.ts'
 
 const DEDICATED_AGENTS: ReadonlyMap<string, typeof Agent> = new Map([
@@ -337,5 +346,25 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   restoreWorkspace(input: WorkspaceLifecycleInput): Promise<WorkspaceState> {
     return this.#requireWorkspace().restoreWorkspace(input)
+  }
+
+  workspaceSend(request: SendWorkspaceMessageInput): Promise<WorkspaceSendState> {
+    return this.#requireWorkspace().workspaceSend(request)
+  }
+
+  workspaceStop(input: StopWorkspaceInput): Promise<WorkspaceStopState> {
+    return this.#requireWorkspace().workspaceStop(input)
+  }
+
+  workspaceRetry(input: RetryWorkspaceTurnInput): Promise<WorkspaceTurnRecord> {
+    return this.#requireWorkspace().workspaceRetry(input)
+  }
+
+  workspaceHistory(input: WorkspaceHistoryInput): Promise<WorkspaceHistoryState> {
+    return this.#requireWorkspace().workspaceHistory(input)
+  }
+
+  workspaceMarkRead(input: MarkWorkspaceReadInput): Promise<number> {
+    return this.#requireWorkspace().workspaceMarkRead(input)
   }
 }

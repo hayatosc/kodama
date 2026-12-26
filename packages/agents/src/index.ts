@@ -68,8 +68,18 @@ import type {
   ChangeWorkspaceMembersRequest,
   CreateWorkspaceRequest,
   UpdateWorkspaceRequest,
+  WorkspaceHistoryPage,
+  WorkspaceHistoryQuery,
   WorkspaceLifecycleRequest,
   WorkspaceListFilter,
+  WorkspaceMarkReadRequest,
+  WorkspaceReadPosition,
+  WorkspaceRetryRequest,
+  WorkspaceRetryResponse,
+  WorkspaceSendRequest,
+  WorkspaceSendResponse,
+  WorkspaceStopRequest,
+  WorkspaceStopResponse,
   WorkspaceSummary,
   WorkspaceView,
 } from './protocol.ts'
@@ -111,8 +121,13 @@ import {
   CreateWorkspaceSchema,
   ChangeWorkspaceMembersSchema,
   UpdateWorkspaceSchema,
+  WorkspaceHistoryQuerySchema,
   WorkspaceLifecycleSchema,
   WorkspaceListFilterSchema,
+  WorkspaceMarkReadSchema,
+  WorkspaceRetrySchema,
+  WorkspaceSendSchema,
+  WorkspaceStopSchema,
   UpdateConfigSchema,
   RollbackConfigSchema,
   ListFilterSchema,
@@ -576,6 +591,61 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       this.#call(),
       parseWorkspaceId(workspaceId),
       parseInput(WorkspaceLifecycleSchema, request),
+    )
+  }
+
+  async workspaceTimeline(
+    workspaceId: string,
+    query: WorkspaceHistoryQuery = {},
+  ): Promise<WorkspaceHistoryPage> {
+    return workspaceFlows.workspaceTimeline(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(WorkspaceHistoryQuerySchema, query),
+    )
+  }
+
+  async sendWorkspaceMessage(
+    workspaceId: string,
+    request: WorkspaceSendRequest,
+  ): Promise<WorkspaceSendResponse> {
+    return workspaceFlows.sendWorkspaceMessage(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(WorkspaceSendSchema, request),
+    )
+  }
+
+  async stopWorkspace(
+    workspaceId: string,
+    request: WorkspaceStopRequest = {},
+  ): Promise<WorkspaceStopResponse> {
+    return workspaceFlows.stopWorkspace(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(WorkspaceStopSchema, request),
+    )
+  }
+
+  async retryWorkspaceTurn(
+    workspaceId: string,
+    request: WorkspaceRetryRequest,
+  ): Promise<WorkspaceRetryResponse> {
+    return workspaceFlows.retryWorkspaceTurn(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(WorkspaceRetrySchema, request),
+    )
+  }
+
+  async markWorkspaceRead(
+    workspaceId: string,
+    request: WorkspaceMarkReadRequest,
+  ): Promise<WorkspaceReadPosition> {
+    return workspaceFlows.markWorkspaceRead(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(WorkspaceMarkReadSchema, request),
     )
   }
 

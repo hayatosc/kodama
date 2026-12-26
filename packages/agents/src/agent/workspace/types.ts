@@ -39,3 +39,80 @@ export interface ChangeWorkspaceMembersInput {
 export interface WorkspaceLifecycleInput {
   requestId: string
 }
+
+export type WorkspaceActorKind = 'operator' | 'agent' | 'system'
+
+export interface WorkspaceMessageRecord {
+  seq: number
+  messageId: string
+  requestId: string
+  payloadHash: string
+  actorKind: WorkspaceActorKind
+  actorAgentId: string | null
+  actorDisplayName: string | null
+  actorAvatarJson: string | null
+  content: string
+  mentions: string[]
+  replyToMessageId: string | null
+  turnId: string | null
+  createdAt: number
+}
+
+export type WorkspaceTurnState = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled'
+
+export interface WorkspaceTurnRecord {
+  turnId: string
+  messageId: string
+  agentId: string
+  state: WorkspaceTurnState
+  attempt: number
+  createdAt: number
+  startedAt: number | null
+  settledAt: number | null
+  error: string | null
+  resultMessageId: string | null
+  retryOfTurnId: string | null
+}
+
+export interface WorkspaceSendState {
+  message: WorkspaceMessageRecord
+  turns: WorkspaceTurnRecord[]
+  needsMemberSelection: boolean
+}
+
+export interface WorkspaceStopState {
+  stoppedTurnIds: string[]
+  turns: WorkspaceTurnRecord[]
+}
+
+export interface WorkspaceHistoryState {
+  messages: WorkspaceMessageRecord[]
+  turns: WorkspaceTurnRecord[]
+  nextBefore?: number
+  readPosition: number
+}
+
+export interface SendWorkspaceMessageInput {
+  requestId: string
+  content: string
+  mentions?: string[]
+  replyToMessageId?: string
+}
+
+export interface StopWorkspaceInput {
+  turnId?: string
+}
+
+export interface RetryWorkspaceTurnInput {
+  requestId: string
+  turnId: string
+}
+
+export interface WorkspaceHistoryInput {
+  before?: number
+  limit: number
+}
+
+export interface MarkWorkspaceReadInput {
+  lastReadSeq: number
+}
