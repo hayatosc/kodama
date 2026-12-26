@@ -1422,6 +1422,15 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(card(page)).toContainText(/1\s*\/\s*3/)
     await card(page).scrollIntoViewIfNeeded()
     await shot(page, 'schedule-result')
+    const originalUrl = page.url()
+    const [popup] = await Promise.all([
+      page.context().waitForEvent('page'),
+      link.click({ modifiers: ['Control'] }),
+    ])
+    await popup.waitForLoadState('domcontentloaded')
+    expect(popup.url()).toContain('work=')
+    await popup.close()
+    expect(page.url()).toBe(originalUrl)
     await link.click()
     await expect(page).toHaveURL(/work=/)
     await expect(page.getByRole('heading', { level: 2, name: title })).toBeVisible({
