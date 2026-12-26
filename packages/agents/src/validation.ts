@@ -610,7 +610,7 @@ export const WorkStartSchema = v.strictObject({
   sourceMessageId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
   assigneeAgentId: AgentIdSchema,
   title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
-  context: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(8_000)),
+  context: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(8_000))),
   inputIds: v.optional(
     v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100))), v.maxLength(50)),
   ),

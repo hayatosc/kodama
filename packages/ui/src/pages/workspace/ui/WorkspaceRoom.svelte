@@ -1,8 +1,12 @@
 <script lang="ts">
+  import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
+  import ClipboardList from '@lucide/svelte/icons/clipboard-list'
+  import ClipboardPlus from '@lucide/svelte/icons/clipboard-plus'
   import Info from '@lucide/svelte/icons/info'
   import Pencil from '@lucide/svelte/icons/pencil'
   import Plus from '@lucide/svelte/icons/plus'
@@ -38,15 +42,18 @@
     stopWorkspace,
     updateWorkspace,
     workspaceMemories,
+    workspaceWorks,
   } from '../api/workspace.remote.js'
   import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
   import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
+  import WorkPanel from './WorkPanel.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type {
     AgentSummary,
     WorkspaceMemberView,
     WorkspaceMemoryView,
+    WorkspaceWorkSummary,
   } from '@kodama/agents/protocol'
   import type { Attachment } from 'svelte/attachments'
 
@@ -71,6 +78,63 @@
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
+  const desktop = new MediaQuery('(width >= 80rem)', false)
+  const worksQuery = $derived(workspaceWorks({ workspaceId }))
+  const workDetailOpen = $derived((page.url.searchParams.get('work') ?? '') !== '')
+  const works = $derived(worksQuery.current ?? [])
+  let startRequest = $state<string | undefined>()
+  watch(
+    () => ({ epoch: room.workEpoch, workspaceId: room.workspace?.workspaceId }),
+    (next) => {
+      if (next.workspaceId !== workspaceId) return
+      void worksQuery.refresh().catch(() => undefined)
+    },
+  )
+  watch(
+    () => page.url.searchParams.get('work'),
+    (workId) => {
+      if (workId !== null && workId !== '') {
+        if (!desktop.current) queueMicrotask(() => (detailsOpen = true))
+        return
+      }
+      queueMicrotask(() => (detailsOpen = false))
+    },
+  )
+  function setDetailsOpen(next: boolean): void {
+    const wasOpen = detailsOpen
+    detailsOpen = next
+    if (!next && wasOpen && !desktop.current && (page.url.searchParams.get('work') ?? '') !== '') {
+      void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
+        reset: false,
+      })
+    }
+  }
+  function workStatusLabel(status: WorkspaceWorkSummary['status']): string {
+    const labels: Record<WorkspaceWorkSummary['status'], string> = {
+      queued: '待機中',
+      running: '進行中',
+      waiting_input: '質問あり',
+      waiting_approval: '承認待ち',
+      paused: '一時停止',
+      completed: '完了',
+      failed: '失敗',
+      cancelled: '中止',
+    }
+    return labels[status]
+  }
+  function openWorkDetail(workId: string): void {
+    if (!desktop.current) detailsOpen = true
+    void goto(
+      resolve(`/(workspace)/workspaces/[workspaceId]?work=${encodeURIComponent(workId)}`, {
+        workspaceId,
+      }),
+      { reset: false },
+    )
+  }
+  function requestWorkFrom(messageId: string): void {
+    startRequest = messageId
+    if (!desktop.current) detailsOpen = true
+  }
   const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
   let deepLinkLoading = false
   let scrolledTarget: string | undefined
@@ -1100,7 +1164,7 @@
   {/if}
 {/snippet}
 
-{#snippet memberPanel()}
+{#snippet memberPanel(showWork: boolean)}
   {#if workspace !== undefined}
     <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
       <section class="flex flex-col gap-2">
@@ -1151,92 +1215,112 @@
         {/if}
       </section>
 
-      <section class="flex flex-col gap-2">
-        <h2 class="text-xs font-normal text-muted-foreground">メンバー</h2>
-        <ul class="flex flex-col gap-1">
-          {#each workspace.members as member (member.agentId)}
-            {const info = $derived(agentLook(member.agentId))}
-            <li class="flex items-start gap-2.5 rounded-lg px-1 py-1.5">
-              <AgentAvatar {...info.look} size={32} badge={false} />
-              <div class="flex min-w-0 flex-1 flex-col gap-1">
-                <div class="flex items-center gap-1">
-                  <span class="min-w-0 flex-1 truncate text-sm font-semibold">
-                    {member.displayName}
-                  </span>
-                  {#if workspace.members.length > 1 && !archived}
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      class="shrink-0 rounded-full text-muted-foreground"
-                      aria-label={`${member.displayName} を外す`}
-                      disabled={saving}
-                      onclick={() => removeMember(member.agentId)}
+      {#if showWork}
+        <WorkPanel
+          {workspaceId}
+          {room}
+          {agents}
+          {works}
+          onworksrefresh={() => worksQuery.refresh()}
+          ondetailback={() => {
+            if (!desktop.current) detailsOpen = false
+          }}
+          bind:startRequest
+        />
+      {/if}
+
+      {#if !workDetailOpen}
+        <section class="flex flex-col gap-2">
+          <h2 class="text-xs font-normal text-muted-foreground">メンバー</h2>
+          <ul class="flex flex-col gap-1">
+            {#each workspace.members as member (member.agentId)}
+              {const info = $derived(agentLook(member.agentId))}
+              <li class="flex items-start gap-2.5 rounded-lg px-1 py-1.5">
+                <AgentAvatar {...info.look} size={32} badge={false} />
+                <div class="flex min-w-0 flex-1 flex-col gap-1">
+                  <div class="flex items-center gap-1">
+                    <span class="min-w-0 flex-1 truncate text-sm font-semibold">
+                      {member.displayName}
+                    </span>
+                    {#if workspace.members.length > 1 && !archived}
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        class="shrink-0 rounded-full text-muted-foreground"
+                        aria-label={`${member.displayName} を外す`}
+                        disabled={saving}
+                        onclick={() => removeMember(member.agentId)}
+                      >
+                        <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                      </Button>
+                    {/if}
+                  </div>
+                  {#if member.status === 'active'}
+                    <select
+                      class="h-7 w-full rounded-md border bg-background px-1.5 text-xs text-muted-foreground disabled:opacity-50"
+                      aria-label={`${member.displayName} の参加スタイル`}
+                      value={member.participation}
+                      disabled={saving || archived}
+                      onchange={(event) =>
+                        void saveParticipation(
+                          member.agentId,
+                          event.currentTarget.value as
+                            | 'proactive'
+                            | 'normal'
+                            | 'quiet'
+                            | 'mentioned',
+                        )
+                      }
                     >
-                      <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                    </Button>
+                      <option value="proactive">積極的</option>
+                      <option value="normal">通常</option>
+                      <option value="quiet">控えめ</option>
+                      <option value="mentioned">指名時のみ</option>
+                    </select>
+                    <span class="text-xs text-muted-foreground">
+                      {participationHint(member.participation)}
+                    </span>
+                  {:else}
+                    <span class="block text-xs text-muted-foreground">
+                      {member.status === 'paused' ? '一時停止中' : '利用不可'}
+                    </span>
                   {/if}
                 </div>
-                {#if member.status === 'active'}
-                  <select
-                    class="h-7 w-full rounded-md border bg-background px-1.5 text-xs text-muted-foreground disabled:opacity-50"
-                    aria-label={`${member.displayName} の参加スタイル`}
-                    value={member.participation}
-                    disabled={saving || archived}
-                    onchange={(event) =>
-                      void saveParticipation(
-                        member.agentId,
-                        event.currentTarget.value as 'proactive' | 'normal' | 'quiet' | 'mentioned',
-                      )
-                    }
-                  >
-                    <option value="proactive">積極的</option>
-                    <option value="normal">通常</option>
-                    <option value="quiet">控えめ</option>
-                    <option value="mentioned">指名時のみ</option>
-                  </select>
-                  <span class="text-xs text-muted-foreground">
-                    {participationHint(member.participation)}
-                  </span>
-                {:else}
-                  <span class="block text-xs text-muted-foreground">
-                    {member.status === 'paused' ? '一時停止中' : '利用不可'}
-                  </span>
-                {/if}
-              </div>
-            </li>
-          {/each}
-        </ul>
-        {#if !archived && availableToAdd.length > 0}
-          <div class="flex flex-col gap-1 pt-1">
-            <p class="px-1 text-xs text-muted-foreground">
-              {replaceSingleMember ? '置き換え' : '追加'}
-            </p>
-            {#each availableToAdd as agent (agent.agentId)}
-              {const look = $derived(
-                agentIdentity(
-                  agent.agentId,
-                  { kind: agent.kind, main: agent.agentId === mainAgentId },
-                  agent.avatar,
-                ),
-              )}
-              <button
-                type="button"
-                class="flex items-center gap-2.5 rounded-lg px-1 py-1.5 text-start hover:bg-accent"
-                disabled={saving}
-                onclick={() => void addMember(agent.agentId)}
-              >
-                <AgentAvatar {...look} size={32} badge={false} />
-                <span class="min-w-0 flex-1 truncate text-sm">{agent.displayName}</span>
-                <Plus
-                  class="size-3.5 text-muted-foreground"
-                  aria-hidden="true"
-                  strokeWidth={1.75}
-                />
-              </button>
+              </li>
             {/each}
-          </div>
-        {/if}
-      </section>
+          </ul>
+          {#if !archived && availableToAdd.length > 0}
+            <div class="flex flex-col gap-1 pt-1">
+              <p class="px-1 text-xs text-muted-foreground">
+                {replaceSingleMember ? '置き換え' : '追加'}
+              </p>
+              {#each availableToAdd as agent (agent.agentId)}
+                {const look = $derived(
+                  agentIdentity(
+                    agent.agentId,
+                    { kind: agent.kind, main: agent.agentId === mainAgentId },
+                    agent.avatar,
+                  ),
+                )}
+                <button
+                  type="button"
+                  class="flex items-center gap-2.5 rounded-lg px-1 py-1.5 text-start hover:bg-accent"
+                  disabled={saving}
+                  onclick={() => void addMember(agent.agentId)}
+                >
+                  <AgentAvatar {...look} size={32} badge={false} />
+                  <span class="min-w-0 flex-1 truncate text-sm">{agent.displayName}</span>
+                  <Plus
+                    class="size-3.5 text-muted-foreground"
+                    aria-hidden="true"
+                    strokeWidth={1.75}
+                  />
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </section>
+      {/if}
     </div>
   {/if}
 {/snippet}
@@ -1350,6 +1434,17 @@
                           >
                             <Reply class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
                           </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100"
+                            aria-label="このメッセージで作業を依頼"
+                            title="このメッセージで作業を依頼"
+                            disabled={archived}
+                            onclick={() => requestWorkFrom(message.messageId)}
+                          >
+                            <ClipboardPlus class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                          </Button>
                           <Message role="user" class="ms-0">{message.content}</Message>
                         </div>
                       {:else if message.actor.kind === 'agent'}
@@ -1386,6 +1481,40 @@
                       </p>
                     {/if}
 
+                    {#each
+                      works.filter((work) =>
+                        message.actor.kind === 'operator'
+                          ? work.sourceMessageId === message.messageId
+                          : message.actor.kind === 'agent' &&
+                            work.reportMessageId === message.messageId,
+                      ) as work (work.workId)
+                    }
+                      {const info = $derived(agentLook(work.assigneeAgentId))}
+                      <div
+                        class={cn(
+                          'flex',
+                          message.actor.kind === 'operator' ? 'justify-end' : 'justify-start',
+                        )}
+                      >
+                        <button
+                          type="button"
+                          class="flex w-fit max-w-full min-w-0 items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:bg-accent"
+                          onclick={() => openWorkDetail(work.workId)}
+                        >
+                          <ClipboardList
+                            class="size-3.5 shrink-0"
+                            aria-hidden="true"
+                            strokeWidth={1.75}
+                          />
+                          <span class="shrink-0 font-semibold text-foreground">作業</span>
+                          <span class="min-w-0 truncate">{work.title}</span>
+                          <span class="shrink-0">{info.member.displayName}</span>
+                          <span class="shrink-0 whitespace-nowrap">
+                            {workStatusLabel(work.status)}
+                          </span>
+                        </button>
+                      </div>
+                    {/each}
                     {#if room.routingMessageIds.includes(message.messageId)}
                       <div class="flex items-center gap-1.5 text-sm text-muted-foreground">
                         <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
@@ -1667,12 +1796,12 @@
     </div>
 
     <aside class="hidden w-72 shrink-0 border-s xl:flex xl:flex-col">
-      {@render memberPanel()}
+      {@render memberPanel(desktop.current)}
     </aside>
   </div>
 </div>
 
-<Drawer.Root bind:open={detailsOpen}>
+<Drawer.Root bind:open={() => detailsOpen, setDetailsOpen}>
   <Drawer.Content
     side={phone.current ? 'bottom' : 'right'}
     aria-label="メンバーと詳細"
@@ -1687,7 +1816,7 @@
         <X aria-hidden="true" strokeWidth={1.75} />
       </Drawer.Close>
     </div>
-    {@render memberPanel()}
+    {@render memberPanel(!desktop.current)}
   </Drawer.Content>
 </Drawer.Root>
 
