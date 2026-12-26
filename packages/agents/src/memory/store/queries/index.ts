@@ -76,6 +76,7 @@ import updateIncrementMemoryRecordUse from './update_increment_memory_record_use
 import updateIncrementSkillUse from './update_increment_skill_use.sql'
 import updateMemoryRecordImportance from './update_memory_record_importance.sql'
 import updateMemoryRecordOperator from './update_memory_record_operator.sql'
+import updateMemoryOverrideTarget from './update_memory_override_target.sql'
 import updateMemoryRecordInvalid from './update_memory_record_invalid.sql'
 import updateMemoryRecordSuperseded from './update_memory_record_superseded.sql'
 import updateRecordSearchVersion from './update_record_search_version.sql'
@@ -163,6 +164,7 @@ export const queries = {
   updateIncrementSkillUse,
   updateMemoryRecordImportance,
   updateMemoryRecordOperator,
+  updateMemoryOverrideTarget,
   updateMemoryRecordInvalid,
   updateMemoryRecordSuperseded,
   updateRecordSearchVersion,

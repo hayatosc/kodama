@@ -168,6 +168,7 @@ import {
   ExtensionPageSchema,
 } from '../validation.ts'
 import {
+  entryTime,
   latestEntryId,
   readAssistantEntryText,
   readEntries,
@@ -1365,7 +1366,10 @@ export class Agent extends DurableObject<AgentEnv> {
   stop(): Promise<HeldStatus> {
     return this.#statusSerial(async () => {
       const held = await this.#holdRegistryStatus()
-      if (!CALLING_STATUSES.includes(held.status)) await this.cancel()
+      if (!CALLING_STATUSES.includes(held.status)) {
+        for (const reply of this.#workspaceReplies.values()) reply.abort()
+        await this.cancel()
+      }
       if (isRemovedStatus(held.status))
         await Promise.allSettled([this.#pruning, this.#archivingChat])
       return held
@@ -1457,6 +1461,15 @@ export class Agent extends DurableObject<AgentEnv> {
     return this.#serial(async () => {
       if (job && 'sourceAgentId' in job && job.sourceAgentId !== this.#agentId())
         throw new Error('Invalid extraction source')
+      const evidence =
+        operation.type === 'supersede'
+          ? operation.record
+          : operation.type === 'invalidate'
+            ? operation.evidence
+            : undefined
+      if (evidence?.sourceEntries !== undefined) {
+        evidence.evidenceAt = await entryTime(this.#entrySources(), evidence.sourceEntries.to)
+      }
       return applyOperation(memoryDb(this.env.MEMORY_DB), context, operation)
     })
   }
@@ -1771,16 +1784,17 @@ export class Agent extends DurableObject<AgentEnv> {
     limit: number
     throughEntry?: number
   }): Promise<EntryPage> {
-    return readEntries(
-      {
-        agentId: this.#agentId(),
-        harness: () => this.#harness,
-        local: () => this.#local,
-        db: memoryDb(this.env.MEMORY_DB),
-        archive: this.env.ARCHIVE,
-      },
-      request,
-    )
+    return readEntries(this.#entrySources(), request)
+  }
+
+  #entrySources() {
+    return {
+      agentId: this.#agentId(),
+      harness: () => this.#harness,
+      local: () => this.#local,
+      db: memoryDb(this.env.MEMORY_DB),
+      archive: this.env.ARCHIVE,
+    }
   }
 
   protected async assistantEntryText(
