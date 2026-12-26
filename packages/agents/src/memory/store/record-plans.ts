@@ -8,6 +8,7 @@ import {
   invalidateMemoryRecordStatement,
   supersedeMemoryRecordStatement,
   updateMemoryRecordImportanceStatement,
+  updateMemoryOverrideTargetStatement,
   updateMemoryRecordOperatorStatement,
 } from './records.repository.ts'
 import type { NewRecord, Operation, RecordEvidence } from './records.service.ts'
@@ -96,6 +97,29 @@ function affectsAlwaysLoaded(record: { kind: RecordKind; overrides?: string | nu
 function isStale(old: MemoryRecord, record: RecordEvidence): boolean {
   const newer = record.sourceEntries?.to
   return newer === undefined || (old.sourceEntryTo !== null && newer <= old.sourceEntryTo)
+}
+
+function sameSource(old: MemoryRecord, evidence: RecordEvidence): boolean {
+  return (
+    old.sourceAgentId === evidence.sourceAgentId &&
+    (old.sourceKind ?? 'agent') === (evidence.sourceKind ?? 'agent')
+  )
+}
+
+// A lesson a room taught one agent may be corrected in that agent's own conversation or in
+// another room. Entry numbers are local to a source, so recency is compared by time, and evidence
+// without a known time does not replace anything.
+function correctsWorkspaceLesson(old: MemoryRecord, evidence: RecordEvidence): boolean {
+  return (
+    old.sourceKind === 'workspace' &&
+    old.scope.startsWith('agent:') &&
+    (evidence.sourceKind === 'workspace' || old.scope === `agent:${evidence.sourceAgentId}`)
+  )
+}
+
+function isOutdated(old: MemoryRecord, evidence: RecordEvidence): boolean {
+  if (sameSource(old, evidence)) return isStale(old, evidence)
+  return evidence.evidenceAt === undefined || evidence.evidenceAt <= old.observedAt
 }
 
 function validateRecord(record: NewRecord): void {
@@ -204,11 +228,7 @@ export async function planSupersede(
   }
   if (old.scope !== op.record.scope) return conflict(db, context, op.oldId, 'other_scope')
   const reorganizes = op.record.origin === 'consolidation' || op.record.origin === 'shared'
-  if (
-    !reorganizes &&
-    (old.sourceAgentId !== op.record.sourceAgentId ||
-      (old.sourceKind ?? 'agent') !== (op.record.sourceKind ?? 'agent'))
-  ) {
+  if (!reorganizes && !sameSource(old, op.record) && !correctsWorkspaceLesson(old, op.record)) {
     return conflict(db, context, op.oldId, 'other_agent')
   }
   const preserved: NewRecord = reorganizes
@@ -216,7 +236,7 @@ export async function planSupersede(
         ...op.record,
         sourceKind: old.sourceKind ?? 'agent',
         sourceAgentId: old.sourceAgentId,
-        ...(old.sourceMeta === null || old.sourceMeta === undefined
+        ...(op.record.operatorEdit || old.sourceMeta === null || old.sourceMeta === undefined
           ? {}
           : { sourceMeta: old.sourceMeta }),
       }
@@ -231,7 +251,7 @@ export async function planSupersede(
           },
         }
       : preserved
-  if (!reorganizes && !record.operatorEdit && isStale(old, record)) {
+  if (!reorganizes && !record.operatorEdit && isOutdated(old, record)) {
     const result: OperationResult = { status: 'stale' }
     return {
       result,
@@ -321,6 +341,16 @@ export async function planSupersede(
     ...insertRecord(db, context, id, replacement),
     recordLedger(db, context, 'supersede', id, { replaces: op.oldId }),
   ]
+  if (record.operatorEdit === true && record.scope.startsWith('shared:')) {
+    // An agent's own record that replaces this shared one keeps replacing the corrected text.
+    statements.push(
+      updateMemoryOverrideTargetStatement(db, {
+        oldId: op.oldId,
+        newId: id,
+        updatedAt: context.now,
+      }),
+    )
+  }
   if (affectsAlwaysLoaded(replacement) || affectsAlwaysLoaded(old)) {
     statements.push(bumpScope(db, context, record.scope))
   }
@@ -337,13 +367,17 @@ export async function planInvalidate(
     return conflict(db, context, op.id, 'target_changed')
   }
   if (old.scope !== op.evidence.scope) return conflict(db, context, op.id, 'other_scope')
-  if (op.evidence.origin !== 'consolidation' && old.sourceAgentId !== op.evidence.sourceAgentId) {
+  if (
+    op.evidence.origin !== 'consolidation' &&
+    !sameSource(old, op.evidence) &&
+    !correctsWorkspaceLesson(old, op.evidence)
+  ) {
     return conflict(db, context, op.id, 'other_agent')
   }
   if (
     !op.evidence.operatorEdit &&
     op.evidence.origin !== 'consolidation' &&
-    isStale(old, op.evidence)
+    isOutdated(old, op.evidence)
   ) {
     const result: OperationResult = { status: 'stale' }
     return {

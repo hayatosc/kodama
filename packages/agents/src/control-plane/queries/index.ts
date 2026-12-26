@@ -3,6 +3,7 @@ import getMainAgentPermission from './get_main_agent_permission.sql'
 import insertMainAgentIfAbsent from './insert_main_agent_if_absent.sql'
 import updateMainAgent from './update_main_agent.sql'
 import insertMainAgentInitial from './insert_main_agent_initial.sql'
+import insertMainAgentAudit from './insert_main_agent_audit.sql'
 import listCurrentConfigVersionsByAgentIds from './list_current_config_versions_by_agent_ids.sql'
 import deleteAgentWriteFence from './delete_agent_write_fence.sql'
 import deleteConsistencyCursor from './delete_consistency_cursor.sql'
@@ -37,7 +38,9 @@ import reserveWorkOperation from './reserve_work_operation.sql'
 import updateWorkStatusGuarded from './update_work_status_guarded.sql'
 import deleteWork from './delete_work.sql'
 import listWorkIdsByAssigneePage from './list_work_ids_by_assignee_page.sql'
-import countWorkspacesByName from './count_workspaces_by_name.sql'
+import listWorkLinksByWorkspace from './list_work_links_by_workspace.sql'
+import insertHandoffClaim from './insert_handoff_claim.sql'
+import listOtherActiveWorkspaceNames from './list_other_active_workspace_names.sql'
 import insertWorkspace from './insert_workspace.sql'
 import listWorkspaces from './list_workspaces.sql'
 import listWorkspacesPage from './list_workspaces_page.sql'
@@ -82,6 +85,7 @@ import listAgentsForReconcileWrap from './list_agents_for_reconcile_wrap.sql'
 import listAgentsUnstopped from './list_agents_unstopped.sql'
 import listAgentsWrap from './list_agents_wrap.sql'
 import listAudit from './list_audit.sql'
+import listConfigToolsHistory from './list_config_tools_history.sql'
 import listInheritedReadAsks from './list_inherited_read_asks.sql'
 import listConfigVersions from './list_config_versions.sql'
 import listConsistencyCoverage from './list_consistency_coverage.sql'
@@ -148,7 +152,9 @@ export const queries = {
   updateWorkStatusGuarded,
   deleteWork,
   listWorkIdsByAssigneePage,
-  countWorkspacesByName,
+  listWorkLinksByWorkspace,
+  insertHandoffClaim,
+  listOtherActiveWorkspaceNames,
   insertWorkspace,
   listWorkspaces,
   listWorkspacesPage,
@@ -193,6 +199,7 @@ export const queries = {
   listAgentsUnstopped,
   listAgentsWrap,
   listAudit,
+  listConfigToolsHistory,
   listInheritedReadAsks,
   listConfigVersions,
   listConsistencyCoverage,
@@ -229,4 +236,5 @@ export const queries = {
   insertMainAgentIfAbsent,
   updateMainAgent,
   insertMainAgentInitial,
+  insertMainAgentAudit,
 } as const

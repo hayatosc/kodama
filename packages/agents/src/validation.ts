@@ -465,6 +465,7 @@ export const ChangeWorkspaceMembersSchema = v.strictObject(
   {
     requestId: RequestIdSchema,
     memberIds: WorkspaceMemberIdsSchema,
+    expectedMemberIds: v.optional(WorkspaceMemberIdsSchema),
   },
   'Expected requestId and memberIds',
 ) satisfies v.GenericSchema<unknown, ChangeWorkspaceMembersRequest>
@@ -627,6 +628,12 @@ export const HandoffRetryRequestSchema = v.strictObject({
 
 export const HandoffKeySchema = v.pipe(v.string(), v.minLength(1), v.maxLength(500))
 
+/** One-off and recurring work share the request form, so they accept the same attachments. */
+const WorkInputIdsSchema = v.pipe(
+  v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  v.maxLength(50),
+)
+
 export const WorkStartSchema = v.strictObject({
   requestId: v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.regex(/^[A-Za-z0-9_-]+$/)),
   workspaceId: WorkspaceIdSchema,
@@ -634,9 +641,7 @@ export const WorkStartSchema = v.strictObject({
   assigneeAgentId: AgentIdSchema,
   title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
   context: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(8_000))),
-  inputIds: v.optional(
-    v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100))), v.maxLength(50)),
-  ),
+  inputIds: v.optional(WorkInputIdsSchema),
   allowedTools: v.optional(
     v.pipe(
       v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
@@ -676,9 +681,7 @@ export const WorkScheduleCreateSchema = v.strictObject({
   assigneeAgentId: AgentIdSchema,
   title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
   context: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(8_000))),
-  inputIds: v.optional(
-    v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(200))), v.maxLength(20)),
-  ),
+  inputIds: v.optional(WorkInputIdsSchema),
   allowedTools: v.optional(
     v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100))), v.maxLength(20)),
   ),

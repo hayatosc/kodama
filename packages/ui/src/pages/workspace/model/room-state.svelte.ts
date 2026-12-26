@@ -1,3 +1,4 @@
+import type { PendingSend } from './member-selection.js'
 import type {
   WorkspaceHistoryPage,
   WorkspaceMessageView,
@@ -100,21 +101,13 @@ export function createWorkspaceRoomState(
   let activeAgentIds: Set<string> | undefined
   let blockedReadSeq = 0
   let drafts = $state<Record<string, string>>({})
+  // Kept here because the room view is recreated whenever another room is opened.
+  const participationSaves = new Map<string, Map<string, Promise<void>>>()
   let mentionMap = $state<Record<string, string[]>>({})
+  // What the operator last chose; members that became unavailable are removed from mentionMap only.
+  let chosenMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
-  let pendingSends = $state<
-    Record<
-      string,
-      | {
-          requestId: string
-          content: string
-          mentions: string[]
-          everyone?: boolean
-          replyToMessageId?: string
-        }
-      | undefined
-    >
-  >({})
+  let pendingSends = $state<Record<string, PendingSend | undefined>>({})
 
   function select(id: string | undefined): void {
     if (id === workspaceId) return
@@ -163,6 +156,11 @@ export function createWorkspaceRoomState(
     }
   }
 
+  function chooseMentions(id: string, agentIds: string[]): void {
+    mentionMap = { ...mentionMap, [id]: agentIds }
+    chosenMap = { ...chosenMap, [id]: agentIds }
+  }
+
   function setAgentRegistry(agentIds: readonly string[]): void {
     activeAgentIds = new Set(agentIds)
     if (workspace !== undefined) pruneMentions(workspace.members)
@@ -184,7 +182,7 @@ export function createWorkspaceRoomState(
     if (!loaded) loaded = true
   }
 
-  function applySummary(summary: WorkspaceSummary): void {
+  function applySummary(summary: WorkspaceSummary & { instructions?: string }): void {
     if (workspace === undefined || summary.workspaceId !== workspace.workspaceId) return
     if (summary.revision < workspace.revision) return
     syncMembership(summary)
@@ -460,26 +458,51 @@ export function createWorkspaceRoomState(
     get membershipEpoch() {
       return membershipEpoch
     },
+    participationSaves(id: string): Promise<void>[] {
+      return [...(participationSaves.get(id)?.values() ?? [])]
+    },
+    queueParticipationSave(id: string, agentId: string, save: () => Promise<void>): Promise<void> {
+      const saves = participationSaves.get(id) ?? new Map<string, Promise<void>>()
+      participationSaves.set(id, saves)
+      const task = (saves.get(agentId) ?? Promise.resolve()).catch(() => undefined).then(save)
+      saves.set(agentId, task)
+      const settle = () => {
+        if (saves.get(agentId) === task) saves.delete(agentId)
+        if (saves.size === 0 && participationSaves.get(id) === saves) participationSaves.delete(id)
+      }
+      void task.then(settle, settle)
+      return task
+    },
     draft(id: string | undefined): string {
       return id === undefined ? '' : (drafts[id] ?? '')
     },
     setDraft(id: string, value: string): void {
       drafts = { ...drafts, [id]: value }
+      if (value === '') chosenMap = { ...chosenMap, [id]: mentionMap[id] ?? [] }
     },
     mentions(id: string | undefined): string[] {
       return id === undefined ? [] : (mentionMap[id] ?? [])
     },
     setMentions(id: string, agentIds: string[]): void {
-      mentionMap = { ...mentionMap, [id]: agentIds }
+      chooseMentions(id, agentIds)
     },
     toggleMention(id: string, agentId: string): void {
       const current = mentionMap[id] ?? []
-      mentionMap = {
-        ...mentionMap,
-        [id]: current.includes(agentId)
+      chooseMentions(
+        id,
+        current.includes(agentId)
           ? current.filter((item) => item !== agentId)
           : [...current, agentId],
-      }
+      )
+    },
+    /** Chosen recipients that became unavailable; the operator has to choose again. */
+    lostRecipients(id: string | undefined): string[] {
+      if (id === undefined || (mentionMap[id]?.length ?? 0) > 0) return []
+      return chosenMap[id] ?? []
+    },
+    /** Recipients as the operator chose them, including any that became unavailable since. */
+    chosenRecipients(id: string | undefined): string[] {
+      return id === undefined ? [] : (chosenMap[id] ?? [])
     },
     replyTarget(id: string | undefined): WorkspaceMessageView | undefined {
       return id === undefined ? undefined : replyTargets[id]
@@ -490,16 +513,7 @@ export function createWorkspaceRoomState(
     pendingSend(id: string | undefined) {
       return id === undefined ? undefined : pendingSends[id]
     },
-    setPendingSend(
-      id: string,
-      value: {
-        requestId: string
-        content: string
-        mentions: string[]
-        everyone?: boolean
-        replyToMessageId?: string
-      },
-    ): void {
+    setPendingSend(id: string, value: PendingSend): void {
       pendingSends = { ...pendingSends, [id]: value }
     },
     clearPendingSend(id: string, requestId: string): void {

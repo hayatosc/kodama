@@ -9,6 +9,8 @@ import {
   parseMessage,
   parseRequestId,
   SlugSchema,
+  WorkScheduleCreateSchema,
+  WorkStartSchema,
 } from './validation.ts'
 import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 
@@ -84,5 +86,29 @@ describe('messages', () => {
     const content = 'x'.repeat(16_000)
     expect(parseMessage({ requestId: 'max', content })).toEqual({ requestId: 'max', content })
     expect(() => parseMessage({ requestId: 'over', content: `${content}x` })).toThrow('content')
+  })
+})
+
+describe('work requests', () => {
+  it('accepts the same number of attachments for one-off and recurring work', () => {
+    const request = {
+      requestId: 'attachments',
+      workspaceId: '019abf00-0000-7000-8000-000000000010',
+      sourceMessageId: 'message',
+      assigneeAgentId: '019abf00-0000-7000-8000-000000000011',
+      title: '確認',
+    }
+    const inputIds = Array.from({ length: 50 }, (_, index) => `file-${index}`)
+    const one = { ...request, context: '' }
+    const recurring = { ...request, everySeconds: 3600 }
+    expect(parseInput(WorkStartSchema, { ...one, inputIds }).inputIds).toHaveLength(50)
+    expect(parseInput(WorkScheduleCreateSchema, { ...recurring, inputIds }).inputIds).toHaveLength(
+      50,
+    )
+    const over = [...inputIds, 'file-50']
+    expect(() => parseInput(WorkStartSchema, { ...one, inputIds: over })).toThrow(TypeError)
+    expect(() => parseInput(WorkScheduleCreateSchema, { ...recurring, inputIds: over })).toThrow(
+      TypeError,
+    )
   })
 })
