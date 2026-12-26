@@ -8,7 +8,12 @@ import {
   workspaceObjectName,
 } from '../../lib/workspace-object-name.ts'
 import { decodeWorkspaceEvent, sseFrames } from '../../events.ts'
-import { requestBody, textResponse, toolCallResponse } from '../../testing/model.ts'
+import {
+  isMemoryAgentRequest,
+  requestBody,
+  textResponse,
+  toolCallResponse,
+} from '../../testing/model.ts'
 import { management, newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { listAllUsage, updateAgentStatus } from '../../testing/test-db.repository.ts'
 import * as consistency from '../consistency.repository.ts'
