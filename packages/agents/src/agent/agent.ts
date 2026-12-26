@@ -605,7 +605,7 @@ export class Agent extends DurableObject<AgentEnv> {
     await this.#contacts.rearm()
   }
 
-  protected async onIdle(): Promise<void> {
+  protected async onIdle(_harness?: Harness): Promise<void> {
     await scheduleExtraction(
       this.ctx.storage,
       devExtractIdleDelayMs(this.env) ?? EXTRACT_IDLE_DELAY_MS,
@@ -869,7 +869,7 @@ export class Agent extends DurableObject<AgentEnv> {
         watching: this.#watching,
         onIdle: async () => {
           await applyPending(this.#applyDeps(harness))
-          await this.onIdle()
+          await this.onIdle(harness)
         },
         refreshAgain: () => this.#refreshRecovery(harness),
       })
@@ -1753,17 +1753,20 @@ export class Agent extends DurableObject<AgentEnv> {
     return snapshotOf(await this.#harness)
   }
 
-  protected async internalSubmission(requestId: string): Promise<SubmissionStatus | undefined> {
-    const harness = await this.#harness
-    const direct = await submissionOf(harness, requestId)
+  protected async internalSubmission(
+    requestId: string,
+    harness?: Harness,
+  ): Promise<SubmissionStatus | undefined> {
+    const currentHarness = harness ?? (await this.#harness)
+    const direct = await submissionOf(currentHarness, requestId)
     if (direct) return direct
     const alias = inboxReceiptKey(inboxEventByRequest(await this.#local, requestId))
     if (alias) {
-      const aliased = await submissionOf(harness, alias)
+      const aliased = await submissionOf(currentHarness, alias)
       if (aliased) return { ...aliased, requestId }
     }
     if (requestId.startsWith('peer-')) {
-      const tracked = await submissionOf(harness, trackedKey(requestId))
+      const tracked = await submissionOf(currentHarness, trackedKey(requestId))
       if (tracked) return { ...tracked, requestId }
     }
     return undefined
@@ -1799,11 +1802,14 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
-  protected async assistantEntryText(entryId: number): Promise<string | undefined> {
+  protected async assistantEntryText(
+    entryId: number,
+    harness?: Harness,
+  ): Promise<string | undefined> {
     return readAssistantEntryText(
       {
         agentId: this.#agentId(),
-        harness: () => this.#harness,
+        harness: () => (harness === undefined ? this.#harness : Promise.resolve(harness)),
         local: () => this.#local,
         db: memoryDb(this.env.MEMORY_DB),
         archive: this.env.ARCHIVE,
