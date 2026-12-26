@@ -80,6 +80,13 @@
       query.error === undefined && query.current !== undefined ? [query.current] : [],
     ),
   ])
+  const filesLoading = $derived(
+    unlistedFiles.some(({ query }) => query.error === undefined && query.current === undefined),
+  )
+  function refreshUnlistedFiles(): void {
+    for (const { query } of unlistedFiles) void query.refresh().catch(() => undefined)
+  }
+  watch(() => room.filesEpoch, refreshUnlistedFiles)
   function fileUsable(file: WorkspaceFileView): boolean {
     return file.state === 'ready' && file.expiresAt > Date.now()
   }
@@ -272,6 +279,7 @@
       const inputUnavailable =
         reason.includes('workspace_file_unavailable') || reason.includes('work_inputs_unavailable')
       if (inputUnavailable) {
+        refreshUnlistedFiles()
         if (key.startsWith('start:')) {
           error =
             '選択したファイルは削除または期限切れのため利用できません。ファイルを選び直してください'
@@ -953,7 +961,7 @@
           </p>
         {/if}
         <Button
-          disabled={!startValid || startFiles.length > 50}
+          disabled={!startValid || startFiles.length > 50 || filesLoading}
           onclick={() => {
             confirmStart = true
           }}
@@ -994,7 +1002,7 @@
         </p>
         {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
         <div class="flex gap-2">
-          <Button disabled={busy || !startValid} onclick={() => void submitStart()}>
+          <Button disabled={busy || !startValid || filesLoading} onclick={() => void submitStart()}>
             依頼する
           </Button><Button
             variant="ghost"

@@ -2440,9 +2440,11 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
 
   async workspaceWorks(): Promise<WorkspaceWorkLink[]> {
     const db = await this.#local
+    const room = workspaceState(db)
+    if (room === undefined || room.status !== 'active') return []
+    await this.#backfillWorkLinks(db, room.workspaceId)
     const state = workspaceState(db)
     if (state === undefined || state.status !== 'active') return []
-    await this.#backfillWorkLinks(db, state.workspaceId)
     return listWorkspaceWorkLinks(db, state.workspaceId).filter(
       (link) =>
         state.memberIds.includes(link.assigneeAgentId) &&

@@ -159,6 +159,34 @@ describe('work operations that never reach the harness', () => {
       .toBe('completed')
   }, 60_000)
 
+  it('replays an accepted follow-up as success after its receipt write fails', async () => {
+    const { workspaceId, model, request } = await setup('受領記録の失敗')
+    const work = await exports.default.startWork(request)
+    await expect.poll(() => model.calls, { timeout: 15_000 }).toBe(1)
+    const followUp = { requestId: 'accepted', content: '追記', mode: 'followUp' as const }
+    // Fails the first read after admission, before the operation is recorded as finished.
+    const submit = Reflect.get(WorkObject.prototype, 'submitWorkMessage')
+    Object.defineProperty(WorkObject.prototype, 'submitWorkMessage', {
+      configurable: true,
+      async value(this: WorkObject, ...args: unknown[]) {
+        Reflect.deleteProperty(WorkObject.prototype, 'submitWorkMessage')
+        await Reflect.apply(submit, this, args)
+        throw new Error('management_unavailable')
+      },
+    })
+    await expect(
+      Promise.resolve(exports.default.followUpWork(workspaceId, work.workId, followUp)),
+    ).rejects.toThrow('management_unavailable')
+    model.open = true
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+      .toBe('completed')
+    expect(model.calls).toBe(2)
+    expect((await exports.default.followUpWork(workspaceId, work.workId, followUp)).workId).toBe(
+      work.workId,
+    )
+  }, 60_000)
+
   it('keeps waiting for the follow-up when the start request is replayed', async () => {
     const { agentId, workspaceId, model, request } = await setup('開始の再送')
     const work = await exports.default.startWork(request)
