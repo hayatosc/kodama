@@ -237,9 +237,11 @@
 
   let deepLinkLoading = false
   let scrolledTarget: string | undefined
+  let followGeneration = 0
 
   async function followMessageLink(): Promise<void> {
     const target = targetMessageId
+    const generation = ++followGeneration
     if (target === undefined) {
       scrolledTarget = undefined
       followingLatest = true
@@ -252,18 +254,24 @@
       while (!messages.some((message) => message.messageId === target)) {
         const before = messages.length
         await room.loadOlder()
+        if (generation !== followGeneration) return
         if (messages.length === before) break
         if (targetMessageId !== target) return
       }
-      if (targetMessageId !== target || !messages.some((message) => message.messageId === target))
+      if (
+        generation !== followGeneration ||
+        targetMessageId !== target ||
+        !messages.some((message) => message.messageId === target)
+      )
         return
       scrolledTarget = target
       await tick()
-      if (targetMessageId !== target) return
+      if (generation !== followGeneration || targetMessageId !== target) return
       const element = document.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
       element?.scrollIntoView({ block: 'center' })
       await tick()
       if (
+        generation === followGeneration &&
         targetMessageId === target &&
         scroller !== undefined &&
         scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1
@@ -271,9 +279,18 @@
         followingLatest = true
         scroller.scrollTop = scroller.scrollHeight
       }
+    } catch {
+      scrolledTarget = target
     } finally {
       deepLinkLoading = false
       if (targetMessageId !== target) void followMessageLink()
+      else if (
+        generation === followGeneration &&
+        scrolledTarget !== target &&
+        !messages.some((message) => message.messageId === target)
+      ) {
+        scrolledTarget = target
+      }
     }
   }
 
@@ -666,6 +683,8 @@
   }
 
   function jumpToLatest(): void {
+    followGeneration += 1
+    if (targetMessageId !== undefined) scrolledTarget = targetMessageId
     const viewport = scroller
     if (!viewport) return
     viewport.scrollTop = viewport.scrollHeight
