@@ -305,6 +305,10 @@ describe('auditDetail', () => {
 
   it('omits internal-only fields like fingerprint', () => {
     expect(auditDetail({ fingerprint: 'ba56fa38402ae790b0d334a1480e4fda' }, name)).toBe('')
+    const previousAgentId = '019abf00-0000-7000-8000-000000000010'
+    expect(auditDetail({ previousAgentId, generation: 2 }, () => 'Kodama')).toBe(
+      '以前のメインエージェント: Kodama',
+    )
   })
 
   it('names known IDs and leaves out the others', () => {
