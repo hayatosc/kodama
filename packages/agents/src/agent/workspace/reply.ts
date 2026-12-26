@@ -166,18 +166,24 @@ function transcriptMessages(
   model: Model<Api>,
   transcript: readonly WorkspaceReplyMessage[],
 ): Message[] {
+  const trigger = transcript.findLast((message) => message.trigger === true)
+  let characters = trigger?.content.length ?? 0
   const selected: WorkspaceReplyMessage[] = []
-  let characters = 0
   for (let index = transcript.length - 1; index >= 0; index--) {
     const message = transcript[index]
-    if (message === undefined) continue
-    if (selected.length > 0 && characters + message.content.length > TRANSCRIPT_CHAR_LIMIT) break
+    if (message === undefined || message === trigger) continue
+    const overBudget = characters + message.content.length > TRANSCRIPT_CHAR_LIMIT
+    if (trigger !== undefined ? overBudget : selected.length > 0 && overBudget) break
     selected.push(message)
     characters += message.content.length
   }
-  selected.reverse()
+  const keep = new Set<WorkspaceReplyMessage>([
+    ...selected,
+    ...(trigger === undefined ? [] : [trigger]),
+  ])
+  const ordered = transcript.filter((message) => keep.has(message))
   const now = Date.now()
-  return selected.map((message, index): Message => {
+  return ordered.map((message, index): Message => {
     if (message.role === 'user') {
       return { role: 'user', content: message.content, timestamp: now + index }
     }
@@ -289,11 +295,15 @@ async function completeReply(
   context: Context,
   signal: AbortSignal,
   storageFailed: Promise<never>,
+  onDelta?: (delta: string) => Promise<void> | void,
 ): Promise<AssistantMessage> {
   const stream = models.streamSimple(model, context, { signal: modelSignal(signal) })
   const consume = async (): Promise<AssistantMessage> => {
     for await (const event of stream) {
       if (event.type === 'error') break
+      if (event.type === 'text_delta' && !signal.aborted && onDelta !== undefined) {
+        await onDelta(event.delta)
+      }
     }
     return stream.result()
   }
@@ -304,6 +314,8 @@ export async function runWorkspaceReply(
   deps: WorkspaceReplyDeps,
   request: WorkspaceReplyRequest,
   signal: AbortSignal,
+  onDelta?: (delta: string) => Promise<void> | void,
+  onReset?: () => Promise<void> | void,
 ): Promise<WorkspaceReplyResponse> {
   const db = managementDb(deps.env.MANAGEMENT_DB)
   const agentId = deps.agentId()
@@ -356,7 +368,14 @@ export async function runWorkspaceReply(
   for (let step = 0; step < MAX_TOOL_STEPS; step++) {
     if (signal.aborted) return { text: '', stopReason: 'aborted' }
     assertAllowed(deps.refusal)
-    const response = await completeReply(models, model, context, replySignal, storageFailed.promise)
+    const response = await completeReply(
+      models,
+      model,
+      context,
+      replySignal,
+      storageFailed.promise,
+      onDelta,
+    )
     if (response.stopReason === 'error' || response.stopReason === 'aborted') {
       return {
         text: '',
@@ -373,6 +392,7 @@ export async function runWorkspaceReply(
         .trim()
       return { text, stopReason: response.stopReason }
     }
+    await onReset?.()
     context.messages.push(response)
     const allowed = toolCalls.slice(0, MAX_TOOL_CALLS_PER_STEP)
     const overflow = toolCalls.slice(MAX_TOOL_CALLS_PER_STEP)

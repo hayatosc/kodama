@@ -1,14 +1,18 @@
-import { parseStoredAvatar } from '../../avatar.ts'
 import { isConstraintError } from '../../lib/errors.ts'
 import { parseJsonValue } from '../../lib/reylo.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
-import type {
-  WorkspaceMessageRecord,
-  WorkspaceState,
-  WorkspaceTurnRecord,
-} from '../../agent/workspace/types.ts'
+import {
+  WORKSPACE_DIRECTORY_OBJECT_NAME,
+  workspaceObjectName,
+} from '../../lib/workspace-object-name.ts'
+import type { WorkspaceState } from '../../agent/workspace/types.ts'
+import {
+  workspaceMessageViewOf as messageViewOf,
+  workspaceMemberViews,
+  workspaceTurnViewOf as turnViewOf,
+  workspaceViewOf as viewOf,
+} from '../../agent/workspace/views.ts'
 import type {
   ChangeWorkspaceMembersRequest,
   CreateWorkspaceRequest,
@@ -18,18 +22,15 @@ import type {
   WorkspaceLifecycleRequest,
   WorkspaceListFilter,
   WorkspaceMarkReadRequest,
-  WorkspaceMemberView,
-  WorkspaceMessageActor,
-  WorkspaceMessageView,
   WorkspaceReadPosition,
   WorkspaceRetryRequest,
   WorkspaceRetryResponse,
   WorkspaceSendRequest,
   WorkspaceSendResponse,
   WorkspaceStopRequest,
+  WorkspaceSubscribeOptions,
   WorkspaceStopResponse,
   WorkspaceSummary,
-  WorkspaceTurnView,
   WorkspaceView,
 } from '../../protocol.ts'
 import { CreateWorkspaceSchema, parseInput } from '../../validation.ts'
@@ -54,36 +55,6 @@ async function agentDirectory(db: ManagementDb): Promise<ReadonlyMap<string, Age
   return new Map(rows.map((row) => [row.agentId, row]))
 }
 
-function memberViews(
-  memberIds: readonly string[],
-  agents: ReadonlyMap<string, AgentRow>,
-): WorkspaceMemberView[] {
-  return memberIds.map((agentId) => {
-    const agent = agents.get(agentId)
-    if (agent === undefined) {
-      return { agentId, displayName: 'Deleted agent', status: 'deleted' }
-    }
-    return {
-      agentId,
-      displayName: agent.displayName,
-      ...(agent.avatar === null ? {} : { avatar: agent.avatar }),
-      status: agent.status,
-    }
-  })
-}
-
-function viewOf(state: WorkspaceState, members: WorkspaceMemberView[]): WorkspaceView {
-  return {
-    workspaceId: state.workspaceId,
-    name: state.name,
-    status: state.status,
-    members,
-    createdAt: state.createdAt,
-    updatedAt: state.updatedAt,
-    instructions: state.instructions,
-  }
-}
-
 function summaryOf(
   row: WorkspaceDirectoryRow,
   agents: ReadonlyMap<string, AgentRow>,
@@ -93,7 +64,11 @@ function summaryOf(
     workspaceId: row.workspaceId,
     name: row.name,
     status: row.status,
-    members: memberViews(row.memberIds, agents),
+    members: workspaceMemberViews(row.memberIds, agents),
+    revision: row.projectionRevision,
+    lastMessageSeq: row.lastMessageSeq,
+    unreadCount: Math.max(0, row.lastMessageSeq - row.readPosition),
+    working: row.activeTurnCount > 0,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }
@@ -103,54 +78,12 @@ function stubOf(call: ManagementCall, row: WorkspaceDirectoryRow) {
   return call.env.AGENTS.getByName(row.objectName)
 }
 
-function actorOf(message: WorkspaceMessageRecord): WorkspaceMessageActor {
-  if (message.actorKind === 'operator') return { kind: 'operator' }
-  if (message.actorKind === 'system' || message.actorAgentId === null) return { kind: 'system' }
-  const avatar = parseStoredAvatar(message.actorAvatarJson)
-  return {
-    kind: 'agent',
-    agentId: message.actorAgentId,
-    displayName: message.actorDisplayName ?? 'Deleted agent',
-    ...(avatar === null ? {} : { avatar }),
-  }
-}
-
-function messageViewOf(message: WorkspaceMessageRecord): WorkspaceMessageView {
-  return {
-    seq: message.seq,
-    messageId: message.messageId,
-    requestId: message.requestId,
-    actor: actorOf(message),
-    content: message.content,
-    mentions: message.mentions,
-    ...(message.replyToMessageId === null ? {} : { replyToMessageId: message.replyToMessageId }),
-    ...(message.turnId === null ? {} : { turnId: message.turnId }),
-    createdAt: message.createdAt,
-  }
-}
-
-function turnViewOf(turn: WorkspaceTurnRecord): WorkspaceTurnView {
-  return {
-    turnId: turn.turnId,
-    messageId: turn.messageId,
-    agentId: turn.agentId,
-    state: turn.state,
-    attempt: turn.attempt,
-    createdAt: turn.createdAt,
-    ...(turn.startedAt === null ? {} : { startedAt: turn.startedAt }),
-    ...(turn.settledAt === null ? {} : { settledAt: turn.settledAt }),
-    ...(turn.error === null ? {} : { error: turn.error }),
-    ...(turn.resultMessageId === null ? {} : { resultMessageId: turn.resultMessageId }),
-    ...(turn.retryOfTurnId === null ? {} : { retryOfTurnId: turn.retryOfTurnId }),
-  }
-}
-
 async function workspaceViewOf(
   call: ManagementCall,
   state: WorkspaceState,
 ): Promise<WorkspaceView> {
   const agents = await agentDirectory(call.db)
-  return viewOf(state, memberViews(state.memberIds, agents))
+  return viewOf(state, agents)
 }
 
 async function ensureInitialized(
@@ -242,6 +175,9 @@ export async function createWorkspace(
     status: 'creating',
     memberIds: [],
     projectionRevision: 0,
+    lastMessageSeq: 0,
+    readPosition: 0,
+    activeTurnCount: 0,
     createRequestId: request.requestId,
     createPayloadJson,
     createdAt: call.now,
@@ -381,6 +317,15 @@ export async function retryWorkspaceTurn(
   return { turn: turnViewOf(turn) }
 }
 
+export async function subscribeWorkspace(
+  call: ManagementCall,
+  workspaceId: string,
+  options: WorkspaceSubscribeOptions,
+): Promise<ReadableStream<Uint8Array>> {
+  const row = await initializedRow(call, workspaceId)
+  return stubOf(call, row).workspaceSubscribe({ detail: options.detail === true })
+}
+
 export async function markWorkspaceRead(
   call: ManagementCall,
   workspaceId: string,
@@ -391,4 +336,10 @@ export async function markWorkspaceRead(
     lastReadSeq: request.lastReadSeq,
   })
   return { lastReadSeq }
+}
+
+export async function subscribeWorkspaceDirectory(
+  call: ManagementCall,
+): Promise<ReadableStream<Uint8Array>> {
+  return call.env.AGENTS.getByName(WORKSPACE_DIRECTORY_OBJECT_NAME).subscribeWorkspaceDirectory()
 }

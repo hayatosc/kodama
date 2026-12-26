@@ -12,6 +12,9 @@ export interface WorkspaceState {
   createdAt: number
   updatedAt: number
   archivedAt: number | null
+  lastMessageSeq: number
+  readPosition: number
+  activeTurnCount: number
 }
 
 export interface InitializeWorkspaceInput {
@@ -72,12 +75,14 @@ export interface WorkspaceTurnRecord {
   error: string | null
   resultMessageId: string | null
   retryOfTurnId: string | null
+  partialText: string
 }
 
 export interface WorkspaceSendState {
   message: WorkspaceMessageRecord
   turns: WorkspaceTurnRecord[]
   needsMemberSelection: boolean
+  created?: boolean
 }
 
 export interface WorkspaceStopState {
@@ -120,6 +125,7 @@ export interface MarkWorkspaceReadInput {
 export interface WorkspaceReplyMessage {
   role: 'user' | 'assistant'
   content: string
+  trigger?: boolean
 }
 
 export interface WorkspaceReplyReference {
