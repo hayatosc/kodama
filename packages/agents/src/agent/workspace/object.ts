@@ -1004,14 +1004,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       throw new TypeError('work_tool_forbidden')
     }
     const inputIds = [...new Set(request.inputIds ?? [])]
-    let resolvedInputs: Awaited<ReturnType<typeof this.workspaceResolveWorkInputs>> = []
-    if (inputIds.length > 0) {
-      try {
-        resolvedInputs = await this.workspaceResolveWorkInputs(inputIds)
-      } catch {
-        throw new TypeError('work_inputs_unavailable')
-      }
-    }
     const payloadHash = await sha256Hex(
       stableArgsJson({
         workspaceId: request.workspaceId,
@@ -1040,6 +1032,29 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (existing !== undefined) {
       if (existing.payloadHash !== payloadHash) throw new Error('work_schedule_conflict')
       return this.#scheduleView(existing)
+    }
+    let resolvedInputs: Awaited<ReturnType<typeof this.workspaceResolveWorkInputs>> = []
+    if (inputIds.length > 0) {
+      try {
+        resolvedInputs = await this.workspaceResolveWorkInputs(inputIds)
+      } catch {
+        throw new TypeError('work_inputs_unavailable')
+      }
+    }
+    const afterInputs = workspaceState(db)
+    if (afterInputs === undefined || afterInputs.status !== 'active') {
+      throw new TypeError('workspace_unavailable')
+    }
+    if (
+      !afterInputs.memberIds.includes(request.assigneeAgentId) ||
+      (afterInputs.memberGenerations[request.assigneeAgentId] ?? 1) !== generation
+    ) {
+      throw new TypeError('work_assignee_unavailable')
+    }
+    const raced = getWorkScheduleByRequest(db, state.workspaceId, request.requestId)
+    if (raced !== undefined) {
+      if (raced.payloadHash !== payloadHash) throw new Error('work_schedule_conflict')
+      return this.#scheduleView(raced)
     }
     if (request.startAt !== undefined && request.startAt <= now) {
       throw new TypeError('work_schedule_start_expired')
@@ -1231,17 +1246,30 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const state = workspaceState(db)
     if (state === undefined) return
     const now = Date.now()
-    const suspend = (scheduleId: string) => {
-      updateWorkSchedule(db, state.workspaceId, scheduleId, {
+    const suspend = (row: ScheduleRow) => {
+      const current = getWorkSchedule(db, state.workspaceId, row.scheduleId)
+      if (
+        current === undefined ||
+        current.state !== 'active' ||
+        current.nextDue !== row.nextDue ||
+        current.executions !== row.executions
+      ) {
+        return
+      }
+      updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
         state: 'suspended',
         nextDue: null,
         updatedAt: Date.now(),
       })
-      this.#publish({ type: 'schedule', workspaceId: state.workspaceId, scheduleId })
+      this.#publish({
+        type: 'schedule',
+        workspaceId: state.workspaceId,
+        scheduleId: row.scheduleId,
+      })
     }
     if (state.status !== 'active') {
       for (const row of listWorkSchedules(db, state.workspaceId)) {
-        if (row.state === 'active') suspend(row.scheduleId)
+        if (row.state === 'active') suspend(row)
       }
       return
     }
@@ -1283,7 +1311,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         }
       }
       if (!(await this.#scheduleEligible(db, row))) {
-        suspend(row.scheduleId)
+        suspend(row)
         continue
       }
       const requestId = `work-schedule-${row.scheduleId}-${dueAt}`
@@ -1335,7 +1363,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           )
         } catch (error) {
           if (error instanceof Error && error.message.includes('work_conflict')) {
-            suspend(row.scheduleId)
+            suspend(row)
             continue
           }
           const recovered = await getWorkByRequest(
@@ -1349,7 +1377,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
                 state: 'failed',
                 updatedAt: now,
               })
-              suspend(row.scheduleId)
+              suspend(row)
             } else {
               deferred.add(row.scheduleId)
               wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, now + 60_000)
@@ -1991,14 +2019,15 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       state,
       scheduleRetry: (at: number) => this.#scheduleRetry(at),
       scheduleCleanup: (target: LocalDb) => this.#scheduleFileCleanup(target),
-      publishFiles: (workspaceId: string) => this.#publishFiles(workspaceId),
+      publishFiles: (workspaceId: string, sourceWorkIds: string[]) =>
+        this.#publishFiles(workspaceId, sourceWorkIds),
     }
   }
 
-  #publishFiles(workspaceId: string): void {
+  #publishFiles(workspaceId: string, sourceWorkIds: string[]): void {
     const revision = (this.ctx.storage.kv.get<number>('workspace:filesRevision') ?? 0) + 1
     this.ctx.storage.kv.put('workspace:filesRevision', revision)
-    this.#publish({ type: 'files', workspaceId, revision }, { detailOnly: true })
+    this.#publish({ type: 'files', workspaceId, revision, sourceWorkIds }, { detailOnly: true })
   }
 
   async #activeFilesState() {
@@ -2104,7 +2133,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#scheduleRetry(Date.now())
     await this.env.ARCHIVE.delete(row.storageKey)
     deleteWorkspaceFile(db, state.workspaceId, row.fileId, Date.now())
-    this.#publishFiles(state.workspaceId)
+    this.#publishFiles(state.workspaceId, row.sourceWorkId === null ? [] : [row.sourceWorkId])
     await this.#scheduleFileCleanup(db)
   }
 

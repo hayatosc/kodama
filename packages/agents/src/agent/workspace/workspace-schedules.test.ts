@@ -222,6 +222,39 @@ describe('workspace work schedules', () => {
         mediaType: 'text/plain',
         bytes: new Uint8Array([1, 2, 3]),
       })
+      const replayFile = await exports.default.uploadWorkspaceFile(room.workspaceId, {
+        requestId: uuidv7(),
+        filename: 'replay.txt',
+        mediaType: 'text/plain',
+        bytes: new Uint8Array([7, 8, 9]),
+      })
+      const replayPayload = {
+        ...base,
+        requestId: 'replay-deleted-file',
+        startAt: Date.now() + 60_000,
+        inputIds: [replayFile.fileId],
+      }
+      const withFile = await exports.default.createWorkSchedule(replayPayload)
+      await exports.default.deleteWorkspaceFile(room.workspaceId, {
+        requestId: uuidv7(),
+        fileId: replayFile.fileId,
+      })
+      expect(await exports.default.createWorkSchedule(replayPayload)).toMatchObject({
+        scheduleId: withFile.scheduleId,
+      })
+      const raceFile = await exports.default.uploadWorkspaceFile(room.workspaceId, {
+        requestId: uuidv7(),
+        filename: 'race.txt',
+        mediaType: 'text/plain',
+        bytes: new Uint8Array([4, 5, 6]),
+      })
+      const raceSchedule = await exports.default.createWorkSchedule({
+        ...base,
+        requestId: 'race-cancel',
+        startAt: Date.now() + 60_000,
+        maxExecutions: 1,
+        inputIds: [raceFile.fileId],
+      })
       const stub = env.AGENTS.getByName(workspaceObjectName(room.workspaceId))
       await runInDurableObject(stub, async (_instance, state) => {
         state.storage.sql.exec(
@@ -229,7 +262,49 @@ describe('workspace work schedules', () => {
           Date.now() + 30_000,
           uploaded.fileId,
         )
+        state.storage.sql.exec(
+          'UPDATE workspace_work_schedules SET next_due = ? WHERE schedule_id = ?',
+          Date.now() - 1,
+          raceSchedule.scheduleId,
+        )
       })
+      let startedResolve: (() => void) | undefined
+      const started = new Promise<void>((resolve) => {
+        startedResolve = resolve
+      })
+      let releaseResolve: (() => void) | undefined
+      const release = new Promise<void>((resolve) => {
+        releaseResolve = resolve
+      })
+      const inputSpy = vi
+        .spyOn(WorkspaceObject.prototype, 'workspaceResolveWorkInputs')
+        .mockImplementation(async () => {
+          startedResolve?.()
+          await release
+          throw new TypeError('work_inputs_unavailable')
+        })
+      try {
+        await runInDurableObject(stub, async (instance) => {
+          const alarm = instance.alarm()
+          try {
+            await started
+            await instance.workspaceControlWorkSchedule(raceSchedule.scheduleId, {
+              requestId: 'race-cancel-command',
+              action: 'cancel',
+            })
+          } finally {
+            releaseResolve?.()
+          }
+          await alarm
+        })
+      } finally {
+        releaseResolve?.()
+        inputSpy.mockRestore()
+      }
+      const cancelled = (await exports.default.listWorkSchedules(room.workspaceId)).find(
+        (item) => item.scheduleId === raceSchedule.scheduleId,
+      )
+      expect(cancelled?.state).toBe('cancelled')
       await expect(
         Promise.resolve(
           exports.default.createWorkSchedule({

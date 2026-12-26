@@ -103,12 +103,6 @@
     name = item.newWorkspace?.name ?? ''
     instructions = item.newWorkspace?.instructions ?? ''
     memberIds = [...(item.newWorkspace?.memberIds ?? [])]
-    selectedChoices = {
-      ...selectedChoices,
-      [item.handoffKey]:
-        item.selectedWorkspaceId ??
-        (item.candidateWorkspaceIds.length === 1 ? item.candidateWorkspaceIds[0] : undefined),
-    }
     error = undefined
   }
 
