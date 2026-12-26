@@ -109,7 +109,7 @@
               value={style.value}
               data-hint={style.hint}
               aria-label={`${style.label}：${style.hint}`}
-              class="flex-wrap gap-y-0.5 after:order-1 after:w-full after:text-xs/5 after:font-normal after:whitespace-normal after:text-muted-foreground after:content-[attr(data-hint)] checkmark:order-none"
+              class="flex-wrap gap-y-0.5 after:order-2 after:w-full after:text-xs/5 after:font-normal after:whitespace-normal after:text-muted-foreground after:content-[attr(data-hint)]"
             >
               {style.label}
             </Select.Item>
