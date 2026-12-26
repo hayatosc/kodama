@@ -202,6 +202,18 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireAgent().applyExtractionOperation(...args)
   }
 
+  workspaceReply(
+    ...args: Parameters<Agent['workspaceReply']>
+  ): ReturnType<Agent['workspaceReply']> {
+    return this.#requireAgent().workspaceReply(...args)
+  }
+
+  cancelWorkspaceReply(
+    ...args: Parameters<Agent['cancelWorkspaceReply']>
+  ): ReturnType<Agent['cancelWorkspaceReply']> {
+    return this.#requireAgent().cancelWorkspaceReply(...args)
+  }
+
   usageSince(...args: Parameters<Agent['usageSince']>): ReturnType<Agent['usageSince']> {
     return this.#requireAgent().usageSince(...args)
   }
