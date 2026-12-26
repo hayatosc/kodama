@@ -355,7 +355,20 @@ export function wrapToolWithPermissions(
         tool.name === 'write_agent_skill' ||
         tool.name === 'manage_agent_schedule'
       const mandatoryApproval = tool.name === 'create_agent' || fleetMutation
-      if (automatic && !mandatoryApproval) return run(false)
+      const ownerChecked = OWNER_CHECKED_TOOLS.has(tool.name)
+      const resumeOwner = (approvalId: string, entries: string | null | undefined) => {
+        const decision = notice ?? steered?.notices.find((item) => item.approvalId === approvalId)
+        if (decision && entries)
+          mutationResumes.set(api, {
+            entryId: decision.entryId,
+            inputEntries: entries,
+            archivedEntry: deps.archivedEntry,
+          })
+      }
+      if (automatic && !mandatoryApproval) {
+        if (ownerChecked && resumed) resumeOwner(resumed.approvalId, resumed.inputEntries)
+        return run(false)
+      }
       const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
       if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {
         return {
@@ -503,17 +516,9 @@ export function wrapToolWithPermissions(
         const inputEntries =
           scoped && notice && match && (match.toolName === tool.name || scheduleFollowUp)
             ? match.inputEntries
-            : inputs && JSON.stringify(inputs.map(({ id }) => id))
-        const ownerChecked = OWNER_CHECKED_TOOLS.has(tool.name)
-        const resumeOwner = (approvalId: string, entries: string | null | undefined) => {
-          const decision = notice ?? steered?.notices.find((item) => item.approvalId === approvalId)
-          if (decision && entries)
-            mutationResumes.set(api, {
-              entryId: decision.entryId,
-              inputEntries: entries,
-              archivedEntry: deps.archivedEntry,
-            })
-        }
+            : ownerChecked && notice && resumed?.inputEntries
+              ? resumed.inputEntries
+              : inputs && JSON.stringify(inputs.map(({ id }) => id))
         if (match && exact(match) && (!notice || !scoped || inputEntries)) {
           if (prompt?.kind === 'question') throw new Error('Question already answered')
           if (prompt)

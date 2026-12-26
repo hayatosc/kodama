@@ -439,6 +439,7 @@ const HIDDEN_AUDIT_KEYS = new Set([
   'requestId',
   'expectedVersion',
   'expectedRevision',
+  'generation',
   'transactionId',
   'catalogDigest',
   'shortId',
@@ -449,6 +450,7 @@ const HIDDEN_AUDIT_KEYS = new Set([
 const AUDIT_DETAIL_KEYS: Record<string, string> = {
   version: 'バージョン',
   fromVersion: '復元元バージョン',
+  previousAgentId: '以前のメインエージェント',
   comment: 'メモ',
   displayName: '名前',
   name: '名前',
