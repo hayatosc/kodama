@@ -44,7 +44,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
       name: 'schedule_task',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
-        'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. Only an owner run may create recurring schedules. Each reservation stops after 100 executions (365 when it runs at most once a day) or at end_at, whichever comes first. Updates and resumes do not replenish the budget. A scheduled-only run may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called. The result has nextRun: tell the user that date and time as written.',
+        'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. Only an owner run may create recurring schedules. Each reservation stops after 100 executions (365 when it runs at most once a day) or at end_at, whichever comes first. Updates and resumes do not replenish the budget. A scheduled-only run may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called. The result has nextRun: tell the user the same date, weekday and time in the usual form of their language, without seconds or the UTC offset.',
       replay: 'safe',
       parameters: obj(
         {
@@ -60,7 +60,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
       name: 'list_scheduled_tasks',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
-        "List this agent's reservations, next run times (nextRun) and retained execution receipts. Tell the user the date and time of nextRun as written. submitted means accepted, not successful. Pass nextCursor to continue.",
+        "List this agent's reservations, next run times (nextRun) and retained execution receipts. Tell the user nextRun as the same date, weekday and time in the usual form of their language, without seconds or the UTC offset. submitted means accepted, not successful. Pass nextCursor to continue.",
       replay: 'safe',
       parameters: obj(
         {
