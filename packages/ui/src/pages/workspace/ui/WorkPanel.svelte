@@ -669,7 +669,7 @@
       <WorkFileLinks
         {workspaceId}
         workId={detail.workId}
-        epoch={room.filesEpoch}
+        epoch={room.workFileEpoch(detail.workId)}
         heading="この作業のファイル"
         onselect={(file) => onselectfile?.(file)}
       />

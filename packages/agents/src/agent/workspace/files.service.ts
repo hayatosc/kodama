@@ -42,7 +42,7 @@ export interface StoreWorkspaceFileDeps {
   state: WorkspaceState
   scheduleRetry: (at: number) => Promise<void>
   scheduleCleanup: (db: LocalDb) => Promise<void>
-  publishFiles: (workspaceId: string) => void
+  publishFiles: (workspaceId: string, sourceWorkIds: string[]) => void
 }
 
 export interface StoreWorkspaceFileInput {
@@ -160,7 +160,10 @@ export async function storeWorkspaceFile(
   }
   const ready = getWorkspaceFile(db, state.workspaceId, record.fileId)
   if (ready === undefined || ready.state !== 'ready') throw new Error('workspace_file_unavailable')
-  deps.publishFiles(state.workspaceId)
+  deps.publishFiles(
+    state.workspaceId,
+    input.sourceKind === 'work' && input.sourceWorkId !== undefined ? [input.sourceWorkId] : [],
+  )
   await deps.scheduleCleanup(db)
   return ready
 }
@@ -168,7 +171,7 @@ export async function storeWorkspaceFile(
 export async function cleanupWorkspaceFiles(deps: StoreWorkspaceFileDeps): Promise<boolean> {
   const now = Date.now()
   const rows = listWorkspaceFileCleanup(deps.db, now, now - WORKSPACE_FILE_UPLOAD_GRACE_MS)
-  const changed = new Set<string>()
+  const changed = new Map<string, Set<string>>()
   let failed = false
   for (const row of rows) {
     try {
@@ -189,12 +192,16 @@ export async function cleanupWorkspaceFiles(deps: StoreWorkspaceFileDeps): Promi
       } else {
         setWorkspaceFileState(deps.db, row.workspaceId, row.fileId, 'deleted', Date.now())
       }
-      changed.add(row.workspaceId)
+      const affected = changed.get(row.workspaceId) ?? new Set<string>()
+      if (row.sourceWorkId !== null) affected.add(row.sourceWorkId)
+      changed.set(row.workspaceId, affected)
     } catch {
       failed = true
     }
   }
-  for (const workspaceId of changed) deps.publishFiles(workspaceId)
+  for (const [workspaceId, sourceWorkIds] of changed) {
+    deps.publishFiles(workspaceId, [...sourceWorkIds])
+  }
   await deps.scheduleCleanup(deps.db)
   return failed
 }

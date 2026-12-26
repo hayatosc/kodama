@@ -2019,14 +2019,15 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       state,
       scheduleRetry: (at: number) => this.#scheduleRetry(at),
       scheduleCleanup: (target: LocalDb) => this.#scheduleFileCleanup(target),
-      publishFiles: (workspaceId: string) => this.#publishFiles(workspaceId),
+      publishFiles: (workspaceId: string, sourceWorkIds: string[]) =>
+        this.#publishFiles(workspaceId, sourceWorkIds),
     }
   }
 
-  #publishFiles(workspaceId: string): void {
+  #publishFiles(workspaceId: string, sourceWorkIds: string[]): void {
     const revision = (this.ctx.storage.kv.get<number>('workspace:filesRevision') ?? 0) + 1
     this.ctx.storage.kv.put('workspace:filesRevision', revision)
-    this.#publish({ type: 'files', workspaceId, revision }, { detailOnly: true })
+    this.#publish({ type: 'files', workspaceId, revision, sourceWorkIds }, { detailOnly: true })
   }
 
   async #activeFilesState() {
@@ -2132,7 +2133,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#scheduleRetry(Date.now())
     await this.env.ARCHIVE.delete(row.storageKey)
     deleteWorkspaceFile(db, state.workspaceId, row.fileId, Date.now())
-    this.#publishFiles(state.workspaceId)
+    this.#publishFiles(state.workspaceId, row.sourceWorkId === null ? [] : [row.sourceWorkId])
     await this.#scheduleFileCleanup(db)
   }
 

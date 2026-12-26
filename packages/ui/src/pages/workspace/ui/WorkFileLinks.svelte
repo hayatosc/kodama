@@ -13,7 +13,7 @@
   }: {
     workspaceId: string
     workId: string
-    epoch?: number
+    epoch?: number | string
     heading?: string
     onselect: (file: WorkspaceFileView) => void
   } = $props()

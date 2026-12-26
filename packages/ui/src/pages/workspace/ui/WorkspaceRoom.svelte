@@ -241,13 +241,14 @@
 
   async function followMessageLink(): Promise<void> {
     const target = targetMessageId
-    const generation = ++followGeneration
     if (target === undefined) {
+      followGeneration += 1
       scrolledTarget = undefined
       followingLatest = true
       return
     }
     if (deepLinkLoading || room.workspace === undefined || scrolledTarget === target) return
+    const generation = ++followGeneration
     deepLinkLoading = true
     followingLatest = false
     try {
@@ -1644,7 +1645,7 @@
                       <WorkFileLinks
                         {workspaceId}
                         workId={message.workId}
-                        epoch={room.filesEpoch}
+                        epoch={room.workFileEpoch(message.workId)}
                         onselect={openFileFrom}
                       />
                     {/if}
