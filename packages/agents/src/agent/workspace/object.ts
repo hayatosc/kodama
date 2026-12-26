@@ -1391,6 +1391,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
                 ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
               },
               row.memberGeneration,
+              true,
             )
           } catch (error) {
             if (error instanceof Error && error.message.includes('work_conflict')) {
@@ -1433,6 +1434,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
                     ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
                   },
                   row.memberGeneration,
+                  true,
                 )
               } catch {
                 defer(row)
@@ -1442,6 +1444,11 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
               work = recovered
             }
           }
+        // An agent update that began after the check above leaves the work queued for the next wake.
+        if (work.status === 'queued') {
+          defer(row)
+          continue
+        }
         admitted += 1
         const after = getWorkSchedule(db, state.workspaceId, row.scheduleId)
         if (after === undefined) continue
@@ -2440,9 +2447,11 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
 
   async workspaceWorks(): Promise<WorkspaceWorkLink[]> {
     const db = await this.#local
+    const room = workspaceState(db)
+    if (room === undefined || room.status !== 'active') return []
+    await this.#backfillWorkLinks(db, room.workspaceId)
     const state = workspaceState(db)
     if (state === undefined || state.status !== 'active') return []
-    await this.#backfillWorkLinks(db, state.workspaceId)
     return listWorkspaceWorkLinks(db, state.workspaceId).filter(
       (link) =>
         state.memberIds.includes(link.assigneeAgentId) &&

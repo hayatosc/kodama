@@ -84,6 +84,13 @@
       query.error === undefined && query.current !== undefined ? [query.current] : [],
     ),
   ])
+  const filesLoading = $derived(
+    unlistedFiles.some(({ query }) => query.error === undefined && query.current === undefined),
+  )
+  function refreshUnlistedFiles(): void {
+    for (const { query } of unlistedFiles) void query.refresh().catch(() => undefined)
+  }
+  watch(() => room.filesEpoch, refreshUnlistedFiles)
   function fileUsable(file: WorkspaceFileView): boolean {
     return file.state === 'ready' && file.expiresAt > Date.now()
   }
@@ -313,14 +320,14 @@
       actionRequests.delete(key)
     } catch (failure) {
       const reason = reasonOf(failure)
+      const inputUnavailable =
+        reason.includes('workspace_file_unavailable') || reason.includes('work_inputs_unavailable')
       if (key.startsWith('start:') && reason.includes('work_schedule_start_expired')) {
         error = '初回の予定時刻が過ぎました。もう一度確認してください'
         confirmStart = false
         startScheduledAt = undefined
-      } else if (
-        reason.includes('workspace_file_unavailable') ||
-        reason.includes('work_inputs_unavailable')
-      ) {
+      } else if (inputUnavailable) {
+        refreshUnlistedFiles()
         if (key.startsWith('start:')) {
           error =
             '選択したファイルは削除または期限切れのため利用できません。ファイルを選び直してください'
@@ -1194,7 +1201,7 @@
           </p>
         {/if}
         <Button
-          disabled={!startValid || startFiles.length > 50}
+          disabled={!startValid || startFiles.length > 50 || filesLoading}
           onclick={() => {
             if (startRecurring && startScheduledAt === undefined) {
               startScheduledAt = Date.now() + startFirstOffsetMinutes * 60_000
@@ -1267,7 +1274,7 @@
         {/if}
         {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
         <div class="flex gap-2">
-          <Button disabled={busy || !startValid} onclick={() => void submitStart()}>
+          <Button disabled={busy || !startValid || filesLoading} onclick={() => void submitStart()}>
             {startRecurring ? '定期依頼を送る' : '依頼する'}
           </Button><Button
             variant="ghost"
