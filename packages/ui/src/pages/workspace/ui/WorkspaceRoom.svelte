@@ -100,6 +100,18 @@
       queueMicrotask(() => (detailsOpen = false))
     },
   )
+  let drawerWasOpen = false
+  watch(
+    () => ({ open: detailsOpen, work: page.url.searchParams.get('work') }),
+    (next) => {
+      const wasOpen = drawerWasOpen
+      drawerWasOpen = next.open
+      if (desktop.current || !wasOpen || next.open || !next.work) return
+      void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
+        reset: false,
+      })
+    },
+  )
   function workStatusLabel(status: WorkspaceWorkSummary['status']): string {
     const labels: Record<WorkspaceWorkSummary['status'], string> = {
       queued: '待機中',
@@ -1803,19 +1815,7 @@
       <div class="mx-auto h-1 w-9 shrink-0 rounded-full bg-input" aria-hidden="true"></div>
     {/if}
     <div class="flex items-center justify-end px-4 pt-2">
-      <Drawer.Close
-        variant="ghost"
-        size="icon-sm"
-        class="rounded-full"
-        aria-label="閉じる"
-        onclick={() => {
-          if (!desktop.current && workDetailOpen) {
-            void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
-              reset: false,
-            })
-          }
-        }}
-      >
+      <Drawer.Close variant="ghost" size="icon-sm" class="rounded-full" aria-label="閉じる">
         <X aria-hidden="true" strokeWidth={1.75} />
       </Drawer.Close>
     </div>
