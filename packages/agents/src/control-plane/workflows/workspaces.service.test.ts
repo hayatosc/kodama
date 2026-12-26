@@ -1072,7 +1072,10 @@ describe('workspace messages and turns RPC', () => {
         if (event.type === 'summary' && event.workspace.name === 'Renamed Room') break
       }
       await exports.default.markWorkspaceRead(workspace.workspaceId, { lastReadSeq: 1 })
-      expect(await detail.next()).toMatchObject({
+      // The stopped turn may still project the renamed summary once more.
+      let read = await detail.next()
+      while (read.type === 'summary') read = await detail.next()
+      expect(read).toMatchObject({
         type: 'read',
         workspaceId: workspace.workspaceId,
         readPosition: 1,
@@ -1986,6 +1989,50 @@ describe('workspace messages and turns RPC', () => {
     }
   })
 
+  it('answers a greeting in a one-member room and an affirmation of an agent question', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    let answer = 'Shall I continue?'
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse(answer))
+    const solo = await exports.default.createWorkspace({
+      requestId: 'short-solo-create',
+      name: 'Solo Room',
+      memberIds: [first],
+    })
+    const pair = await exports.default.createWorkspace({
+      requestId: 'short-pair-create',
+      name: 'Pair Room',
+      memberIds: [first, second],
+    })
+    const send = (workspaceId: string, requestId: string, content: string, mentions?: string[]) =>
+      exports.default.sendWorkspaceMessage(workspaceId, {
+        requestId,
+        content,
+        ...(mentions === undefined ? {} : { mentions }),
+      })
+    try {
+      const greeting = await send(solo.workspaceId, 'short-greeting', 'こんにちは')
+      expect(greeting.turns.map((turn) => turn.agentId)).toEqual([first])
+      const thanks = await send(solo.workspaceId, 'short-thanks', 'ありがとう')
+      expect(thanks.turns).toEqual([])
+
+      const early = await send(pair.workspaceId, 'short-early-yes', 'はい')
+      expect(early.turns).toEqual([])
+      const asked = await send(pair.workspaceId, 'short-ask', 'Draft the plan', [second])
+      await waitForTurn(pair.workspaceId, asked.turns[0]?.turnId ?? '', 'completed')
+      answer = 'The plan is ready.'
+      const yes = await send(pair.workspaceId, 'short-yes', 'はい')
+      expect(yes.turns.map((turn) => turn.agentId)).toEqual([second])
+      await waitForTurn(pair.workspaceId, yes.turns[0]?.turnId ?? '', 'completed')
+      const ok = await send(pair.workspaceId, 'short-ok', 'OK')
+      expect(ok.turns).toEqual([])
+    } finally {
+      await exports.default.stopWorkspace(solo.workspaceId, {})
+      await exports.default.stopWorkspace(pair.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
   it('reserves a selector route before calling the model so replayed sends do not double bill', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
@@ -2281,6 +2328,42 @@ describe('workspace messages and turns RPC', () => {
       ])
     } finally {
       held.resolve('Late')
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('cancels a tool-using reply when its member becomes mentioned-only', async () => {
+    const agentId = await newAgentId()
+    const held = Promise.withResolvers<void>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls > 1) return textResponse('Late answer')
+      await held.promise
+      return toolCallResponse({ name: 'memory_search', arguments: { query: 'plan' } })
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'mentioned-tool-create',
+      name: 'Mentioned Tool Room',
+      memberIds: [agentId],
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'mentioned-tool-send',
+        content: 'Please investigate this carefully.',
+      })
+      await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+      await exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+        requestId: 'mentioned-tool-update',
+        agentId,
+        participation: 'mentioned',
+      })
+      held.resolve()
+      await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'cancelled')
+      expect(calls).toBe(1)
+    } finally {
+      held.resolve()
       await exports.default.stopWorkspace(workspace.workspaceId, {})
       vi.restoreAllMocks()
     }
