@@ -150,7 +150,7 @@ const FIELD_LABELS: Record<string, string> = {
   virtualModules: '追加のコード',
 }
 
-const CONVERSATION_WORDS = { new: '毎回新しい会話で実行', resume: '前回の会話を続けて実行' }
+export const CONVERSATION_WORDS = { new: '毎回新しい会話で実行', resume: '前回の会話を続けて実行' }
 const OPERATION_WORDS = {
   create: '追加',
   pause: '一時停止',

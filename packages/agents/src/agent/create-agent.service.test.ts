@@ -213,7 +213,7 @@ describe('create_agent', () => {
       expect(pending.toolName).toBe('create_agent')
       const { provider, modelId } = creator.settings.model
       const modelName = createAgentModels().getModel(provider, modelId)?.name
-      expect(pending.reason).toContain(`設定です。「${displayName}」を作成します。`)
+      expect(pending.reason).toContain(`「${displayName}」を作成します。`)
       expect(pending.reason).toContain(`モデルは ${modelName}、`)
 
       await exports.default.resolveDeferredCall(id, {
@@ -347,7 +347,9 @@ describe('create_agent', () => {
     })
     await waitForAnswer(id, 'expand')
     const [request] = await exports.default.deferredCalls(id)
-    expect(request?.reason).toContain('利用できる機能や外部連携が増える')
+    expect(request?.reason).toMatch(
+      /^「More tools」を作成します。.*作成元のエージェントにはない機能も使えます。$/u,
+    )
     expect(request?.grantTarget).toBeUndefined()
   })
 

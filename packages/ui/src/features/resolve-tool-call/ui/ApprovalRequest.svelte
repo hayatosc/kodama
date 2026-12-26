@@ -5,7 +5,6 @@
   import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
-  import * as Accordion from '#shared/ui/accordion/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { ChoiceOption } from '#shared/ui/choice-option/index.js'
   import * as RadioGroup from '#shared/ui/radio-group/index.js'
@@ -17,6 +16,7 @@
     PERMISSIONS,
     creationProposal,
     contactMessage,
+    CONVERSATION_WORDS,
     proposedAvatar,
     reasonParts,
     scheduleText,
@@ -184,19 +184,14 @@
               >
                 {reservation.instruction}
               </p>
+              {#if reservation.sessionMode === 'resume'}
+                <span class="text-xs text-muted-foreground">{CONVERSATION_WORDS.resume}</span>
+              {/if}
             </li>
           {/each}
         </ul>
       </div>
     {/if}
-    <Accordion.Item class="border-0">
-      <Accordion.Trigger
-        class="min-h-8 cursor-pointer py-1 text-muted-foreground pointer-coarse:min-h-11"
-      >
-        作成内容の詳細
-      </Accordion.Trigger>
-      {@render argumentsBlock()}
-    </Accordion.Item>
   {:else if fields.length}
     <dl
       {@attach focusableWhileScrolling}

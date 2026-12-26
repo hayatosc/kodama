@@ -396,16 +396,15 @@ export function wrapToolWithPermissions(
       signal?.throwIfAborted()
       if (check?.committed === true) return run(true)
       if (automatic && !check?.elevation) return run(false)
-      const base = check?.elevation
-        ? '作成すると利用できる機能や外部連携が増えるため、承認が必要です。'
-        : policy === 'ask'
+      const base =
+        policy === 'ask'
           ? '実行前に毎回確認する設定です。'
           : '影響の大きい操作のため、自動実行の設定でも承認が必要です。'
       if (peerFleet && !check?.binding) throw new Error('peer_tool_restricted')
       const reason =
         check && peerFleet
           ? `エージェントからの依頼：${check.detail}${tool.name === 'inspect_agent' && policy === 'allow' ? '（同じ依頼での再確認を含む）' : ''}`
-          : approvalReason(base, check?.detail, !!prompt || fleetMutation)
+          : approvalReason(base, check?.detail, !!prompt || mandatoryApproval)
       const digest =
         peerFleet && check
           ? peerDigest(tool.name, check, resumed, localDb, deps.now?.() ?? Date.now())

@@ -20,6 +20,7 @@
         {
           schedule: { kind: 'cron', expression: '0 7 * * 1-5', timezone: 'Asia/Tokyo' },
           instruction: '気になるニュースを3つにまとめて送る',
+          sessionMode: 'resume',
         },
         {
           schedule: {
@@ -32,8 +33,7 @@
         },
       ],
     }),
-    reason:
-      '実行前に毎回確認する設定です。「research」を作成します。モデルは GPT-6 Luna、提案された権限は「ウェブのみ」です。',
+    reason: '「research」を作成します。モデルは GPT-6 Luna、提案された権限は「ウェブのみ」です。',
   }
 
   const { Story } = defineMeta({
@@ -134,12 +134,8 @@
     await expect(instruction.scrollHeight).toBeGreaterThan(instruction.clientHeight)
     instruction.scrollTop = instruction.scrollHeight
     await expect(instruction.scrollTop).toBeGreaterThan(0)
-    const original = canvas.getByText(/"systemPrompt"/)
-    await expect(original).not.toBeVisible()
-    await userEvent.click(canvas.getByText('作成内容の詳細'))
-    await expect(original).toBeVisible()
-    await expect(original).toHaveTextContent('"displayName": "research"')
-    await userEvent.click(canvas.getByText('作成内容の詳細'))
+    await expect(canvas.getAllByText('前回の会話を続けて実行')).toHaveLength(1)
+    await expect(canvas.queryByText(/"systemPrompt"/)).toBeNull()
     await expect(canvas.getByRole('radio', { name: /ウェブのみ/ })).toBeChecked()
     await userEvent.click(canvas.getByRole('radio', { name: /標準/ }))
     await userEvent.click(canvas.getByRole('button', { name: '変更' }))

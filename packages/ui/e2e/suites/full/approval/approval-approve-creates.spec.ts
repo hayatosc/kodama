@@ -116,11 +116,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(page.locator('[data-entry-key]').filter({ has: card })).toBeFocused()
       await expect(cardHeading).toBeInViewport()
       await expect(card).toContainText('モデルは GPT-6 Luna')
-      await expect(card.locator('pre')).toBeHidden()
-      await card.getByText('作成内容の詳細').click()
-      await expect(card.locator('pre')).toBeVisible()
-      await expect(card.locator('pre')).toContainText('"displayName": "ProbeFiftySeven"')
-      await expect(card.locator('pre')).not.toContainText('"slug"')
+      await expect(card).toContainText('「ProbeFiftySeven」を作成します。')
+      await expect(card.locator('pre')).toHaveCount(0)
       await expect
         .poll(
           async () => {

@@ -124,6 +124,7 @@ async function planAgentFromChat(
   const settings = choices[permissions]
   const permissionLabel = { standard: '標準', ask: '毎回確認', web: 'ウェブのみ' }[permissions]
   const avatar = overrides.agentAvatar ?? input.avatar
+  const addsTools = settings.tools.some((name) => !creator.tools.includes(name))
   const synced = (catalog ?? [])
     .filter((server) => server.enabled && server.syncEnabled && server.catalogDigest !== null)
     .map(({ serverId, revision, syncVersion, catalogDigest }) => ({
@@ -149,7 +150,7 @@ async function planAgentFromChat(
       }),
     ),
     committed: false,
-    summary: `「${input.displayName}」を作成します。モデルは ${modelName}、提案された権限は「${permissionLabel}」です。${synced.length ? `外部連携を${synced.length}件同期します。` : ''}${reservations.length ? `予約を${reservations.length}件追加します。` : ''}`,
+    summary: `「${input.displayName}」を作成します。モデルは ${modelName}、提案された権限は「${permissionLabel}」です。${addsTools ? '作成元のエージェントにはない機能も使えます。' : ''}${synced.length ? `外部連携を${synced.length}件同期します。` : ''}${reservations.length ? `予約を${reservations.length}件追加します。` : ''}`,
   }
 }
 
