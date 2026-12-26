@@ -24,6 +24,7 @@
     workProgress,
     workSchedules,
   } from '../api/workspace.remote.js'
+  import { handlePlainLinkClick } from '../model/link-click.js'
   import WorkFileLinks from './WorkFileLinks.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type {
@@ -444,10 +445,9 @@
               `/(workspace)/workspaces/[workspaceId]?message=${encodeURIComponent(work.sourceMessageId ?? '')}`,
               { workspaceId },
             )}
-            onclick={(event) => {
-              event.preventDefault()
-              openMessage(work.sourceMessageId ?? '')
-            }}
+            onclick={(event) =>
+              handlePlainLinkClick(event, () => openMessage(work.sourceMessageId ?? ''))
+            }
           >
             元の依頼
           </a>
@@ -459,10 +459,9 @@
               `/(workspace)/workspaces/[workspaceId]?message=${encodeURIComponent(work.reportMessageId ?? '')}`,
               { workspaceId },
             )}
-            onclick={(event) => {
-              event.preventDefault()
-              openMessage(work.reportMessageId ?? '')
-            }}
+            onclick={(event) =>
+              handlePlainLinkClick(event, () => openMessage(work.reportMessageId ?? ''))
+            }
           >
             完了報告
           </a>
@@ -823,10 +822,9 @@
               `/(workspace)/workspaces/[workspaceId]?message=${encodeURIComponent(detail.sourceMessageId ?? '')}`,
               { workspaceId },
             )}
-            onclick={(event) => {
-              event.preventDefault()
-              openMessage(detail.sourceMessageId ?? '')
-            }}
+            onclick={(event) =>
+              handlePlainLinkClick(event, () => openMessage(detail.sourceMessageId ?? ''))
+            }
           >
             元の投稿
           </a>
@@ -838,10 +836,9 @@
               `/(workspace)/workspaces/[workspaceId]?message=${encodeURIComponent(detail.reportMessageId ?? '')}`,
               { workspaceId },
             )}
-            onclick={(event) => {
-              event.preventDefault()
-              openMessage(detail.reportMessageId ?? '')
-            }}
+            onclick={(event) =>
+              handlePlainLinkClick(event, () => openMessage(detail.reportMessageId ?? ''))
+            }
           >
             完了報告
           </a>
