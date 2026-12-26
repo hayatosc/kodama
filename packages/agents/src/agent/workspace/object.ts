@@ -1472,6 +1472,15 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     return workspaceFileView(record)
   }
 
+  async workspaceFile(fileId: string): Promise<WorkspaceFileView> {
+    const { db, state } = await this.#activeFilesState()
+    const row = getWorkspaceFile(db, state.workspaceId, fileId)
+    if (row === undefined || row.state !== 'ready' || row.expiresAt <= Date.now()) {
+      throw new Error('workspace_file_unavailable')
+    }
+    return workspaceFileView(row)
+  }
+
   async workspaceDownloadFile(fileId: string): Promise<WorkspaceFileDownload> {
     const { db, state } = await this.#activeFilesState()
     const row = getWorkspaceFile(db, state.workspaceId, fileId)

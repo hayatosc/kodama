@@ -518,6 +518,10 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceUploadFile(request)
   }
 
+  workspaceFile(fileId: string): Promise<WorkspaceFileView> {
+    return this.#requireWorkspace().workspaceFile(fileId)
+  }
+
   workspaceDownloadFile(fileId: string): Promise<WorkspaceFileDownload> {
     return this.#requireWorkspace().workspaceDownloadFile(fileId)
   }

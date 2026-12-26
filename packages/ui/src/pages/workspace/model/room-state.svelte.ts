@@ -86,6 +86,9 @@ export function createWorkspaceRoomState(
   let closedRouteMessageIds = $state<string[]>([])
   let snapshotEpoch = $state(0)
   let workEpoch = $state(0)
+  let filesEpoch = $state(0)
+  let workFileAllEpoch = $state(0)
+  let workFileEpochs = $state<Record<string, number>>({})
   let readPosition = $state(0)
   let loaded = $state(false)
   let loadError = $state<string>()
@@ -123,6 +126,9 @@ export function createWorkspaceRoomState(
     closedRouteMessageIds = []
     snapshotEpoch = 0
     workEpoch = 0
+    filesEpoch = 0
+    workFileAllEpoch = 0
+    workFileEpochs = {}
     readPosition = 0
     loaded = false
     loadError = undefined
@@ -187,12 +193,24 @@ export function createWorkspaceRoomState(
   }
 
   function applyEvent(event: WorkspaceStreamEvent): void {
-    if (event.type === 'work' || event.type === 'snapshot') workEpoch += 1
     if (event.type === 'list' || event.type === 'summary') {
       if (event.type === 'summary') applySummary(event.workspace)
       return
     }
     if (event.workspaceId !== workspaceId) return
+    if (event.type === 'work' || event.type === 'snapshot') workEpoch += 1
+    if (event.type === 'files' || event.type === 'snapshot') filesEpoch += 1
+    if (event.type === 'snapshot') {
+      workFileAllEpoch += 1
+    } else if (event.type === 'files') {
+      if (event.sourceWorkIds === undefined) {
+        workFileAllEpoch += 1
+      } else {
+        for (const workId of event.sourceWorkIds) {
+          workFileEpochs[workId] = (workFileEpochs[workId] ?? 0) + 1
+        }
+      }
+    }
     if (event.type === 'snapshot') {
       blockedReadSeq = 0
       const snapshotMessages = event.messages
@@ -390,6 +408,12 @@ export function createWorkspaceRoomState(
   return {
     get workEpoch() {
       return workEpoch
+    },
+    get filesEpoch() {
+      return filesEpoch
+    },
+    workFileEpoch(workId: string) {
+      return `${workFileAllEpoch}:${workFileEpochs[workId] ?? 0}`
     },
     select,
     retryBlockedRead,

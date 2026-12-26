@@ -1,6 +1,7 @@
 import { fn } from 'storybook/test'
 import type {
   HandoffView,
+  WorkspaceFileView,
   WorkspaceMemoryPage,
   WorkspaceMessageView,
   WorkspaceSummary,
@@ -324,3 +325,39 @@ export const stopWork = fn(async () => ({ ...workView, status: 'cancelled' as co
 export const retryWork = fn(async () => workView)
 export const resolveWorkApproval = fn(async () => resolvedDecision)
 export const answerWork = fn(async () => resolvedDecision)
+
+export const workspaceFiles = fn(() => ({ current: [], refresh: fn(async () => undefined) }))
+const emptyWorkFiles: WorkspaceFileView[] = []
+export const workspaceWorkFiles = fn(() => ({
+  current: emptyWorkFiles,
+  refresh: fn(async () => undefined),
+}))
+export const uploadWorkspaceFile = fn(async () => ({
+  fileId: 'file-1',
+  workspaceId,
+  sourceKind: 'operator' as const,
+  filename: 'note.txt',
+  mediaType: 'text/plain',
+  size: 1,
+  state: 'ready' as const,
+  createdAt: 1,
+  expiresAt: Date.now() + 86_400_000,
+}))
+export const workspaceFile = fn(() => ({
+  current: null,
+  refresh: fn(async () => undefined),
+}))
+export const downloadWorkspaceFile = fn(async () => new TextEncoder().encode('file'))
+export const deleteWorkspaceFile = fn(async () => undefined)
+export const importWorkspaceDmArtifact = fn(async () => ({
+  fileId: 'file-2',
+  workspaceId,
+  sourceKind: 'dm_import' as const,
+  filename: 'dm.txt',
+  mediaType: 'text/plain',
+  size: 1,
+  state: 'ready' as const,
+  createdAt: 1,
+  expiresAt: Date.now() + 86_400_000,
+}))
+export const agentArtifacts = fn(() => ({ current: [], refresh: fn(async () => undefined) }))

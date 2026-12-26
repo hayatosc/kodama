@@ -4,7 +4,7 @@
   import { page } from '$app/state'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import { SvelteMap } from 'svelte/reactivity'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -20,11 +20,14 @@
     startWork,
     stopWork,
     workProgress,
+    workspaceFile,
   } from '../api/workspace.remote.js'
   import { handlePlainLinkClick } from '../model/link-click.js'
+  import WorkFileLinks from './WorkFileLinks.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type {
     AgentSummary,
+    WorkspaceFileView,
     WorkspaceMessageView,
     WorkspaceWorkSummary,
     WorkStatus,
@@ -35,23 +38,56 @@
     room,
     agents,
     works,
+    selectedFile,
     onworksrefresh,
     ondetailback,
     startRequest = $bindable(),
+    files = [],
+    startFiles = $bindable([]),
+    onselectfile,
   }: {
     workspaceId: string
     room: ReturnType<typeof createWorkspaceRoomState>
     agents: readonly AgentSummary[]
     works: readonly WorkspaceWorkSummary[]
+    selectedFile?: WorkspaceFileView | undefined
     onworksrefresh: () => void | Promise<void>
     ondetailback?: () => void
     startRequest?: string | undefined
+    files?: readonly WorkspaceFileView[]
+    startFiles?: string[]
+    onselectfile?: (file: WorkspaceFileView) => void
   } = $props()
   const fieldId = $props.id()
   const followHintId = `${fieldId}-follow-hint`
   const titleHintId = `${fieldId}-title-hint`
   const contextHintId = `${fieldId}-context-hint`
 
+  const listedFiles = $derived(
+    selectedFile === undefined || files.some((file) => file.fileId === selectedFile.fileId)
+      ? files
+      : [selectedFile, ...files],
+  )
+  // The room list returns to its first page on every file event, so look up chosen files it dropped.
+  const unlistedFiles = $derived(
+    startFiles
+      .filter((id) => !listedFiles.some((file) => file.fileId === id))
+      .map((fileId) => ({ fileId, query: workspaceFile({ workspaceId, fileId }) })),
+  )
+  const availableFiles = $derived([
+    ...listedFiles,
+    ...unlistedFiles.flatMap(({ query }) =>
+      query.error === undefined && query.current !== undefined ? [query.current] : [],
+    ),
+  ])
+  function fileUsable(file: WorkspaceFileView): boolean {
+    return file.state === 'ready' && file.expiresAt > Date.now()
+  }
+  function fileUnavailable(fileId: string): boolean {
+    const file = availableFiles.find((item) => item.fileId === fileId)
+    if (file !== undefined) return !fileUsable(file)
+    return unlistedFiles.some((item) => item.fileId === fileId && item.query.error !== undefined)
+  }
   const statusLabels: Record<WorkStatus, string> = {
     queued: '待機中',
     running: '進行中',
@@ -165,10 +201,14 @@
   )
   function openStartRequest(messageId: string): void {
     const message = operatorMessages.find((item) => item.messageId === messageId)
-    if (message === undefined) return
-    startSourceId = messageId
+    startSourceId = message?.messageId ?? ''
     startMemberId = activeMembers[0]?.agentId ?? ''
-    startTitle = defaultTitle(message)
+    startTitle =
+      message === undefined
+        ? availableFiles.find((file) => file.fileId === startFiles[0])?.filename !== undefined
+          ? `${availableFiles.find((file) => file.fileId === startFiles[0])?.filename ?? 'ファイル'} について確認`
+          : ''
+        : defaultTitle(message)
     startContext = ''
     startTools = []
     startFilterTools = false
@@ -182,6 +222,17 @@
     (messageId) => {
       if (messageId === undefined) return
       queueMicrotask(() => openStartRequest(messageId))
+    },
+  )
+  watch(
+    () => startOpen,
+    (open) => {
+      if (open) return
+      queueMicrotask(() => {
+        confirmStart = false
+        startFiles = []
+        error = undefined
+      })
     },
   )
   function requestId(key = 'default'): string {
@@ -217,7 +268,20 @@
       await action(requestId(key))
       actionRequests.delete(key)
     } catch (failure) {
-      error = formatFailureReason(failure)
+      const reason = reasonOf(failure)
+      const inputUnavailable =
+        reason.includes('workspace_file_unavailable') || reason.includes('work_inputs_unavailable')
+      if (inputUnavailable) {
+        if (key.startsWith('start:')) {
+          error =
+            '選択したファイルは削除または期限切れのため利用できません。ファイルを選び直してください'
+          confirmStart = false
+        } else {
+          error = '依頼に使用したファイルが削除または期限切れのため、再試行できません'
+        }
+      } else {
+        error = formatFailureReason(failure)
+      }
       busy = false
       return false
     }
@@ -236,7 +300,17 @@
     const source = operatorMessages.find((message) => message.messageId === startSourceId)
     if (source === undefined || !startValid) return
     const toolsKey = startFilterTools ? [...startTools].sort().join(',') : 'default'
-    const key = `start:${workspaceId}:${source.messageId}:${startMemberId}:${startTitle.trim()}:${startContext.trim()}:${toolsKey}`
+    if (startFiles.length > 50) {
+      error = '添付できるファイルは50件までです。選択済みのファイルを外してください。'
+      confirmStart = false
+      return
+    }
+    const inputIds = [...startFiles].sort()
+    if (inputIds.some(fileUnavailable)) {
+      error = '選択したファイルは期限切れか削除されたため利用できません'
+      return
+    }
+    const key = `start:${workspaceId}:${source.messageId}:${startMemberId}:${startTitle.trim()}:${startContext.trim()}:${toolsKey}:${inputIds.join(',')}`
     await run(key, async (id) => {
       const created = await startWork({
         requestId: id,
@@ -246,9 +320,12 @@
         title: startTitle.trim(),
         ...(startContext.trim().length > 0 ? { context: startContext.trim() } : {}),
         ...(startFilterTools ? { allowedTools: startTools } : {}),
+        ...(inputIds.length > 0 ? { inputIds } : {}),
       })
       confirmStart = false
       startOpen = false
+      startFiles = []
+      startRequest = undefined
       openWork(created.workId)
     })
   }
@@ -641,6 +718,13 @@
         </section>
       {/if}
 
+      <WorkFileLinks
+        {workspaceId}
+        workId={detail.workId}
+        epoch={room.workFileEpoch(detail.workId)}
+        heading="この作業のファイル"
+        onselect={(file) => onselectfile?.(file)}
+      />
       <section class="flex flex-col gap-2">
         <h3 class="text-xs text-muted-foreground">履歴</h3>
         {#if detail.history.length === 0}
@@ -704,6 +788,7 @@
           startTools = []
           startFilterTools = false
           confirmStart = false
+          startFiles = []
           error = undefined
           startOpen = true
         }}
@@ -819,9 +904,56 @@
             {/each}
           </fieldset>
         {/if}
+        <div class="flex flex-col gap-1">
+          <span class="text-xs text-muted-foreground">
+            既存のファイルを添付（任意・最大50件・選択中 {startFiles.length}/50）
+          </span>
+          {#if startFiles.length >= 50}
+            <span class="text-xs text-muted-foreground" role="status">
+              上限に達しました。追加するには選択済みのファイルを外してください。
+            </span>
+          {/if}
+          {#each availableFiles.filter(fileUsable) as file (file.fileId)}
+            <label class="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={startFiles.includes(file.fileId)}
+                disabled={!startFiles.includes(file.fileId) && startFiles.length >= 50}
+                onchange={() =>
+                  (startFiles = startFiles.includes(file.fileId)
+                    ? startFiles.filter((id) => id !== file.fileId)
+                    : [...startFiles, file.fileId])
+                }
+              />
+              <span class="truncate">{file.filename}</span>
+            </label>
+          {/each}
+          {#each startFiles.filter(fileUnavailable) as id, index (id)}
+            <label class="flex items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked
+                onchange={() => (startFiles = startFiles.filter((value) => value !== id))}
+              />利用できないファイル {index + 1}（削除または期限切れ・外す）
+            </label>
+          {/each}
+          {#if availableFiles.length === 0}
+            <span class="text-xs text-muted-foreground">添付できるファイルはありません</span>
+          {/if}
+          {#if startFiles.length > 0 && startFilterTools && !startTools.includes('read_artifact')}
+            <span class="text-xs text-destructive" role="status">
+              「成果物の参照」を許可しないと、担当メンバーは添付ファイルを読めません。
+            </span>
+          {/if}
+        </div>
         {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+        {#if startSourceId === ''}
+          <p class="text-xs text-muted-foreground" role="status">
+            元の発言がありません。先に会話で依頼内容を送信してください。
+          </p>
+        {/if}
         <Button
-          disabled={!startValid}
+          disabled={!startValid || startFiles.length > 50}
           onclick={() => {
             confirmStart = true
           }}
@@ -842,6 +974,16 @@
           {operatorMessages.find((message) => message.messageId === startSourceId)?.content}
         </p>
         <p>文脈: {startContext || 'なし'}</p>
+        <p>
+          添付ファイル:
+          {startFiles.length === 0
+            ? 'なし'
+            : startFiles
+                .map(
+                  (id) => availableFiles.find((file) => file.fileId === id)?.filename ?? 'ファイル',
+                )
+                .join('、')}
+        </p>
         <p>
           許可する操作:
           {startFilterTools

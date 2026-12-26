@@ -549,10 +549,20 @@ function workEmissionFor(
       args: { filename: 'work-report.txt', content: '作業の成果物' },
     }
   }
+  if (text.includes('Selected workspace files') && toolNames.includes('read_artifact')) {
+    const match = text.match(/"artifactId":"([^"]+)"/)
+    if (match?.[1] !== undefined) {
+      return { name: 'read_artifact', args: { artifactId: match[1] } }
+    }
+  }
   return undefined
 }
 
-function workReplyFor(lastUserText: string, userTexts: readonly string[]): string | undefined {
+function workReplyFor(
+  lastUserText: string,
+  userTexts: readonly string[],
+  decodedText: string,
+): string | undefined {
   const isWork =
     lastUserText.includes('Work: ') || userTexts.some((text) => text.includes('Work: '))
   if (!isWork) return undefined
@@ -560,6 +570,8 @@ function workReplyFor(lastUserText: string, userTexts: readonly string[]): strin
     return '検索精度は上位5件の再現率、長文要約は根拠を示せた文の割合で比較します。'
   if (lastUserText.includes('Operator approved deferred tool call'))
     return '承認を受け取り、作業を完了しました。'
+  if (decodedText.includes('再現率') && decodedText.includes('評価データ100件'))
+    return '添付ファイルの検索精度の比較を確認しました。'
   return '検索精度は上位5件の再現率、長文要約は根拠を示せた文の割合で比較します。'
 }
 
@@ -1367,7 +1379,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       sse(res, handoffReply, record.id)
       return
     }
-    const workReply = workReplyFor(record.lastUserText, record.userTexts)
+    const workReply = workReplyFor(record.lastUserText, record.userTexts, decodedText)
     if (workReply !== undefined) {
       record.kind = 'text'
       sse(res, workReply, record.id)
