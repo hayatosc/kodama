@@ -736,6 +736,62 @@ it('revokes a shared quote when either room loses shared permission', async () =
   expect(await openWithMidQuoteRevocation(research)).toEqual({ available: false })
 })
 
+it('keeps the editor on consolidated records and shared memories visible without extraction', async () => {
+  const member = await newAgentId()
+  const paused = await newAgentId()
+  await updateSettings(paused, { memoryPolicy: { remember: true, extract: false } })
+  const workspace = await exports.default.createWorkspace({
+    requestId: 'operator-consolidated-create',
+    name: 'Consolidated Room',
+    memberIds: [member, paused],
+  })
+  const db = memoryDb(env.MEMORY_DB)
+  const seed = async (scope: string, origin: 'consolidation' | 'shared') => {
+    const result = await applyOperation(
+      db,
+      { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope(scope),
+          kind: 'fact',
+          content: `Original ${uuidv7()}`,
+          origin,
+          sourceKind: 'memory',
+          sourceAgentId: 'memory',
+          sourceMeta: JSON.stringify({ actorKind: 'operator' }),
+          observedAt: Date.now(),
+        },
+      },
+    )
+    if (result.status !== 'applied') throw new Error('seed failed')
+    return result.recordId
+  }
+  const consolidated = await seed(`agent:${member}`, 'consolidation')
+  const shared = await seed('shared:global', 'shared')
+  const page = await exports.default.workspaceMemories(workspace.workspaceId)
+  expect(page.memories.map((memory) => memory.memoryId)).toEqual(
+    expect.arrayContaining([consolidated, shared]),
+  )
+  const corrected = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+    requestId: 'operator-consolidated-correct',
+    action: 'correct',
+    memoryId: consolidated,
+    revision: 1,
+    content: 'Corrected by the operator',
+  })
+  expect(corrected.status).toBe('applied')
+  const active = await db
+    .prepare('SELECT source_meta_json AS meta FROM memory_records WHERE content = ?')
+    .bind('Corrected by the operator')
+    .first<{ meta: string }>()
+  expect(JSON.parse(active?.meta ?? '{}')).toMatchObject({
+    actorKind: 'operator',
+    editedBy: 'operator',
+    previousRecordId: consolidated,
+  })
+})
+
 it('replays a concurrent operator receipt race deterministically', async () => {
   const research = await newAgentId()
   const workspace = await exports.default.createWorkspace({

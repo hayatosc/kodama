@@ -20,6 +20,7 @@ import {
   setWorkspaceMemberParticipation,
   startWorkspaceTurn,
   stopWorkspaceTurns,
+  workspacePrimaryMessageId,
   workspaceProjectionPendingRevision,
   workspaceRoute,
   workspacePromptMessages,
@@ -537,6 +538,75 @@ describe('workspace membership generations', () => {
         const legacy = workspaceSnapshot(local)
         expect(legacy.participations[first]).toBe('normal')
         expect(legacy.memberGenerations[first]).toBe(1)
+      },
+    )
+  })
+
+  it('retries only eligible members and finds a primary answer from a later attempt', async () => {
+    const agentId = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-retry-eligible-create',
+      name: 'Retry Room',
+      memberIds: [agentId],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const now = Date.now()
+        const send = (requestId: string, mentions: string[]) => {
+          const sent = sendWorkspaceMessage(local, {
+            requestId,
+            messageId: uuidv7(),
+            payloadHash: requestId,
+            content: 'Please answer',
+            mentions,
+            everyone: false,
+            replyToMessageId: null,
+            targetAgentIds: [agentId],
+            createdAt: now,
+          })
+          const turnId = sent.turns[0]?.turnId
+          if (turnId === undefined) throw new Error('Missing turn')
+          stopWorkspaceTurns(local, { turnId }, now)
+          return { messageId: sent.message.messageId, turnId }
+        }
+        const ordinary = send('repo-retry-ordinary', [])
+        const named = send('repo-retry-named', [agentId])
+        const participate = (participation: 'mentioned' | 'normal') =>
+          setWorkspaceMemberParticipation(
+            local,
+            { requestId: `repo-retry-${participation}`, agentId, participation },
+            now,
+          )
+        participate('mentioned')
+        expect(() =>
+          retryWorkspaceTurn(local, { requestId: 'repo-retry-1', turnId: ordinary.turnId }, now),
+        ).toThrow(/workspace_member_mentioned_only/)
+        expect(
+          retryWorkspaceTurn(local, { requestId: 'repo-retry-2', turnId: named.turnId }, now),
+        ).toMatchObject({ state: 'pending', attempt: 2 })
+        participate('normal')
+        const retried = retryWorkspaceTurn(
+          local,
+          { requestId: 'repo-retry-3', turnId: ordinary.turnId },
+          now,
+        )
+        startWorkspaceTurn(local, retried.turnId, now)
+        const completed = completeWorkspaceTurn(local, {
+          turnId: retried.turnId,
+          messageId: 'repo-retry-answer',
+          requestId: `turn:${retried.turnId}`,
+          payloadHash: 'answer',
+          actorAgentId: agentId,
+          actorDisplayName: 'Primary',
+          actorAvatarJson: null,
+          content: 'Answer',
+          replyToMessageId: ordinary.messageId,
+          createdAt: now,
+        })
+        expect(completed).toBeDefined()
+        expect(workspacePrimaryMessageId(local, ordinary.messageId)).toBe('repo-retry-answer')
       },
     )
   })

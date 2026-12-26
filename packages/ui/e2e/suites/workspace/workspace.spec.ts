@@ -556,6 +556,55 @@ test.describe.serial('Workspace acceptance', () => {
     }
   })
 
+  test('saves a queued participation change to the room where it was made', async () => {
+    test.setTimeout(180_000)
+    const openRoom = async (name: string) => {
+      await page
+        .getByRole('link', { name: new RegExp(name) })
+        .first()
+        .click()
+      await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({ timeout: 60_000 })
+    }
+    const reviewerStyle = page.getByRole('complementary').getByLabel('reviewer の参加スタイル')
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let requested = 0
+    let saved = 0
+    const onResponse = (response: { url(): string; status(): number }) => {
+      if (response.url().includes('/setWorkspaceMemberParticipation') && response.status() === 200)
+        saved += 1
+    }
+    page.on('response', onResponse)
+    await page.route(/setWorkspaceMemberParticipation/, async (route) => {
+      requested += 1
+      await gate
+      await route.continue()
+    })
+    try {
+      await openRoom(workspaceName)
+      await expect(reviewerStyle).toHaveValue('normal')
+      await reviewerStyle.selectOption('quiet')
+      await expect.poll(() => requested, { timeout: 15_000 }).toBe(1)
+      await reviewerStyle.selectOption('proactive')
+      await openRoom(secondWorkspaceName)
+      await expect(reviewerStyle).toHaveValue('normal')
+      release()
+      await expect.poll(() => saved, { timeout: 15_000 }).toBe(2)
+      await page.reload()
+      await expect(reviewerStyle).toHaveValue('normal', { timeout: 60_000 })
+      await openRoom(workspaceName)
+      await expect(reviewerStyle).toHaveValue('proactive', { timeout: 60_000 })
+      await reviewerStyle.selectOption('normal')
+      await expect.poll(() => saved, { timeout: 15_000 }).toBe(3)
+    } finally {
+      release()
+      page.off('response', onResponse)
+      await page.unroute(/setWorkspaceMemberParticipation/).catch(() => {})
+    }
+  })
+
   test('archives and restores the room without touching the DM', async () => {
     test.setTimeout(300_000)
     await page

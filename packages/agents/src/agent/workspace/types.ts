@@ -234,6 +234,7 @@ export interface WorkspaceExtractionMember {
 
 export interface WorkspaceExtractionContext {
   workspaceId: string
+  status: WorkspaceState['status']
   name: string
   instructions: string
   sharedSpaces: string[]
@@ -249,6 +250,7 @@ export interface WorkspaceEvidenceSource {
   mentions: string[]
   everyone: boolean
   replyToMessageId: string | null
+  createdAt: number
 }
 
 export interface WorkspaceEvidenceQuote {

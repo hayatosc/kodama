@@ -124,6 +124,7 @@ it('prompts workspace extraction to prefer explicit mentions over quoted reply a
     },
     {
       workspaceId: 'workspace-1',
+      status: 'active',
       name: '比較ルーム',
       instructions: '根拠を残す',
       sharedSpaces: ['global'],

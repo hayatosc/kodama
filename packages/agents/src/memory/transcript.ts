@@ -150,6 +150,24 @@ async function readArchived(
   return { entries: page.entries, through: page.through ?? segment.lastEntry, end: false }
 }
 
+export async function entryTime(harness: Harness, id: number): Promise<number | undefined> {
+  if (!isEntryId(id)) return undefined
+  const page = await harness.commit(
+    (tx) =>
+      tx.scanEntries(
+        { conversationId: ROOT_CONVERSATION_ID, minEntryId: id, order: 'ascending' },
+        1,
+      ),
+    context,
+  )
+  const entry = page.items[0]
+  if (entry?.id !== id) return undefined
+  const message: unknown = entry.model?.[0]
+  return isRecord(message) && typeof message['timestamp'] === 'number'
+    ? message['timestamp']
+    : undefined
+}
+
 export async function latestEntryId(harness: Harness): Promise<number | undefined> {
   return harness.commit(async (tx) => {
     const page = await tx.scanEntries(
