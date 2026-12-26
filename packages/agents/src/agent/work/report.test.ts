@@ -398,10 +398,13 @@ describe('work reports', () => {
     await expect
       .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 20_000 })
       .toBe('retryable')
+    const publish = vi.spyOn(WorkspaceObject.prototype, 'workspacePublishWorkReport')
     await exports.default.archiveWorkspace(workspace.workspaceId, { requestId: uuidv7() })
     await expect
       .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 30_000 })
       .toBe('rejected')
+    expect(publish).not.toHaveBeenCalled()
+    publish.mockRestore()
   }, 60_000)
 
   it('preserves rejected report text and denies old work after archive or leave/rejoin', async () => {
