@@ -65,7 +65,8 @@ function sameSource(old: MemoryRecord, evidence: RecordEvidence): boolean {
 }
 
 // A lesson a room taught one agent may be corrected in that agent's own conversation or in
-// another room. Entry numbers are local to a source, so recency is compared by time.
+// another room. Entry numbers are local to a source, so recency is compared by time, and evidence
+// without a known time does not replace anything.
 function correctsWorkspaceLesson(old: MemoryRecord, evidence: RecordEvidence): boolean {
   return (
     old.sourceKind === 'workspace' &&
@@ -76,7 +77,7 @@ function correctsWorkspaceLesson(old: MemoryRecord, evidence: RecordEvidence): b
 
 function isOutdated(old: MemoryRecord, evidence: RecordEvidence): boolean {
   if (sameSource(old, evidence)) return isStale(old, evidence)
-  return evidence.evidenceAt !== undefined && evidence.evidenceAt <= old.observedAt
+  return evidence.evidenceAt === undefined || evidence.evidenceAt <= old.observedAt
 }
 
 function validateRecord(record: NewRecord): void {

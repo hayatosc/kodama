@@ -64,7 +64,7 @@ function parseEntry(json: string): EntryRecord | undefined {
   return isEntryRecord(value) ? value : undefined
 }
 
-function entryTime(entry: EntryRecord | undefined): number | undefined {
+export function entryRecordTime(entry: EntryRecord | undefined): number | undefined {
   for (const message of entry?.model ?? []) {
     const value: unknown = message
     if (isRecord(value) && typeof value['timestamp'] === 'number') return value['timestamp']
@@ -119,7 +119,7 @@ export async function buildSegment(
     offset += encoder.encode(line).byteLength
     lines.push(line)
     const entry = parseEntry(row.record)
-    const at = entryTime(entry) ?? previousAt
+    const at = entryRecordTime(entry) ?? previousAt
     previousAt = at
     const text = entry === undefined ? undefined : entryText(entry)
     if (text === undefined) continue

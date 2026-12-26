@@ -1125,6 +1125,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#beforeMutation()
     const state = restoreWorkspace(await this.#local, input, Date.now())
     await this.#project(state)
+    await this.#scheduleExtraction(state.workspaceId)
     return state
   }
 

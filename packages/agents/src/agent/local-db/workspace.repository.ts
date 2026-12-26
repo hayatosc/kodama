@@ -415,6 +415,9 @@ export function restoreWorkspace(
       archivedAt: null,
       updatedAt: Math.max(now, state.updatedAt + 1),
     })
+    // A job that ran while the room was archived read nothing. Extraction restarts from its
+    // checkpoint, so entries that were already read are not read again.
+    queries.rewindWorkspaceExtraction.runSync(db.sql, { workspaceId: state.workspaceId })
     queries.insertWorkspaceRequest.runSync(db.sql, {
       requestId: input.requestId,
       kind: 'restore',

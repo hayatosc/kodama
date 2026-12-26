@@ -1348,7 +1348,7 @@ export class Agent extends DurableObject<AgentEnv> {
             ? operation.evidence
             : undefined
       if (evidence?.sourceEntries !== undefined) {
-        evidence.evidenceAt = await entryTime(await this.#harness, evidence.sourceEntries.to)
+        evidence.evidenceAt = await entryTime(this.#entrySources(), evidence.sourceEntries.to)
       }
       return applyOperation(memoryDb(this.env.MEMORY_DB), context, operation)
     })
@@ -1639,16 +1639,17 @@ export class Agent extends DurableObject<AgentEnv> {
     limit: number
     throughEntry?: number
   }): Promise<EntryPage> {
-    return readEntries(
-      {
-        agentId: this.#agentId(),
-        harness: () => this.#harness,
-        local: () => this.#local,
-        db: memoryDb(this.env.MEMORY_DB),
-        archive: this.env.ARCHIVE,
-      },
-      request,
-    )
+    return readEntries(this.#entrySources(), request)
+  }
+
+  #entrySources() {
+    return {
+      agentId: this.#agentId(),
+      harness: () => this.#harness,
+      local: () => this.#local,
+      db: memoryDb(this.env.MEMORY_DB),
+      archive: this.env.ARCHIVE,
+    }
   }
 
   memoryChanged(): Promise<void> {

@@ -3481,6 +3481,11 @@ describe('workspace memory curation', () => {
           workspace.workspaceId,
         ),
       ).toBe(0)
+      await exports.default.restoreWorkspace(workspace.workspaceId, {
+        requestId: 'curation-archived-restore',
+      })
+      await flushExtraction(workspace.workspaceId)
+      await expect.poll(() => starts, { timeout: 10_000 }).toBeGreaterThan(0)
     } finally {
       vi.restoreAllMocks()
     }
