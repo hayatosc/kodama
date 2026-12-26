@@ -558,6 +558,8 @@ export interface WorkspaceHistoryPage {
   routingMessageIds?: string[]
   nextBefore?: number
   readPosition: number
+  files?: WorkspaceFileView[]
+  filesRevision?: number
 }
 
 export interface WorkspaceMarkReadRequest {
@@ -584,6 +586,8 @@ export type WorkspaceStreamEvent =
       readPosition: number
       works?: WorkspaceWorkSummary[]
       projectRevision?: number
+      files?: WorkspaceFileView[]
+      filesRevision?: number
     }
   | { type: 'summary'; workspaceId: string; workspace: WorkspaceSummary }
   | { type: 'message'; workspaceId: string; message: WorkspaceMessageView }
@@ -593,6 +597,7 @@ export type WorkspaceStreamEvent =
   | { type: 'route'; workspaceId: string; messageId: string; active: boolean }
   | { type: 'read'; workspaceId: string; readPosition: number }
   | { type: 'work'; workspaceId: string; workId: string; revision: number }
+  | { type: 'files'; workspaceId: string; revision: number; sourceWorkIds?: string[] }
 
 export interface AgentPresetSummary {
   id: string
@@ -1325,6 +1330,53 @@ export interface WorkProgressView extends WorkView {
 }
 
 export type WorkReportState = 'none' | 'pending' | 'published' | 'retryable' | 'rejected'
+
+export type WorkspaceFileState = 'uploading' | 'ready' | 'deleting' | 'deleted'
+
+export type WorkspaceFileSourceKind = 'operator' | 'dm_import' | 'work'
+
+export interface WorkspaceFileView {
+  fileId: string
+  sourceKind: WorkspaceFileSourceKind
+  workspaceId: string
+  authorAgentId?: string
+  sourceWorkId?: string
+  sourceMessageId?: string
+  filename: string
+  mediaType: string
+  size: number
+  state: WorkspaceFileState
+  createdAt: number
+  expiresAt: number
+}
+
+export interface WorkspaceFileUploadRequest {
+  requestId: string
+  filename: string
+  mediaType: string
+  bytes: Uint8Array
+}
+
+export interface WorkspaceFileDeleteRequest {
+  requestId: string
+  fileId: string
+}
+
+export interface WorkspaceDmImportRequest {
+  requestId: string
+  agentId: string
+  artifactId: string
+}
+
+export interface WorkspaceFileListQuery {
+  before?: string
+  limit?: number
+}
+
+export interface WorkspaceFileDownload {
+  file: WorkspaceFileView
+  bytes: Uint8Array
+}
 
 export interface WorkView {
   workId: string

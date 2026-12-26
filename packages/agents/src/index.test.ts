@@ -58,6 +58,37 @@ async function agentWithLostVersion(systemPrompt: string): Promise<string> {
 }
 
 describe('AgentService', () => {
+  it('rejects invalid workspace ids on workspace file RPCs', async () => {
+    const service = new AgentService(createExecutionContext(), { ...env, CLI_TOKEN: '' })
+    const requestId = uuidv7()
+    const calls: Array<() => Promise<unknown>> = [
+      () => service.listWorkspaceFiles('invalid-workspace'),
+      () =>
+        service.uploadWorkspaceFile('invalid-workspace', {
+          requestId,
+          filename: 'note.txt',
+          mediaType: 'text/plain',
+          bytes: new Uint8Array([97]),
+        }),
+      () => service.downloadWorkspaceFile('invalid-workspace', 'file'),
+      () =>
+        service.deleteWorkspaceFile('invalid-workspace', {
+          requestId,
+          fileId: 'file',
+        }),
+      () =>
+        service.importWorkspaceDmArtifact('invalid-workspace', {
+          requestId,
+          agentId: uuidv7(),
+          artifactId: 'artifact',
+        }),
+      () => service.listWorkspaceWorkFiles('invalid-workspace', 'work'),
+    ]
+    for (const call of calls) {
+      await expect(call()).rejects.toThrow('workspaceId must be a lowercase UUID v7')
+    }
+  })
+
   it('reports committed curator changes by Japan day without exposing memory contents', async () => {
     const at = Date.parse('2026-01-01T15:00:00Z')
     const change = (action: string, now: number, actor = 'memory-agent') =>

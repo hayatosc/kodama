@@ -35,6 +35,14 @@ import type {
   WorkspaceStopState,
   WorkspaceTurnRecord,
 } from './agent/workspace/types.ts'
+import type {
+  WorkspaceDmImportRequest,
+  WorkspaceFileDeleteRequest,
+  WorkspaceFileDownload,
+  WorkspaceFileListQuery,
+  WorkspaceFileUploadRequest,
+  WorkspaceFileView,
+} from './protocol.ts'
 
 const DEDICATED_AGENTS: ReadonlyMap<string, typeof Agent> = new Map([
   [MEMORY_AGENT_NAME, MemoryAgent],
@@ -500,6 +508,47 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   workspaceCurationAllowed(request: { scope: string; from: number; to: number }): Promise<boolean> {
     return this.#requireWorkspace().workspaceCurationAllowed(request)
+  }
+
+  workspaceFiles(query: WorkspaceFileListQuery = {}): Promise<WorkspaceFileView[]> {
+    return this.#requireWorkspace().workspaceFiles(query)
+  }
+
+  workspaceUploadFile(request: WorkspaceFileUploadRequest): Promise<WorkspaceFileView> {
+    return this.#requireWorkspace().workspaceUploadFile(request)
+  }
+
+  workspaceDownloadFile(fileId: string): Promise<WorkspaceFileDownload> {
+    return this.#requireWorkspace().workspaceDownloadFile(fileId)
+  }
+
+  workspaceDeleteFile(request: WorkspaceFileDeleteRequest): Promise<void> {
+    return this.#requireWorkspace().workspaceDeleteFile(request)
+  }
+
+  workspaceImportDmArtifact(request: WorkspaceDmImportRequest): Promise<WorkspaceFileView> {
+    return this.#requireWorkspace().workspaceImportDmArtifact(request)
+  }
+
+  workspaceSaveWorkArtifact(input: {
+    workId: string
+    sourceMessageId: string
+    authorAgentId: string
+    memberGeneration: number
+    artifactId: string
+    filename: string
+    mediaType: string
+    bytes: Uint8Array
+  }): Promise<WorkspaceFileView> {
+    return this.#requireWorkspace().workspaceSaveWorkArtifact(input)
+  }
+
+  workspaceWorkFiles(workId: string): Promise<WorkspaceFileView[]> {
+    return this.#requireWorkspace().workspaceWorkFiles(workId)
+  }
+
+  workspaceResolveWorkInputs(fileIds: readonly string[]): Promise<WorkspaceFileView[]> {
+    return this.#requireWorkspace().workspaceResolveWorkInputs(fileIds)
   }
 
   workspacePublishWorkReport(input: WorkspaceWorkReportInput): Promise<WorkspaceWorkReportResult> {

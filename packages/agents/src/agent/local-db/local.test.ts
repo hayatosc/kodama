@@ -114,7 +114,7 @@ describe('local Durable Object SQLite migrations', () => {
           .exec<{ name: string }>(
             `SELECT name FROM sqlite_schema
              WHERE type = 'table'
-               AND (name LIKE 'kodama_%' OR name = 'workspace_work_links')
+               AND (name LIKE 'kodama_%' OR name LIKE 'workspace_%')
              ORDER BY name`,
           )
           .toArray()
@@ -142,5 +142,50 @@ describe('local Durable Object SQLite migrations', () => {
       ]),
     )
     expect(result.actualColumns).toEqual(expected)
+  })
+})
+
+describe('workspace files repository columns', () => {
+  it('round-trips every metadata column and cleanup bounds', async () => {
+    const {
+      insertWorkspaceFile,
+      getWorkspaceFile,
+      getWorkspaceFileByRequest,
+      listWorkspaceFiles,
+      setWorkspaceFileState,
+      workspaceFileCleanupBounds,
+    } = await import('./workspace-files.repository.ts')
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      const now = Date.now()
+      const record = {
+        fileId: 'file-1',
+        workspaceId: 'ws-1',
+        requestId: 'req-1',
+        sourceKind: 'work' as const,
+        payloadHash: 'hash-1',
+        authorAgentId: 'agent-1',
+        sourceWorkId: 'work-1',
+        sourceMessageId: 'msg-1',
+        filename: 'report.txt',
+        mediaType: 'text/plain',
+        size: 12,
+        storageKey: 'workspace-files/ws-1/file-1',
+        state: 'ready' as const,
+        everReady: true,
+        createdAt: now,
+        updatedAt: now,
+        expiresAt: now + 1000,
+      }
+      insertWorkspaceFile(local, record)
+      expect(getWorkspaceFile(local, 'ws-1', 'file-1')).toEqual(record)
+      expect(getWorkspaceFileByRequest(local, 'ws-1', 'work', 'req-1')).toEqual(record)
+      expect(listWorkspaceFiles(local, 'ws-1', now, 10)).toEqual([record])
+      setWorkspaceFileState(local, 'ws-1', 'file-1', 'deleted', now + 1)
+      expect(workspaceFileCleanupBounds(local)).toMatchObject({
+        readyAt: null,
+        deletedAt: now + 1000,
+      })
+    })
   })
 })

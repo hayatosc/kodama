@@ -1,3 +1,4 @@
+import { workspaceObjectName } from './lib/workspace-object-name.ts'
 import * as v from 'valibot'
 import { safeFailure } from './lib/errors.ts'
 import { DAILY_MAINTENANCE_CRON, type ArtifactMetadata, type ArtifactUpload } from './contracts.ts'
@@ -53,6 +54,12 @@ import type {
   WorkspaceMemorySourceOpenResult,
   WorkStartRequest,
   WorkspaceWorkSummary,
+  WorkspaceFileListQuery,
+  WorkspaceFileUploadRequest,
+  WorkspaceFileDeleteRequest,
+  WorkspaceDmImportRequest,
+  WorkspaceFileView,
+  WorkspaceFileDownload,
   WorkProgressView,
   WorkView,
   WorkAnswerRequest,
@@ -164,6 +171,10 @@ import {
   SetWorkspaceMemberParticipationSchema,
   WorkspaceListFilterSchema,
   WorkspaceDiscoveryQuerySchema,
+  WorkspaceFileListQuerySchema,
+  WorkspaceFileUploadSchema,
+  WorkspaceFileDeleteSchema,
+  WorkspaceDmImportSchema,
   WorkspaceMarkReadSchema,
   WorkspaceRetrySchema,
   WorkspaceSendSchema,
@@ -608,6 +619,56 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async getWorkspace(workspaceId: string): Promise<WorkspaceView> {
     return workspaceFlows.getWorkspace(this.#call(), parseWorkspaceId(workspaceId))
+  }
+
+  async listWorkspaceFiles(
+    workspaceId: string,
+    query: WorkspaceFileListQuery = {},
+  ): Promise<WorkspaceFileView[]> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceFiles(parseInput(WorkspaceFileListQuerySchema, query))
+  }
+
+  async listWorkspaceWorkFiles(workspaceId: string, workId: string): Promise<WorkspaceFileView[]> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceWorkFiles(parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId))
+  }
+
+  async uploadWorkspaceFile(
+    workspaceId: string,
+    request: WorkspaceFileUploadRequest,
+  ): Promise<WorkspaceFileView> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceUploadFile(parseInput(WorkspaceFileUploadSchema, request))
+  }
+
+  async downloadWorkspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileDownload> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceDownloadFile(
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), fileId),
+    )
+  }
+
+  async deleteWorkspaceFile(
+    workspaceId: string,
+    request: WorkspaceFileDeleteRequest,
+  ): Promise<void> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceDeleteFile(parseInput(WorkspaceFileDeleteSchema, request))
+  }
+
+  async importWorkspaceDmArtifact(
+    workspaceId: string,
+    request: WorkspaceDmImportRequest,
+  ): Promise<WorkspaceFileView> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceImportDmArtifact(parseInput(WorkspaceDmImportSchema, request))
   }
 
   async discoverWorkspaces(query: WorkspaceDiscoveryQuery = {}): Promise<WorkspaceDiscoveryPage> {

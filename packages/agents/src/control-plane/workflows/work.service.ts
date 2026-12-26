@@ -52,12 +52,12 @@ function startExisting(call: ManagementCall, assigneeAgentId: string, workId: st
 }
 
 export async function startWork(call: ManagementCall, input: WorkStartRequest): Promise<WorkView> {
-  if ((input.inputIds?.length ?? 0) > 0) throw new TypeError('work_inputs_unavailable')
   const allowedTools =
     input.allowedTools === undefined ? undefined : [...new Set(input.allowedTools)].sort()
   if (allowedTools?.some((tool) => !WORK_ALLOWED_TOOLS.has(tool))) {
     throw new TypeError('work_tool_forbidden')
   }
+  const inputIds = [...new Set(input.inputIds ?? [])]
   const workspace = await findWorkspaceById(call.db, input.workspaceId)
   const assignee = await findAgentById(call.db, input.assigneeAgentId)
   if (workspace === undefined || workspace.status !== 'active') {
@@ -89,6 +89,18 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
     }
     if (existing.status === 'failed') return existing
     return startExisting(call, input.assigneeAgentId, existing.workId)
+  }
+  if (inputIds.length > 0) {
+    try {
+      await call.env.AGENTS.getByName(
+        workspaceObjectName(input.workspaceId),
+      ).workspaceResolveWorkInputs(inputIds)
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('workspace_file_unavailable')) {
+        throw new TypeError('work_inputs_unavailable')
+      }
+      throw error
+    }
   }
   const workId = uuidv7(call.now)
   const created = await insertWork(call.db, {
