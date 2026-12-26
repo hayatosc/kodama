@@ -1,6 +1,7 @@
 import type { Models } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
+import { resumeMemberWorkspaceExtraction } from '../../agent/workspace/directory.ts'
 import { requireProviderCredential } from '../../credentials/validation.ts'
 import type { AgentEnv } from '../../env.ts'
 import { errorText, isConstraintError, safeFailure } from '../../lib/errors.ts'
@@ -42,7 +43,6 @@ import {
 } from '../registry.repository.ts'
 import { agentRow, listAgentRows, resolveAgentRef, summaryOf } from '../registry.service.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
-import { listWorkspaceDirectory } from '../workspace.repository.ts'
 import { syncObject } from './lifecycle.service.ts'
 import {
   reportApplied,
@@ -396,17 +396,20 @@ async function writeVersion(
       previous.memoryPolicy?.extract === false &&
       settings.memoryPolicy.extract
     ) {
-      const rooms = await listWorkspaceDirectory(call.db, {
-        memberAgentId: agentId,
-        status: 'active',
-      })
-      await Promise.all(
-        rooms
-          .filter((room) => room.status === 'active')
-          .map((room) =>
-            call.env.AGENTS.getByName(room.objectName).resumeWorkspaceExtraction(agentId),
-          ),
-      )
+      try {
+        await resumeMemberWorkspaceExtraction(call.env, agentId)
+      } catch (error) {
+        console.warn('Workspace extraction wake failed', agentId, safeFailure(error))
+        try {
+          await call.env.AGENTS.getByName(row.objectName).deferWorkspaceExtraction()
+        } catch (retryError) {
+          console.error(
+            'Scheduling workspace extraction retry failed',
+            agentId,
+            safeFailure(retryError),
+          )
+        }
+      }
     }
     return { version, apply }
   }
