@@ -346,22 +346,18 @@ describe('independent work runtime', () => {
       currentVersion: current,
       appliedVersion: current,
     })
-    const bodies: string[] = []
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
-      return textResponse('完了しました')
+    const offset = bodies.length
+    await exports.default.retryWork(workspace.workspaceId, work.workId, {
+      requestId: 'retry-unapplied-config',
     })
-    try {
-      await exports.default.retryWork(workspace.workspaceId, work.workId, {
-        requestId: 'retry-unapplied-config',
+    await expect
+      .poll(() => bodies.slice(offset).find((body) => body.includes('Work: 未適用')), {
+        timeout: 15_000,
       })
-      await expect.poll(() => bodies.length, { timeout: 15_000 }).toBeGreaterThan(0)
-      expect(bodies[0]).toContain('Work: 未適用')
-      expect(bodies[0]).toContain('開始しないでください')
-      expect(bodies[0]).toContain('Context (selected by operator):')
-    } finally {
-      fetchSpy.mockRestore()
-    }
+      .toBeDefined()
+    const body = bodies.slice(offset).find((item) => item.includes('Work: 未適用'))
+    expect(body).toContain('開始しないでください')
+    expect(body).toContain('Context (selected by operator):')
   })
 
   it('tracks independent usage cursors for two work rooms and the agent DM', async () => {
