@@ -597,7 +597,7 @@ export type WorkspaceStreamEvent =
   | { type: 'route'; workspaceId: string; messageId: string; active: boolean }
   | { type: 'read'; workspaceId: string; readPosition: number }
   | { type: 'work'; workspaceId: string; workId: string; revision: number }
-  | { type: 'files'; workspaceId: string; revision: number; sourceWorkIds: string[] }
+  | { type: 'files'; workspaceId: string; revision: number; sourceWorkIds?: string[] }
 
 export interface AgentPresetSummary {
   id: string
