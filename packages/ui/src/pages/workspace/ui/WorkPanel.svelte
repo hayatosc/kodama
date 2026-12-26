@@ -303,6 +303,7 @@
           error =
             '選択したファイルは削除または期限切れのため利用できません。ファイルを選び直してください'
           confirmStart = false
+          startScheduledAt = undefined
         } else {
           error = '依頼に使用したファイルが削除または期限切れのため、再試行できません'
         }
@@ -342,7 +343,10 @@
           ),
       )
     ) {
-      error = '選択したファイルは期限切れか削除されたため利用できません'
+      error =
+        '選択したファイルは期限切れか削除されたため利用できません。初回実行までに期限切れになるファイルは添付できません'
+      confirmStart = false
+      startScheduledAt = undefined
       return
     }
     const everySeconds = startEveryMinutes * 60
@@ -1252,6 +1256,9 @@
               ? ''
               : `（${new Date(startScheduledAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`}
             、上限 {startMaxExecutions} 回）
+          </p>
+          <p class="text-xs text-muted-foreground">
+            初回実行までに期限切れになるファイルは添付できません。
           </p>
         {/if}
         {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
