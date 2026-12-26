@@ -6,6 +6,7 @@
     closeDialog,
     closeOnBackdrop,
     containTab,
+    leavesTextField,
     supportsTopLayerExit,
   } from '#shared/lib/top-layer.js'
   import { cn, variants, type WithElementRef } from '#shared/lib/utils.js'
@@ -99,7 +100,13 @@
       }
       requestClose(event)
     }
-    const onKeydown = (event: KeyboardEvent): void => containTab(element, event)
+    const onKeydown = (event: KeyboardEvent): void => {
+      containTab(element, event)
+      if (closedby === 'none' || event.keyCode === 229 || !leavesTextField(event)) return
+      if (element.querySelector(':popover-open')) return
+      event.preventDefault()
+      requestClose(event)
+    }
     const stopCommand = on(element, 'command', onCommand)
     const stopCancel = on(element, 'cancel', onCancel)
     const stopKeydown = on(element, 'keydown', onKeydown)

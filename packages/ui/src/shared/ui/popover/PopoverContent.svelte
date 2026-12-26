@@ -1,6 +1,6 @@
 <script lang="ts">
   import { anchoredBase, topLayerFadeScale } from '#shared/lib/styles.js'
-  import { placeWithoutAnchor } from '#shared/lib/top-layer.js'
+  import { leavesTextField, placeWithoutAnchor } from '#shared/lib/top-layer.js'
   import { variants, type WithElementRef } from '#shared/lib/utils.js'
   import { getPopoverState } from './context.js'
   import type { Attachment } from 'svelte/attachments'
@@ -11,6 +11,7 @@
     class: className,
     align = 'start',
     ontoggle: onToggleProp,
+    onkeydown: onKeydownProp,
     children,
     ...restProps
   }: WithElementRef<Omit<HTMLAttributes<HTMLDivElement>, 'id' | 'popover'>> & {
@@ -50,6 +51,13 @@
     if (focusInside) popover.trigger?.focus()
   }
 
+  function onkeydown(event: KeyboardEvent & { currentTarget: HTMLDivElement }): void {
+    onKeydownProp?.(event)
+    if (event.keyCode === 229 || !leavesTextField(event)) return
+    event.preventDefault()
+    event.currentTarget.hidePopover()
+  }
+
   function ontoggle(event: ToggleEvent & { currentTarget: HTMLDivElement }): void {
     popover.open = event.newState === 'open'
     if (!popover.open) {
@@ -71,6 +79,7 @@
   style:position-anchor={`--${popover.id}`}
   class={popoverVariants({ align, class: className })}
   {ontoggle}
+  {onkeydown}
   {@attach followOpen}
   {...restProps}
 >

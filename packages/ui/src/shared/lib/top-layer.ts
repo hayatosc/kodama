@@ -75,6 +75,16 @@ export function closeOnBackdrop(
   }
 }
 
+/** Safari 18 leaves dialogs and popovers open on Escape while a text field inside them has focus. */
+export function leavesTextField(event: KeyboardEvent): boolean {
+  return (
+    event.key === 'Escape' &&
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+  )
+}
+
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -115,6 +125,7 @@ export function placePopoverAt(
   limits = popoverLimits(popover),
 ): void {
   popover.style.left = `${Math.max(limits.left, Math.min(x, limits.right))}px`
+  popover.style.bottom = 'auto'
   popover.style.top = `${Math.max(limits.top, Math.min(y, limits.bottom))}px`
 }
 
@@ -148,19 +159,17 @@ export function placeByTrigger(
       return
     }
   }
-  const top =
-    placement === 'above-center'
-      ? fitsAbove || !fitsBelow
-        ? above
-        : below
-      : fitsBelow || !fitsAbove
-        ? below
-        : above
+  const opensAbove =
+    placement === 'above-center' ? fitsAbove || !fitsBelow : !fitsBelow && fitsAbove
   const left =
     placement === 'below-start'
       ? anchor.left
       : placement === 'below-end'
         ? anchor.right - popover.offsetWidth
         : anchor.left + (anchor.width - popover.offsetWidth) / 2
-  placePopoverAt(popover, left, top, limits)
+  placePopoverAt(popover, left, opensAbove ? above : below, limits)
+  if (opensAbove && fitsAbove) {
+    popover.style.top = 'auto'
+    popover.style.bottom = `${innerHeight - anchor.top + gap}px`
+  }
 }

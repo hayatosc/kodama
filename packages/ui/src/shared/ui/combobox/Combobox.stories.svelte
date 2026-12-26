@@ -1,6 +1,9 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
+  import { expect, userEvent, waitFor } from 'storybook/test'
   import { regions } from '#testing/prefectures.js'
+  import * as Dialog from '../dialog/index.js'
+  import { Input } from '../input/index.js'
   import Combobox from './Combobox.svelte'
   import type { ComboboxOption } from './options.js'
 
@@ -92,3 +95,30 @@
     docs: { description: { story: 'A disabled trigger does not open, at 40% opacity.' } },
   }}
 />
+
+<Story
+  name="Escape closes one layer at a time"
+  asChild
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: '設定を開く' }))
+    const dialog = await canvas.findByRole('dialog', { name: '設定' })
+    await userEvent.click(canvas.getByRole('button', { name: /^モデル / }))
+    const search = await canvas.findByPlaceholderText('検索')
+    await waitFor(() => expect(search).toHaveFocus())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(search).not.toBeVisible())
+    await expect(dialog).toBeVisible()
+    await userEvent.click(canvas.getByRole('textbox', { name: '名前' }))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(dialog).not.toBeVisible())
+  }}
+>
+  <Dialog.Root>
+    <Dialog.Trigger>設定を開く</Dialog.Trigger>
+    <Dialog.Content>
+      <Dialog.Title>設定</Dialog.Title>
+      <Input aria-label="名前" />
+      <Combobox label="モデル" options={models} bind:value={model} />
+    </Dialog.Content>
+  </Dialog.Root>
+</Story>
