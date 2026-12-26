@@ -280,7 +280,7 @@ export async function reassignMainAgent(
   call: ManagementCall,
   request: { agentId: string; expectedAgentId?: string; expectedGeneration: number },
 ) {
-  const result = await setMainAgent(call.db, request, call.now)
+  const result = await setMainAgent(call.db, request, call.now, call.source)
   if (result.status === 'conflict') {
     throw new TypeError('main_agent_conflict: main agent changed')
   }

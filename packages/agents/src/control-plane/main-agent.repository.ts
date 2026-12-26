@@ -1,6 +1,7 @@
 import type { ManagementDb } from './db.ts'
 import type { MainAgentState } from '../protocol.ts'
-import { prepareQuery } from '../lib/reylo.ts'
+import { prepareQuery, runBatch } from '../lib/reylo.ts'
+import type { AuditEntry } from './audit.repository.ts'
 import { auditByOpId } from './audit.service.ts'
 import { queries } from './queries/index.ts'
 import { findAgentById } from './registry.repository.ts'
@@ -73,10 +74,31 @@ export function insertMainAgentIfAbsentStatement(
   return prepareQuery(db, queries.insertMainAgentIfAbsent, { agentId, updatedAt })
 }
 
+function mainAgentAuditStatement(
+  db: ManagementDb,
+  change: { agentId: string; previousAgentId?: string; generation: number },
+  source: AuditEntry['source'],
+  now: number,
+): D1PreparedStatement {
+  // The generation makes the operation unique; a write that lost the race records nothing.
+  return prepareQuery(db, queries.insertMainAgentAudit, {
+    opId: `agent.main:${change.agentId}:${change.generation}`,
+    at: now,
+    source,
+    agentId: change.agentId,
+    generation: change.generation,
+    detailJson: JSON.stringify({
+      previousAgentId: change.previousAgentId,
+      generation: change.generation,
+    }),
+  })
+}
+
 export async function setMainAgent(
   db: ManagementDb,
   request: { agentId: string; expectedAgentId?: string; expectedGeneration: number },
   now: number,
+  source: AuditEntry['source'] = 'operator',
 ): Promise<MainAgentState & { status: 'applied' | 'conflict' }> {
   await ensureMainAgent(db, now)
   const current = await mainAgentRow(db)
@@ -84,18 +106,15 @@ export async function setMainAgent(
     if (request.expectedGeneration !== 0) {
       return { status: 'conflict', generation: 0 }
     }
-    const inserted = await queries.insertMainAgentInitial.run(db, {
-      agentId: request.agentId,
-      updatedAt: now,
-    })
-    const row = inserted ?? undefined
-    if (row === undefined) return { status: 'conflict', generation: 0 }
-    return {
-      status: 'applied',
-      agentId: row.agentId,
-      generation: row.generation,
-      updatedAt: row.updatedAt,
-    }
+    const [inserted] = await runBatch(db, [
+      prepareQuery(db, queries.insertMainAgentInitial, {
+        agentId: request.agentId,
+        updatedAt: now,
+      }),
+      mainAgentAuditStatement(db, { agentId: request.agentId, generation: 1 }, source, now),
+    ])
+    if (!inserted?.results.length) return { status: 'conflict', generation: 0 }
+    return { status: 'applied', agentId: request.agentId, generation: 1, updatedAt: now }
   }
   if (
     request.expectedGeneration !== current.generation ||
@@ -103,20 +122,23 @@ export async function setMainAgent(
   ) {
     return { status: 'conflict', ...(await mainAgentState(db, now)) }
   }
-  const updated = await queries.updateMainAgent.run(db, {
-    agentId: request.agentId,
-    updatedAt: now,
-    expectedAgentId: current.agentId,
-    expectedGeneration: current.generation,
-  })
-  const row = updated ?? undefined
-  if (row === undefined) {
+  const generation = current.generation + 1
+  const [updated] = await runBatch(db, [
+    prepareQuery(db, queries.updateMainAgent, {
+      agentId: request.agentId,
+      updatedAt: now,
+      expectedAgentId: current.agentId,
+      expectedGeneration: current.generation,
+    }),
+    mainAgentAuditStatement(
+      db,
+      { agentId: request.agentId, previousAgentId: current.agentId, generation },
+      source,
+      now,
+    ),
+  ])
+  if (!updated?.results.length) {
     return { status: 'conflict', ...(await mainAgentState(db, now)) }
   }
-  return {
-    status: 'applied',
-    agentId: row.agentId,
-    generation: row.generation,
-    updatedAt: row.updatedAt,
-  }
+  return { status: 'applied', agentId: request.agentId, generation, updatedAt: now }
 }

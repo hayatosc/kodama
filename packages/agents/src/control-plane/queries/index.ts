@@ -3,6 +3,7 @@ import getMainAgentPermission from './get_main_agent_permission.sql'
 import insertMainAgentIfAbsent from './insert_main_agent_if_absent.sql'
 import updateMainAgent from './update_main_agent.sql'
 import insertMainAgentInitial from './insert_main_agent_initial.sql'
+import insertMainAgentAudit from './insert_main_agent_audit.sql'
 import listCurrentConfigVersionsByAgentIds from './list_current_config_versions_by_agent_ids.sql'
 import deleteAgentWriteFence from './delete_agent_write_fence.sql'
 import deleteConsistencyCursor from './delete_consistency_cursor.sql'
@@ -178,4 +179,5 @@ export const queries = {
   insertMainAgentIfAbsent,
   updateMainAgent,
   insertMainAgentInitial,
+  insertMainAgentAudit,
 } as const
