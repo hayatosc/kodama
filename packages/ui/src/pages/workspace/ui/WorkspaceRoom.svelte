@@ -87,7 +87,6 @@
   let editInstructions = $state('')
   let saving = $state(false)
   const pendingParticipation = new SvelteSet<string>()
-  const participationQueues = new SvelteMap<string, Promise<void>>()
   let scrollBox: HTMLDivElement | null = $state(null)
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
@@ -330,7 +329,7 @@
     const replyToMessageId = replyTarget?.messageId
     const routeEpoch = room.snapshotEpoch
     const membershipBefore = room.membershipEpoch
-    const pendingQueues = [...participationQueues.values()]
+    const pendingQueues = room.participationSaves(id)
     const needsRegistry = sendEveryone || mentions.length > 0 || replyTarget?.actor.kind === 'agent'
     sending = true
     try {
@@ -619,56 +618,48 @@
     participation: 'proactive' | 'normal' | 'quiet' | 'mentioned',
   ): Promise<void> {
     const id = workspaceId
-    const previous = participationQueues.get(agentId) ?? Promise.resolve()
-    const task = previous
-      .catch(() => undefined)
-      .then(async () => {
-        // The room may have changed while an earlier save was pending.
-        const shown = room.workspace?.workspaceId === id ? room.workspace : undefined
-        const before = shown?.members.find((member) => member.agentId === agentId)?.participation
-        if (shown !== undefined) {
-          if (before === undefined || before === participation) return
+    return room.queueParticipationSave(id, agentId, async () => {
+      // The room may have changed while an earlier save was pending.
+      const shown = room.workspace?.workspaceId === id ? room.workspace : undefined
+      const before = shown?.members.find((member) => member.agentId === agentId)?.participation
+      if (shown !== undefined) {
+        if (before === undefined || before === participation) return
+        room.setWorkspace({
+          ...shown,
+          members: shown.members.map((member) =>
+            member.agentId === agentId ? { ...member, participation } : member,
+          ),
+        })
+      }
+      pendingParticipation.add(agentId)
+      try {
+        await setWorkspaceMemberParticipation({
+          workspaceId: id,
+          requestId: crypto.randomUUID(),
+          agentId,
+          participation,
+        })
+        onupdated?.()
+      } catch (error) {
+        const current = room.workspace
+        if (before !== undefined && current?.workspaceId === id) {
           room.setWorkspace({
-            ...shown,
-            members: shown.members.map((member) =>
-              member.agentId === agentId ? { ...member, participation } : member,
+            ...current,
+            members: current.members.map((member) =>
+              member.agentId === agentId && member.participation === participation
+                ? { ...member, participation: before }
+                : member,
             ),
           })
         }
-        pendingParticipation.add(agentId)
-        try {
-          await setWorkspaceMemberParticipation({
-            workspaceId: id,
-            requestId: crypto.randomUUID(),
-            agentId,
-            participation,
-          })
-          onupdated?.()
-        } catch (error) {
-          const current = room.workspace
-          if (before !== undefined && current?.workspaceId === id) {
-            room.setWorkspace({
-              ...current,
-              members: current.members.map((member) =>
-                member.agentId === agentId && member.participation === participation
-                  ? { ...member, participation: before }
-                  : member,
-              ),
-            })
-          }
-          toast('参加スタイルを変更できませんでした', {
-            description: formatFailureReason(error),
-            variant: 'destructive',
-          })
-        } finally {
-          pendingParticipation.delete(agentId)
-        }
-      })
-    participationQueues.set(agentId, task)
-    void task.finally(() => {
-      if (participationQueues.get(agentId) === task) participationQueues.delete(agentId)
+        toast('参加スタイルを変更できませんでした', {
+          description: formatFailureReason(error),
+          variant: 'destructive',
+        })
+      } finally {
+        pendingParticipation.delete(agentId)
+      }
     })
-    return task
   }
 
   function removeMember(agentId: string): void {

@@ -1228,4 +1228,27 @@ describe('workspace room state', () => {
     expect(room.routingMessageIds).toEqual([])
     expect(room.turns.map((turn) => turn.turnId)).toEqual(['old-done'])
   })
+
+  test('keeps participation saves in order after another room was opened', async () => {
+    const room = loadedRoom()
+    const first = Promise.withResolvers<void>()
+    const order: string[] = []
+    const older = room.queueParticipationSave(workspaceId, agentId, async () => {
+      await first.promise
+      order.push('older')
+      throw new Error('offline')
+    })
+    room.select('019abf00-0000-7000-8000-000000000099')
+    room.select(workspaceId)
+    const newer = room.queueParticipationSave(workspaceId, agentId, async () => {
+      order.push('newer')
+    })
+    expect(room.participationSaves(workspaceId)).toHaveLength(1)
+    expect(room.participationSaves('019abf00-0000-7000-8000-000000000099')).toEqual([])
+    first.resolve()
+    await expect(older).rejects.toThrow('offline')
+    await newer
+    expect(order).toEqual(['older', 'newer'])
+    await vi.waitFor(() => expect(room.participationSaves(workspaceId)).toEqual([]))
+  })
 })
