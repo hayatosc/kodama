@@ -240,3 +240,12 @@ export async function currentSettingsByAgentIds(
   })
   return new Map(rows.map((row) => [row.agentId, row.settingsJson]))
 }
+
+export async function listRegistryAgentsByIds(
+  db: ManagementDb,
+  agentIds: readonly string[],
+): Promise<AgentRow[]> {
+  if (agentIds.length === 0) return []
+  const rows = await queries.listAgentsByIds.run(db, { agentIdsJson: JSON.stringify(agentIds) })
+  return rows.map(parseAgentRow)
+}

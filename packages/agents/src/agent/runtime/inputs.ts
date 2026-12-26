@@ -5,13 +5,23 @@ import { attachedInput } from '../../attachments.ts'
 
 export function operatorInput(
   entry: EntryRecord,
-): { content: string; createdAt: number } | undefined {
+): { content: string; createdAt: number; requestId?: string } | undefined {
   if (entry.kind !== 'kodama.operator-message' || entry.model?.length !== 1) return undefined
   const message = entry.model[0]
   if (message?.role !== 'user' || !Number.isFinite(message.timestamp)) return undefined
   const content =
     typeof message.content === 'string' ? message.content : attachedInput(message.content)?.text
-  return content === undefined ? undefined : { content, createdAt: message.timestamp }
+  const data = entry.data
+  const requestId =
+    typeof data === 'object' &&
+    data !== null &&
+    'requestId' in data &&
+    typeof data.requestId === 'string'
+      ? data.requestId
+      : undefined
+  return content === undefined
+    ? undefined
+    : { content, createdAt: message.timestamp, ...(requestId === undefined ? {} : { requestId }) }
 }
 
 export async function currentRunInputs(

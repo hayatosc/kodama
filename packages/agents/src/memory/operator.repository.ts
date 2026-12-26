@@ -89,7 +89,7 @@ export async function listWorkspaceMemoryViews(
   }
 }
 
-function workspaceMemoryViewOf(
+export function workspaceMemoryViewOf(
   record: MemoryRecord,
   memberIds: readonly string[],
   workspaceStatus: string,

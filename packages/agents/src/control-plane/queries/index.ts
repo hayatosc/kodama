@@ -18,6 +18,8 @@ import getWorkspaceByCreateRequestId from './get_workspace_by_create_request_id.
 import getWorkspaceById from './get_workspace_by_id.sql'
 import insertWorkspace from './insert_workspace.sql'
 import listWorkspaces from './list_workspaces.sql'
+import listWorkspacesPage from './list_workspaces_page.sql'
+import listAgentsByIds from './list_agents_by_ids.sql'
 import upsertWorkspaceProjection from './upsert_workspace_projection.sql'
 import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
 import getAgentById from './get_agent_by_id.sql'
@@ -57,6 +59,7 @@ import listAgentsForReconcileWrap from './list_agents_for_reconcile_wrap.sql'
 import listAgentsUnstopped from './list_agents_unstopped.sql'
 import listAgentsWrap from './list_agents_wrap.sql'
 import listAudit from './list_audit.sql'
+import listConfigToolsHistory from './list_config_tools_history.sql'
 import listInheritedReadAsks from './list_inherited_read_asks.sql'
 import listConfigVersions from './list_config_versions.sql'
 import listConsistencyCoverage from './list_consistency_coverage.sql'
@@ -104,6 +107,8 @@ export const queries = {
   getWorkspaceById,
   insertWorkspace,
   listWorkspaces,
+  listWorkspacesPage,
+  listAgentsByIds,
   upsertWorkspaceProjection,
   deletePurgeUsageIngestion,
   getAgentById,
@@ -143,6 +148,7 @@ export const queries = {
   listAgentsUnstopped,
   listAgentsWrap,
   listAudit,
+  listConfigToolsHistory,
   listInheritedReadAsks,
   listConfigVersions,
   listConsistencyCoverage,

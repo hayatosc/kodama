@@ -2,18 +2,74 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, vi } from 'vite-plus/test'
 import { isAgentSendEvent } from '../events.ts'
-import { requestBody, toolCallResponse, toolOutputs } from './model.ts'
+import { isRecord } from '../lib/record.ts'
+import { requestBody, toolCallResponse, type ToolCall } from './model.ts'
+
+function itemText(item: unknown): string {
+  if (!isRecord(item)) return ''
+  const parts: string[] = []
+  const collect = (value: unknown): void => {
+    if (typeof value === 'string') parts.push(value)
+    else if (Array.isArray(value)) for (const entry of value) collect(entry)
+    else if (isRecord(value)) {
+      if (typeof value.text === 'string') parts.push(value.text)
+      if (value.content !== undefined) collect(value.content)
+    }
+  }
+  collect(item.content)
+  return parts.join('')
+}
+
+function markerPosition(
+  body: string,
+  marker: string,
+): { index: number; outputs: string[] } | undefined {
+  const parsed: unknown = JSON.parse(body)
+  if (!isRecord(parsed) || !Array.isArray(parsed.input)) return undefined
+  let index = -1
+  for (let position = 0; position < parsed.input.length; position++) {
+    const item = parsed.input[position]
+    if (isRecord(item) && item.role === 'user' && itemText(item).includes(marker)) index = position
+  }
+  if (index < 0) return undefined
+  const outputs: string[] = []
+  for (const item of parsed.input.slice(index + 1)) {
+    if (!isRecord(item) || item.type !== 'function_call_output' || !('output' in item)) continue
+    outputs.push(typeof item.output === 'string' ? item.output : JSON.stringify(item.output))
+  }
+  return { index, outputs }
+}
+
+export function mockToolCall(marker: string, call: ToolCall): void {
+  const previous = vi.mocked(fetch).getMockImplementation()
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const body = requestBody(init)
+    const position = markerPosition(body, marker)
+    if (position !== undefined && position.outputs.length === 0) return toolCallResponse(call)
+    return previous ? previous(input, init) : modelResponse()
+  })
+}
+
+export function toolOutputsFor(marker: string): string[] {
+  const calls = vi.mocked(fetch).mock.calls.filter((call) => requestBody(call[1]).includes(marker))
+  for (const call of calls.toReversed()) {
+    const position = markerPosition(requestBody(call[1]), marker)
+    if (position !== undefined && position.outputs.length > 0) return position.outputs
+  }
+  return []
+}
 
 export async function invokeTool(
   agentId: string,
   name: string,
   args: Record<string, unknown>,
 ): Promise<string> {
-  vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse({ name, arguments: args }))
   const requestId = crypto.randomUUID()
-  await exports.default.sendMessage(agentId, { requestId, content: `Call ${name}` })
+  const marker = `Call ${name} ${requestId}`
+  mockToolCall(marker, { name, arguments: args })
+  await exports.default.sendMessage(agentId, { requestId, content: marker })
   await waitForAnswer(agentId, requestId)
-  const result = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
+  const result = toolOutputsFor(marker).at(-1)
   if (result === undefined) throw new Error('Missing tool result')
   return result
 }
