@@ -283,7 +283,11 @@ async function executeShortReplyTool(
     const records = (
       await searchMemory(memoryDb(deps.env.MEMORY_DB), {
         query,
-        scopes: readableScopes(agentId, current.sharedSpaces, workspaceId),
+        scopes: readableScopes(
+          agentId,
+          settings.sharedSpaces.filter((space) => current.sharedSpaces.includes(space)),
+          workspaceId,
+        ),
         forAgent: agentId,
         now: Date.now(),
         limit: 20,
