@@ -1188,7 +1188,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         },
         row.startAt - 1,
       )
-      const next = row.nextDue ?? nextAfter(spec, now)
+      const queued =
+        row.nextDue === undefined
+          ? undefined
+          : getScheduleOccurrenceByDue(db, scheduleId, row.nextDue)
+      const next =
+        queued?.state === 'queued' && row.nextDue !== undefined ? row.nextDue : nextAfter(spec, now)
       if (next === undefined) throw new TypeError('work_schedule_exhausted')
       const fresh = getWorkSchedule(db, state.workspaceId, scheduleId)
       if (fresh === undefined) throw new TypeError('work_schedule_unavailable')

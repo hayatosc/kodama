@@ -6,7 +6,8 @@ import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { WorkspaceObject } from './object.ts'
 import { management, newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { isMemoryAgentRequest, requestBody, textResponse } from '../../testing/model.ts'
-import { getWork } from '../../control-plane/work.repository.ts'
+import { getWork, getWorkByRequest } from '../../control-plane/work.repository.ts'
+import { WorkObject } from '../work/object.ts'
 import { updateAgentVersions } from '../../testing/test-db.repository.ts'
 
 beforeAll(seedOnce)
@@ -411,22 +412,28 @@ describe('workspace work schedules', () => {
         startAt: Date.now() + 60_000,
         title: '一時停止回復作業',
       })
+      const dueAt = Date.now() - 1
       await runInDurableObject(stub, async (_instance, state) => {
         state.storage.sql.exec(
           'UPDATE workspace_work_schedules SET next_due = ? WHERE schedule_id = ?',
-          Date.now() - 1,
+          dueAt,
           pausedSchedule.scheduleId,
         )
       })
       let failures = 0
+      const originalStart: unknown = Object.getOwnPropertyDescriptor(
+        WorkObject.prototype,
+        'startWork',
+      )?.value
+      if (typeof originalStart !== 'function') throw new TypeError('startWork missing')
       const failSpy = vi
-        .spyOn(WorkspaceObject.prototype, 'workspaceLinkWork')
-        .mockImplementation(async function (this: WorkspaceObject, link) {
-          if (link.status === 'running' && link.title === '一時停止回復作業' && failures < 2) {
+        .spyOn(WorkObject.prototype, 'startWork')
+        .mockImplementation(async function (this: WorkObject, workId: string) {
+          if (failures < 2) {
             failures += 1
-            throw new Error('transient link failure')
+            throw new Error('transient start failure')
           }
-          return Reflect.apply(originalLink, this, [link])
+          return Reflect.apply(originalStart, this, [workId])
         })
       try {
         await runInDurableObject(stub, async (instance) => {
@@ -436,10 +443,9 @@ describe('workspace work schedules', () => {
       } finally {
         failSpy.mockRestore()
       }
-      const queuedWork = (await exports.default.listWorks(room.workspaceId)).find(
-        (work) => work.title === '一時停止回復作業',
-      )
-      expect(queuedWork).toBeDefined()
+      const requestId = `work-schedule-${pausedSchedule.scheduleId}-${dueAt}`
+      const queuedWork = await getWorkByRequest(management, room.workspaceId, requestId)
+      expect(queuedWork?.status).toBe('queued')
       const pausedQueued = await exports.default.controlWorkSchedule(
         room.workspaceId,
         pausedSchedule.scheduleId,
