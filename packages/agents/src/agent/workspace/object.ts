@@ -1053,19 +1053,21 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
     }
     if (sharedSpaces.size > 0) {
-      const settings = await this.#memberSettings(state.memberIds)
-      for (const agentId of state.memberIds) {
+      const subscribers = new Set(state.memberIds)
+      const agents = await listRegistryAgents(managementDb(this.env.MANAGEMENT_DB), {
+        kind: 'working',
+        status: 'active',
+      })
+      for (const agent of agents) subscribers.add(agent.agentId)
+      const settings = await this.#memberSettings([...subscribers])
+      for (const agentId of subscribers) {
         const spaces = settings.get(agentId)?.sharedSpaces ?? []
         if ([...sharedSpaces].some((space) => spaces.includes(space))) targets.add(agentId)
       }
     }
-    for (const agentId of targets) {
-      try {
-        await this.env.AGENTS.getByName(agentId).memoryChanged()
-      } catch {
-        continue
-      }
-    }
+    await Promise.allSettled(
+      [...targets].map((agentId) => this.env.AGENTS.getByName(agentId).memoryChanged()),
+    )
   }
 
   async updateWorkspace(input: UpdateWorkspaceInput): Promise<WorkspaceState> {

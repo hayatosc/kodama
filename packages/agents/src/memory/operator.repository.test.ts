@@ -1,5 +1,8 @@
 import { env, exports } from 'cloudflare:workers'
+import { runInDurableObject } from 'cloudflare:test'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { openLocalDb } from '../agent/local-db/local.ts'
+import { storedMemoryCopy } from '../agent/local-db/memory.repository.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { newAgentId, seedOnce, updateSettings } from '../testing/management.ts'
 import { memoryDb, parseScope } from './store/db.ts'
@@ -526,6 +529,58 @@ it('keeps the editor on consolidated records and shared memories visible without
     editedBy: 'operator',
     previousRecordId: consolidated,
   })
+})
+
+it('keeps personal overrides and refreshes subscribers outside the room after a shared correction', async () => {
+  const member = await newAgentId()
+  const outside = await newAgentId()
+  const workspace = await exports.default.createWorkspace({
+    requestId: 'operator-shared-correct-create',
+    name: 'Shared Correction Room',
+    memberIds: [member],
+  })
+  const db = memoryDb(env.MEMORY_DB)
+  const seed = async (scope: string, content: string, overrides?: string) => {
+    const result = await applyOperation(
+      db,
+      { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope(scope),
+          kind: 'instruction',
+          content,
+          origin: overrides === undefined ? 'shared' : 'extraction',
+          sourceAgentId: member,
+          observedAt: Date.now(),
+          ...(overrides === undefined ? {} : { overrides }),
+        },
+      },
+    )
+    if (result.status !== 'applied') throw new Error('seed failed')
+    return result.recordId
+  }
+  const shared = await seed('shared:global', 'Shared default before the correction.')
+  await seed(`agent:${member}`, 'My own rule instead of the shared default.', shared)
+  const prompt = (agentId: string) =>
+    runInDurableObject(env.AGENTS.getByName(agentId), async (_instance, state) =>
+      storedMemoryCopy(await openLocalDb(state.storage)),
+    )
+  for (const agentId of [member, outside]) await env.AGENTS.getByName(agentId).memoryChanged()
+  expect((await prompt(member))?.text).not.toContain('Shared default')
+  expect((await prompt(outside))?.text).toContain('Shared default before the correction.')
+  const corrected = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+    requestId: 'operator-shared-correct',
+    action: 'correct',
+    memoryId: shared,
+    revision: 1,
+    content: 'Shared default after the correction.',
+  })
+  expect(corrected.status).toBe('applied')
+  expect((await prompt(member))?.text).toContain('My own rule instead of the shared default.')
+  expect((await prompt(member))?.text).not.toContain('Shared default')
+  expect((await prompt(outside))?.text).toContain('Shared default after the correction.')
+  expect((await prompt(outside))?.text).not.toContain('before the correction')
 })
 
 it('replays a concurrent operator receipt race deterministically', async () => {
