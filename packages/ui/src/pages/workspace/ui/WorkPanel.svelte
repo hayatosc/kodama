@@ -734,7 +734,7 @@
             aria-label="追加の指示"
             placeholder="追加の指示や方針変更"
           />
-          <p class="text-[11px] text-muted-foreground">4000文字まで</p>
+          <p class="text-xs text-muted-foreground">4000文字まで</p>
           <div class="flex gap-2">
             <Button
               size="sm"
@@ -1044,7 +1044,7 @@
             maxlength={START_TITLE_MAX}
             aria-label="作業タイトル"
           />
-          <span class="text-[11px] text-muted-foreground">200文字まで</span>
+          <span class="text-xs text-muted-foreground">200文字まで</span>
         </label>
         <label class="flex flex-col gap-1 text-xs">
           文脈（任意）<Textarea
@@ -1053,7 +1053,7 @@
             maxlength={TEXT_MAX}
             aria-label="作業の文脈"
           />
-          <span class="text-[11px] text-muted-foreground">4000文字まで</span>
+          <span class="text-xs text-muted-foreground">4000文字まで</span>
         </label>
         <label class="flex items-center gap-2 text-xs">
           <input type="checkbox" bind:checked={startFilterTools} />
