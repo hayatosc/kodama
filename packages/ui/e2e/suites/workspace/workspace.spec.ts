@@ -684,6 +684,7 @@ test.describe.serial('Workspace acceptance', () => {
         await chooseRecipients(page, 'research')
         await page.getByRole('button', { name: '送信' }).click()
         await expect(sent).toHaveCount(1, { timeout: 60_000 })
+        await expect.poll(() => sends, { timeout: 15_000 }).toBe(1)
         gate.resolve()
         await expect.poll(() => saved, { timeout: 15_000 }).toBe(1)
         await waitIdle(page)
