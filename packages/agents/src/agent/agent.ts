@@ -58,6 +58,7 @@ import {
   readConfig,
 } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
+import type { AgentRow } from '../control-plane/db.ts'
 import { CALLING_STATUSES } from '../control-plane/lifecycle-rules.ts'
 import type { HeldStatus } from '../control-plane/lifecycle-rules.ts'
 import { findAgentByObjectName } from '../control-plane/registry.repository.ts'
@@ -257,6 +258,8 @@ export class Agent extends DurableObject<AgentEnv> {
   #purging = false
   #memoryChanged = false
   readonly #refusal: Refusal
+  #displayName: string | undefined
+  #openingMemory: Promise<void> | undefined
   readonly #credentials: ReturnType<typeof agentCredentialStore>
   readonly #refreshMemory = createMemoryRefresh(this.ctx.storage)
   readonly #web = createWebState()
@@ -285,7 +288,13 @@ export class Agent extends DurableObject<AgentEnv> {
       remove: (id) => this.deleteArtifact(id),
     })
     this.#refusal = anyRefusal(statusRefusal(ctx.storage))
-    this.#credentials = agentCredentialStore(env, () => this.#agentId())
+    this.#credentials = agentCredentialStore(
+      env,
+      () => this.#agentId(),
+      (agent) => {
+        this.#displayName = agent.displayName
+      },
+    )
     this.#local = openLocalDb(ctx.storage)
     this.#contacts = createContactCoordinator({
       env,
@@ -326,7 +335,9 @@ export class Agent extends DurableObject<AgentEnv> {
     this.#loginHost = undefined
     this.#harness = ctx.blockConcurrencyWhile(async () => {
       await this.#local
-      await this.#refuseIfPurged()
+      if (this.#agentId() !== MEMORY_AGENT_NAME)
+        this.#openingMemory = this.#refreshMemory(this.#workingMemory())
+      const row = await this.#refuseIfPurged()
       this.#mcpExtension = await mcpExtension(
         managementDb(this.env.MANAGEMENT_DB),
         await appliedSettings(this.ctx.storage),
@@ -334,15 +345,19 @@ export class Agent extends DurableObject<AgentEnv> {
         this.#permissions(),
       )
       const harness = await this.#openLocal()
-      await this.#prepareOpen(harness)
+      await this.#prepareOpen(harness, async () => row)
       await this.#refreshRecovery(harness)
       return harness
     })
   }
 
-  async #refuseIfPurged(): Promise<void> {
-    const row = await findAgentByObjectName(managementDb(this.env.MANAGEMENT_DB), this.#agentId())
-    if (row === undefined || (row.status !== 'deleted' && row.purgeState !== 'done')) return
+  #registryRow(): Promise<AgentRow | undefined> {
+    return findAgentByObjectName(managementDb(this.env.MANAGEMENT_DB), this.#agentId())
+  }
+
+  async #refuseIfPurged(): Promise<AgentRow | undefined> {
+    const row = await this.#registryRow()
+    if (row === undefined || (row.status !== 'deleted' && row.purgeState !== 'done')) return row
     this.#purging = true
     await this.ctx.storage.deleteAlarm()
     await this.ctx.storage.deleteAll()
@@ -386,11 +401,11 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
-  async #prepareOpen(harness: Harness): Promise<void> {
+  async #prepareOpen(harness: Harness, row = () => this.#registryRow()): Promise<void> {
     try {
       await pullIfBehind(this.#applyDeps(harness), {
         db: managementDb(this.env.MANAGEMENT_DB),
-        objectName: this.#agentId(),
+        row,
         parse: (value) => parseSettings(createAgentModels(), value),
       })
     } catch (error) {
@@ -507,6 +522,7 @@ export class Agent extends DurableObject<AgentEnv> {
       env: this.env,
       storage: this.ctx.storage,
       agentId: () => this.#agentId(),
+      displayName: async () => this.#displayName ?? (await this.#registryRow())?.displayName,
       local: () => this.#local,
       harness: () => this.#harness,
       serial: (operation) => this.#serial(operation),
@@ -533,7 +549,8 @@ export class Agent extends DurableObject<AgentEnv> {
 
   protected async prepare(_harness: Harness): Promise<void> {
     const local = await this.#local
-    await this.#refreshMemory(this.#workingMemory())
+    await (this.#openingMemory ?? this.#refreshMemory(this.#workingMemory()))
+    this.#openingMemory = undefined
     await rearmScheduling(local, this.ctx.storage)
     await rearmOutbox(local, this.ctx.storage)
     await rearmInbox(local, this.ctx.storage)

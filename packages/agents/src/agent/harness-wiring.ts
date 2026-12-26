@@ -165,6 +165,7 @@ export interface AgentHarnessDeps {
   env: AgentEnv
   storage: DurableObjectStorage
   agentId: () => string
+  displayName: () => Promise<string | undefined>
   local: () => Promise<LocalDb>
   harness: () => Promise<Harness>
   serial: <T>(operation: () => Promise<T>) => Promise<T>
@@ -201,12 +202,8 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         name: 'kodama-identity',
         sections: [
           section('identity', async () => {
-            const row = await agentRowByObjectName(
-              managementDb(deps.env.MANAGEMENT_DB),
-              deps.agentId(),
-            )
-            if (!row) return undefined
-            return `Your current name is "${row.displayName}".`
+            const name = await deps.displayName()
+            return name === undefined ? undefined : `Your current name is "${name}".`
           }),
           section('time-zone', async () => timezoneSection(deps.storage, devClockNowMs(deps.env))),
           section('settings', async () =>
