@@ -1986,6 +1986,50 @@ describe('workspace messages and turns RPC', () => {
     }
   })
 
+  it('answers a greeting in a one-member room and an affirmation of an agent question', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    let answer = 'Shall I continue?'
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse(answer))
+    const solo = await exports.default.createWorkspace({
+      requestId: 'short-solo-create',
+      name: 'Solo Room',
+      memberIds: [first],
+    })
+    const pair = await exports.default.createWorkspace({
+      requestId: 'short-pair-create',
+      name: 'Pair Room',
+      memberIds: [first, second],
+    })
+    const send = (workspaceId: string, requestId: string, content: string, mentions?: string[]) =>
+      exports.default.sendWorkspaceMessage(workspaceId, {
+        requestId,
+        content,
+        ...(mentions === undefined ? {} : { mentions }),
+      })
+    try {
+      const greeting = await send(solo.workspaceId, 'short-greeting', 'こんにちは')
+      expect(greeting.turns.map((turn) => turn.agentId)).toEqual([first])
+      const thanks = await send(solo.workspaceId, 'short-thanks', 'ありがとう')
+      expect(thanks.turns).toEqual([])
+
+      const early = await send(pair.workspaceId, 'short-early-yes', 'はい')
+      expect(early.turns).toEqual([])
+      const asked = await send(pair.workspaceId, 'short-ask', 'Draft the plan', [second])
+      await waitForTurn(pair.workspaceId, asked.turns[0]?.turnId ?? '', 'completed')
+      answer = 'The plan is ready.'
+      const yes = await send(pair.workspaceId, 'short-yes', 'はい')
+      expect(yes.turns.map((turn) => turn.agentId)).toEqual([second])
+      await waitForTurn(pair.workspaceId, yes.turns[0]?.turnId ?? '', 'completed')
+      const ok = await send(pair.workspaceId, 'short-ok', 'OK')
+      expect(ok.turns).toEqual([])
+    } finally {
+      await exports.default.stopWorkspace(solo.workspaceId, {})
+      await exports.default.stopWorkspace(pair.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
   it('reserves a selector route before calling the model so replayed sends do not double bill', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
