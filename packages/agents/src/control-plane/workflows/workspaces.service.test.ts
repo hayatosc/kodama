@@ -1,6 +1,8 @@
 import { evictDurableObject, listDurableObjectIds, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { openLocalDb } from '../../agent/local-db/local.ts'
+import { sendWorkspaceMessage } from '../../agent/local-db/workspace.repository.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
@@ -308,7 +310,7 @@ describe('workspace lifecycle RPC', () => {
       await rejection(
         exports.default.changeWorkspaceMembers(workspace.workspaceId, {
           requestId: 'members-inactive',
-          memberIds: [active],
+          memberIds: [active, inactive],
         }),
       ),
     ).toMatch(/agent_unavailable/)
@@ -323,6 +325,76 @@ describe('workspace lifecycle RPC', () => {
     expect(
       (await exports.default.getWorkspace(workspace.workspaceId)).members.map((m) => m.agentId),
     ).toEqual([active])
+  })
+
+  it('changes other members while an existing member is paused', async () => {
+    await seedOnce()
+    const kept = await newAgentId()
+    const paused = await newAgentId()
+    const added = await newAgentId()
+    const { workspaceId } = await exports.default.createWorkspace({
+      requestId: 'paused-member-create',
+      name: 'Paused member',
+      memberIds: [kept, paused],
+    })
+    await updateAgentStatus(management, { agentId: paused, status: 'paused' })
+    const grown = await exports.default.changeWorkspaceMembers(workspaceId, {
+      requestId: 'paused-member-add',
+      memberIds: [kept, paused, added],
+    })
+    expect(grown.members.map((member) => member.agentId)).toEqual([kept, paused, added])
+    const shrunk = await exports.default.changeWorkspaceMembers(workspaceId, {
+      requestId: 'paused-member-remove-other',
+      memberIds: [paused, added],
+    })
+    expect(shrunk.members.map((member) => member.agentId)).toEqual([paused, added])
+    await exports.default.changeWorkspaceMembers(workspaceId, {
+      requestId: 'paused-member-remove',
+      memberIds: [added],
+    })
+    expect(
+      await rejection(
+        exports.default.changeWorkspaceMembers(workspaceId, {
+          requestId: 'paused-member-rejoin',
+          memberIds: [added, paused],
+        }),
+      ),
+    ).toMatch(/agent_unavailable/)
+  })
+
+  it('refuses a membership edit based on a stale member list', async () => {
+    await seedOnce()
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const third = await newAgentId()
+    const { workspaceId } = await exports.default.createWorkspace({
+      requestId: 'stale-members-create',
+      name: 'Stale members',
+      memberIds: [first],
+    })
+    const request = {
+      requestId: 'stale-members-first',
+      memberIds: [first, second],
+      expectedMemberIds: [first],
+    }
+    await exports.default.changeWorkspaceMembers(workspaceId, request)
+    expect(
+      await rejection(
+        exports.default.changeWorkspaceMembers(workspaceId, {
+          requestId: 'stale-members-second',
+          memberIds: [first, third],
+          expectedMemberIds: [first],
+        }),
+      ),
+    ).toMatch(/workspace_members_changed/)
+    const replayed = await exports.default.changeWorkspaceMembers(workspaceId, request)
+    expect(replayed.members.map((member) => member.agentId)).toEqual([first, second])
+    const reordered = await exports.default.changeWorkspaceMembers(workspaceId, {
+      requestId: 'stale-members-third',
+      memberIds: [first, second, third],
+      expectedMemberIds: [second, first],
+    })
+    expect(reordered.members.map((member) => member.agentId)).toEqual([first, second, third])
   })
 
   it('recovers a partial creation and repairs a stale directory projection', async () => {
@@ -582,6 +654,33 @@ describe('workspace messages and turns RPC', () => {
     expect(sent.turns).toHaveLength(1)
     expect(sent.turns[0]).toMatchObject({ agentId: first, state: 'pending' })
   })
+  it('asks for a member when membership changes while the sole target is inferred', async () => {
+    await seedOnce()
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const created = await exports.default.createWorkspace({
+      requestId: 'send-inferred-race',
+      name: 'Inferred race',
+      memberIds: [first, second],
+    })
+    const stub = env.AGENTS.getByName(workspaceObjectName(created.workspaceId))
+    const sent = await runInDurableObject(stub, async (_instance, state) =>
+      sendWorkspaceMessage(await openLocalDb(state.storage), {
+        requestId: 'send-inferred-race-1',
+        messageId: uuidv7(),
+        payloadHash: '{}',
+        content: 'Hello',
+        mentions: [],
+        replyToMessageId: null,
+        targetAgentIds: [first],
+        inferredFromMemberIds: [first],
+        createdAt: Date.now(),
+      }),
+    )
+    expect(sent.turns).toEqual([])
+    expect(sent.needsMemberSelection).toBe(true)
+  })
+
   it('auto-reserves the sole active member for an unaddressed message', async () => {
     const { first, second, workspace } = await setup('pair')
     await updateAgentStatus(management, { agentId: second, status: 'paused' })

@@ -248,6 +248,23 @@ export function updateWorkspace(
   })
 }
 
+function hasMembers(state: WorkspaceState, memberIds: readonly string[]): boolean {
+  const expected = new Set(memberIds)
+  return (
+    expected.size === state.memberIds.length &&
+    state.memberIds.every((agentId) => expected.has(agentId))
+  )
+}
+
+function assertExpectedMembers(
+  state: WorkspaceState,
+  expectedMemberIds: readonly string[] | undefined,
+): void {
+  if (expectedMemberIds !== undefined && !hasMembers(state, expectedMemberIds)) {
+    throw new Error(`workspace_members_changed: ${state.workspaceId}`)
+  }
+}
+
 export function changeWorkspaceMembers(
   db: LocalDb,
   input: ChangeWorkspaceMembersInput,
@@ -258,6 +275,7 @@ export function changeWorkspaceMembers(
     const payloadHash = stableArgsJson({ memberIds: input.memberIds })
     if (replayRequest(db, input.requestId, 'members', payloadHash)) return state
     assertActive(state)
+    assertExpectedMembers(state, input.expectedMemberIds)
     const previous = new Map(
       queries.listWorkspaceMembers.runSync(db.sql).map((row) => [row.agentId, row.addedAt]),
     )
@@ -435,6 +453,8 @@ export function sendWorkspaceMessage(
     mentions: string[]
     replyToMessageId: string | null
     targetAgentIds: string[]
+    /** Members the target was inferred from, when the operator named none. */
+    inferredFromMemberIds?: string[]
     createdAt: number
   },
 ): WorkspaceSendState {
@@ -446,7 +466,11 @@ export function sendWorkspaceMessage(
     }
     const state = workspaceSnapshot(db)
     assertActive(state)
-    for (const agentId of input.targetAgentIds) {
+    const targetAgentIds =
+      input.inferredFromMemberIds !== undefined && !hasMembers(state, input.inferredFromMemberIds)
+        ? []
+        : input.targetAgentIds
+    for (const agentId of targetAgentIds) {
       if (!state.memberIds.includes(agentId)) {
         throw new TypeError(`workspace_member_unavailable: ${agentId} is not a member`)
       }
@@ -474,7 +498,7 @@ export function sendWorkspaceMessage(
     })
     const message = parseMessage(messageRow)
     const turns: WorkspaceTurnRecord[] = []
-    for (const [index, agentId] of input.targetAgentIds.entries()) {
+    for (const [index, agentId] of targetAgentIds.entries()) {
       const turnRow = queries.insertWorkspaceTurn.runSync(db.sql, {
         turnId: uuidv7(input.createdAt + index),
         messageId: message.messageId,

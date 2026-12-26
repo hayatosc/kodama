@@ -474,6 +474,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
     }
     let targetAgentIds: string[] = []
+    let inferredFromMemberIds: string[] | undefined
     if (mentions.length > 0) targetAgentIds = [...mentions]
     else if (replyTargetAgentId !== null) targetAgentIds = [replyTargetAgentId]
     else {
@@ -486,6 +487,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       if (eligible.length === 1) {
         const [sole] = eligible
         if (sole !== undefined) targetAgentIds = [sole]
+        inferredFromMemberIds = state.memberIds
       }
     }
     for (const agentId of targetAgentIds) {
@@ -505,6 +507,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       mentions,
       replyToMessageId,
       targetAgentIds,
+      ...(inferredFromMemberIds === undefined ? {} : { inferredFromMemberIds }),
       createdAt: now,
     })
     if (result.created === false) return result

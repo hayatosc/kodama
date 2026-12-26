@@ -363,6 +363,11 @@ export interface UpdateWorkspaceRequest {
 export interface ChangeWorkspaceMembersRequest {
   requestId: string
   memberIds: string[]
+  /**
+   * Members the caller based its edit on. When given, the edit is refused if the membership has
+   * changed since, so a stale list cannot undo another edit.
+   */
+  expectedMemberIds?: string[]
 }
 
 export interface WorkspaceLifecycleRequest {

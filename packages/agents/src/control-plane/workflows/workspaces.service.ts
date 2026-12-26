@@ -221,7 +221,11 @@ export async function changeWorkspaceMembers(
   const stub = stubOf(call, row)
   const replayed = await stub.workspaceMembersReplay(request)
   if (replayed !== null) return workspaceViewOf(call, replayed)
-  await validateMembers(call.db, request.memberIds)
+  const current = new Set((await stub.workspaceState()).memberIds)
+  await validateMembers(
+    call.db,
+    request.memberIds.filter((agentId) => !current.has(agentId)),
+  )
   const state = await stub.changeWorkspaceMembers(request)
   return workspaceViewOf(call, state)
 }
