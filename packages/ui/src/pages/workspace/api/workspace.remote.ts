@@ -627,6 +627,39 @@ export const workProgress = query(
   async ({ workspaceId, workId }) => attempt(() => service().workProgress(workspaceId, workId)),
 )
 
+export const workSchedules = query(
+  v.object({ workspaceId: WorkspaceId }),
+  async ({ workspaceId }) => attempt(() => service().listWorkSchedules(workspaceId)),
+)
+
+export const createWorkSchedule = command(
+  v.object({
+    requestId: RequestId,
+    workspaceId: WorkspaceId,
+    sourceMessageId: v.pipe(v.string(), v.minLength(1)),
+    assigneeAgentId: AgentId,
+    title: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
+    context: v.optional(v.pipe(v.string(), v.maxLength(4000))),
+    allowedTools: v.optional(v.array(v.string())),
+    inputIds: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
+    everySeconds: v.pipe(v.number(), v.integer(), v.minValue(60)),
+    startAt: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    maxExecutions: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100))),
+  }),
+  async (input) => attempt(() => service().createWorkSchedule(input)),
+)
+
+export const controlWorkSchedule = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    scheduleId: v.pipe(v.string(), v.minLength(1)),
+    requestId: RequestId,
+    action: v.picklist(['pause', 'resume', 'cancel']),
+  }),
+  async ({ workspaceId, scheduleId, requestId, action }) =>
+    attempt(() => service().controlWorkSchedule(workspaceId, scheduleId, { requestId, action })),
+)
+
 export const startWork = command(
   v.object({
     requestId: RequestId,

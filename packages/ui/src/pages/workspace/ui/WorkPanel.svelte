@@ -12,6 +12,8 @@
   import { Textarea } from '#shared/ui/textarea/index.js'
   import {
     answerWork,
+    controlWorkSchedule,
+    createWorkSchedule,
     followUpWork,
     pauseWork,
     resolveWorkApproval,
@@ -20,6 +22,7 @@
     startWork,
     stopWork,
     workProgress,
+    workSchedules,
     workspaceFile,
   } from '../api/workspace.remote.js'
   import { handlePlainLinkClick } from '../model/link-click.js'
@@ -30,6 +33,7 @@
     WorkspaceFileView,
     WorkspaceMessageView,
     WorkspaceWorkSummary,
+    WorkScheduleView,
     WorkStatus,
   } from '@kodama/agents/protocol'
 
@@ -146,7 +150,41 @@
   let startContext = $state('')
   let startTools = $state<string[]>([])
   let startFilterTools = $state(false)
+  let startRecurring = $state(false)
+  let startEveryMinutes = $state(1440)
+  let startFirstOffsetMinutes = $state(60)
+  let startMaxExecutions = $state(100)
+  let startScheduledAt = $state<number | undefined>()
   let confirmStart = $state(false)
+  const schedulesQuery = $derived(workSchedules({ workspaceId }))
+  const schedules = $derived(schedulesQuery.current ?? [])
+  const scheduleStates: Record<WorkScheduleView['state'], string> = {
+    active: '定期実行中',
+    paused: '一時停止',
+    suspended: '停止中',
+    cancelled: '中止',
+    exhausted: '完了',
+  }
+  function scheduleFrequency(seconds: number): string {
+    if (seconds === 60) return '1分ごと'
+    if (seconds === 3600) return '1時間ごと'
+    if (seconds === 21600) return '6時間ごと'
+    if (seconds === 86400) return '毎日'
+    if (seconds === 604800) return '毎週'
+    if (seconds % 3600 === 0) return `${seconds / 3600}時間ごと`
+    if (seconds % 60 === 0) return `${seconds / 60}分ごと`
+    return `${seconds}秒ごと`
+  }
+  function scheduleDate(value: number | undefined): string {
+    return value === undefined
+      ? '—'
+      : new Date(value).toLocaleString('ja-JP', {
+          month: 'numeric',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+  }
   const startValid = $derived(
     startSourceId !== '' &&
       startMemberId !== '' &&
@@ -194,9 +232,9 @@
   watch(
     () => room.workEpoch,
     (epoch) => {
-      if (epoch >= 0 && detailQuery !== undefined) {
-        void detailQuery.refresh().catch(() => undefined)
-      }
+      if (epoch < 0) return
+      if (detailQuery !== undefined) void detailQuery.refresh().catch(() => undefined)
+      void schedulesQuery.refresh().catch(() => undefined)
     },
   )
   function openStartRequest(messageId: string): void {
@@ -212,6 +250,11 @@
     startContext = ''
     startTools = []
     startFilterTools = false
+    startRecurring = false
+    startEveryMinutes = 1440
+    startFirstOffsetMinutes = 60
+    startMaxExecutions = 100
+    startScheduledAt = undefined
     confirmStart = false
     error = undefined
     startOpen = true
@@ -231,6 +274,7 @@
       queueMicrotask(() => {
         confirmStart = false
         startFiles = []
+        startScheduledAt = undefined
         error = undefined
       })
     },
@@ -269,13 +313,19 @@
       actionRequests.delete(key)
     } catch (failure) {
       const reason = reasonOf(failure)
-      const inputUnavailable =
-        reason.includes('workspace_file_unavailable') || reason.includes('work_inputs_unavailable')
-      if (inputUnavailable) {
+      if (key.startsWith('start:') && reason.includes('work_schedule_start_expired')) {
+        error = '初回の予定時刻が過ぎました。もう一度確認してください'
+        confirmStart = false
+        startScheduledAt = undefined
+      } else if (
+        reason.includes('workspace_file_unavailable') ||
+        reason.includes('work_inputs_unavailable')
+      ) {
         if (key.startsWith('start:')) {
           error =
             '選択したファイルは削除または期限切れのため利用できません。ファイルを選び直してください'
           confirmStart = false
+          startScheduledAt = undefined
         } else {
           error = '依頼に使用したファイルが削除または期限切れのため、再試行できません'
         }
@@ -287,6 +337,7 @@
     }
     await Promise.allSettled([
       Promise.resolve().then(() => onworksrefresh()),
+      schedulesQuery.refresh(),
       ...(detailQuery === undefined ? [] : [detailQuery.refresh()]),
     ])
     busy = false
@@ -307,11 +358,47 @@
     }
     const inputIds = [...startFiles].sort()
     if (inputIds.some(fileUnavailable)) {
-      error = '選択したファイルは期限切れか削除されたため利用できません'
+      error =
+        '選択したファイルは期限切れか削除されたため利用できません。初回実行までに期限切れになるファイルは添付できません'
+      confirmStart = false
+      startScheduledAt = undefined
       return
     }
-    const key = `start:${workspaceId}:${source.messageId}:${startMemberId}:${startTitle.trim()}:${startContext.trim()}:${toolsKey}:${inputIds.join(',')}`
+    const everySeconds = startEveryMinutes * 60
+    if (startRecurring && startScheduledAt === undefined) {
+      error = '初回の予定時刻を確認してください'
+      confirmStart = false
+      return
+    }
+    const startAt = startRecurring
+      ? (startScheduledAt ?? 0)
+      : Date.now() + startFirstOffsetMinutes * 60_000
+    const scheduleKey = startRecurring
+      ? `:${everySeconds}:${startFirstOffsetMinutes}:${startMaxExecutions}:${startAt}`
+      : ''
+    const key = `start:${workspaceId}:${source.messageId}:${startMemberId}:${startTitle.trim()}:${startContext.trim()}:${toolsKey}:${inputIds.join(',')}${scheduleKey}`
     await run(key, async (id) => {
+      if (startRecurring) {
+        await createWorkSchedule({
+          requestId: id,
+          workspaceId,
+          sourceMessageId: source.messageId,
+          assigneeAgentId: startMemberId,
+          title: startTitle.trim(),
+          ...(startContext.trim().length > 0 ? { context: startContext.trim() } : {}),
+          ...(startFilterTools ? { allowedTools: startTools } : {}),
+          ...(inputIds.length > 0 ? { inputIds } : {}),
+          everySeconds,
+          startAt,
+          maxExecutions: startMaxExecutions,
+        })
+        confirmStart = false
+        startOpen = false
+        startFiles = []
+        startRequest = undefined
+        await schedulesQuery.refresh().catch(() => undefined)
+        return
+      }
       const created = await startWork({
         requestId: id,
         workspaceId,
@@ -787,6 +874,11 @@
           startContext = ''
           startTools = []
           startFilterTools = false
+          startRecurring = false
+          startEveryMinutes = 1440
+          startFirstOffsetMinutes = 60
+          startMaxExecutions = 100
+          startScheduledAt = undefined
           confirmStart = false
           startFiles = []
           error = undefined
@@ -797,10 +889,115 @@
       </Button>
     </section>
     {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
-    {#if works.length === 0}
+    {#if schedulesQuery.error && schedulesQuery.current === undefined}
+      <p class="text-xs text-destructive" role="alert">
+        定期実行を読み込めませんでした。時間をおいて再読み込みしてください。
+      </p>
+    {/if}
+    {#if schedules.length > 0}
+      <section class="flex flex-col gap-2">
+        <h3 class="text-xs text-muted-foreground">定期実行</h3>
+        {#each schedules as schedule (schedule.scheduleId)}
+          <article class="flex flex-col gap-1.5 rounded-lg border p-2.5 text-xs">
+            <div class="flex items-start justify-between gap-2">
+              <p class="min-w-0 font-semibold wrap-break-word">{schedule.title}</p>
+              <span class="shrink-0 text-muted-foreground">{scheduleStates[schedule.state]}</span>
+            </div>
+            <p class="text-muted-foreground">
+              担当:
+              {room.workspace?.members.find((member) => member.agentId === schedule.assigneeAgentId)
+                ?.displayName ?? 'メンバー'}
+              ・{scheduleFrequency(schedule.everySeconds)}
+            </p>
+            <p class="text-muted-foreground">
+              次回: {scheduleDate(schedule.nextDue)}・{schedule.executions}/{schedule.maxExecutions}
+              回
+            </p>
+            {#if schedule.latestWorkId}
+              <a
+                class="self-start underline"
+                href={resolve(
+                  `/(workspace)/workspaces/[workspaceId]?work=${encodeURIComponent(schedule.latestWorkId)}`,
+                  { workspaceId },
+                )}
+                onclick={(event) =>
+                  handlePlainLinkClick(event, () => openWork(schedule.latestWorkId ?? ''))
+                }
+              >
+                最新の結果:
+                {schedule.latestWorkStatus === undefined
+                  ? '確認中'
+                  : statusLabels[schedule.latestWorkStatus]}
+              </a>
+            {/if}
+            <div class="flex flex-wrap gap-2">
+              {#if schedule.state === 'active'}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onclick={() =>
+                    void run(`schedule:${schedule.scheduleId}:pause`, (requestId) =>
+                      controlWorkSchedule({
+                        workspaceId,
+                        scheduleId: schedule.scheduleId,
+                        requestId,
+                        action: 'pause',
+                      }),
+                    )
+                  }
+                >
+                  一時停止
+                </Button>
+              {:else if schedule.state === 'paused' || schedule.state === 'suspended'}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onclick={() =>
+                    void run(`schedule:${schedule.scheduleId}:resume`, (requestId) =>
+                      controlWorkSchedule({
+                        workspaceId,
+                        scheduleId: schedule.scheduleId,
+                        requestId,
+                        action: 'resume',
+                      }),
+                    )
+                  }
+                >
+                  再開
+                </Button>
+              {/if}
+              {#if schedule.state !== 'cancelled' && schedule.state !== 'exhausted'}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onclick={() =>
+                    void run(`schedule:${schedule.scheduleId}:cancel`, (requestId) =>
+                      controlWorkSchedule({
+                        workspaceId,
+                        scheduleId: schedule.scheduleId,
+                        requestId,
+                        action: 'cancel',
+                      }),
+                    )
+                  }
+                >
+                  中止
+                </Button>
+              {/if}
+            </div>
+          </article>
+        {/each}
+      </section>
+    {/if}
+    {#if works.length === 0 && schedules.length === 0 && !schedulesQuery.error}
       <p class="text-sm text-muted-foreground">
         まだ作業はありません。本人の発言から作業を依頼できます。
       </p>
+    {:else if works.length === 0 && schedules.length > 0}
+      <p class="text-sm text-muted-foreground">まだ実行された作業はありません。</p>
     {/if}
     {#if needsAction.length > 0}
       <section class="flex flex-col gap-2">
@@ -904,6 +1101,50 @@
             {/each}
           </fieldset>
         {/if}
+        <label class="flex items-center gap-2 text-xs">
+          <input type="checkbox" bind:checked={startRecurring} />
+          繰り返し依頼する
+        </label>
+        {#if startRecurring}
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <label class="flex flex-col gap-1">
+              頻度<select
+                class="h-9 rounded-md border bg-background px-2"
+                bind:value={startEveryMinutes}
+              >
+                <option value={60}>1時間ごと</option>
+                <option value={360}>6時間ごと</option>
+                <option value={1440}>毎日</option>
+                <option value={10080}>毎週</option>
+              </select>
+            </label>
+            <label class="flex flex-col gap-1">
+              初回<select
+                class="h-9 rounded-md border bg-background px-2"
+                bind:value={startFirstOffsetMinutes}
+              >
+                <option value={1}>1分後</option>
+                <option value={60}>1時間後</option>
+                <option value={1440}>明日</option>
+                <option value={10080}>1週間後</option>
+              </select>
+            </label>
+            <label class="flex flex-col gap-1">
+              実行上限<Input
+                type="number"
+                min={1}
+                max={100}
+                value={startMaxExecutions}
+                onchange={(event) =>
+                  (startMaxExecutions = Math.min(
+                    100,
+                    Math.max(1, Math.trunc(Number(event.currentTarget.value))),
+                  ))
+                }
+              />
+            </label>
+          </div>
+        {/if}
         <div class="flex flex-col gap-1">
           <span class="text-xs text-muted-foreground">
             既存のファイルを添付（任意・最大50件・選択中 {startFiles.length}/50）
@@ -955,6 +1196,11 @@
         <Button
           disabled={!startValid || startFiles.length > 50}
           onclick={() => {
+            if (startRecurring && startScheduledAt === undefined) {
+              startScheduledAt = Date.now() + startFirstOffsetMinutes * 60_000
+            }
+            if (!startRecurring) startScheduledAt = undefined
+            error = undefined
             confirmStart = true
           }}
         >
@@ -992,13 +1238,41 @@
               : startTools.map(toolLabel).join('、')
             : '既定の範囲'}
         </p>
+        {#if startRecurring}
+          <p>
+            繰り返し:
+            {startEveryMinutes === 60
+              ? '1時間ごと'
+              : startEveryMinutes === 360
+                ? '6時間ごと'
+                : startEveryMinutes === 1440
+                  ? '毎日'
+                  : '毎週'}
+            （初回
+            {startFirstOffsetMinutes === 1
+              ? '1分後'
+              : startFirstOffsetMinutes === 60
+                ? '1時間後'
+                : startFirstOffsetMinutes === 1440
+                  ? '明日'
+                  : '1週間後'}
+            {startScheduledAt === undefined
+              ? ''
+              : `（${new Date(startScheduledAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`}
+            、上限 {startMaxExecutions} 回）
+          </p>
+          <p class="text-xs text-muted-foreground">
+            初回実行までに期限切れになるファイルは添付できません。
+          </p>
+        {/if}
         {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
         <div class="flex gap-2">
           <Button disabled={busy || !startValid} onclick={() => void submitStart()}>
-            依頼する
+            {startRecurring ? '定期依頼を送る' : '依頼する'}
           </Button><Button
             variant="ghost"
             onclick={() => {
+              startScheduledAt = undefined
               confirmStart = false
             }}
           >
