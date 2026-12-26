@@ -139,7 +139,7 @@
     replacementRoom.setWorkspace({
       ...workspace,
       revision: workspace.revision + 1,
-      members: [{ agentId, displayName: 'paused', status: 'paused' }],
+      members: [{ agentId, displayName: 'paused', status: 'paused', participation: 'normal' }],
     })
   }
 </script>
