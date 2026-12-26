@@ -248,6 +248,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   #projection: Promise<void> = Promise.resolve()
   #extractionFlush: Promise<void> = Promise.resolve()
   #scheduleRun: Promise<void> = Promise.resolve()
+  #dmImportLocks = new Map<string, Promise<void>>()
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
@@ -2149,7 +2150,29 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#scheduleFileCleanup(db)
   }
 
+  async #withDmImportLock<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.#dmImportLocks.get(key) ?? Promise.resolve()
+    let release: () => void = () => undefined
+    const current = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const tail = previous.then(() => current)
+    this.#dmImportLocks.set(key, tail)
+    await previous
+    try {
+      return await run()
+    } finally {
+      release()
+      if (this.#dmImportLocks.get(key) === tail) this.#dmImportLocks.delete(key)
+    }
+  }
+
   async workspaceImportDmArtifact(request: WorkspaceDmImportRequest): Promise<WorkspaceFileView> {
+    const key = `${this.ctx.id.name ?? ''}:${request.requestId}`
+    return this.#withDmImportLock(key, () => this.#importDmArtifact(request))
+  }
+
+  async #importDmArtifact(request: WorkspaceDmImportRequest): Promise<WorkspaceFileView> {
     const { db, state } = await this.#activeFilesState()
     if (!state.memberIds.includes(request.agentId)) throw new Error('workspace_file_unauthorized')
     const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), request.agentId)
