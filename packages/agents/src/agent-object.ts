@@ -27,6 +27,8 @@ import type {
   WorkspaceEvidenceSource,
   WorkspaceWorkSource,
   WorkspaceWorkLink,
+  WorkspaceWorkReportInput,
+  WorkspaceWorkReportResult,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -152,6 +154,13 @@ export class AgentObject extends DurableObject<AgentEnv> {
   ): ReturnType<WorkObject['workDeferredCalls']> {
     if (!this.#work) throw new Error('object_role_mismatch')
     return this.#work.workDeferredCalls(...args)
+  }
+
+  workHistory(
+    ...args: Parameters<WorkObject['workHistory']>
+  ): ReturnType<WorkObject['workHistory']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.workHistory(...args)
   }
 
   resolveWorkDeferredCall(
@@ -493,6 +502,14 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceCurationAllowed(request)
   }
 
+  workspacePublishWorkReport(input: WorkspaceWorkReportInput): Promise<WorkspaceWorkReportResult> {
+    return this.#requireWorkspace().workspacePublishWorkReport(input)
+  }
+
+  workspaceWorkReportReceipt(input: { workId: string; receipt: string; payloadHash: string }) {
+    return this.#requireWorkspace().workspaceWorkReportReceipt(input)
+  }
+
   workspaceLinkWork(link: WorkspaceWorkLink): Promise<void> {
     return this.#requireWorkspace().workspaceLinkWork(link)
   }
@@ -567,6 +584,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   workspaceMarkRead(input: MarkWorkspaceReadInput): Promise<number> {
     return this.#requireWorkspace().workspaceMarkRead(input)
+  }
+
+  workspaceInvalidateWork(
+    ...args: Parameters<WorkspaceObject['workspaceInvalidateWork']>
+  ): ReturnType<WorkspaceObject['workspaceInvalidateWork']> {
+    return this.#requireWorkspace().workspaceInvalidateWork(...args)
   }
 
   workspaceSubscribe(

@@ -1,11 +1,13 @@
 import type { Harness } from '@earendil-works/pi-durable'
 import { Agent } from '../agent.ts'
 import { managementDb } from '../../control-plane/db.ts'
+import { uuidv7 } from '../../lib/uuid.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { currentConfig } from '../../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
 import { readWork } from '../../control-plane/workflows/work.service.ts'
 import type { WorkRecord } from '../../control-plane/work.repository.ts'
+import { workReportFailure, workReportPayloadHash } from './report.ts'
 import {
   finishWorkOperation,
   getWork,
@@ -15,6 +17,7 @@ import {
   saveWorkSubmission,
   updateWorkStatus,
   updateWorkStatusGuarded,
+  updateWorkReport,
 } from '../../control-plane/work.repository.ts'
 import { isIdle } from '../runtime/harness.ts'
 import { nextQueuedInboxWake, pendingInboxEvents } from '../local-db/inbox.repository.ts'
@@ -587,6 +590,9 @@ export class WorkObject extends Agent {
     recovering = false,
   ): Promise<WorkView> {
     const work = await this.#memberWork(workId)
+    if (work.reportState === 'pending' || work.reportState === 'retryable') {
+      throw new Error('work_report_posting')
+    }
     if (work.status === 'paused') throw new Error('work_paused')
     if (work.status === 'waiting_approval') throw new Error('work_waiting_approval')
     if (work.status !== 'running' && work.status !== 'waiting_input') {
@@ -604,7 +610,20 @@ export class WorkObject extends Agent {
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
     await this.submitWorkMessage(request.requestId, input.content, input.mode, input.data)
     this.ctx.storage.kv.put(`work:submitted:${request.requestId}`, true)
+    await this.#invalidateWork(work.workspaceId, workId)
     return (await getWork(this.#call().db, workId)) ?? next
+  }
+
+  async #invalidateWork(workspaceId: string, workId: string): Promise<void> {
+    try {
+      await this.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceInvalidateWork(
+        workId,
+      )
+      this.ctx.storage.kv.delete('work:invalidatePending')
+    } catch {
+      this.ctx.storage.kv.put('work:invalidatePending', true)
+      await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+    }
   }
 
   #nextCancelEpoch(): number {
@@ -619,6 +638,9 @@ export class WorkObject extends Agent {
 
   async #pauseWorkInner(workId: string, _request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
+    if (work.reportState === 'pending' || work.reportState === 'retryable') {
+      throw new Error('work_report_posting')
+    }
     if (work.status === 'paused') return work
     if (work.status === 'completed' || work.status === 'failed' || work.status === 'cancelled') {
       throw new Error('work_terminal')
@@ -679,6 +701,9 @@ export class WorkObject extends Agent {
 
   async #stopWorkInner(workId: string, _request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
+    if (work.reportState === 'pending' || work.reportState === 'retryable') {
+      throw new Error('work_report_posting')
+    }
     if (work.status === 'cancelled') return work
     if (work.status === 'completed' || work.status === 'failed') throw new Error('work_terminal')
     const cancelled = await this.#transition(work, 'cancelled')
@@ -769,6 +794,9 @@ export class WorkObject extends Agent {
     recovering = false,
   ): Promise<WorkView> {
     const work = await this.#memberWork(workId)
+    if (work.reportState === 'pending' || work.reportState === 'retryable') {
+      throw new Error('work_report_posting')
+    }
     if (work.status !== 'failed' && !(recovering && work.status === 'running'))
       throw new Error('work_not_failed')
     const requestId = `retry-${request.requestId}`
@@ -789,6 +817,27 @@ export class WorkObject extends Agent {
     await this.submitWorkMessage(requestId, input.content, input.mode, input.data)
     this.ctx.storage.kv.put(`work:submitted:${requestId}`, true)
     return (await getWork(this.#call().db, workId)) ?? configured
+  }
+
+  async workHistory(workId: string): Promise<{ role: 'user' | 'assistant'; text: string }[]> {
+    const work = await this.#memberWork(workId, true)
+    const entries = await this.recentWorkEntries(60)
+    const history: { role: 'user' | 'assistant'; text: string }[] = []
+    if (work.sourceContent.trim().length > 0) {
+      history.push({ role: 'user', text: work.sourceContent.slice(0, 2000) })
+    }
+    for (const entry of entries) {
+      if (entry.text.trim().length === 0) continue
+      if (entry.role === 'assistant') {
+        history.push({ role: 'assistant', text: entry.text.slice(0, 2000) })
+        continue
+      }
+      if (entry.role !== 'user') continue
+      if (entry.kind !== 'kodama.operator-message') continue
+      if (entry.operation !== 'followUp' && entry.operation !== 'steer') continue
+      history.push({ role: 'user', text: entry.text.slice(0, 2000) })
+    }
+    return history.slice(-20)
   }
 
   async workDeferredCalls(workId: string) {
@@ -1118,7 +1167,12 @@ export class WorkObject extends Agent {
       () => undefined,
       () => undefined,
     )
-    return queued
+    const response = await queued
+    const work = await getWork(this.#call().db, workId)
+    if (work !== undefined) {
+      await this.#invalidateWork(work.workspaceId, workId)
+    }
+    return response
   }
 
   protected override async onAlarm(purpose: AlarmPurpose): Promise<void> {
@@ -1164,6 +1218,128 @@ export class WorkObject extends Agent {
     await this.onIdle()
   }
 
+  async #attemptReport(
+    work: WorkRecord,
+    text: string,
+  ): Promise<
+    { state: 'published'; messageId: string } | { state: 'rejected' | 'retryable'; error: string }
+  > {
+    const workspace = this.env.AGENTS.getByName(workspaceObjectName(work.workspaceId))
+    const receipt = `work-report:${work.workId}`
+    const payloadHash = await workReportPayloadHash({
+      workspaceId: work.workspaceId,
+      workId: work.workId,
+      sourceMessageId: work.sourceMessageId,
+      assigneeAgentId: work.assigneeAgentId,
+      memberGeneration: work.memberGeneration,
+      content: text,
+    })
+    try {
+      const existing = await workspace.workspaceWorkReportReceipt({
+        workId: work.workId,
+        receipt,
+        payloadHash,
+      })
+      if (existing !== undefined) {
+        return { state: 'published', messageId: existing.messageId }
+      }
+      const agent = await findAgentById(this.#call().db, work.assigneeAgentId)
+      if (agent === undefined || agent.kind !== 'working' || agent.status !== 'active') {
+        return { state: 'rejected', error: 'work_report_unauthorized:owner_unavailable' }
+      }
+      if (agent.currentVersion !== agent.appliedVersion) {
+        return { state: 'retryable', error: 'work_report_config_pending' }
+      }
+      const result = await workspace.workspacePublishWorkReport({
+        workId: work.workId,
+        receipt,
+        messageId: uuidv7(Date.now()),
+        workspaceId: work.workspaceId,
+        authorAgentId: work.assigneeAgentId,
+        authorDisplayName: agent.displayName,
+        memberGeneration: work.memberGeneration,
+        sourceMessageId: work.sourceMessageId,
+        content: text,
+        payloadHash,
+        expectedRevision: work.workspaceRevision,
+        createdAt: Date.now(),
+      })
+      return { state: 'published', messageId: result.message.messageId }
+    } catch (error) {
+      return workReportFailure(error)
+    }
+  }
+
+  async #completeWithReport(
+    work: WorkRecord,
+    answerEntryId?: number,
+    harness?: Harness,
+  ): Promise<void> {
+    const db = this.#call().db
+    await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 1000)
+    let current = work
+    let text = current.reportText
+    if (text === undefined) {
+      if (answerEntryId === undefined) {
+        await this.#transition(current, 'failed', undefined, 'work_report_missing')
+        return
+      }
+      text = (await this.assistantEntryText(answerEntryId, harness))?.trim() || undefined
+      if (text === undefined) {
+        await this.#transition(current, 'failed', undefined, 'work_report_missing')
+        return
+      }
+      const saved = await updateWorkReport(
+        db,
+        current.workId,
+        current.revision,
+        { state: 'pending', text },
+        Date.now(),
+      )
+      if (!saved) return
+      const updated = await getWork(db, current.workId)
+      if (updated === undefined) return
+      current = updated
+    }
+    const outcome = await this.#attemptReport(current, text)
+    if (outcome.state === 'published') {
+      this.ctx.storage.kv.delete('work:reportAttempts')
+      this.ctx.storage.kv.delete('work:reportNextAt')
+      await updateWorkReport(
+        db,
+        current.workId,
+        current.revision,
+        { state: 'published', text, messageId: outcome.messageId, complete: true },
+        Date.now(),
+      )
+    } else if (outcome.state === 'rejected') {
+      this.ctx.storage.kv.delete('work:reportAttempts')
+      this.ctx.storage.kv.delete('work:reportNextAt')
+      await updateWorkReport(
+        db,
+        current.workId,
+        current.revision,
+        { state: 'rejected', text, error: outcome.error, complete: true },
+        Date.now(),
+      )
+    } else {
+      const attempts = (this.ctx.storage.kv.get<number>('work:reportAttempts') ?? 0) + 1
+      this.ctx.storage.kv.put('work:reportAttempts', attempts)
+      const nextAt = Date.now() + Math.min(30_000, 1000 * 2 ** Math.min(attempts, 5))
+      this.ctx.storage.kv.put('work:reportNextAt', nextAt)
+      await updateWorkReport(
+        db,
+        current.workId,
+        current.revision,
+        { state: 'retryable', text, error: outcome.error, complete: false },
+        Date.now(),
+      )
+      await setAlarmNoLaterThan(this.ctx.storage, 'recovery', nextAt)
+    }
+    const final = await getWork(db, current.workId)
+    if (final !== undefined) await this.#link(final)
+  }
+
   protected override async onIdle(harness?: Harness): Promise<void> {
     const name = this.ctx.id.name
     if (name === undefined) return
@@ -1171,6 +1347,9 @@ export class WorkObject extends Agent {
     let work = await getWork(this.#call().db, workId)
     if (work === undefined) return
     await this.#link(work)
+    if (this.ctx.storage.kv.get<boolean>('work:invalidatePending') === true) {
+      await this.#invalidateWork(work.workspaceId, workId)
+    }
     const pendingOps = await listPendingWorkOperations(this.#call().db, workId)
     const decisionOp = pendingOps.find((operation) => operation.action === 'resolve')
     if (decisionOp !== undefined) {
@@ -1357,6 +1536,18 @@ export class WorkObject extends Agent {
       }
       return
     }
+    if (
+      work.reportText !== undefined &&
+      (work.reportState === 'pending' || work.reportState === 'retryable')
+    ) {
+      const nextAt = this.ctx.storage.kv.get<number>('work:reportNextAt')
+      if (work.reportState === 'retryable' && nextAt !== undefined && Date.now() < nextAt) {
+        await setAlarmNoLaterThan(this.ctx.storage, 'recovery', nextAt)
+        return
+      }
+      await this.#completeWithReport(work, undefined, harness)
+      return
+    }
     if (requestId === undefined) return
     if (!(await isIdle(harness ?? (await this.harness())))) return
     work = await getWork(this.#call().db, workId)
@@ -1373,7 +1564,7 @@ export class WorkObject extends Agent {
     if (submission.status !== 'done') return
     work = await getWork(this.#call().db, workId)
     if (work === undefined || work.status !== 'running') return
-    await this.#transition(work, 'completed')
+    await this.#completeWithReport(work, submission.answerEntryId, harness)
   }
 
   async readWork(workspaceId: string, workId: string): Promise<WorkView> {

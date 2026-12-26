@@ -35,6 +35,8 @@ interface WorkspaceMessageRow {
   messageId: string
   requestId: string
   payloadHash: string
+  workId: string | null
+  workReportReceipt: string | null
   actorKind: string
   actorAgentId: string | null
   actorDisplayName: string | null
@@ -75,6 +77,7 @@ function parseMessage(row: WorkspaceMessageRow): WorkspaceMessageRecord {
     messageId: row.messageId,
     requestId: row.requestId,
     payloadHash: row.payloadHash,
+    ...(row.workId === null ? {} : { workId: row.workId }),
     actorKind: parseEnum(WORKSPACE_ACTOR_KINDS, row.actorKind, 'workspace actor kind'),
     actorAgentId: row.actorAgentId,
     actorDisplayName: row.actorDisplayName,
@@ -174,7 +177,7 @@ function projectionStats(db: LocalDb): {
   )
 }
 
-function bumpRevision(db: LocalDb): void {
+export function bumpRevision(db: LocalDb): void {
   queries.bumpWorkspaceRevision.runSync(db.sql)
 }
 
@@ -498,6 +501,85 @@ function sendReplay(
   }
 }
 
+export function workspaceWorkReportReceipt(
+  db: LocalDb,
+  input: { workId: string; receipt: string; payloadHash: string },
+): WorkspaceMessageRecord | undefined {
+  const row = queries.getWorkspaceWorkReportMessage.runSync(db.sql, {
+    workId: input.workId,
+    receipt: input.receipt,
+  })
+  if (row === null) return undefined
+  const message = parseMessage(row)
+  if (message.payloadHash !== input.payloadHash) {
+    throw new TypeError('workspace_work_report_rejected:receipt_conflict')
+  }
+  return message
+}
+
+export function publishWorkspaceReport(
+  db: LocalDb,
+  input: {
+    workId: string
+    receipt: string
+    messageId: string
+    workspaceId: string
+    authorAgentId: string
+    authorDisplayName: string
+    memberGeneration: number
+    sourceMessageId: string
+    content: string
+    payloadHash: string
+    expectedRevision: number
+    createdAt: number
+  },
+): { created: boolean; message: WorkspaceMessageRecord } {
+  return db.transactionSync(() => {
+    const existing = workspaceWorkReportReceipt(db, input)
+    if (existing !== undefined) return { created: false, message: existing }
+    const state = workspaceSnapshot(db)
+    if (state.workspaceId !== input.workspaceId) {
+      throw new TypeError('workspace_work_report_rejected:workspace_mismatch')
+    }
+    assertActive(state)
+    if (state.revision < input.expectedRevision) {
+      throw new TypeError('workspace_work_report_rejected:stale_revision')
+    }
+    if (
+      !state.memberIds.includes(input.authorAgentId) ||
+      (state.memberGenerations[input.authorAgentId] ?? 1) !== input.memberGeneration
+    ) {
+      throw new TypeError('workspace_work_report_rejected:member_unavailable')
+    }
+    const source = workspaceMessageById(db, input.sourceMessageId)
+    if (source === undefined || source.actorKind !== 'operator') {
+      throw new TypeError('workspace_work_report_rejected:source_unavailable')
+    }
+    const messageRow = queries.insertWorkspaceMessage.runSync(db.sql, {
+      messageId: input.messageId,
+      requestId: input.messageId,
+      payloadHash: input.payloadHash,
+      workId: input.workId,
+      workReportReceipt: input.receipt,
+      actorKind: 'agent',
+      actorAgentId: input.authorAgentId,
+      actorDisplayName: input.authorDisplayName,
+      actorAvatarJson: null,
+      content: input.content,
+      context: null,
+      mentionsJson: '[]',
+      everyone: 0,
+      silence: 1,
+      replyToMessageId: input.sourceMessageId,
+      turnId: null,
+      createdAt: input.createdAt,
+    })
+    if (messageRow === null) throw new Error('workspace_message_insert_failed')
+    bumpRevision(db)
+    return { created: true, message: parseMessage(messageRow) }
+  })
+}
+
 export function workspaceSendReplay(
   db: LocalDb,
   requestId: string,
@@ -551,6 +633,8 @@ export function sendWorkspaceMessage(
       messageId: input.messageId,
       requestId: input.requestId,
       payloadHash: input.payloadHash,
+      workId: null,
+      workReportReceipt: null,
       actorKind: 'operator',
       actorAgentId: null,
       actorDisplayName: null,
@@ -897,6 +981,8 @@ export function completeWorkspaceTurn(
       messageId: input.messageId,
       requestId: input.requestId,
       payloadHash: input.payloadHash,
+      workId: null,
+      workReportReceipt: null,
       actorKind: 'agent',
       actorAgentId: input.actorAgentId,
       actorDisplayName: input.actorDisplayName,
@@ -1388,8 +1474,8 @@ export function workspacePrimaryMessageId(db: LocalDb, messageId: string): strin
   )
 }
 
-export function upsertWorkspaceWorkLink(db: LocalDb, link: WorkspaceWorkLink): void {
-  queries.upsertWorkspaceWorkLink.runSync(db.sql, {
+export function upsertWorkspaceWorkLink(db: LocalDb, link: WorkspaceWorkLink): boolean {
+  const row = queries.upsertWorkspaceWorkLink.runSync(db.sql, {
     workId: link.workId,
     workspaceId: link.workspaceId,
     assigneeAgentId: link.assigneeAgentId,
@@ -1399,6 +1485,7 @@ export function upsertWorkspaceWorkLink(db: LocalDb, link: WorkspaceWorkLink): v
     revision: link.revision,
     updatedAt: link.updatedAt,
   })
+  return row !== null
 }
 
 export function listWorkspaceWorkLinks(db: LocalDb, workspaceId: string): WorkspaceWorkLink[] {

@@ -15,6 +15,7 @@ import type {
   WorkspaceOverviewTopic,
   WorkspaceStatusView,
   WorkspaceStatus,
+  WorkspaceWorkSummary,
 } from '../../protocol.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
 import {
@@ -24,6 +25,7 @@ import {
 } from '../workspace.repository.ts'
 import { listRegistryAgentsByIds } from '../registry.repository.ts'
 import type { ManagementDb } from '../db.ts'
+import { workspaceWorkSummaries } from './work-progress.ts'
 import { LARGE_TOOL_OUTPUT_BYTES } from '../../lib/tool-output.ts'
 
 export interface WorkspaceDiscoveryEnv {
@@ -303,6 +305,26 @@ function workspaceMemberFallback(
   })
 }
 
+async function safeWorks(
+  stub: {
+    workspaceWorks(): Promise<
+      {
+        workId: string
+        workspaceId: string
+        assigneeAgentId: string
+        title: string
+        status: string
+        revision: number
+        updatedAt: number
+      }[]
+    >
+  },
+  db: ManagementDb,
+  workspaceId: string,
+): Promise<WorkspaceWorkSummary[]> {
+  return workspaceWorkSummaries(db, await stub.workspaceWorks(), workspaceId, 100)
+}
+
 export async function workspaceOverview(
   env: WorkspaceDiscoveryEnv,
   db: ManagementDb,
@@ -348,6 +370,12 @@ export async function workspaceOverview(
     decisions = []
     decisionsOk = false
   }
+  let works: WorkspaceWorkSummary[] = []
+  try {
+    works = await safeWorks(stub, db, workspaceId)
+  } catch {
+    works = []
+  }
   return {
     available: true,
     workspaceId: view.workspaceId,
@@ -362,6 +390,7 @@ export async function workspaceOverview(
     link: workspaceLink(view.workspaceId),
     recentTopics: topics,
     decisions,
+    works,
     freshness: historyOk && decisionsOk ? rowFreshness(row, state) : 'stale',
   }
 }
@@ -388,6 +417,7 @@ export async function workspaceStatus(
       createdAt: state.createdAt,
       updatedAt: state.updatedAt,
       link: workspaceLink(workspaceId),
+      works: await safeWorks(stub, db, workspaceId),
       freshness: rowFreshness(row, state),
     }
   } catch {

@@ -58,6 +58,7 @@ export interface WorkspaceMessageRecord {
   messageId: string
   requestId: string
   payloadHash: string
+  workId?: string
   actorKind: WorkspaceActorKind
   actorAgentId: string | null
   actorDisplayName: string | null
@@ -285,4 +286,24 @@ export interface WorkspaceWorkLink {
   status: string
   revision: number
   updatedAt: number
+}
+
+export interface WorkspaceWorkReportInput {
+  workId: string
+  receipt: string
+  messageId: string
+  workspaceId: string
+  authorAgentId: string
+  authorDisplayName: string
+  memberGeneration: number
+  sourceMessageId: string
+  content: string
+  payloadHash: string
+  expectedRevision: number
+  createdAt: number
+}
+
+export interface WorkspaceWorkReportResult {
+  created: boolean
+  message: WorkspaceMessageRecord
 }

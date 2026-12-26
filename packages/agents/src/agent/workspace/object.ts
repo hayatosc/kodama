@@ -73,6 +73,8 @@ import {
   setWorkspaceExtractionEnqueued,
   workspaceExtractionState,
   workspaceEvidenceMeta as readWorkspaceEvidenceMeta,
+  publishWorkspaceReport,
+  workspaceWorkReportReceipt,
   upsertWorkspaceWorkLink,
   listWorkspaceWorkLinks,
   readWorkspaceEvidenceQuote,
@@ -100,6 +102,8 @@ import type {
   WorkspaceEvidenceSource,
   WorkspaceWorkSource,
   WorkspaceWorkLink,
+  WorkspaceWorkReportInput,
+  WorkspaceWorkReportResult,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -1344,13 +1348,77 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     return created
   }
 
+  async workspaceWorkReportReceipt(input: {
+    workId: string
+    receipt: string
+    payloadHash: string
+  }) {
+    return workspaceWorkReportReceipt(await this.#local, input)
+  }
+
+  async workspacePublishWorkReport(
+    input: WorkspaceWorkReportInput,
+  ): Promise<WorkspaceWorkReportResult> {
+    const db = await this.#local
+    const result = publishWorkspaceReport(db, input)
+    if (!result.created) return result
+    this.#publish(
+      {
+        type: 'message',
+        workspaceId: input.workspaceId,
+        message: workspaceMessageViewOf(result.message),
+      },
+      { detailOnly: true },
+    )
+    await this.#project(workspaceSnapshot(db))
+    return result
+  }
+
   async workspaceLinkWork(link: WorkspaceWorkLink): Promise<void> {
     const db = await this.#local
     const state = workspaceState(db)
     if (state === undefined || link.workspaceId !== state.workspaceId) {
       throw new Error('workspace_work_link_mismatch')
     }
-    upsertWorkspaceWorkLink(db, link)
+    if (!upsertWorkspaceWorkLink(db, link)) return
+    const next = workspaceState(db)
+    if (
+      next === undefined ||
+      next.status !== 'active' ||
+      !next.memberIds.includes(link.assigneeAgentId) ||
+      (next.memberGenerations[link.assigneeAgentId] ?? 1) !== link.memberGeneration
+    ) {
+      return
+    }
+    this.#publish(
+      {
+        type: 'work',
+        workspaceId: next.workspaceId,
+        workId: link.workId,
+        revision: link.revision,
+      },
+      { detailOnly: true },
+    )
+  }
+
+  async workspaceInvalidateWork(workId: string): Promise<void> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined || state.status !== 'active') return
+    const link = listWorkspaceWorkLinks(db, state.workspaceId).find(
+      (item) => item.workId === workId,
+    )
+    if (
+      link === undefined ||
+      !state.memberIds.includes(link.assigneeAgentId) ||
+      (state.memberGenerations[link.assigneeAgentId] ?? 1) !== link.memberGeneration
+    ) {
+      return
+    }
+    this.#publish(
+      { type: 'work', workspaceId: state.workspaceId, workId, revision: link.revision },
+      { detailOnly: true },
+    )
   }
 
   // Work created before the link table existed is only in D1, so copy it once per room.

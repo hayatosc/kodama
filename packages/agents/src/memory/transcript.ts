@@ -64,6 +64,26 @@ function roleOf(kind: string): EntryRole {
   }
 }
 
+export function entryAssistantProse(entry: EntryRecord): string | undefined {
+  if (roleOf(entry.kind) !== 'assistant' || entry.model === undefined) return undefined
+  const parts: string[] = []
+  for (const message of entry.model) {
+    if (message.role !== 'assistant') continue
+    const content: unknown = message.content
+    if (typeof content === 'string') {
+      parts.push(content)
+      continue
+    }
+    if (!Array.isArray(content)) continue
+    for (const block of content) {
+      if (!isRecord(block)) continue
+      if (block['type'] === 'text' && typeof block['text'] === 'string') parts.push(block['text'])
+    }
+  }
+  const text = parts.join('\n')
+  return text.length === 0 ? undefined : text
+}
+
 export function entryText(entry: EntryRecord): EntryText | undefined {
   const role = roleOf(entry.kind)
   if (role === 'other' || entry.model === undefined) return undefined
@@ -134,6 +154,70 @@ export async function readEntries(
       (request.throughEntry !== undefined &&
         (page.items.at(-1)?.id ?? request.after) >= request.throughEntry),
   }
+}
+
+export interface WorkEntryText {
+  role: 'user' | 'assistant'
+  text: string
+  kind: string
+  operation?: string
+}
+
+export async function readWorkEntries(
+  sources: EntrySources,
+  request: { after: number; limit: number },
+): Promise<WorkEntryText[]> {
+  const limit = Math.min(Math.max(1, request.limit), PAGE_LIMIT)
+  const first = request.after + 1
+  if (!isEntryId(first)) throw new TypeError('after must be an entry ID')
+  const harness = await sources.harness()
+  const page = await harness.commit(
+    (tx) =>
+      tx.scanEntries(
+        { conversationId: ROOT_CONVERSATION_ID, minEntryId: first, order: 'ascending' },
+        limit,
+      ),
+    context,
+  )
+  return page.items.flatMap((entry): WorkEntryText[] => {
+    const role = roleOf(entry.kind)
+    if (role === 'assistant') {
+      const prose = entryAssistantProse(entry)
+      if (prose === undefined || prose.trim().length === 0) return []
+      return [{ role: 'assistant', text: prose, kind: entry.kind }]
+    }
+    if (role !== 'user') return []
+    const text = entryText(entry)
+    if (text === undefined || text.role !== 'user') return []
+    return [
+      {
+        role: 'user',
+        text: text.text,
+        kind: entry.kind,
+        ...(isRecord(entry.data) && typeof entry.data.operation === 'string'
+          ? { operation: entry.data.operation }
+          : {}),
+      },
+    ]
+  })
+}
+
+export async function readAssistantEntryText(
+  sources: EntrySources,
+  entryId: number,
+): Promise<string | undefined> {
+  if (!isEntryId(entryId)) return undefined
+  const harness = await sources.harness()
+  const page = await harness.commit(
+    (tx) =>
+      tx.scanEntries(
+        { conversationId: ROOT_CONVERSATION_ID, minEntryId: entryId, order: 'ascending' },
+        1,
+      ),
+    context,
+  )
+  const entry = page.items.find((item) => item.id === entryId)
+  return entry === undefined ? undefined : entryAssistantProse(entry)
 }
 
 async function readArchived(
