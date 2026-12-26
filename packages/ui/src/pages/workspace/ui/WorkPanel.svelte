@@ -103,9 +103,12 @@
     }),
   )
   let busy = $state(false)
+  const START_TITLE_MAX = 200
+  const TEXT_MAX = 4000
   let error = $state<string | undefined>()
   let followDrafts = $state<Record<string, string>>({})
   const followText = $derived(detail === undefined ? '' : (followDrafts[detail.workId] ?? ''))
+  const followValid = $derived(followText.trim() !== '' && followText.trim().length <= TEXT_MAX)
   let approvalNotes = $state<Record<string, string>>({})
   let selections = $state<Record<string, number[]>>({})
   const actionRequests = new SvelteMap<string, string>()
@@ -117,6 +120,13 @@
   let startTools = $state<string[]>([])
   let startFilterTools = $state(false)
   let confirmStart = $state(false)
+  const startValid = $derived(
+    startSourceId !== '' &&
+      startMemberId !== '' &&
+      startTitle.trim() !== '' &&
+      startTitle.trim().length <= START_TITLE_MAX &&
+      startContext.trim().length <= TEXT_MAX,
+  )
 
   const allowedTools = [
     ['current_time', '現在時刻'],
@@ -246,7 +256,7 @@
   }
   async function submitStart(): Promise<void> {
     const source = operatorMessages.find((message) => message.messageId === startSourceId)
-    if (source === undefined || startMemberId === '' || startTitle.trim() === '') return
+    if (source === undefined || !startValid) return
     const toolsKey = startFilterTools ? [...startTools].sort().join(',') : 'default'
     if (startFiles.length > 50) {
       error = '添付できるファイルは50件までです。選択済みのファイルを外してください。'
@@ -607,13 +617,15 @@
               }
             }}
             rows={2}
+            maxlength={TEXT_MAX}
             aria-label="追加の指示"
             placeholder="追加の指示や方針変更"
           />
+          <p class="text-[11px] text-muted-foreground">4000文字まで</p>
           <div class="flex gap-2">
             <Button
               size="sm"
-              disabled={busy || followText.trim() === ''}
+              disabled={busy || !followValid}
               onclick={() => {
                 const workId = detail.workId
                 const original = followDrafts[workId] ?? ''
@@ -639,7 +651,7 @@
             <Button
               size="sm"
               variant="secondary"
-              disabled={busy || followText.trim() === ''}
+              disabled={busy || !followValid}
               onclick={() => {
                 const workId = detail.workId
                 const original = followDrafts[workId] ?? ''
@@ -806,10 +818,21 @@
           </select>
         </label>
         <label class="flex flex-col gap-1 text-xs">
-          タイトル<Input bind:value={startTitle} aria-label="作業タイトル" />
+          タイトル<Input
+            bind:value={startTitle}
+            maxlength={START_TITLE_MAX}
+            aria-label="作業タイトル"
+          />
+          <span class="text-[11px] text-muted-foreground">200文字まで</span>
         </label>
         <label class="flex flex-col gap-1 text-xs">
-          文脈（任意）<Textarea bind:value={startContext} rows={3} aria-label="作業の文脈" />
+          文脈（任意）<Textarea
+            bind:value={startContext}
+            rows={3}
+            maxlength={TEXT_MAX}
+            aria-label="作業の文脈"
+          />
+          <span class="text-[11px] text-muted-foreground">4000文字まで</span>
         </label>
         <label class="flex items-center gap-2 text-xs">
           <input type="checkbox" bind:checked={startFilterTools} />
@@ -885,12 +908,7 @@
           </p>
         {/if}
         <Button
-          disabled={
-            startSourceId === '' ||
-            startMemberId === '' ||
-            startTitle.trim() === '' ||
-            startFiles.length > 50
-          }
+          disabled={!startValid || startFiles.length > 50}
           onclick={() => {
             confirmStart = true
           }}
@@ -931,7 +949,9 @@
         </p>
         {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
         <div class="flex gap-2">
-          <Button disabled={busy} onclick={() => void submitStart()}>依頼する</Button><Button
+          <Button disabled={busy || !startValid} onclick={() => void submitStart()}>
+            依頼する
+          </Button><Button
             variant="ghost"
             onclick={() => {
               confirmStart = false
