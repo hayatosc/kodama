@@ -158,6 +158,13 @@ export function updateMemoryRecordOperatorStatement(
   return prepareQuery(db, queries.updateMemoryRecordOperator, params)
 }
 
+export function updateMemoryOverrideTargetStatement(
+  db: MemoryDb,
+  params: { oldId: string; newId: string; updatedAt: number },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateMemoryOverrideTarget, params)
+}
+
 export function supersedeMemoryRecordStatement(
   db: MemoryDb,
   params: {
