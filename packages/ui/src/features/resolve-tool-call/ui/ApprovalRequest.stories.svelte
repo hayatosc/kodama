@@ -28,7 +28,7 @@
             timezone: 'Asia/Tokyo',
             end_at: '2027-03-31T12:00:00+09:00',
           },
-          instruction: '今週のニュースを業界ごとに振り返り、来週の見どころをまとめる。'.repeat(6),
+          instruction: '今週のニュースを業界ごとに振り返り、来週の見どころをまとめる。'.repeat(16),
         },
       ],
     }),
@@ -129,6 +129,11 @@
   play={async ({ canvas, args }) => {
     await expect(canvas.getByText('エージェントへの指示')).toBeVisible()
     await expect(canvas.getByText(/You research a topic/, { selector: 'p' })).toBeVisible()
+    await expect(canvas.getByText(/毎週金曜 17:00/)).toBeVisible()
+    const instruction = canvas.getByText(/今週のニュースを業界ごとに/, { selector: 'p' })
+    await expect(instruction.scrollHeight).toBeGreaterThan(instruction.clientHeight)
+    instruction.scrollTop = instruction.scrollHeight
+    await expect(instruction.scrollTop).toBeGreaterThan(0)
     const original = canvas.getByText(/"systemPrompt"/)
     await expect(original).not.toBeVisible()
     await userEvent.click(canvas.getByText('作成内容の詳細'))

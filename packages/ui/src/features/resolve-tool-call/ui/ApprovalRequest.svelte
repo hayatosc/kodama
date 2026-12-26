@@ -178,7 +178,12 @@
               <span class="block font-semibold whitespace-pre-line">
                 {scheduleText(reservation.schedule) ?? JSON.stringify(reservation.schedule)}
               </span>
-              <span class="line-clamp-3 whitespace-pre-wrap">{reservation.instruction}</span>
+              <p
+                {@attach focusableWhileScrolling}
+                class="m-0 max-h-26 scrollbar-thin overflow-y-auto overscroll-contain whitespace-pre-wrap"
+              >
+                {reservation.instruction}
+              </p>
             </li>
           {/each}
         </ul>
