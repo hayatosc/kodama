@@ -25,7 +25,7 @@ export async function assertOpens(
     )
   }
   if (extension === 'pdf' && !isPdf(bytes))
-    refuse('is not a PDF. Create it with execute_code and the pdf-lib package.')
+    refuse('is not a PDF. Create it with execute_code and its built-in pdf-document module.')
   const modern = LEGACY[extension]
   if (modern) refuse(`uses an outdated format. Create a ${modern} file instead.`)
   if (!isOffice(extension)) return

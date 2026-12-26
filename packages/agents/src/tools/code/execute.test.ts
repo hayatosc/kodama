@@ -3,6 +3,7 @@ import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import * as bundler from '@cloudflare/worker-bundler'
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vite-plus/test'
 import { createCodeExecutor, createCodeTool } from './execute.ts'
+import { createPdfReader } from '../pdf/read.ts'
 import type { ArtifactUpload } from '../../contracts.ts'
 import { MAX_ARTIFACT_BYTES } from '../../contracts.ts'
 
@@ -869,6 +870,54 @@ it.skipIf(!inject('codeNpmSmoke'))(
   },
   180_000,
 )
+
+it.skipIf(!inject('codeNpmSmoke'))(
+  'makes a PDF whose Japanese text can be read back',
+  async () => {
+    const store = fileStore()
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const code = `import { createPdf } from 'pdf-document'
+      export default async () => {
+        const bytes = await createPdf({
+          content: [
+            { text: '売上報告書 2026年', bold: true, fontSize: 20 },
+            { table: { widths: ['*', 'auto'], body: [['店舗', '売上'], ['駅前店', '168万円']] } },
+            '髙橋様、合計は123,456円です。',
+            { svg: '<svg viewBox="0 0 90 30"><text x="0" y="20" font-size="12">港店の図</text></svg>' },
+          ],
+        })
+        return { files: [{ filename: 'a.pdf', mediaType: 'application/pdf', bytes }] }
+      }`
+    await execute({ code }, allow)
+    const bytes = store.outputs[0]?.bytes ?? new Uint8Array()
+    expect(bytes.byteLength).toBeLessThan(100_000)
+    const { text } = await createPdfReader(env.CODE_LOADER, crypto.randomUUID())(bytes, 10_000)
+    for (const words of [
+      '売上報告書 2026年',
+      '168万円',
+      '髙橋様、合計は123,456円です。',
+      '港店の図',
+    ])
+      expect(text).toContain(words)
+  },
+  180_000,
+)
+
+it('stops before running when a file for making PDFs is not the expected one', async () => {
+  vi.spyOn(bundler, 'createWorker').mockResolvedValue({
+    mainModule: 'index.js',
+    modules: { 'index.js': 'export default { fetch() { return Response.json(1) } }' },
+  })
+  const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('x'))
+  const loader = trackedLoader()
+  const execute = collectingExecutor(loader, crypto.randomUUID())
+  const code = `import { createPdf } from 'pdf-document'; export default () => 1`
+  await expect(execute({ code }, allow)).rejects.toThrow('pdf_document_unavailable')
+  expect(loader.get).not.toHaveBeenCalled()
+  fetched.mockClear()
+  expect(await execute({ code: 'export default () => 1' }, allow)).toBe('1')
+  expect(fetched).not.toHaveBeenCalled()
+})
 
 describe('results of runs with files', () => {
   const csv = {
