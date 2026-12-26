@@ -1015,6 +1015,11 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       return
     }
     record.status = 'completed'
+    if (record.lastUserText.startsWith('<conversation>')) {
+      record.kind = 'text'
+      sse(res, `fake-summary#${record.id}`, record.id)
+      return
+    }
     let emission =
       step === 0
         ? (curatedEmissionFor(toolNames, record.lastUserText) ??
