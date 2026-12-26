@@ -1392,8 +1392,9 @@ test.describe.serial('Workspace acceptance', () => {
     await open(page)
     const d = dialog(page)
     await expect(d.getByLabel('繰り返し依頼する')).not.toBeChecked()
+    await expect(d.getByLabel('担当メンバー').locator('option:checked')).toHaveText('reviewer')
     await d.getByLabel('繰り返し依頼する').check()
-    await d.getByLabel('担当メンバー').selectOption({ label: 'reviewer' })
+    await expect(d.getByLabel('担当メンバー').locator('option:checked')).toHaveText('reviewer')
     await d.getByLabel('作業タイトル').fill(title)
     await d
       .getByLabel('作業の文脈')
@@ -1437,6 +1438,30 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 30_000,
     })
     await button(page, '会話へ戻る').click()
+
+    await open(page)
+    const reopened = dialog(page)
+    await expect(reopened.getByLabel('担当メンバー').locator('option:checked')).toHaveText(
+      'reviewer',
+    )
+    await reopened.getByLabel('担当メンバー').selectOption({ label: 'research' })
+    await reopened.getByRole('button', { name: '確認へ' }).click()
+    await expect(reopened).toContainText('担当:')
+    await expect(reopened).toContainText('research')
+    await reopened.getByRole('button', { name: '戻る' }).click()
+    await expect(reopened.getByLabel('担当メンバー').locator('option:checked')).toHaveText(
+      'research',
+    )
+    await page.keyboard.press('Escape')
+    await expect(reopened).toBeHidden()
+
+    await button(page, '作業を依頼').click()
+    const headerDialog = dialog(page)
+    await expect(headerDialog.getByLabel('担当メンバー').locator('option:checked')).toHaveText(
+      'reviewer',
+    )
+    await page.keyboard.press('Escape')
+    await expect(headerDialog).toBeHidden()
 
     await card(page).getByRole('button', { name: '一時停止' }).click()
     await expect(card(page).getByRole('button', { name: '再開' })).toBeVisible({
