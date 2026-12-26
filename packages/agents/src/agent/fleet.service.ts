@@ -255,8 +255,12 @@ function buildUpdatedSettings(
   return { next, changedFields }
 }
 
-function changesOnlyNameOrLabels(input: UpdateAgentConfigInput): boolean {
+function onlyRenames(
+  input: UpdateAgentConfigInput,
+): input is UpdateAgentConfigInput & { displayName: string } {
   return (
+    input.displayName !== undefined &&
+    input.labels === undefined &&
     input.systemPrompt === undefined &&
     input.description === undefined &&
     input.tools === undefined &&
@@ -322,9 +326,7 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     expectedVersion: current.version,
     reason: input.reason,
     choices: input.choices,
-    undoable: changesOnlyNameOrLabels(input)
-      ? { stated: [input.displayName ?? [], input.labels ?? []].flat() }
-      : undefined,
+    undoable: onlyRenames(input) ? { stated: [row.displayName, input.displayName] } : undefined,
     binding,
     detail: singleLine(
       `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,
