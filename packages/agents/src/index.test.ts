@@ -63,6 +63,7 @@ describe('AgentService', () => {
     const requestId = uuidv7()
     const calls: Array<() => Promise<unknown>> = [
       () => service.listWorkspaceFiles('invalid-workspace'),
+      () => service.workspaceFile('invalid-workspace', 'file'),
       () =>
         service.uploadWorkspaceFile('invalid-workspace', {
           requestId,
