@@ -201,3 +201,8 @@ export async function listScopeMemories(
 ) {
   return listMemories(db, [scope], page)
 }
+
+export async function recordScopesByRun(db: MemoryDb, runId: string): Promise<string[]> {
+  const rows = await queries.listMemoryRecordScopesByRun.run(db, { runId })
+  return rows.map((row) => row.scope)
+}

@@ -50,6 +50,7 @@ import listCountActiveRecordsByScope from './list_count_active_records_by_scope.
 import listHistorySegments from './list_history_segments.sql'
 import listMemories from './list_memories.sql'
 import listMemoryAgentIds from './list_memory_agent_ids.sql'
+import listMemoryRecordScopesByRun from './list_memory_record_scopes_by_run.sql'
 import listMemoryReports from './list_memory_reports.sql'
 import listOverridesOfRequired from './list_overrides_of_required.sql'
 import listPageMemories from './list_page_memories.sql'
@@ -130,6 +131,7 @@ export const queries = {
   listHistorySegments,
   listMemories,
   listMemoryAgentIds,
+  listMemoryRecordScopesByRun,
   listMemoryReports,
   listOverridesOfRequired,
   listPageMemories,

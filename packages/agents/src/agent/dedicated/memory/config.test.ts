@@ -2,7 +2,12 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, expect, it, vi } from 'vite-plus/test'
 import { activeContents, memoryAgent } from '../../../testing/memory.ts'
-import { createMemoryAgentTools, memoryAgentSettings, memoryHarnessOptions } from './config.ts'
+import {
+  createMemoryAgentTools,
+  jobPrompt,
+  memoryAgentSettings,
+  memoryHarnessOptions,
+} from './config.ts'
 import { newAgentId, seedOnce } from '../../../testing/management.ts'
 
 import { Harness } from '@earendil-works/pi-durable'
@@ -108,3 +113,40 @@ it.each(['deny', 'ask', 'auto', 'allow'] as const)(
     if (policy !== 'allow') expect(last).toContain('denied by the agent')
   },
 )
+
+it('prompts workspace extraction to prefer explicit mentions over quoted reply authors', () => {
+  const prompt = jobPrompt(
+    {
+      kind: 'extract',
+      sourceKind: 'workspace',
+      sourceWorkspaceId: 'workspace-1',
+      afterEntry: 0,
+    },
+    {
+      workspaceId: 'workspace-1',
+      status: 'active',
+      name: '比較ルーム',
+      instructions: '根拠を残す',
+      sharedSpaces: ['global'],
+      members: [
+        {
+          agentId: 'research-1',
+          displayName: 'research',
+          status: 'active',
+          participation: 'normal',
+        },
+        {
+          agentId: 'reviewer-1',
+          displayName: 'reviewer',
+          status: 'active',
+          participation: 'normal',
+        },
+      ],
+    },
+  )
+  expect(prompt).toContain('agent:research-1')
+  expect(prompt).toContain('agent:reviewer-1')
+  expect(prompt).toContain('only those mentioned members are the audience')
+  expect(prompt).toContain('quoted reply author is context only')
+  expect(prompt).toContain('Never write shared scopes from workspace extraction')
+})

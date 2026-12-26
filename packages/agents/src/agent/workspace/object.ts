@@ -4,6 +4,7 @@ import { encodeWorkspaceEvent } from '../../events.ts'
 import { WORKSPACE_DIRECTORY_OBJECT_NAME } from '../../lib/workspace-object-name.ts'
 import type { WorkspaceStreamEvent } from '../../protocol.ts'
 import { managementDb } from '../../control-plane/db.ts'
+import { parseStoredSettings } from '../../control-plane/config.ts'
 import {
   findWorkspaceById,
   projectWorkspaceDirectory,
@@ -16,6 +17,9 @@ import {
 } from '../../control-plane/registry.repository.ts'
 import { listAgentStatuses } from '../../control-plane/consistency.repository.ts'
 import { errorText } from '../../lib/errors.ts'
+import { MEMORY_AGENT_NAME, workspaceExtractionJobs } from '../../memory/jobs.ts'
+import { sourceExtractionCheckpoint } from '../../memory/store/checkpoint.repository.ts'
+import { memoryDb } from '../../memory/store/db.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
@@ -66,6 +70,9 @@ import {
   workspacePrimaryMessageId,
   workspaceTurn,
   readWorkspaceExtractionEntries,
+  setWorkspaceExtractionEnqueued,
+  workspaceExtractionState,
+  workspaceEvidenceMeta as readWorkspaceEvidenceMeta,
 } from '../local-db/workspace.repository.ts'
 import {
   workspaceMessageViewOf,
@@ -85,7 +92,9 @@ import type {
   UpdateWorkspaceInput,
   WorkspaceHistoryInput,
   WorkspaceHistoryState,
+  WorkspaceExtractionContext,
   WorkspaceExtractionPage,
+  WorkspaceEvidenceSource,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -182,6 +191,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   readonly #runningRoutes = new Set<string>()
   readonly #subscribers = new Set<WorkspaceSubscriber>()
   #projection: Promise<void> = Promise.resolve()
+  #extractionFlush: Promise<void> = Promise.resolve()
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
@@ -215,6 +225,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           await this.#scheduleRetry(Date.now() + PROJECTION_RETRY_MS)
         }
       }
+      await this.#scheduleExtraction(state.workspaceId)
       if (pending || selecting) await this.ctx.storage.setAlarm(Date.now())
     })
   }
@@ -250,6 +261,49 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
 
   #publishRoute(workspaceId: string, messageId: string, active: boolean): void {
     this.#publish({ type: 'route', workspaceId, messageId, active }, { detailOnly: true })
+  }
+
+  async #scheduleExtraction(workspaceId: string): Promise<void> {
+    const db = await this.#local
+    const state = workspaceExtractionState(db, workspaceId)
+    if (state.pendingThrough <= state.enqueuedThrough) return
+    const at = Math.max(state.flushAfter, Date.now())
+    const scheduled = await this.ctx.storage.getAlarm()
+    if (scheduled === null || scheduled > at) await this.ctx.storage.setAlarm(at)
+  }
+
+  #flushExtraction(workspaceId: string): Promise<void> {
+    this.#extractionFlush = this.#extractionFlush
+      .catch(() => undefined)
+      .then(() => this.#flushExtractionNow(workspaceId))
+    return this.#extractionFlush
+  }
+
+  async #flushExtractionNow(workspaceId: string): Promise<void> {
+    const db = await this.#local
+    const state = workspaceExtractionState(db, workspaceId)
+    if (state.pendingThrough <= state.enqueuedThrough) return
+    if (Date.now() < state.flushAfter) {
+      await this.#scheduleExtraction(workspaceId)
+      return
+    }
+    try {
+      const checkpoint = await sourceExtractionCheckpoint(
+        memoryDb(this.env.MEMORY_DB),
+        'workspace',
+        workspaceId,
+      )
+      // Start from what was extracted, not from what was enqueued: a job may fail or stop early.
+      for (const job of workspaceExtractionJobs(workspaceId, checkpoint, state.pendingThrough)) {
+        await this.env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue(job)
+      }
+      setWorkspaceExtractionEnqueued(db, workspaceId, state.pendingThrough)
+    } catch (error) {
+      console.warn('Workspace extraction enqueue deferred', workspaceId, errorText(error))
+      const retryAt = Date.now() + PROJECTION_RETRY_MS
+      const scheduled = await this.ctx.storage.getAlarm()
+      if (scheduled === null || scheduled > retryAt) await this.ctx.storage.setAlarm(retryAt)
+    }
   }
 
   async #abortMemberReply(agentId: string, turnId: string): Promise<void> {
@@ -483,6 +537,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         )
         this.#publishTurn(state.workspaceId, completed.turn)
         await this.#project(workspaceSnapshot(db))
+        await this.#scheduleExtraction(state.workspaceId)
       }
     } catch (error) {
       if (settled) throw error
@@ -759,7 +814,13 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
 
   async alarm(): Promise<void> {
     const db = await this.#local
-    if (workspaceState(db) === undefined) return
+    const initial = workspaceState(db)
+    if (initial === undefined) return
+    const extraction = workspaceExtractionState(db, initial.workspaceId)
+    if (extraction.pendingThrough > extraction.enqueuedThrough) {
+      if (Date.now() >= extraction.flushAfter) await this.#flushExtraction(initial.workspaceId)
+      else await this.#scheduleExtraction(initial.workspaceId)
+    }
     let projectionFailed = false
     if (workspaceProjectionPendingRevision(db) > 0) {
       try {
@@ -837,6 +898,160 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     return readWorkspaceExtractionEntries(await this.#local, request)
   }
 
+  async workspaceExtractionContext(): Promise<WorkspaceExtractionContext> {
+    const state = workspaceSnapshot(await this.#local)
+    const agents = await this.#agentMap()
+    const settings = await this.#memberSettings(state.memberIds)
+    const sharedSpaces = [...(settings.values().next().value?.sharedSpaces ?? [])].filter((space) =>
+      state.memberIds.every((agentId) => {
+        const entry = settings.get(agentId)
+        return entry !== undefined && entry.extract && entry.sharedSpaces.includes(space)
+      }),
+    )
+    return {
+      workspaceId: state.workspaceId,
+      status: state.status,
+      name: state.name,
+      instructions: state.instructions,
+      sharedSpaces,
+      members: state.memberIds.map((agentId) => {
+        const row = agents.get(agentId)
+        return {
+          agentId,
+          displayName: row?.displayName ?? agentId,
+          status: row?.status ?? 'unknown',
+          participation: state.participations[agentId] ?? 'normal',
+        }
+      }),
+    }
+  }
+
+  async #memberSettings(
+    memberIds: readonly string[],
+  ): Promise<Map<string, { sharedSpaces: string[]; extract: boolean }>> {
+    const rows = await currentSettingsByAgentIds(managementDb(this.env.MANAGEMENT_DB), memberIds)
+    const result = new Map<string, { sharedSpaces: string[]; extract: boolean }>()
+    for (const agentId of memberIds) {
+      const json = rows.get(agentId)
+      if (json === undefined) continue
+      try {
+        const settings = parseStoredSettings(JSON.parse(json))
+        result.set(agentId, {
+          sharedSpaces: settings.sharedSpaces,
+          extract: settings.memoryPolicy.extract,
+        })
+      } catch {
+        continue
+      }
+    }
+    return result
+  }
+
+  async workspaceEvidenceMeta(request: {
+    from: number
+    to: number
+  }): Promise<WorkspaceEvidenceSource | undefined> {
+    return readWorkspaceEvidenceMeta(await this.#local, request)
+  }
+
+  async workspaceCurationAllowed(request: {
+    scope: string
+    from: number
+    to: number
+  }): Promise<boolean> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined || state.status !== 'active') return false
+    if (!Number.isSafeInteger(request.from) || !Number.isSafeInteger(request.to)) return false
+    if (request.from <= 0 || request.to < request.from) return false
+    const evidence = readWorkspaceEvidenceMeta(db, request)
+    if (evidence === undefined) return false
+    const management = managementDb(this.env.MANAGEMENT_DB)
+    const activeIds = new Set(
+      (await listRegistryAgents(management, { kind: 'working', status: 'active' })).map(
+        (row) => row.agentId,
+      ),
+    )
+    const eligible = state.memberIds.filter(
+      (agentId) => activeIds.has(agentId) && state.memberGenerations[agentId] !== undefined,
+    )
+    if (eligible.length === 0) return false
+    const generations = new Map(
+      eligible.map((agentId) => [agentId, state.memberGenerations[agentId]]),
+    )
+    const scope = request.scope
+    const agentId = scope.startsWith('agent:') ? scope.slice('agent:'.length) : undefined
+    if (scope.startsWith('workspace:') && scope !== `workspace:${state.workspaceId}`) return false
+    if (scope.startsWith('shared:')) return false
+    if (agentId !== undefined) {
+      if (!eligible.includes(agentId)) return false
+      if (!evidence.mentions.includes(agentId)) {
+        if (evidence.mentions.length > 0 || evidence.everyone) return false
+        const replyId = evidence.replyToMessageId
+        if (replyId === null) return false
+        const target = workspaceMessageById(db, replyId)
+        if (target?.actorKind !== 'agent' || target.actorAgentId !== agentId) return false
+      }
+    } else if (!scope.startsWith('workspace:') && !scope.startsWith('shared:')) {
+      return false
+    }
+    const needsAll = agentId === undefined
+    const subjectIds = needsAll ? eligible : [agentId]
+    const settings = await this.#memberSettings(subjectIds)
+    const afterActiveIds = new Set(
+      (await listRegistryAgents(management, { kind: 'working', status: 'active' })).map(
+        (row) => row.agentId,
+      ),
+    )
+    const afterState = workspaceState(db)
+    if (afterState === undefined || afterState.status !== 'active') return false
+    const afterEligible = afterState.memberIds.filter(
+      (id) => afterActiveIds.has(id) && afterState.memberGenerations[id] !== undefined,
+    )
+    if (afterEligible.length !== eligible.length) return false
+    for (const id of eligible) {
+      if (!afterEligible.includes(id) || afterState.memberGenerations[id] !== generations.get(id)) {
+        return false
+      }
+    }
+    for (const id of subjectIds) {
+      const entry = settings.get(id)
+      if (entry === undefined || !entry.extract) return false
+      if (needsAll && !afterEligible.includes(id)) return false
+    }
+    return scope.startsWith('workspace:') || agentId !== undefined
+  }
+
+  async workspaceMemoryChangedFor(scopes: string[]): Promise<void> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined) return
+    const targets = new Set<string>()
+    const sharedSpaces = new Set<string>()
+    for (const scope of scopes) {
+      if (scope.startsWith('agent:')) {
+        const agentId = scope.slice('agent:'.length)
+        if (state.memberIds.includes(agentId)) targets.add(agentId)
+      } else if (scope.startsWith('shared:')) {
+        sharedSpaces.add(scope.slice('shared:'.length))
+      }
+    }
+    if (sharedSpaces.size > 0) {
+      const settings = await this.#memberSettings(state.memberIds)
+      for (const agentId of state.memberIds) {
+        const spaces = settings.get(agentId)?.sharedSpaces ?? []
+        if ([...sharedSpaces].some((space) => spaces.includes(space))) targets.add(agentId)
+      }
+    }
+    for (const agentId of targets) {
+      try {
+        await this.env.AGENTS.getByName(agentId).memoryChanged()
+      } catch {
+        continue
+      }
+    }
+  }
+
   async updateWorkspace(input: UpdateWorkspaceInput): Promise<WorkspaceState> {
     await this.#beforeMutation()
     const state = updateWorkspace(await this.#local, input, Date.now())
@@ -910,6 +1125,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#beforeMutation()
     const state = restoreWorkspace(await this.#local, input, Date.now())
     await this.#project(state)
+    await this.#scheduleExtraction(state.workspaceId)
     return state
   }
 
@@ -1051,6 +1267,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (result.turns.length > 0 || routingCandidates !== undefined) {
       await this.ctx.storage.setAlarm(Date.now())
     }
+    await this.#scheduleExtraction(state.workspaceId)
     return result
   }
 

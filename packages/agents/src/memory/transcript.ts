@@ -3,7 +3,8 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { isRecord } from '../lib/record.ts'
 import { sliceCodePoints } from '../lib/slice-code-points.ts'
-import { readArchivedText } from './archive/reader.ts'
+import { archivedEntryById, readArchivedText } from './archive/reader.ts'
+import { entryRecordTime } from './archive/segment.ts'
 import { prunedThrough } from '../agent/local-db/pruning.repository.ts'
 import type { MemoryDb } from './store/db.ts'
 import { nextArchivedSegment } from './store/archive.repository.ts'
@@ -148,6 +149,26 @@ async function readArchived(
   }
   const page = await readArchivedText(sources.archive, segment.r2Prefix, after, limit)
   return { entries: page.entries, through: page.through ?? segment.lastEntry, end: false }
+}
+
+export async function entryTime(sources: EntrySources, id: number): Promise<number | undefined> {
+  if (!isEntryId(id)) return undefined
+  if (id <= prunedThrough(await sources.local())) {
+    return entryRecordTime(
+      await archivedEntryById(sources.db, sources.archive, sources.agentId, id),
+    )
+  }
+  const harness = await sources.harness()
+  const page = await harness.commit(
+    (tx) =>
+      tx.scanEntries(
+        { conversationId: ROOT_CONVERSATION_ID, minEntryId: id, order: 'ascending' },
+        1,
+      ),
+    context,
+  )
+  const entry = page.items[0]
+  return entry?.id === id ? entryRecordTime(entry) : undefined
 }
 
 export async function latestEntryId(harness: Harness): Promise<number | undefined> {

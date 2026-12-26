@@ -4,6 +4,7 @@ import { uuidv7 } from '../../lib/uuid.ts'
 import type {
   ChangeWorkspaceMembersInput,
   WorkspaceExtractionPage,
+  WorkspaceEvidenceSource,
   InitializeWorkspaceInput,
   MarkWorkspaceReadInput,
   RetryWorkspaceTurnInput,
@@ -414,6 +415,9 @@ export function restoreWorkspace(
       archivedAt: null,
       updatedAt: Math.max(now, state.updatedAt + 1),
     })
+    // A job that ran while the room was archived read nothing. Extraction restarts from its
+    // checkpoint, so entries that were already read are not read again.
+    queries.rewindWorkspaceExtraction.runSync(db.sql, { workspaceId: state.workspaceId })
     queries.insertWorkspaceRequest.runSync(db.sql, {
       requestId: input.requestId,
       kind: 'restore',
@@ -1337,6 +1341,38 @@ export function setWorkspaceExtractionEnqueued(
   through: number,
 ): void {
   queries.setWorkspaceExtractionEnqueued.runSync(db.sql, { workspaceId, through })
+}
+
+export function workspaceEvidenceMeta(
+  db: LocalDb,
+  request: { from: number; to: number },
+): WorkspaceEvidenceSource | undefined {
+  const rows = queries.listWorkspaceMessageMeta.runSync(db.sql, {
+    fromSeq: request.from,
+    toSeq: request.to,
+  })
+  if (rows.length !== 1) return undefined
+  const row = rows[0]
+  if (row === undefined || row.actorKind !== 'operator') return undefined
+  let mentions: string[] = []
+  try {
+    const parsed: unknown = JSON.parse(row.mentionsJson)
+    if (Array.isArray(parsed))
+      mentions = parsed.filter((item): item is string => typeof item === 'string')
+  } catch {
+    return undefined
+  }
+  return {
+    seq: row.seq,
+    messageId: row.messageId,
+    content: row.content,
+    actorKind: 'operator',
+    actorAgentId: row.actorAgentId,
+    mentions,
+    everyone: row.everyone !== 0,
+    replyToMessageId: row.replyToMessageId,
+    createdAt: row.createdAt,
+  }
 }
 
 export function workspacePrimaryMessageId(db: LocalDb, messageId: string): string | undefined {

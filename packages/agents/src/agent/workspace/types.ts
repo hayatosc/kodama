@@ -224,3 +224,31 @@ export interface WorkspaceExtractionPage {
   through: number
   end: boolean
 }
+
+export interface WorkspaceExtractionMember {
+  agentId: string
+  displayName: string
+  status: string
+  participation: WorkspaceParticipation
+}
+
+export interface WorkspaceExtractionContext {
+  workspaceId: string
+  status: WorkspaceState['status']
+  name: string
+  instructions: string
+  sharedSpaces: string[]
+  members: WorkspaceExtractionMember[]
+}
+
+export interface WorkspaceEvidenceSource {
+  seq: number
+  messageId: string
+  content: string
+  actorKind: 'operator'
+  actorAgentId: string | null
+  mentions: string[]
+  everyone: boolean
+  replyToMessageId: string | null
+  createdAt: number
+}
