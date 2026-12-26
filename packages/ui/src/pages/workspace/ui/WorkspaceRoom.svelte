@@ -100,18 +100,15 @@
       queueMicrotask(() => (detailsOpen = false))
     },
   )
-  let drawerWasOpen = false
-  watch(
-    () => ({ open: detailsOpen, work: page.url.searchParams.get('work') }),
-    (next) => {
-      const wasOpen = drawerWasOpen
-      drawerWasOpen = next.open
-      if (desktop.current || !wasOpen || next.open || !next.work) return
+  function setDetailsOpen(next: boolean): void {
+    const wasOpen = detailsOpen
+    detailsOpen = next
+    if (!next && wasOpen && !desktop.current && (page.url.searchParams.get('work') ?? '') !== '') {
       void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
         reset: false,
       })
-    },
-  )
+    }
+  }
   function workStatusLabel(status: WorkspaceWorkSummary['status']): string {
     const labels: Record<WorkspaceWorkSummary['status'], string> = {
       queued: '待機中',
@@ -1804,7 +1801,7 @@
   </div>
 </div>
 
-<Drawer.Root bind:open={detailsOpen}>
+<Drawer.Root bind:open={() => detailsOpen, setDetailsOpen}>
   <Drawer.Content
     side={phone.current ? 'bottom' : 'right'}
     aria-label="メンバーと詳細"
