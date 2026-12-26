@@ -1037,8 +1037,11 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (inputIds.length > 0) {
       try {
         resolvedInputs = await this.workspaceResolveWorkInputs(inputIds)
-      } catch {
-        throw new TypeError('work_inputs_unavailable')
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('workspace_file_unavailable')) {
+          throw new TypeError('work_inputs_unavailable')
+        }
+        throw error
       }
     }
     const afterInputs = workspaceState(db)
