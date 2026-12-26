@@ -1311,6 +1311,9 @@ test.describe.serial('Workspace acceptance', () => {
         await page.getByRole('button', { name: '承認する' }).click()
         await waitIdle(page)
       }
+      await expect(page.getByText(/fake-answer\[\[e2e:markdown\]# DM共有メモ/).first()).toBeVisible(
+        { timeout: 60_000 },
+      )
       await page
         .getByRole('link', { name: /共有ファイル検証/ })
         .first()
