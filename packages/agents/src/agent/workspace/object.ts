@@ -1201,9 +1201,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       if (next === undefined) throw new TypeError('work_schedule_exhausted')
       const fresh = getWorkSchedule(db, state.workspaceId, scheduleId)
       if (fresh === undefined) throw new TypeError('work_schedule_unavailable')
-      if (fresh.state !== row.state || fresh.executions !== row.executions) {
-        return this.#scheduleView(fresh)
-      }
       insertWorkScheduleCommand(
         db,
         {
@@ -1214,6 +1211,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         },
         now,
       )
+      if (fresh.state !== row.state || fresh.executions !== row.executions) {
+        return this.#scheduleView(fresh)
+      }
       updateWorkSchedule(db, state.workspaceId, scheduleId, {
         state: 'active',
         nextDue: next,
