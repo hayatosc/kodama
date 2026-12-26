@@ -1,17 +1,35 @@
+import { parseStoredAvatar } from '../../avatar.ts'
 import { isConstraintError } from '../../lib/errors.ts'
 import { parseJsonValue } from '../../lib/reylo.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
-import type { WorkspaceState } from '../../agent/workspace/types.ts'
+import type {
+  WorkspaceMessageRecord,
+  WorkspaceState,
+  WorkspaceTurnRecord,
+} from '../../agent/workspace/types.ts'
 import type {
   ChangeWorkspaceMembersRequest,
   CreateWorkspaceRequest,
   UpdateWorkspaceRequest,
+  WorkspaceHistoryPage,
+  WorkspaceHistoryQuery,
   WorkspaceLifecycleRequest,
   WorkspaceListFilter,
+  WorkspaceMarkReadRequest,
   WorkspaceMemberView,
+  WorkspaceMessageActor,
+  WorkspaceMessageView,
+  WorkspaceReadPosition,
+  WorkspaceRetryRequest,
+  WorkspaceRetryResponse,
+  WorkspaceSendRequest,
+  WorkspaceSendResponse,
+  WorkspaceStopRequest,
+  WorkspaceStopResponse,
   WorkspaceSummary,
+  WorkspaceTurnView,
   WorkspaceView,
 } from '../../protocol.ts'
 import { CreateWorkspaceSchema, parseInput } from '../../validation.ts'
@@ -83,6 +101,48 @@ function summaryOf(
 
 function stubOf(call: ManagementCall, row: WorkspaceDirectoryRow) {
   return call.env.AGENTS.getByName(row.objectName)
+}
+
+function actorOf(message: WorkspaceMessageRecord): WorkspaceMessageActor {
+  if (message.actorKind === 'operator') return { kind: 'operator' }
+  if (message.actorKind === 'system' || message.actorAgentId === null) return { kind: 'system' }
+  const avatar = parseStoredAvatar(message.actorAvatarJson)
+  return {
+    kind: 'agent',
+    agentId: message.actorAgentId,
+    displayName: message.actorDisplayName ?? 'Deleted agent',
+    ...(avatar === null ? {} : { avatar }),
+  }
+}
+
+function messageViewOf(message: WorkspaceMessageRecord): WorkspaceMessageView {
+  return {
+    seq: message.seq,
+    messageId: message.messageId,
+    requestId: message.requestId,
+    actor: actorOf(message),
+    content: message.content,
+    mentions: message.mentions,
+    ...(message.replyToMessageId === null ? {} : { replyToMessageId: message.replyToMessageId }),
+    ...(message.turnId === null ? {} : { turnId: message.turnId }),
+    createdAt: message.createdAt,
+  }
+}
+
+function turnViewOf(turn: WorkspaceTurnRecord): WorkspaceTurnView {
+  return {
+    turnId: turn.turnId,
+    messageId: turn.messageId,
+    agentId: turn.agentId,
+    state: turn.state,
+    attempt: turn.attempt,
+    createdAt: turn.createdAt,
+    ...(turn.startedAt === null ? {} : { startedAt: turn.startedAt }),
+    ...(turn.settledAt === null ? {} : { settledAt: turn.settledAt }),
+    ...(turn.error === null ? {} : { error: turn.error }),
+    ...(turn.resultMessageId === null ? {} : { resultMessageId: turn.resultMessageId }),
+    ...(turn.retryOfTurnId === null ? {} : { retryOfTurnId: turn.retryOfTurnId }),
+  }
 }
 
 async function workspaceViewOf(
@@ -252,4 +312,83 @@ export async function restoreWorkspace(
   const row = await initializedRow(call, workspaceId)
   const state = await stubOf(call, row).restoreWorkspace(request)
   return workspaceViewOf(call, state)
+}
+
+export async function workspaceTimeline(
+  call: ManagementCall,
+  workspaceId: string,
+  query: WorkspaceHistoryQuery,
+): Promise<WorkspaceHistoryPage> {
+  const row = await initializedRow(call, workspaceId)
+  const state = await stubOf(call, row).workspaceHistory({
+    ...(query.before === undefined ? {} : { before: query.before }),
+    limit: query.limit ?? 50,
+  })
+  return {
+    messages: state.messages.map(messageViewOf),
+    turns: state.turns.map(turnViewOf),
+    ...(state.nextBefore === undefined ? {} : { nextBefore: state.nextBefore }),
+    readPosition: state.readPosition,
+  }
+}
+
+export async function sendWorkspaceMessage(
+  call: ManagementCall,
+  workspaceId: string,
+  request: WorkspaceSendRequest,
+): Promise<WorkspaceSendResponse> {
+  const row = await initializedRow(call, workspaceId)
+  const result = await stubOf(call, row).workspaceSend({
+    requestId: request.requestId,
+    content: request.content,
+    ...(request.mentions === undefined ? {} : { mentions: request.mentions }),
+    ...(request.replyToMessageId === undefined
+      ? {}
+      : { replyToMessageId: request.replyToMessageId }),
+  })
+  return {
+    message: messageViewOf(result.message),
+    turns: result.turns.map(turnViewOf),
+    needsMemberSelection: result.needsMemberSelection,
+  }
+}
+
+export async function stopWorkspace(
+  call: ManagementCall,
+  workspaceId: string,
+  request: WorkspaceStopRequest,
+): Promise<WorkspaceStopResponse> {
+  const row = await initializedRow(call, workspaceId)
+  const result = await stubOf(call, row).workspaceStop(
+    request.turnId === undefined ? {} : { turnId: request.turnId },
+  )
+  return {
+    stoppedTurnIds: result.stoppedTurnIds,
+    turns: result.turns.map(turnViewOf),
+  }
+}
+
+export async function retryWorkspaceTurn(
+  call: ManagementCall,
+  workspaceId: string,
+  request: WorkspaceRetryRequest,
+): Promise<WorkspaceRetryResponse> {
+  const row = await initializedRow(call, workspaceId)
+  const turn = await stubOf(call, row).workspaceRetry({
+    requestId: request.requestId,
+    turnId: request.turnId,
+  })
+  return { turn: turnViewOf(turn) }
+}
+
+export async function markWorkspaceRead(
+  call: ManagementCall,
+  workspaceId: string,
+  request: WorkspaceMarkReadRequest,
+): Promise<WorkspaceReadPosition> {
+  const row = await initializedRow(call, workspaceId)
+  const lastReadSeq = await stubOf(call, row).workspaceMarkRead({
+    lastReadSeq: request.lastReadSeq,
+  })
+  return { lastReadSeq }
 }

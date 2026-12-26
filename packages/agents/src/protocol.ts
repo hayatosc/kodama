@@ -370,6 +370,90 @@ export interface WorkspaceLifecycleRequest {
   requestId: string
 }
 
+export type WorkspaceMessageActor =
+  | { kind: 'operator' }
+  | { kind: 'system' }
+  | { kind: 'agent'; agentId: string; displayName: string; avatar?: AvatarChoice }
+
+export interface WorkspaceMessageView {
+  seq: number
+  messageId: string
+  requestId: string
+  actor: WorkspaceMessageActor
+  content: string
+  mentions: string[]
+  replyToMessageId?: string
+  turnId?: string
+  createdAt: number
+}
+
+export type WorkspaceTurnState = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled'
+
+export interface WorkspaceTurnView {
+  turnId: string
+  messageId: string
+  agentId: string
+  state: WorkspaceTurnState
+  attempt: number
+  createdAt: number
+  startedAt?: number
+  settledAt?: number
+  error?: string
+  resultMessageId?: string
+  retryOfTurnId?: string
+}
+
+export interface WorkspaceSendRequest {
+  requestId: string
+  content: string
+  mentions?: string[]
+  replyToMessageId?: string
+}
+
+export interface WorkspaceSendResponse {
+  message: WorkspaceMessageView
+  turns: WorkspaceTurnView[]
+  needsMemberSelection: boolean
+}
+
+export interface WorkspaceStopRequest {
+  turnId?: string
+}
+
+export interface WorkspaceStopResponse {
+  stoppedTurnIds: string[]
+  turns: WorkspaceTurnView[]
+}
+
+export interface WorkspaceRetryRequest {
+  requestId: string
+  turnId: string
+}
+
+export interface WorkspaceRetryResponse {
+  turn: WorkspaceTurnView
+}
+
+export interface WorkspaceHistoryQuery {
+  before?: number
+  limit?: number
+}
+
+export interface WorkspaceHistoryPage {
+  messages: WorkspaceMessageView[]
+  turns: WorkspaceTurnView[]
+  nextBefore?: number
+  readPosition: number
+}
+
+export interface WorkspaceMarkReadRequest {
+  lastReadSeq: number
+}
+
+export interface WorkspaceReadPosition {
+  lastReadSeq: number
+}
+
 export interface AgentPresetSummary {
   id: string
   version: number
