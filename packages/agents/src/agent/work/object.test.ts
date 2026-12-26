@@ -15,6 +15,7 @@ import { memoryDb, workspaceScope } from '../../memory/store/db.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import {
+  deleteWork,
   insertWork,
   getWork,
   getWorkByRequest,
@@ -2846,4 +2847,50 @@ describe('independent work runtime', () => {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }
   }, 90_000)
+
+  it('keeps the saved submission id when a later status write omits it', async () => {
+    const research = await readyAgent()
+    const workId = uuidv7()
+    const now = Date.now()
+    await insertWork(management, {
+      workId,
+      workspaceId: uuidv7(),
+      sourceAgentId: research,
+      sourceMessageId: uuidv7(),
+      sourceRequestId: 'keep-submission',
+      assigneeAgentId: research,
+      title: '送信IDの保持',
+      context: '',
+      sourceContent: '依頼',
+      workspaceRevision: 1,
+      memberGeneration: 1,
+      inputIds: [],
+      status: 'queued',
+      revision: 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+    try {
+      expect(await updateWorkStatus(management, workId, 1, 'running', now)).toBe(true)
+      expect(await saveWorkSubmission(management, workId, 2, 42, now)).toBe(true)
+      expect(
+        await updateWorkStatus(
+          management,
+          workId,
+          3,
+          'failed',
+          now,
+          undefined,
+          'work_unauthorized',
+        ),
+      ).toBe(true)
+      expect(await getWork(management, workId)).toMatchObject({
+        status: 'failed',
+        submissionId: 42,
+        error: 'work_unauthorized',
+      })
+    } finally {
+      await deleteWork(management, workId)
+    }
+  })
 })
