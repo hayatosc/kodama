@@ -48,6 +48,8 @@ import type {
   WorkspaceMemoryPage,
   WorkspaceMemoryQuery,
   WorkspaceMemoryMutationResult,
+  WorkspaceMemorySourceOpen,
+  WorkspaceMemorySourceOpenResult,
   MemoryQuery,
   ScheduledTaskPage,
   ScheduledTaskQuery,
@@ -103,7 +105,11 @@ import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { memoryDb, readableScopes } from './memory/store/db.ts'
 import { listMemoryReports } from './memory/store/job-results.repository.ts'
 import { listMemories } from './memory/store/records.repository.ts'
-import { listWorkspaceMemoryViews, mutateWorkspaceMemory } from './memory/operator.repository.ts'
+import {
+  listWorkspaceMemoryViews,
+  mutateWorkspaceMemory,
+  openWorkspaceMemorySource,
+} from './memory/operator.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
 import { agentTools } from './tools/index.ts'
 import { defaultToolPolicy } from './agent/runtime/tool-permissions.ts'
@@ -149,6 +155,7 @@ import {
   MemoryQuerySchema,
   WorkspaceMemoryQuerySchema,
   WorkspaceMemoryMutationSchema,
+  WorkspaceMemorySourceOpenSchema,
   ScheduledTaskQuerySchema,
   ExtensionPageSchema,
   parseAgentId,
@@ -912,6 +919,15 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const id = parseInput(WorkspaceIdSchema, workspaceId)
     const input = parseInput(WorkspaceMemoryMutationSchema, request)
     return mutateWorkspaceMemory(this.env, id, input)
+  }
+
+  async openWorkspaceMemorySource(
+    workspaceId: string,
+    request: WorkspaceMemorySourceOpen,
+  ): Promise<WorkspaceMemorySourceOpenResult> {
+    const id = parseInput(WorkspaceIdSchema, workspaceId)
+    const input = parseInput(WorkspaceMemorySourceOpenSchema, request)
+    return openWorkspaceMemorySource(this.env, id, input.memoryId)
   }
 
   async unreadNotificationCount(agentId: string): Promise<number> {

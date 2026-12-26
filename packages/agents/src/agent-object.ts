@@ -398,6 +398,17 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceEvidenceMeta(request)
   }
 
+  workspaceMemorySourceQuote(request: {
+    scope: string
+    from: number
+    to: number
+    messageId?: string
+  }): Promise<
+    { quote: string; conversationName: string; seq: number; messageId: string } | undefined
+  > {
+    return this.#requireWorkspace().workspaceMemorySourceQuote(request)
+  }
+
   updateWorkspace(input: UpdateWorkspaceInput): Promise<WorkspaceState> {
     return this.#requireWorkspace().updateWorkspace(input)
   }

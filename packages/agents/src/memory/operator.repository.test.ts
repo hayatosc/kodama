@@ -1,11 +1,13 @@
 import { env, exports } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../lib/uuid.ts'
-import { newAgentId, seedOnce, updateSettings } from '../testing/management.ts'
+import { management, newAgentId, seedOnce, updateSettings } from '../testing/management.ts'
+import { updateAgentStatus } from '../testing/test-db.repository.ts'
 import { memoryDb, parseScope } from './store/db.ts'
 import { applyOperation } from './store/records.service.ts'
 import * as recordsRepository from './store/records.repository.ts'
 import { findMemoryRecordById, listActiveRecordContents } from './store/records.repository.ts'
+import { WorkspaceObject } from '../agent/workspace/object.ts'
 
 beforeAll(seedOnce)
 
@@ -177,6 +179,26 @@ describe('workspace operator memories', () => {
     expect(byId.get(valid.recordId)?.source.available).toBe(true)
     expect(byId.get(mismatched.recordId)?.source.available).toBe(false)
     expect(byId.get(missing.recordId)?.source.available).toBe(false)
+    expect(
+      await exports.default.openWorkspaceMemorySource(roomA.workspaceId, {
+        memoryId: valid.recordId ?? '',
+      }),
+    ).toMatchObject({
+      available: true,
+      quote: 'Room A decision',
+      conversationName: 'Room A',
+      seq: 1,
+    })
+    expect(
+      await exports.default.openWorkspaceMemorySource(roomA.workspaceId, {
+        memoryId: mismatched.recordId ?? '',
+      }),
+    ).toEqual({ available: false })
+    expect(
+      await exports.default.openWorkspaceMemorySource(roomA.workspaceId, {
+        memoryId: missing.recordId ?? '',
+      }),
+    ).toEqual({ available: false })
     const replay = await exports.default.mutateWorkspaceMemory(roomA.workspaceId, {
       requestId: 'rules-replay',
       action: 'correct',
@@ -470,6 +492,248 @@ describe('workspace operator memories', () => {
       }),
     ).toEqual({ status: 'conflict', reason: 'request_conflict' })
   })
+
+  it('opens a short DM-origin source quote only for current members', async () => {
+    const research = await newAgentId()
+    const reviewer = await newAgentId()
+    await exports.default.sendMessage(research, {
+      requestId: 'operator-dm-source-send',
+      content: 'DM source message for the operator quote.',
+    })
+    const page = await env.AGENTS.getByName(research).readEntries({ after: 0, limit: 20 })
+    const entry = page.entries.find((item) => item.text.includes('DM source message'))
+    if (entry === undefined) throw new Error('Missing DM entry')
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'operator-dm-source-create',
+      name: 'DM Source Room',
+      memberIds: [research, reviewer],
+    })
+    const db = memoryDb(env.MEMORY_DB)
+    const written = await applyOperation(
+      db,
+      { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope(`agent:${research}`),
+          kind: 'instruction',
+          content: 'DM learned preference',
+          origin: 'extraction',
+          sourceKind: 'agent',
+          sourceAgentId: research,
+          sourceEntries: { from: entry.id, to: entry.id },
+          observedAt: Date.now(),
+        },
+      },
+    )
+    if (written.status !== 'applied') throw new Error('seed failed')
+    const opened = await exports.default.openWorkspaceMemorySource(workspace.workspaceId, {
+      memoryId: written.recordId,
+    })
+    expect(opened.available).toBe(true)
+    expect(opened.quote).toContain('DM source message')
+    expect(opened.conversationName).toContain('とのDM')
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'operator-dm-source-remove',
+      memberIds: [reviewer],
+    })
+    const removed = await exports.default.openWorkspaceMemorySource(workspace.workspaceId, {
+      memoryId: written.recordId,
+    })
+    expect(removed).toEqual({ available: false })
+  })
+
+  it('returns the source room name for a member memory quoted from another room and revokes it', async () => {
+    const research = await newAgentId()
+    const roomA = await exports.default.createWorkspace({
+      requestId: 'operator-cross-source-a',
+      name: '比較ルームA',
+      memberIds: [research],
+    })
+    const roomB = await exports.default.createWorkspace({
+      requestId: 'operator-cross-source-b',
+      name: '引用先ルームB',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(roomA.workspaceId, {
+      requestId: 'operator-cross-source-send',
+      content: '比較ルームAで決めた前提です。',
+      mentions: [research],
+    })
+    await exports.default.stopWorkspace(roomA.workspaceId, {})
+    const db = memoryDb(env.MEMORY_DB)
+    const written = await applyOperation(
+      db,
+      { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope(`agent:${research}`),
+          kind: 'instruction',
+          content: '比較ルームAの前提を別室でも守る',
+          origin: 'extraction',
+          sourceKind: 'workspace',
+          sourceAgentId: roomA.workspaceId,
+          sourceMeta: JSON.stringify({
+            actorKind: 'operator',
+            mentions: [research],
+            messageId: sent.message.messageId,
+          }),
+          sourceEntries: { from: 1, to: 1 },
+          observedAt: Date.now(),
+        },
+      },
+    )
+    if (written.status !== 'applied') throw new Error('seed failed')
+    const opened = await exports.default.openWorkspaceMemorySource(roomB.workspaceId, {
+      memoryId: written.recordId,
+    })
+    expect(opened).toMatchObject({
+      available: true,
+      conversationName: '比較ルームA',
+      quote: '比較ルームAで決めた前提です。',
+    })
+    await exports.default.archiveWorkspace(roomA.workspaceId, {
+      requestId: 'operator-cross-source-archive',
+    })
+    expect(
+      await exports.default.openWorkspaceMemorySource(roomB.workspaceId, {
+        memoryId: written.recordId,
+      }),
+    ).toEqual({ available: false })
+  })
+  it('revokes a cross-room quote when the memory owner leaves the source room', async () => {
+    const research = await newAgentId()
+    const other = await newAgentId()
+    const roomA = await exports.default.createWorkspace({
+      requestId: 'operator-member-source-a',
+      name: '比較ルームA',
+      memberIds: [research, other],
+    })
+    const roomB = await exports.default.createWorkspace({
+      requestId: 'operator-member-source-b',
+      name: '引用先ルームB',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(roomA.workspaceId, {
+      requestId: 'operator-member-source-send',
+      content: '研究メンバーの前提です。',
+      mentions: [research],
+    })
+    await exports.default.stopWorkspace(roomA.workspaceId, {})
+    const db = memoryDb(env.MEMORY_DB)
+    const written = await applyOperation(
+      db,
+      { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope(`agent:${research}`),
+          kind: 'instruction',
+          content: '比較ルームAの前提を守る',
+          origin: 'extraction',
+          sourceKind: 'workspace',
+          sourceAgentId: roomA.workspaceId,
+          sourceMeta: JSON.stringify({
+            actorKind: 'operator',
+            mentions: [research],
+            messageId: sent.message.messageId,
+          }),
+          sourceEntries: { from: 1, to: 1 },
+          observedAt: Date.now(),
+        },
+      },
+    )
+    if (written.status !== 'applied') throw new Error('seed failed')
+    expect(
+      await exports.default.openWorkspaceMemorySource(roomB.workspaceId, {
+        memoryId: written.recordId,
+      }),
+    ).toMatchObject({ available: true, conversationName: '比較ルームA' })
+    await exports.default.changeWorkspaceMembers(roomA.workspaceId, {
+      requestId: 'operator-member-source-remove',
+      memberIds: [other],
+    })
+    expect(
+      await exports.default.openWorkspaceMemorySource(roomB.workspaceId, {
+        memoryId: written.recordId,
+      }),
+    ).toEqual({ available: false })
+  })
+})
+
+it('revokes a shared quote when either room loses shared permission', async () => {
+  const research = await newAgentId()
+  const other = await newAgentId()
+  const roomA = await exports.default.createWorkspace({
+    requestId: 'operator-shared-source-a',
+    name: '共有引用元ルームA',
+    memberIds: [research],
+  })
+  const roomB = await exports.default.createWorkspace({
+    requestId: 'operator-shared-view-b',
+    name: '共有引用先ルームB',
+    memberIds: [other],
+  })
+  const sent = await exports.default.sendWorkspaceMessage(roomA.workspaceId, {
+    requestId: 'operator-shared-send',
+    content: '共有ルールの前提です。',
+    mentions: [research],
+  })
+  await exports.default.stopWorkspace(roomA.workspaceId, {})
+  const db = memoryDb(env.MEMORY_DB)
+  const written = await applyOperation(
+    db,
+    { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+    {
+      type: 'write',
+      record: {
+        scope: parseScope('shared:global'),
+        kind: 'instruction',
+        content: '共有ルールを守る',
+        origin: 'extraction',
+        sourceKind: 'workspace',
+        sourceAgentId: roomA.workspaceId,
+        sourceMeta: JSON.stringify({
+          actorKind: 'operator',
+          mentions: [research],
+          messageId: sent.message.messageId,
+        }),
+        sourceEntries: { from: 1, to: 1 },
+        observedAt: Date.now(),
+      },
+    },
+  )
+  if (written.status !== 'applied') throw new Error('seed failed')
+  const open = () =>
+    exports.default.openWorkspaceMemorySource(roomB.workspaceId, { memoryId: written.recordId })
+  await expect.poll(async () => (await open()).available, { timeout: 15_000 }).toBe(true)
+  const openWithMidQuoteRevocation = async (agentId: string) => {
+    let quoted = false
+    let changed = false
+    const spy = vi
+      .spyOn(WorkspaceObject.prototype, 'workspaceMemorySourceQuote')
+      .mockImplementation(async function (this: WorkspaceObject, request) {
+        spy.mockRestore()
+        const result = await this.workspaceMemorySourceQuote(request)
+        quoted = result !== undefined && result.quote.trim().length > 0
+        await updateSettings(agentId, { sharedSpaces: [] })
+        changed = true
+        return result
+      })
+    try {
+      const result = await open()
+      expect(quoted).toBe(true)
+      expect(changed).toBe(true)
+      return result
+    } finally {
+      spy.mockRestore()
+    }
+  }
+  expect(await openWithMidQuoteRevocation(other)).toEqual({ available: false })
+  await updateSettings(other, { sharedSpaces: ['global'] })
+  await expect.poll(async () => (await open()).available, { timeout: 15_000 }).toBe(true)
+  expect(await openWithMidQuoteRevocation(research)).toEqual({ available: false })
 })
 
 it('keeps the editor on consolidated records and shared memories visible without extraction', async () => {
@@ -606,4 +870,99 @@ it('replays a concurrent operator receipt race deterministically', async () => {
   const results = await Promise.all([first, second])
   const loser = results.find((result) => result !== winner)
   expect(loser).toMatchObject({ status: 'conflict', reason: 'request_conflict' })
+})
+
+it('keeps historical workspace and DM excerpts available while the owner is paused in active rooms', async () => {
+  const research = await newAgentId()
+  const roomA = await exports.default.createWorkspace({
+    requestId: 'operator-paused-source-a',
+    name: '一時停止元ルーム',
+    memberIds: [research],
+  })
+  const roomB = await exports.default.createWorkspace({
+    requestId: 'operator-paused-source-b',
+    name: '一時停止表示ルーム',
+    memberIds: [research],
+  })
+  const sent = await exports.default.sendWorkspaceMessage(roomA.workspaceId, {
+    requestId: 'operator-paused-source-send',
+    content: '一時停止中も参照できる historical excerpt です。',
+    mentions: [research],
+  })
+  await exports.default.stopWorkspace(roomA.workspaceId, {})
+  await exports.default.sendMessage(research, {
+    requestId: 'operator-paused-dm-send',
+    content: 'DM の historical preference excerpt です。',
+  })
+  const entries = await env.AGENTS.getByName(research).readEntries({ after: 0, limit: 20 })
+  const entry = entries.entries.find((item) => item.text.includes('DM の historical'))
+  if (entry === undefined) throw new Error('Missing DM entry')
+  const db = memoryDb(env.MEMORY_DB)
+  const workspaceMemory = await applyOperation(
+    db,
+    { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+    {
+      type: 'write',
+      record: {
+        scope: parseScope(`agent:${research}`),
+        kind: 'instruction',
+        content: 'Room A の一時停止中も参照する前提',
+        origin: 'extraction',
+        sourceKind: 'workspace',
+        sourceAgentId: roomA.workspaceId,
+        sourceMeta: JSON.stringify({
+          actorKind: 'operator',
+          mentions: [research],
+          messageId: sent.message.messageId,
+        }),
+        sourceEntries: { from: 1, to: 1 },
+        observedAt: Date.now(),
+      },
+    },
+  )
+  const dmMemory = await applyOperation(
+    db,
+    { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+    {
+      type: 'write',
+      record: {
+        scope: parseScope(`agent:${research}`),
+        kind: 'instruction',
+        content: 'DM の一時停止中も参照する好み',
+        origin: 'extraction',
+        sourceKind: 'agent',
+        sourceAgentId: research,
+        sourceEntries: { from: entry.id, to: entry.id },
+        observedAt: Date.now(),
+      },
+    },
+  )
+  if (workspaceMemory.status !== 'applied' || dmMemory.status !== 'applied') {
+    throw new Error('seed failed')
+  }
+  await updateAgentStatus(management, { agentId: research, status: 'paused' })
+  await expect(
+    exports.default.openWorkspaceMemorySource(roomB.workspaceId, {
+      memoryId: workspaceMemory.recordId ?? '',
+    }),
+  ).resolves.toMatchObject({
+    available: true,
+    quote: '一時停止中も参照できる historical excerpt です。',
+    conversationName: '一時停止元ルーム',
+  })
+  await expect(
+    exports.default.openWorkspaceMemorySource(roomB.workspaceId, {
+      memoryId: dmMemory.recordId ?? '',
+    }),
+  ).resolves.toMatchObject({
+    available: true,
+    quote: 'DM の historical preference excerpt です。',
+    conversationName: expect.stringContaining('とのDM'),
+  })
+  await exports.default.archiveWorkspace(roomA.workspaceId, { requestId: uuidv7() })
+  await expect(
+    exports.default.openWorkspaceMemorySource(roomB.workspaceId, {
+      memoryId: workspaceMemory.recordId ?? '',
+    }),
+  ).resolves.toEqual({ available: false })
 })

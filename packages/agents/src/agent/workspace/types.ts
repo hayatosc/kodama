@@ -252,3 +252,9 @@ export interface WorkspaceEvidenceSource {
   replyToMessageId: string | null
   createdAt: number
 }
+
+export interface WorkspaceEvidenceQuote {
+  seq: number
+  messageId: string
+  content: string
+}
