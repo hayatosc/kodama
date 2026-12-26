@@ -310,13 +310,16 @@
         confirmStart = false
         startScheduledAt = undefined
       } else if (
-        key.startsWith('start:') &&
-        (reason.includes('workspace_file_unavailable') ||
-          reason.includes('work_inputs_unavailable'))
+        reason.includes('workspace_file_unavailable') ||
+        reason.includes('work_inputs_unavailable')
       ) {
-        error =
-          '選択したファイルは削除または期限切れのため利用できません。ファイルを選び直してください'
-        confirmStart = false
+        if (key.startsWith('start:')) {
+          error =
+            '選択したファイルは削除または期限切れのため利用できません。ファイルを選び直してください'
+          confirmStart = false
+        } else {
+          error = '依頼に使用したファイルが削除または期限切れのため、再試行できません'
+        }
       } else {
         error = formatFailureReason(failure)
       }
