@@ -183,12 +183,15 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
           workspaceObjectName(job.sourceWorkspaceId),
         ).workspaceExtractionContext()
       : undefined
-    outcome = await runModelJob(
-      { harness: await ctx.harness(), admit: ctx.admit, db: memoryDb(ctx.env.MEMORY_DB) },
-      row,
-      job,
-      workspace,
-    )
+    outcome =
+      queued.status === 'queued' && (await skipsWorkspaceExtract(ctx, job, workspace))
+        ? await jobOutcome(memoryDb(ctx.env.MEMORY_DB), row.jobId)
+        : await runModelJob(
+            { harness: await ctx.harness(), admit: ctx.admit, db: memoryDb(ctx.env.MEMORY_DB) },
+            row,
+            job,
+            workspace,
+          )
     if (outcome !== 'retry') await notifySource(ctx, job, row.jobId)
   } catch (error) {
     console.error('Memory job failed', row.jobId, safeFailure(error))
@@ -228,6 +231,18 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
     kind: row.kind,
     attempts: row.attempts,
   } satisfies FailedJobAudit)
+}
+
+// An archived room keeps its checkpoint, so its entries are read after it is restored. A job that
+// starts behind the checkpoint overlaps an earlier job; only its remaining range is continued.
+async function skipsWorkspaceExtract(
+  ctx: MemoryAgentContext,
+  job: MemoryJob,
+  workspace: WorkspaceExtractionContext | undefined,
+): Promise<boolean> {
+  if (!isWorkspaceExtract(job) || workspace === undefined) return false
+  if (workspace.status !== 'active') return true
+  return (await sourceExtractionCheckpointForContinuation(ctx, job)) > job.afterEntry
 }
 
 async function sourceExtractionCheckpointForContinuation(
