@@ -392,6 +392,57 @@ describe('workspace short replies', () => {
     expect(bodies[0]).toContain('SHARED_SECRET: keep citations brief.')
   })
 
+  it('only uses newly granted shared memory from the next turn', async () => {
+    const member = await newAgentId()
+    await updateSettings(member, { sharedSpaces: [] })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'grant-create',
+      name: 'Grant Room',
+      memberIds: [member],
+    })
+    const now = Date.now()
+    await applyOperation(
+      memory,
+      { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope('shared:global'),
+          kind: 'fact',
+          content: 'Larchwood uses compact headings.',
+          origin: 'remember',
+          sourceAgentId: member,
+          sourceEntries: { from: 1, to: 1 },
+          observedAt: now,
+        },
+      },
+    )
+    const outputs: string[] = []
+    let granted = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const results = toolOutputs(requestBody(init))
+      if (results.length > 0) {
+        outputs.push(results.join('\n'))
+        return textResponse('Finished looking up the style.')
+      }
+      if (!granted) {
+        await updateSettings(member, { sharedSpaces: ['global'] })
+        granted = true
+      }
+      return toolCallResponse({ name: 'memory_search', arguments: { query: 'Larchwood' } })
+    })
+    for (const requestId of ['grant-first', 'grant-second']) {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId,
+        content: 'Check the project style.',
+        mentions: [member],
+      })
+      await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+    }
+    expect(outputs[0]).toBe('No matching memory.')
+    expect(outputs[1]).toContain('Larchwood uses compact headings.')
+  })
+
   it('allows only memory_search and skill_read lookups and deduplicates replayed sends', async () => {
     const member = await newAgentId()
     await seedInstruction(member, 'The launch codename is heron.')
