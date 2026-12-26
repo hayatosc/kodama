@@ -470,6 +470,43 @@ describe('workspace work schedules', () => {
       )
       expect(resumed?.latestWorkId).toBe(queuedWork?.workId)
       expect(resumed?.executions).toBe(1)
+
+      const concurrentSchedule = await exports.default.createWorkSchedule({
+        ...base,
+        requestId: 'resume-concurrent-create',
+        startAt: Date.now() + 60_000,
+      })
+      await exports.default.controlWorkSchedule(room.workspaceId, concurrentSchedule.scheduleId, {
+        requestId: 'resume-concurrent-pause',
+        action: 'pause',
+      })
+      const resumeIds = ['resume-concurrent-a', 'resume-concurrent-b']
+      const resumeResults = await Promise.allSettled(
+        resumeIds.map((requestId) =>
+          Promise.resolve(
+            exports.default.controlWorkSchedule(room.workspaceId, concurrentSchedule.scheduleId, {
+              requestId,
+              action: 'resume',
+            }),
+          ),
+        ),
+      )
+      const succeededResumeIds = resumeIds.filter(
+        (_id, index) => resumeResults[index]?.status === 'fulfilled',
+      )
+      expect(succeededResumeIds).toHaveLength(2)
+      await exports.default.controlWorkSchedule(room.workspaceId, concurrentSchedule.scheduleId, {
+        requestId: 'resume-concurrent-pause-after',
+        action: 'pause',
+      })
+      for (const requestId of succeededResumeIds) {
+        const replayed = await exports.default.controlWorkSchedule(
+          room.workspaceId,
+          concurrentSchedule.scheduleId,
+          { requestId, action: 'resume' },
+        )
+        expect(replayed.state).toBe('paused')
+      }
     } finally {
       fetchSpy.mockRestore()
     }
