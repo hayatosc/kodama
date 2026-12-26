@@ -235,6 +235,18 @@ import upsertWorkspaceWorkLink from './upsert_workspace_work_link.sql'
 import cancelWorkspaceTurn from './cancel_workspace_turn.sql'
 import listWorkspaceMessagesBefore from './list_workspace_messages_before.sql'
 
+import insertWorkSchedule from './insert_work_schedule.sql'
+import getWorkSchedule from './get_work_schedule.sql'
+import getWorkScheduleByRequest from './get_work_schedule_by_request.sql'
+import listWorkSchedules from './list_work_schedules.sql'
+import listDueWorkSchedules from './list_due_work_schedules.sql'
+import updateWorkSchedule from './update_work_schedule.sql'
+import getWorkScheduleOccurrenceByDue from './get_work_schedule_occurrence_by_due.sql'
+import getWorkScheduleOccurrence from './get_work_schedule_occurrence.sql'
+import insertWorkScheduleOccurrence from './insert_work_schedule_occurrence.sql'
+import updateWorkScheduleOccurrence from './update_work_schedule_occurrence.sql'
+import insertWorkScheduleCommand from './insert_work_schedule_command.sql'
+import getWorkScheduleCommand from './get_work_schedule_command.sql'
 export const queries = {
   cancelOptionalTurnsWithoutPrimary,
   cancelPendingOptionalWorkspaceTurnsForMessage,
@@ -472,4 +484,16 @@ export const queries = {
   markWorkspaceFileReady,
   listWorkspaceFileCleanup,
   getWorkspaceFileCleanupBounds,
+  insertWorkSchedule,
+  getWorkSchedule,
+  getWorkScheduleByRequest,
+  listWorkSchedules,
+  listDueWorkSchedules,
+  updateWorkSchedule,
+  getWorkScheduleOccurrenceByDue,
+  getWorkScheduleOccurrence,
+  insertWorkScheduleOccurrence,
+  updateWorkScheduleOccurrence,
+  insertWorkScheduleCommand,
+  getWorkScheduleCommand,
 } as const
