@@ -792,16 +792,12 @@ export class WorkObject extends Agent {
   }
 
   async #workPromptContent(work: WorkRecord, retry: boolean): Promise<string> {
-    let selectedFiles: { fileId: string; filename: string; mediaType: string; size: number }[] = []
-    if (work.inputIds.length > 0) {
-      try {
-        selectedFiles = await this.env.AGENTS.getByName(
-          workspaceObjectName(work.workspaceId),
-        ).workspaceResolveWorkInputs(work.inputIds)
-      } catch (error) {
-        if (!retry) throw error
-      }
-    }
+    const selectedFiles =
+      work.inputIds.length === 0
+        ? []
+        : await this.env.AGENTS.getByName(
+            workspaceObjectName(work.workspaceId),
+          ).workspaceResolveWorkInputs(work.inputIds)
     return [
       ...(retry
         ? [
