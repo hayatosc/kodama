@@ -2168,7 +2168,16 @@ describe('workspace messages and turns RPC', () => {
         replyToMessageId: early.message.messageId,
       })
       expect(elsewhere.turns).toEqual([])
+      const delayed = Promise.withResolvers<Response>()
+      vi.mocked(globalThis.fetch).mockImplementationOnce(() => delayed.promise)
       const again = await send(pair.workspaceId, 'short-ask-again', 'Draft it again', [second])
+      try {
+        await waitForTurn(pair.workspaceId, again.turns[0]?.turnId ?? '', 'running')
+        const interim = await send(pair.workspaceId, 'short-interim', 'Thanks')
+        expect(interim.turns).toEqual([])
+      } finally {
+        delayed.resolve(textResponse(answer))
+      }
       await waitForTurn(pair.workspaceId, again.turns[0]?.turnId ?? '', 'completed')
       answer = 'The plan is ready.'
       const yes = await send(pair.workspaceId, 'short-yes', 'はい')
