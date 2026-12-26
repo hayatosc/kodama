@@ -931,7 +931,8 @@ describe('workspace short replies', () => {
     expect(bodies[1]).toContain('Second question')
   })
 
-  it('keeps the trigger message in an optional reply after a very long primary answer', async () => {
+  const triggers = ['Trigger question that must stay visible.', `Yes${'!'.repeat(30)}`]
+  it.each(triggers)('keeps the primary excerpt for a routed %s', async (question) => {
     const first = await newAgentId()
     const second = await newAgentId()
     const bodies: string[] = []
@@ -946,7 +947,7 @@ describe('workspace short replies', () => {
       return textResponse('Optional answer')
     })
     const workspace = await exports.default.createWorkspace({
-      requestId: 'trigger-retain-create',
+      requestId: uuidv7(),
       name: 'Trigger Retain Room',
       memberIds: [first, second],
     })
@@ -970,20 +971,20 @@ describe('workspace short replies', () => {
     )
     const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: 'trigger-retain-send',
-      content: 'Trigger question that must stay visible.',
+      content: question,
     })
     expect(sent.routing).toBe(true)
     await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
     const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
     expect(timeline.turns.every((turn) => turn.state === 'completed')).toBe(true)
-    expect(bodies[2]).toContain('Trigger question that must stay visible.')
+    expect(bodies[2]).toContain(question)
     expect(bodies[2]).toContain('Primary answer excerpt')
     expect(bodies[2]).toContain('PRIMARY_ANSWER_START')
     expect(bodies[2]).not.toContain('x'.repeat(5_000))
     expect(bodies[2]).not.toContain('OLDER_MESSAGE_SHOULD_NOT_APPEAR')
   })
 
-  it('keeps a bounded primary excerpt for an optional reply to a long ordinary question', async () => {
+  it('shows both ends of a long question to the selector and a bounded primary excerpt to the contributor', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
     await updateSettings(second, { systemPrompt: 'OPTIONAL_AGENT_MARKER' })
@@ -1032,6 +1033,9 @@ describe('workspace short replies', () => {
     expect(bodies).toHaveLength(3)
     expect(bodies[1]).toContain('LONG_QUESTION_START')
     expect(bodies[2]).toContain('OPTIONAL_AGENT_MARKER')
+    expect(bodies[0]).toContain('LONG_QUESTION_START')
+    expect(bodies[0]).toContain('LONG_QUESTION_END')
+    expect(bodies[0]).not.toContain('q'.repeat(4_000))
     expect(bodies[2]).toContain('LONG_QUESTION_START')
     expect(bodies[2]).toContain('LONG_QUESTION_END')
     expect(bodies[2]).toContain('Primary answer excerpt')
