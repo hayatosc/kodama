@@ -21,6 +21,7 @@ import { MEMORY_AGENT_NAME, workspaceExtractionJobs } from '../../memory/jobs.ts
 import { sourceExtractionCheckpoint } from '../../memory/store/checkpoint.repository.ts'
 import { memoryDb } from '../../memory/store/db.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
+import { isTrivialAcknowledgement } from '../../lib/acknowledgement.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { openLocalDb } from '../local-db/local.ts'
@@ -104,13 +105,6 @@ import type {
 
 const PROJECTION_RETRY_MS = 5_000
 const ROUTE_RETRY_MS = 5_000
-const TRIVIAL_ACK =
-  /^(?:ok|okay|thanks|thank you|thx|ありがとう|ありがとうございます|了解|りょうかい|わかった|分かった|承知|承知しました|うん|はい|yes|yep|sure|こんにちは|こんばんは|おはよう|おはようございます|hello|hi|hey|よろしく|よろしくお願いします)(?:\s+(?:all|everyone|team))?[!！。.\s]*$/iu
-
-function isTrivialAcknowledgement(content: string): boolean {
-  const text = content.trim()
-  return text.length <= 32 && TRIVIAL_ACK.test(text)
-}
 
 function descriptionFromSettings(json: string): string {
   try {

@@ -118,7 +118,7 @@ export function approvedBinding(api: ToolExecutionApi): string | undefined {
 
 // These tools check who asked. After an approval they need the original owner
 // message, because the resumed run only contains the approval event.
-const OWNER_CHECKED_TOOLS = new Set<string>(WORKSPACE_DISCOVERY_TOOLS)
+const OWNER_CHECKED_TOOLS = new Set<string>([...WORKSPACE_DISCOVERY_TOOLS, ...HANDOFF_TOOLS])
 
 const LOW_RISK_TOOLS = new Set([
   'current_time',

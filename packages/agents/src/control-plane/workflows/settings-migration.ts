@@ -75,7 +75,9 @@ async function migrateReadAsks(
       ? WORKSPACE_DISCOVERY_TOOLS.filter((name) => !settings.tools.includes(name))
       : []
   const missingHandoff =
-    (legacyDefault || discoveryMigrated) && !explicitHandoffPolicy
+    (legacyDefault || discoveryMigrated) &&
+    !explicitHandoffPolicy &&
+    !(await hadAnyTool(call.db, agentId, HANDOFF_TOOLS))
       ? HANDOFF_TOOLS.filter((name) => !settings.tools.includes(name))
       : []
   const missing = [...missingDiscovery, ...missingHandoff]

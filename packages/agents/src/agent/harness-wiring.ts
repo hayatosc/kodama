@@ -417,8 +417,15 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         const provenance = await currentRunProvenance(await deps.harness(), context)
         if (provenance === undefined || provenance.entries.length === 0)
           throw new Error('handoff_forbidden')
-        const inputs = provenance.entries.map((entry) => operatorInput(entry))
-        if (inputs.some((input) => input === undefined)) throw new Error('handoff_forbidden')
+        const origin = await mutationInputs(
+          await deps.harness(),
+          context,
+          provenance.entries,
+          mutationResume(api),
+        )
+        const inputs = origin?.map((entry) => operatorInput(entry)) ?? []
+        if (inputs.length === 0 || inputs.some((input) => input === undefined))
+          throw new Error('handoff_forbidden')
         const last = inputs[inputs.length - 1]
         if (last === undefined) throw new Error('handoff_forbidden')
         const sourceRequestId = last.requestId ?? provenance.submissionIds.join(',')
