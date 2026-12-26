@@ -1,4 +1,7 @@
-import requeueWorkspaceTurn from './requeue_workspace_turn.sql'
+import setWorkspaceTurnPartial from './set_workspace_turn_partial.sql'
+import clearWorkspaceTurnPartial from './clear_workspace_turn_partial.sql'
+import bumpWorkspaceRevision from './bump_workspace_revision.sql'
+import getWorkspaceProjectionStats from './get_workspace_projection_stats.sql'
 import recoverRunningWorkspaceTurns from './recover_running_workspace_turns.sql'
 import startWorkspaceTurn from './start_workspace_turn.sql'
 import listWorkspaceMessagesUpTo from './list_workspace_messages_up_to.sql'
@@ -195,7 +198,10 @@ import cancelWorkspaceTurn from './cancel_workspace_turn.sql'
 import listWorkspaceMessagesBefore from './list_workspace_messages_before.sql'
 
 export const queries = {
-  requeueWorkspaceTurn,
+  setWorkspaceTurnPartial,
+  clearWorkspaceTurnPartial,
+  bumpWorkspaceRevision,
+  getWorkspaceProjectionStats,
   recoverRunningWorkspaceTurns,
   startWorkspaceTurn,
   listWorkspaceMessagesUpTo,

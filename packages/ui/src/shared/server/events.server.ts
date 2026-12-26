@@ -8,10 +8,23 @@ type AgentStreamSource = {
   open: () => Promise<ReadableStream<Uint8Array>>
 }
 
+type SseFrame = { event: string; data: string }
+
+export interface ServerEventSource {
+  label: string
+  logPrefix: string
+  open: () => Promise<ReadableStream<Uint8Array>>
+  encode: (frame: SseFrame) => string
+}
+
 const HEARTBEAT_MS = 25_000
 
 export function agentFrame(agentId: string, data: string): string {
   return `event: agent\ndata: {"agentId":${JSON.stringify(agentId)},"event":${data.replaceAll('\n', '\ndata: ')}}\n\n`
+}
+
+export function workspaceFrame(data: string): string {
+  return `event: workspace\ndata: ${data.replaceAll('\n', '\ndata: ')}\n\n`
 }
 
 export async function readSnapshot(
@@ -24,9 +37,9 @@ export async function readSnapshot(
   throw new Error('Agent event stream ended before its snapshot')
 }
 
-export function mergeAgentEvents(
-  sources: readonly AgentStreamSource[],
-  options: { heartbeatMs?: number } = {},
+export function mergeEventStreams(
+  sources: readonly ServerEventSource[],
+  options: { heartbeatMs?: number; initialFrames?: readonly string[] } = {},
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
   const abort = new AbortController()
@@ -57,6 +70,7 @@ export function mergeAgentEvents(
         if (!closed && (controller.desiredSize ?? 0) > 0)
           controller.enqueue(encoder.encode(': ping\n\n'))
       }, options.heartbeatMs ?? HEARTBEAT_MS)
+      for (const frame of options.initialFrames ?? []) controller.enqueue(encoder.encode(frame))
       if (sources.length === 0) {
         controller.enqueue(encoder.encode(': no agents\n\n'))
         return
@@ -75,10 +89,10 @@ export function mergeAgentEvents(
                 await demand.promise
               }
               if (closed) return
-              controller.enqueue(encoder.encode(agentFrame(source.agentId, frame.data)))
+              controller.enqueue(encoder.encode(source.encode(frame)))
             }
           } catch (error) {
-            if (!closed) console.error(`Agent event stream failed (${source.agentId}):`, error)
+            if (!closed) console.error(`${source.logPrefix} (${source.label}):`, error)
           } finally {
             finish()
           }
@@ -88,4 +102,19 @@ export function mergeAgentEvents(
     pull: wake,
     cancel: stop,
   })
+}
+
+export function mergeAgentEvents(
+  sources: readonly AgentStreamSource[],
+  options: { heartbeatMs?: number; initialFrames?: readonly string[] } = {},
+): ReadableStream<Uint8Array> {
+  return mergeEventStreams(
+    sources.map((source) => ({
+      label: source.agentId,
+      logPrefix: 'Agent event stream failed',
+      open: source.open,
+      encode: (frame) => agentFrame(source.agentId, frame.data),
+    })),
+    options,
+  )
 }

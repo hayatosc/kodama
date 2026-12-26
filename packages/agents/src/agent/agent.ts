@@ -129,6 +129,7 @@ import type {
   SendMessageResponse,
   SubmissionStatus,
 } from '../protocol.ts'
+import { workspaceObjectName } from '../lib/workspace-object-name.ts'
 import { openLocalDb } from './local-db/local.ts'
 import { runWorkspaceReply } from './workspace/reply.ts'
 import type { WorkspaceReplyRequest, WorkspaceReplyResponse } from './workspace/types.ts'
@@ -1344,8 +1345,76 @@ export class Agent extends DurableObject<AgentEnv> {
   async workspaceReply(request: WorkspaceReplyRequest): Promise<WorkspaceReplyResponse> {
     const controller = new AbortController()
     this.#workspaceReplies.set(request.turnId, controller)
+    const workspace = this.env.AGENTS.getByName(workspaceObjectName(request.workspaceId))
+    let pending = ''
+    let sentText = ''
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let flushing: Promise<void> = Promise.resolve()
+    let generation = 0
+    let closed = false
+    const scheduleFlush = (): void => {
+      if (closed || timer !== undefined) return
+      timer = setTimeout(() => {
+        timer = undefined
+        void flush()
+      }, 40)
+    }
+    const flush = (): Promise<void> => {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+      const flushGeneration = generation
+      flushing = flushing.then(async () => {
+        if (flushGeneration !== generation || pending.length === 0) return
+        const chunk = pending
+        const offset = sentText.length
+        const nextText = sentText + chunk
+        pending = ''
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            await workspace.workspaceTurnDelta(request.turnId, {
+              delta: chunk,
+              offset,
+              text: nextText,
+            })
+            if (flushGeneration === generation) sentText = nextText
+            return
+          } catch {
+            await new Promise((resolve) => setTimeout(resolve, 20))
+          }
+        }
+        if (closed || flushGeneration !== generation) return
+        pending = chunk + pending
+        scheduleFlush()
+      })
+      return flushing
+    }
+    const onDelta = async (delta: string): Promise<void> => {
+      if (controller.signal.aborted || delta.length === 0) return
+      pending += delta
+      if (sentText.length === 0 || pending.length >= 256) {
+        await flush()
+        return
+      }
+      scheduleFlush()
+    }
+    const onReset = async (): Promise<void> => {
+      generation += 1
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+      pending = ''
+      await flushing
+      sentText = ''
+      await workspace.workspaceTurnReset(request.turnId)
+    }
     try {
-      return await runWorkspaceReply(
+      if (controller.signal.aborted || !(await workspace.workspaceTurnActive(request.turnId))) {
+        return { text: '', stopReason: 'aborted' }
+      }
+      const response = await runWorkspaceReply(
         {
           env: this.env,
           storage: this.ctx.storage,
@@ -1356,8 +1425,19 @@ export class Agent extends DurableObject<AgentEnv> {
         },
         request,
         controller.signal,
+        onDelta,
+        onReset,
       )
+      if (!controller.signal.aborted) await flush()
+      return response
     } finally {
+      closed = true
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+      if (controller.signal.aborted) pending = ''
+      await flushing
       if (this.#workspaceReplies.get(request.turnId) === controller) {
         this.#workspaceReplies.delete(request.turnId)
       }

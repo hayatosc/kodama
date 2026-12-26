@@ -21,6 +21,7 @@ import type {
   WorkspaceMarkReadRequest,
   WorkspaceRetryRequest,
   WorkspaceSendRequest,
+  WorkspaceSubscribeOptions,
   WorkspaceStopRequest,
 } from './protocol.ts'
 
@@ -469,6 +470,10 @@ export const WorkspaceMarkReadSchema = v.strictObject(
   { lastReadSeq: v.pipe(v.number(), v.safeInteger(), v.minValue(0)) },
   'Expected lastReadSeq',
 ) satisfies v.GenericSchema<unknown, WorkspaceMarkReadRequest>
+
+export const WorkspaceSubscribeSchema = v.strictObject({
+  detail: v.optional(v.boolean()),
+}) satisfies v.GenericSchema<unknown, WorkspaceSubscribeOptions>
 
 export const WorkspaceListFilterSchema = v.strictObject({
   status: v.optional(v.picklist(['active', 'archived'])),

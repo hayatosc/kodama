@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
   decodeAgentEvent,
+  decodeWorkspaceEvent,
   encodeAgentEvent,
+  encodeWorkspaceEvent,
   isAgentEvent,
   isAgentSendEvent,
+  isWorkspaceStreamEvent,
   outputArtifacts,
 } from './events.ts'
-import type { AgentEvent } from './protocol.ts'
+import type { AgentEvent, WorkspaceStreamEvent } from './protocol.ts'
 
 function agentEvent(value: unknown): AgentEvent {
   if (!isAgentEvent(value)) throw new Error('fixture breaks the event contract')
@@ -133,5 +136,74 @@ describe('agent event contract', () => {
     const accepted = { type: 'accepted', requestId: 'r1', submissionId: 3 }
     expect(isAgentSendEvent(accepted)).toBe(true)
     expect(isAgentEvent(accepted)).toBe(false)
+  })
+})
+
+const workspaceSummary = {
+  workspaceId: 'ws-1',
+  name: 'Room',
+  status: 'active' as const,
+  members: [{ agentId: 'a', displayName: 'Agent A', status: 'active' as const }],
+  revision: 1,
+  lastMessageSeq: 1,
+  unreadCount: 1,
+  working: false,
+  createdAt: 1,
+  updatedAt: 2,
+}
+const workspaceEvents: WorkspaceStreamEvent[] = [
+  { type: 'list', workspaces: [workspaceSummary] },
+  {
+    type: 'snapshot',
+    workspaceId: 'ws-1',
+    workspace: { ...workspaceSummary, instructions: 'Be brief' },
+    messages: [],
+    turns: [],
+    readPosition: 0,
+  },
+  { type: 'summary', workspaceId: 'ws-1', workspace: workspaceSummary },
+  {
+    type: 'message',
+    workspaceId: 'ws-1',
+    message: {
+      seq: 1,
+      messageId: 'm1',
+      requestId: 'r1',
+      actor: { kind: 'operator' },
+      content: 'Hi',
+      mentions: [],
+      createdAt: 1,
+    },
+  },
+  {
+    type: 'turn',
+    workspaceId: 'ws-1',
+    turn: {
+      turnId: 't1',
+      messageId: 'm1',
+      agentId: 'a',
+      state: 'pending',
+      attempt: 1,
+      createdAt: 1,
+    },
+  },
+  { type: 'turn_delta', workspaceId: 'ws-1', turnId: 't1', delta: 'Hel' },
+  { type: 'read', workspaceId: 'ws-1', readPosition: 1 },
+]
+
+describe('workspace event contract', () => {
+  it('round-trips discriminated workspace events through one named frame', () => {
+    for (const event of workspaceEvents) {
+      const frame = encodeWorkspaceEvent(event)
+      expect(frame.startsWith('event: workspace\n')).toBe(true)
+      expect(decodeWorkspaceEvent(frameData(frame))).toEqual(event)
+      expect(isWorkspaceStreamEvent(event)).toBe(true)
+    }
+  })
+
+  it('rejects malformed workspace frames and unknown types', () => {
+    expect(decodeWorkspaceEvent('{"type":"unknown"}')).toBeUndefined()
+    expect(decodeWorkspaceEvent('{"type":')).toBeUndefined()
+    expect(isWorkspaceStreamEvent({ type: 'summary', workspaceId: 'ws-1' })).toBe(false)
   })
 })

@@ -1,7 +1,8 @@
-import { runInDurableObject } from 'cloudflare:test'
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
+import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb } from '../../memory/store/db.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
@@ -13,6 +14,11 @@ import { updateAgentStatus } from '../../testing/test-db.repository.ts'
 import { management } from '../../testing/management.ts'
 import { AgentObject } from '../../agent-object.ts'
 import { openLocalDb } from '../local-db/local.ts'
+import {
+  applyWorkspaceTurnDelta,
+  sendWorkspaceMessage,
+  startWorkspaceTurn,
+} from '../local-db/workspace.repository.ts'
 
 beforeAll(seedOnce)
 afterEach(() => vi.restoreAllMocks())
@@ -86,6 +92,97 @@ function deferredFetch() {
 }
 
 describe('workspace short replies', () => {
+  it('keeps a long trigger ahead of peer replies within the transcript budget', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    await updateSettings(first, { systemPrompt: 'FIRST_AGENT_MARKER' })
+    await updateSettings(second, { systemPrompt: 'PEER_AGENT_MARKER' })
+    const bodies: string[] = []
+    let firstAttempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      bodies.push(body)
+      if (body.includes('FIRST_AGENT_MARKER')) {
+        firstAttempts += 1
+        if (firstAttempts === 1) throw new Error('first attempt fails')
+        return textResponse('Answer')
+      }
+      return textResponse('Peer budget answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'trigger-budget-create',
+      name: 'Budget Room',
+      instructions: 'Keep answers brief.',
+      memberIds: [first, second],
+    })
+    const longTrigger = `${'A'.repeat(15_986)}LONGTRIGGEREND`
+    expect(longTrigger).toHaveLength(16_000)
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-budget-send',
+      content: longTrigger,
+      mentions: [first, second],
+    })
+    const firstTurn = sent.turns.find((turn) => turn.agentId === first)
+    const peerTurn = sent.turns.find((turn) => turn.agentId === second)
+    if (firstTurn === undefined || peerTurn === undefined) throw new Error('Missing turns')
+    await waitForTurn(workspace.workspaceId, firstTurn.turnId, 'failed')
+    await waitForTurn(workspace.workspaceId, peerTurn.turnId, 'completed')
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.messages.some((message) => message.content === 'Peer budget answer')).toBe(true)
+    const beforeRetry = bodies.length
+    const retried = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+      requestId: 'trigger-budget-retry',
+      turnId: firstTurn.turnId,
+    })
+    await waitForTurn(workspace.workspaceId, retried.turn.turnId, 'completed')
+    const retryBodies = bodies
+      .slice(beforeRetry)
+      .filter((body) => body.includes('FIRST_AGENT_MARKER'))
+    expect(retryBodies).toHaveLength(1)
+    const triggerBody = retryBodies[0]
+    if (triggerBody === undefined) throw new Error('Missing retry request')
+    expect(triggerBody).toContain('LONGTRIGGEREND')
+    expect(triggerBody).toContain('A'.repeat(15_980))
+    expect(triggerBody).not.toContain('Peer budget answer')
+  })
+
+  it('includes peer replies when a short trigger leaves transcript budget', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    let call = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      call += 1
+      return textResponse(call === 1 ? 'Peer budget answer' : 'Answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'trigger-short-create',
+      name: 'Short Budget Room',
+      instructions: 'Keep answers brief.',
+      memberIds: [first, second],
+    })
+    const peerSent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-short-peer',
+      content: 'Share a short note.',
+      mentions: [second],
+    })
+    const peerTurn = peerSent.turns[0]
+    if (peerTurn === undefined) throw new Error('Missing peer turn')
+    await waitForTurn(workspace.workspaceId, peerTurn.turnId, 'completed')
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-short-send',
+      content: 'SHORTTRIGGER',
+      mentions: [first],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).toContain('SHORTTRIGGER')
+    expect(bodies[1]).toContain('Peer budget answer')
+  })
+
   it('replies with the member own config, memory, skills and workspace transcript only', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
@@ -450,5 +547,130 @@ describe('workspace short replies', () => {
     expect(
       archivedTimeline.messages.filter((message) => message.actor.kind === 'agent'),
     ).toHaveLength(0)
+  })
+
+  it('does not call the provider when a turn is no longer running', async () => {
+    const member = await newAgentId()
+    const held = Promise.withResolvers<string>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      return textResponse(await held.promise)
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'inactive-turn-create',
+      name: 'Inactive Turn Room',
+      memberIds: [member],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'inactive-turn-send',
+      content: 'Work',
+      mentions: [member],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+    await exports.default.stopWorkspace(workspace.workspaceId, { turnId: turn.turnId })
+    const response = await env.AGENTS.getByName(member).workspaceReply({
+      workspaceId: workspace.workspaceId,
+      turnId: turn.turnId,
+      workspaceName: workspace.name,
+      instructions: '',
+      actorKind: 'operator',
+      messages: [{ role: 'user', content: 'Late' }],
+    })
+    expect(response.stopReason).toBe('aborted')
+    expect(calls).toBe(1)
+    held.resolve('Late')
+  })
+
+  it('fails interrupted running turns on eviction without re-billing and reprojects', async () => {
+    const member = await newAgentId()
+    const calls = vi.fn()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls()
+      return textResponse('Unexpected')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'recover-turn-create',
+      name: 'Recover Turn Room',
+      memberIds: [member],
+    })
+    const turnId = await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const sent = sendWorkspaceMessage(local, {
+          requestId: 'recover-turn-send',
+          messageId: uuidv7(),
+          payloadHash: 'recover',
+          content: 'Work',
+          mentions: [member],
+          replyToMessageId: null,
+          targetAgentIds: [member],
+          createdAt: Date.now(),
+        })
+        const turn = sent.turns[0]
+        if (turn === undefined) throw new Error('Missing turn')
+        startWorkspaceTurn(local, turn.turnId, Date.now())
+        applyWorkspaceTurnDelta(local, turn.turnId, 'partial', 0, 'partial')
+        return turn.turnId
+      },
+    )
+    await evictDurableObject(env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)))
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    const failedTurn = timeline.turns.find((item) => item.turnId === turnId)
+    expect(failedTurn).toMatchObject({
+      state: 'failed',
+      error: 'workspace_turn_interrupted',
+    })
+    expect(failedTurn?.partialText).toBeUndefined()
+    expect(calls).not.toHaveBeenCalled()
+    const listed = await exports.default.listWorkspaces()
+    expect(listed.find((item) => item.workspaceId === workspace.workspaceId)?.working).toBe(false)
+  })
+
+  it('runs turns for the same member in order with prior replies in context', async () => {
+    const member = await newAgentId()
+    const first = Promise.withResolvers<string>()
+    const bodies: string[] = []
+    let startedBeforeFirstFinished = false
+    let firstResolved = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      if (bodies.length === 1) return textResponse(await first.promise)
+      if (!firstResolved) startedBeforeFirstFinished = true
+      return textResponse('Second answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'ordered-create',
+      name: 'Ordered Room',
+      memberIds: [member],
+    })
+    const send1 = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'ordered-send-1',
+      content: 'First question',
+      mentions: [member],
+    })
+    const turn1 = send1.turns[0]
+    if (turn1 === undefined) throw new Error('Missing first turn')
+    await expect.poll(() => bodies.length, { timeout: 10_000 }).toBe(1)
+    const send2 = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'ordered-send-2',
+      content: 'Second question',
+      mentions: [member],
+    })
+    const turn2 = send2.turns[0]
+    if (turn2 === undefined) throw new Error('Missing second turn')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(bodies).toHaveLength(1)
+    firstResolved = true
+    first.resolve('First answer')
+    await waitForTurn(workspace.workspaceId, turn1.turnId, 'completed')
+    await waitForTurn(workspace.workspaceId, turn2.turnId, 'completed')
+    expect(startedBeforeFirstFinished).toBe(false)
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).toContain('First answer')
+    expect(bodies[1]).toContain('Second question')
   })
 })
