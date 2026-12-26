@@ -190,7 +190,6 @@ describe('create_agent', () => {
         displayName,
         systemPrompt: 'You research papers.',
         ...(proposal && { permissions: proposal }),
-        extraTools: ['current_time', 'execute_code'],
       }
 
       vi.mocked(fetch).mockImplementationOnce(async () =>

@@ -499,7 +499,7 @@ describe('fleet tools', () => {
     await exports.default.sendMessage(id, { requestId, content: 'Delete it' })
     await waitForAnswer(id, requestId)
     const [pending] = await exports.default.deferredCalls(id)
-    expect(pending?.reason).toContain('対象のファイルは「集計.csv」です。')
+    expect(pending?.reason).toBe('「集計.csv」を削除します。')
   })
 
   it('applies only selected instruction additions once and verifies the saved config', async () => {

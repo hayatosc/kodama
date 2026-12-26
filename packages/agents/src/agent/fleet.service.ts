@@ -533,7 +533,7 @@ export async function checkFleetMutation(
       const task = tasks.find((item) => item.taskId === managedId)
       plan.detail += task
         ? `（対象の予約「${shortTitle(task.instruction)}」）`
-        : `（対象の予約 ${managedId} は見つかりません）`
+        : '（対象の予約が見つかりません）'
     }
     return {
       detail: plan.detail,

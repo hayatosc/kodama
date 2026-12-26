@@ -34,7 +34,6 @@ const InputSchema = v.strictObject({
   avatar: v.optional(AvatarChoiceSchema),
   model: v.optional(v.strictObject({ provider: v.string(), modelId: v.string() })),
   permissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
-  extraTools: v.optional(v.array(v.string())),
   reservations: v.optional(
     v.pipe(
       v.array(
@@ -118,8 +117,6 @@ async function planAgentFromChat(
       ...(input.systemPrompt === undefined ? {} : { systemPrompt: input.systemPrompt }),
     })
   const choices = { standard: preset('standard'), ask: preset('ask'), web: preset('web') }
-  if (input.extraTools?.some((name) => !choices.standard.tools.includes(name)))
-    throw new TypeError('Unknown extra tool')
   const permissions = overrides.agentPermissions ?? input.permissions ?? 'standard'
   const settings = choices[permissions]
   const permissionLabel = { standard: '標準', ask: '毎回確認', web: 'ウェブのみ' }[permissions]

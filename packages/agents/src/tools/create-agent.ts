@@ -15,7 +15,6 @@ export interface CreateAgentInput {
   avatar?: AvatarChoice
   model?: { provider: string; modelId: string }
   permissions?: AgentPermissions
-  extraTools?: string[]
   reservations?: { schedule: Schedule; instruction: string; sessionMode?: SessionMode }[]
 }
 
@@ -48,7 +47,6 @@ export function createCreateAgentTool(call?: CreateAgentCall) {
         }),
       ),
       permissions: opt(oneOf(['standard', 'ask', 'web'])),
-      extraTools: opt(arr(str({ minLength: 1, maxLength: 64 }), { maxItems: 32 })),
       reservations: opt(
         arr(
           obj({

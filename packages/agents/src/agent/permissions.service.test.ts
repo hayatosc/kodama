@@ -744,6 +744,33 @@ describe('tool permissions and deferred approvals', () => {
     expect(result).toContain('schedule_owner_required')
   })
 
+  it.each([
+    ['cancel_scheduled_task', {}, '取り消します'],
+    ['update_scheduled_task', { action: 'pause' }, '一時停止します'],
+    ['update_scheduled_task', { action: 'resume' }, '再開します'],
+    ['update_scheduled_task', { action: 'edit', instruction: 'Weekly' }, '変更します'],
+  ])('says what %s with %o does to a reservation', async (name, change, verb) => {
+    const id = await newAgentId()
+    await updateSettings(id, { tools: [name], toolPolicy: { [name]: 'ask' } })
+    const { taskId } = await env.AGENTS.getByName(id).manageScheduledTask({
+      sourceKey: 'seed-report',
+      operation: 'create',
+      schedule: { kind: 'interval', every_seconds: 3600 },
+      instruction: '日報をまとめる',
+    })
+    const ask = async (task_id: string | undefined) => {
+      vi.mocked(fetch).mockImplementationOnce(async () =>
+        toolCallResponse({ name, arguments: { task_id, ...change } }),
+      )
+      const requestId = crypto.randomUUID()
+      await exports.default.sendMessage(id, { requestId, content: 'Do it' })
+      await waitForAnswer(id, requestId)
+      return (await exports.default.deferredCalls(id)).map((call) => call.reason)
+    }
+    expect(await ask(taskId)).toEqual([`予約「日報をまとめる」を${verb}。`])
+    expect(await ask('missing-task')).toContain('対象の予約が見つかりません。')
+  })
+
   it('requires a separate approval to pause a schedule created during an approval resume', async () => {
     const id = await newAgentId()
     await updateSettings(id, {

@@ -214,11 +214,6 @@ export function assertExecutionPermission(
     throw new Error('approval_required')
 }
 
-function approvalReason(base: string, detail: string | undefined, detailOnly: boolean) {
-  if (!detail) return base
-  return detailOnly ? detail : `${base}${detail}`
-}
-
 function peerAccess(entries: readonly EntryRecord[], tool: string): 'normal' | 'proposal' {
   const resume = entries.some(isPeerApproval)
   const peer = entries.some(
@@ -399,12 +394,12 @@ export function wrapToolWithPermissions(
       const base =
         policy === 'ask'
           ? '実行前に毎回確認する設定です。'
-          : '影響の大きい操作のため、自動実行の設定でも承認が必要です。'
+          : '影響の大きい操作のため、確認が必要です。'
       if (peerFleet && !check?.binding) throw new Error('peer_tool_restricted')
       const reason =
         check && peerFleet
           ? `エージェントからの依頼：${check.detail}${tool.name === 'inspect_agent' && policy === 'allow' ? '（同じ依頼での再確認を含む）' : ''}`
-          : approvalReason(base, check?.detail, !!prompt || mandatoryApproval)
+          : check?.detail || base
       const digest =
         peerFleet && check
           ? peerDigest(tool.name, check, resumed, localDb, deps.now?.() ?? Date.now())

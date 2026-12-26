@@ -157,7 +157,7 @@
         {message}
       </p>
     </div>
-  {:else if proposal?.preview && !call.grantTarget && call.state === 'pending'}
+  {:else if proposal?.preview && !call.grantTarget}
     {#if proposal.preview.systemPrompt}
       <div class="rounded-lg bg-muted px-3 py-2 text-sm">
         <h4 class="mb-1 font-semibold">エージェントへの指示</h4>

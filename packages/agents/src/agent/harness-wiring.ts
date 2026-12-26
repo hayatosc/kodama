@@ -100,16 +100,22 @@ async function ownSubject(
   if (toolName === 'cancel_scheduled_task' || toolName === 'update_scheduled_task') {
     if (!('task_id' in args) || typeof args.task_id !== 'string') return undefined
     const task = getReservation(await deps.local(), args.task_id)
-    return task
-      ? `対象の予約は「${shortTitle(task.instruction)}」です。`
-      : `対象の予約（${args.task_id}）は見つかりません。`
+    if (!task) return '対象の予約が見つかりません。'
+    const verb =
+      toolName === 'cancel_scheduled_task'
+        ? '取り消します'
+        : 'action' in args && args.action === 'pause'
+          ? '一時停止します'
+          : 'action' in args && args.action === 'resume'
+            ? '再開します'
+            : '変更します'
+    return `予約「${shortTitle(task.instruction)}」を${verb}。`
   }
   if (toolName === 'read_artifact' || toolName === 'delete_artifact') {
     if (!('artifactId' in args) || typeof args.artifactId !== 'string') return undefined
     const file = artifactRow(await deps.local(), args.artifactId)
-    return file
-      ? `対象のファイルは「${file.filename}」です。`
-      : `対象のファイル（${args.artifactId}）は見つかりません。`
+    if (!file) return '対象のファイルが見つかりません。'
+    return `「${file.filename}」を${toolName === 'delete_artifact' ? '削除します' : '読み込みます'}。`
   }
   if (toolName === 'read_agent_transcript') {
     if (!('target' in args) || typeof args.target !== 'string') return undefined
