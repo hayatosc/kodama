@@ -234,7 +234,7 @@ export async function planSupersede(
         ...op.record,
         sourceKind: old.sourceKind ?? 'agent',
         sourceAgentId: old.sourceAgentId,
-        ...(old.sourceMeta === null || old.sourceMeta === undefined
+        ...(op.record.operatorEdit || old.sourceMeta === null || old.sourceMeta === undefined
           ? {}
           : { sourceMeta: old.sourceMeta }),
       }
