@@ -2330,6 +2330,42 @@ describe('workspace messages and turns RPC', () => {
     }
   })
 
+  it('cancels a tool-using reply when its member becomes mentioned-only', async () => {
+    const agentId = await newAgentId()
+    const held = Promise.withResolvers<void>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls > 1) return textResponse('Late answer')
+      await held.promise
+      return toolCallResponse({ name: 'memory_search', arguments: { query: 'plan' } })
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'mentioned-tool-create',
+      name: 'Mentioned Tool Room',
+      memberIds: [agentId],
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'mentioned-tool-send',
+        content: 'Please investigate this carefully.',
+      })
+      await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+      await exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+        requestId: 'mentioned-tool-update',
+        agentId,
+        participation: 'mentioned',
+      })
+      held.resolve()
+      await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'cancelled')
+      expect(calls).toBe(1)
+    } finally {
+      held.resolve()
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
   it('exposes and cancels a pending selector route through history and stop-all', async () => {
     const { first, workspace } = await setup('pair')
     const held = Promise.withResolvers<string>()

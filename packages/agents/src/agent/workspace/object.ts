@@ -396,6 +396,17 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
               },
             }),
       })
+      if (response.stopReason === 'aborted' && !eligible(workspaceSnapshot(db))) {
+        await this.#settleCancelledTurn(
+          db,
+          turnId,
+          started.messageId,
+          started.slot,
+          started.optional,
+        )
+        settled = true
+        return
+      }
       if (response.stopReason === 'error' || response.stopReason === 'aborted') {
         throw new Error(response.errorMessage ?? `workspace_reply_${response.stopReason}`)
       }
@@ -1106,15 +1117,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     }
     const trigger = workspaceMessageById(db, turn.messageId)
     if (trigger === undefined) return false
-    const replyTarget =
-      trigger.replyToMessageId === null
-        ? undefined
-        : workspaceMessageById(db, trigger.replyToMessageId)
-    const explicit =
-      trigger.mentions.includes(agentId) ||
-      trigger.everyone ||
-      (replyTarget?.actorKind === 'agent' && replyTarget.actorAgentId === agentId)
-    return explicit || state.participations[agentId] !== 'mentioned'
+    return (
+      state.participations[agentId] !== 'mentioned' ||
+      workspaceMessageAddresses(db, trigger, agentId)
+    )
   }
 
   async workspaceTurnDelta(
