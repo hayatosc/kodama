@@ -78,6 +78,34 @@ describe('workspace shared files', () => {
       sourceKind: 'dm_import',
       size: bytes.byteLength,
     })
+    const concurrentArtifact = await exports.default.uploadArtifact(research, {
+      filename: 'dm-concurrent.txt',
+      mediaType: 'text/plain',
+      bytes,
+    })
+    const concurrentRequest = {
+      requestId: 'import-concurrent',
+      agentId: research,
+      artifactId: concurrentArtifact.artifactId,
+    }
+    const [firstImport, secondImport] = await Promise.all([
+      exports.default.importWorkspaceDmArtifact(room.workspaceId, concurrentRequest),
+      exports.default.importWorkspaceDmArtifact(room.workspaceId, concurrentRequest),
+    ])
+    expect(firstImport.fileId).toBe(secondImport.fileId)
+    expect(
+      (await exports.default.listWorkspaceFiles(room.workspaceId)).filter(
+        (file) => file.fileId === firstImport.fileId,
+      ),
+    ).toHaveLength(1)
+    await expect(
+      Promise.resolve(
+        exports.default.importWorkspaceDmArtifact(room.workspaceId, {
+          ...concurrentRequest,
+          artifactId: artifact.artifactId,
+        }),
+      ),
+    ).rejects.toThrow('workspace_file_conflict')
     await exports.default.deleteWorkspaceFile(room.workspaceId, {
       requestId: 'delete-1',
       fileId: first.fileId,
