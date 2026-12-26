@@ -76,10 +76,14 @@
   )
   const availableFiles = $derived([
     ...listedFiles,
+    // A failed refresh keeps the last known file unless the service confirmed it is gone.
     ...unlistedFiles.flatMap(({ query }) =>
-      query.error === undefined && query.current !== undefined ? [query.current] : [],
+      query.current !== undefined && !fileGone(query.error) ? [query.current] : [],
     ),
   ])
+  const unnamedFiles = $derived(
+    unlistedFiles.filter(({ query }) => query.current === undefined && !fileGone(query.error)),
+  )
   const filesLoading = $derived(
     unlistedFiles.some(({ query }) => query.error === undefined && query.current === undefined),
   )
@@ -87,13 +91,16 @@
     for (const { query } of unlistedFiles) void query.refresh().catch(() => undefined)
   }
   watch(() => room.filesEpoch, refreshUnlistedFiles)
+  function fileGone(failure: unknown): boolean {
+    return failure !== undefined && reasonOf(failure).includes('workspace_file_unavailable')
+  }
   function fileUsable(file: WorkspaceFileView): boolean {
     return file.state === 'ready' && file.expiresAt > Date.now()
   }
   function fileUnavailable(fileId: string): boolean {
     const file = availableFiles.find((item) => item.fileId === fileId)
     if (file !== undefined) return !fileUsable(file)
-    return unlistedFiles.some((item) => item.fileId === fileId && item.query.error !== undefined)
+    return unlistedFiles.some((item) => item.fileId === fileId && fileGone(item.query.error))
   }
   const statusLabels: Record<WorkStatus, string> = {
     queued: '待機中',
@@ -936,6 +943,17 @@
               <span class="truncate">{file.filename}</span>
             </label>
           {/each}
+          {#each unnamedFiles as { fileId, query } (fileId)}
+            <label class="flex items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked
+                onchange={() => (startFiles = startFiles.filter((value) => value !== fileId))}
+              />{query.error === undefined
+                ? 'ファイル名を確認しています'
+                : 'ファイル名を取得できませんでした'}（外す）
+            </label>
+          {/each}
           {#each startFiles.filter(fileUnavailable) as id, index (id)}
             <label class="flex items-center gap-2 text-xs text-muted-foreground">
               <input
@@ -945,7 +963,7 @@
               />利用できないファイル {index + 1}（削除または期限切れ・外す）
             </label>
           {/each}
-          {#if availableFiles.length === 0}
+          {#if availableFiles.length === 0 && unnamedFiles.length === 0}
             <span class="text-xs text-muted-foreground">添付できるファイルはありません</span>
           {/if}
           {#if startFiles.length > 0 && startFilterTools && !startTools.includes('read_artifact')}
