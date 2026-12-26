@@ -66,6 +66,22 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
     await expect(menu).toBeHidden()
   })
 
+  test('a settings panel that fails to download twice recovers by reloading the page', async () => {
+    await page.route(
+      (url) => url.pathname.endsWith('/AgentsPanel.svelte'),
+      (route) => route.abort('failed'),
+      { times: 2 },
+    )
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await waitTranscriptLoaded(page)
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await page.getByRole('button', { name: '再読み込み', exact: true }).click()
+    await page.getByRole('button', { name: 'ページを読み直す', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'エージェント一覧' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('navigation', { name: '設定の項目' })).toBeHidden()
+  })
+
   test('Hash deep-links: section direct open and agent-detail direct open', async () => {
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsDialog = page

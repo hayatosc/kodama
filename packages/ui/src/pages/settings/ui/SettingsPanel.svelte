@@ -25,6 +25,11 @@
   {:then view}
     {@render children(view.default)}
   {:catch error}
-    <ReadFailed title="設定画面を読み込めませんでした" {error} onretry={() => attempt++} />
+    <ReadFailed
+      title="設定画面を読み込めませんでした"
+      {error}
+      action={attempt ? 'ページを読み直す' : undefined}
+      onretry={() => (attempt ? location.reload() : attempt++)}
+    />
   {/await}
 {/key}

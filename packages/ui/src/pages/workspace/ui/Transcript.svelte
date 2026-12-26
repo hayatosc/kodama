@@ -289,6 +289,7 @@
   )
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
+  let formattingFailures = $state(0)
 
   async function loadFormatting(): Promise<void> {
     if (loadingFormatting) return
@@ -304,6 +305,7 @@
       if (atLatest) apply()
       else holdPosition(apply)
     } catch {
+      formattingFailures++
       Streamdown = 'failed'
     } finally {
       loadingFormatting = false
@@ -707,8 +709,12 @@
       <CircleAlert aria-hidden="true" />
       <Callout.Title>書式を読み込めないため、返信をテキストで表示しています</Callout.Title>
       <div class="col-start-2 mt-2">
-        <Button size="sm" variant="secondary" onclick={() => (Streamdown = undefined)}>
-          書式を再読み込み
+        <Button
+          size="sm"
+          variant="secondary"
+          onclick={() => (formattingFailures > 1 ? location.reload() : (Streamdown = undefined))}
+        >
+          {formattingFailures > 1 ? 'ページを読み直す' : '書式を再読み込み'}
         </Button>
       </div>
     </Callout.Root>
