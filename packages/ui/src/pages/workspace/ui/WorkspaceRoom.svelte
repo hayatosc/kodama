@@ -1645,7 +1645,7 @@
                       <WorkFileLinks
                         {workspaceId}
                         workId={message.workId}
-                        epoch={room.filesEpoch}
+                        epoch={room.workFileEpoch(message.workId)}
                         onselect={openFileFrom}
                       />
                     {/if}
