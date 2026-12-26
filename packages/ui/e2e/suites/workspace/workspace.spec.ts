@@ -975,6 +975,30 @@ test.describe.serial('Workspace acceptance', () => {
       phone.getByRole('region', { name: 'ワークスペースへの投稿提案' }).last(),
       shot('receipt-return-phone.png'),
     )
+    await page.goto('/')
+    await waitTranscriptLoaded(page)
+    await sendDm('候補の部屋に比較依頼を送って')
+    const candidateCard = page.getByRole('region', { name: 'ワークスペースへの投稿提案' }).last()
+    await expect(candidateCard).toBeVisible({ timeout: 60_000 })
+    await expect(candidateCard.getByRole('radio').first()).toBeChecked()
+    await candidateCard.getByRole('radio').nth(1).check()
+    await expect(candidateCard.getByRole('radio').nth(1)).toBeChecked()
+    await candidateCard.getByRole('button', { name: '編集' }).click()
+    const candidateText = '2部屋目にだけ届く比較依頼です。評価指標と計算条件を確認してください。'
+    await candidateCard.getByLabel('依頼内容').fill(candidateText)
+    await expect(candidateCard.getByRole('radio').nth(1)).toBeChecked()
+    await scrollShot(page, candidateCard, shot('candidate-edit-desktop.png'))
+    await candidateCard.getByRole('button', { name: '投稿する' }).click()
+    await expect(page).toHaveURL(new RegExp(`/workspaces/${secondId}\\?message=`), {
+      timeout: 60_000,
+    })
+    await expect(page.getByText(candidateText).first()).toBeVisible({ timeout: 60_000 })
+    await page.screenshot({ path: shot('candidate-destination-desktop.png') })
+    await page.goto(`/workspaces/${workspaceId}`)
+    await expect(page.getByText(editedText).first()).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(candidateText)).toHaveCount(0)
+    await page.goto('/')
+    await waitTranscriptLoaded(page)
     await fakeControl({ reset: true }).catch(() => {})
   })
 
