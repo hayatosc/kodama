@@ -45,11 +45,12 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
 
   test('Approval expiry/overflow/already-decided (bounded exploratory)', async () => {
     test.setTimeout(600_000)
+    const probe = `Probe${crypto.randomUUID().slice(0, 8)}-`
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const transcript = page.locator('[data-slot="transcript"]')
     const allProbe60Cards = page
       .locator('[data-slot="approval-request"]')
-      .filter({ hasText: 'ProbeSixty-' })
+      .filter({ hasText: probe })
     const overflowNote = page.getByText(OVERFLOW_NOTE, { exact: true })
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsNav = page.getByRole('navigation', { name: '設定の項目' })
@@ -58,7 +59,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    const probeRow = agentsTable.getByRole('row').filter({ hasText: 'ProbeSixty-' })
+    const probeRow = agentsTable.getByRole('row').filter({ hasText: probe })
     let cleaned = false
 
     const openAgentsSection = async (): Promise<void> => {
@@ -108,7 +109,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     let overflowSeenAt: number | null = null
     try {
       for (let i = 1; i <= OVERFLOW_BOUND; i += 1) {
-        const displayName = 'ProbeSixty-' + i
+        const displayName = probe + i
         const message = `[e2e:create] ${displayName}`
         const thisCard = page
           .locator('[data-slot="approval-request"]')
@@ -179,7 +180,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       } else {
         await expect(overflowNote).toBeVisible()
         await expect(overflowNote).toHaveText(OVERFLOW_NOTE)
-        const lastName = 'ProbeSixty-' + overflowSeenAt
+        const lastName = probe + overflowSeenAt
         const lastCard = page
           .locator('[data-slot="approval-request"]')
           .filter({ hasText: lastName })
