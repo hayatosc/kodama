@@ -295,7 +295,7 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(page.getByText('保存中でも明示宛先に届きます').first()).toBeVisible({
         timeout: 30_000,
       })
-      expect(events.slice()).toEqual(['send-request'])
+      await expect.poll(() => events.slice(), { timeout: 15_000 }).toEqual(['send-request'])
       release()
       await expect
         .poll(() => events.slice(), { timeout: 15_000 })

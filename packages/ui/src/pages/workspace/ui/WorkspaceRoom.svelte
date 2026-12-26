@@ -94,6 +94,8 @@
 
   const draft = $derived(room.draft(workspaceId))
   let sending = $state(false)
+  let typedWhileSending = $state('')
+  let outgoing = $state.raw<Pick<PendingSend, 'content' | 'mentions' | 'everyone'>>()
   let disposed = false
   let picker = $state<'select' | 'send'>()
   let everyoneEpoch = $state<number | null>(null)
@@ -242,7 +244,8 @@
   }
 
   function setDraft(value: string): void {
-    room.setDraft(workspaceId, value)
+    if (outgoing === undefined) room.setDraft(workspaceId, value)
+    else typedWhileSending = value
   }
 
   function messageTurns(messageId: string) {
@@ -309,6 +312,8 @@
     const needsRegistry =
       sendEveryone || mentions.length > 0 || replyAgentId !== undefined || choiceRequired
     sending = true
+    outgoing = { content, mentions, everyone: sendEveryone }
+    void tick().then(() => latest.resume())
     try {
       if (
         pending !== undefined &&
@@ -384,6 +389,12 @@
       room.setPendingSend(id, request)
       await deliver(id, request, composer)
     } finally {
+      const kept = room.draft(id)
+      if (typedWhileSending !== '') {
+        room.setDraft(id, kept === '' ? typedWhileSending : `${kept}\n${typedWhileSending}`)
+      }
+      typedWhileSending = ''
+      outgoing = undefined
       sending = false
     }
   }
@@ -719,6 +730,10 @@
     await saveMembers([...workspace.members.map((member) => member.agentId), agentId])
   }
 
+  const showOutgoing = $derived(
+    outgoing !== undefined &&
+      !messages.some((message) => message.requestId === room.pendingSend(workspaceId)?.requestId),
+  )
   const replyTarget = $derived(room.replyTarget(workspaceId))
   const selectedIds = $derived(room.mentions(workspaceId))
   const recipient = $derived(
@@ -746,6 +761,16 @@
     <Streamdown {content} {streaming} />
   {:else}
     <p class="whitespace-pre-wrap">{content}</p>
+  {/if}
+{/snippet}
+
+{#snippet destination(message: { everyone?: boolean; mentions: readonly string[] })}
+  {#if message.everyone}
+    <p class="max-w-3/4 truncate text-xs text-muted-foreground">宛先: 全員</p>
+  {:else if message.mentions.length > 0}
+    <p class="max-w-3/4 truncate text-xs text-muted-foreground">
+      宛先: {mentionNames(message.mentions)}
+    </p>
   {/if}
 {/snippet}
 
@@ -813,7 +838,7 @@
           >
             {#if !room.loaded}
               <p class="py-10 text-center text-sm text-muted-foreground">読み込み中…</p>
-            {:else if messages.length === 0}
+            {:else if messages.length === 0 && !showOutgoing}
               <div class="flex flex-col items-center gap-2 py-16 text-center">
                 <UsersRound
                   class="size-8 text-muted-foreground"
@@ -856,13 +881,7 @@
                         </p>
                       {/if}
                       {#if message.actor.kind === 'operator'}
-                        {#if message.everyone}
-                          <p class="max-w-3/4 truncate text-xs text-muted-foreground">宛先: 全員</p>
-                        {:else if message.mentions.length > 0}
-                          <p class="max-w-3/4 truncate text-xs text-muted-foreground">
-                            宛先: {mentionNames(message.mentions)}
-                          </p>
-                        {/if}
+                        {@render destination(message)}
                         <div class="flex w-full items-end justify-end gap-1">
                           {@render replyButton(message)}
                           <Message role="user" class="ms-0">{message.content}</Message>
@@ -964,6 +983,13 @@
                     {/each}
                   </li>
                 {/each}
+                {#if showOutgoing && outgoing}
+                  <li class="flex flex-col items-end gap-1">
+                    {@render destination(outgoing)}
+                    <Message role="user">{outgoing.content}</Message>
+                    <p role="status" class="text-xs text-muted-foreground">送信中…</p>
+                  </li>
+                {/if}
               </ol>
             {/if}
           </div>
@@ -1112,7 +1138,7 @@
               {/if}
               <Textarea
                 bind:ref={composerBox}
-                value={draft}
+                value={outgoing === undefined ? draft : typedWhileSending}
                 rows={1}
                 placeholder="メッセージを入力…"
                 aria-label="メッセージ"

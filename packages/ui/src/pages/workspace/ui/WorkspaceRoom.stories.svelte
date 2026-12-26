@@ -482,6 +482,7 @@
       },
     })
   }
+  const instantRoom = roomFor('active')
   const queuedRoom = roomFor('active')
   for (const [slot, agentId] of [researchId, reviewerId].entries()) {
     queuedRoom.applyEvent({
@@ -893,6 +894,29 @@
 >
   <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={longRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="A sent message appears at once"
+  asChild
+  play={async ({ canvas }) => {
+    const reply = Promise.withResolvers<never>()
+    sendWorkspaceMessage.mockClear().mockReturnValueOnce(reply.promise)
+    const composer = await canvas.findByRole('textbox', { name: 'メッセージ' })
+    await userEvent.type(composer, '先に表示{Enter}')
+    await expect(await canvas.findByText('先に表示')).toBeVisible()
+    await expect(canvas.getByText('送信中…')).toBeVisible()
+    await expect(composer).toHaveValue('')
+    await expect(instantRoom.draft(workspaceId)).toBe('先に表示')
+    await userEvent.type(composer, '続き')
+    reply.reject(new Error('Failed to fetch'))
+    await waitFor(() => expect(composer).toHaveValue('先に表示\n続き'))
+    await expect(canvas.queryByText('送信中…')).toBeNull()
+  }}
+>
+  <div class="flex h-dvh">
+    <WorkspaceRoom {workspaceId} room={instantRoom} agents={storyAgents} />
   </div>
 </Story>
 
