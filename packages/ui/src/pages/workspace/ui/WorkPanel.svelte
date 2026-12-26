@@ -347,7 +347,7 @@
         {work.title}
       </button>
       <span class="text-muted-foreground">{statusLabels[work.status]}</span>
-      {#if work.status === 'failed' && work.reportState === 'rejected'}
+      {#if work.reportState === 'rejected'}
         <span class="block text-destructive">報告を投稿できませんでした</span>
       {/if}
       <div class="mt-1 flex flex-wrap gap-2 text-muted-foreground">

@@ -315,6 +315,55 @@ describe('work reports', () => {
     ).toHaveLength(1)
   }, 60_000)
 
+  it('holds the report while an agent update is pending and publishes it once applied', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '設定反映待ち',
+      instructions: '',
+      memberIds: [research],
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (!body.includes('Context (selected by operator):')) return textResponse('了解しました')
+      await updateAgentVersions(management, {
+        agentId: research,
+        currentVersion: 2,
+        appliedVersion: 1,
+      })
+      return textResponse('反映待ちレポート本文')
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '反映待ちを依頼',
+    })
+    const work = await exports.default.startWork({
+      requestId: 'pending-config-report',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: '反映待ち作業',
+      context: '反映待ち',
+    })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 20_000 })
+      .toBe('retryable')
+    expect((await getWork(management, work.workId))?.status).toBe('running')
+    await updateAgentVersions(management, {
+      agentId: research,
+      currentVersion: 2,
+      appliedVersion: 2,
+    })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 30_000 })
+      .toBe('published')
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(
+      timeline.messages.filter((message) => message.content === '反映待ちレポート本文'),
+    ).toHaveLength(1)
+  }, 60_000)
+
   it('preserves rejected report text and denies old work after archive or leave/rejoin', async () => {
     const research = await readyAgent()
     const workspace = await exports.default.createWorkspace({
