@@ -2055,8 +2055,12 @@ describe('workspace messages and turns RPC', () => {
   it('answers a greeting in a one-member room and an affirmation of an agent question', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
-    let answer = 'Shall I continue?'
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse(answer))
+    let answer = `${'Long plan. '.repeat(1_700)}Shall I continue?`
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse(answer)
+    })
     const solo = await exports.default.createWorkspace({
       requestId: 'short-solo-create',
       name: 'Solo Room',
@@ -2083,10 +2087,21 @@ describe('workspace messages and turns RPC', () => {
       expect(early.turns).toEqual([])
       const asked = await send(pair.workspaceId, 'short-ask', 'Draft the plan', [second])
       await waitForTurn(pair.workspaceId, asked.turns[0]?.turnId ?? '', 'completed')
+      const elsewhere = await exports.default.sendWorkspaceMessage(pair.workspaceId, {
+        requestId: 'short-yes-elsewhere',
+        content: 'はい',
+        replyToMessageId: early.message.messageId,
+      })
+      expect(elsewhere.turns).toEqual([])
+      const again = await send(pair.workspaceId, 'short-ask-again', 'Draft it again', [second])
+      await waitForTurn(pair.workspaceId, again.turns[0]?.turnId ?? '', 'completed')
       answer = 'The plan is ready.'
       const yes = await send(pair.workspaceId, 'short-yes', 'はい')
       expect(yes.turns.map((turn) => turn.agentId)).toEqual([second])
+      expect(yes.message.replyToMessageId).toBeDefined()
       await waitForTurn(pair.workspaceId, yes.turns[0]?.turnId ?? '', 'completed')
+      expect(bodies.some((body) => body.includes('replies to this earlier message'))).toBe(true)
+      expect(bodies.at(-1)).toContain('Shall I continue?')
       const ok = await send(pair.workspaceId, 'short-ok', 'OK')
       expect(ok.turns).toEqual([])
     } finally {
@@ -3466,6 +3481,11 @@ describe('workspace memory curation', () => {
           workspace.workspaceId,
         ),
       ).toBe(0)
+      await exports.default.restoreWorkspace(workspace.workspaceId, {
+        requestId: 'curation-archived-restore',
+      })
+      await flushExtraction(workspace.workspaceId)
+      await expect.poll(() => starts, { timeout: 10_000 }).toBeGreaterThan(0)
     } finally {
       vi.restoreAllMocks()
     }
