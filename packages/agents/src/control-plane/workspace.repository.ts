@@ -1,0 +1,107 @@
+import * as v from 'valibot'
+import { parseJsonValue, parseEnum } from '../lib/reylo.ts'
+import { workspaceObjectName } from '../lib/workspace-object-name.ts'
+import type { WorkspaceState } from '../agent/workspace/types.ts'
+import type { WorkspaceStatus } from '../protocol.ts'
+import type { ManagementDb } from './db.ts'
+import { queries } from './queries/index.ts'
+
+const DIRECTORY_STATUSES = ['creating', 'active', 'archived'] as const
+
+const memberIdsSchema = v.array(v.string())
+
+export interface WorkspaceDirectoryRow {
+  workspaceId: string
+  objectName: string
+  name: string
+  status: (typeof DIRECTORY_STATUSES)[number]
+  memberIds: string[]
+  projectionRevision: number
+  createRequestId: string
+  createPayloadJson: string
+  createdAt: number
+  updatedAt: number
+}
+
+function parseDirectoryRow(row: {
+  workspaceId: string
+  objectName: string
+  name: string
+  status: string
+  memberIdsJson: string
+  projectionRevision: number
+  createRequestId: string
+  createPayloadJson: string
+  createdAt: number
+  updatedAt: number
+}): WorkspaceDirectoryRow {
+  const { memberIdsJson, ...rest } = row
+  return {
+    ...rest,
+    status: parseEnum(DIRECTORY_STATUSES, row.status, 'workspace directory status'),
+    memberIds: v.parse(memberIdsSchema, parseJsonValue(memberIdsJson)),
+  }
+}
+
+export async function findWorkspaceById(
+  db: ManagementDb,
+  workspaceId: string,
+): Promise<WorkspaceDirectoryRow | undefined> {
+  const row = await queries.getWorkspaceById.run(db, { workspaceId })
+  return row === null ? undefined : parseDirectoryRow(row)
+}
+
+export async function findWorkspaceByCreateRequestId(
+  db: ManagementDb,
+  requestId: string,
+): Promise<WorkspaceDirectoryRow | undefined> {
+  const row = await queries.getWorkspaceByCreateRequestId.run(db, { requestId })
+  return row === null ? undefined : parseDirectoryRow(row)
+}
+
+export async function insertWorkspaceDirectory(
+  db: ManagementDb,
+  params: {
+    workspaceId: string
+    objectName: string
+    name: string
+    createRequestId: string
+    createPayloadJson: string
+    createdAt: number
+  },
+): Promise<void> {
+  await queries.insertWorkspace.run(db, {
+    ...params,
+    updatedAt: params.createdAt,
+  })
+}
+
+export async function listWorkspaceDirectory(
+  db: ManagementDb,
+  filter: { status?: WorkspaceStatus; query?: string; memberAgentId?: string },
+): Promise<WorkspaceDirectoryRow[]> {
+  const rows = await queries.listWorkspaces.run(db, {
+    status: filter.status ?? null,
+    query: filter.query ?? null,
+    memberAgentId: filter.memberAgentId ?? null,
+  })
+  return rows.map(parseDirectoryRow)
+}
+
+export async function projectWorkspaceDirectory(
+  db: ManagementDb,
+  state: WorkspaceState,
+): Promise<void> {
+  await queries.upsertWorkspaceProjection.run(db, {
+    workspaceId: state.workspaceId,
+    objectName: workspaceObjectName(state.workspaceId),
+    name: state.name,
+    status: state.status,
+    memberIdsJson: JSON.stringify(state.memberIds),
+    projectionRevision: state.revision,
+    createRequestId: state.createRequestId,
+    createPayloadJson: state.createPayloadJson,
+    createdAt: state.createdAt,
+    updatedAt: state.updatedAt,
+  })
+}

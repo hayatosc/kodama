@@ -315,6 +315,61 @@ export interface CreateAgentRequest {
   settings?: AgentSettings
 }
 
+export type WorkspaceStatus = 'active' | 'archived'
+
+export interface WorkspaceMemberView {
+  agentId: string
+  displayName: string
+  avatar?: AvatarChoice
+  status: AgentStatus
+}
+
+export interface WorkspaceSummary {
+  workspaceId: string
+  name: string
+  status: WorkspaceStatus
+  members: WorkspaceMemberView[]
+  createdAt: number
+  updatedAt: number
+}
+
+export interface WorkspaceView extends WorkspaceSummary {
+  instructions: string
+}
+
+export interface WorkspaceListFilter {
+  status?: WorkspaceStatus
+  query?: string
+  memberAgentId?: string
+}
+
+export interface CreateWorkspaceRequest {
+  requestId: string
+  name: string
+  instructions?: string
+  memberIds: string[]
+}
+
+export interface UpdateWorkspaceRequest {
+  requestId: string
+  name?: string
+  instructions?: string
+}
+
+export interface ChangeWorkspaceMembersRequest {
+  requestId: string
+  memberIds: string[]
+  /**
+   * Members the caller based its edit on. When given, the edit is refused if the membership has
+   * changed since, so a stale list cannot undo another edit.
+   */
+  expectedMemberIds?: string[]
+}
+
+export interface WorkspaceLifecycleRequest {
+  requestId: string
+}
+
 export interface AgentPresetSummary {
   id: string
   version: number

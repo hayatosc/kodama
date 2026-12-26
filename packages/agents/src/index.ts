@@ -65,6 +65,13 @@ import type {
   AgentCatalog,
   ProviderCatalog,
   ProviderSearchSetting,
+  ChangeWorkspaceMembersRequest,
+  CreateWorkspaceRequest,
+  UpdateWorkspaceRequest,
+  WorkspaceLifecycleRequest,
+  WorkspaceListFilter,
+  WorkspaceSummary,
+  WorkspaceView,
 } from './protocol.ts'
 import { reconcileAgents } from './control-plane/workflows/reconcile.service.ts'
 import { migrateAgentSettings } from './control-plane/workflows/settings-migration.ts'
@@ -89,6 +96,7 @@ import * as flows from './control-plane/workflows/agents.service.ts'
 import * as presetFlows from './control-plane/workflows/presets.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
 import { seed, seedProviders } from './control-plane/workflows/seed.service.ts'
+import * as workspaceFlows from './control-plane/workflows/workspaces.service.ts'
 import * as lifecycle from './control-plane/workflows/lifecycle.service.ts'
 import { purgeAgents } from './control-plane/workflows/purge.service.ts'
 import {
@@ -100,6 +108,11 @@ import {
   ApplyAgentPresetSchema,
   CreateAgentFromPresetSchema,
   CreateAgentSchema,
+  CreateWorkspaceSchema,
+  ChangeWorkspaceMembersSchema,
+  UpdateWorkspaceSchema,
+  WorkspaceLifecycleSchema,
+  WorkspaceListFilterSchema,
   UpdateConfigSchema,
   RollbackConfigSchema,
   ListFilterSchema,
@@ -113,6 +126,7 @@ import {
   ExtensionPageSchema,
   parseAgentId,
   parseAgentRef,
+  parseWorkspaceId,
   ProviderIdSchema,
   parseIngestEvent,
   parseInput,
@@ -504,6 +518,65 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async deleteAgent(agentId: string): Promise<AgentSummary> {
     return lifecycle.deleteAgent(this.#call(), parseAgentId(agentId))
+  }
+
+  async listWorkspaces(filter: WorkspaceListFilter = {}): Promise<WorkspaceSummary[]> {
+    return workspaceFlows.listWorkspaces(
+      this.#call(),
+      parseInput(WorkspaceListFilterSchema, filter),
+    )
+  }
+
+  async getWorkspace(workspaceId: string): Promise<WorkspaceView> {
+    return workspaceFlows.getWorkspace(this.#call(), parseWorkspaceId(workspaceId))
+  }
+
+  async createWorkspace(request: CreateWorkspaceRequest): Promise<WorkspaceView> {
+    return workspaceFlows.createWorkspace(this.#call(), parseInput(CreateWorkspaceSchema, request))
+  }
+
+  async updateWorkspace(
+    workspaceId: string,
+    request: UpdateWorkspaceRequest,
+  ): Promise<WorkspaceView> {
+    return workspaceFlows.updateWorkspace(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(UpdateWorkspaceSchema, request),
+    )
+  }
+
+  async changeWorkspaceMembers(
+    workspaceId: string,
+    request: ChangeWorkspaceMembersRequest,
+  ): Promise<WorkspaceView> {
+    return workspaceFlows.changeWorkspaceMembers(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(ChangeWorkspaceMembersSchema, request),
+    )
+  }
+
+  async archiveWorkspace(
+    workspaceId: string,
+    request: WorkspaceLifecycleRequest,
+  ): Promise<WorkspaceView> {
+    return workspaceFlows.archiveWorkspace(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(WorkspaceLifecycleSchema, request),
+    )
+  }
+
+  async restoreWorkspace(
+    workspaceId: string,
+    request: WorkspaceLifecycleRequest,
+  ): Promise<WorkspaceView> {
+    return workspaceFlows.restoreWorkspace(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(WorkspaceLifecycleSchema, request),
+    )
   }
 
   async getConfig(agentId: string): Promise<ConfigVersion> {

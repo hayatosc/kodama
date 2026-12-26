@@ -1,4 +1,15 @@
+import clearWorkspaceProjectionPending from './clear_workspace_projection_pending.sql'
 import deleteArtifact from './delete_artifact.sql'
+import deleteWorkspaceMembers from './delete_workspace_members.sql'
+import getWorkspace from './get_workspace.sql'
+import getWorkspaceProjectionPending from './get_workspace_projection_pending.sql'
+import getWorkspaceRequest from './get_workspace_request.sql'
+import insertWorkspace from './insert_workspace.sql'
+import insertWorkspaceMember from './insert_workspace_member.sql'
+import insertWorkspaceRequest from './insert_workspace_request.sql'
+import listWorkspaceMembers from './list_workspace_members.sql'
+import updateWorkspace from './update_workspace.sql'
+import updateWorkspaceStatus from './update_workspace_status.sql'
 import deleteBackgroundRetainedBefore from './delete_background_retained_before.sql'
 import deleteExpiredUsage from './delete_expired_usage.sql'
 import deleteMemoryJobsByIds from './delete_memory_jobs_by_ids.sql'
@@ -159,7 +170,18 @@ import updateSuppressOutboxBySeqs from './update_suppress_outbox_by_seqs.sql'
 import updateUsageCredential from './update_usage_credential.sql'
 
 export const queries = {
+  clearWorkspaceProjectionPending,
   deleteArtifact,
+  deleteWorkspaceMembers,
+  getWorkspace,
+  getWorkspaceProjectionPending,
+  getWorkspaceRequest,
+  insertWorkspace,
+  insertWorkspaceMember,
+  insertWorkspaceRequest,
+  listWorkspaceMembers,
+  updateWorkspace,
+  updateWorkspaceStatus,
   deleteBackgroundRetainedBefore,
   deleteExpiredUsage,
   deleteMemoryJobsByIds,
