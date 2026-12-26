@@ -31,6 +31,9 @@ export type ScheduleTools = (
   context: Context,
 ) => Promise<string>
 
+const INSTRUCTION =
+  'What to do in each run, without when it runs or which dates it skips; those belong in schedule. The user reads it as the name of the reservation.'
+
 export function createScheduleTools(execute?: ScheduleTools) {
   const run = async (call: ScheduleCall, api: ToolExecutionApi, context: Context) => {
     if (!execute) throw new Error('Scheduling is unavailable in this runtime')
@@ -45,7 +48,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
       replay: 'safe',
       parameters: obj(
         {
-          instruction: str({ minLength: 1, maxLength: 16000 }),
+          instruction: str({ minLength: 1, maxLength: 16000, description: INSTRUCTION }),
           schedule: scheduleParameter,
           session_mode: opt(oneOf(['new', 'resume'])),
         },
@@ -78,7 +81,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
         {
           task_id: str({ minLength: 1, maxLength: 100 }),
           action: opt(oneOf(['pause', 'resume', 'edit'])),
-          instruction: opt(str({ minLength: 1, maxLength: 16000 })),
+          instruction: opt(str({ minLength: 1, maxLength: 16000, description: INSTRUCTION })),
           schedule: opt(scheduleParameter),
           session_mode: opt(oneOf(['new', 'resume'])),
         },
