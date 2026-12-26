@@ -2,6 +2,7 @@ SELECT
   seq,
   message_id AS messageId,
   content,
+  context,
   actor_kind AS actorKind,
   actor_agent_id AS actorAgentId,
   mentions_json AS mentionsJson,
