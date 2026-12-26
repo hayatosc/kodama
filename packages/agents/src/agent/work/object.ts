@@ -438,10 +438,11 @@ export class WorkObject extends Agent {
     action: string,
     payload: unknown,
     stableRequestId: string | undefined,
-    run: (recovering: boolean) => Promise<WorkView>,
+    run: (recovering: boolean, preparedContent?: string) => Promise<WorkView>,
+    prepare?: (before: WorkRecord) => Promise<string>,
   ): Promise<WorkView> {
     const queued = this.#operationSerial.then(() =>
-      this.#operateSerialized(workId, requestId, action, payload, stableRequestId, run),
+      this.#operateSerialized(workId, requestId, action, payload, stableRequestId, run, prepare),
     )
     this.#operationSerial = queued.then(
       () => undefined,
@@ -456,7 +457,8 @@ export class WorkObject extends Agent {
     action: string,
     payload: unknown,
     stableRequestId: string | undefined,
-    run: (recovering: boolean) => Promise<WorkView>,
+    run: (recovering: boolean, preparedContent?: string) => Promise<WorkView>,
+    prepare?: (before: WorkRecord) => Promise<string>,
   ): Promise<WorkView> {
     const db = this.#call().db
     const payloadHash = await sha256Hex(stableArgsJson(payload))
@@ -481,6 +483,16 @@ export class WorkObject extends Agent {
         throw new Error(parsed.error)
       }
       return before
+    }
+    let preparedContent: string | undefined
+    if (
+      existing === undefined &&
+      prepare !== undefined &&
+      before.status === 'failed' &&
+      before.reportState !== 'pending' &&
+      before.reportState !== 'retryable'
+    ) {
+      preparedContent = await prepare(before)
     }
     if (existing !== undefined) {
       const already =
@@ -520,7 +532,7 @@ export class WorkObject extends Agent {
     }
     let result: WorkView
     try {
-      result = await run(existing !== undefined)
+      result = await run(existing !== undefined, preparedContent)
     } catch (error) {
       const current = await getWork(db, workId)
       await finishWorkOperation(
@@ -585,21 +597,15 @@ export class WorkObject extends Agent {
 
   async retryWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
-    const existingOp = await getWorkOperation(this.#call().db, workId, request.requestId)
-    const preparedContent =
-      existingOp === undefined &&
-      (work.status === 'failed' || work.status === 'running') &&
-      work.reportState !== 'pending' &&
-      work.reportState !== 'retryable'
-        ? await this.#workPromptContent(work, true)
-        : undefined
     return this.#operate(
       work.workId,
       request.requestId,
       'retry',
       request,
       `retry-${request.requestId}`,
-      (recovering) => this.#retryWorkInner(workId, request, recovering, preparedContent),
+      (recovering, preparedContent) =>
+        this.#retryWorkInner(workId, request, recovering, preparedContent),
+      (before) => this.#workPromptContent(before, true),
     )
   }
 
