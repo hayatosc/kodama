@@ -5,7 +5,9 @@ const FAKE_KEY = 'sk-fake-e2e-key-0123456789'
 
 async function createAgent(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: '新しいエージェントを作成' }).click()
-  await page.getByRole('button', { name: 'マニュアルで作成' }).click()
+  await page
+    .locator('[data-slot="dropdown-menu-item"]:visible', { hasText: '名前を付けて作成' })
+    .click()
   const dialog = page.getByRole('dialog', { name: '新しいエージェントを作成' })
   await expect(dialog).toBeVisible()
   await dialog.getByLabel('名前').fill(name)

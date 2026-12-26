@@ -262,10 +262,12 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
       await expect(sheet.getByRole('tabpanel', { name })).toBeVisible()
       await expect
         .poll(() =>
-          sheet.evaluate((node) => [
-            node.scrollHeight - node.clientHeight,
-            node.scrollWidth - node.clientWidth,
-          ]),
+          sheet
+            .locator('[data-slot="profile-panel"]')
+            .evaluate(({ parentElement: node }) => [
+              node && node.scrollHeight - node.clientHeight,
+              node && node.scrollWidth - node.clientWidth,
+            ]),
         )
         .toEqual([0, 0])
     }
