@@ -1346,9 +1346,11 @@ export class WorkObject extends Agent {
       if (agent === undefined || agent.kind !== 'working' || agent.status !== 'active') {
         return { state: 'rejected', error: 'work_report_unauthorized:owner_unavailable' }
       }
-      // Publishing rejects a report the room no longer accepts, so only an eligible one waits here.
-      if (agent.currentVersion !== agent.appliedVersion && (await this.#roomAccepts(work))) {
-        return { state: 'retryable', error: 'work_report_config_pending' }
+      // Decide here rather than publish: the room could be restored before the update applies.
+      if (agent.currentVersion !== agent.appliedVersion) {
+        return (await this.#roomAccepts(work))
+          ? { state: 'retryable', error: 'work_report_config_pending' }
+          : { state: 'rejected', error: 'work_report_unauthorized:room_unavailable' }
       }
       const result = await workspace.workspacePublishWorkReport({
         workId: work.workId,
