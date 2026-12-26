@@ -2,7 +2,11 @@
   import { defineMeta } from '@storybook/sveltekit'
   import { error } from '@sveltejs/kit'
   import { expect, userEvent, waitFor, within } from 'storybook/test'
-  import { sendWorkspaceMessage, updateWorkspace } from '#testing/workspace-remote.js'
+  import {
+    changeWorkspaceMembers,
+    sendWorkspaceMessage,
+    updateWorkspace,
+  } from '#testing/workspace-remote.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
 
@@ -113,8 +117,21 @@
   const activeRoom = roomFor('active')
   const lostRecipientRoom = roomFor('active')
   const uncertainRoom = roomFor('active')
+  const pickerRoom = roomFor('active')
+  const competingRoom = roomFor('active')
+  const replacementRoom = roomFor('active')
   const editRoom = roomFor('active')
   const archivedRoom = roomFor('archived')
+
+  function replacePausedMember(agentId: string) {
+    const workspace = replacementRoom.workspace
+    if (!workspace) throw new Error('Missing workspace')
+    replacementRoom.setWorkspace({
+      ...workspace,
+      revision: workspace.revision + 1,
+      members: [{ agentId, displayName: 'paused', status: 'paused' }],
+    })
+  }
 </script>
 
 <Story name="Default" asChild>
@@ -222,6 +239,83 @@
 >
   <div class="h-dvh">
     <WorkspaceRoom {workspaceId} room={uncertainRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="Retry a prompted send with an explicit recipient"
+  asChild
+  play={async ({ canvas }) => {
+    sendWorkspaceMessage.mockClear().mockRejectedValueOnce(new Error('Failed to fetch'))
+    const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
+    await userEvent.type(composer, '確認{Enter}')
+    await userEvent.click(await canvas.findByRole('button', { name: /reviewer\s*に送信/ }))
+    await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(1))
+    await userEvent.click(canvas.getByRole('button', { name: '宛先を選択' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'reviewer' }))
+    await userEvent.type(composer, '{Enter}')
+    await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(2))
+    await expect(sendWorkspaceMessage.mock.calls[1]).toEqual(sendWorkspaceMessage.mock.calls[0])
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={pickerRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="A newer send owns the pending request"
+  asChild
+  play={async ({ canvas }) => {
+    sendWorkspaceMessage.mockClear()
+    await userEvent.click(await canvas.findByRole('button', { name: '宛先を選択' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'research' }))
+    await userEvent.type(canvas.getByRole('textbox', { name: 'メッセージ' }), '確認{Enter}')
+    await expect(competingRoom.pendingSend(workspaceId)?.requestId).toBe('newer')
+    await expect(sendWorkspaceMessage).not.toHaveBeenCalled()
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom
+      {workspaceId}
+      room={competingRoom}
+      agents={storyAgents}
+      refreshAgents={async () => {
+        competingRoom.setPendingSend(workspaceId, {
+          content: '確認',
+          requestId: 'newer',
+          mentions: [researchId],
+          selection: [researchId],
+        })
+        return storyAgents
+      }}
+    />
+  </div>
+</Story>
+
+<Story
+  name="Member changed while confirming a replacement"
+  asChild
+  play={async ({ canvas }) => {
+    changeWorkspaceMembers.mockClear()
+    replacePausedMember(researchId)
+    await userEvent.click(await canvas.findByRole('button', { name: 'メンバーと詳細' }))
+    const body = within(document.body)
+    await userEvent.click(await body.findByRole('button', { name: 'reviewer に置き換える' }))
+    await expect(replacementRoom.workspace?.members[0]?.agentId).toBe('another')
+    await expect(changeWorkspaceMembers).not.toHaveBeenCalled()
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom
+      {workspaceId}
+      room={replacementRoom}
+      agents={storyAgents.slice(1)}
+      refreshAgents={async () => {
+        replacePausedMember('another')
+        return storyAgents.slice(1)
+      }}
+    />
   </div>
 </Story>
 

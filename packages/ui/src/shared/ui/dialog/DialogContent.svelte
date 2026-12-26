@@ -116,6 +116,7 @@
   aria-labelledby={dialog.labelled ? `${dialog.id}-title` : undefined}
   aria-describedby={dialog.described ? `${dialog.id}-description` : undefined}
   data-slot="dialog-content"
+  data-vaul-no-drag
   data-closable={showCloseButton || undefined}
   class={dialogVariants({ presentation, class: className })}
   onclose={(event) => {

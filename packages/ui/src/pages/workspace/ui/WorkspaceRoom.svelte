@@ -82,6 +82,7 @@
   const archived = $derived(workspace?.status === 'archived')
 
   const draft = $derived(room.draft(workspaceId))
+  let disposed = false
   let sending = $state(false)
   let picker = $state<'select' | 'send'>()
   let detailsOpen = $state(false)
@@ -124,7 +125,11 @@
     const update = () => {
       pageVisible = document.visibilityState === 'visible'
     }
-    return on(document, 'visibilitychange', update)
+    const stop = on(document, 'visibilitychange', update)
+    return () => {
+      disposed = true
+      stop()
+    }
   })
 
   const followLatest: Attachment<HTMLElement> = (content) => {
@@ -289,13 +294,12 @@
     const selection = (mentionsBefore.length > 0 ? mentionsBefore : lostRecipients).slice(0, 1)
     const replyToMessageId = replyBefore?.messageId
     const pending = room.pendingSend(id)
+    const attempt = { content, selection, picked: forcedMention, replyToMessageId }
+    const composer = { draftBefore, mentionsBefore }
     sending = true
     try {
-      if (
-        pending !== undefined &&
-        repeatsPendingSend(pending, { content, selection, picked: forcedMention, replyToMessageId })
-      ) {
-        await deliver(id, pending, { draftBefore, mentionsBefore })
+      if (pending !== undefined && repeatsPendingSend(pending, attempt)) {
+        await deliver(id, pending, composer)
         return
       }
       let latestAgents: readonly AgentSummary[]
@@ -308,7 +312,9 @@
         })
         return
       }
-      if (room.workspaceId !== id) return
+      if (disposed || room.workspaceId !== id || archived) return
+      const current = room.pendingSend(id)
+      if (current?.requestId !== pending?.requestId) return
       const currentMembers = room.workspace?.members ?? []
       const resolution = resolveRoomRecipients(
         forcedMention === undefined ? mentionsBefore.slice(0, 1) : [forcedMention],
@@ -333,6 +339,10 @@
         })
         return
       }
+      if (current && repeatsPendingSend(current, { ...attempt, picked: resolution.mentions[0] })) {
+        await deliver(id, current, composer)
+        return
+      }
       const request: PendingSend = {
         requestId: crypto.randomUUID(),
         content,
@@ -341,7 +351,7 @@
         ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
       }
       room.setPendingSend(id, request)
-      await deliver(id, request, { draftBefore, mentionsBefore })
+      await deliver(id, request, composer)
     } finally {
       sending = false
     }
@@ -544,6 +554,7 @@
     const id = workspaceId
     const currentWorkspace = workspace
     if (currentWorkspace === undefined) return
+    const membershipEpoch = room.membershipEpoch
     const beforeReplace = singleMemberReplacementNeeded(currentWorkspace.members, agents)
     let latestAgents: readonly AgentSummary[]
     try {
@@ -555,9 +566,9 @@
       })
       return
     }
-    if (room.workspaceId !== id || workspace === undefined) return
+    if (disposed || room.workspaceId !== id || workspace === undefined || archived) return
     const afterReplace = singleMemberReplacementNeeded(workspace.members, latestAgents)
-    if (afterReplace !== beforeReplace) {
+    if (room.membershipEpoch !== membershipEpoch || afterReplace !== beforeReplace) {
       toast('メンバーを変更できませんでした', {
         description: 'メンバーの状態が変わりました。内容を確認してからもう一度お試しください。',
         variant: 'destructive',
@@ -917,7 +928,10 @@
       </div>
     </div>
 
-    <Drawer.Panel bind:open={detailsOpen} label="メンバーと詳細">
+    <Drawer.Panel
+      bind:open={() => detailsOpen || editOpen, (open) => (detailsOpen = open)}
+      label="メンバーと詳細"
+    >
       {#snippet children(_, close)}
         {#if workspace}
           <WorkspaceMembers

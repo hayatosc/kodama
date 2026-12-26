@@ -122,6 +122,25 @@ test.describe.serial('Workspace acceptance', () => {
     await waitIdle(page)
     await expect(page.getByText('研究メンバー', { exact: true }).first()).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('practical-desktop.png') })
+    await page.getByRole('button', { name: 'ワークスペースを編集' }).click()
+    const edit = page.getByRole('dialog', { name: 'ワークスペースを編集' })
+    await edit.getByLabel('名前').fill('未保存の名前')
+    await page.setViewportSize({ width: 1120, height: 850 })
+    const drawer = page.getByRole('dialog', { name: 'メンバーと詳細' })
+    await expect(drawer).toBeVisible()
+    await expect(edit.getByLabel('名前')).toHaveValue('未保存の名前')
+    const header = edit.getByRole('heading')
+    await header.dragTo(header, {
+      sourcePosition: { x: 4, y: 10 },
+      targetPosition: { x: 240, y: 10 },
+      steps: 10,
+    })
+    await expect(edit.getByLabel('名前')).toBeVisible()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(drawer).toBeHidden()
+    await expect(edit.getByLabel('名前')).toHaveValue('未保存の名前')
+    await page.keyboard.press('Escape')
+    await expect(edit).toBeHidden()
   })
 
   test('reloads history and keeps rooms isolated while streaming and reconnecting', async () => {
