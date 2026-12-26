@@ -1,51 +1,55 @@
 <script lang="ts">
-  import { variants } from '#shared/lib/utils.js'
-  import DialogContent from '../dialog/DialogContent.svelte'
-  import type { ComponentProps } from 'svelte'
-
-  type Side = 'right' | 'left' | 'bottom'
+  import { on } from 'svelte/events'
+  import { Drawer as DrawerPrimitive } from 'vaul-svelte'
+  import { cn } from '#shared/lib/utils.js'
 
   let {
     ref = $bindable(null),
-    side = 'right',
     class: className,
+    children,
     ...restProps
-  }: ComponentProps<typeof DialogContent> & {
-    side?: Side
-  } = $props()
+  }: DrawerPrimitive.ContentProps = $props()
 
-  const drawerVariants = variants({
-    base: [
-      'opacity-0 transition-[opacity,display,overlay] transition-discrete duration-150 motion-reduce:duration-100',
-      'shown:opacity-100 starting:shown:opacity-0',
-      'motion-safe:transition-[opacity,translate,display,overlay] motion-safe:duration-200 motion-safe:shown:translate-0',
-    ],
-    variants: {
-      side: {
-        right: [
-          'my-0 ms-auto me-0 h-full max-h-full w-dialog max-w-[calc(100%-3rem)] border-s',
-          'motion-safe:translate-x-full motion-safe:starting:shown:translate-x-full',
-        ],
-        left: [
-          'my-0 ms-0 me-auto h-full max-h-full w-dialog max-w-[calc(100%-3rem)] border-e',
-          'motion-safe:-translate-x-full motion-safe:starting:shown:-translate-x-full',
-        ],
-        bottom: [
-          'mx-0 mt-auto mb-0 max-h-[calc(100%-3rem)] w-full rounded-t-xl border-t pb-safe',
-          'motion-safe:translate-y-full motion-safe:starting:shown:translate-y-full',
-        ],
-      },
-    },
-    defaultVariants: {
-      side: 'right',
-    },
-  })
+  function nestedDismissal(element: HTMLElement) {
+    return on(element, 'keydown', (event) => {
+      if (event.key !== 'Escape') return
+      if (event.defaultPrevented || element.querySelector('dialog:modal, :popover-open')) {
+        event.stopPropagation()
+      }
+    })
+  }
 </script>
 
-<DialogContent
-  bind:ref
-  presentation="drawer"
-  data-side={side}
-  class={drawerVariants({ side, class: className })}
-  {...restProps}
-/>
+<DrawerPrimitive.Portal>
+  <DrawerPrimitive.Overlay
+    data-slot="drawer-overlay"
+    class="fixed inset-0 z-50 bg-black/32 motion-reduce:animate-none!"
+  />
+  <DrawerPrimitive.Content
+    bind:ref
+    data-slot="drawer-content"
+    class={cn(
+      'group/drawer fixed z-50 flex flex-col bg-background text-foreground shadow-lg outline-none',
+      'motion-reduce:animate-none! motion-reduce:transition-none!',
+      'data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-0 data-[vaul-drawer-direction=bottom]:max-h-[calc(100dvh-3rem)] data-[vaul-drawer-direction=bottom]:rounded-t-3xl data-[vaul-drawer-direction=bottom]:pb-safe',
+      'data-[vaul-drawer-direction=top]:inset-x-0 data-[vaul-drawer-direction=top]:top-0 data-[vaul-drawer-direction=top]:max-h-[calc(100dvh-3rem)] data-[vaul-drawer-direction=top]:rounded-b-3xl',
+      'data-[vaul-drawer-direction=right]:inset-y-0 data-[vaul-drawer-direction=right]:right-0 data-[vaul-drawer-direction=right]:max-w-[calc(100%-3rem)]',
+      'data-[vaul-drawer-direction=left]:inset-y-0 data-[vaul-drawer-direction=left]:left-0 data-[vaul-drawer-direction=left]:max-w-[calc(100%-3rem)]',
+      className,
+    )}
+    {...restProps}
+  >
+    <div
+      aria-hidden="true"
+      class="hidden shrink-0 justify-center pt-3 pb-1 group-data-[vaul-drawer-direction=bottom]/drawer:flex"
+    >
+      <div class="h-1 w-10 rounded-full bg-input"></div>
+    </div>
+    <div
+      {@attach nestedDismissal}
+      class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+    >
+      {@render children?.()}
+    </div>
+  </DrawerPrimitive.Content>
+</DrawerPrimitive.Portal>

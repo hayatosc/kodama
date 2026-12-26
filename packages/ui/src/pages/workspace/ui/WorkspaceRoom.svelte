@@ -1,10 +1,8 @@
 <script lang="ts">
-  import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
+  import AtSign from '@lucide/svelte/icons/at-sign'
   import Info from '@lucide/svelte/icons/info'
-  import Pencil from '@lucide/svelte/icons/pencil'
-  import Plus from '@lucide/svelte/icons/plus'
   import Reply from '@lucide/svelte/icons/reply'
   import Send from '@lucide/svelte/icons/send'
   import Square from '@lucide/svelte/icons/square'
@@ -14,7 +12,7 @@
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
   import { MediaQuery } from 'svelte/reactivity'
-  import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
+  import { AgentAvatar, agentIdentity } from '#entities/agent/index.js'
   import { loadStreamdown, Message } from '#entities/message/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
@@ -24,6 +22,7 @@
   import * as Drawer from '#shared/ui/drawer/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
+  import * as Popover from '#shared/ui/popover/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -42,6 +41,7 @@
     singleMemberReplacementNeeded,
     type PendingSend,
   } from '../model/member-selection.js'
+  import WorkspaceMembers from './WorkspaceMembers.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
   import type { Attachment } from 'svelte/attachments'
@@ -83,14 +83,13 @@
 
   const draft = $derived(room.draft(workspaceId))
   let sending = $state(false)
-  let pickerOpen = $state(false)
+  let picker = $state<'select' | 'send'>()
   let detailsOpen = $state(false)
   let editOpen = $state(false)
   let editBase = $state.raw({ name: '', instructions: '' })
   let editName = $state('')
   let editInstructions = $state('')
   let saving = $state(false)
-  let scrollBox: HTMLDivElement | null = $state(null)
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
   let followingLatest = $state(true)
@@ -319,7 +318,7 @@
         lostRecipients.length > 0,
       )
       if (resolution.kind === 'picker') {
-        pickerOpen = true
+        picker = 'send'
         return
       }
       if (resolution.kind === 'unavailable') {
@@ -355,7 +354,7 @@
   ): Promise<void> {
     const { requestId, content, mentions, replyToMessageId } = request
     const { draftBefore, mentionsBefore } = composer
-    pickerOpen = false
+    picker = undefined
     try {
       const result = await sendWorkspaceMessage({
         workspaceId: id,
@@ -429,9 +428,14 @@
     }
   }
 
-  function toggleMention(agentId: string): void {
-    const current = room.mentions(workspaceId)
-    room.setMentions(workspaceId, current.length === 1 && current[0] === agentId ? [] : [agentId])
+  function chooseRecipient(agentId: string): void {
+    if (picker === 'send') {
+      void send(agentId)
+      return
+    }
+    room.setMentions(workspaceId, recipient?.agentId === agentId ? [] : [agentId])
+    picker = undefined
+    void tick().then(() => composerBox?.focus())
   }
 
   function replyTo(message: (typeof messages)[number]): void {
@@ -471,7 +475,7 @@
       if (room.workspaceId === id) editOpen = false
       onupdated?.()
     } catch (error) {
-      toast('Workspace を更新できませんでした', {
+      toast('ワークスペースを更新できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',
       })
@@ -493,7 +497,9 @@
       onupdated?.()
     } catch (error) {
       toast(
-        wasArchived ? 'Workspace を復元できませんでした' : 'Workspace をアーカイブできませんでした',
+        wasArchived
+          ? 'ワークスペースを復元できませんでした'
+          : 'ワークスペースをアーカイブできませんでした',
         {
           description: formatFailureReason(error),
           variant: 'destructive',
@@ -565,22 +571,15 @@
     await saveMembers([...workspace.members.map((member) => member.agentId), agentId])
   }
 
-  const replaceSingleMember = $derived(
-    workspace === undefined ? false : singleMemberReplacementNeeded(workspace.members, agents),
-  )
-
-  const availableToAdd = $derived(
-    agents.filter(
-      (agent) =>
-        agent.kind === 'working' &&
-        agent.status === 'active' &&
-        isListed(agent) &&
-        !(workspace?.members.some((member) => member.agentId === agent.agentId) ?? false),
-    ),
-  )
-
   const replyTarget = $derived(room.replyTarget(workspaceId))
-  const mentions = $derived(room.mentions(workspaceId))
+  const recipient = $derived(
+    activeMembers.find((member) => member.agentId === room.mentions(workspaceId)[0]),
+  )
+  const showRecipients = $derived(
+    (workspace?.members.length ?? 0) > 1 ||
+      recipient !== undefined ||
+      room.lostRecipients(workspaceId).length > 0,
+  )
   const canSend = $derived(draft.trim().length > 0 && !sending && !archived)
 </script>
 
@@ -592,115 +591,16 @@
   {/if}
 {/snippet}
 
-{#snippet memberPanel()}
-  {#if workspace !== undefined}
-    <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-      <section class="flex flex-col gap-2">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-xs font-normal text-muted-foreground">Workspace</h2>
-          <div class="flex items-center gap-1">
-            {#if !archived}
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                class="rounded-full text-muted-foreground"
-                aria-label="Workspace を編集"
-                onclick={openEdit}
-              >
-                <Pencil class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-              </Button>
-            {/if}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="rounded-full text-muted-foreground"
-              aria-label={archived ? 'Workspace を復元' : 'Workspace をアーカイブ'}
-              disabled={saving}
-              onclick={() => void toggleArchive()}
-            >
-              {#if archived}
-                <ArchiveRestore class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-              {:else}
-                <Archive class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-              {/if}
-            </Button>
-          </div>
-        </div>
-        {#if workspace.instructions.trim().length > 0}
-          <p class="text-sm/6 whitespace-pre-wrap text-muted-foreground">
-            {workspace.instructions}
-          </p>
-        {/if}
-        {#if archived}
-          <p class="text-sm text-muted-foreground">アーカイブ済みです。履歴は読めます。</p>
-        {/if}
-      </section>
-
-      <section class="flex flex-col gap-2">
-        <h2 class="text-xs font-normal text-muted-foreground">メンバー</h2>
-        <ul class="flex flex-col gap-1">
-          {#each workspace.members as member (member.agentId)}
-            {const info = $derived(agentLook(member.agentId))}
-            <li class="flex items-center gap-2.5 rounded-lg px-1 py-1.5">
-              <AgentAvatar {...info.look} size={32} badge={false} />
-              <span class="min-w-0 flex-1">
-                <span class="block truncate text-sm font-semibold">{member.displayName}</span>
-                <span class="block text-xs text-muted-foreground">
-                  {member.status === 'active'
-                    ? '参加中'
-                    : member.status === 'paused'
-                      ? '一時停止中'
-                      : '利用不可'}
-                </span>
-              </span>
-              {#if workspace.members.length > 1 && !archived}
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  class="rounded-full text-muted-foreground"
-                  aria-label={`${member.displayName} を外す`}
-                  disabled={saving}
-                  onclick={() => removeMember(member.agentId)}
-                >
-                  <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                </Button>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-        {#if !archived && availableToAdd.length > 0}
-          <div class="flex flex-col gap-1 pt-1">
-            <p class="px-1 text-xs text-muted-foreground">
-              {replaceSingleMember ? '置き換え' : '追加'}
-            </p>
-            {#each availableToAdd as agent (agent.agentId)}
-              {const look = $derived(
-                agentIdentity(
-                  agent.agentId,
-                  { kind: agent.kind, main: agent.agentId === mainAgentId },
-                  agent.avatar,
-                ),
-              )}
-              <button
-                type="button"
-                class="flex items-center gap-2.5 rounded-lg px-1 py-1.5 text-start hover:bg-accent"
-                disabled={saving}
-                onclick={() => void addMember(agent.agentId)}
-              >
-                <AgentAvatar {...look} size={32} badge={false} />
-                <span class="min-w-0 flex-1 truncate text-sm">{agent.displayName}</span>
-                <Plus
-                  class="size-3.5 text-muted-foreground"
-                  aria-hidden="true"
-                  strokeWidth={1.75}
-                />
-              </button>
-            {/each}
-          </div>
-        {/if}
-      </section>
-    </div>
-  {/if}
+{#snippet replyButton(message: (typeof messages)[number])}
+  <Button
+    variant="ghost"
+    size="icon-sm"
+    class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100 focus-visible:opacity-100"
+    aria-label="このメッセージに返信"
+    onclick={() => replyTo(message)}
+  >
+    <Reply class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+  </Button>
 {/snippet}
 
 <div class="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
@@ -718,7 +618,7 @@
     {/if}
     <div class="flex min-w-0 flex-1 items-baseline gap-2">
       <h1 class="min-w-0 truncate text-lg/6 font-semibold tracking-tight">
-        {workspace?.name ?? 'Workspace'}
+        {workspace?.name ?? 'ワークスペース'}
       </h1>
       {#if workspace?.status === 'archived'}
         <span class="shrink-0 text-xs text-muted-foreground">アーカイブ済み</span>
@@ -741,7 +641,7 @@
   <div class="flex min-h-0 flex-1">
     <div class="flex min-w-0 flex-1 flex-col">
       <div class="relative flex min-h-0 flex-1 flex-col">
-        <div bind:this={scrollBox} class="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+        <div class="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
           <div {@attach followLatest} class="flex min-h-full flex-col gap-4">
             {#if !room.loaded}
               <p class="py-10 text-center text-sm text-muted-foreground">読み込み中…</p>
@@ -793,36 +693,20 @@
                             宛先: {mentionNames(message.mentions)}
                           </p>
                         {/if}
-                        <div class="flex items-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100"
-                            aria-label="このメッセージに返信"
-                            onclick={() => replyTo(message)}
-                          >
-                            <Reply class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                          </Button>
+                        <div class="flex w-full items-end justify-end gap-1">
+                          {@render replyButton(message)}
                           <Message role="user" class="ms-0">{message.content}</Message>
                         </div>
                       {:else if message.actor.kind === 'agent'}
                         {const info = $derived(agentLook(message.actor.agentId))}
-                        <div class="flex items-start gap-1">
+                        <div class="flex max-w-full items-end gap-1">
                           <Message
                             role="peer"
                             from={{ ...info.look, name: message.actor.displayName, pose: 'idle' }}
                           >
                             {@render prose(message.content)}
                           </Message>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100"
-                            aria-label="このメッセージに返信"
-                            onclick={() => replyTo(message)}
-                          >
-                            <Reply class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                          </Button>
+                          {@render replyButton(message)}
                         </div>
                       {:else}
                         <p class="rounded-2xl bg-muted px-3.5 py-2 text-sm text-muted-foreground">
@@ -931,57 +815,6 @@
               </button>
             </div>
           {/if}
-          {#if workspace !== undefined && workspace.members.length > 1 && !pickerOpen}
-            <div class="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {#each workspace.members as member (member.agentId)}
-                {const info = $derived(agentLook(member.agentId))}
-                <button
-                  type="button"
-                  aria-pressed={mentions.includes(member.agentId)}
-                  class={cn(
-                    'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
-                    mentions.includes(member.agentId)
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
-                  )}
-                  disabled={!memberActive(member.agentId, agents, workspace.members)}
-                  onclick={() => toggleMention(member.agentId)}
-                >
-                  <AgentAvatar {...info.look} size={20} badge={false} />
-                  <span class="truncate">{member.displayName}</span>
-                </button>
-              {/each}
-            </div>
-          {/if}
-          {#if pickerOpen}
-            <div class="mb-2 rounded-lg border bg-muted/40 p-3">
-              <div class="mb-2 flex items-center justify-between gap-2">
-                <p class="text-sm">誰に返信しますか？</p>
-                <button
-                  type="button"
-                  class="rounded-full p-0.5 text-muted-foreground hover:text-foreground"
-                  aria-label="宛先選択を閉じる"
-                  onclick={() => (pickerOpen = false)}
-                >
-                  <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                </button>
-              </div>
-              <div class="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
-                {#each activeMembers as member (member.agentId)}
-                  {const info = $derived(agentLook(member.agentId))}
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    class="max-w-56 min-w-0 rounded-full"
-                    onclick={() => void send(member.agentId)}
-                  >
-                    <AgentAvatar {...info.look} size={20} badge={false} />
-                    <span class="truncate">{member.displayName}</span>
-                  </Button>
-                {/each}
-              </div>
-            </div>
-          {/if}
           <div class="mx-auto w-full max-w-composer">
             <form
               class="flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-lg transition-colors focus-within:border-input"
@@ -990,6 +823,58 @@
                 void send()
               }}
             >
+              {#if showRecipients}
+                <Popover.Root
+                  bind:open={
+                    () => picker !== undefined,
+                    (open) => (picker = open ? (picker ?? 'select') : undefined)
+                  }
+                >
+                  <Popover.Trigger
+                    variant="ghost"
+                    disabled={sending}
+                    size={recipient ? 'default' : 'icon'}
+                    aria-label={recipient ? `宛先を変更: ${recipient.displayName}` : '宛先を選択'}
+                    class={cn(
+                      'rounded-full',
+                      recipient ? 'max-w-1/3 bg-muted px-2.5 text-sm' : 'text-muted-foreground',
+                    )}
+                  >
+                    {#if recipient}
+                      <span class="truncate">@{recipient.displayName}</span>
+                    {:else}
+                      <AtSign aria-hidden="true" strokeWidth={1.75} />
+                    {/if}
+                  </Popover.Trigger>
+                  <Popover.Content class="max-h-64 w-56 overflow-y-auto">
+                    <p class="px-2 py-1.5 text-xs text-muted-foreground">
+                      {picker === 'send' ? '誰に送信しますか？' : '宛先を選択'}
+                    </p>
+                    {#each activeMembers as member, index (member.agentId)}
+                      <Button
+                        variant="ghost"
+                        class="w-full justify-start px-2 text-sm"
+                        data-autofocus={index === 0 ? '' : undefined}
+                        aria-pressed={
+                          picker === 'select' ? recipient?.agentId === member.agentId : undefined
+                        }
+                        disabled={sending}
+                        onclick={() => chooseRecipient(member.agentId)}
+                      >
+                        <AgentAvatar {...memberLook(member)} size={20} badge={false} />
+                        <span class="truncate">{member.displayName}</span>
+                        {#if picker === 'send'}
+                          <span class="shrink-0 text-xs text-muted-foreground">に送信</span>
+                        {:else if recipient?.agentId === member.agentId}
+                          <X class="ms-auto" aria-hidden="true" strokeWidth={1.75} />
+                        {/if}
+                      </Button>
+                    {:else}
+                      <p class="px-2 py-1.5 text-sm">現在送信できるメンバーがいません。</p>
+                    {/each}
+                  </Popover.Content>
+                </Popover.Root>
+              {/if}
               <Textarea
                 bind:ref={composerBox}
                 value={draft}
@@ -1032,55 +917,53 @@
       </div>
     </div>
 
-    <aside class="hidden w-72 shrink-0 border-s xl:flex xl:flex-col">
-      {@render memberPanel()}
-    </aside>
+    <Drawer.Panel bind:open={detailsOpen} label="メンバーと詳細">
+      {#snippet children(_, close)}
+        {#if workspace}
+          <WorkspaceMembers
+            {workspace}
+            {agents}
+            {mainAgentId}
+            {saving}
+            {close}
+            onedit={openEdit}
+            onarchive={() => void toggleArchive()}
+            onadd={(id) => void addMember(id)}
+            onremove={removeMember}
+          />
+          {@render editDialog()}
+        {/if}
+      {/snippet}
+    </Drawer.Panel>
   </div>
 </div>
 
-<Drawer.Root bind:open={detailsOpen}>
-  <Drawer.Content
-    side={phone.current ? 'bottom' : 'right'}
-    aria-label="メンバーと詳細"
-    showCloseButton={false}
-    class={cn(phone.current ? 'rounded-t-3xl px-4 pt-2 open:gap-2' : 'w-panel p-0')}
-  >
-    {#if phone.current}
-      <div class="mx-auto h-1 w-9 shrink-0 rounded-full bg-input" aria-hidden="true"></div>
-    {/if}
-    <div class="flex items-center justify-end px-4 pt-2">
-      <Drawer.Close variant="ghost" size="icon-sm" class="rounded-full" aria-label="閉じる">
-        <X aria-hidden="true" strokeWidth={1.75} />
-      </Drawer.Close>
-    </div>
-    {@render memberPanel()}
-  </Drawer.Content>
-</Drawer.Root>
-
-<Dialog.Root bind:open={editOpen}>
-  <Dialog.Content>
-    <Dialog.Header>
-      <Dialog.Title>Workspace を編集</Dialog.Title>
-    </Dialog.Header>
-    <form
-      class="flex flex-col gap-4"
-      onsubmit={(event) => {
-        event.preventDefault()
-        void saveEdit()
-      }}
-    >
-      <Field.Root>
-        <Field.Label>名前</Field.Label>
-        <Input bind:value={editName} maxlength={100} required />
-      </Field.Root>
-      <Field.Root>
-        <Field.Label>指示（任意）</Field.Label>
-        <Textarea bind:value={editInstructions} rows={5} maxlength={8000} class="min-h-24" />
-      </Field.Root>
-      <Dialog.Footer>
-        <Dialog.Close variant="secondary">キャンセル</Dialog.Close>
-        <Button type="submit" disabled={saving || editName.trim().length === 0}>保存</Button>
-      </Dialog.Footer>
-    </form>
-  </Dialog.Content>
-</Dialog.Root>
+{#snippet editDialog()}
+  <Dialog.Root bind:open={editOpen}>
+    <Dialog.Content>
+      <Dialog.Header>
+        <Dialog.Title>ワークスペースを編集</Dialog.Title>
+      </Dialog.Header>
+      <form
+        class="flex flex-col gap-4"
+        onsubmit={(event) => {
+          event.preventDefault()
+          void saveEdit()
+        }}
+      >
+        <Field.Root>
+          <Field.Label>名前</Field.Label>
+          <Input bind:value={editName} maxlength={100} required />
+        </Field.Root>
+        <Field.Root>
+          <Field.Label>指示（任意）</Field.Label>
+          <Textarea bind:value={editInstructions} rows={5} maxlength={8000} class="min-h-24" />
+        </Field.Root>
+        <Dialog.Footer>
+          <Dialog.Close variant="secondary">キャンセル</Dialog.Close>
+          <Button type="submit" disabled={saving || editName.trim().length === 0}>保存</Button>
+        </Dialog.Footer>
+      </form>
+    </Dialog.Content>
+  </Dialog.Root>
+{/snippet}
