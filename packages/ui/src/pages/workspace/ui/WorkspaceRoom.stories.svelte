@@ -439,6 +439,7 @@
   const activeRoom = roomFor('active')
   const lostRecipientRoom = roomFor('active')
   const uncertainRoom = roomFor('active')
+  const pausedRecipientRoom = roomFor('active')
   const editRoom = roomFor('active')
   const archivedRoom = roomFor('archived')
   const participation = participationRoom()
@@ -610,6 +611,38 @@
 >
   <div class="h-dvh">
     <WorkspaceRoom {workspaceId} room={uncertainRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="Send retry after one recipient paused"
+  asChild
+  parameters={{
+    docs: {
+      description: {
+        story: 'A lost response repeats the same request even if one of its recipients paused.',
+      },
+    },
+  }}
+  play={async ({ canvas }) => {
+    const send = mocked(sendWorkspaceMessage)
+    send.mockClear()
+    send.mockRejectedValueOnce(new Error('Failed to fetch'))
+    send.mockRejectedValueOnce(new Error('Failed to fetch'))
+    await userEvent.click(await canvas.findByRole('button', { name: /^research$/ }))
+    await userEvent.click(await canvas.findByRole('button', { name: /^reviewer$/ }))
+    const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
+    await userEvent.type(composer, '確認{Enter}')
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    pausedRecipientRoom.setAgentRegistry([researchId])
+    await expect(pausedRecipientRoom.mentions(workspaceId)).toEqual([researchId])
+    await userEvent.type(composer, '{Enter}')
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    await expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={pausedRecipientRoom} agents={storyAgents} />
   </div>
 </Story>
 
