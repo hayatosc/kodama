@@ -480,6 +480,32 @@
     await frame()
     await waitFor(() => expect(atBottom()).toBe(true))
 
+    taller.style.height = '3000px'
+    scroll().firstElementChild?.append(taller)
+    await waitFor(() => expect(atBottom()).toBe(true))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    taller.style.height = '100px'
+    scroll().getBoundingClientRect()
+    taller.style.height = '300px'
+    // WebKit reports the scroll it made itself for the shorter content.
+    scroll().dispatchEvent(new Event('scroll'))
+    await frame()
+    await frame()
+    await expect(atBottom()).toBe(true)
+
+    await new Promise((resolve) => setTimeout(resolve))
+    scroll().dispatchEvent(new WheelEvent('wheel', { deltaY: -200 }))
+    scroll().scrollTop -= 200
+    taller.style.height = '320px'
+    await canvas.findByRole('button', { name: '最新へ' })
+    await expect(atBottom()).toBe(false)
+    taller.remove()
+    scroll().scrollTop = scroll().scrollHeight
+    await waitFor(() => expect(atBottom()).toBe(true))
+    await waitFor(() => expect(canvas.queryByRole('button', { name: '最新へ' })).toBeNull())
+    await frame()
+    await frame()
+
     scroll().scrollTop = 50
     await canvas.findByRole('button', { name: '最新へ' })
     await userEvent.type(canvas.getByLabelText(/にメッセージ/), 'Sent from above{Enter}')

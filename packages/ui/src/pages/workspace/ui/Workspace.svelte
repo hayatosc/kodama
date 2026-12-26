@@ -155,6 +155,8 @@
     }
   }
 
+  const INPUT_SCROLL_MS = 1000
+
   const followLatest: Attachment<HTMLElement> = (content) => {
     const viewport = content.parentElement
     if (!viewport) return
@@ -164,6 +166,8 @@
     let following = readBack <= 1
     followingLatest = following
     let followedTop = 0
+    let followedHeight = 0
+    let lastInput = -Infinity
     if (!following) viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight - readBack
     const publish = (value: boolean) => {
       following = value
@@ -173,16 +177,29 @@
       if (!following) return
       viewport.scrollTop = viewport.scrollHeight
       followedTop = viewport.scrollTop
+      followedHeight = viewport.scrollHeight
     }
-    const settle = () =>
+    const settle = () => {
       publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
+      updatePosition()
+    }
     const onscroll = () => {
-      if (!following || viewport.scrollTop < followedTop) settle()
+      if (following && viewport.scrollTop >= followedTop) return
+      // Shrinking content makes the browser scroll on its own, which looks like reading back.
+      const resized = viewport.scrollHeight !== followedHeight
+      if (following && resized && performance.now() - lastInput > INPUT_SCROLL_MS) updatePosition()
+      else settle()
     }
     const observer = new ResizeObserver(updatePosition)
     observer.observe(content)
     observer.observe(viewport)
     const stopScroll = on(viewport, 'scroll', onscroll)
+    const noteInput = () => {
+      lastInput = performance.now()
+    }
+    const stopInput = (['wheel', 'touchmove', 'pointerdown', 'keydown'] as const).map((type) =>
+      on(viewport, type, noteInput, { passive: true }),
+    )
     const resume = () => {
       publish(true)
       updatePosition()
@@ -195,6 +212,7 @@
       if (resumeFollowing === resume) resumeFollowing = undefined
       if (followIfAtLatest === settle) followIfAtLatest = undefined
       stopScroll()
+      for (const stop of stopInput) stop()
       observer.disconnect()
     }
   }
