@@ -628,6 +628,12 @@ test.describe.serial('Workspace acceptance', () => {
       .click()
     await sendMessage(page, 'この比較では企業向け専用製品を除外する。', 'research')
     await waitIdle(page)
+    await expect(
+      page
+        .locator('li[data-message-id]')
+        .filter({ hasText: /調査担当です。[\s\S]*企業向け専用製品/ })
+        .first(),
+    ).toBeVisible({ timeout: 60_000 })
     await expect
       .poll(
         async () => {
