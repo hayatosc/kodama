@@ -2408,7 +2408,8 @@ describe('workspace messages and turns RPC', () => {
     const agentId = await newAgentId()
     const held = Promise.withResolvers<void>()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      if (isMemoryAgentRequest(requestBody(init))) return textResponse('')
       calls += 1
       if (calls > 1) return textResponse('Late answer')
       await held.promise
