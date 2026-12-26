@@ -454,11 +454,12 @@
   }
 
   async function stopTurn(turnId: string): Promise<void> {
+    const id = workspaceId
     try {
-      const stopped = await stopWorkspace({ workspaceId, turnId })
-      for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId, turn })
+      const stopped = await stopWorkspace({ workspaceId: id, turnId })
+      for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
       for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
-        room.applyEvent({ type: 'route', workspaceId, messageId, active: false })
+        room.applyEvent({ type: 'route', workspaceId: id, messageId, active: false })
       }
     } catch (error) {
       toast('返信を停止できませんでした', {
@@ -617,24 +618,24 @@
     agentId: string,
     participation: 'proactive' | 'normal' | 'quiet' | 'mentioned',
   ): Promise<void> {
+    const id = workspaceId
     const previous = participationQueues.get(agentId) ?? Promise.resolve()
     const task = previous
       .catch(() => undefined)
       .then(async () => {
-        const id = workspaceId
-        const currentWorkspace = room.workspace
-        if (currentWorkspace === undefined) return
-        const before = currentWorkspace.members.find(
-          (member) => member.agentId === agentId,
-        )?.participation
-        if (before === undefined || before === participation) return
+        // The room may have changed while an earlier save was pending.
+        const shown = room.workspace?.workspaceId === id ? room.workspace : undefined
+        const before = shown?.members.find((member) => member.agentId === agentId)?.participation
+        if (shown !== undefined) {
+          if (before === undefined || before === participation) return
+          room.setWorkspace({
+            ...shown,
+            members: shown.members.map((member) =>
+              member.agentId === agentId ? { ...member, participation } : member,
+            ),
+          })
+        }
         pendingParticipation.add(agentId)
-        room.setWorkspace({
-          ...currentWorkspace,
-          members: currentWorkspace.members.map((member) =>
-            member.agentId === agentId ? { ...member, participation } : member,
-          ),
-        })
         try {
           await setWorkspaceMemberParticipation({
             workspaceId: id,
@@ -645,7 +646,7 @@
           onupdated?.()
         } catch (error) {
           const current = room.workspace
-          if (current?.workspaceId === id) {
+          if (before !== undefined && current?.workspaceId === id) {
             room.setWorkspace({
               ...current,
               members: current.members.map((member) =>

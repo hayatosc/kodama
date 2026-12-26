@@ -703,6 +703,17 @@ export function workspaceRetryReplay(
   return turn
 }
 
+export function workspaceMessageAddresses(
+  db: LocalDb,
+  message: WorkspaceMessageRecord,
+  agentId: string,
+): boolean {
+  if (message.everyone || message.mentions.includes(agentId)) return true
+  if (message.replyToMessageId === null) return false
+  const target = workspaceMessageById(db, message.replyToMessageId)
+  return target?.actorKind === 'agent' && target.actorAgentId === agentId
+}
+
 export function retryableWorkspaceTurn(
   db: LocalDb,
   turnId: string,
@@ -722,13 +733,19 @@ export function retryableWorkspaceTurn(
   if (!state.memberIds.includes(turn.agentId)) {
     throw new TypeError(`workspace_member_unavailable: ${turn.agentId} is not a member`)
   }
+  const trigger = workspaceMessageById(db, turn.messageId)
+  if (
+    state.participations[turn.agentId] === 'mentioned' &&
+    (trigger === undefined || !workspaceMessageAddresses(db, trigger, turn.agentId))
+  ) {
+    throw new TypeError(`workspace_member_mentioned_only: ${turn.agentId} replies only when named`)
+  }
   if (turn.optional) {
     if (latestPrimaryTurn(db, turn.messageId)?.state !== 'completed') {
       throw new TypeError(`turn_not_retryable: ${turnId} has no completed primary`)
     }
-    const message = workspaceMessageById(db, turn.messageId)
     const latestOperatorSeq = queries.latestOperatorWorkspaceSeq.runSync(db.sql)?.seq ?? 0
-    if (message !== undefined && latestOperatorSeq > message.seq) {
+    if (trigger !== undefined && latestOperatorSeq > trigger.seq) {
       throw new TypeError(`turn_not_retryable: ${turnId} was superseded`)
     }
   }
@@ -1361,7 +1378,6 @@ export function workspacePrimaryMessageId(db: LocalDb, messageId: string): strin
       (turn) =>
         !turn.optional &&
         turn.slot === 0 &&
-        turn.attempt === 1 &&
         turn.state === 'completed' &&
         turn.resultMessageId !== null,
     )?.resultMessageId ?? undefined
