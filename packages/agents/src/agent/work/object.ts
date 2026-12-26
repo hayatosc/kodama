@@ -535,8 +535,12 @@ export class WorkObject extends Agent {
       result = await run(existing !== undefined, preparedContent)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      if (stableRequestId !== undefined) {
-        await this.#abandonSubmission(workId, action, stableRequestId, message)
+      if (
+        stableRequestId !== undefined &&
+        !(await this.#abandonSubmission(workId, action, stableRequestId, message))
+      ) {
+        await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+        throw error
       }
       const current = await getWork(db, workId)
       await finishWorkOperation(
@@ -626,22 +630,23 @@ export class WorkObject extends Agent {
   }
 
   // An operation that never reached the harness must not leave the work waiting for its answer.
+  // Returns false when the harness did accept it, so the caller keeps the operation recoverable.
   async #abandonSubmission(
     workId: string,
     action: string,
     requestId: string,
     error: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const kv = this.ctx.storage.kv
-    if (kv.get<string>('work:lastRequestId') !== requestId) return
-    if (kv.get<boolean>(`work:submitted:${requestId}`) === true) return
-    if ((await this.internalSubmission(requestId)) !== undefined) return
+    if (kv.get<string>('work:lastRequestId') !== requestId) return true
+    if (kv.get<boolean>(`work:submitted:${requestId}`) === true) return false
+    if ((await this.internalSubmission(requestId)) !== undefined) return false
     const work = await getWork(this.#call().db, workId)
     const previous = kv.get<string>('work:previousRequestId')
     if (previous === undefined) kv.delete('work:lastRequestId')
     else kv.put('work:lastRequestId', previous)
     kv.delete('work:previousRequestId')
-    if (work?.status !== 'running') return
+    if (work?.status !== 'running') return true
     if (action === 'retry') {
       await this.#transition(work, 'failed', undefined, error)
     } else if (action === 'resume') {
@@ -649,6 +654,7 @@ export class WorkObject extends Agent {
       this.ctx.waitUntil(this.#cancelUnlessSuperseded(this.#nextCancelEpoch()))
     }
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+    return true
   }
 
   async #followUpWorkInner(
@@ -1299,6 +1305,17 @@ export class WorkObject extends Agent {
     await this.onIdle()
   }
 
+  async #roomAccepts(work: WorkRecord): Promise<boolean> {
+    const source = await this.env.AGENTS.getByName(
+      workspaceObjectName(work.workspaceId),
+    ).workspaceWorkSource({ messageId: work.sourceMessageId })
+    return (
+      source?.status === 'active' &&
+      source.memberIds.includes(work.assigneeAgentId) &&
+      (source.memberGenerations[work.assigneeAgentId] ?? 1) === work.memberGeneration
+    )
+  }
+
   async #attemptReport(
     work: WorkRecord,
     text: string,
@@ -1329,7 +1346,8 @@ export class WorkObject extends Agent {
       if (agent === undefined || agent.kind !== 'working' || agent.status !== 'active') {
         return { state: 'rejected', error: 'work_report_unauthorized:owner_unavailable' }
       }
-      if (agent.currentVersion !== agent.appliedVersion) {
+      // Publishing rejects a report the room no longer accepts, so only an eligible one waits here.
+      if (agent.currentVersion !== agent.appliedVersion && (await this.#roomAccepts(work))) {
         return { state: 'retryable', error: 'work_report_config_pending' }
       }
       const result = await workspace.workspacePublishWorkReport({
@@ -1575,7 +1593,11 @@ export class WorkObject extends Agent {
                 )
               } catch (error) {
                 const message = error instanceof Error ? error.message : String(error)
-                await this.#abandonSubmission(workId, matchingOp.action, requestId, message)
+                if (
+                  !(await this.#abandonSubmission(workId, matchingOp.action, requestId, message))
+                ) {
+                  return
+                }
                 const current = await getWork(this.#call().db, workId)
                 await finishWorkOperation(
                   this.#call().db,
