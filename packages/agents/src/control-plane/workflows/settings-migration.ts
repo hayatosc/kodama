@@ -5,7 +5,11 @@ import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
 import type { ConfigVersion } from '../../protocol.ts'
 import { managementDb } from '../db.ts'
 import { createAgentModels } from '../models.ts'
-import { inheritedReadAsks, listSettingsMigrationCandidates } from '../versions.repository.ts'
+import {
+  hadAnyTool,
+  inheritedReadAsks,
+  listSettingsMigrationCandidates,
+} from '../versions.repository.ts'
 import {
   currentConfig,
   migrateConfigMetadata,
@@ -65,11 +69,15 @@ async function migrateReadAsks(
     Object.hasOwn(settings.toolPolicy ?? {}, name),
   )
   const missingDiscovery =
-    legacyDefault && !explicitDiscoveryPolicy
+    legacyDefault &&
+    !explicitDiscoveryPolicy &&
+    !(await hadAnyTool(call.db, agentId, WORKSPACE_DISCOVERY_TOOLS))
       ? WORKSPACE_DISCOVERY_TOOLS.filter((name) => !settings.tools.includes(name))
       : []
   const missingHandoff =
-    (legacyDefault || discoveryMigrated) && !explicitHandoffPolicy
+    (legacyDefault || discoveryMigrated) &&
+    !explicitHandoffPolicy &&
+    !(await hadAnyTool(call.db, agentId, HANDOFF_TOOLS))
       ? HANDOFF_TOOLS.filter((name) => !settings.tools.includes(name))
       : []
   const missing = [...missingDiscovery, ...missingHandoff]

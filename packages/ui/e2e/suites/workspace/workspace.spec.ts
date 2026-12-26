@@ -556,6 +556,125 @@ test.describe.serial('Workspace acceptance', () => {
     }
   })
 
+  test('saves a queued participation change to the room where it was made', async () => {
+    test.setTimeout(180_000)
+    const openRoom = async (name: string) => {
+      await page
+        .getByRole('link', { name: new RegExp(name) })
+        .first()
+        .click()
+      await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({ timeout: 60_000 })
+    }
+    const reviewerStyle = page.getByRole('complementary').getByLabel('reviewer の参加スタイル')
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let requested = 0
+    let saved = 0
+    const onResponse = (response: { url(): string; status(): number }) => {
+      if (response.url().includes('/setWorkspaceMemberParticipation') && response.status() === 200)
+        saved += 1
+    }
+    page.on('response', onResponse)
+    await page.route(/setWorkspaceMemberParticipation/, async (route) => {
+      requested += 1
+      await gate
+      await route.continue()
+    })
+    try {
+      await openRoom(workspaceName)
+      await expect(reviewerStyle).toHaveValue('normal')
+      await reviewerStyle.selectOption('quiet')
+      await expect.poll(() => requested, { timeout: 15_000 }).toBe(1)
+      await reviewerStyle.selectOption('proactive')
+      await openRoom(secondWorkspaceName)
+      await expect(reviewerStyle).toHaveValue('normal')
+      release()
+      await expect.poll(() => saved, { timeout: 15_000 }).toBe(2)
+      await page.reload()
+      await expect(reviewerStyle).toHaveValue('normal', { timeout: 60_000 })
+      await openRoom(workspaceName)
+      await expect(reviewerStyle).toHaveValue('proactive', { timeout: 60_000 })
+      await reviewerStyle.selectOption('normal')
+      await expect.poll(() => saved, { timeout: 15_000 }).toBe(3)
+    } finally {
+      release()
+      page.off('response', onResponse)
+      await page.unroute(/setWorkspaceMemberParticipation/).catch(() => {})
+    }
+  })
+
+  for (const place of ['別のルーム', 'DM'] as const) {
+    test(`does not revive a waiting send after returning from ${place}`, async () => {
+      test.setTimeout(180_000)
+      const content = `${place}から戻った後の送信です。`
+      const openRoom = async (name: string) => {
+        await page
+          .getByRole('link', { name: new RegExp(name) })
+          .first()
+          .click()
+        await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({ timeout: 60_000 })
+      }
+      const reviewerStyle = page.getByRole('complementary').getByLabel('reviewer の参加スタイル')
+      const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
+      const sent = page
+        .locator('[data-slot="message"][data-role="user"]')
+        .filter({ hasText: content })
+      const gate = Promise.withResolvers<void>()
+      let requested = 0
+      let saved = 0
+      let sends = 0
+      const onResponse = (response: { url(): string }) => {
+        if (response.url().includes('/setWorkspaceMemberParticipation')) saved += 1
+      }
+      const onRequest = (request: { url(): string }) => {
+        if (request.url().includes('/sendWorkspaceMessage')) sends += 1
+      }
+      page.on('response', onResponse)
+      page.on('request', onRequest)
+      await page.route(/setWorkspaceMemberParticipation/, async (route) => {
+        requested += 1
+        await gate.promise
+        await route.continue()
+      })
+      try {
+        await openRoom(workspaceName)
+        await reviewerStyle.selectOption('quiet')
+        await expect.poll(() => requested, { timeout: 15_000 }).toBe(1)
+        await composer.fill(content)
+        await page.getByRole('button', { name: '送信' }).click()
+        if (place === 'DM') {
+          await page
+            .getByRole('link', { name: /Kodama/ })
+            .first()
+            .click()
+          await expect(page.getByRole('region', { name: '会話履歴' })).toBeVisible({
+            timeout: 60_000,
+          })
+        } else await openRoom(secondWorkspaceName)
+        await openRoom(workspaceName)
+        await expect(composer).toHaveValue(content)
+        await page.getByRole('button', { name: 'research', exact: true }).click()
+        await page.getByRole('button', { name: '送信' }).click()
+        await expect(sent).toHaveCount(1, { timeout: 60_000 })
+        gate.resolve()
+        await expect.poll(() => saved, { timeout: 15_000 }).toBe(1)
+        await waitIdle(page)
+        expect(sends).toBe(1)
+        await page.reload()
+        await expect(sent).toHaveCount(1, { timeout: 60_000 })
+        await reviewerStyle.selectOption('normal')
+        await expect.poll(() => saved, { timeout: 15_000 }).toBe(2)
+      } finally {
+        gate.resolve()
+        page.off('response', onResponse)
+        page.off('request', onRequest)
+        await page.unroute(/setWorkspaceMemberParticipation/).catch(() => {})
+      }
+    })
+  }
+
   test('archives and restores the room without touching the DM', async () => {
     test.setTimeout(300_000)
     await page
@@ -634,7 +753,7 @@ test.describe.serial('Workspace acceptance', () => {
       .toBe(true)
     const dialog = page.getByRole('dialog', { name: 'Workspace のメモリ' })
     await expect(dialog).toBeVisible()
-    await expect(dialog.getByText(/発言 #/)).toBeVisible()
+    await expect(dialog.getByText(/オペレーターの発言/)).toBeVisible()
     await dialog.getByRole('button', { name: '出典を開く' }).click()
     await expect(dialog.getByText(/「この比較では企業向け専用製品/)).toBeVisible({
       timeout: 30_000,

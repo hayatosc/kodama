@@ -3,8 +3,7 @@ WITH input AS (
     :own::nullable(text) AS own,
     :scopesJson::text AS scopes_json,
     :termsJson::text AS terms_json,
-    :sourceKind::text AS source_kind,
-    :sourceId::text AS source_id
+    :sourceKind::text AS source_kind
 ), matches AS (
   SELECT mt.record_id AS id
   FROM input
@@ -13,7 +12,7 @@ WITH input AS (
   INNER JOIN memory_records AS mr ON mr.id = mt.record_id
   WHERE mt.term = CAST(word.value AS TEXT)
     AND mr.status = 'active'
-    AND (input.source_kind = '' OR (mr.source_kind = input.source_kind AND mr.source_agent_id = input.source_id))
+    AND (input.source_kind = '' OR mr.source_kind = input.source_kind)
     AND mr.scope IN (SELECT CAST(value AS TEXT) FROM json_each(input.scopes_json))
     AND (
       input.own IS NULL
