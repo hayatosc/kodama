@@ -1444,8 +1444,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
               work = recovered
             }
           }
-        // An agent update that began after the check above leaves the work queued for the next wake.
-        if (work.status === 'queued') {
+        // An agent update that began after the check above leaves the start for the next wake: queued,
+        // or running without a submission when an earlier attempt stopped partway.
+        if (
+          work.status === 'queued' ||
+          (work.status === 'running' && work.submissionId === undefined)
+        ) {
           defer(row)
           continue
         }

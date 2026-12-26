@@ -518,6 +518,10 @@ describe('workspace work schedules', () => {
       currentVersion: 1,
       appliedVersion: 1,
     })
+    await updateSettings(research, { tools: ['current_time'] })
+    const settled = { agentId: research, currentVersion: 2, appliedVersion: 2 }
+    const pending = { ...settled, appliedVersion: 1 }
+    await updateAgentVersions(management, settled)
     const room = await exports.default.createWorkspace({
       requestId: uuidv7(),
       name: '定期復旧室',
@@ -546,11 +550,12 @@ describe('workspace work schedules', () => {
         maxExecutions: 2,
       })
       const stub = env.AGENTS.getByName(workspaceObjectName(room.workspaceId))
+      const due = Date.now() - 1
       const runDue = () =>
         runInDurableObject(stub, async (instance, state) => {
           state.storage.sql.exec(
             'UPDATE workspace_work_schedules SET next_due = ? WHERE schedule_id = ?',
-            Date.now() - 1,
+            due,
             created.scheduleId,
           )
           state.storage.sql.exec(
@@ -566,32 +571,20 @@ describe('workspace work schedules', () => {
       } finally {
         await management.prepare('ALTER TABLE agents_unavailable RENAME TO agents').run()
       }
-      await updateAgentVersions(management, {
-        agentId: research,
-        currentVersion: 2,
-        appliedVersion: 1,
-      })
+      await updateAgentVersions(management, pending)
       expect(await runDue()).toBeGreaterThan(Date.now())
       expect((await exports.default.listWorkSchedules(room.workspaceId))[0]).toMatchObject({
         state: 'active',
         executions: 0,
       })
-      await updateAgentVersions(management, {
-        agentId: research,
-        currentVersion: 1,
-        appliedVersion: 1,
-      })
+      await updateAgentVersions(management, settled)
       // The next update begins only once the occurrence has already been admitted.
       const start = Reflect.get(WorkObject.prototype, 'startWork')
       const race = vi.spyOn(WorkObject.prototype, 'startWork').mockImplementation(async function (
         this: WorkObject,
         ...args
       ) {
-        await updateAgentVersions(management, {
-          agentId: research,
-          currentVersion: 2,
-          appliedVersion: 1,
-        })
+        await updateAgentVersions(management, pending)
         return Reflect.apply(start, this, args)
       })
       try {
@@ -605,14 +598,29 @@ describe('workspace work schedules', () => {
       })
       const [waiting] = await exports.default.listWorks(room.workspaceId)
       expect(waiting?.status).toBe('queued')
-      await updateAgentVersions(management, {
-        agentId: research,
-        currentVersion: 1,
-        appliedVersion: 1,
+      await updateAgentVersions(management, settled)
+      // The next attempt marks the work running, then loses its room link as another update begins.
+      const link = vi
+        .spyOn(WorkspaceObject.prototype, 'workspaceLinkWork')
+        .mockImplementationOnce(async () => {
+          await updateAgentVersions(management, pending)
+          throw new Error('workspace_link_unavailable')
+        })
+      try {
+        expect(await runDue()).toBeGreaterThan(Date.now())
+        expect(link).toHaveBeenCalled()
+      } finally {
+        link.mockRestore()
+      }
+      expect((await exports.default.listWorkSchedules(room.workspaceId))[0]).toMatchObject({
+        state: 'active',
+        executions: 0,
       })
+      expect((await getWork(management, waiting?.workId ?? ''))?.status).toBe('running')
+      await updateAgentVersions(management, settled)
       await runDue()
       const ran = (await exports.default.listWorkSchedules(room.workspaceId))[0]
-      expect(ran).toMatchObject({ state: 'active', executions: 1 })
+      expect(ran).toMatchObject({ state: 'active', executions: 1, latestWorkId: waiting?.workId })
       await expect
         .poll(async () => (await getWork(management, ran?.latestWorkId ?? ''))?.status, {
           timeout: 20_000,
