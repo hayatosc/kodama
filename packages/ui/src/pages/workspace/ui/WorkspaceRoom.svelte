@@ -48,6 +48,7 @@
   } from '../api/workspace.remote.js'
   import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
   import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
+  import { fileRequestSource } from '../model/work-request.js'
   import FilePanel from './FilePanel.svelte'
   import WorkFileLinks from './WorkFileLinks.svelte'
   import WorkPanel from './WorkPanel.svelte'
@@ -233,13 +234,8 @@
     filesBefore = last.fileId
   }
   function requestWorkForFileWithFallback(file: WorkspaceFileView): void {
-    const source =
-      file.sourceMessageId ??
-      [...room.messages].reverse().find((message) => message.actor.kind === 'operator')
-        ?.messageId ??
-      ''
     startFiles = [file.fileId]
-    startRequest = source
+    startRequest = fileRequestSource(file, room.messages)
     if (!desktop.current) detailsOpen = true
   }
   const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
