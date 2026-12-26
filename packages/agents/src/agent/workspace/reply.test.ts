@@ -675,7 +675,8 @@ describe('workspace short replies', () => {
     expect(bodies[1]).toContain('Second question')
   })
 
-  it('keeps the trigger message in an optional reply after a very long primary answer', async () => {
+  const triggers = ['Trigger question that must stay visible.', `Yes${'!'.repeat(30)}`]
+  it.each(triggers)('keeps the primary excerpt for a routed %s', async (question) => {
     const first = await newAgentId()
     const second = await newAgentId()
     const bodies: string[] = []
@@ -688,7 +689,7 @@ describe('workspace short replies', () => {
       return textResponse('Optional answer')
     })
     const workspace = await exports.default.createWorkspace({
-      requestId: 'trigger-retain-create',
+      requestId: uuidv7(),
       name: 'Trigger Retain Room',
       memberIds: [first, second],
     })
@@ -712,13 +713,13 @@ describe('workspace short replies', () => {
     )
     const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: 'trigger-retain-send',
-      content: 'Trigger question that must stay visible.',
+      content: question,
     })
     expect(sent.routing).toBe(true)
     await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
     const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
     expect(timeline.turns.every((turn) => turn.state === 'completed')).toBe(true)
-    expect(bodies[2]).toContain('Trigger question that must stay visible.')
+    expect(bodies[2]).toContain(question)
     expect(bodies[2]).toContain('Primary answer excerpt')
     expect(bodies[2]).toContain('PRIMARY_ANSWER_START')
     expect(bodies[2]).not.toContain('x'.repeat(5_000))

@@ -107,9 +107,12 @@ const AFFIRMATION =
   /^(?:ok|okay|うん|はい|yes|yep|sure|よろしく|よろしくお願いします)(?:\s+(?:all|everyone|team))?[!！。.\s]*$/iu
 const TRAILING_QUESTION = /[?？](?:["'”」』）)*_\s]*)$/u
 
-// A short affirmation answers the agent whose question is the latest message in the room.
+function isShortAffirmation(content: string): boolean {
+  return isTrivialAcknowledgement(content) && AFFIRMATION.test(content.trim())
+}
+
 function affirmedAgentId(db: LocalDb, content: string): string | undefined {
-  if (!AFFIRMATION.test(content.trim())) return undefined
+  if (!isShortAffirmation(content)) return undefined
   const latest = readWorkspaceHistory(db, { limit: 1 }).messages[0]
   if (latest?.actorKind !== 'agent' || !TRAILING_QUESTION.test(latest.content)) return undefined
   return latest.actorAgentId ?? undefined
@@ -342,7 +345,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         : undefined
       const history = workspacePromptMessages(db, trigger.seq, trigger.messageId, 40)
       const ordered =
-        !explicit && AFFIRMATION.test(trigger.content.trim())
+        !explicit && trigger.replyToMessageId === null && isShortAffirmation(trigger.content)
           ? history.filter((message) => message.seq <= trigger.seq).sort((a, b) => a.seq - b.seq)
           : history
       const transcript = ordered.map((message) => {
