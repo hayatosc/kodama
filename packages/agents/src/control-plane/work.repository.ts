@@ -195,14 +195,8 @@ export async function updateWorkStatusGuarded(
   return result.meta.changes === 1
 }
 
-export async function listWorksByAssignee(db: ManagementDb, assigneeAgentId: string) {
-  const result = await db
-    .prepare(
-      'SELECT work_id AS workId FROM works WHERE assignee_agent_id = ? ORDER BY created_at ASC, work_id ASC',
-    )
-    .bind(assigneeAgentId)
-    .all<{ workId: string }>()
-  return result.results.map((row) => row.workId)
+export async function listWorkLinksByWorkspace(db: ManagementDb, workspaceId: string) {
+  return queries.listWorkLinksByWorkspace.run(db, { workspaceId })
 }
 
 export interface WorkOperationRow {
