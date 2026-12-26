@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
   memberActive,
+  recipientProblem,
   repeatsPendingSend,
-  resolveRoomRecipients,
   singleMemberReplacementNeeded,
 } from './member-selection.ts'
 import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
@@ -37,33 +37,9 @@ describe('member selection registry freshness', () => {
     expect(memberActive('agent-1', [agent('paused')], [member('active')])).toBe(false)
   })
 
-  it('prefers explicit mentions over an unavailable reply author', () => {
-    const members = [member('paused'), { ...member('active'), agentId: 'agent-2' }]
-    const agents = [agent('paused'), { ...agent('active'), agentId: 'agent-2' }]
-    expect(resolveRoomRecipients(['agent-2'], 'agent-1', agents, members)).toEqual({
-      kind: 'send',
-      mentions: ['agent-2'],
-    })
-    expect(resolveRoomRecipients([], 'agent-1', agents, members)).toEqual({
-      kind: 'unavailable',
-      reason: 'reply',
-    })
-    expect(resolveRoomRecipients([], undefined, agents, members)).toEqual({
-      kind: 'send',
-      mentions: ['agent-2'],
-    })
-    expect(
-      resolveRoomRecipients(
-        [],
-        undefined,
-        [agent('active'), { ...agent('active'), agentId: 'agent-2' }],
-        [member('active'), { ...member('active'), agentId: 'agent-2' }],
-      ),
-    ).toEqual({ kind: 'picker' })
-    expect(resolveRoomRecipients([], undefined, [agent('paused')], [member('paused')])).toEqual({
-      kind: 'unavailable',
-      reason: 'none',
-    })
+  it('uses the room member status when the registry has not seen the agent yet', () => {
+    expect(memberActive('agent-1', [], [member('active')])).toBe(true)
+    expect(memberActive('agent-1', [], [member('paused')])).toBe(false)
   })
 })
 
@@ -71,19 +47,23 @@ describe('recipient choice after the chosen member is lost', () => {
   const members = [member('active'), { ...member('active'), agentId: 'agent-2' }]
   const agents = [agent('active'), { ...agent('paused'), agentId: 'agent-2' }]
 
-  it('asks again instead of falling back to the sole member or the reply author', () => {
-    expect(resolveRoomRecipients([], undefined, agents, members, true)).toEqual({ kind: 'picker' })
-    expect(resolveRoomRecipients([], 'agent-1', agents, members, true)).toEqual({ kind: 'picker' })
+  it('asks again instead of leaving the choice to the service or the reply author', () => {
+    expect(recipientProblem([], undefined, agents, members, true)).toBe('picker')
+    expect(recipientProblem([], 'agent-1', agents, members, true)).toBe('picker')
+    expect(recipientProblem([], undefined, agents, members)).toBeUndefined()
   })
 
   it('sends to a new choice and reports when nobody is left', () => {
-    expect(resolveRoomRecipients(['agent-1'], undefined, agents, members, true)).toEqual({
-      kind: 'send',
-      mentions: ['agent-1'],
-    })
-    expect(
-      resolveRoomRecipients([], undefined, [agent('paused')], [member('paused')], true),
-    ).toEqual({ kind: 'unavailable', reason: 'none' })
+    expect(recipientProblem(['agent-1'], undefined, agents, members, true)).toBeUndefined()
+    expect(recipientProblem([], undefined, [agent('paused')], [member('paused')], true)).toBe(
+      'none',
+    )
+  })
+
+  it('prefers explicit mentions over an unavailable reply author', () => {
+    expect(recipientProblem(['agent-1'], 'agent-2', agents, members)).toBeUndefined()
+    expect(recipientProblem([], 'agent-2', agents, members)).toBe('reply')
+    expect(recipientProblem(['agent-1', 'agent-2'], undefined, agents, members)).toBe('mention')
   })
 })
 
@@ -92,10 +72,12 @@ describe('repeating a send with an unknown outcome', () => {
     requestId: 'request-1',
     content: 'Hello',
     mentions: ['agent-1'],
+    everyone: false,
     selection: [],
   }
   const attempt = {
     content: 'Hello',
+    everyone: false,
     selection: [],
     picked: undefined,
     replyToMessageId: undefined,
@@ -106,8 +88,17 @@ describe('repeating a send with an unknown outcome', () => {
     expect(repeatsPendingSend({ ...pending, selection: ['agent-1'] }, attempt)).toBe(false)
   })
 
+  it('recognizes a prompted recipient selected explicitly on retry without dropping others', () => {
+    const explicit = { ...attempt, selection: ['agent-1'] }
+    expect(repeatsPendingSend(pending, explicit)).toBe(true)
+    expect(repeatsPendingSend({ ...pending, mentions: ['agent-1', 'agent-2'] }, explicit)).toBe(
+      false,
+    )
+  })
+
   it('starts a new request when the message or the chosen recipient differs', () => {
     expect(repeatsPendingSend(pending, { ...attempt, content: 'Bye' })).toBe(false)
+    expect(repeatsPendingSend(pending, { ...attempt, everyone: true })).toBe(false)
     expect(repeatsPendingSend(pending, { ...attempt, replyToMessageId: 'm1' })).toBe(false)
     expect(repeatsPendingSend(pending, { ...attempt, selection: ['agent-2'] })).toBe(false)
     expect(repeatsPendingSend(pending, { ...attempt, picked: 'agent-2' })).toBe(false)

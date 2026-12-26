@@ -7,8 +7,8 @@ export function memberActive(
 ): boolean {
   const member = members.find((candidate) => candidate.agentId === agentId)
   if (member === undefined) return false
-  const status = agents.find((agent) => agent.agentId === agentId)?.status
-  return status === 'active'
+  const agent = agents.find((candidate) => candidate.agentId === agentId)
+  return agent === undefined ? member.status === 'active' : agent.status === 'active'
 }
 
 export function singleMemberReplacementNeeded(
@@ -20,44 +20,35 @@ export function singleMemberReplacementNeeded(
   return member !== undefined && !memberActive(member.agentId, agents, members)
 }
 
-export type RoomRecipients =
-  | { kind: 'send'; mentions: string[] }
-  | { kind: 'picker' }
-  | { kind: 'unavailable'; reason: 'mention' | 'reply' | 'none' }
+export type RecipientProblem = 'picker' | 'mention' | 'reply' | 'none'
 
-export function resolveRoomRecipients(
+/** Why a send cannot go out yet; without a recipient, the service selects who answers. */
+export function recipientProblem(
   explicitMentions: readonly string[],
   replyAgentId: string | undefined,
   agents: readonly AgentSummary[],
   members: readonly WorkspaceMemberView[],
   choiceRequired = false,
-): RoomRecipients {
+): RecipientProblem | undefined {
+  if (!members.some((member) => memberActive(member.agentId, agents, members))) return 'none'
   if (explicitMentions.length > 0) {
-    if (explicitMentions.some((agentId) => !memberActive(agentId, agents, members))) {
-      return { kind: 'unavailable', reason: 'mention' }
-    }
-    return { kind: 'send', mentions: [...explicitMentions] }
+    return explicitMentions.every((agentId) => memberActive(agentId, agents, members))
+      ? undefined
+      : 'mention'
   }
-  const eligible = members.filter((member) => memberActive(member.agentId, agents, members))
-  if (choiceRequired && eligible.length > 0) return { kind: 'picker' }
-  if (replyAgentId !== undefined) {
-    if (!memberActive(replyAgentId, agents, members)) {
-      return { kind: 'unavailable', reason: 'reply' }
-    }
-    return { kind: 'send', mentions: [replyAgentId] }
-  }
-  if (eligible.length > 1) return { kind: 'picker' }
-  const sole = eligible[0]
-  if (sole === undefined) return { kind: 'unavailable', reason: 'none' }
-  return { kind: 'send', mentions: [sole.agentId] }
+  if (choiceRequired) return 'picker'
+  return replyAgentId === undefined || memberActive(replyAgentId, agents, members)
+    ? undefined
+    : 'reply'
 }
 
 export interface PendingSend {
   requestId: string
   content: string
-  /** Recipients the request was sent to. */
+  /** Recipients the request was sent to; empty when the service selects them. */
   mentions: string[]
-  /** Recipient chosen in the composer; empty when it was inferred or picked in the prompt. */
+  everyone: boolean
+  /** Recipients chosen in the composer; empty when none were or one was picked in the prompt. */
   selection: string[]
   replyToMessageId?: string
 }
@@ -70,6 +61,7 @@ export function repeatsPendingSend(
   pending: PendingSend,
   attempt: {
     content: string
+    everyone: boolean
     selection: readonly string[]
     picked: string | undefined
     replyToMessageId: string | undefined
@@ -77,13 +69,16 @@ export function repeatsPendingSend(
 ): boolean {
   if (
     pending.content !== attempt.content ||
+    pending.everyone !== attempt.everyone ||
     pending.replyToMessageId !== attempt.replyToMessageId
   ) {
     return false
   }
-  const [sent, wanted] =
-    attempt.picked === undefined
-      ? [pending.selection, attempt.selection]
-      : [pending.mentions, [attempt.picked]]
-  return sent.length === wanted.length && sent.every((id, index) => id === wanted[index])
+  if (attempt.picked !== undefined) {
+    return pending.mentions.length === 1 && pending.mentions[0] === attempt.picked
+  }
+  const matches = (ids: readonly string[]) =>
+    ids.length === attempt.selection.length &&
+    ids.every((id, index) => id === attempt.selection[index])
+  return matches(pending.selection) || (attempt.selection.length > 0 && matches(pending.mentions))
 }

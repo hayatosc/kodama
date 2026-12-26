@@ -2,6 +2,7 @@
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import AtSign from '@lucide/svelte/icons/at-sign'
+  import Check from '@lucide/svelte/icons/check'
   import Info from '@lucide/svelte/icons/info'
   import Reply from '@lucide/svelte/icons/reply'
   import Send from '@lucide/svelte/icons/send'
@@ -11,10 +12,10 @@
   import { isHttpError } from '@sveltejs/kit'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
-  import { MediaQuery } from 'svelte/reactivity'
+  import { MediaQuery, SvelteMap } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity } from '#entities/agent/index.js'
   import { loadStreamdown, Message } from '#entities/message/index.js'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -31,20 +32,24 @@
     restoreWorkspace,
     retryWorkspaceTurn,
     sendWorkspaceMessage,
+    setWorkspaceMemberParticipation,
     stopWorkspace,
     updateWorkspace,
   } from '../api/workspace.remote.js'
   import {
     memberActive,
+    recipientProblem,
     repeatsPendingSend,
-    resolveRoomRecipients,
     singleMemberReplacementNeeded,
     type PendingSend,
   } from '../model/member-selection.js'
   import WorkspaceMembers from './WorkspaceMembers.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
+  import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
   import type { Attachment } from 'svelte/attachments'
+
+  const WORKSPACE_MENTION_LIMIT = 10 satisfies typeof WorkspaceMentionLimit
 
   let {
     workspaceId,
@@ -74,7 +79,7 @@
     ) ?? [],
   )
   const memberMap = $derived(
-    new Map((workspace?.members ?? []).map((member) => [member.agentId, member])),
+    new SvelteMap((workspace?.members ?? []).map((member) => [member.agentId, member])),
   )
   const activeTurns = $derived(
     turns.filter((turn) => turn.state === 'pending' || turn.state === 'running'),
@@ -82,9 +87,11 @@
   const archived = $derived(workspace?.status === 'archived')
 
   const draft = $derived(room.draft(workspaceId))
-  let disposed = false
   let sending = $state(false)
+  let disposed = false
   let picker = $state<'select' | 'send'>()
+  let everyoneEpoch = $state<number | null>(null)
+  const everyone = $derived(everyoneEpoch === room.membershipEpoch && activeMembers.length > 1)
   let detailsOpen = $state(false)
   let editOpen = $state(false)
   let editBase = $state.raw({ name: '', instructions: '' })
@@ -278,75 +285,109 @@
       (turn.state === 'failed' || turn.state === 'cancelled') &&
       isLatestAttempt(turn) &&
       !archived &&
-      activeMembers.some((member) => member.agentId === turn.agentId)
+      activeMembers.some((member) => member.agentId === turn.agentId) &&
+      !messages.some(
+        (message) =>
+          message.actor.kind === 'agent' &&
+          message.actor.agentId === turn.agentId &&
+          message.replyToMessageId === turn.messageId,
+      )
     )
   }
 
   async function send(forcedMention?: string): Promise<void> {
     const id = workspaceId
     if (sending || archived || room.workspaceId !== id) return
-    const draftBefore = room.draft(id)
-    const replyBefore = room.replyTarget(id)
-    const mentionsBefore = room.mentions(id)
     const content = draft.trim()
     if (content.length === 0) return
-    const lostRecipients = room.lostRecipients(id)
-    const selection = (mentionsBefore.length > 0 ? mentionsBefore : lostRecipients).slice(0, 1)
+    const draftBefore = room.draft(id)
+    const everyoneBefore = everyoneEpoch
+    const replyBefore = room.replyTarget(id)
+    const sendEveryone = everyone && replyBefore === undefined
+    const picked = sendEveryone ? undefined : forcedMention
+    const mentionsBefore = room.mentions(id)
+    const lostRecipients = sendEveryone ? [] : room.lostRecipients(id)
+    const selection = sendEveryone ? [] : [...room.chosenRecipients(id)]
+    const mentions = sendEveryone ? [] : picked === undefined ? [...mentionsBefore] : [picked]
     const replyToMessageId = replyBefore?.messageId
+    const replyAgentId = replyBefore?.actor.kind === 'agent' ? replyBefore.actor.agentId : undefined
+    const choiceRequired = lostRecipients.length > 0
+    const composer = { draftBefore, mentionsBefore, everyoneBefore }
     const pending = room.pendingSend(id)
-    const attempt = { content, selection, picked: forcedMention, replyToMessageId }
-    const composer = { draftBefore, mentionsBefore }
+    const membershipBefore = room.membershipEpoch
+    const pendingQueues = room.participationSaves(id)
+    const needsRegistry =
+      sendEveryone || mentions.length > 0 || replyAgentId !== undefined || choiceRequired
     sending = true
     try {
-      if (pending !== undefined && repeatsPendingSend(pending, attempt)) {
+      if (
+        pending !== undefined &&
+        repeatsPendingSend(pending, {
+          content,
+          everyone: sendEveryone,
+          selection,
+          picked,
+          replyToMessageId,
+        })
+      ) {
         await deliver(id, pending, composer)
         return
       }
-      let latestAgents: readonly AgentSummary[]
-      try {
-        latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
-      } catch {
-        toast('メッセージを送信できません', {
-          description: 'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
-          variant: 'destructive',
-        })
-        return
+      if (!needsRegistry) {
+        await Promise.allSettled(pendingQueues)
+      } else {
+        let latestAgents: readonly AgentSummary[]
+        try {
+          latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
+        } catch {
+          toast('メッセージを送信できません', {
+            description:
+              'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
+            variant: 'destructive',
+          })
+          return
+        }
+        if (disposed || room.workspaceId !== id || archived) return
+        if (sendEveryone && room.membershipEpoch !== membershipBefore) {
+          everyoneEpoch = null
+          toast('メッセージを送信できません', {
+            description:
+              '確認中にメンバーが変更されました。宛先を確認してからもう一度送信してください。',
+            variant: 'destructive',
+          })
+          return
+        }
+        const problem = recipientProblem(
+          mentions,
+          replyAgentId,
+          latestAgents,
+          room.workspace?.members ?? [],
+          choiceRequired,
+        )
+        if (problem === 'picker') {
+          picker = 'send'
+          return
+        }
+        if (problem !== undefined) {
+          toast('メッセージを送信できません', {
+            description:
+              problem === 'mention'
+                ? '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。'
+                : problem === 'reply'
+                  ? '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。'
+                  : '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
+            variant: 'destructive',
+          })
+          return
+        }
       }
       if (disposed || room.workspaceId !== id || archived) return
-      const current = room.pendingSend(id)
-      if (current?.requestId !== pending?.requestId) return
-      const currentMembers = room.workspace?.members ?? []
-      const resolution = resolveRoomRecipients(
-        forcedMention === undefined ? mentionsBefore.slice(0, 1) : [forcedMention],
-        replyBefore?.actor.kind === 'agent' ? replyBefore.actor.agentId : undefined,
-        latestAgents,
-        currentMembers,
-        lostRecipients.length > 0,
-      )
-      if (resolution.kind === 'picker') {
-        picker = 'send'
-        return
-      }
-      if (resolution.kind === 'unavailable') {
-        toast('メッセージを送信できません', {
-          description:
-            resolution.reason === 'mention'
-              ? '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。'
-              : resolution.reason === 'reply'
-                ? '返信先のメンバーは現在利用できないため送信できません。返信先を解除してから送信してください。'
-                : '現在送信できるメンバーがいません。',
-          variant: 'destructive',
-        })
-        return
-      }
-      if (current && repeatsPendingSend(current, { ...attempt, picked: resolution.mentions[0] })) {
-        await deliver(id, current, composer)
-        return
-      }
+      if (room.pendingSend(id)?.requestId !== pending?.requestId) return
       const request: PendingSend = {
         requestId: crypto.randomUUID(),
         content,
-        mentions: resolution.mentions,
+        mentions,
+        everyone: sendEveryone,
         selection,
         ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
       }
@@ -360,10 +401,15 @@
   async function deliver(
     id: string,
     request: PendingSend,
-    composer: { draftBefore: string; mentionsBefore: readonly string[] },
+    composer: {
+      draftBefore: string
+      mentionsBefore: readonly string[]
+      everyoneBefore: number | null
+    },
   ): Promise<void> {
-    const { requestId, content, mentions, replyToMessageId } = request
-    const { draftBefore, mentionsBefore } = composer
+    const { requestId, content, mentions, everyone: sendEveryone, replyToMessageId } = request
+    const { draftBefore, mentionsBefore, everyoneBefore } = composer
+    const routeEpoch = room.snapshotEpoch
     picker = undefined
     try {
       const result = await sendWorkspaceMessage({
@@ -371,12 +417,24 @@
         requestId,
         content,
         ...(mentions.length > 0 ? { mentions } : {}),
+        ...(sendEveryone ? { everyone: true } : {}),
         ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
       })
       const ownsRequest = room.pendingSend(id)?.requestId === requestId
+      room.clearPendingSend(id, requestId)
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
-      room.clearPendingSend(id, requestId)
+      for (const turn of result.cancelledTurns ?? []) {
+        room.applyEvent({ type: 'turn', workspaceId: id, turn })
+      }
+      if (room.snapshotEpoch === routeEpoch) {
+        room.applyEvent({
+          type: 'route',
+          workspaceId: id,
+          messageId: result.message.messageId,
+          active: result.routing === true,
+        })
+      }
       if (result.needsMemberSelection) {
         if (ownsRequest && room.draft(id) === draftBefore) room.setDraft(id, '')
         toast('メッセージの宛先を確定できませんでした', {
@@ -387,10 +445,11 @@
       }
       if (!ownsRequest) return
       if (room.draft(id) === draftBefore) room.setDraft(id, '')
-      const mentionsNow = room.mentions(id)
+      if (everyoneEpoch === everyoneBefore) everyoneEpoch = null
+      const currentMentions = room.mentions(id)
       if (
-        mentionsNow.length === mentionsBefore.length &&
-        mentionsNow.every((agentId, index) => agentId === mentionsBefore[index])
+        currentMentions.length === mentionsBefore.length &&
+        currentMentions.every((item, index) => item === mentionsBefore[index])
       ) {
         room.setMentions(id, [])
       }
@@ -401,7 +460,27 @@
       // The service looks up the request before it checks anything else, so a refusal means the
       // message was never saved and the next attempt may choose recipients again.
       if (isHttpError(error, 400)) room.clearPendingSend(id, requestId)
+      if (reasonOf(error).includes('workspace_member_selection_required')) {
+        picker = 'send'
+        return
+      }
       toast('メッセージを送信できませんでした', {
+        description: formatFailureReason(error),
+        variant: 'destructive',
+      })
+    }
+  }
+
+  async function stopTurn(turnId: string): Promise<void> {
+    const id = workspaceId
+    try {
+      const stopped = await stopWorkspace({ workspaceId: id, turnId })
+      for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
+      for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
+        room.applyEvent({ type: 'route', workspaceId: id, messageId, active: false })
+      }
+    } catch (error) {
+      toast('返信を停止できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',
       })
@@ -413,6 +492,9 @@
     try {
       const stopped = await stopWorkspace({ workspaceId: id })
       for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
+      for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
+        room.applyEvent({ type: 'route', workspaceId: id, messageId, active: false })
+      }
     } catch (error) {
       toast('返信を停止できませんでした', {
         description: formatFailureReason(error),
@@ -443,14 +525,30 @@
       void send(agentId)
       return
     }
-    room.setMentions(workspaceId, recipient?.agentId === agentId ? [] : [agentId])
+    everyoneEpoch = null
+    room.toggleMention(workspaceId, agentId)
+  }
+
+  function toggleEveryone(): void {
+    everyoneEpoch = everyone ? null : room.membershipEpoch
+    room.setMentions(workspaceId, [])
+    room.setReplyTarget(workspaceId, undefined)
+  }
+
+  async function finishPicking(): Promise<void> {
     picker = undefined
-    void tick().then(() => composerBox?.focus())
+    await tick()
+    composerBox?.focus()
   }
 
   function replyTo(message: (typeof messages)[number]): void {
     const current = room.replyTarget(workspaceId)
-    room.setReplyTarget(workspaceId, current?.messageId === message.messageId ? undefined : message)
+    if (current?.messageId === message.messageId) {
+      room.setReplyTarget(workspaceId, undefined)
+    } else {
+      everyoneEpoch = null
+      room.setReplyTarget(workspaceId, message)
+    }
     void tick().then(() => composerBox?.focus())
   }
 
@@ -504,6 +602,7 @@
         ? await restoreWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
         : await archiveWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
       room.setWorkspace(updated)
+      everyoneEpoch = null
       onupdated?.()
     } catch (error) {
       toast(
@@ -541,6 +640,52 @@
     } finally {
       saving = false
     }
+  }
+
+  function saveParticipation(
+    agentId: string,
+    participation: WorkspaceMemberView['participation'],
+  ): Promise<void> {
+    const id = workspaceId
+    return room.queueParticipationSave(id, agentId, async () => {
+      // The room may have changed while an earlier save was pending.
+      const shown = room.workspace?.workspaceId === id ? room.workspace : undefined
+      const before = shown?.members.find((member) => member.agentId === agentId)?.participation
+      if (shown !== undefined) {
+        if (before === undefined || before === participation) return
+        room.setWorkspace({
+          ...shown,
+          members: shown.members.map((member) =>
+            member.agentId === agentId ? { ...member, participation } : member,
+          ),
+        })
+      }
+      try {
+        await setWorkspaceMemberParticipation({
+          workspaceId: id,
+          requestId: crypto.randomUUID(),
+          agentId,
+          participation,
+        })
+        onupdated?.()
+      } catch (error) {
+        const current = room.workspace
+        if (before !== undefined && current?.workspaceId === id) {
+          room.setWorkspace({
+            ...current,
+            members: current.members.map((member) =>
+              member.agentId === agentId && member.participation === participation
+                ? { ...member, participation: before }
+                : member,
+            ),
+          })
+        }
+        toast('参加スタイルを変更できませんでした', {
+          description: formatFailureReason(error),
+          variant: 'destructive',
+        })
+      }
+    })
   }
 
   function removeMember(agentId: string): void {
@@ -583,14 +728,23 @@
   }
 
   const replyTarget = $derived(room.replyTarget(workspaceId))
+  const selectedIds = $derived(room.mentions(workspaceId))
   const recipient = $derived(
-    activeMembers.find((member) => member.agentId === room.mentions(workspaceId)[0]),
+    everyone
+      ? '全員'
+      : selectedIds.length > 1
+        ? `${selectedIds.length}人`
+        : memberMap.get(selectedIds[0] ?? '')?.displayName,
   )
+  const atLimit = $derived(selectedIds.length >= WORKSPACE_MENTION_LIMIT)
   const showRecipients = $derived(
     (workspace?.members.length ?? 0) > 1 ||
+      activeMembers.some((member) => member.participation === 'mentioned') ||
       recipient !== undefined ||
-      room.lostRecipients(workspaceId).length > 0,
+      room.lostRecipients(workspaceId).length > 0 ||
+      picker === 'send',
   )
+  const optionClass = 'w-full justify-start px-2 text-sm aria-pressed:bg-muted'
   const canSend = $derived(draft.trim().length > 0 && !sending && !archived)
 </script>
 
@@ -699,7 +853,9 @@
                         </p>
                       {/if}
                       {#if message.actor.kind === 'operator'}
-                        {#if message.mentions.length > 0}
+                        {#if message.everyone}
+                          <p class="max-w-3/4 truncate text-xs text-muted-foreground">宛先: 全員</p>
+                        {:else if message.mentions.length > 0}
                           <p class="max-w-3/4 truncate text-xs text-muted-foreground">
                             宛先: {mentionNames(message.mentions)}
                           </p>
@@ -726,22 +882,63 @@
                       {/if}
                     </div>
 
+                    {#if room.routingMessageIds.includes(message.messageId)}
+                      <div class="flex items-center gap-1.5 text-sm text-muted-foreground">
+                        <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                        <span>宛先を検討中…</span>
+                      </div>
+                    {/if}
+
                     {#each turnItems as turn (turn.turnId)}
                       {const info = $derived(agentLook(turn.agentId))}
                       {#if turn.state === 'running' || turn.state === 'pending'}
-                        {#if turn.partialText !== undefined && turn.partialText.length > 0}
-                          <Message
-                            role="peer"
-                            from={{ ...info.look, name: info.member.displayName, pose: 'idle' }}
-                            streaming
-                          >
-                            {@render prose(turn.partialText, true)}
-                          </Message>
-                        {:else if turn.state === 'running'}
-                          <Message role="thinking" typing>
-                            {info.member.displayName} が返信中…
-                          </Message>
-                        {/if}
+                        <div class="flex items-end gap-1">
+                          {#if turn.partialText !== undefined && turn.partialText.length > 0}
+                            <Message
+                              role="peer"
+                              from={{ ...info.look, name: info.member.displayName, pose: 'idle' }}
+                              streaming
+                            >
+                              {@render prose(turn.partialText, true)}
+                            </Message>
+                          {:else if turn.state === 'running'}
+                            <Message role="thinking" typing>
+                              {turn.optional
+                                ? `${info.member.displayName} が補足を検討中…`
+                                : `${info.member.displayName} が返信中…`}
+                            </Message>
+                          {/if}
+                          {#if turn.state === 'running'}
+                            {const stopsRound = $derived(
+                              activeTurns.some(
+                                (other) =>
+                                  other.turnId !== turn.turnId &&
+                                  other.messageId === turn.messageId &&
+                                  other.roundId === turn.roundId &&
+                                  (other.slot ?? 0) > (turn.slot ?? 0) &&
+                                  other.attempt === 1,
+                              ),
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              class="rounded-full text-muted-foreground"
+                              aria-label={
+                                stopsRound
+                                  ? 'このラウンドの返信を停止'
+                                  : `${info.member.displayName} の返信を停止`
+                              }
+                              title={
+                                stopsRound
+                                  ? 'このラウンドの返信を停止'
+                                  : `${info.member.displayName} の返信を停止`
+                              }
+                              onclick={() => void stopTurn(turn.turnId)}
+                            >
+                              <Square class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                            </Button>
+                          {/if}
+                        </div>
                       {:else if turn.state === 'failed'}
                         <div
                           class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
@@ -845,44 +1042,80 @@
                     variant="ghost"
                     disabled={sending}
                     size={recipient ? 'default' : 'icon'}
-                    aria-label={recipient ? `宛先を変更: ${recipient.displayName}` : '宛先を選択'}
+                    aria-label={recipient ? `宛先を変更: ${recipient}` : '宛先を選択'}
                     class={cn(
-                      'rounded-full',
+                      'self-start rounded-full',
                       recipient ? 'max-w-1/3 bg-muted px-2.5 text-sm' : 'text-muted-foreground',
                     )}
                   >
                     {#if recipient}
-                      <span class="truncate">@{recipient.displayName}</span>
+                      <span class="truncate">@{recipient}</span>
                     {:else}
                       <AtSign aria-hidden="true" strokeWidth={1.75} />
                     {/if}
                   </Popover.Trigger>
-                  <Popover.Content class="max-h-64 w-56 overflow-y-auto">
-                    <p class="px-2 py-1.5 text-xs text-muted-foreground">
-                      {picker === 'send' ? '誰に送信しますか？' : '宛先を選択'}
-                    </p>
-                    {#each activeMembers as member, index (member.agentId)}
+                  <Popover.Content class="w-60" role="group" aria-label="宛先">
+                    <div
+                      class="flex items-center justify-between ps-2 text-xs text-muted-foreground"
+                    >
+                      {#if picker === 'send'}
+                        <p class="py-1.5">誰に送信しますか？</p>
+                      {:else}
+                        宛先を選択
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="text-primary"
+                          onclick={finishPicking}
+                        >
+                          完了
+                        </Button>
+                      {/if}
+                    </div>
+                    {#if picker !== 'send' && activeMembers.length > 1}
                       <Button
                         variant="ghost"
-                        class="w-full justify-start px-2 text-sm"
-                        data-autofocus={index === 0 ? '' : undefined}
-                        aria-pressed={
-                          picker === 'select' ? recipient?.agentId === member.agentId : undefined
-                        }
+                        class={optionClass}
+                        aria-pressed={everyone}
+                        onclick={toggleEveryone}
                         disabled={sending}
-                        onclick={() => chooseRecipient(member.agentId)}
                       >
-                        <AgentAvatar {...memberLook(member)} size={20} badge={false} />
-                        <span class="truncate">{member.displayName}</span>
-                        {#if picker === 'send'}
-                          <span class="shrink-0 text-xs text-muted-foreground">に送信</span>
-                        {:else if recipient?.agentId === member.agentId}
-                          <X class="ms-auto" aria-hidden="true" strokeWidth={1.75} />
-                        {/if}
+                        <UsersRound class="size-5" aria-hidden="true" strokeWidth={1.75} />
+                        全員
+                        {#if everyone}<Check class="ms-auto" aria-hidden="true" />{/if}
                       </Button>
-                    {:else}
-                      <p class="px-2 py-1.5 text-sm">現在送信できるメンバーがいません。</p>
-                    {/each}
+                      <hr class="mx-2 my-1" />
+                    {/if}
+                    <div class="max-h-[min(16rem,40dvh)] overflow-y-auto overscroll-contain">
+                      {#each activeMembers as member, index (member.agentId)}
+                        {const selected = $derived(selectedIds.includes(member.agentId))}
+                        <Button
+                          variant="ghost"
+                          class={optionClass}
+                          data-autofocus={index === 0 ? '' : undefined}
+                          aria-pressed={picker === 'send' ? undefined : selected}
+                          disabled={sending || (picker !== 'send' && atLimit && !selected)}
+                          onclick={() => chooseRecipient(member.agentId)}
+                        >
+                          <AgentAvatar {...memberLook(member)} size={20} badge={false} />
+                          <span class="truncate">{member.displayName}</span>
+                          {#if picker === 'send'}
+                            <span class="shrink-0 text-xs text-muted-foreground">に送信</span>
+                          {:else if selected}
+                            <Check class="ms-auto" aria-hidden="true" />
+                          {/if}
+                        </Button>
+                      {:else}
+                        <p class="px-2 py-1.5 text-sm">現在送信できるメンバーがいません。</p>
+                      {/each}
+                    </div>
+                    {#if atLimit && picker !== 'send'}
+                      <p role="status" class="px-2 py-1.5 text-xs/5 text-muted-foreground">
+                        選択できる宛先は最大{
+                          WORKSPACE_MENTION_LIMIT
+                        }人です。外すと別のメンバーを選べます。
+                      </p>
+                    {/if}
                   </Popover.Content>
                 </Popover.Root>
               {/if}
@@ -901,7 +1134,7 @@
                   }
                 }}
               />
-              {#if activeTurns.length > 0}
+              {#if activeTurns.length > 0 || room.routingMessageIds.length > 0}
                 <Button
                   type="button"
                   variant="secondary"
@@ -944,6 +1177,7 @@
             onarchive={() => void toggleArchive()}
             onadd={(id) => void addMember(id)}
             onremove={removeMember}
+            onparticipation={saveParticipation}
           />
           {@render editDialog()}
         {/if}

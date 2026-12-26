@@ -97,8 +97,11 @@ export function createWorkspaceRoomState(
   let activeAgentIds: Set<string> | undefined
   let blockedReadSeq = 0
   let drafts = $state<Record<string, string>>({})
+  // Kept here because the room view is recreated whenever another room is opened.
+  const participationSaves = new Map<string, Map<string, Promise<void>>>()
   let mentionMap = $state<Record<string, string[]>>({})
-  let lostRecipients = $state<Record<string, string[]>>({})
+  // What the operator last chose; members that became unavailable are removed from mentionMap only.
+  let chosenMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
   let pendingSends = $state<Record<string, PendingSend | undefined>>({})
 
@@ -142,13 +145,12 @@ export function createWorkspaceRoomState(
     const next = selected.filter((agentId) => valid.has(agentId))
     if (next.length !== selected.length) {
       mentionMap = { ...mentionMap, [workspaceId]: next }
-      if (next.length === 0) setLostRecipients(workspaceId, selected)
     }
   }
 
-  function setLostRecipients(id: string, agentIds: string[]): void {
-    if ((lostRecipients[id]?.length ?? 0) === 0 && agentIds.length === 0) return
-    lostRecipients = { ...lostRecipients, [id]: agentIds }
+  function chooseMentions(id: string, agentIds: string[]): void {
+    mentionMap = { ...mentionMap, [id]: agentIds }
+    chosenMap = { ...chosenMap, [id]: agentIds }
   }
 
   function setAgentRegistry(agentIds: readonly string[]): void {
@@ -208,7 +210,13 @@ export function createWorkspaceRoomState(
           messageIds.has(turn.messageId) &&
           !snapshotMessageIds.has(turn.messageId) &&
           !snapshotTurnIds.has(turn.turnId) &&
-          (turn.state === 'completed' || turn.state === 'failed' || turn.state === 'cancelled'),
+          (turn.state === 'completed' || turn.state === 'failed' || turn.state === 'cancelled') &&
+          !nextMessages.some(
+            (message) =>
+              message.actor.kind === 'agent' &&
+              message.actor.agentId === turn.agentId &&
+              message.replyToMessageId === turn.messageId,
+          ),
       )
       if (workspace === undefined || event.workspace.revision >= workspace.revision) {
         syncMembership(event.workspace)
@@ -419,33 +427,51 @@ export function createWorkspaceRoomState(
     get membershipEpoch() {
       return membershipEpoch
     },
+    participationSaves(id: string): Promise<void>[] {
+      return [...(participationSaves.get(id)?.values() ?? [])]
+    },
+    queueParticipationSave(id: string, agentId: string, save: () => Promise<void>): Promise<void> {
+      const saves = participationSaves.get(id) ?? new Map<string, Promise<void>>()
+      participationSaves.set(id, saves)
+      const task = (saves.get(agentId) ?? Promise.resolve()).catch(() => undefined).then(save)
+      saves.set(agentId, task)
+      const settle = () => {
+        if (saves.get(agentId) === task) saves.delete(agentId)
+        if (saves.size === 0 && participationSaves.get(id) === saves) participationSaves.delete(id)
+      }
+      void task.then(settle, settle)
+      return task
+    },
     draft(id: string | undefined): string {
       return id === undefined ? '' : (drafts[id] ?? '')
     },
     setDraft(id: string, value: string): void {
       drafts = { ...drafts, [id]: value }
-      if (value === '') setLostRecipients(id, [])
+      if (value === '') chosenMap = { ...chosenMap, [id]: mentionMap[id] ?? [] }
     },
     mentions(id: string | undefined): string[] {
       return id === undefined ? [] : (mentionMap[id] ?? [])
     },
     setMentions(id: string, agentIds: string[]): void {
-      mentionMap = { ...mentionMap, [id]: agentIds }
-      setLostRecipients(id, [])
+      chooseMentions(id, agentIds)
     },
     toggleMention(id: string, agentId: string): void {
       const current = mentionMap[id] ?? []
-      mentionMap = {
-        ...mentionMap,
-        [id]: current.includes(agentId)
+      chooseMentions(
+        id,
+        current.includes(agentId)
           ? current.filter((item) => item !== agentId)
           : [...current, agentId],
-      }
-      setLostRecipients(id, [])
+      )
     },
     /** Chosen recipients that became unavailable; the operator has to choose again. */
     lostRecipients(id: string | undefined): string[] {
-      return id === undefined ? [] : (lostRecipients[id] ?? [])
+      if (id === undefined || (mentionMap[id]?.length ?? 0) > 0) return []
+      return chosenMap[id] ?? []
+    },
+    /** Recipients as the operator chose them, including any that became unavailable since. */
+    chosenRecipients(id: string | undefined): string[] {
+      return id === undefined ? [] : (chosenMap[id] ?? [])
     },
     replyTarget(id: string | undefined): WorkspaceMessageView | undefined {
       return id === undefined ? undefined : replyTargets[id]

@@ -9,9 +9,18 @@
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
   import * as Item from '#shared/ui/item/index.js'
+  import * as Select from '#shared/ui/select/index.js'
   import { singleMemberReplacementNeeded } from '../model/member-selection.js'
   import type { AgentSummary, WorkspaceMemberView, WorkspaceView } from '@kodama/agents/protocol'
   import type { Snippet } from 'svelte'
+
+  type Participation = WorkspaceMemberView['participation']
+  const styles = [
+    { value: 'proactive', label: '積極的', hint: '関連する話題に積極的に参加します' },
+    { value: 'normal', label: '通常', hint: '話題に応じて参加します' },
+    { value: 'quiet', label: '控えめ', hint: '専門に近い話題を中心に参加します' },
+    { value: 'mentioned', label: '指名時のみ', hint: '指名・全員宛て・返信のときだけ参加します' },
+  ] as const satisfies readonly { value: Participation; label: string; hint: string }[]
 
   let {
     workspace,
@@ -23,6 +32,7 @@
     onarchive,
     onadd,
     onremove,
+    onparticipation,
   }: {
     workspace: WorkspaceView
     agents: readonly AgentSummary[]
@@ -33,8 +43,10 @@
     onarchive: () => void
     onadd: (agentId: string) => void
     onremove: (agentId: string) => void
+    onparticipation: (agentId: string, participation: Participation) => void
   } = $props()
 
+  const panelId = $props.id()
   const archived = $derived(workspace.status === 'archived')
   const replace = $derived(singleMemberReplacementNeeded(workspace.members, agents))
   const candidates = $derived(
@@ -78,7 +90,35 @@
           </button>
         {/if}
       </Item.Title>
-      {#if joined && member.status !== 'active'}
+      {#if joined && 'participation' in member && member.status === 'active' && !archived}
+        {const hint = $derived(styles.find((style) => style.value === member.participation)?.hint)}
+        <Select.Root
+          size="sm"
+          class="-ms-2 self-start text-muted-foreground [&>select]:h-7 [&>select]:border-transparent [&>select]:bg-transparent [&>select]:text-xs [&>select]:picker:w-[min(18rem,90vw)] [&>select:hover]:bg-accent"
+          aria-label={`${member.displayName} の参加スタイル`}
+          aria-describedby={`${panelId}-${member.agentId}`}
+          value={member.participation}
+          disabled={saving}
+          onchange={(event) => {
+            const selected = styles.find((style) => style.value === event.currentTarget.value)
+            if (selected) onparticipation(member.agentId, selected.value)
+          }}
+        >
+          {#each styles as style (style.value)}
+            <Select.Item
+              value={style.value}
+              data-hint={style.hint}
+              aria-label={`${style.label}：${style.hint}`}
+              class="flex-wrap gap-y-0.5 after:order-2 after:w-full after:text-xs/5 after:font-normal after:whitespace-normal after:text-muted-foreground after:content-[attr(data-hint)]"
+            >
+              {style.label}
+            </Select.Item>
+          {/each}
+        </Select.Root>
+        <Item.Description id={`${panelId}-${member.agentId}`} class="base-select:sr-only">
+          {hint}
+        </Item.Description>
+      {:else if joined && member.status !== 'active'}
         <Item.Description>
           {member.status === 'paused' ? '一時停止中' : '利用不可'}
         </Item.Description>

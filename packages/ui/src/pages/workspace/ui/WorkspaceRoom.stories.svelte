@@ -5,6 +5,7 @@
   import {
     changeWorkspaceMembers,
     sendWorkspaceMessage,
+    setWorkspaceMemberParticipation,
     updateWorkspace,
   } from '#testing/workspace-remote.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
@@ -124,6 +125,322 @@
     return room
   }
 
+  const limitAgents = Array.from({ length: 11 }, (_, index) => ({
+    agentId: `019abf00-0000-7000-8000-0000000001${String(index + 20)}`,
+    kind: 'working' as const,
+    displayName: `メンバー${index + 1}`,
+    status: 'active' as const,
+    desiredVersion: 1,
+    appliedVersion: 1,
+    pending: false,
+    createdAt: 1,
+    updatedAt: 1,
+  }))
+
+  function limitRoom() {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    const members = Array.from({ length: 11 }, (_, index) => ({
+      agentId: `019abf00-0000-7000-8000-0000000001${String(index + 20)}`,
+      displayName: `メンバー${index + 1}`,
+      status: 'active' as const,
+      participation: 'normal' as const,
+    }))
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '上限メンバー',
+        status: 'active',
+        members,
+        revision: 1,
+        lastMessageSeq: 0,
+        unreadCount: 0,
+        working: false,
+        createdAt: 1,
+        updatedAt: 1,
+        instructions: '簡潔に返す。',
+      },
+      messages: [],
+      turns: [],
+      readPosition: 0,
+    })
+    return room
+  }
+
+  function participationRoom() {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '研究メンバー',
+        status: 'active',
+        members: [
+          {
+            agentId: researchId,
+            displayName: 'research',
+            status: 'active',
+            participation: 'proactive',
+          },
+          {
+            agentId: reviewerId,
+            displayName: 'reviewer',
+            status: 'active',
+            participation: 'quiet',
+          },
+        ],
+        revision: 4,
+        lastMessageSeq: 4,
+        unreadCount: 0,
+        working: false,
+        createdAt: 1,
+        updatedAt: 2,
+        instructions: '根拠を添えて簡潔に返す。',
+      },
+      messages: [
+        {
+          seq: 1,
+          messageId: 'm1',
+          requestId: 'r1',
+          actor: { kind: 'operator' },
+          content: 'この計画の弱点とレビュー観点を挙げてください。',
+          mentions: [researchId, reviewerId],
+          createdAt: 1,
+        },
+        {
+          seq: 2,
+          messageId: 'm2',
+          requestId: 'r2',
+          actor: { kind: 'agent', agentId: researchId, displayName: 'research' },
+          content: '計測の前提が未定義です。まず評価指標を決める必要があります。',
+          mentions: [],
+          replyToMessageId: 'm1',
+          createdAt: 2,
+        },
+        {
+          seq: 3,
+          messageId: 'm3',
+          requestId: 'r3',
+          actor: { kind: 'operator' },
+          content: '全員で方針を確認してください。',
+          mentions: [],
+          everyone: true,
+          createdAt: 3,
+        },
+        {
+          seq: 4,
+          messageId: 'm4',
+          requestId: 'r4',
+          actor: { kind: 'agent', agentId: reviewerId, displayName: 'reviewer' },
+          content: '評価指標は先に固定し、再現手順も併記しましょう。',
+          mentions: [],
+          replyToMessageId: 'm3',
+          createdAt: 4,
+        },
+      ],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId: researchId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+          resultMessageId: 'm2',
+        },
+        {
+          turnId: 't2',
+          messageId: 'm1',
+          agentId: reviewerId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+        },
+        {
+          turnId: 't3',
+          messageId: 'm3',
+          agentId: reviewerId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 3,
+          resultMessageId: 'm4',
+        },
+      ],
+      readPosition: 4,
+    })
+    return room
+  }
+
+  function composingRoom() {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '研究メンバー',
+        status: 'active',
+        members: [
+          {
+            agentId: researchId,
+            displayName: 'research',
+            status: 'active',
+            participation: 'normal',
+          },
+          {
+            agentId: reviewerId,
+            displayName: 'reviewer',
+            status: 'active',
+            participation: 'normal',
+          },
+        ],
+        revision: 5,
+        lastMessageSeq: 1,
+        unreadCount: 0,
+        working: true,
+        createdAt: 1,
+        updatedAt: 2,
+        instructions: '根拠を添えて簡潔に返す。',
+      },
+      messages: [
+        {
+          seq: 1,
+          messageId: 'm1',
+          requestId: 'r1',
+          actor: { kind: 'operator' },
+          content: 'この計画の弱点を挙げてください。',
+          mentions: [],
+          createdAt: 1,
+        },
+      ],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId: researchId,
+          state: 'running',
+          attempt: 1,
+          createdAt: 1,
+          startedAt: 2,
+        },
+        {
+          turnId: 't2',
+          messageId: 'm1',
+          agentId: reviewerId,
+          state: 'running',
+          attempt: 1,
+          createdAt: 1,
+          startedAt: 2,
+          optional: true,
+        },
+      ],
+      readPosition: 1,
+    })
+    return room
+  }
+
+  function declinedRoom() {
+    const room = createWorkspaceRoomState()
+    room.select(workspaceId)
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: {
+        workspaceId,
+        name: '研究メンバー',
+        status: 'active',
+        members: [
+          {
+            agentId: researchId,
+            displayName: 'research',
+            status: 'active',
+            participation: 'normal',
+          },
+          {
+            agentId: reviewerId,
+            displayName: 'reviewer',
+            status: 'active',
+            participation: 'normal',
+          },
+        ],
+        revision: 7,
+        lastMessageSeq: 3,
+        unreadCount: 0,
+        working: false,
+        createdAt: 1,
+        updatedAt: 2,
+        instructions: '根拠を添えて簡潔に返す。',
+      },
+      messages: [
+        {
+          seq: 1,
+          messageId: 'm1',
+          requestId: 'r1',
+          actor: { kind: 'operator' },
+          content: '全員で方針を確認してください。',
+          mentions: [],
+          everyone: true,
+          createdAt: 1,
+        },
+        {
+          seq: 2,
+          messageId: 'm2',
+          requestId: 'r2',
+          actor: { kind: 'agent', agentId: researchId, displayName: 'research' },
+          content: 'まず評価指標を固定する方針で進めましょう。',
+          mentions: [],
+          replyToMessageId: 'm1',
+          createdAt: 2,
+        },
+        {
+          seq: 3,
+          messageId: 'm3',
+          requestId: 'r3',
+          actor: { kind: 'operator' },
+          content: '追加の調査をお願いします。',
+          mentions: [researchId],
+          createdAt: 3,
+        },
+      ],
+      turns: [
+        {
+          turnId: 't1',
+          messageId: 'm1',
+          agentId: researchId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+          resultMessageId: 'm2',
+        },
+        {
+          turnId: 't2',
+          messageId: 'm1',
+          agentId: reviewerId,
+          state: 'completed',
+          attempt: 1,
+          createdAt: 1,
+          optional: true,
+          declined: true,
+        },
+        {
+          turnId: 't3',
+          messageId: 'm3',
+          agentId: researchId,
+          state: 'cancelled',
+          attempt: 1,
+          createdAt: 3,
+        },
+      ],
+      readPosition: 3,
+    })
+    return room
+  }
+
   const activeRoom = roomFor('active')
   const lostRecipientRoom = roomFor('active')
   const uncertainRoom = roomFor('active')
@@ -133,6 +450,11 @@
   const editRoom = roomFor('active')
   const archivedRoom = roomFor('archived')
 
+  const pausedRecipientRoom = roomFor('active')
+  const participation = participationRoom()
+  const limit = limitRoom()
+  const composing = composingRoom()
+  const declined = declinedRoom()
   function replacePausedMember(agentId: string) {
     const workspace = replacementRoom.workspace
     if (!workspace) throw new Error('Missing workspace')
@@ -164,25 +486,114 @@
 </Story>
 
 <Story
-  name="Single recipient selection"
+  name="Choose recipients without sending"
+  parameters={{ layout: 'fullscreen' }}
   asChild
   play={async ({ canvas }) => {
     const trigger = await canvas.findByRole('button', { name: '宛先を選択' })
+    sendWorkspaceMessage.mockClear()
     await expect(canvas.queryByRole('button', { name: 'research' })).toBeNull()
+    await expect(canvas.queryByRole('button', { name: '全員' })).toBeNull()
+    const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
+    await userEvent.type(composer, '比較{Shift>}{Enter}{/Shift}確認')
     await userEvent.click(trigger)
+    const picker = await canvas.findByRole('group', { name: '宛先' })
+    await waitFor(() => {
+      expect(picker.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        composer.getBoundingClientRect().top,
+      )
+    })
     await userEvent.click(await canvas.findByRole('button', { name: 'research' }))
     await expect(trigger).toHaveTextContent('@research')
-    await expect(canvas.getByRole('textbox', { name: 'メッセージ' })).toHaveFocus()
+    await userEvent.click(canvas.getByRole('button', { name: 'reviewer' }))
+    await expect(trigger).toHaveTextContent('@2人')
+    await userEvent.click(canvas.getByRole('button', { name: '完了' }))
+    await expect(composer).toHaveFocus()
+    await expect(composer).toHaveValue('比較\n確認')
     await userEvent.click(trigger)
-    await userEvent.click(await canvas.findByRole('button', { name: 'reviewer' }))
+    await userEvent.click(await canvas.findByRole('button', { name: '全員' }))
+    await expect(trigger).toHaveTextContent('@全員')
+    await userEvent.click(canvas.getByRole('button', { name: 'reviewer', pressed: false }))
     await expect(trigger).toHaveTextContent('@reviewer')
-    await userEvent.click(trigger)
-    await userEvent.click(await canvas.findByRole('button', { name: 'reviewer', pressed: true }))
+    await userEvent.click(canvas.getByRole('button', { name: 'reviewer', pressed: true }))
     await expect(trigger).toHaveAccessibleName('宛先を選択')
+    await userEvent.keyboard('{Escape}')
+    await expect(sendWorkspaceMessage).not.toHaveBeenCalled()
+  }}
+>
+  <div class="flex h-dvh">
+    <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="ParticipationAndMentions"
+  asChild
+  play={async ({ canvas }) => {
+    const body = within(document.body)
+    const details = canvas.queryByRole('button', { name: 'メンバーと詳細' })
+    if (details) await userEvent.click(details)
+    const select = await body.findByRole('combobox', { name: 'research の参加スタイル' })
+    setWorkspaceMemberParticipation.mockClear()
+    select.focus()
+    await userEvent.selectOptions(select, 'proactive')
+    await userEvent.selectOptions(select, 'quiet')
+    await waitFor(() => expect(select).toHaveValue('quiet'))
+    await expect(select).toHaveAccessibleDescription('専門に近い話題を中心に参加します')
+    await expect(setWorkspaceMemberParticipation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agentId: researchId, participation: 'quiet' }),
+    )
+    expect(document.activeElement).toBe(select)
   }}
 >
   <div class="h-dvh">
-    <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} />
+    <WorkspaceRoom {workspaceId} room={participation} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story name="ComposingAndStop" asChild>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={composing} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story name="DeclinedAndStopped" asChild>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={declined} agents={storyAgents} />
+  </div>
+</Story>
+<Story
+  name="MentionLimit"
+  parameters={{ layout: 'fullscreen' }}
+  asChild
+  play={async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: '宛先を選択' }))
+    const screen = within(await canvas.findByRole('group', { name: '宛先' }))
+    const option = (name: string) => screen.getByRole('button', { name })
+    for (let index = 1; index <= 10; index++) {
+      const target = option(`メンバー${index}`)
+      await userEvent.click(target)
+      await waitFor(() => expect(target.getAttribute('aria-pressed')).toBe('true'))
+    }
+    const hint = screen.getByText(/選択できる宛先は最大10人/)
+    await waitFor(() => expect(hint).toBeVisible())
+    expect(hint.closest('.overflow-x-auto')).toBeNull()
+    const hintBox = hint.getBoundingClientRect()
+    expect(hintBox.left).toBeGreaterThanOrEqual(0)
+    expect(hintBox.right).toBeLessThanOrEqual(window.innerWidth)
+    const eleventh = option('メンバー11')
+    expect(eleventh.hasAttribute('disabled')).toBe(true)
+    expect(eleventh.getAttribute('aria-pressed')).toBe('false')
+    const first = option('メンバー1')
+    await userEvent.click(first)
+    await waitFor(() => expect(first.getAttribute('aria-pressed')).toBe('false'))
+    expect(eleventh.hasAttribute('disabled')).toBe(false)
+    await userEvent.click(eleventh)
+    await waitFor(() => expect(eleventh.getAttribute('aria-pressed')).toBe('true'))
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={limit} agents={limitAgents} />
   </div>
 </Story>
 
@@ -256,16 +667,19 @@
   name="Retry a prompted send with an explicit recipient"
   asChild
   play={async ({ canvas }) => {
-    sendWorkspaceMessage.mockClear().mockRejectedValueOnce(new Error('Failed to fetch'))
+    sendWorkspaceMessage
+      .mockClear()
+      .mockRejectedValueOnce(refusal('workspace_member_selection_required: no eligible recipients'))
+      .mockRejectedValueOnce(new Error('Failed to fetch'))
     const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
     await userEvent.type(composer, '確認{Enter}')
     await userEvent.click(await canvas.findByRole('button', { name: /reviewer\s*に送信/ }))
-    await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(2))
     await userEvent.click(canvas.getByRole('button', { name: '宛先を選択' }))
     await userEvent.click(await canvas.findByRole('button', { name: 'reviewer' }))
     await userEvent.type(composer, '{Enter}')
-    await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(2))
-    await expect(sendWorkspaceMessage.mock.calls[1]).toEqual(sendWorkspaceMessage.mock.calls[0])
+    await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(3))
+    await expect(sendWorkspaceMessage.mock.calls[2]).toEqual(sendWorkspaceMessage.mock.calls[1])
   }}
 >
   <div class="h-dvh">
@@ -294,6 +708,7 @@
         competingRoom.setPendingSend(workspaceId, {
           content: '確認',
           requestId: 'newer',
+          everyone: false,
           mentions: [researchId],
           selection: [researchId],
         })
@@ -326,6 +741,39 @@
         return storyAgents.slice(1)
       }}
     />
+  </div>
+</Story>
+
+<Story
+  name="Send retry after one recipient paused"
+  asChild
+  parameters={{
+    docs: {
+      description: {
+        story: 'A lost response repeats the same request even if one of its recipients paused.',
+      },
+    },
+  }}
+  play={async ({ canvas }) => {
+    const send = sendWorkspaceMessage
+    send.mockClear()
+    send.mockRejectedValueOnce(new Error('Failed to fetch'))
+    send.mockRejectedValueOnce(new Error('Failed to fetch'))
+    await userEvent.click(await canvas.findByRole('button', { name: '宛先を選択' }))
+    await userEvent.click(await canvas.findByRole('button', { name: /^research$/ }))
+    await userEvent.click(await canvas.findByRole('button', { name: /^reviewer$/ }))
+    const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
+    await userEvent.type(composer, '確認{Enter}')
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    pausedRecipientRoom.setAgentRegistry([researchId])
+    await expect(pausedRecipientRoom.mentions(workspaceId)).toEqual([researchId])
+    await userEvent.type(composer, '{Enter}')
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    await expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={pausedRecipientRoom} agents={storyAgents} />
   </div>
 </Story>
 
