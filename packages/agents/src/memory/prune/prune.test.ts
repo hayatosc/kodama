@@ -103,6 +103,43 @@ describe('pruning', () => {
     expect(page.end).toBe(false)
     const throughEntry = page.entries[0]?.id
     if (throughEntry === undefined) throw new Error('Missing archived evidence')
+    const correct = async (observedAt: number) => {
+      const lesson = await applyOperation(
+        db,
+        { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now: 1 },
+        {
+          type: 'write',
+          record: {
+            scope: `agent:${agentId}`,
+            kind: 'instruction',
+            content: `Lesson from a room ${observedAt}`,
+            origin: 'extraction',
+            sourceKind: 'workspace',
+            sourceAgentId: uuidv7(),
+            sourceEntries: { from: 1, to: 1 },
+            observedAt,
+          },
+        },
+      )
+      if (lesson.status !== 'applied') throw new Error('Missing lesson')
+      return stub.applyExtractionOperation(
+        { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now: Date.now() },
+        {
+          type: 'invalidate',
+          id: lesson.recordId,
+          revision: 1,
+          reason: 'Changed',
+          evidence: {
+            scope: `agent:${agentId}`,
+            origin: 'extraction',
+            sourceAgentId: agentId,
+            sourceEntries: { from: throughEntry, to: throughEntry },
+          },
+        },
+      )
+    }
+    expect((await correct(Date.now() + 60_000)).status).toBe('stale')
+    expect((await correct(1)).status).toBe('applied')
     expect(page.entries.some((entry) => entry.id > throughEntry)).toBe(true)
     const bounded = await stub.readEntries({ after: 0, limit: 5, throughEntry })
     expect(bounded).toEqual({
