@@ -1946,19 +1946,7 @@
       <div class="mx-auto h-1 w-9 shrink-0 rounded-full bg-input" aria-hidden="true"></div>
     {/if}
     <div class="flex items-center justify-end px-4 pt-2">
-      <Drawer.Close
-        variant="ghost"
-        size="icon-sm"
-        class="rounded-full"
-        aria-label="閉じる"
-        onclick={() => {
-          if (!desktop.current && workDetailOpen) {
-            void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
-              reset: false,
-            })
-          }
-        }}
-      >
+      <Drawer.Close variant="ghost" size="icon-sm" class="rounded-full" aria-label="閉じる">
         <X aria-hidden="true" strokeWidth={1.75} />
       </Drawer.Close>
     </div>
