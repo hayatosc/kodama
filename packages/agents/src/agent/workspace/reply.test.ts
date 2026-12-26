@@ -726,7 +726,7 @@ describe('workspace short replies', () => {
     expect(bodies[2]).not.toContain('OLDER_MESSAGE_SHOULD_NOT_APPEAR')
   })
 
-  it('keeps a bounded primary excerpt for an optional reply to a long ordinary question', async () => {
+  it('shows both ends of a long question to the selector and a bounded primary excerpt to the contributor', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
     const bodies: string[] = []
@@ -749,6 +749,9 @@ describe('workspace short replies', () => {
       content: question,
     })
     await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    expect(bodies[0]).toContain('LONG_QUESTION_START')
+    expect(bodies[0]).toContain('LONG_QUESTION_END')
+    expect(bodies[0]).not.toContain('q'.repeat(4_000))
     expect(bodies[2]).toContain('LONG_QUESTION_START')
     expect(bodies[2]).toContain('LONG_QUESTION_END')
     expect(bodies[2]).toContain('Primary answer excerpt')
