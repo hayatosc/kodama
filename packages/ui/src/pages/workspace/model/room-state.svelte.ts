@@ -1,0 +1,381 @@
+import type {
+  WorkspaceHistoryPage,
+  WorkspaceMessageView,
+  WorkspaceStreamEvent,
+  WorkspaceSummary,
+  WorkspaceTurnView,
+  WorkspaceView,
+} from '@kodama/agents/protocol'
+
+function oldestContiguousSeq(messages: readonly WorkspaceMessageView[]): number | undefined {
+  let boundary = messages.at(-1)?.seq
+  if (boundary === undefined) return undefined
+  for (let index = messages.length - 2; index >= 0; index--) {
+    const message = messages[index]
+    if (message === undefined || message.seq !== boundary - 1) break
+    boundary = message.seq
+  }
+  return boundary
+}
+
+function upsertMessage(
+  messages: WorkspaceMessageView[],
+  message: WorkspaceMessageView,
+): WorkspaceMessageView[] {
+  const index = messages.findIndex((item) => item.messageId === message.messageId)
+  if (index < 0) return [...messages, message].toSorted((a, b) => a.seq - b.seq)
+  const next = [...messages]
+  next[index] = message
+  return next
+}
+
+const TURN_STATE_RANK = {
+  pending: 0,
+  running: 1,
+  completed: 2,
+  failed: 2,
+  cancelled: 2,
+} as const
+
+function upsertTurn(turns: WorkspaceTurnView[], turn: WorkspaceTurnView): WorkspaceTurnView[] {
+  const index = turns.findIndex((item) => item.turnId === turn.turnId)
+  if (index < 0) return [...turns, turn]
+  const next = [...turns]
+  const previous = next[index]
+  if (previous !== undefined && TURN_STATE_RANK[turn.state] < TURN_STATE_RANK[previous.state]) {
+    return turns
+  }
+  if (
+    previous !== undefined &&
+    TURN_STATE_RANK[previous.state] === TURN_STATE_RANK.failed &&
+    turn.state !== previous.state
+  ) {
+    return turns
+  }
+  if (
+    turn.state === 'running' &&
+    previous?.state === 'running' &&
+    (previous.partialText?.length ?? 0) > (turn.partialText?.length ?? 0)
+  ) {
+    next[index] = { ...turn, partialText: previous.partialText }
+    return next
+  }
+  next[index] =
+    turn.state === 'running' && turn.partialText === undefined && previous !== undefined
+      ? { ...turn, partialText: previous.partialText }
+      : turn
+  return next
+}
+
+export type WorkspaceRemote = {
+  markWorkspaceRead: (input: { workspaceId: string; lastReadSeq: number }) => Promise<unknown>
+  workspaceHistory: (input: { workspaceId: string; before?: number; limit?: number }) => {
+    refresh: () => Promise<unknown>
+    current: WorkspaceHistoryPage | undefined
+  }
+}
+
+export function createWorkspaceRoomState(
+  loadRemote: () => Promise<WorkspaceRemote> = () => import('../api/workspace.remote.js'),
+) {
+  let workspaceId = $state<string>()
+  let workspace = $state<WorkspaceView>()
+  let messages = $state<WorkspaceMessageView[]>([])
+  let turns = $state<WorkspaceTurnView[]>([])
+  let readPosition = $state(0)
+  let loaded = $state(false)
+  let loadError = $state<string>()
+  let loadingOlder = $state(false)
+  let membershipEpoch = $state(0)
+  let confirmedReadPosition = 0
+  let historyGeneration = 0
+  let activeAgentIds: Set<string> | undefined
+  let drafts = $state<Record<string, string>>({})
+  let mentionMap = $state<Record<string, string[]>>({})
+  let lostRecipients = $state<Record<string, string[]>>({})
+  let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
+
+  function select(id: string | undefined): void {
+    if (id === workspaceId) return
+    workspaceId = id
+    workspace = undefined
+    messages = []
+    turns = []
+    readPosition = 0
+    loaded = false
+    loadError = undefined
+    membershipEpoch = 0
+    confirmedReadPosition = 0
+    historyGeneration += 1
+    loadingOlder = false
+  }
+
+  function membershipSignature(members: readonly { agentId: string }[] | undefined): string {
+    return (members ?? []).map((member) => member.agentId).join('\u0000')
+  }
+
+  function pruneMentions(members: readonly { agentId: string; status: string }[]): void {
+    if (workspaceId === undefined) return
+    const selected = mentionMap[workspaceId]
+    if (selected === undefined) return
+    const valid = new Set(
+      members
+        .filter((member) =>
+          activeAgentIds === undefined
+            ? member.status === 'active'
+            : activeAgentIds.has(member.agentId),
+        )
+        .map((member) => member.agentId),
+    )
+    const next = selected.filter((agentId) => valid.has(agentId))
+    if (next.length !== selected.length) {
+      mentionMap = { ...mentionMap, [workspaceId]: next }
+      if (next.length === 0) setLostRecipients(workspaceId, selected)
+    }
+  }
+
+  function setLostRecipients(id: string, agentIds: string[]): void {
+    if ((lostRecipients[id]?.length ?? 0) === 0 && agentIds.length === 0) return
+    lostRecipients = { ...lostRecipients, [id]: agentIds }
+  }
+
+  function setAgentRegistry(agentIds: readonly string[]): void {
+    activeAgentIds = new Set(agentIds)
+    if (workspace !== undefined) pruneMentions(workspace.members)
+  }
+
+  function syncMembership(next: { members: readonly { agentId: string; status: string }[] }): void {
+    if (workspace === undefined) return
+    if (membershipSignature(workspace.members) !== membershipSignature(next.members)) {
+      membershipEpoch += 1
+    }
+  }
+
+  function setWorkspace(view: WorkspaceView): void {
+    if (view.workspaceId !== workspaceId) return
+    if (workspace !== undefined && view.revision < workspace.revision) return
+    syncMembership(view)
+    workspace = view
+    pruneMentions(view.members)
+    if (!loaded) loaded = true
+  }
+
+  function applySummary(summary: WorkspaceSummary & { instructions?: string }): void {
+    if (workspace === undefined || summary.workspaceId !== workspace.workspaceId) return
+    if (summary.revision < workspace.revision) return
+    syncMembership(summary)
+    workspace = { ...workspace, ...summary }
+    pruneMentions(summary.members)
+  }
+
+  function applyEvent(event: WorkspaceStreamEvent): void {
+    if (event.type === 'list' || event.type === 'summary') {
+      if (event.type === 'summary') applySummary(event.workspace)
+      return
+    }
+    if (event.workspaceId !== workspaceId) return
+    if (event.type === 'snapshot') {
+      const snapshotMessages = event.messages
+      const snapshotMin = snapshotMessages[0]?.seq
+      const merged = [...messages, ...snapshotMessages]
+      const byId = new Map(merged.map((message) => [message.messageId, message]))
+      let nextMessages = [...byId.values()].toSorted((a, b) => a.seq - b.seq)
+      const hasGap = nextMessages.some((message, index) => {
+        const previous = nextMessages[index - 1]
+        return index > 0 && previous !== undefined && previous.seq + 1 !== message.seq
+      })
+      if (hasGap && snapshotMin !== undefined) {
+        nextMessages = nextMessages.filter((message) => message.seq >= snapshotMin)
+      }
+      const messageIds = new Set(nextMessages.map((message) => message.messageId))
+      const snapshotMessageIds = new Set(snapshotMessages.map((message) => message.messageId))
+      const snapshotTurnIds = new Set(event.turns.map((turn) => turn.turnId))
+      const retained = turns.filter(
+        (turn) =>
+          messageIds.has(turn.messageId) &&
+          !snapshotMessageIds.has(turn.messageId) &&
+          !snapshotTurnIds.has(turn.turnId) &&
+          (turn.state === 'completed' || turn.state === 'failed' || turn.state === 'cancelled'),
+      )
+      if (workspace === undefined || event.workspace.revision >= workspace.revision) {
+        syncMembership(event.workspace)
+        workspace = event.workspace
+        pruneMentions(event.workspace.members)
+      }
+      messages = nextMessages
+      turns = [...retained, ...event.turns.filter((turn) => messageIds.has(turn.messageId))]
+      readPosition = event.readPosition
+      confirmedReadPosition = event.readPosition
+      loaded = true
+      loadError = undefined
+      return
+    }
+    if (event.type === 'message') {
+      messages = upsertMessage(messages, event.message)
+      if (workspace !== undefined && event.message.seq > workspace.lastMessageSeq) {
+        const lastMessageSeq = event.message.seq
+        workspace = {
+          ...workspace,
+          lastMessageSeq,
+          unreadCount: Math.max(0, lastMessageSeq - readPosition),
+        }
+      }
+      return
+    }
+    if (event.type === 'turn') {
+      turns = upsertTurn(turns, event.turn)
+      return
+    }
+    if (event.type === 'turn_delta') {
+      turns = turns.map((turn) =>
+        turn.turnId === event.turnId && turn.state === 'running'
+          ? { ...turn, partialText: `${turn.partialText ?? ''}${event.delta}` }
+          : turn,
+      )
+      return
+    }
+    if (event.type === 'turn_reset') {
+      turns = turns.map((turn) =>
+        turn.turnId === event.turnId ? { ...turn, partialText: undefined } : turn,
+      )
+      return
+    }
+    if (event.type === 'read') {
+      readPosition = event.readPosition
+      confirmedReadPosition = event.readPosition
+      if (workspace !== undefined) {
+        workspace = {
+          ...workspace,
+          unreadCount: Math.max(0, workspace.lastMessageSeq - event.readPosition),
+        }
+      }
+    }
+  }
+
+  async function loadOlder(): Promise<void> {
+    const id = workspaceId
+    if (id === undefined || loadingOlder || messages.length === 0) return
+    const before = oldestContiguousSeq(messages)
+    if (before === undefined || before <= 1) return
+    const generation = ++historyGeneration
+    loadingOlder = true
+    try {
+      const { workspaceHistory } = await loadRemote()
+      const query = workspaceHistory({ workspaceId: id, before, limit: 50 })
+      await query.refresh()
+      const page = query.current
+      if (page === undefined || workspaceId !== id) return
+      const merged = [...page.messages, ...messages]
+      const seen = new Set<string>()
+      messages = merged
+        .filter((message) => {
+          if (seen.has(message.messageId)) return false
+          seen.add(message.messageId)
+          return true
+        })
+        .toSorted((a, b) => a.seq - b.seq)
+      turns = page.turns.reduce((current, turn) => upsertTurn(current, turn), turns)
+    } catch {
+      return
+    } finally {
+      if (historyGeneration === generation) loadingOlder = false
+    }
+  }
+
+  async function markRead(lastSeq: number): Promise<void> {
+    const id = workspaceId
+    if (id === undefined || lastSeq <= readPosition) return
+    readPosition = lastSeq
+    if (workspace !== undefined) {
+      workspace = { ...workspace, unreadCount: Math.max(0, workspace.lastMessageSeq - lastSeq) }
+    }
+    try {
+      const { markWorkspaceRead } = await loadRemote()
+      await markWorkspaceRead({ workspaceId: id, lastReadSeq: lastSeq })
+      if (workspaceId === id) confirmedReadPosition = Math.max(confirmedReadPosition, lastSeq)
+    } catch {
+      if (workspaceId !== id || readPosition !== lastSeq) return
+      readPosition = confirmedReadPosition
+      if (workspace !== undefined) {
+        workspace = {
+          ...workspace,
+          unreadCount: Math.max(0, workspace.lastMessageSeq - confirmedReadPosition),
+        }
+      }
+    }
+  }
+
+  return {
+    select,
+    setAgentRegistry,
+    setWorkspace,
+    applyEvent,
+    markRead,
+    loadOlder,
+    get workspaceId() {
+      return workspaceId
+    },
+    get workspace() {
+      return workspace
+    },
+    get messages() {
+      return messages
+    },
+    get turns() {
+      return turns
+    },
+    get readPosition() {
+      return readPosition
+    },
+    get loaded() {
+      return loaded
+    },
+    get loadError() {
+      return loadError
+    },
+    get loadingOlder() {
+      return loadingOlder
+    },
+    get hasOlder() {
+      const before = oldestContiguousSeq(messages)
+      return before !== undefined && before > 1
+    },
+    get membershipEpoch() {
+      return membershipEpoch
+    },
+    draft(id: string | undefined): string {
+      return id === undefined ? '' : (drafts[id] ?? '')
+    },
+    setDraft(id: string, value: string): void {
+      drafts = { ...drafts, [id]: value }
+      if (value === '') setLostRecipients(id, [])
+    },
+    mentions(id: string | undefined): string[] {
+      return id === undefined ? [] : (mentionMap[id] ?? [])
+    },
+    setMentions(id: string, agentIds: string[]): void {
+      mentionMap = { ...mentionMap, [id]: agentIds }
+      setLostRecipients(id, [])
+    },
+    toggleMention(id: string, agentId: string): void {
+      const current = mentionMap[id] ?? []
+      mentionMap = {
+        ...mentionMap,
+        [id]: current.includes(agentId)
+          ? current.filter((item) => item !== agentId)
+          : [...current, agentId],
+      }
+      setLostRecipients(id, [])
+    },
+    /** Chosen recipients that became unavailable; the operator has to choose again. */
+    lostRecipients(id: string | undefined): string[] {
+      return id === undefined ? [] : (lostRecipients[id] ?? [])
+    },
+    replyTarget(id: string | undefined): WorkspaceMessageView | undefined {
+      return id === undefined ? undefined : replyTargets[id]
+    },
+    setReplyTarget(id: string, message: WorkspaceMessageView | undefined): void {
+      replyTargets = { ...replyTargets, [id]: message }
+    },
+  }
+}
