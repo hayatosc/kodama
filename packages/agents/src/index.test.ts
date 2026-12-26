@@ -171,6 +171,7 @@ describe('AgentService', () => {
       'uploadArtifact',
       'listArtifacts',
       'downloadArtifact',
+      'previewOffice',
       'deleteArtifact',
       'usage',
       'audit',

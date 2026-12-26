@@ -221,6 +221,11 @@ export const downloadArtifact = command(
   },
 )
 
+export const previewOffice = command(
+  v.object({ agentId: AgentId, artifactId: v.pipe(v.string(), v.uuid()) }),
+  ({ agentId, artifactId }) => attempt(() => service().previewOffice(agentId, artifactId)),
+)
+
 export const uploadAttachment = command(
   v.object({
     agentId: AgentId,

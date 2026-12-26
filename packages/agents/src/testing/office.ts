@@ -71,5 +71,5 @@ export const sampleSlides = () =>
       rId1: ['notesSlide', '../notesSlides/notesSlide1.xml'],
     }),
     'ppt/notesSlides/notesSlide1.xml':
-      '<p:notes><a:p><a:r><a:t>Say hello</a:t></a:r></a:p></p:notes>',
+      '<p:notes><a:p><a:r><a:t>Say hello</a:t></a:r></a:p><a:p><a:fld type="slidenum"><a:t>1</a:t></a:fld></a:p></p:notes>',
   })

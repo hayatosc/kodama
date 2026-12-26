@@ -30,7 +30,11 @@
     UserText,
     type PeerSender,
   } from '#entities/message/index.js'
-  import { ArtifactDialog, type LoadArtifact } from '#features/preview-artifact/index.js'
+  import {
+    ArtifactDialog,
+    type LoadArtifact,
+    type PreviewOffice,
+  } from '#features/preview-artifact/index.js'
   import {
     ApprovalRequest,
     bulkApprovable,
@@ -81,6 +85,7 @@
     agents,
     agentId = '',
     loadArtifact,
+    previewOffice,
     approvals = [],
     decisions = [],
     mcpTools,
@@ -99,6 +104,7 @@
     agents: readonly SidebarAgent[]
     agentId?: string
     loadArtifact?: LoadArtifact
+    previewOffice?: PreviewOffice
     approvals?: readonly DeferredCallView[]
     decisions?: readonly ApprovalDecision[]
     mcpTools?: McpToolDisplayMap
@@ -549,7 +555,7 @@
       {/if}
       {#if loadArtifact}
         {#each cards as file (file.artifactId)}
-          <ArtifactDialog {file} {agentId} load={loadArtifact} />
+          <ArtifactDialog {file} {agentId} load={loadArtifact} {previewOffice} />
         {/each}
       {/if}
       {@render downloads(row.files)}

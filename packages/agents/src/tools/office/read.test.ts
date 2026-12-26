@@ -38,7 +38,7 @@ it('reads sheets by name with dates, gaps, and formulas, but without furigana', 
 
 it('reads slides in the order they are shown, with their notes', async () => {
   expect(await textOf(sampleSlides())).toBe(
-    '[Slide 1]\nFirst & best\n[Notes]\nSay hello\n\n[Slide 2, hidden]\nSecond\n\n',
+    '[Slide 1]\nFirst & best\n[Notes]\nSay hello\n1\n\n[Slide 2, hidden]\nSecond\n\n',
   )
 })
 

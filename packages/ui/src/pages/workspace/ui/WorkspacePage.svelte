@@ -30,6 +30,7 @@
     forgetMemory,
     manageReservation,
     downloadArtifact,
+    previewOffice,
     readNotifications,
     reviseMemory,
     resolveApproval,
@@ -936,6 +937,7 @@
         prose={opening?.prose}
         earlier={reports ? undefined : earlier}
         loadArtifact={downloadArtifact}
+        {previewOffice}
         agents={rows}
         agentId={currentAgentId}
         optimistic={composerState.transcriptOptimistic}

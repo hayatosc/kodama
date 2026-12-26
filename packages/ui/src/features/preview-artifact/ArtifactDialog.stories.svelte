@@ -71,6 +71,83 @@
     await expect([png.width, png.height]).toEqual([2048, 1536])
   }}
 />
+<Story
+  name="Workbook"
+  args={{
+    agentId,
+    file: { ...file, filename: '経費まとめ.xlsx', mediaType: 'application/octet-stream' },
+    load: async () => new Uint8Array([1]),
+    previewOffice: async () => ({
+      kind: 'workbook',
+      complete: true,
+      sections: [
+        {
+          title: '経費明細',
+          hidden: false,
+          rows: [
+            ['日付', '担当', '項目', '金額'],
+            ['2026-12-01', '佐藤', '交通費', '1240'],
+            ['2026-12-03', '鈴木', '会議費', '5800'],
+          ],
+        },
+        {
+          title: '担当別集計',
+          hidden: true,
+          rows: [
+            ['担当', '合計（円）'],
+            ['佐藤', '=SUMIF(経費明細!B$2:B$7,A2,経費明細!D$2:D$7)'],
+          ],
+        },
+      ],
+    }),
+  }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
+    const dialog = within(await canvas.findByRole('dialog'))
+    await expect(await dialog.findByRole('table', { name: '経費明細' })).toHaveTextContent('会議費')
+    await expect(dialog.getByRole('heading', { name: /担当別集計/ })).toHaveTextContent('非表示')
+    await expect(dialog.getByRole('button', { name: 'ダウンロード' })).toBeVisible()
+  }}
+/>
+<Story
+  name="Slides"
+  args={{
+    agentId,
+    file: { ...file, filename: '年末年始休業.pptx', mediaType: 'application/octet-stream' },
+    load: async () => new Uint8Array([1]),
+    previewOffice: async () => ({
+      kind: 'slides',
+      complete: true,
+      sections: [
+        { title: '1', hidden: false, blocks: ['年末年始休業のお知らせ'], notes: '冒頭で挨拶' },
+        { title: '2', hidden: false, blocks: ['再開日と対応について\n1月6日（水）'] },
+      ],
+    }),
+  }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
+    const dialog = within(await canvas.findByRole('dialog'))
+    await expect(await dialog.findByRole('heading', { name: 'スライド 2' })).toBeVisible()
+    await expect(dialog.getByText(/冒頭で挨拶/)).toBeVisible()
+  }}
+/>
+<Story
+  name="Unreadable Office file"
+  args={{
+    agentId,
+    file: { ...file, filename: '保護された資料.docx', mediaType: 'application/octet-stream' },
+    load: async () => new Uint8Array([1]),
+    previewOffice: async () => null,
+  }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
+    const dialog = within(await canvas.findByRole('dialog'))
+    await expect(await dialog.findByText('このファイルの中身は表示できません')).toBeVisible()
+  }}
+/>
 <Story name="Unavailable" args={{ agentId, file, load: async () => null }} />
 <Story name="Expired" args={{ agentId, file: { ...file, expiresAt: 1 }, load: async () => null }} />
 <Story

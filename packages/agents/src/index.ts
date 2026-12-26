@@ -1,6 +1,13 @@
 import * as v from 'valibot'
 import { safeFailure } from './lib/errors.ts'
-import { DAILY_MAINTENANCE_CRON, type ArtifactMetadata, type ArtifactUpload } from './contracts.ts'
+import {
+  DAILY_MAINTENANCE_CRON,
+  type ArtifactMetadata,
+  type ArtifactUpload,
+  type OfficePreview,
+} from './contracts.ts'
+import { previewOffice } from './tools/office/preview.ts'
+import { createOfficeReader } from './tools/office/read.ts'
 import { listMcpToolNames } from './mcp/registration/catalog.repository.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
@@ -658,6 +665,11 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     using result = await (await this.#agent(agentId, 'read')).downloadArtifact(artifactId)
     const { filename, mediaType, size, createdAt, expiresAt, bytes } = result
     return { artifactId, filename, mediaType, size, createdAt, expiresAt, bytes }
+  }
+
+  async previewOffice(agentId: string, artifactId: string): Promise<OfficePreview | null> {
+    const { bytes } = await this.downloadArtifact(agentId, artifactId)
+    return previewOffice(bytes, createOfficeReader(this.env.CODE_LOADER, agentId))
   }
 
   async deleteArtifact(agentId: string, artifactId: string): Promise<void> {

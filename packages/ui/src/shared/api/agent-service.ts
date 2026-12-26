@@ -35,6 +35,7 @@ import type {
   HistoryPage,
   HistoryQuery,
   NotificationQuery,
+  OfficePreview,
   ResolveDeferredCallRequest,
   ResolveDeferredCallResponse,
   ScheduledTaskPage,
@@ -65,6 +66,7 @@ export interface AgentServiceRpc {
     agentId: string,
     artifactId: string,
   ): Promise<ArtifactMetadata & { bytes: Uint8Array }>
+  previewOffice(agentId: string, artifactId: string): Promise<OfficePreview | null>
   sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse>
   sendAttachedMessage(
     agentId: string,

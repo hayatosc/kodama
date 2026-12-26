@@ -1,0 +1,62 @@
+<script lang="ts">
+  import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
+  import { cn } from '#shared/lib/utils.js'
+  import PreviewTable from './PreviewTable.svelte'
+  import type { OfficePreview } from '@kodama/agents/protocol'
+
+  let { content }: { content: OfficePreview } = $props()
+  const wide = $derived(content.kind === 'workbook')
+  const formulas = $derived(
+    content.sections.some(({ rows }) => rows?.flat().some((cell) => cell.startsWith('='))),
+  )
+  const empty = $derived(
+    content.sections.every(({ rows, blocks }) => !rows?.length && !blocks?.length),
+  )
+</script>
+
+<div {@attach focusableWhileScrolling} class="min-h-0 flex-1 overflow-auto p-5 md:p-8">
+  <div class={cn('flex flex-col gap-8', !wide && 'mx-auto max-w-3xl')}>
+    <p class="text-sm text-muted-foreground">
+      {content.complete
+        ? '文字と表だけを表示しています。見た目はダウンロードして確認できます。'
+        : '先頭の部分の文字と表だけを表示しています。続きはダウンロードして確認できます。'}
+      {#if formulas}「=」で始まる計算式の結果は、Excelなどで開くと表示されます。{/if}
+    </p>
+    {#if empty}
+      <p role="status">表示できる文字がありません</p>
+    {/if}
+    {#each content.sections as { title, hidden, rows, blocks = [], notes }, i (i)}
+      <section
+        class={cn('flex flex-col gap-3', content.kind === 'slides' && 'rounded-xl border p-5')}
+      >
+        {#if title}
+          <h3 class="font-semibold">
+            {content.kind === 'slides' ? `スライド ${title}` : title}
+            {#if hidden}
+              <span class="text-sm font-normal text-muted-foreground">（非表示）</span>
+            {/if}
+          </h3>
+        {/if}
+        {#if rows?.length}
+          <PreviewTable {rows} label={title} />
+        {:else if rows}
+          <p class="text-sm text-muted-foreground">空のシート</p>
+        {/if}
+        {#each blocks as block, j (j)}
+          {#if typeof block === 'string'}
+            <p class="leading-relaxed wrap-anywhere whitespace-pre-wrap">{block}</p>
+          {:else}
+            <div {@attach focusableWhileScrolling} class="overflow-x-auto">
+              <PreviewTable rows={block} />
+            </div>
+          {/if}
+        {/each}
+        {#if notes}
+          <p class="border-t pt-3 text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+            ノート：{notes}
+          </p>
+        {/if}
+      </section>
+    {/each}
+  </div>
+</div>

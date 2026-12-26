@@ -18,12 +18,23 @@
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
   import { displayImage, svgAsPng } from './image.js'
+  import OfficeDocument from './OfficeDocument.svelte'
+  import PreviewTable from './PreviewTable.svelte'
   import { decodeText } from './text.js'
-  import type { LoadArtifact } from './index.js'
+  import type { LoadArtifact, PreviewOffice } from './index.js'
   import type { ArtifactMetadata } from '@kodama/agents/protocol'
 
-  let { file, agentId, load }: { file: ArtifactMetadata; agentId: string; load: LoadArtifact } =
-    $props()
+  let {
+    file,
+    agentId,
+    load,
+    previewOffice,
+  }: {
+    file: ArtifactMetadata
+    agentId: string
+    load: LoadArtifact
+    previewOffice?: PreviewOffice
+  } = $props()
   const NOTICE_DAYS = 7
   let open = $state(false)
   let expanded = $state(false)
@@ -33,8 +44,13 @@
   let error = $state('')
   let unavailable = $state(false)
   let request = $state.raw<Promise<Uint8Array | null>>()
+  let officeRequest = $state.raw<ReturnType<PreviewOffice>>()
   const format = $derived(artifactFormat(file))
-  const limit = $derived(previewLimit(format))
+  const office = $derived(
+    previewOffice !== undefined && /\.(?:docx|xlsx|pptx)$/i.test(file.filename),
+  )
+  const previewable = $derived(format !== undefined || office)
+  const limit = $derived(office ? previewLimit('PDF') : previewLimit(format))
   const oversized = $derived(file.size > limit)
   let thumbnail = $state<string>()
   let imageRequest: Promise<Uint8Array | null> | undefined
@@ -107,7 +123,7 @@
       : unavailable
         ? 'ファイルを利用できません'
         : error ||
-          (oversized && format
+          (oversized && previewable
             ? 'プレビューの上限を超えています'
             : daysLeft <= NOTICE_DAYS
               ? `あと${daysLeft}日で削除されます`
@@ -127,6 +143,10 @@
     error = ''
     zoom = 1
     request = imageRequest ?? read()
+    if (office) {
+      officeRequest = previewOffice?.({ agentId, artifactId: file.artifactId })
+      officeRequest?.catch(() => undefined)
+    }
     open = true
   }
 
@@ -180,7 +200,7 @@
     {format}
     {notice}
     {downloading}
-    onpreview={format && !expired && !unavailable && !oversized ? preview : undefined}
+    onpreview={previewable && !expired && !unavailable && !oversized ? preview : undefined}
     ondownload={expired || unavailable ? undefined : download}
   />
 </div>
@@ -204,7 +224,7 @@
         <Skeleton class="m-6 flex-1" />
       {:then bytes}
         {const text = $derived(
-          bytes && bytes.length <= limit && !isImage(format) && format !== 'PDF'
+          bytes && bytes.length <= limit && !isImage(format) && format !== 'PDF' && !office
             ? decodeText(bytes)
             : undefined,
         )}
@@ -215,6 +235,21 @@
           <p role="status" class="m-auto">
             {bytes.length === 0 ? 'ファイルの内容がありません' : 'プレビューの上限を超えています'}
           </p>
+        {:else if office}
+          {#await officeRequest}
+            <Skeleton class="m-6 flex-1" />
+          {:then content}
+            {#if content}
+              <OfficeDocument {content} />
+            {:else}
+              <p role="status" class="m-auto">このファイルの中身は表示できません</p>
+            {/if}
+          {:catch}
+            <div class="m-auto text-center">
+              <p role="alert" class="mb-3">プレビューを読み込めませんでした</p>
+              <Button variant="secondary" onclick={preview}>再試行</Button>
+            </div>
+          {/await}
         {:else if format === 'PDF'}
           {#await import('./PdfPreview.svelte')}
             <Skeleton class="m-6 flex-1" />
@@ -254,27 +289,7 @@
               {#if data.truncated}
                 <p class="p-3 text-sm">先頭の{data.rows.length}行・最大50列を表示しています</p>
               {/if}
-              <table
-                class="w-full border-collapse text-start text-sm tabular-nums"
-                aria-label={file.filename}
-              >
-                <tbody>
-                  {#each data.rows as row, i (i)}
-                    <tr class="even:bg-muted/40">
-                      {#each row as cell, j (j)}
-                        <td
-                          class={cn(
-                            'max-w-96 min-w-24 border px-3 py-2 wrap-anywhere whitespace-pre-wrap',
-                            i === 0 && 'sticky top-0 bg-muted font-semibold',
-                          )}
-                        >
-                          {cell}
-                        </td>
-                      {/each}
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
+              <PreviewTable rows={data.rows} label={file.filename} />
             </div>
           {:catch}
             <p role="alert" class="m-auto">CSVを表示できませんでした</p>

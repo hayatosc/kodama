@@ -22,6 +22,20 @@ export interface CompletionNotice extends CompletionReference {
   deliverAfter?: number
 }
 
+export interface OfficePreviewSection {
+  title?: string
+  hidden?: boolean
+  rows?: string[][]
+  blocks?: (string | string[][])[]
+  notes?: string
+}
+
+export interface OfficePreview {
+  kind: 'document' | 'workbook' | 'slides'
+  complete: boolean
+  sections: OfficePreviewSection[]
+}
+
 export interface ArtifactMetadata {
   artifactId: string
   filename: string
