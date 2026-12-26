@@ -2,7 +2,10 @@
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { Button } from '#shared/ui/button/index.js'
+  import { Checkbox } from '#shared/ui/checkbox/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
+  import * as Field from '#shared/ui/field/index.js'
+  import { Input } from '#shared/ui/input/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import { createWorkspace } from '../api/workspace.remote.js'
@@ -88,19 +91,18 @@
         void submit()
       }}
     >
-      <label class="flex flex-col gap-1.5 text-sm font-semibold">
-        名前
-        <input
-          class="h-9 rounded-lg border bg-background px-3 text-sm"
+      <Field.Root>
+        <Field.Label>名前</Field.Label>
+        <Input
           bind:value={name}
           disabled={saving}
           maxlength={100}
           placeholder="例: 研究メンバー"
           required
         />
-      </label>
-      <label class="flex flex-col gap-1.5 text-sm font-semibold">
-        指示（任意）
+      </Field.Root>
+      <Field.Root>
+        <Field.Label>指示（任意）</Field.Label>
         <Textarea
           bind:value={instructions}
           disabled={saving}
@@ -109,7 +111,7 @@
           placeholder="この Workspace で守る指示"
           class="min-h-20"
         />
-      </label>
+      </Field.Root>
       <fieldset class="flex flex-col gap-1.5">
         <legend class="text-sm font-semibold">メンバー</legend>
         <div class="flex max-h-56 flex-col gap-1 overflow-y-auto rounded-lg border p-1.5">
@@ -124,8 +126,7 @@
             <label
               class="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent"
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 disabled={saving}
                 checked={activeSelected.includes(agent.agentId)}
                 onchange={() => toggle(agent.agentId)}

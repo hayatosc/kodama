@@ -1,3 +1,4 @@
+import type { PendingSend } from './member-selection.js'
 import type {
   WorkspaceHistoryPage,
   WorkspaceMessageView,
@@ -97,13 +98,7 @@ export function createWorkspaceRoomState(
   let mentionMap = $state<Record<string, string[]>>({})
   let lostRecipients = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
-  let pendingSends = $state<
-    Record<
-      string,
-      | { requestId: string; content: string; mentions: string[]; replyToMessageId?: string }
-      | undefined
-    >
-  >({})
+  let pendingSends = $state<Record<string, PendingSend | undefined>>({})
 
   function select(id: string | undefined): void {
     if (id === workspaceId) return
@@ -416,10 +411,7 @@ export function createWorkspaceRoomState(
     pendingSend(id: string | undefined) {
       return id === undefined ? undefined : pendingSends[id]
     },
-    setPendingSend(
-      id: string,
-      value: { requestId: string; content: string; mentions: string[]; replyToMessageId?: string },
-    ): void {
+    setPendingSend(id: string, value: PendingSend): void {
       pendingSends = { ...pendingSends, [id]: value }
     },
     clearPendingSend(id: string, requestId: string): void {

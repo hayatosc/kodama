@@ -1037,6 +1037,7 @@ describe('workspace room state', () => {
       requestId: 'request-1',
       content: 'Hello',
       mentions: [],
+      selection: [],
     })
     room.select('019abf00-0000-7000-8000-000000000099')
     room.select(workspaceId)

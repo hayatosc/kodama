@@ -30,6 +30,7 @@ export function resolveRoomRecipients(
   replyAgentId: string | undefined,
   agents: readonly AgentSummary[],
   members: readonly WorkspaceMemberView[],
+  choiceRequired = false,
 ): RoomRecipients {
   if (explicitMentions.length > 0) {
     if (explicitMentions.some((agentId) => !memberActive(agentId, agents, members))) {
@@ -37,15 +38,52 @@ export function resolveRoomRecipients(
     }
     return { kind: 'send', mentions: [...explicitMentions] }
   }
+  const eligible = members.filter((member) => memberActive(member.agentId, agents, members))
+  if (choiceRequired && eligible.length > 0) return { kind: 'picker' }
   if (replyAgentId !== undefined) {
     if (!memberActive(replyAgentId, agents, members)) {
       return { kind: 'unavailable', reason: 'reply' }
     }
     return { kind: 'send', mentions: [replyAgentId] }
   }
-  const eligible = members.filter((member) => memberActive(member.agentId, agents, members))
   if (eligible.length > 1) return { kind: 'picker' }
   const sole = eligible[0]
   if (sole === undefined) return { kind: 'unavailable', reason: 'none' }
   return { kind: 'send', mentions: [sole.agentId] }
+}
+
+export interface PendingSend {
+  requestId: string
+  content: string
+  /** Recipients the request was sent to. */
+  mentions: string[]
+  /** Recipient chosen in the composer; empty when it was inferred or picked in the prompt. */
+  selection: string[]
+  replyToMessageId?: string
+}
+
+/**
+ * Whether an attempt repeats a send whose outcome is unknown. The same request must then go out
+ * again, even if members changed since, or the message could be posted twice.
+ */
+export function repeatsPendingSend(
+  pending: PendingSend,
+  attempt: {
+    content: string
+    selection: readonly string[]
+    picked: string | undefined
+    replyToMessageId: string | undefined
+  },
+): boolean {
+  if (
+    pending.content !== attempt.content ||
+    pending.replyToMessageId !== attempt.replyToMessageId
+  ) {
+    return false
+  }
+  const [sent, wanted] =
+    attempt.picked === undefined
+      ? [pending.selection, attempt.selection]
+      : [pending.mentions, [attempt.picked]]
+  return sent.length === wanted.length && sent.every((id, index) => id === wanted[index])
 }
