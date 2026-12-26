@@ -585,13 +585,21 @@ export class WorkObject extends Agent {
 
   async retryWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
     const work = await this.#memberWork(workId)
+    const existingOp = await getWorkOperation(this.#call().db, workId, request.requestId)
+    const preparedContent =
+      existingOp === undefined &&
+      (work.status === 'failed' || work.status === 'running') &&
+      work.reportState !== 'pending' &&
+      work.reportState !== 'retryable'
+        ? await this.#workPromptContent(work, true)
+        : undefined
     return this.#operate(
       work.workId,
       request.requestId,
       'retry',
       request,
       `retry-${request.requestId}`,
-      (recovering) => this.#retryWorkInner(workId, request, recovering),
+      (recovering) => this.#retryWorkInner(workId, request, recovering, preparedContent),
     )
   }
 
@@ -821,6 +829,7 @@ export class WorkObject extends Agent {
     workId: string,
     request: WorkControlRequest,
     recovering = false,
+    preparedContent?: string,
   ): Promise<WorkView> {
     const work = await this.#memberWork(workId)
     if (work.reportState === 'pending' || work.reportState === 'retryable') {
@@ -830,7 +839,7 @@ export class WorkObject extends Agent {
       throw new Error('work_not_failed')
     const requestId = `retry-${request.requestId}`
     const input = {
-      content: await this.#workPromptContent(work, true),
+      content: preparedContent ?? (await this.#workPromptContent(work, true)),
       mode: 'followUp' as const,
       data: { workId: work.workId, workspaceId: work.workspaceId, operation: 'retry' },
     }
