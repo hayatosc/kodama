@@ -3,7 +3,7 @@
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
-  import { tick, untrack } from 'svelte'
+  import { untrack } from 'svelte'
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
@@ -767,23 +767,13 @@
     getCurrentAgentId: () => currentAgentId,
     live,
     beforeSend: async (agentId) => {
-      if (!editors.has(agentId)) {
-        await Promise.all([
-          reads.details(agentId).catch(() => undefined),
-          tools.catch(() => undefined),
-        ])
-        await tick()
-      }
+      const summary = () => summaries.find((agent) => agent.agentId === agentId)
       const editor = editors.get(agentId)
-      if (!editor) return 'unsaved'
-      const shown = editor.base.version
-      const settled = await editor.settle()
-      if (settled !== 'saved') return settled
-      return applies.applied(
-        agentId,
-        shown,
-        summaries.find((agent) => agent.agentId === agentId),
-      )
+      const shown = editor?.base.version ?? summary()?.desiredVersion
+      if (shown === undefined) return 'unsaved'
+      const settled = await editor?.settle()
+      if (settled !== undefined && settled !== 'saved') return settled
+      return applies.applied(agentId, shown, summary())
     },
     onStale: (agentId) => {
       reloads.reload(agentId)
