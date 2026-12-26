@@ -53,6 +53,7 @@ import {
   workspaceTurnViewOf,
   workspaceViewOf,
 } from './views.ts'
+import { rememberTimezone, userTimezone } from '../runtime/user-timezone.ts'
 import type { WorkspaceAgentMap } from './views.ts'
 import type {
   ChangeWorkspaceMembersInput,
@@ -219,6 +220,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           }
         },
       )
+      const timezone = userTimezone(this.ctx.storage)
       const response = await this.env.AGENTS.getByName(started.agentId).workspaceReply({
         workspaceId: state.workspaceId,
         turnId,
@@ -226,6 +228,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         instructions: state.instructions,
         actorKind: trigger.actorKind,
         messages: transcript,
+        ...(timezone === undefined ? {} : { timezone }),
         ...(replyTarget === undefined
           ? {}
           : {
@@ -466,6 +469,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
 
   async workspaceSend(request: SendWorkspaceMessageInput): Promise<WorkspaceSendState> {
     await this.#beforeMutation()
+    if (request.timezone !== undefined) rememberTimezone(this.ctx.storage, request.timezone)
     const db = await this.#local
     const mentions = request.mentions ?? []
     const replyToMessageId = request.replyToMessageId ?? null

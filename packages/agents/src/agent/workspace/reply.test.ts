@@ -183,6 +183,36 @@ describe('workspace short replies', () => {
     expect(bodies[1]).toContain('Peer budget answer')
   })
 
+  it('tells a member the time where the owner is and what only the direct chat can do', async () => {
+    const agentId = await newAgentId()
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse('Answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'clock-create',
+      name: 'Clock Room',
+      memberIds: [agentId],
+    })
+    const ask = async (requestId: string, timezone?: string) => {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId,
+        content: 'What day is it?',
+        ...(timezone === undefined ? {} : { timezone }),
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+      return bodies.at(-1)
+    }
+    expect(await ask('clock-unknown', 'Not/AZone')).toContain('time zone is unknown')
+    const known = await ask('clock-known', 'Asia/Tokyo')
+    expect(known).toMatch(/The current date and time is \w{3}, \d{2} \w{3} \d{4} [\d:]{8} \+0900/)
+    expect(known).toContain('ask you for it in your direct chat')
+    expect(await ask('clock-kept')).toContain('time zone is Asia/Tokyo')
+  })
+
   it('replies with the member own config, memory, skills and workspace transcript only', async () => {
     const first = await newAgentId()
     const second = await newAgentId()

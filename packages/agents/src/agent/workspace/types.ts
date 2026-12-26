@@ -102,6 +102,7 @@ export interface SendWorkspaceMessageInput {
   content: string
   mentions?: string[]
   replyToMessageId?: string
+  timezone?: string
 }
 
 export interface StopWorkspaceInput {
@@ -143,6 +144,7 @@ export interface WorkspaceReplyRequest {
   actorKind: WorkspaceActorKind
   messages: WorkspaceReplyMessage[]
   replyTo?: WorkspaceReplyReference
+  timezone?: string
 }
 
 export interface WorkspaceReplyResponse {

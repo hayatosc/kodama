@@ -414,6 +414,7 @@ export interface WorkspaceSendRequest {
   content: string
   mentions?: string[]
   replyToMessageId?: string
+  timezone?: string
 }
 
 export interface WorkspaceSendResponse {

@@ -163,6 +163,11 @@
   play={async ({ canvas }) => {
     await canvas.findByText('アーカイブ済みのため新しいメッセージは送れません。')
     await expect(canvas.queryByRole('button', { name: 'ワークスペースを編集' })).toBeNull()
+    const details = canvas.queryByRole('button', { name: 'メンバーと詳細' })
+    if (details) await userEvent.click(details)
+    await expect(
+      await within(document.body).findByRole('link', { name: 'research と直接話す' }),
+    ).toHaveAttribute('href', expect.stringContaining('/agents/'))
   }}
 >
   <div class="flex h-dvh">
@@ -319,7 +324,9 @@
     await userEvent.click(await canvas.findByRole('button', { name: 'メンバーと詳細' }))
     const body = within(document.body)
     await userEvent.click(await body.findByRole('button', { name: 'reviewer に置き換える' }))
-    await expect(replacementRoom.workspace?.members[0]?.agentId).toBe('another')
+    await expect(replacementRoom.workspace?.members[0]?.agentId).toBe(
+      '019abf00-0000-7000-8000-000000000013',
+    )
     await expect(changeWorkspaceMembers).not.toHaveBeenCalled()
   }}
 >
@@ -329,7 +336,7 @@
       room={replacementRoom}
       agents={storyAgents.slice(1)}
       refreshAgents={async () => {
-        replacePausedMember('another')
+        replacePausedMember('019abf00-0000-7000-8000-000000000013')
         return storyAgents.slice(1)
       }}
     />

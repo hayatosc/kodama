@@ -281,6 +281,7 @@ export async function sendWorkspaceMessage(
     ...(request.replyToMessageId === undefined
       ? {}
       : { replyToMessageId: request.replyToMessageId }),
+    ...(request.timezone === undefined ? {} : { timezone: request.timezone }),
   })
   return {
     message: messageViewOf(result.message),

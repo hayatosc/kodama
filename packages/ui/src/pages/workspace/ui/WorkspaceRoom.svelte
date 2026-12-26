@@ -348,6 +348,7 @@
         workspaceId: id,
         requestId,
         content,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         ...(mentions.length > 0 ? { mentions } : {}),
         ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
       })

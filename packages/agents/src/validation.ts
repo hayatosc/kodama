@@ -443,6 +443,7 @@ export const WorkspaceSendSchema = v.strictObject(
     ),
     mentions: v.optional(WorkspaceMentionsSchema),
     replyToMessageId: v.optional(WorkspaceMessageIdSchema),
+    timezone: v.optional(TimezoneSchema),
   },
   'Expected requestId and content',
 ) satisfies v.GenericSchema<unknown, WorkspaceSendRequest>

@@ -449,6 +449,7 @@ export const sendWorkspaceMessage = command(
     content: MessageContent,
     mentions: v.optional(v.array(AgentId)),
     replyToMessageId: v.optional(v.string()),
+    timezone: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
   }),
   async ({ workspaceId, ...request }) =>
     attempt(() => service().sendWorkspaceMessage(workspaceId, request)),

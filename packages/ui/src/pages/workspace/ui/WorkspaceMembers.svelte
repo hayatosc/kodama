@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
   import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import Pencil from '@lucide/svelte/icons/pencil'
   import Plus from '@lucide/svelte/icons/plus'
   import X from '@lucide/svelte/icons/x'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
+  import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
@@ -62,12 +64,21 @@
     <AgentAvatar {...look} size={36} badge={false} />
     <Item.Content>
       <Item.Title class="text-base">
-        {#if joined}
+        {#if joined && member.status !== 'deleted'}
+          <a
+            href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(member.agentId) })}
+            class="truncate hover:underline"
+            aria-label={`${member.displayName} と直接話す`}
+            title={`${member.displayName} と直接話す`}
+          >
+            {member.displayName}
+          </a>
+        {:else if joined}
           <span class="truncate">{member.displayName}</span>
         {:else}
           <button
             type="button"
-            class="truncate text-start"
+            class="truncate p-0 text-start"
             disabled={saving}
             aria-label={
               replace ? `${member.displayName} に置き換える` : `${member.displayName} を追加`
