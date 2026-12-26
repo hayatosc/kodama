@@ -1,6 +1,8 @@
 import { evictDurableObject, listDurableObjectIds, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vite-plus/test'
+import { openLocalDb } from '../../agent/local-db/local.ts'
+import { sendWorkspaceMessage } from '../../agent/local-db/workspace.repository.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
@@ -599,6 +601,33 @@ describe('workspace messages and turns RPC', () => {
     expect(sent.turns).toHaveLength(1)
     expect(sent.turns[0]).toMatchObject({ agentId: first, state: 'pending' })
   })
+  it('asks for a member when membership changes while the sole target is inferred', async () => {
+    await seedOnce()
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const created = await exports.default.createWorkspace({
+      requestId: 'send-inferred-race',
+      name: 'Inferred race',
+      memberIds: [first, second],
+    })
+    const stub = env.AGENTS.getByName(workspaceObjectName(created.workspaceId))
+    const sent = await runInDurableObject(stub, async (_instance, state) =>
+      sendWorkspaceMessage(await openLocalDb(state.storage), {
+        requestId: 'send-inferred-race-1',
+        messageId: uuidv7(),
+        payloadHash: '{}',
+        content: 'Hello',
+        mentions: [],
+        replyToMessageId: null,
+        targetAgentIds: [first],
+        inferredFromMemberIds: [first],
+        createdAt: Date.now(),
+      }),
+    )
+    expect(sent.turns).toEqual([])
+    expect(sent.needsMemberSelection).toBe(true)
+  })
+
   it('auto-reserves the sole active member for an unaddressed message', async () => {
     const { first, second, workspace } = await setup('pair')
     await updateAgentStatus(management, { agentId: second, status: 'paused' })
