@@ -93,3 +93,12 @@ describe('formatFailureReason', () => {
     expect(formatFailureReason(new Error('すでに登録されています'))).toBe('すでに登録されています')
   })
 })
+
+describe('handoff failures', () => {
+  it('explains a coded handoff refusal in the words of the card', () => {
+    expect(formatFailureReason(new Error('handoff_conflict'))).toContain('提案の内容が更新')
+    expect(formatFailureReason('handoff_destination_unavailable: room-1')).toContain(
+      'このワークスペースには送信できません',
+    )
+  })
+})

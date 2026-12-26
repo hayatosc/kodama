@@ -1,8 +1,10 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent, within } from 'storybook/test'
-  import { dismissHandoff } from '#testing/workspace-remote.js'
+  import { expect, fn, userEvent, within } from 'storybook/test'
+  import { confirmHandoff, dismissHandoff, retryHandoff } from '#testing/workspace-remote.js'
   import HandoffCards from './HandoffCards.svelte'
+
+  const reload = fn(async () => {})
 
   const { Story } = defineMeta({
     title: 'Kodama/HandoffCards',
@@ -63,6 +65,9 @@
       },
     },
   ]
+  const receiptLink =
+    '/workspaces/019abf00-0000-7000-8000-000000000030?message=019abf00-0000-7000-8000-000000000040'
+  const sending = [{ ...base, action: 'send' as const, state: 'sending' as const, revision: 2 }]
   const receipt = [
     {
       ...base,
@@ -72,8 +77,7 @@
       selectedWorkspaceId: '019abf00-0000-7000-8000-000000000030',
       resultWorkspaceId: '019abf00-0000-7000-8000-000000000030',
       resultMessageId: '019abf00-0000-7000-8000-000000000040',
-      destinationLink:
-        '/workspaces/019abf00-0000-7000-8000-000000000030?message=019abf00-0000-7000-8000-000000000040',
+      destinationLink: receiptLink,
     },
   ]
 </script>
@@ -118,6 +122,60 @@
       onchanged={async () => {
         throw new Error('receipt refresh failed')
       }}
+    />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Interrupted send recovers"
+  play={async ({ canvasElement }) => {
+    const item = sending[0]
+    if (item === undefined) throw new Error('Missing sending item')
+    retryHandoff.mockImplementationOnce(async () => ({
+      ...item,
+      state: 'sent' as const,
+      resultWorkspaceId: '019abf00-0000-7000-8000-000000000030',
+      resultMessageId: '019abf00-0000-7000-8000-000000000040',
+      destinationLink: receiptLink,
+      revision: 3,
+    }))
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: '再試行' }))
+    await expect(await canvas.findByText('ワークスペース に投稿しました')).toBeVisible()
+    await expect(retryHandoff).toHaveBeenLastCalledWith({
+      handoffKey: item.handoffKey,
+      expectedRevision: 2,
+    })
+  }}
+>
+  <div class="p-4">
+    <HandoffCards {agentId} {requestId} {agents} workspaces={[]} items={sending} />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Conflict reloads the proposal"
+  play={async ({ canvasElement }) => {
+    confirmHandoff.mockImplementationOnce(async () => {
+      throw new Error('handoff_conflict')
+    })
+    reload.mockClear()
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: '作成して開く' }))
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('提案の内容が更新されています')
+    await expect(reload).toHaveBeenCalled()
+  }}
+>
+  <div class="p-4">
+    <HandoffCards
+      {agentId}
+      {requestId}
+      {agents}
+      workspaces={[]}
+      items={newProposal}
+      onchanged={reload}
     />
   </div>
 </Story>

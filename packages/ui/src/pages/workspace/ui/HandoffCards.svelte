@@ -248,6 +248,7 @@
       })
     } catch (failure) {
       error = formatFailureReason(failure)
+      void refresh()
     } finally {
       busy = undefined
     }
@@ -266,6 +267,7 @@
       void refresh()
     } catch (failure) {
       error = formatFailureReason(failure)
+      void refresh()
     } finally {
       busy = undefined
     }
@@ -290,6 +292,7 @@
       })
     } catch (failure) {
       error = formatFailureReason(failure)
+      void refresh()
     } finally {
       busy = undefined
     }
@@ -527,6 +530,23 @@
         {/if}
       {:else if item.state === 'sending'}
         <p class="text-muted-foreground">送信中…</p>
+        <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
+        <p class="mt-2 text-xs text-muted-foreground">
+          終わらない場合は再試行してください。二重に投稿されることはありません。
+        </p>
+        {#if error}
+          <p class="mt-2 text-xs text-destructive" role="alert">{error}</p>
+        {/if}
+        <div class="mt-3 flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy === item.handoffKey}
+            onclick={() => void retry(item)}
+          >
+            再試行
+          </Button>
+        </div>
       {:else if item.state === 'dismissed'}
         <p class="text-muted-foreground">ここに残りました</p>
       {/if}

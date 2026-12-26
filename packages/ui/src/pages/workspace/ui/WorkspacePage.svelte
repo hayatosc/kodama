@@ -51,7 +51,7 @@
     toolRows,
   } from '../model/connect.js'
   import { createAgentEventStream } from '../model/event-stream.svelte.js'
-  import { groupHandoffQueries, handoffQueriesForRequests } from '../model/handoff-requests.js'
+  import { createHandoffGroups, handoffQueriesForRequests } from '../model/handoff-requests.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
@@ -392,7 +392,10 @@
         )
       : [],
   )
-  const handoffGroups = $derived(groupHandoffQueries(handoffQueries))
+  const groupHandoffs = createHandoffGroups()
+  const handoffGroups = $derived(
+    groupHandoffs(currentAgentId ?? '', handoffRequestIds, handoffQueries),
+  )
   const refusal = $derived(sendRefusal(selected))
 
   type Edit = { provider: string; modelId: string; tools: AgentTool[] }

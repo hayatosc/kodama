@@ -22,6 +22,14 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   workspace_member_selection_required: '返信するメンバーを選んでください。',
   workspace_member_unavailable:
     'このメンバーは Workspace に参加していないため送信できません。宛先を確認してください。',
+  handoff_conflict: '提案の内容が更新されています。最新の内容を確認してやり直してください。',
+  handoff_authority_lost: 'メインエージェントが変わったため、この提案は確定できません。',
+  handoff_confirmation_required: 'この提案はカードから確定してください。',
+  handoff_destination_required: '続けるワークスペースを選択してください。',
+  handoff_destination_unavailable:
+    'このワークスペースには送信できません。アーカイブされていないか、返信できるメンバーがいるかを確認してください。',
+  handoff_ineligible_recipient: '担当にできないエージェントが含まれています。',
+  handoff_too_many_members: '担当エージェントが多すぎます。人数を減らしてください。',
   agent_unavailable:
     'このエージェントは現在返信できない状態です。メンバーの状態を確認してください。',
 }

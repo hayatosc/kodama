@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { vi } from 'vite-plus/test'
 import {
+  createHandoffGroups,
   groupHandoffQueries,
   handoffQueriesForRequests,
   handoffRequestBatches,
@@ -64,6 +65,32 @@ it('calls the query per bounded batch and groups multiple cards for one request'
   ])
   expect(groups.get('request-21')).toHaveLength(1)
   expect(groups.get('request-201')).toHaveLength(1)
+})
+
+it('keeps cards while a changed query loads and drops them once it answers or the agent changes', () => {
+  const card: HandoffView = {
+    handoffKey: 'handoff-1',
+    state: 'proposed',
+    action: 'send',
+    sourceAgentId: 'agent-x',
+    sourceRequestId: 'request-1',
+    sourceSubmissionIds: ['request-1'],
+    mainAgentId: 'agent-x',
+    mainGeneration: 1,
+    candidateWorkspaceIds: [],
+    requestText: '本文',
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  const groups = createHandoffGroups()
+  groups('agent-x', ['request-1'], [{ current: [card] }])
+  const loading = [{ current: undefined }]
+  expect(groups('agent-x', ['request-1', 'request-2'], loading).get('request-1')).toEqual([card])
+  expect(groups('agent-x', ['request-1', 'request-2'], loading).get('request-1')).toEqual([card])
+  expect(groups('agent-x', ['request-1'], [{ current: [] }]).size).toBe(0)
+  groups('agent-x', ['request-1'], [{ current: [card] }])
+  expect(groups('agent-y', ['request-1'], loading).size).toBe(0)
 })
 
 import { finishHandoffAction } from './handoff-confirm.js'
