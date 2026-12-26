@@ -150,6 +150,20 @@ export function updateWorkspace(
   })
 }
 
+function assertExpectedMembers(
+  state: WorkspaceState,
+  expectedMemberIds: readonly string[] | undefined,
+): void {
+  if (expectedMemberIds === undefined) return
+  const expected = new Set(expectedMemberIds)
+  if (
+    expected.size !== state.memberIds.length ||
+    state.memberIds.some((agentId) => !expected.has(agentId))
+  ) {
+    throw new Error(`workspace_members_changed: ${state.workspaceId}`)
+  }
+}
+
 export function changeWorkspaceMembers(
   db: LocalDb,
   input: ChangeWorkspaceMembersInput,
@@ -160,6 +174,7 @@ export function changeWorkspaceMembers(
     const payloadHash = stableArgsJson({ memberIds: input.memberIds })
     if (replayRequest(db, input.requestId, 'members', payloadHash)) return state
     assertActive(state)
+    assertExpectedMembers(state, input.expectedMemberIds)
     const previous = new Map(
       queries.listWorkspaceMembers.runSync(db.sql).map((row) => [row.agentId, row.addedAt]),
     )
