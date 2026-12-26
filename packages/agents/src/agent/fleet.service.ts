@@ -265,6 +265,15 @@ function changesOnlyNameOrLabels(input: UpdateAgentConfigInput): boolean {
   )
 }
 
+function onlyPausesOrResumes(input: v.InferOutput<typeof ManageScheduleToolSchema>): boolean {
+  return (
+    (input.operation === 'pause' || input.operation === 'resume') &&
+    input.schedule === undefined &&
+    input.instruction === undefined &&
+    input.sessionMode === undefined
+  )
+}
+
 async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown, taskId: string) {
   const input = parseInput(UpdateConfigToolSchema, value)
   const row = await resolveWorkingTarget(env, input.target)
@@ -313,7 +322,9 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     expectedVersion: current.version,
     reason: input.reason,
     choices: input.choices,
-    reversible: changesOnlyNameOrLabels(input),
+    undoable: changesOnlyNameOrLabels(input)
+      ? { stated: [input.displayName ?? [], input.labels ?? []].flat() }
+      : undefined,
     binding,
     detail: singleLine(
       `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,
@@ -479,7 +490,7 @@ export async function checkFleetMutation(
   binding: string
   committed: boolean
   elevation?: boolean
-  reversible?: boolean
+  undoable?: { stated: readonly string[] }
   targetId?: string
 }> {
   if (toolName === 'update_agent_config') {
@@ -494,7 +505,7 @@ export async function checkFleetMutation(
       targetId: plan.row.agentId,
       committed: false,
       elevation: true,
-      reversible: plan.reversible,
+      ...(plan.undoable && { undoable: plan.undoable }),
     }
   }
   if (toolName === 'write_agent_skill') {
@@ -527,7 +538,7 @@ export async function checkFleetMutation(
       binding: plan.binding,
       committed: false,
       elevation: true,
-      reversible: ['pause', 'resume'].includes(plan.input.operation),
+      ...(onlyPausesOrResumes(plan.input) && { undoable: { stated: [] } }),
     }
   }
   if (toolName === 'delete_agent') {

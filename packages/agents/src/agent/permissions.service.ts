@@ -66,7 +66,7 @@ export interface PermissionDeps {
         binding: string
         committed?: boolean
         elevation?: boolean
-        reversible?: boolean
+        undoable?: { stated: readonly string[] }
         targetId?: string
       }
     | undefined
@@ -182,6 +182,7 @@ const execution = new AsyncLocalStorage<{
   name: string
   approved: boolean
   automaticMcpWrite: boolean
+  undoable: boolean
   signal?: AbortSignal
   overrides?: CreateAgentOverrides
 }>()
@@ -205,9 +206,10 @@ export function assertExecutionPermission(
   if (!name) return
   const reason = toolRefusal(settings, name, 'working')
   if (reason) throw new Error(reason)
+  const policy = settings?.toolPolicy?.[name] ?? defaultToolPolicy(name)
   if (
     needsApproval(settings, name, call?.name === name && call.automaticMcpWrite) &&
-    !(call?.name === name && call.approved)
+    !(call?.name === name && (call.approved || (call.undoable && policy !== 'ask')))
   )
     throw new Error('approval_required')
 }
@@ -296,12 +298,14 @@ export function wrapToolWithPermissions(
       const refusal = toolRefusal(applied, tool.name, 'working')
       if (refusal) throw new Error(refusal)
       let automaticMcpWrite = false
+      let undoable = false
       const run = (approved: boolean, overrides?: CreateAgentOverrides, consume?: () => void) =>
         execution.run(
           {
             name: tool.name,
             approved,
             automaticMcpWrite,
+            undoable,
             signal,
             trace: { taskId: api.taskId, submissionIds: provenance?.submissionIds ?? [] },
             ...(overrides && { overrides }),
@@ -409,9 +413,16 @@ export function wrapToolWithPermissions(
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const owner =
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
-      if (owner && !peerFleet && policy !== 'ask' && check?.reversible) {
+      const asked = provenance?.entries.map((entry) => operatorInput(entry)?.content ?? '') ?? []
+      if (
+        owner &&
+        !peerFleet &&
+        policy !== 'ask' &&
+        check?.undoable?.stated.every((value) => asked.some((text) => text.includes(value)))
+      ) {
         approvedBindings.set(api, check.binding)
-        return run(true)
+        undoable = true
+        return run(false)
       }
       const continuation = resumed?.state === 'consumed' ? resumed.approvalId : undefined
       const reusable = deps.toolDigest

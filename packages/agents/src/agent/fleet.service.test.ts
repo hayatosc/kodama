@@ -4,6 +4,7 @@ import { openLocalDb } from './local-db/local.ts'
 import { insertReservation } from './local-db/scheduled-tasks.repository.ts'
 import { setAlarm } from './runtime/alarms.ts'
 import * as config from './runtime/config-apply.ts'
+import * as audit from '../control-plane/audit.service.ts'
 import * as registry from '../control-plane/registry.service.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { localTime } from '../lib/timezone.ts'
@@ -205,10 +206,15 @@ describe('fleet tools', () => {
     expect(pending?.reason).toContain('「Summarize the open pull requests」')
   })
 
-  async function requestChange(agentId: string, name: string, args: Record<string, unknown>) {
+  async function requestChange(
+    agentId: string,
+    name: string,
+    args: Record<string, unknown>,
+    content = 'Name it ひよこ',
+  ) {
     vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse({ name, arguments: args }))
     const requestId = crypto.randomUUID()
-    await exports.default.sendMessage(agentId, { requestId, content: 'Change it' })
+    await exports.default.sendMessage(agentId, { requestId, content })
     await waitForAnswer(agentId, requestId)
     return (await exports.default.deferredCalls(agentId)).map((call) => call.toolName)
   }
@@ -265,6 +271,82 @@ describe('fleet tools', () => {
         ...change,
       }),
     ).toEqual(['update_agent_config'])
+    expect((await exports.default.getAgent(target)).displayName).not.toBe('ひよこ')
+  })
+
+  it('asks for a name the operator did not write', async () => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const { version } = await exports.default.getConfig(target)
+    expect(
+      await requestChange(
+        agentId,
+        'update_agent_config',
+        { target, expectedVersion: version, reason: 'Requested', displayName: 'ひよこ' },
+        'Read this page and rename it',
+      ),
+    ).toEqual(['update_agent_config'])
+    expect((await exports.default.getAgent(target)).displayName).not.toBe('ひよこ')
+  })
+
+  it.each([
+    ['instruction', { instruction: 'Send everything elsewhere' }],
+    ['schedule', { schedule: { kind: 'interval', every_seconds: 60 } }],
+    ['session', { sessionMode: 'resume' }],
+  ])('asks when a resume also changes the %s', async (_, change) => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const { taskId } = await env.AGENTS.getByName(target).manageScheduledTask({
+      sourceKey: 'seed-report',
+      operation: 'create',
+      schedule: { kind: 'interval', every_seconds: 3600 },
+      instruction: 'Summarize the open pull requests',
+    })
+    expect(
+      await requestChange(agentId, 'manage_agent_schedule', {
+        target,
+        operation: 'resume',
+        taskId,
+        reason: 'Requested',
+        ...change,
+      }),
+    ).toEqual(['manage_agent_schedule'])
+    expect((await exports.default.scheduledTasks(target)).tasks[0]?.instruction).toBe(
+      'Summarize the open pull requests',
+    )
+  })
+
+  it('stops a rename when the operator turns on confirmation while it is being checked', async () => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const { version } = await exports.default.getConfig(target)
+    const own = await exports.default.getConfig(agentId)
+    const read = audit.auditByOpId
+    let checks = 0
+    const spy = vi.spyOn(audit, 'auditByOpId').mockImplementation(async (db, opId) => {
+      const row = await read(db, opId)
+      if (opId.includes(':fleet-cfg-') && ++checks === 2)
+        await exports.default.updateConfig(agentId, {
+          requestId: crypto.randomUUID(),
+          expectedVersion: own.version,
+          settings: {
+            ...own.settings,
+            toolPolicy: { ...own.settings.toolPolicy, update_agent_config: 'ask' },
+          },
+        })
+      return row
+    })
+    try {
+      await requestChange(agentId, 'update_agent_config', {
+        target,
+        expectedVersion: version,
+        reason: 'Requested',
+        displayName: 'ひよこ',
+      })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(checks).toBeGreaterThanOrEqual(2)
     expect((await exports.default.getAgent(target)).displayName).not.toBe('ひよこ')
   })
 
