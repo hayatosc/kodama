@@ -581,6 +581,35 @@ describe('workspace work schedules', () => {
         currentVersion: 1,
         appliedVersion: 1,
       })
+      // The next update begins only once the occurrence has already been admitted.
+      const start = Reflect.get(WorkObject.prototype, 'startWork')
+      const race = vi.spyOn(WorkObject.prototype, 'startWork').mockImplementation(async function (
+        this: WorkObject,
+        ...args
+      ) {
+        await updateAgentVersions(management, {
+          agentId: research,
+          currentVersion: 2,
+          appliedVersion: 1,
+        })
+        return Reflect.apply(start, this, args)
+      })
+      try {
+        expect(await runDue()).toBeGreaterThan(Date.now())
+      } finally {
+        race.mockRestore()
+      }
+      expect((await exports.default.listWorkSchedules(room.workspaceId))[0]).toMatchObject({
+        state: 'active',
+        executions: 0,
+      })
+      const [waiting] = await exports.default.listWorks(room.workspaceId)
+      expect(waiting?.status).toBe('queued')
+      await updateAgentVersions(management, {
+        agentId: research,
+        currentVersion: 1,
+        appliedVersion: 1,
+      })
       await runDue()
       const ran = (await exports.default.listWorkSchedules(room.workspaceId))[0]
       expect(ran).toMatchObject({ state: 'active', executions: 1 })

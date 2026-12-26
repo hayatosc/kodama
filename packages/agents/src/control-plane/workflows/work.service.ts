@@ -47,14 +47,23 @@ function sameWorkPayload(
   )
 }
 
-function startExisting(call: ManagementCall, assigneeAgentId: string, workId: string) {
-  return call.env.AGENTS.getByName(workObjectName(assigneeAgentId, workId)).startWork(workId)
+function startExisting(
+  call: ManagementCall,
+  assigneeAgentId: string,
+  workId: string,
+  deferPendingConfig: boolean,
+) {
+  return call.env.AGENTS.getByName(workObjectName(assigneeAgentId, workId)).startWork(
+    workId,
+    deferPendingConfig,
+  )
 }
 
 export async function startWork(
   call: ManagementCall,
   input: WorkStartRequest,
   expectedMemberGeneration?: number,
+  deferPendingConfig = false,
 ): Promise<WorkView> {
   const allowedTools =
     input.allowedTools === undefined ? undefined : [...new Set(input.allowedTools)].sort()
@@ -95,7 +104,7 @@ export async function startWork(
       throw new Error('work_conflict')
     }
     if (existing.status === 'failed') return existing
-    return startExisting(call, input.assigneeAgentId, existing.workId)
+    return startExisting(call, input.assigneeAgentId, existing.workId, deferPendingConfig)
   }
   if (inputIds.length > 0) {
     try {
@@ -140,9 +149,9 @@ export async function startWork(
     }
     if (raced === undefined) throw new Error('work_conflict')
     if (raced.status === 'failed') return raced
-    return startExisting(call, input.assigneeAgentId, raced.workId)
+    return startExisting(call, input.assigneeAgentId, raced.workId, deferPendingConfig)
   }
-  return startExisting(call, input.assigneeAgentId, workId)
+  return startExisting(call, input.assigneeAgentId, workId, deferPendingConfig)
 }
 
 export async function readWork(

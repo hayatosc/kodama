@@ -790,10 +790,16 @@ export class WorkObject extends Agent {
     return cancelled
   }
 
-  async #applyWorkConfig(work: WorkRecord): Promise<{ ok: true } | { ok: false; error: string }> {
+  async #applyWorkConfig(
+    work: WorkRecord,
+    deferPending = false,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
     const call = this.#call()
     const agentId = workObjectAgentId(this.ctx.id.name ?? '')
     const { row, config } = await currentConfig(call, agentId)
+    if (deferPending && row.status === 'active' && row.currentVersion !== row.appliedVersion) {
+      return { ok: false, error: 'work_config_pending' }
+    }
     if (row.status !== 'active' || row.currentVersion !== row.appliedVersion) {
       await this.#failWorkConfig(work.workId, 'work_agent_unavailable')
       return { ok: false, error: 'work_agent_unavailable' }
@@ -1678,8 +1684,9 @@ export class WorkObject extends Agent {
     return readWork(this.#call(), workspaceId, workId)
   }
 
-  async startWork(workId: string): Promise<WorkView> {
-    const run = this.#startSerial.then(() => this.#startWork(workId))
+  // With deferPendingConfig, work stays queued while an agent update is pending instead of failing.
+  async startWork(workId: string, deferPendingConfig = false): Promise<WorkView> {
+    const run = this.#startSerial.then(() => this.#startWork(workId, deferPendingConfig))
     this.#startSerial = run.then(
       () => undefined,
       () => undefined,
@@ -1687,7 +1694,7 @@ export class WorkObject extends Agent {
     return run
   }
 
-  async #startWork(workId: string): Promise<WorkView> {
+  async #startWork(workId: string, deferPendingConfig: boolean): Promise<WorkView> {
     await this.invalidateCredentials()
     const db = managementDb(this.env.MANAGEMENT_DB)
     const name = this.ctx.id.name
@@ -1739,7 +1746,7 @@ export class WorkObject extends Agent {
     }
     this.#workspaceId = work.workspaceId
     this.ctx.storage.kv.put('work:workspaceId', work.workspaceId)
-    const configured = await this.#applyWorkConfig(work)
+    const configured = await this.#applyWorkConfig(work, deferPendingConfig)
     if (!configured.ok) {
       return (await getWork(db, workId)) ?? work
     }
