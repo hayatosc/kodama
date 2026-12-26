@@ -15,9 +15,10 @@
     onretryseed,
     oncreatefirst,
     onopencredentials,
+    mainMissing,
     onopenmain,
   }: {
-    mode: 'connection-error' | 'onboarding' | 'agent-not-found' | 'loading'
+    mode: 'connection-error' | 'onboarding' | 'choose-main' | 'agent-not-found' | 'loading'
     missingProviders?: readonly string[]
     seedError?: boolean
     creatingFirst?: boolean
@@ -25,6 +26,7 @@
     onretryseed: () => void
     oncreatefirst: () => void
     onopencredentials: () => void
+    mainMissing?: boolean
     onopenmain?: () => void
   } = $props()
 
@@ -41,6 +43,21 @@
       </Empty.Description>
       <Empty.Content>
         <Button size="sm" variant="secondary" onclick={onretryregistry}>再試行</Button>
+      </Empty.Content>
+    </Empty.Root>
+  </main>
+{:else if mode === 'choose-main'}
+  <main class="grid min-h-dvh place-items-center p-6">
+    <Empty.Root class="max-w-md">
+      <Empty.Media><Bird strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
+      <Empty.Title>メインエージェントが未設定です</Empty.Title>
+      <Empty.Description>
+        エージェントはいますが、メインエージェントが設定されていません。設定から選んでください。
+      </Empty.Description>
+      <Empty.Content>
+        <Button size="sm" variant="secondary" onclick={onopenmain}>
+          設定でメインエージェントを選ぶ
+        </Button>
       </Empty.Content>
     </Empty.Root>
   </main>
@@ -82,7 +99,9 @@
       <Empty.Title>エージェントが見つかりません</Empty.Title>
       <Empty.Description>指定されたエージェントは削除されたか、存在しません。</Empty.Description>
       <Empty.Content>
-        <Button size="sm" variant="secondary" onclick={onopenmain}>メインエージェントへ戻る</Button>
+        <Button size="sm" variant="secondary" onclick={onopenmain}>
+          {mainMissing === true ? '設定でメインエージェントを選ぶ' : 'メインエージェントへ戻る'}
+        </Button>
       </Empty.Content>
     </Empty.Root>
   </main>

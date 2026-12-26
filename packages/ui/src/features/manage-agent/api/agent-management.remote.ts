@@ -28,6 +28,8 @@ async function attempt<T>(call: () => Promise<T>): Promise<T> {
 
 export const adminAgents = query(() => attempt(() => agentService().listAgents()))
 
+export const mainAgentState = query(() => attempt(() => agentService().getMainAgent()))
+
 export const agentPresets = query(() => attempt(() => agentService().listAgentPresets()))
 
 export const createAgent = command(
@@ -114,6 +116,22 @@ export const renameAgent = command(
       }),
     )
   },
+)
+
+export const setMainAgent = command(
+  v.object({
+    agentId: AgentId,
+    expectedAgentId: v.optional(AgentId),
+    expectedGeneration: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  }),
+  ({ agentId, expectedAgentId, expectedGeneration }) =>
+    attempt(() =>
+      agentService().setMainAgent({
+        agentId,
+        ...(expectedAgentId === undefined ? {} : { expectedAgentId }),
+        expectedGeneration,
+      }),
+    ),
 )
 
 export const setAgentAvatar = command(

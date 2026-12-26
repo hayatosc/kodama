@@ -7,8 +7,10 @@
     adminAgents,
     agentConfig,
     agentPresets,
+    mainAgentState,
     renameAgent,
     setAgentAvatar,
+    setMainAgent,
   } from '#features/manage-agent/api/agent-management.remote.js'
   import { presetLook, reportApplyPreset, reportMove } from '#features/manage-agent/index.js'
   import { readAgain } from '#shared/api/read-again.js'
@@ -72,11 +74,22 @@
   let applyingPreset = $state<string | undefined>()
   let hoveredPresetId = $state<string | undefined>()
   const registryRows = $derived(agents.error ? undefined : agents.current)
+  const mainState = mainAgentState()
+  const isMain = $derived(mainAgentOf(registryRows ?? []) === agentId)
+  let mainSaving = $state(false)
   const agent = $derived(
     newestAgent(
       loaded.error ? undefined : loaded.current?.agent,
       registryRows?.find((row) => row.agentId === agentId),
     ),
+  )
+
+  const canMakeMain = $derived(
+    !isMain &&
+      agent?.kind === 'working' &&
+      agent.status === 'active' &&
+      mainState.current !== undefined &&
+      mainState.error === undefined,
   )
 
   const config = $derived(loaded.error ? undefined : loaded.current?.config)
@@ -135,6 +148,32 @@
   function identityOf({ kind, avatar: saved }: AgentSummary, choice?: AvatarChoice) {
     const main = mainAgentOf(registryRows ?? []) === agentId
     return agentIdentity(agentId, { kind, main }, { ...saved, ...choice })
+  }
+
+  async function makeMain(): Promise<void> {
+    if (mainSaving) return
+    const target = agentId
+    const current = mainState.current
+    mainSaving = true
+    try {
+      const receipt = await report(
+        {
+          done: 'メインエージェントに設定しました',
+          refused: 'メインエージェントに設定できませんでした',
+          unknown: 'メインエージェントに設定できたか分かりません',
+        },
+        () =>
+          setMainAgent({
+            agentId: target,
+            ...(current?.agentId === undefined ? {} : { expectedAgentId: current.agentId }),
+            expectedGeneration: current?.generation ?? 0,
+          }),
+      )
+      if (receipt) await onchanged(target)
+      else await Promise.all([readAgain(mainState), readAgain(agents)])
+    } finally {
+      mainSaving = false
+    }
   }
 
   async function saveAvatar(next: AvatarChoice | null): Promise<void> {
@@ -283,6 +322,11 @@
     {/if}
 
     <div class="flex flex-wrap gap-2">
+      {#if canMakeMain}
+        <Button size="sm" variant="secondary" disabled={mainSaving} onclick={() => void makeMain()}>
+          メインに設定
+        </Button>
+      {/if}
       {#each movesOf(agent, registryRows) as action (action)}
         {#if confirms(action)}
           <AlertDialog.Root>

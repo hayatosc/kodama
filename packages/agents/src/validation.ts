@@ -233,6 +233,12 @@ export const RenameAgentSchema = v.pipe(
   ),
 ) satisfies v.GenericSchema<unknown, RenameAgentRequest>
 
+export const SetMainAgentSchema = v.object({
+  agentId: AgentIdSchema,
+  expectedAgentId: v.optional(AgentIdSchema),
+  expectedGeneration: v.pipe(v.number(), v.integer(), v.minValue(0)),
+})
+
 export const SetAgentAvatarSchema = v.nullable(AvatarChoiceSchema)
 
 export const VersionSchema = v.pipe(

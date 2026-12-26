@@ -5,6 +5,6 @@ export function isListed(agent: Pick<AgentSummary, 'status'>): boolean {
 }
 
 export function mainAgentOf(agents: readonly AgentSummary[]): string | undefined {
-  const working = agents.filter((agent) => agent.kind === 'working' && isListed(agent))
-  return (working.find((agent) => agent.slug === 'assistant') ?? working[0])?.agentId
+  return agents.find((agent) => agent.kind === 'working' && isListed(agent) && agent.main === true)
+    ?.agentId
 }

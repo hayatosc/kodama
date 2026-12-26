@@ -33,6 +33,7 @@
     saveSettings,
     workspace,
   } from '../api/workspace.remote.js'
+  import { resolveAgentRoute } from '../model/agent-route.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
   import {
     isSavable,
@@ -189,14 +190,21 @@
 
   const known = $derived(registry.current)
   const summaries = $derived(known?.agents ?? [])
+  const hasWorkingAgent = $derived(summaries.some((agent) => agent.kind === 'working'))
   const mainAgentId = $derived(mainAgentOf(summaries))
   const rows = $derived(sidebarRows(summaries, unread.current ?? {}, mainAgentId))
   const routeAgentFound = $derived(
     routeAgentId !== undefined && rows.some((row) => row.agentId === routeAgentId),
   )
-  const agentNotFound = $derived(
-    Boolean(known && mainAgentId && routeAgentId !== undefined && !routeAgentFound),
+  const agentRoute = $derived(
+    resolveAgentRoute({
+      registryLoaded: Boolean(registry.current),
+      routeAgentId,
+      routeAgentFound,
+      mainAgentId,
+    }),
   )
+  const agentNotFound = $derived(agentRoute.notFound)
   const currentAgentId = $derived(
     routeWorkspaceId !== undefined
       ? undefined
@@ -740,9 +748,11 @@
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
   />
-{:else if registry.current && !mainAgentId}
+{:else if
+  registry.current && !mainAgentId && routeAgentId === undefined && routeWorkspaceId === undefined
+}
   <WorkspaceEmptyStates
-    mode="onboarding"
+    mode={hasWorkingAgent ? 'choose-main' : 'onboarding'}
     missingProviders={firstAgent.current}
     seedError={Boolean(firstAgent.error)}
     {creatingFirst}
@@ -750,6 +760,7 @@
     onretryseed={() => void seedReads.refresh()}
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
+    onopenmain={() => void openSettings({ section: 'agents' })}
   />
 {:else if !registry.current}
   <WorkspaceEmptyStates
@@ -766,7 +777,12 @@
     onretryseed={() => void seedReads.refresh()}
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
-    onopenmain={() => choose(mainAgentId)}
+    mainMissing={agentRoute.mainMissing}
+    onopenmain={() =>
+      agentRoute.recovery === 'settings'
+        ? void openSettings({ section: 'agents' })
+        : choose(mainAgentId)
+    }
   />
 {:else if routeWorkspaceId !== undefined}
   <div class="flex h-dvh w-full overflow-hidden bg-background">
