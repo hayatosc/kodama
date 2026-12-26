@@ -2764,4 +2764,174 @@ describe('independent work runtime', () => {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }
   }, 60_000)
+
+  it('recovers startup idle checks after eviction without awaiting the opening harness', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, { tools: ['current_time', 'send_outbox'] })
+    await waitApplied(research)
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '起動回復',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '起動回復を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      bodies.push(body)
+      if (body.includes('起動回復を開始'))
+        return toolCallResponse({
+          name: 'send_outbox',
+          arguments: {
+            summary: '起動回復の確認ですか？',
+            choices: [{ label: 'はい', detail: '進める' }],
+          },
+        })
+      return textResponse('Work answer')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'startup-recovery-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '起動回復作業',
+        context: '起動回復',
+        allowedTools: ['send_outbox'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('waiting_input')
+      await management
+        .prepare("UPDATE works SET status = 'running', revision = revision + 1 WHERE work_id = ?")
+        .bind(work.workId)
+        .run()
+      const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
+      await evictDurableObject(stub)
+      const calls = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
+      expect(calls).toHaveLength(1)
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('waiting_input')
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 60_000)
+
+  it('recovers a pending follow-up before returning to an unanswered question', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, { tools: ['current_time', 'send_outbox'] })
+    await waitApplied(research)
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '追加入力回復',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '追加入力回復を開始',
+    })
+    await expect
+      .poll(
+        async () =>
+          (
+            await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+          ).messages.some((message) => message.actor.kind === 'agent'),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const original = vi.mocked(fetch).getMockImplementation()
+    let started = false
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      bodies.push(body)
+      if (!started && body.includes('追加入力回復を開始')) {
+        started = true
+        return toolCallResponse({
+          name: 'send_outbox',
+          arguments: {
+            summary: '追加入力の確認ですか？',
+            choices: [{ label: 'はい', detail: '進める' }],
+          },
+        })
+      }
+      return textResponse('追加入力を受け取りました')
+    })
+    try {
+      const work = await exports.default.startWork({
+        requestId: 'followup-recovery-work',
+        workspaceId: workspace.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '追加入力回復作業',
+        context: '追加入力回復',
+        allowedTools: ['send_outbox'],
+      })
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('waiting_input')
+      const requestId = 'follow-op-1'
+      await management
+        .prepare("UPDATE works SET status = 'running', revision = revision + 1 WHERE work_id = ?")
+        .bind(work.workId)
+        .run()
+      await reserveWorkOperation(management, {
+        workId: work.workId,
+        requestId,
+        action: 'followup',
+        payloadHash: 'followup-pending',
+        resultJson: '',
+      })
+      const stub = env.AGENTS.getByName(workObjectName(research, work.workId))
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.kv.put('work:lastRequestId', requestId)
+        state.storage.kv.put(
+          'work:lastInput',
+          JSON.stringify({
+            requestId,
+            content: '割り込み追加指示です',
+            mode: 'followUp',
+            data: {
+              workId: work.workId,
+              workspaceId: workspace.workspaceId,
+              operation: 'followUp',
+            },
+          }),
+        )
+        await setAlarm(state.storage, 'recovery', Date.now() - 1)
+      })
+      await runDurableObjectAlarm(stub)
+      await expect
+        .poll(async () => bodies.some((body) => body.includes('割り込み追加指示です')), {
+          timeout: 20_000,
+        })
+        .toBe(true)
+      await expect
+        .poll(
+          async () => (await getWorkOperation(management, work.workId, requestId))?.resultJson,
+          {
+            timeout: 20_000,
+          },
+        )
+        .not.toBe('')
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 90_000)
 })
