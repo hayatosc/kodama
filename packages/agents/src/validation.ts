@@ -404,6 +404,7 @@ export const ChangeWorkspaceMembersSchema = v.strictObject(
   {
     requestId: RequestIdSchema,
     memberIds: WorkspaceMemberIdsSchema,
+    expectedMemberIds: v.optional(WorkspaceMemberIdsSchema),
   },
   'Expected requestId and memberIds',
 ) satisfies v.GenericSchema<unknown, ChangeWorkspaceMembersRequest>
