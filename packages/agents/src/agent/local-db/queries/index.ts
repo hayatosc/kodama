@@ -217,6 +217,8 @@ import insertWorkspaceRequestResult from './insert_workspace_request_result.sql'
 import getWorkspaceRead from './get_workspace_read.sql'
 import getLatestWorkspaceSeq from './get_latest_workspace_seq.sql'
 import upsertWorkspaceRead from './upsert_workspace_read.sql'
+import listWorkspaceWorkLinks from './list_workspace_work_links.sql'
+import upsertWorkspaceWorkLink from './upsert_workspace_work_link.sql'
 import cancelWorkspaceTurn from './cancel_workspace_turn.sql'
 import listWorkspaceMessagesBefore from './list_workspace_messages_before.sql'
 
@@ -256,6 +258,8 @@ export const queries = {
   listWorkspaceMessagesBefore,
   cancelWorkspaceTurn,
   upsertWorkspaceRead,
+  listWorkspaceWorkLinks,
+  upsertWorkspaceWorkLink,
   getLatestWorkspaceSeq,
   getWorkspaceRead,
   insertWorkspaceRequestResult,

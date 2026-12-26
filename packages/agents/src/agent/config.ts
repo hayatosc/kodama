@@ -42,6 +42,7 @@ export function createAgentOptions(
   workspaceDiscovery?: WorkspaceDiscoveryHandler,
   handoff?: HandoffToolHandler,
   toolAllowlist?: ReadonlySet<string>,
+  outboxQuestionOnly = false,
 ): HarnessOptions {
   const rawTools = createAgentTools(
     contact,
@@ -55,6 +56,7 @@ export function createAgentOptions(
     fleet,
     workspaceDiscovery,
     handoff,
+    outboxQuestionOnly,
   )
   const allowedTools =
     toolAllowlist === undefined ? rawTools : rawTools.filter((tool) => toolAllowlist.has(tool.name))

@@ -1,11 +1,21 @@
-import { findAgentById } from '../registry.repository.ts'
+import { findAgentById, listRegistryAgentsByIds } from '../registry.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
 import { getWork, getWorkByRequest, insertWork, type WorkRecord } from '../work.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import { parseEnum } from '../../lib/reylo.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
 import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
-import type { WorkStartRequest, WorkView } from '../../protocol.ts'
+import type {
+  WorkAnswerRequest,
+  WorkApprovalDecisionRequest,
+  WorkControlRequest,
+  WorkFollowUpRequest,
+  WorkStartRequest,
+  WorkspaceWorkSummary,
+  ResolveDeferredCallResponse,
+  WorkView,
+} from '../../protocol.ts'
 import type { ManagementCall } from './agents.service.ts'
 
 async function workspaceSource(call: ManagementCall, workspaceId: string, messageId: string) {
@@ -134,4 +144,119 @@ export async function readWork(
     throw new TypeError(`Unknown work: ${workId}`)
   }
   return row
+}
+
+async function workObject(call: ManagementCall, workspaceId: string, workId: string) {
+  const row = await getWork(call.db, workId)
+  if (row === undefined || row.workspaceId !== workspaceId) {
+    throw new TypeError(`Unknown work: ${workId}`)
+  }
+  return call.env.AGENTS.getByName(workObjectName(row.assigneeAgentId, workId))
+}
+
+export async function listWorks(
+  call: ManagementCall,
+  workspaceId: string,
+): Promise<WorkspaceWorkSummary[]> {
+  const links = (
+    await call.env.AGENTS.getByName(workspaceObjectName(workspaceId)).workspaceWorks()
+  ).filter((link) => link.workspaceId === workspaceId)
+  const assignees = [...new Set(links.map((link) => link.assigneeAgentId))]
+  const agents = await listRegistryAgentsByIds(call.db, assignees)
+  const visible = new Set(
+    agents
+      .filter((agent) => agent.kind === 'working' && agent.status === 'active')
+      .map((a) => a.agentId),
+  )
+  return links
+    .filter((link) => visible.has(link.assigneeAgentId))
+    .map((link) => ({
+      workId: link.workId,
+      workspaceId: link.workspaceId,
+      assigneeAgentId: link.assigneeAgentId,
+      title: link.title,
+      status: parseEnum(
+        [
+          'queued',
+          'running',
+          'waiting_input',
+          'waiting_approval',
+          'paused',
+          'completed',
+          'failed',
+          'cancelled',
+        ] as const,
+        link.status,
+        'work status',
+      ),
+      revision: link.revision,
+      updatedAt: link.updatedAt,
+    }))
+}
+
+export async function followUpWork(
+  call: ManagementCall,
+  workspaceId: string,
+  workId: string,
+  request: WorkFollowUpRequest,
+): Promise<WorkView> {
+  return (await workObject(call, workspaceId, workId)).followUpWork(workId, request)
+}
+
+export async function pauseWork(
+  call: ManagementCall,
+  workspaceId: string,
+  workId: string,
+  request: WorkControlRequest,
+): Promise<WorkView> {
+  return (await workObject(call, workspaceId, workId)).pauseWork(workId, request)
+}
+
+export async function resumeWork(
+  call: ManagementCall,
+  workspaceId: string,
+  workId: string,
+  request: WorkControlRequest,
+): Promise<WorkView> {
+  return (await workObject(call, workspaceId, workId)).resumeWork(workId, request)
+}
+
+export async function stopWork(
+  call: ManagementCall,
+  workspaceId: string,
+  workId: string,
+  request: WorkControlRequest,
+): Promise<WorkView> {
+  return (await workObject(call, workspaceId, workId)).stopWork(workId, request)
+}
+
+export async function retryWork(
+  call: ManagementCall,
+  workspaceId: string,
+  workId: string,
+  request: WorkControlRequest,
+): Promise<WorkView> {
+  return (await workObject(call, workspaceId, workId)).retryWork(workId, request)
+}
+
+export async function workDeferredCalls(call: ManagementCall, workspaceId: string, workId: string) {
+  return (await workObject(call, workspaceId, workId)).workDeferredCalls(workId)
+}
+
+export async function resolveWorkApproval(
+  call: ManagementCall,
+  workspaceId: string,
+  workId: string,
+  request: WorkApprovalDecisionRequest,
+): Promise<ResolveDeferredCallResponse> {
+  return (await workObject(call, workspaceId, workId)).resolveWorkDeferredCall(workId, request)
+}
+
+export async function answerWork(
+  call: ManagementCall,
+  workspaceId: string,
+  workId: string,
+  request: WorkAnswerRequest,
+): Promise<ResolveDeferredCallResponse> {
+  return (await workObject(call, workspaceId, workId)).resolveWorkDeferredCall(workId, request)
 }

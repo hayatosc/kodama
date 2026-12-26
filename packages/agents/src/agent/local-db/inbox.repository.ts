@@ -58,6 +58,7 @@ interface InboxPayload {
   inputs?: string
   content: string
   label?: string
+  workThread?: boolean
 }
 
 export interface CoalescedInboxBatch {
@@ -97,6 +98,7 @@ export function enqueueInboxEventInTx(
     source: InboxEventSource
     sessionMode: SessionMode
     whenBusy: 'followUp' | 'steer' | 'interrupt'
+    workThread?: boolean
   },
   now: number,
 ): { row: InboxEventRow; deduplicated: boolean } {
@@ -106,6 +108,7 @@ export function enqueueInboxEventInTx(
     ...(input.inputs && { inputs: input.inputs }),
     content: input.content,
     ...(input.label === undefined ? {} : { label: input.label }),
+    ...(input.workThread === true ? { workThread: true } : {}),
   }
   const inserted = queries.insertInboxEvent.runSync(tx.sql, {
     id: uuidv7(),
@@ -298,6 +301,10 @@ export function retryInboxBatch(db: LocalDb, rows: readonly InboxEventRow[], now
       if (inputs) queries.alignApprovalInbox.runSync(db.sql, { inputs, now })
     }
   })
+}
+
+export function nextQueuedInboxWake(db: LocalDb): number | undefined {
+  return queries.getNextQueuedInbox.runSync(db.sql)?.at
 }
 
 export function nextInboxWake(db: LocalDb): number | undefined {

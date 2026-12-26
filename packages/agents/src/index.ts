@@ -52,7 +52,12 @@ import type {
   WorkspaceMemorySourceOpen,
   WorkspaceMemorySourceOpenResult,
   WorkStartRequest,
+  WorkspaceWorkSummary,
   WorkView,
+  WorkAnswerRequest,
+  WorkApprovalDecisionRequest,
+  WorkControlRequest,
+  WorkFollowUpRequest,
   MemoryQuery,
   ScheduledTaskPage,
   ScheduledTaskQuery,
@@ -179,6 +184,10 @@ import {
   WorkspaceMemorySourceOpenSchema,
   HandoffKeySchema,
   WorkStartSchema,
+  WorkAnswerSchema,
+  WorkApprovalDecisionSchema,
+  WorkControlSchema,
+  WorkFollowUpSchema,
   HandoffUpdateRequestSchema,
   HandoffConfirmRequestSchema,
   HandoffDismissRequestSchema,
@@ -625,6 +634,109 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       this.#call(),
       parseWorkspaceId(workspaceId),
       parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+    )
+  }
+
+  async listWorks(workspaceId: string): Promise<WorkspaceWorkSummary[]> {
+    return workFlows.listWorks(this.#call(), parseWorkspaceId(workspaceId))
+  }
+
+  async followUpWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkFollowUpRequest,
+  ): Promise<WorkView> {
+    return workFlows.followUpWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkFollowUpSchema, request),
+    )
+  }
+
+  async pauseWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkControlRequest,
+  ): Promise<WorkView> {
+    return workFlows.pauseWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkControlSchema, request),
+    )
+  }
+
+  async resumeWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkControlRequest,
+  ): Promise<WorkView> {
+    return workFlows.resumeWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkControlSchema, request),
+    )
+  }
+
+  async stopWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkControlRequest,
+  ): Promise<WorkView> {
+    return workFlows.stopWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkControlSchema, request),
+    )
+  }
+
+  async retryWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkControlRequest,
+  ): Promise<WorkView> {
+    return workFlows.retryWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkControlSchema, request),
+    )
+  }
+
+  async workDeferredCalls(workspaceId: string, workId: string) {
+    return workFlows.workDeferredCalls(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+    )
+  }
+
+  async resolveWorkApproval(
+    workspaceId: string,
+    workId: string,
+    request: WorkApprovalDecisionRequest,
+  ): Promise<ResolveDeferredCallResponse> {
+    return workFlows.resolveWorkApproval(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkApprovalDecisionSchema, request),
+    )
+  }
+
+  async answerWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkAnswerRequest,
+  ): Promise<ResolveDeferredCallResponse> {
+    return workFlows.answerWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkAnswerSchema, request),
     )
   }
 
