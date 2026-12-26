@@ -2183,10 +2183,14 @@ describe('workspace messages and turns RPC', () => {
     const first = await newAgentId()
     const second = await newAgentId()
     let answer = `${'Long plan. '.repeat(1_700)}Shall I continue?`
+    const delayed = Promise.withResolvers<void>()
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       const body = requestBody(init)
-      if (!isMemoryAgentRequest(body)) bodies.push(body)
+      if (!isMemoryAgentRequest(body)) {
+        bodies.push(body)
+        if (body.includes('Draft it again')) await delayed.promise
+      }
       return textResponse(answer)
     })
     const solo = await exports.default.createWorkspace({
@@ -2222,6 +2226,13 @@ describe('workspace messages and turns RPC', () => {
       })
       expect(elsewhere.turns).toEqual([])
       const again = await send(pair.workspaceId, 'short-ask-again', 'Draft it again', [second])
+      try {
+        await waitForTurn(pair.workspaceId, again.turns[0]?.turnId ?? '', 'running')
+        const interim = await send(pair.workspaceId, 'short-interim', 'Thanks')
+        expect(interim.turns).toEqual([])
+      } finally {
+        delayed.resolve()
+      }
       await waitForTurn(pair.workspaceId, again.turns[0]?.turnId ?? '', 'completed')
       answer = 'The plan is ready.'
       const yes = await send(pair.workspaceId, 'short-yes', 'はい')
