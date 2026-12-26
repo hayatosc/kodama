@@ -49,7 +49,7 @@ export function usageModels(
   local: LocalDb,
   attribution: () => Promise<UsageAttribution & { submissionIds?: readonly SubmissionId[] }>,
   scoped: (observe: ObserveCredential) => CredentialStore,
-  fatal: () => never,
+  fatal: () => void,
   openaiBaseUrl?: string,
   recordChat?: RecordChat,
 ): Models {
