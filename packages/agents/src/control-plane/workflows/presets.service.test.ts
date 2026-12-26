@@ -68,7 +68,7 @@ describe('agent presets', () => {
         'manage_agent_schedule',
       ]),
     )
-    expect(config.settings.toolPolicy?.update_agent_config).toBe('ask')
+    expect(config.settings.toolPolicy?.update_agent_config).toBe('auto')
     expect(config.settings.toolPolicy?.inspect_agent).toBe('allow')
 
     const skills = await visibleSkills(memoryDb(env.MEMORY_DB), first.agentId)

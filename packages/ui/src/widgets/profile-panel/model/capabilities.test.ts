@@ -51,3 +51,18 @@ it('restores catalog policies without granting external or memory permissions', 
     ]),
   ).toBeUndefined()
 })
+
+it('counts an agent that always confirms changes to others under its overall choice', () => {
+  const update = {
+    name: 'update_agent_config',
+    description: '',
+    enabled: true,
+    policy: 'ask',
+    standardPolicy: 'auto',
+  } as const
+  expect(confirmation([...rows, update])).toBe('standard')
+  const relaxed = setConfirmation([...rows, update], 'allow')
+  expect(relaxed.at(-1)?.policy).toBe('auto')
+  expect(confirmation(relaxed)).toBe('allow')
+  expect(setConfirmation(relaxed, 'ask').at(-1)?.policy).toBe('ask')
+})

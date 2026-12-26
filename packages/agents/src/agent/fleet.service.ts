@@ -255,6 +255,16 @@ function buildUpdatedSettings(
   return { next, changedFields }
 }
 
+function changesOnlyNameOrLabels(input: UpdateAgentConfigInput): boolean {
+  return (
+    input.systemPrompt === undefined &&
+    input.description === undefined &&
+    input.tools === undefined &&
+    input.toolPolicy === undefined &&
+    input.choices === undefined
+  )
+}
+
 async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown, taskId: string) {
   const input = parseInput(UpdateConfigToolSchema, value)
   const row = await resolveWorkingTarget(env, input.target)
@@ -303,6 +313,7 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     expectedVersion: current.version,
     reason: input.reason,
     choices: input.choices,
+    reversible: changesOnlyNameOrLabels(input),
     binding,
     detail: singleLine(
       `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,
@@ -468,6 +479,7 @@ export async function checkFleetMutation(
   binding: string
   committed: boolean
   elevation?: boolean
+  reversible?: boolean
   targetId?: string
 }> {
   if (toolName === 'update_agent_config') {
@@ -482,6 +494,7 @@ export async function checkFleetMutation(
       targetId: plan.row.agentId,
       committed: false,
       elevation: true,
+      reversible: plan.reversible,
     }
   }
   if (toolName === 'write_agent_skill') {
@@ -509,7 +522,13 @@ export async function checkFleetMutation(
         ? `（対象の予約「${shortTitle(task.instruction)}」）`
         : `（対象の予約 ${managedId} は見つかりません）`
     }
-    return { detail: plan.detail, binding: plan.binding, committed: false, elevation: true }
+    return {
+      detail: plan.detail,
+      binding: plan.binding,
+      committed: false,
+      elevation: true,
+      reversible: ['pause', 'resume'].includes(plan.input.operation),
+    }
   }
   if (toolName === 'delete_agent') {
     const { detail, binding, committed } = await planDeleteAgent(env, callerId, args)

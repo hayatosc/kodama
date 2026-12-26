@@ -37,12 +37,16 @@ export const highRiskTools = new Set([
   ...FLEET_MUTATION_TOOL_NAMES,
 ])
 
+const REVERSIBLE_FLEET_TOOLS = new Set(['update_agent_config', 'manage_agent_schedule'])
+
 function effectivePriority(settings: AgentSettings, name: string) {
   const policy = settings.toolPolicy?.[name] ?? defaultToolPolicy(name)
   return policy === 'auto'
-    ? highRiskTools.has(name)
+    ? highRiskTools.has(name) && !REVERSIBLE_FLEET_TOOLS.has(name)
       ? priority.ask
-      : priority.allow
+      : REVERSIBLE_FLEET_TOOLS.has(name)
+        ? priority.auto
+        : priority.allow
     : priority[policy]
 }
 

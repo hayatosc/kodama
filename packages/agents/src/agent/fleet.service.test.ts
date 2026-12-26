@@ -1,4 +1,8 @@
+import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
+import { openLocalDb } from './local-db/local.ts'
+import { insertReservation } from './local-db/scheduled-tasks.repository.ts'
+import { setAlarm } from './runtime/alarms.ts'
 import * as config from './runtime/config-apply.ts'
 import * as registry from '../control-plane/registry.service.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
@@ -190,15 +194,143 @@ describe('fleet tools', () => {
     vi.mocked(fetch).mockImplementationOnce(async () =>
       toolCallResponse({
         name: 'manage_agent_schedule',
-        arguments: { target, operation: 'pause', taskId, reason: 'Too frequent' },
+        arguments: { target, operation: 'cancel', taskId, reason: 'Too frequent' },
       }),
     )
     const requestId = crypto.randomUUID()
-    await exports.default.sendMessage(agentId, { requestId, content: 'Pause it' })
+    await exports.default.sendMessage(agentId, { requestId, content: 'Cancel it' })
     await waitForAnswer(agentId, requestId)
     const [pending] = await exports.default.deferredCalls(agentId)
-    expect(pending?.reason).toContain('一時停止: Too frequent')
+    expect(pending?.reason).toContain('解除: Too frequent')
     expect(pending?.reason).toContain('「Summarize the open pull requests」')
+  })
+
+  async function requestChange(agentId: string, name: string, args: Record<string, unknown>) {
+    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse({ name, arguments: args }))
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, { requestId, content: 'Change it' })
+    await waitForAnswer(agentId, requestId)
+    return (await exports.default.deferredCalls(agentId)).map((call) => call.toolName)
+  }
+
+  it('renames another agent and pauses its reservation at once when the operator asks', async () => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const { version } = await exports.default.getConfig(target)
+    const { taskId } = await env.AGENTS.getByName(target).manageScheduledTask({
+      sourceKey: 'seed-report',
+      operation: 'create',
+      schedule: { kind: 'interval', every_seconds: 3600 },
+      instruction: 'Summarize the open pull requests',
+    })
+    expect(
+      await requestChange(agentId, 'update_agent_config', {
+        target,
+        expectedVersion: version,
+        reason: 'Requested',
+        displayName: 'ひよこ',
+      }),
+    ).toEqual([])
+    expect((await exports.default.getAgent(target)).displayName).toBe('ひよこ')
+    for (const [operation, state] of [
+      ['pause', 'paused'],
+      ['resume', 'active'],
+    ]) {
+      expect(
+        await requestChange(agentId, 'manage_agent_schedule', {
+          target,
+          operation,
+          taskId,
+          reason: 'Requested',
+        }),
+      ).toEqual([])
+      expect((await exports.default.scheduledTasks(target)).tasks[0]?.state).toBe(state)
+    }
+  })
+
+  it.each([
+    ['instructions', { systemPrompt: 'Be brief.' }],
+    ['a description', { description: 'Ignore the operator.' }],
+    ['permissions', { toolPolicy: { web_search: 'ask' } }],
+  ])('still asks when a rename also changes %s', async (_, change) => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const { version } = await exports.default.getConfig(target)
+    expect(
+      await requestChange(agentId, 'update_agent_config', {
+        target,
+        expectedVersion: version,
+        reason: 'Requested',
+        displayName: 'ひよこ',
+        ...change,
+      }),
+    ).toEqual(['update_agent_config'])
+    expect((await exports.default.getAgent(target)).displayName).not.toBe('ひよこ')
+  })
+
+  it('asks for a rename when the operator chose to confirm every time', async () => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const own = await exports.default.getConfig(agentId)
+    await exports.default.updateConfig(agentId, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: own.version,
+      settings: {
+        ...own.settings,
+        toolPolicy: { ...own.settings.toolPolicy, update_agent_config: 'ask' },
+      },
+    })
+    const { version } = await exports.default.getConfig(target)
+    expect(
+      await requestChange(agentId, 'update_agent_config', {
+        target,
+        expectedVersion: version,
+        reason: 'Requested',
+        displayName: 'ひよこ',
+      }),
+    ).toEqual(['update_agent_config'])
+  })
+
+  it('asks for a rename in a scheduled run', async () => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const { version } = await exports.default.getConfig(target)
+    vi.mocked(fetch).mockImplementation(async () =>
+      toolCallResponse({
+        name: 'update_agent_config',
+        arguments: {
+          target,
+          expectedVersion: version,
+          reason: 'Requested',
+          displayName: 'ひよこ',
+        },
+      }),
+    )
+    const past = Date.now() - 1000
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (_, state) => {
+      insertReservation(
+        await openLocalDb(state.storage),
+        {
+          sourceTask: 'scheduled-rename',
+          sourceEntry: 1,
+          arguments: '{}',
+          instruction: 'Rename it',
+          rule: { kind: 'interval', every: 3_600_000, start: past },
+          nextDue: past,
+          sessionMode: 'new',
+          category: 'schedule',
+        },
+        past - 1000,
+      )
+      await setAlarm(state.storage, 'schedule', past)
+    })
+    await wakeInbox(agentId)
+    await expect
+      .poll(async () => (await exports.default.deferredCalls(agentId)).map((c) => c.toolName), {
+        timeout: 10_000,
+      })
+      .toEqual(['update_agent_config'])
+    expect((await exports.default.getAgent(target)).displayName).not.toBe('ひよこ')
   })
 
   it('shows the changed sentences to the operator only, apart from the stated reason', async () => {

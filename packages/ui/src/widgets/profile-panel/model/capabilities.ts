@@ -73,7 +73,8 @@ const MANDATORY_APPROVAL_TOOLS = new Set([
 ])
 
 function policyFor(tool: AgentTool, choice: Confirmation): ToolPolicy {
-  if (choice === 'allow' && MANDATORY_APPROVAL_TOOLS.has(tool.name)) return 'ask'
+  if (choice === 'allow' && MANDATORY_APPROVAL_TOOLS.has(tool.name))
+    return tool.standardPolicy ?? 'ask'
   return choice === 'standard' ? (tool.standardPolicy ?? 'auto') : choice
 }
 
@@ -83,7 +84,11 @@ export function confirmation(tools: AgentTool[]): Confirmation | undefined {
   )
   if (!rows.length) return undefined
   return CONFIRMATIONS.find(({ value }) =>
-    rows.every((tool) => tool.policy === policyFor(tool, value)),
+    rows.every(
+      (tool) =>
+        tool.policy === policyFor(tool, value) ||
+        (tool.policy === 'ask' && MANDATORY_APPROVAL_TOOLS.has(tool.name)),
+    ),
   )?.value
 }
 

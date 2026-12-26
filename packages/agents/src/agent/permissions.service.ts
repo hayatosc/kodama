@@ -66,6 +66,7 @@ export interface PermissionDeps {
         binding: string
         committed?: boolean
         elevation?: boolean
+        reversible?: boolean
         targetId?: string
       }
     | undefined
@@ -408,6 +409,10 @@ export function wrapToolWithPermissions(
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const owner =
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
+      if (owner && !peerFleet && policy !== 'ask' && check?.reversible) {
+        approvedBindings.set(api, check.binding)
+        return run(true)
+      }
       const continuation = resumed?.state === 'consumed' ? resumed.approvalId : undefined
       const reusable = deps.toolDigest
         ? policy !== 'ask' && deps.reusableMcpApproval === true

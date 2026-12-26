@@ -285,7 +285,13 @@ describe('create_agent', () => {
     'honors a pending %s received during the final creation audit lookup',
     async (policy) => {
       const id = await newAgentId()
-      await updateSettings(id, { toolPolicy: { create_agent: 'allow' } })
+      await updateSettings(id, {
+        toolPolicy: {
+          create_agent: 'allow',
+          update_agent_config: 'auto',
+          manage_agent_schedule: 'auto',
+        },
+      })
       const displayName = `Blocked-${id.slice(-12)}`
       const read = audit.auditByOpId
       const lookup = Promise.withResolvers<void>()

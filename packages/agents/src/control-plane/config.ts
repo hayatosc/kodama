@@ -54,6 +54,8 @@ const STANDARD_OVERRIDES: Record<string, 'auto'> = {
   schedule_task: 'auto',
   update_scheduled_task: 'auto',
   cancel_scheduled_task: 'auto',
+  update_agent_config: 'auto',
+  manage_agent_schedule: 'auto',
 }
 
 export function standardToolPolicy(name: string): 'auto' | undefined {

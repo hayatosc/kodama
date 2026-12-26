@@ -49,7 +49,7 @@
       </p>
     {:else if policy === 'allow'}
       <p class="px-3 pb-2 text-xs text-muted-foreground">
-        エージェントの作成や他のエージェントの設定変更は毎回確認します。
+        エージェントの作成・削除や、他のエージェントの指示・権限の変更は毎回確認します。
       </p>
     {/if}
   </SettingsList.Root>
