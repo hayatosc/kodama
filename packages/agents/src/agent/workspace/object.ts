@@ -225,7 +225,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   readonly #subscribers = new Set<WorkspaceSubscriber>()
   #projection: Promise<void> = Promise.resolve()
   #extractionFlush: Promise<void> = Promise.resolve()
-  #dmImportLocks = new Map<string, Promise<void>>()
+  readonly #dmImportLocks = new Map<string, Promise<void>>()
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
@@ -1512,26 +1512,22 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#scheduleFileCleanup(db)
   }
 
-  async #withDmImportLock<T>(key: string, run: () => Promise<T>): Promise<T> {
-    const previous = this.#dmImportLocks.get(key) ?? Promise.resolve()
-    let release: () => void = () => undefined
-    const current = new Promise<void>((resolve) => {
-      release = resolve
+  async #withDmImportLock<T>(requestId: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.#dmImportLocks.get(requestId) ?? Promise.resolve()
+    const runPromise = previous.then(run)
+    const tail = runPromise.then(
+      () => undefined,
+      () => undefined,
+    )
+    this.#dmImportLocks.set(requestId, tail)
+    void tail.finally(() => {
+      if (this.#dmImportLocks.get(requestId) === tail) this.#dmImportLocks.delete(requestId)
     })
-    const tail = previous.then(() => current)
-    this.#dmImportLocks.set(key, tail)
-    await previous
-    try {
-      return await run()
-    } finally {
-      release()
-      if (this.#dmImportLocks.get(key) === tail) this.#dmImportLocks.delete(key)
-    }
+    return runPromise
   }
 
   async workspaceImportDmArtifact(request: WorkspaceDmImportRequest): Promise<WorkspaceFileView> {
-    const key = `${this.ctx.id.name ?? ''}:${request.requestId}`
-    return this.#withDmImportLock(key, () => this.#importDmArtifact(request))
+    return this.#withDmImportLock(request.requestId, () => this.#importDmArtifact(request))
   }
 
   async #importDmArtifact(request: WorkspaceDmImportRequest): Promise<WorkspaceFileView> {
