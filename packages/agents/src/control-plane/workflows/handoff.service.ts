@@ -15,12 +15,13 @@ import { activeMainAgent } from '../main-agent.repository.ts'
 import { listRegistryAgentsByIds } from '../registry.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
 import {
-  claimDirective,
+  directiveUsedElsewhere,
   getHandoff,
   insertHandoff,
   listHandoffsBySource,
   listHandoffsBySourceRequests,
   otherActiveWorkspaceNames,
+  startDirectedHandoff,
   updateHandoff,
   type HandoffRecord,
 } from '../handoff.repository.ts'
@@ -496,19 +497,10 @@ async function executeHandoff(
       ...(selectedWorkspaceId === undefined ? {} : { selectedWorkspaceId }),
     })
   }
+  const directive = options.explicitInput === true ? options.authority : undefined
   if (
-    options.explicitInput === true &&
-    options.authority !== undefined &&
-    !(await claimDirective(
-      call.db,
-      {
-        sourceAgentId: options.authority.sourceAgentId,
-        sourceRequestId: options.authority.sourceRequestId,
-        handoffKey: record.handoffKey,
-      },
-      call.source,
-      call.now,
-    ))
+    directive !== undefined &&
+    (await directiveUsedElsewhere(call.db, directive, record.handoffKey))
   ) {
     throw new Error('handoff_confirmation_required')
   }
@@ -521,13 +513,24 @@ async function executeHandoff(
   }
   if (record.error === undefined) delete sending.error
   if (record.state !== 'sending') {
-    if (!(await updateHandoff(call.db, sending, record.revision))) {
+    const started =
+      directive === undefined
+        ? await updateHandoff(call.db, sending, record.revision)
+        : await startDirectedHandoff(call.db, sending, record.revision, directive, call.source)
+    if (!started) {
       const current = await getHandoff(call.db, record.handoffKey)
       if (
         current !== undefined &&
         (current.state === 'opened' || current.state === 'sent' || current.state === 'sending')
       ) {
         return viewOf(current)
+      }
+      // Another proposal can take the directive between the check above and this write.
+      if (
+        directive !== undefined &&
+        (await directiveUsedElsewhere(call.db, directive, record.handoffKey))
+      ) {
+        throw new Error('handoff_confirmation_required')
       }
       throw new Error('handoff_conflict')
     }
