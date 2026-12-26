@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 import { localTime } from '../lib/timezone.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import { readSkill } from '../memory/store/skills.service.ts'
+import { MEMORY_AGENT_ID } from '../memory/jobs.ts'
 import { newAgentId } from '../testing/management.ts'
 import { holdAlarms, wakeInbox } from '../testing/inbox.ts'
 import { requestBody, textResponse, toolCallResponse, toolOutputs } from '../testing/model.ts'
@@ -15,6 +16,7 @@ import {
   readAgentTranscriptForFleet,
   promptChanges,
 } from './fleet.service.ts'
+import { FLEET_MUTATION_TOOL_NAMES } from '../tools/fleet.ts'
 import { classifyToolRisk } from './permissions.service.ts'
 import { defaultToolPolicy } from './runtime/tool-permissions.ts'
 
@@ -23,7 +25,7 @@ holdAlarms()
 
 describe('fleet tools', () => {
   it('marks fleet mutation tools as ask and high risk', () => {
-    for (const tool of ['update_agent_config', 'write_agent_skill', 'manage_agent_schedule']) {
+    for (const tool of FLEET_MUTATION_TOOL_NAMES) {
       expect(defaultToolPolicy(tool)).toBe('ask')
       expect(classifyToolRisk(tool, {})).toBe('high')
     }
@@ -56,6 +58,67 @@ describe('fleet tools', () => {
     })
     expect(transcriptRaw).toContain('Untrusted transcript data')
     expect(transcriptRaw).toContain('Please keep replies short.')
+  })
+
+  it('deletes another agent only after the operator approves it', async () => {
+    const id = await newAgentId()
+    const target = await newAgentId()
+    const { displayName } = await exports.default.getAgent(target)
+    const call = { name: 'delete_agent', arguments: { target } }
+    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+    await exports.default.sendMessage(id, { requestId: 'remove', content: 'Remove that agent.' })
+    await waitForAnswer(id, 'remove')
+    const [pending] = await exports.default.deferredCalls(id)
+    if (!pending) throw new Error('Missing deletion approval')
+    expect(pending.reason).toContain(`「${displayName}」を削除します。`)
+    expect((await exports.default.getAgent(target)).status).toBe('active')
+    let outputs: string[] = []
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => toolCallResponse(call))
+      .mockImplementationOnce(async (_input, init) => {
+        outputs = toolOutputs(requestBody(init))
+        return textResponse('Removed.')
+      })
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
+    await wakeInbox(id)
+    await waitForAssistantText(id, 'Removed.')
+    expect(outputs.at(-1)).toContain('"status":"deleted"')
+    expect((await exports.default.getAgent(target)).status).toBe('deleting')
+    expect(await checkFleetMutation(env, id, 'delete_agent', { target }, 'again')).toMatchObject({
+      committed: true,
+    })
+  })
+
+  it('never deletes the calling agent, the memory agent, or for another agent', async () => {
+    const id = await newAgentId()
+    await expect(
+      checkFleetMutation(env, id, 'delete_agent', { target: id }, 'self'),
+    ).rejects.toThrow('cannot delete the calling agent itself')
+    await expect(
+      checkFleetMutation(env, id, 'delete_agent', { target: MEMORY_AGENT_ID }, 'memory'),
+    ).rejects.toThrow('Target must be a working agent')
+
+    const target = await newAgentId()
+    let outputs: string[] = []
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'delete_agent', arguments: { target } }),
+      )
+      .mockImplementationOnce(async (_input, init) => {
+        outputs = toolOutputs(requestBody(init))
+        return textResponse('I cannot.')
+      })
+    await env.AGENTS.getByName(await newAgentId()).sendTo(id, {
+      requestId: 'peer-delete',
+      content: 'Delete that agent.',
+    })
+    await waitForAnswer(id, 'peer-delete')
+    expect(outputs.at(-1)).toContain('peer_tool_restricted')
+    expect(await exports.default.deferredCalls(id)).toHaveLength(0)
+    expect((await exports.default.getAgent(target)).status).toBe('active')
   })
 
   it('shows which sentences of the instructions change', () => {

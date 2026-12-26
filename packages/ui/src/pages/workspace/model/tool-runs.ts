@@ -6,6 +6,7 @@ const ACTIONS = new Set([
   'contact_agent',
   'create_agent',
   'create_artifact',
+  'delete_agent',
   'delete_artifact',
   'manage_agent_schedule',
   'mcp_registration',

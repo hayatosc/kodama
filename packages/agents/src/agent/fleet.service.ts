@@ -4,6 +4,7 @@ import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { resolveAgentRef } from '../control-plane/registry.service.ts'
 import { getConfig, updateConfig } from '../control-plane/workflows/agents.service.ts'
+import { deleteAgent } from '../control-plane/workflows/lifecycle.service.ts'
 import type { ManagementCall, ManagementEnv } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
 
@@ -18,7 +19,6 @@ import { readSkill, visibleSkills, writeSkill } from '../memory/store/skills.ser
 import { appliedResult } from '../memory/store/statements.repository.ts'
 import type { AgentSettings } from '../protocol.ts'
 import {
-  FLEET_MUTATION_TOOL_NAMES,
   FLEET_TOOL_NAMES,
   type FleetCall,
   type ReadAgentTranscriptInput,
@@ -30,7 +30,6 @@ import { ChoicesSchema } from './choices.ts'
 import { ScheduleSchema } from './scheduling/schedule-spec.ts'
 
 const FLEET_TOOL_SET = new Set<string>(FLEET_TOOL_NAMES)
-const FLEET_MUTATION_SET = new Set<string>(FLEET_MUTATION_TOOL_NAMES)
 
 const DEFAULT_RECENT_LIMIT = 30
 const MAX_RECENT_LIMIT = 50
@@ -77,6 +76,10 @@ const ManageScheduleToolSchema = v.strictObject({
   sessionMode: v.optional(v.picklist(['new', 'resume'])),
 })
 
+const DeleteAgentToolSchema = v.strictObject({
+  target: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+})
+
 function managementCall(env: FleetEnv): ManagementCall {
   return {
     env,
@@ -85,10 +88,6 @@ function managementCall(env: FleetEnv): ManagementCall {
     source: 'system',
     now: Date.now(),
   }
-}
-
-export function isFleetMutationTool(name: string): boolean {
-  return FLEET_MUTATION_SET.has(name)
 }
 
 async function resolveWorkingTarget(env: FleetEnv, ref: string) {
@@ -434,6 +433,29 @@ async function planManageSchedule(env: FleetEnv, callerId: string, value: unknow
   }
 }
 
+async function planDeleteAgent(env: FleetEnv, callerId: string, value: unknown) {
+  const { target } = parseInput(DeleteAgentToolSchema, value)
+  const row = await resolveAgentRef(managementDb(env.MANAGEMENT_DB), target)
+  if (row.kind !== 'working') throw new TypeError('Target must be a working agent')
+  if (row.agentId === callerId) {
+    throw new TypeError('delete_agent cannot delete the calling agent itself')
+  }
+  return {
+    row,
+    committed: row.status === 'deleting' || row.status === 'deleted',
+    binding: await sha256Hex(
+      stableArgsJson({
+        op: 'delete_agent',
+        targetId: row.agentId,
+        displayName: row.displayName,
+      }),
+    ),
+    detail: singleLine(
+      `「${row.displayName}」を削除します。実行中の処理と予約をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。元に戻すことはできません。`,
+    ),
+  }
+}
+
 export async function checkFleetMutation(
   env: FleetEnv,
   callerId: string,
@@ -488,6 +510,10 @@ export async function checkFleetMutation(
         : `（対象の予約 ${managedId} は見つかりません）`
     }
     return { detail: plan.detail, binding: plan.binding, committed: false, elevation: true }
+  }
+  if (toolName === 'delete_agent') {
+    const { detail, binding, committed } = await planDeleteAgent(env, callerId, args)
+    return { detail, binding, committed, elevation: true }
   }
   throw new TypeError(`Unknown fleet mutation tool: ${toolName}`)
 }
@@ -599,6 +625,21 @@ export async function executeFleetTool(
       skill: plan.input.name,
       outcome,
     })
+  }
+
+  if (call.tool === 'delete_agent') {
+    const { row, committed, binding } = await planDeleteAgent(env, callerId, call.input)
+    if (!committed) {
+      if (approved === undefined) throw new Error('approval_required')
+      if (approved !== binding) {
+        throw new TypeError(
+          'fleet_mutation_changed: target agent changed after approval; propose the deletion again',
+        )
+      }
+      beforeMutate?.()
+      await deleteAgent(managementCall(env), row.agentId)
+    }
+    return JSON.stringify({ agentId: row.agentId, displayName: row.displayName, status: 'deleted' })
   }
 
   if (approved === undefined) throw new Error('approval_required')

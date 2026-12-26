@@ -173,6 +173,7 @@ test('groups only pending calls that need no individual choice', () => {
     plain,
   )
   expect(bulkApprovable([call('a'), creating])).toEqual([])
+  expect(bulkApprovable([call('a'), call('d', { toolName: 'delete_agent' })])).toEqual([])
   const choices = [{ label: '短く', detail: '3行以内で答えます。' }]
   const adding = call('f', { prompt: { kind: 'instructions', question: '?', choices } })
   const picking = call('g', {

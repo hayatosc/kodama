@@ -167,6 +167,30 @@ describe('agent tools', () => {
     )
     expect(view.args).toEqual({ displayName: '調査係', permissions: 'standard' })
     expect(view.result).toBe('「調査係」を作成しました')
+    expect(
+      completed(
+        'create_agent',
+        { displayName: '調査係' },
+        {
+          agentId,
+          displayName: '調査係',
+          status: 'active',
+          reservations: [
+            { instruction: '朝の報告', status: 'active' },
+            { instruction: '夜の報告', status: 'failed', error: 'x' },
+          ],
+        },
+      ).result,
+    ).toBe('「調査係」を作成しました\n予約済み · 朝の報告\n予約できませんでした · 夜の報告')
+  })
+  test('confirms a deleted agent by name', () => {
+    const view = completed(
+      'delete_agent',
+      { target: agentId },
+      { agentId, displayName: '調査係', status: 'deleted' },
+    )
+    expect(view.args).toEqual({ target: '調査係' })
+    expect(view.result).toBe('「調査係」を削除しました')
   })
   test('presents another agent’s information and transcript with a readable name', () => {
     const inspect = completed(

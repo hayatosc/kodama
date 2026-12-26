@@ -20,7 +20,10 @@ import type {
   AvatarChoice,
   CreateAgentOverrides,
 } from '../protocol.ts'
-import type { CreateAgentInput } from '../tools/create-agent.ts'
+import { MAX_INITIAL_RESERVATIONS, type CreateAgentInput } from '../tools/create-agent.ts'
+import { errorText } from '../lib/errors.ts'
+import { normalizeSchedule, ScheduleSchema } from './scheduling/schedule-spec.ts'
+import { nextRun } from './scheduling/scheduling.service.ts'
 import { DisplayNameSchema, parseInput } from '../validation.ts'
 import { expandsPermissions } from './runtime/tool-permissions.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
@@ -32,6 +35,18 @@ const InputSchema = v.strictObject({
   model: v.optional(v.strictObject({ provider: v.string(), modelId: v.string() })),
   permissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
   extraTools: v.optional(v.array(v.string())),
+  reservations: v.optional(
+    v.pipe(
+      v.array(
+        v.strictObject({
+          schedule: ScheduleSchema,
+          instruction: v.pipe(v.string(), v.minLength(1), v.maxLength(16_000)),
+          sessionMode: v.optional(v.picklist(['new', 'resume'])),
+        }),
+      ),
+      v.maxLength(MAX_INITIAL_RESERVATIONS),
+    ),
+  ),
 })
 
 type ChatAgentPlan =
@@ -83,6 +98,8 @@ async function planAgentFromChat(
     )
     return { committed: true, requestId, displayName: input.displayName, synced }
   }
+  const reservations = input.reservations ?? []
+  for (const { schedule } of reservations) normalizeSchedule(schedule, Date.now())
   const model = input.model ?? creator.model
   const [credential, catalog] = await Promise.all([
     findProviderCredential(db, model.provider),
@@ -122,10 +139,17 @@ async function planAgentFromChat(
     ...(avatar && { avatar }),
     settings,
     synced,
-    elevation: synced.length > 0 || expandsPermissions(creator, settings),
-    binding: await sha256Hex(stableArgsJson({ choices, synced: catalog ? synced : null })),
+    elevation:
+      synced.length > 0 || reservations.length > 0 || expandsPermissions(creator, settings),
+    binding: await sha256Hex(
+      stableArgsJson({
+        choices,
+        synced: catalog ? synced : null,
+        ...(reservations.length > 0 && { reservations }),
+      }),
+    ),
     committed: false,
-    summary: `「${input.displayName}」を作成します。モデルは ${modelName}、提案された権限は「${permissionLabel}」です。${synced.length ? `外部連携を${synced.length}件同期します。` : ''}`,
+    summary: `「${input.displayName}」を作成します。モデルは ${modelName}、提案された権限は「${permissionLabel}」です。${synced.length ? `外部連携を${synced.length}件同期します。` : ''}${reservations.length ? `予約を${reservations.length}件追加します。` : ''}`,
   }
 }
 
@@ -156,6 +180,7 @@ export async function createAgentFromChat(
   approved?: string,
   beforeCreate?: () => void,
   overrides?: CreateAgentOverrides,
+  timezone?: string,
 ): Promise<string> {
   const plan = await planAgentFromChat(env, creatorId, creator, input, taskId, overrides)
   if (!plan.committed && approved !== undefined && approved !== plan.binding)
@@ -208,10 +233,40 @@ export async function createAgentFromChat(
       attached,
     })
   }
+  const reservations =
+    created.status === 'active'
+      ? await reserveForNewAgent(env, created.agentId, input, plan.requestId, timezone)
+      : []
   return JSON.stringify({
     agentId: created.agentId,
     displayName: created.displayName,
     status: created.status,
     ...(plan.synced.length ? { mcp: { planned: plan.synced.length, attached } } : {}),
+    ...(reservations.length ? { reservations } : {}),
   })
+}
+
+async function reserveForNewAgent(
+  env: AgentEnv,
+  agentId: string,
+  { reservations = [] }: CreateAgentInput,
+  requestId: string,
+  timezone?: string,
+) {
+  const agent = env.AGENTS.getByName(agentId)
+  return Promise.all(
+    reservations.map(async (reservation, i) => {
+      const { instruction } = reservation
+      try {
+        const { status, nextDue } = await agent.manageScheduledTask({
+          ...reservation,
+          operation: 'create',
+          sourceKey: `create-${requestId}-${i}`,
+        })
+        return { instruction, status, ...nextRun(nextDue, timezone) }
+      } catch (error) {
+        return { instruction, status: 'failed', error: errorText(error) }
+      }
+    }),
+  )
 }

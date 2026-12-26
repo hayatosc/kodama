@@ -132,6 +132,7 @@ const agentTools = new Set([
   'update_agent_config',
   'write_agent_skill',
   'manage_agent_schedule',
+  'delete_agent',
 ])
 
 function fleetResult(name: string, receipt: Fields): string {
@@ -177,6 +178,10 @@ function fleetResult(name: string, receipt: Fields): string {
         : 'スキルの保存を確認できませんでした'
     case 'manage_agent_schedule':
       return scheduleResult(isRecord(receipt.result) ? receipt.result : undefined)
+    case 'delete_agent':
+      return receipt.status === 'deleted'
+        ? `「${asText(receipt.displayName)}」を削除しました`
+        : '削除を確認できませんでした'
     default:
       if (
         receipt.status === 'applied' ||
@@ -262,11 +267,18 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
   if (name === 'create_agent') {
     const title = asText(receipt?.displayName) || asText(args.displayName)
     return {
-      args: fields(args, ['displayName', 'systemPrompt', 'model', 'permissions', 'extraTools']),
+      args: fields(args, [
+        'displayName',
+        'systemPrompt',
+        'model',
+        'permissions',
+        'extraTools',
+        'reservations',
+      ]),
       summary: title,
       result:
         receipt?.status === 'active' && title
-          ? `「${title}」を作成しました`
+          ? [`「${title}」を作成しました`, ...reservedLines(receipt.reservations)].join('\n')
           : '作成状況を確認できませんでした',
     }
   }
@@ -322,4 +334,12 @@ export function toolView(
       error: progress?.result ? failureWords(tool.name, progress.result) : '結果がありません',
     }
   return { ...common, state: progress.state, startedAt: progress.startedAt }
+}
+
+function reservedLines(value: unknown): string[] {
+  const reservations = Array.isArray(value) ? value.filter(isRecord) : []
+  return reservations.map((reservation) => {
+    const state = reservation.status === 'failed' ? '予約できませんでした' : '予約済み'
+    return `${state} · ${asText(reservation.instruction)}`
+  })
 }

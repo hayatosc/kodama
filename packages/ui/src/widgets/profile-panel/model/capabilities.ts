@@ -28,13 +28,14 @@ export const CAPABILITIES = [
   },
   { label: 'エージェントの作成', names: ['create_agent'] },
   {
-    label: '他のエージェントの点検・改善',
+    label: '他のエージェントの点検・改善・削除',
     names: [
       'inspect_agent',
       'read_agent_transcript',
       'update_agent_config',
       'write_agent_skill',
       'manage_agent_schedule',
+      'delete_agent',
     ],
   },
 ]
@@ -68,6 +69,7 @@ const MANDATORY_APPROVAL_TOOLS = new Set([
   'update_agent_config',
   'write_agent_skill',
   'manage_agent_schedule',
+  'delete_agent',
 ])
 
 function policyFor(tool: AgentTool, choice: Confirmation): ToolPolicy {

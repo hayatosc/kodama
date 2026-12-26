@@ -12,8 +12,15 @@ export const FLEET_MUTATION_TOOL_NAMES = [
   'update_agent_config',
   'write_agent_skill',
   'manage_agent_schedule',
+  'delete_agent',
 ] as const
 export const FLEET_TOOL_NAMES = [...FLEET_READ_TOOL_NAMES, ...FLEET_MUTATION_TOOL_NAMES] as const
+
+const MUTATIONS = new Set<string>(FLEET_MUTATION_TOOL_NAMES)
+
+export function isFleetMutationTool(name: string): boolean {
+  return MUTATIONS.has(name)
+}
 
 export type FleetReadToolName = (typeof FLEET_READ_TOOL_NAMES)[number]
 export type FleetMutationToolName = (typeof FLEET_MUTATION_TOOL_NAMES)[number]
@@ -64,12 +71,17 @@ export interface ManageAgentScheduleInput {
   sessionMode?: SessionMode
 }
 
+export interface DeleteAgentInput {
+  target: string
+}
+
 export type FleetCall =
   | { tool: 'inspect_agent'; input: InspectAgentInput }
   | { tool: 'read_agent_transcript'; input: ReadAgentTranscriptInput }
   | { tool: 'update_agent_config'; input: UpdateAgentConfigInput }
   | { tool: 'write_agent_skill'; input: WriteAgentSkillInput }
   | { tool: 'manage_agent_schedule'; input: ManageAgentScheduleInput }
+  | { tool: 'delete_agent'; input: DeleteAgentInput }
 
 export type FleetToolHandler = (
   call: FleetCall,
@@ -113,7 +125,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'update_agent_config',
       description:
-        'Propose a targeted update to another working agent’s displayName, systemPrompt, description, labels, tools, or toolPolicy. Include displayName for a rename; a name in reason or systemPrompt does not rename the agent. Write approval reasons and labels in the operator’s language (default Japanese). For proposed instruction additions use this tool, never send_outbox: pass choices alone with target, expectedVersion and an evidence-based reason. Each label is a short title and detail is the EXACT instruction to append. The host asks which to apply; only checked instructions are appended. On approval replay the original call unchanged, then report the verified result. Always requires operator approval and expectedVersion from inspect_agent. Cannot modify yourself, models, MCP assignments, or grant fleet-management tools. The host displays pending approvals; do not announce them in chat.',
+        'Propose a targeted update to another working agent’s displayName, systemPrompt, description, labels, tools, or toolPolicy. Include displayName for a rename; a name in reason or systemPrompt does not rename the agent. Write approval reasons and labels in the operator’s language (default Japanese). For proposed instruction additions use this tool, never send_outbox: pass choices alone with target, expectedVersion and an evidence-based reason. Each label is a short title and detail is the EXACT instruction to append. The host asks which to apply; only checked instructions are appended. On approval replay the original call unchanged, then report the verified result. Always requires operator approval and expectedVersion from inspect_agent. When the operator wants an agent gone, never rename or disable it with this tool: use delete_agent, or if you lack it, tell them to choose 削除 in the menu beside its name. Cannot modify yourself, models, MCP assignments, or grant fleet-management tools. The host displays pending approvals; do not announce them in chat.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),
@@ -149,7 +161,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'manage_agent_schedule',
       description:
-        'Create, pause, resume, edit, or cancel a scheduled task on another working agent. Always requires operator approval. Cannot modify your own schedules (use schedule_task/update_scheduled_task/cancel_scheduled_task for yourself). The result has nextRun: tell the user that date and time as written. The host displays pending approvals; do not announce them in chat.',
+        'Create, pause, resume, edit, or cancel a scheduled task on another working agent. Always requires operator approval. To reserve work for an agent you are creating, pass reservations to create_agent instead. Cannot modify your own schedules (use schedule_task/update_scheduled_task/cancel_scheduled_task for yourself). The result has nextRun: tell the user that date and time as written. The host displays pending approvals; do not announce them in chat.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),
@@ -162,6 +174,20 @@ export function createFleetTools(handler?: FleetToolHandler) {
       }),
       execute: (args, api, context) =>
         run({ tool: 'manage_agent_schedule', input: args }, api, context),
+    }),
+    defineTool({
+      name: 'delete_agent',
+      description:
+        'Delete another working agent, only when the operator asks to remove it. This alone stops its work and reservations at once, so change nothing else first. Its settings, memory, history, and files are erased 7 days later and it cannot be restored. When it is unclear which agent they mean, ask. Always requires operator approval. Cannot delete yourself. The host displays pending approvals; do not announce them in chat.',
+      replay: 'safe',
+      parameters: obj({
+        target: str({
+          minLength: 1,
+          maxLength: 128,
+          description: 'UUID or unique UUID prefix from discover_agents',
+        }),
+      }),
+      execute: (args, api, context) => run({ tool: 'delete_agent', input: args }, api, context),
     }),
   ]
 }

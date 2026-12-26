@@ -35,7 +35,8 @@ import {
 } from './artifacts.service.ts'
 import { createAgentOptions } from './config.ts'
 import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
-import { checkFleetMutation, executeFleetTool, isFleetMutationTool } from './fleet.service.ts'
+import { isFleetMutationTool } from '../tools/fleet.ts'
+import { checkFleetMutation, executeFleetTool } from './fleet.service.ts'
 import type { LocalDb } from './local-db/local.ts'
 import type { UsageAttribution } from './local-db/usage.repository.ts'
 import { createWorkingMemoryExtension } from './memory-extension.ts'
@@ -374,6 +375,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         approvedBinding(api),
         deps.assertToolAllowed,
         approvedAgentOverrides(),
+        userTimezone(deps.storage),
       )
     },
     async (call, api) => {

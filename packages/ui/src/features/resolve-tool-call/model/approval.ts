@@ -24,6 +24,15 @@ const CreationPreview = v.strictObject({
   avatar: v.optional(AvatarChoiceSchema),
   model: v.optional(v.strictObject({ provider: v.string(), modelId: v.string() })),
   permissions: v.optional(v.picklist(['standard', 'web', 'ask'])),
+  reservations: v.optional(
+    v.array(
+      v.strictObject({
+        schedule: v.unknown(),
+        instruction: v.string(),
+        sessionMode: v.optional(v.picklist(['new', 'resume'])),
+      }),
+    ),
+  ),
 })
 
 export function creationProposal(argumentsJson: string): {
@@ -193,7 +202,7 @@ const ProposedSchedule = v.variant('kind', [
   }),
 ])
 
-function scheduleText(value: unknown): string | undefined {
+export function scheduleText(value: unknown): string | undefined {
   const parsed = v.safeParse(ProposedSchedule, value)
   if (!parsed.success) return undefined
   const plan = parsed.output
@@ -337,7 +346,8 @@ export function bulkApprovable(calls: readonly DeferredCallView[]): DeferredCall
     (call) =>
       call.state === 'pending' &&
       (!call.prompt || isSingleInstruction(call.prompt)) &&
-      call.toolName !== 'create_agent',
+      call.toolName !== 'create_agent' &&
+      call.toolName !== 'delete_agent',
   )
   return plain.length > 1 ? plain : []
 }

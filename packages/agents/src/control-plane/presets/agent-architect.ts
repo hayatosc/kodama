@@ -99,6 +99,7 @@ export const agentArchitectPreset: AgentPreset = {
     update_agent_config: 'ask',
     write_agent_skill: 'ask',
     manage_agent_schedule: 'ask',
+    delete_agent: 'ask',
   },
   systemPrompt: SYSTEM_PROMPT,
   skills: [

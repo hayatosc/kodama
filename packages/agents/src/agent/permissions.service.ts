@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { AgentSettings, CreateAgentOverrides } from '../protocol.ts'
+import { isFleetMutationTool } from '../tools/fleet.ts'
 import { defaultToolPolicy, highRiskTools } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
 import type { Context } from '@earendil-works/chord/context'
@@ -345,10 +346,7 @@ export function wrapToolWithPermissions(
         !prompt &&
         resumed?.toolName !== tool.name &&
         !needsApproval(applied, tool.name, automaticMcpWrite)
-      const fleetMutation =
-        tool.name === 'update_agent_config' ||
-        tool.name === 'write_agent_skill' ||
-        tool.name === 'manage_agent_schedule'
+      const fleetMutation = isFleetMutationTool(tool.name)
       const mandatoryApproval = tool.name === 'create_agent' || fleetMutation
       if (automatic && !mandatoryApproval) return run(false)
       const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)

@@ -611,6 +611,7 @@ const TOOL_LABELS = new Map(
     update_agent_config: 'エージェントの設定変更',
     write_agent_skill: 'スキルの保存',
     manage_agent_schedule: 'エージェントの予約管理',
+    delete_agent: 'エージェントの削除',
     create_artifact: 'ファイルの作成',
     read_artifact: 'ファイルの読み込み',
     list_artifacts: 'ファイル一覧の確認',

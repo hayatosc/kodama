@@ -16,6 +16,12 @@
       model: { provider: 'openai', modelId: 'gpt-6-luna' },
       avatar: { color: 'violet', accessory: 'mortarboard' },
       permissions: 'web',
+      reservations: [
+        {
+          schedule: { kind: 'cron', expression: '0 7 * * 1-5', timezone: 'Asia/Tokyo' },
+          instruction: '気になるニュースを3つにまとめて送る',
+        },
+      ],
     }),
     reason:
       '実行前に毎回確認する設定です。「research」を作成します。モデルは GPT-6 Luna、提案された権限は「ウェブのみ」です。',
