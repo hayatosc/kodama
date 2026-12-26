@@ -1,6 +1,8 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent, waitFor, within } from 'storybook/test'
+  import { error } from '@sveltejs/kit'
+  import { expect, fireEvent, mocked, userEvent, waitFor, within } from 'storybook/test'
+  import { sendWorkspaceMessage, updateWorkspace } from '../api/workspace.remote.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
 
@@ -40,6 +42,14 @@
       updatedAt: 1,
     },
   ]
+
+  function refusal(message: string): unknown {
+    try {
+      error(400, message)
+    } catch (failure) {
+      return failure
+    }
+  }
 
   function roomFor(status: 'active' | 'archived') {
     const room = createWorkspaceRoomState()
@@ -427,6 +437,9 @@
   }
 
   const activeRoom = roomFor('active')
+  const lostRecipientRoom = roomFor('active')
+  const uncertainRoom = roomFor('active')
+  const editRoom = roomFor('active')
   const archivedRoom = roomFor('archived')
   const participation = participationRoom()
   const limit = limitRoom()
@@ -440,7 +453,14 @@
   </div>
 </Story>
 
-<Story name="Archived" asChild>
+<Story
+  name="Archived"
+  asChild
+  play={async ({ canvas }) => {
+    await canvas.findByText('アーカイブ済みのため新しいメッセージは送れません。')
+    await expect(canvas.queryByRole('button', { name: 'Workspace を編集' })).toBeNull()
+  }}
+>
   <div class="h-dvh">
     <WorkspaceRoom {workspaceId} room={archivedRoom} agents={storyAgents} />
   </div>
@@ -547,7 +567,8 @@
     await expect(screen.getByText('このルーム')).toBeVisible()
     await expect(screen.getByText('共有: global')).toBeVisible()
     await expect(screen.getByText('この比較では企業向け専用製品を除外する。')).toBeVisible()
-    expect(screen.getAllByText(/発言 #1/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/オペレーターの発言/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/#\d/)).toBeNull()
     await expect(screen.getByText('出典・research とのDM')).toBeVisible()
     const dmCard = screen.getByText('レポートは箇条書きで簡潔に書く。').parentElement
     if (dmCard === null) throw new Error('Missing DM memory card')
@@ -555,6 +576,14 @@
     await expect(await screen.findByText('research とのDM')).toBeVisible()
     await expect(screen.getByText('「企業向け専用製品は対象外です。」')).toBeVisible()
     const memoryDialog = within(screen.getByRole('dialog', { name: 'Workspace のメモリ' }))
+    await userEvent.click(within(dmCard).getByRole('button', { name: '編集' }))
+    const memoryContent = memoryDialog.getByLabelText('メモリの内容')
+    await fireEvent.input(memoryContent, { target: { value: `${'あ'.repeat(2_000)}    ` } })
+    await expect(memoryDialog.getByRole('button', { name: '保存' })).toBeEnabled()
+    await fireEvent.input(memoryContent, { target: { value: 'あ'.repeat(2_001) } })
+    await expect(memoryDialog.getByText(/2,000文字以内/)).toBeVisible()
+    await expect(memoryDialog.getByRole('button', { name: '保存' })).toBeDisabled()
+    await userEvent.click(memoryDialog.getByRole('button', { name: 'キャンセル' }))
     await userEvent.click(memoryDialog.getByLabelText('閉じる'))
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Workspace のメモリ' })).toBeNull(),
@@ -566,5 +595,91 @@
 >
   <div class="h-dvh">
     <WorkspaceRoom {workspaceId} room={activeRoom} agents={[]} />
+  </div>
+</Story>
+
+<Story
+  name="Lost recipient"
+  asChild
+  parameters={{
+    docs: {
+      description: {
+        story: 'The chosen member became unavailable, so sending asks for a recipient again.',
+      },
+    },
+  }}
+  play={async ({ canvas }) => {
+    mocked(sendWorkspaceMessage).mockClear()
+    await userEvent.click(await canvas.findByRole('button', { name: /^reviewer$/ }))
+    lostRecipientRoom.setAgentRegistry([researchId])
+    await userEvent.type(canvas.getByRole('textbox', { name: 'メッセージ' }), '確認{Enter}')
+    await expect(await canvas.findByText('誰に返信しますか？')).toBeVisible()
+    await expect(sendWorkspaceMessage).not.toHaveBeenCalled()
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={lostRecipientRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="Send retry"
+  asChild
+  parameters={{
+    docs: {
+      description: {
+        story:
+          'A lost response repeats the same request; a refused one starts a new request next time.',
+      },
+    },
+  }}
+  play={async ({ canvas }) => {
+    const send = mocked(sendWorkspaceMessage)
+    send.mockClear()
+    send.mockRejectedValueOnce(new Error('Failed to fetch'))
+    send.mockRejectedValueOnce(refusal('agent_unavailable: paused'))
+    await userEvent.click(await canvas.findByRole('button', { name: /^reviewer$/ }))
+    const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
+    await userEvent.type(composer, '確認{Enter}')
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    uncertainRoom.setAgentRegistry([researchId])
+    await expect(uncertainRoom.mentions(workspaceId)).toEqual([])
+    await userEvent.type(composer, '{Enter}')
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    await expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+    await waitFor(() => expect(uncertainRoom.pendingSend(workspaceId)).toBeUndefined())
+    await userEvent.type(composer, '{Enter}')
+    await expect(await canvas.findByText('誰に返信しますか？')).toBeVisible()
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={uncertainRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="Edit one field"
+  asChild
+  parameters={{ viewport: { value: 'desktop' } }}
+  play={async ({ canvas }) => {
+    const update = mocked(updateWorkspace)
+    update.mockClear()
+    await userEvent.click(await canvas.findByRole('button', { name: 'メンバーと詳細' }))
+    const body = within(document.body)
+    const [edit] = await body.findAllByRole('button', { name: 'Workspace を編集' })
+    if (edit === undefined) throw new Error('Missing edit button')
+    await userEvent.click(edit)
+    const dialog = within(await body.findByRole('dialog', { name: 'Workspace を編集' }))
+    const name = dialog.getByLabelText('名前')
+    await userEvent.clear(name)
+    await userEvent.type(name, '新しい名前')
+    await userEvent.click(dialog.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+    await expect(update.mock.calls[0]?.[0]).toMatchObject({ name: '新しい名前' })
+    await expect(update.mock.calls[0]?.[0]).not.toHaveProperty('instructions')
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={editRoom} agents={storyAgents} />
   </div>
 </Story>

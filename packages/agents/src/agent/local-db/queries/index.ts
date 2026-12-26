@@ -25,6 +25,7 @@ import listWorkspaceMessagesAfter from './list_workspace_messages_after.sql'
 import markWorkspaceExtractionPending from './mark_workspace_extraction_pending.sql'
 import getWorkspaceExtraction from './get_workspace_extraction.sql'
 import setWorkspaceExtractionEnqueued from './set_workspace_extraction_enqueued.sql'
+import rewindWorkspaceExtraction from './rewind_workspace_extraction.sql'
 import extendWorkspaceExtractionPending from './extend_workspace_extraction_pending.sql'
 import listWorkspaceMessageMeta from './list_workspace_message_meta.sql'
 import listWorkspaceActiveTurns from './list_workspace_active_turns.sql'
@@ -248,6 +249,7 @@ export const queries = {
   markWorkspaceExtractionPending,
   getWorkspaceExtraction,
   setWorkspaceExtractionEnqueued,
+  rewindWorkspaceExtraction,
   extendWorkspaceExtractionPending,
   listWorkspaceMessageMeta,
   listWorkspaceActiveTurns,
