@@ -87,8 +87,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(cardHeading).toBeVisible()
       await expect(card).toContainText('モデルは GPT-6 Luna')
-      await expect(card.locator('pre')).toContainText('"displayName": "ProbeFiftyNine"')
-      await expect(card.locator('pre')).not.toContainText('"slug"')
+      await expect(card).toContainText('「ProbeFiftyNine」を作成します。')
       await expect
         .poll(
           async () => {

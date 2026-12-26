@@ -346,8 +346,7 @@ test.describe
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(cardHeading).toBeVisible()
       await expect(card).toContainText('モデルは GPT-6 Luna')
-      await expect(card.locator('pre')).toContainText('"displayName": "ProbeShared118"')
-      await expect(card.locator('pre')).not.toContainText('"slug"')
+      await expect(card).toContainText('「ProbeShared118」を作成します。')
       await expect
         .poll(
           async () => {

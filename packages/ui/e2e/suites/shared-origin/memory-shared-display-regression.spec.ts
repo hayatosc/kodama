@@ -199,8 +199,7 @@ test.describe
       expect(await userPillCount(page, DISPLAY_NAME)).toBe(namePillsBefore + 1)
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(cardHeading).toBeVisible()
-      await expect(card.locator('pre')).toContainText('"displayName": "ProbeShared119"')
-      await expect(card.locator('pre')).not.toContainText('"slug"')
+      await expect(card).toContainText('「ProbeShared119」を作成します。')
       await expect
         .poll(
           async () => {
