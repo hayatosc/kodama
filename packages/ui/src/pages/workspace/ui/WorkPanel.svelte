@@ -109,6 +109,7 @@
   let followDrafts = $state<Record<string, string>>({})
   const followText = $derived(detail === undefined ? '' : (followDrafts[detail.workId] ?? ''))
   const followValid = $derived(followText.trim() !== '' && followText.trim().length <= TEXT_MAX)
+  const followTooLong = $derived(followText.trim().length > TEXT_MAX)
   let approvalNotes = $state<Record<string, string>>({})
   let selections = $state<Record<string, number[]>>({})
   const actionRequests = new SvelteMap<string, string>()
@@ -127,6 +128,8 @@
       startTitle.trim().length <= START_TITLE_MAX &&
       startContext.trim().length <= TEXT_MAX,
   )
+  const titleTooLong = $derived(startTitle.trim().length > START_TITLE_MAX)
+  const contextTooLong = $derived(startContext.trim().length > TEXT_MAX)
 
   const allowedTools = [
     ['current_time', '現在時刻'],
@@ -617,11 +620,16 @@
               }
             }}
             rows={2}
-            maxlength={TEXT_MAX}
             aria-label="追加の指示"
             placeholder="追加の指示や方針変更"
+            aria-invalid={followTooLong}
           />
           <p class="text-xs text-muted-foreground">4000文字まで</p>
+          {#if followTooLong}
+            <p class="text-xs text-destructive" role="alert">
+              追加の指示は4000文字以内で入力してください
+            </p>
+          {/if}
           <div class="flex gap-2">
             <Button
               size="sm"
@@ -820,19 +828,29 @@
         <label class="flex flex-col gap-1 text-xs">
           タイトル<Input
             bind:value={startTitle}
-            maxlength={START_TITLE_MAX}
             aria-label="作業タイトル"
+            aria-invalid={titleTooLong}
           />
           <span class="text-xs text-muted-foreground">200文字まで</span>
+          {#if titleTooLong}
+            <span class="text-xs text-destructive" role="alert">
+              タイトルは200文字以内で入力してください
+            </span>
+          {/if}
         </label>
         <label class="flex flex-col gap-1 text-xs">
           文脈（任意）<Textarea
             bind:value={startContext}
             rows={3}
-            maxlength={TEXT_MAX}
             aria-label="作業の文脈"
+            aria-invalid={contextTooLong}
           />
           <span class="text-xs text-muted-foreground">4000文字まで</span>
+          {#if contextTooLong}
+            <span class="text-xs text-destructive" role="alert">
+              文脈は4000文字以内で入力してください
+            </span>
+          {/if}
         </label>
         <label class="flex items-center gap-2 text-xs">
           <input type="checkbox" bind:checked={startFilterTools} />
