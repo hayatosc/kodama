@@ -181,9 +181,7 @@
   {:else if !catalog.current}
     <p role="status" class="text-sm text-muted-foreground">プロバイダーを読み込み中…</p>
   {:else}
-    <div
-      class="@container grid w-full min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-2"
-    >
+    <div class="grid w-full min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-2">
       {#each visible as entry (entry.id)}
         {const connected = $derived(current.find((credential) => credential.provider === entry.id))}
         <article class="min-w-0" aria-label={entry.name} {@attach lists.item(entry.id)}>
