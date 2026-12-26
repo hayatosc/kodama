@@ -106,6 +106,22 @@ describe('workspace shared files', () => {
         }),
       ),
     ).rejects.toThrow('workspace_file_conflict')
+    const uploadRequest = {
+      requestId: 'upload-concurrent',
+      filename: 'concurrent.txt',
+      mediaType: 'text/plain',
+      bytes,
+    }
+    const [firstUpload, secondUpload] = await Promise.all([
+      exports.default.uploadWorkspaceFile(room.workspaceId, uploadRequest),
+      exports.default.uploadWorkspaceFile(room.workspaceId, uploadRequest),
+    ])
+    expect(firstUpload.fileId).toBe(secondUpload.fileId)
+    expect(
+      (await exports.default.listWorkspaceFiles(room.workspaceId)).filter(
+        (file) => file.fileId === firstUpload.fileId,
+      ),
+    ).toHaveLength(1)
     await exports.default.deleteWorkspaceFile(room.workspaceId, {
       requestId: 'delete-1',
       fileId: first.fileId,

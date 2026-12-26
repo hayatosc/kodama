@@ -631,7 +631,7 @@ test.describe.serial('Workspace acceptance', () => {
     await waitIdle(page)
     await expect(
       page
-        .locator('li[data-message-id]')
+        .locator('[data-slot="message"][data-role="peer"]')
         .filter({ hasText: /調査担当です。[\s\S]*企業向け専用製品/ })
         .first(),
     ).toBeVisible({ timeout: 60_000 })
@@ -1426,7 +1426,7 @@ test.describe.serial('Workspace acceptance', () => {
     const originalUrl = page.url()
     const [popup] = await Promise.all([
       page.context().waitForEvent('page'),
-      link.click({ modifiers: ['Control'] }),
+      link.click({ modifiers: ['ControlOrMeta'] }),
     ])
     await popup.waitForLoadState('domcontentloaded')
     expect(popup.url()).toContain('work=')
