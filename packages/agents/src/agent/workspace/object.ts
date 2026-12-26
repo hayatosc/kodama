@@ -108,11 +108,16 @@ const AFFIRMATION =
 const TRAILING_QUESTION = /[?？](?:["'”」』）)*_\s]*)$/u
 
 // A short affirmation answers the agent whose question is the latest message in the room.
-function affirmedAgentId(db: LocalDb, content: string): string | undefined {
+function affirmedQuestion(
+  db: LocalDb,
+  content: string,
+): { messageId: string; agentId: string } | undefined {
   if (!AFFIRMATION.test(content.trim())) return undefined
   const latest = readWorkspaceHistory(db, { limit: 1 }).messages[0]
   if (latest?.actorKind !== 'agent' || !TRAILING_QUESTION.test(latest.content)) return undefined
-  return latest.actorAgentId ?? undefined
+  return latest.actorAgentId === null
+    ? undefined
+    : { messageId: latest.messageId, agentId: latest.actorAgentId }
 }
 
 function descriptionFromSettings(json: string): string {
@@ -891,7 +896,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const db = await this.#local
     const mentions = request.mentions ?? []
     const everyone = request.everyone === true
-    const replyToMessageId = request.replyToMessageId ?? null
+    let replyToMessageId = request.replyToMessageId ?? null
     const payloadHash = stableArgsJson({
       content: request.content,
       mentions,
@@ -957,10 +962,13 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         (agentId) => state.participations[agentId] !== 'mentioned',
       )
       if (isTrivialAcknowledgement(request.content)) {
-        const affirmed = affirmedAgentId(db, request.content)
+        const affirmed =
+          replyToMessageId === null ? affirmedQuestion(db, request.content) : undefined
         const [sole] = eligible
-        if (affirmed !== undefined && eligible.includes(affirmed)) {
-          targetAgentIds = [affirmed]
+        if (affirmed !== undefined && eligible.includes(affirmed.agentId)) {
+          targetAgentIds = [affirmed.agentId]
+          // The question may be too long for the transcript budget; a reply always includes it.
+          replyToMessageId = affirmed.messageId
         } else if (
           activeMembers.length === 1 &&
           sole !== undefined &&
