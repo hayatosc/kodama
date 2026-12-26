@@ -1,3 +1,4 @@
+import { createDrafts } from './drafts.svelte.js'
 import type { PendingSend } from './member-selection.js'
 import type {
   WorkspaceHistoryPage,
@@ -85,7 +86,6 @@ export function createWorkspaceRoomState(
   let turns = $state<WorkspaceTurnView[]>([])
   let readPosition = $state(0)
   let loaded = $state(false)
-  let loadError = $state<string>()
   let loadingOlder = $state(false)
   let membershipEpoch = $state(0)
   let confirmedReadPosition = 0
@@ -94,7 +94,7 @@ export function createWorkspaceRoomState(
   let activeAgentIds: Set<string> | undefined
   let blockedReadSeq = 0
   let snapshotEpoch = 0
-  let drafts = $state<Record<string, string>>({})
+  const drafts = createDrafts('kodama.workspace.drafts')
   let mentionMap = $state<Record<string, string[]>>({})
   let lostRecipients = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
@@ -108,7 +108,6 @@ export function createWorkspaceRoomState(
     turns = []
     readPosition = 0
     loaded = false
-    loadError = undefined
     membershipEpoch = 0
     confirmedReadPosition = 0
     blockedReadSeq = 0
@@ -216,7 +215,6 @@ export function createWorkspaceRoomState(
       readPosition = event.readPosition
       confirmedReadPosition = event.readPosition
       loaded = true
-      loadError = undefined
       return
     }
     if (event.type === 'message') {
@@ -292,8 +290,8 @@ export function createWorkspaceRoomState(
         })
         .toSorted((a, b) => a.seq - b.seq)
       turns = page.turns.reduce((current, turn) => upsertTurn(current, turn), turns)
-    } catch {
-      return
+    } catch (error) {
+      if (selectionGeneration === selection && historyGeneration === generation) throw error
     } finally {
       if (selectionGeneration === selection && historyGeneration === generation) {
         loadingOlder = false
@@ -343,6 +341,7 @@ export function createWorkspaceRoomState(
     applyEvent,
     markRead,
     loadOlder,
+    loadDrafts: () => drafts.load(),
     get workspaceId() {
       return workspaceId
     },
@@ -361,9 +360,6 @@ export function createWorkspaceRoomState(
     get loaded() {
       return loaded
     },
-    get loadError() {
-      return loadError
-    },
     get loadingOlder() {
       return loadingOlder
     },
@@ -375,10 +371,10 @@ export function createWorkspaceRoomState(
       return membershipEpoch
     },
     draft(id: string | undefined): string {
-      return id === undefined ? '' : (drafts[id] ?? '')
+      return id === undefined ? '' : drafts.of(id)
     },
     setDraft(id: string, value: string): void {
-      drafts = { ...drafts, [id]: value }
+      drafts.set(id, value)
       if (value === '') setLostRecipients(id, [])
     },
     mentions(id: string | undefined): string[] {

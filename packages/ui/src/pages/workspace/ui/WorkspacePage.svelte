@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { browser } from '$app/env'
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
@@ -19,9 +20,11 @@
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
   import { held } from '#shared/lib/held.svelte.js'
+  import { createMinuteClock } from '#shared/lib/minute-clock.svelte.js'
+  import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
-  import { Sidebar } from '#widgets/agent-sidebar/index.js'
+  import { Sidebar, type SidebarView } from '#widgets/agent-sidebar/index.js'
   import { createWorkspaceReads, type InitialReads } from '../api/initial-reads.js'
   import {
     agentDetails,
@@ -132,6 +135,8 @@
   }
 
   const phone = new MediaQuery('(width < 64rem)', false)
+  const clock = createMinuteClock()
+  let sidebarView = $state<SidebarView>({ top: 0, limits: {} })
   let workspacePane = $state<'list' | 'conversation'>('conversation')
   let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
   let pinnedWorkspaces = $state<Record<string, boolean>>({})
@@ -206,6 +211,7 @@
   )
   const room = createWorkspaceRoomState()
   useMount(() => {
+    room.loadDrafts()
     room.select(routeWorkspaceId)
   })
 
@@ -970,6 +976,7 @@
 
 {#snippet workspaceSidebar()}
   <Sidebar
+    bind:view={sidebarView}
     agents={agentsNow}
     {mainAgentId}
     account={{ name: registry.current?.operator.email ?? '' }}
@@ -985,7 +992,7 @@
     onchanged={agentChanged}
     workspaces={sidebarWorkspaces}
     mobile={phone.current}
-    now={new Date()}
+    now={clock.current}
     class={phone.current ? 'h-full w-full' : 'h-full'}
   />
 {/snippet}
@@ -1058,7 +1065,12 @@
     onopenmain={() => choose(mainAgentId)}
   />
 {:else if routeWorkspaceId !== undefined}
-  <div class="flex h-dvh w-full overflow-hidden bg-background">
+  <div
+    class={cn(
+      'flex h-dvh w-full overflow-hidden bg-background safe-frame',
+      !browser && '**:[time]:invisible',
+    )}
+  >
     {#if !phone.current || workspacePane === 'list'}
       <div class={phone.current ? 'w-full' : 'flex shrink-0'}>
         {@render workspaceSidebar()}
@@ -1089,6 +1101,7 @@
   </div>
 {:else}
   <Workspace
+    bind:sidebarView
     agents={agentsNow}
     {mainAgentId}
     account={{ name: known?.operator.email ?? '' }}

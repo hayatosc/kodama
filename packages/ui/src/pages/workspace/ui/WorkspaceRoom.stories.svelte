@@ -2,8 +2,10 @@
   import { defineMeta } from '@storybook/sveltekit'
   import { error } from '@sveltejs/kit'
   import { expect, userEvent, waitFor, within } from 'storybook/test'
+  import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/config/message-limit.js'
   import {
     changeWorkspaceMembers,
+    retryWorkspaceTurn,
     sendWorkspaceMessage,
     updateWorkspace,
   } from '#testing/workspace-remote.js'
@@ -122,6 +124,21 @@
   const replacementRoom = roomFor('active')
   const editRoom = roomFor('active')
   const archivedRoom = roomFor('archived')
+  const failedRoom = roomFor('active')
+  failedRoom.applyEvent({
+    type: 'turn',
+    workspaceId,
+    turn: {
+      turnId: 't2',
+      messageId: 'm1',
+      agentId: reviewerId,
+      state: 'failed',
+      attempt: 1,
+      createdAt: 1,
+      error: 'rate_limited',
+    },
+  })
+  const longDraftRoom = roomFor('active')
 
   function replacePausedMember(agentId: string) {
     const workspace = replacementRoom.workspace
@@ -135,7 +152,7 @@
 </script>
 
 <Story name="Default" asChild>
-  <div class="h-dvh">
+  <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} />
   </div>
 </Story>
@@ -148,7 +165,7 @@
     await expect(canvas.queryByRole('button', { name: 'ワークスペースを編集' })).toBeNull()
   }}
 >
-  <div class="h-dvh">
+  <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={archivedRoom} agents={storyAgents} />
   </div>
 </Story>
@@ -171,7 +188,7 @@
     await expect(trigger).toHaveAccessibleName('宛先を選択')
   }}
 >
-  <div class="h-dvh">
+  <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} />
   </div>
 </Story>
@@ -196,7 +213,7 @@
     await expect(sendWorkspaceMessage).not.toHaveBeenCalled()
   }}
 >
-  <div class="h-dvh">
+  <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={lostRecipientRoom} agents={storyAgents} />
   </div>
 </Story>
@@ -237,7 +254,7 @@
     await expect(await canvas.findByText('誰に送信しますか？')).toBeVisible()
   }}
 >
-  <div class="h-dvh">
+  <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={uncertainRoom} agents={storyAgents} />
   </div>
 </Story>
@@ -258,7 +275,7 @@
     await expect(sendWorkspaceMessage.mock.calls[1]).toEqual(sendWorkspaceMessage.mock.calls[0])
   }}
 >
-  <div class="h-dvh">
+  <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={pickerRoom} agents={storyAgents} />
   </div>
 </Story>
@@ -275,7 +292,7 @@
     await expect(sendWorkspaceMessage).not.toHaveBeenCalled()
   }}
 >
-  <div class="h-dvh">
+  <div class="flex h-dvh">
     <WorkspaceRoom
       {workspaceId}
       room={competingRoom}
@@ -306,7 +323,7 @@
     await expect(changeWorkspaceMembers).not.toHaveBeenCalled()
   }}
 >
-  <div class="h-dvh">
+  <div class="flex h-dvh">
     <WorkspaceRoom
       {workspaceId}
       room={replacementRoom}
@@ -339,7 +356,40 @@
     await expect(updateWorkspace.mock.calls[0]).not.toHaveProperty('0.instructions')
   }}
 >
-  <div class="h-dvh">
+  <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={editRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="Failed reply explains why"
+  asChild
+  play={async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/reviewer の返信に失敗しました。リクエストが集中しています。/),
+    ).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: '再試行' }))
+    await expect(retryWorkspaceTurn).toHaveBeenCalledOnce()
+  }}
+  beforeEach={() => {
+    retryWorkspaceTurn.mockClear()
+  }}
+>
+  <div class="flex h-dvh">
+    <WorkspaceRoom {workspaceId} room={failedRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="Message over the limit"
+  asChild
+  play={async ({ canvas }) => {
+    longDraftRoom.setDraft(workspaceId, 'あ'.repeat(MESSAGE_CONTENT_MAX_LENGTH + 1))
+    await expect(canvas.findByText(/文字以内に短くしてください/)).resolves.toBeVisible()
+    await expect(canvas.getByRole('button', { name: '送信' })).toBeDisabled()
+  }}
+>
+  <div class="flex h-dvh">
+    <WorkspaceRoom {workspaceId} room={longDraftRoom} agents={storyAgents} />
   </div>
 </Story>

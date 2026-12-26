@@ -1,9 +1,10 @@
 <script lang="ts">
-  import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
-  import ArrowLeft from '@lucide/svelte/icons/arrow-left'
+  import ArrowDown from '@lucide/svelte/icons/arrow-down'
   import AtSign from '@lucide/svelte/icons/at-sign'
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left'
   import Info from '@lucide/svelte/icons/info'
   import Reply from '@lucide/svelte/icons/reply'
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import Send from '@lucide/svelte/icons/send'
   import Square from '@lucide/svelte/icons/square'
   import UsersRound from '@lucide/svelte/icons/users-round'
@@ -12,10 +13,14 @@
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
   import { MediaQuery } from 'svelte/reactivity'
+  import * as v from 'valibot'
   import { AgentAvatar, agentIdentity } from '#entities/agent/index.js'
   import { loadStreamdown, Message } from '#entities/message/index.js'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatFailureCause, formatFailureReason } from '#shared/api/failure.js'
+  import { MESSAGE_CONTENT_MAX_LENGTH, MessageContent } from '#shared/config/message-limit.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
+  import { createFollowLatest } from '#shared/lib/follow-latest.svelte.js'
+  import { isSendKey } from '#shared/lib/send-key.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -44,7 +49,6 @@
   import WorkspaceMembers from './WorkspaceMembers.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
-  import type { Attachment } from 'svelte/attachments'
 
   let {
     workspaceId,
@@ -65,6 +69,8 @@
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
+  const touch = new MediaQuery('(pointer: coarse)', false)
+  const id = $props.id()
   const workspace = $derived(room.workspace)
   const messages = $derived(room.messages)
   const turns = $derived(room.turns)
@@ -92,8 +98,7 @@
   let editInstructions = $state('')
   let saving = $state(false)
   let composerBox: HTMLTextAreaElement | null = $state(null)
-  let scroller: HTMLElement | undefined
-  let followingLatest = $state(true)
+  const latest = createFollowLatest()
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
   const hasAgentProse = $derived(
@@ -132,49 +137,22 @@
     }
   })
 
-  const followLatest: Attachment<HTMLElement> = (content) => {
-    const viewport = content.parentElement
-    if (!viewport) return
-    scroller = viewport
-    let following = followingLatest
-    let followedTop = 0
-    const setFollowing = (value: boolean) => {
-      following = value
-      if (followingLatest !== value) followingLatest = value
+  async function loadOlder(): Promise<void> {
+    try {
+      await latest.keepPosition(room.loadOlder)
+    } catch (error) {
+      toast('以前のメッセージを読み込めませんでした', {
+        description: formatFailureReason(error),
+        variant: 'destructive',
+      })
     }
-    const updatePosition = () => {
-      if (!following) return
-      viewport.scrollTop = viewport.scrollHeight
-      followedTop = viewport.scrollTop
-    }
-    const onscroll = () => {
-      if (following && viewport.scrollTop === followedTop) return
-      setFollowing(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
-    }
-    const observer = new ResizeObserver(updatePosition)
-    observer.observe(content)
-    observer.observe(viewport)
-    const stopScroll = on(viewport, 'scroll', onscroll)
-    updatePosition()
-    return () => {
-      if (scroller === viewport) scroller = undefined
-      stopScroll()
-      observer.disconnect()
-    }
-  }
-
-  function jumpToLatest(): void {
-    const viewport = scroller
-    if (!viewport) return
-    viewport.scrollTop = viewport.scrollHeight
-    followingLatest = true
   }
 
   watch(
     () =>
-      `${room.loaded}:${workspace?.lastMessageSeq ?? 0}:${room.readPosition}:${followingLatest}:${pageVisible}`,
+      `${room.loaded}:${workspace?.lastMessageSeq ?? 0}:${room.readPosition}:${latest.following}:${pageVisible}`,
     () => {
-      if (!room.loaded || workspace === undefined || !followingLatest || !pageVisible) return
+      if (!room.loaded || workspace === undefined || !latest.following || !pageVisible) return
       if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
     },
   )
@@ -184,7 +162,7 @@
     (visible) => {
       if (!visible || !room.loaded || workspace === undefined) return
       room.retryBlockedRead()
-      if (!followingLatest) return
+      if (!latest.following) return
       if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
     },
   )
@@ -289,7 +267,7 @@
     const replyBefore = room.replyTarget(id)
     const mentionsBefore = room.mentions(id)
     const content = draft.trim()
-    if (content.length === 0) return
+    if (content.length === 0 || tooLong) return
     const lostRecipients = room.lostRecipients(id)
     const selection = (mentionsBefore.length > 0 ? mentionsBefore : lostRecipients).slice(0, 1)
     const replyToMessageId = replyBefore?.messageId
@@ -376,6 +354,7 @@
       const ownsRequest = room.pendingSend(id)?.requestId === requestId
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
+      if (room.workspaceId === id) latest.resume()
       room.clearPendingSend(id, requestId)
       if (result.needsMemberSelection) {
         if (ownsRequest && room.draft(id) === draftBefore) room.setDraft(id, '')
@@ -591,7 +570,8 @@
       recipient !== undefined ||
       room.lostRecipients(workspaceId).length > 0,
   )
-  const canSend = $derived(draft.trim().length > 0 && !sending && !archived)
+  const tooLong = $derived(draft.trim() !== '' && !v.is(MessageContent, draft.trim()))
+  const canSend = $derived(draft.trim().length > 0 && !tooLong && !sending && !archived)
 </script>
 
 {#snippet prose(content: string, streaming = false)}
@@ -614,6 +594,13 @@
   </Button>
 {/snippet}
 
+{#snippet retryButton(turnId: string)}
+  <Button variant="secondary" size="sm" class="rounded-full" onclick={() => void retry(turnId)}>
+    <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+    再試行
+  </Button>
+{/snippet}
+
 <div class="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
   <header class="flex shrink-0 items-center gap-2 border-b px-4 py-2 sm:px-6">
     {#if onback && phone.current}
@@ -624,7 +611,7 @@
         aria-label="一覧に戻る"
         onclick={onback}
       >
-        <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
+        <ChevronLeft aria-hidden="true" strokeWidth={1.75} />
       </Button>
     {/if}
     <div class="flex min-w-0 flex-1 items-baseline gap-2">
@@ -653,7 +640,10 @@
     <div class="flex min-w-0 flex-1 flex-col">
       <div class="relative flex min-h-0 flex-1 flex-col">
         <div class="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-          <div {@attach followLatest} class="flex min-h-full flex-col gap-4">
+          <div
+            {@attach latest.follow}
+            class="mx-auto flex min-h-full w-full max-w-conversation flex-col gap-4"
+          >
             {#if !room.loaded}
               <p class="py-10 text-center text-sm text-muted-foreground">読み込み中…</p>
             {:else if messages.length === 0}
@@ -673,7 +663,7 @@
                     size="sm"
                     class="rounded-full"
                     disabled={room.loadingOlder}
-                    onclick={() => void room.loadOlder()}
+                    onclick={() => void loadOlder()}
                   >
                     {room.loadingOlder ? '読み込み中…' : '以前のメッセージを読み込む'}
                   </Button>
@@ -737,7 +727,7 @@
                           >
                             {@render prose(turn.partialText, true)}
                           </Message>
-                        {:else if turn.state === 'running'}
+                        {:else}
                           <Message role="thinking" typing>
                             {info.member.displayName} が返信中…
                           </Message>
@@ -746,39 +736,19 @@
                         <div
                           class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
                         >
-                          <span>{info.member.displayName} の返信に失敗しました。</span>
+                          <span>
+                            {info.member.displayName} の返信に失敗しました。{formatFailureCause(
+                              turn.error,
+                            ) ?? ''}
+                          </span>
                           {#if retryable(turn)}
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              class="rounded-full"
-                              onclick={() => void retry(turn.turnId)}
-                            >
-                              <ArchiveRestore
-                                class="size-3.5"
-                                aria-hidden="true"
-                                strokeWidth={1.75}
-                              />
-                              再試行
-                            </Button>
+                            {@render retryButton(turn.turnId)}
                           {/if}
                         </div>
                       {:else if turn.state === 'cancelled' && retryable(turn)}
                         <div class="flex items-center gap-2 text-sm text-muted-foreground">
                           <span>{info.member.displayName} の返信を停止しました。</span>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            class="rounded-full"
-                            onclick={() => void retry(turn.turnId)}
-                          >
-                            <ArchiveRestore
-                              class="size-3.5"
-                              aria-hidden="true"
-                              strokeWidth={1.75}
-                            />
-                            再試行
-                          </Button>
+                          {@render retryButton(turn.turnId)}
                         </div>
                       {/if}
                     {/each}
@@ -788,19 +758,20 @@
             {/if}
           </div>
         </div>
-        {#if !followingLatest}
+        {#if !latest.following}
           <Button
             variant="secondary"
             size="sm"
             class="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm"
-            onclick={jumpToLatest}
+            onclick={() => latest.resume()}
           >
+            <ArrowDown aria-hidden="true" />
             最新へ
           </Button>
         {/if}
       </div>
 
-      <div class="shrink-0 border-t bg-background px-4 pt-3 pb-4 sm:px-6">
+      <div class="shrink-0 border-t bg-background px-4 pt-3 pb-composer sm:px-6">
         {#if archived}
           <p class="py-2 text-center text-sm text-muted-foreground">
             アーカイブ済みのため新しいメッセージは送れません。
@@ -827,6 +798,13 @@
             </div>
           {/if}
           <div class="mx-auto w-full max-w-composer">
+            {#if tooLong}
+              <p id={`${id}-length`} role="status" class="px-3 pb-2 text-xs text-destructive">
+                送信するにはメッセージを{MESSAGE_CONTENT_MAX_LENGTH.toLocaleString(
+                  'ja-JP',
+                )}文字以内に短くしてください。
+              </p>
+            {/if}
             <form
               class="flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-lg transition-colors focus-within:border-input"
               onsubmit={(event) => {
@@ -892,13 +870,14 @@
                 rows={1}
                 placeholder="メッセージを入力…"
                 aria-label="メッセージ"
+                aria-invalid={tooLong}
+                aria-describedby={tooLong ? `${id}-length` : undefined}
                 class="max-h-32 min-h-8 flex-1 resize-none self-center border-0 bg-transparent px-2 py-1 text-base/6 shadow-none outline-none"
                 oninput={(event) => setDraft(event.currentTarget.value)}
                 onkeydown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-                    event.preventDefault()
-                    void send()
-                  }
+                  if (!isSendKey(event, touch.current)) return
+                  event.preventDefault()
+                  void send()
                 }}
               />
               {#if activeTurns.length > 0}
@@ -919,6 +898,7 @@
                 class="shrink-0 rounded-full"
                 aria-label="送信"
                 disabled={!canSend}
+                onmousedown={(event) => event.preventDefault()}
               >
                 <Send class="size-4" aria-hidden="true" strokeWidth={1.75} />
               </Button>

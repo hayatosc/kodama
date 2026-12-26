@@ -9,6 +9,7 @@
   import * as v from 'valibot'
   import { MESSAGE_CONTENT_MAX_LENGTH, MessageContent } from '#shared/config/message-limit.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
+  import { isSendKey } from '#shared/lib/send-key.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
@@ -179,12 +180,16 @@
   }
 
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }): void {
-    if (event.isComposing || event.keyCode === 229) return
-    if (event.key === 'Enter' && !event.shiftKey) {
-      if (touch.current && !event.ctrlKey && !event.metaKey) return
+    if (isSendKey(event, touch.current)) {
       event.preventDefault()
       if (canSend) event.currentTarget.form?.requestSubmit()
-    } else if (event.key === 'Tab' && !event.shiftKey && canQueue && !showQueueButton) {
+    } else if (
+      event.key === 'Tab' &&
+      !event.shiftKey &&
+      !event.isComposing &&
+      canQueue &&
+      !showQueueButton
+    ) {
       event.preventDefault()
       send(true)
     }

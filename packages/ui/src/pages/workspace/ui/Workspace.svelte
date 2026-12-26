@@ -5,8 +5,10 @@
   import Info from '@lucide/svelte/icons/info'
   import Mail from '@lucide/svelte/icons/mail'
   import { on } from 'svelte/events'
-  import { createSubscriber, MediaQuery } from 'svelte/reactivity'
+  import { MediaQuery } from 'svelte/reactivity'
   import { AgentAvatar, AgentStatusLine } from '#entities/agent/index.js'
+  import { createFollowLatest } from '#shared/lib/follow-latest.svelte.js'
+  import { createMinuteClock } from '#shared/lib/minute-clock.svelte.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import {
@@ -47,6 +49,7 @@
     onselectworkspace,
     oncreateworkspace,
     ontoggleworkspacepin,
+    sidebarView = $bindable({ top: 0, limits: {} }),
     now: fixedNow,
     class: className,
   }: {
@@ -78,6 +81,7 @@
     onselectworkspace?: (workspaceId: string) => void
     oncreateworkspace?: () => void
     ontoggleworkspacepin?: (workspaceId: string) => void
+    sidebarView?: SidebarView
     now?: Date
     class?: string
   } = $props()
@@ -85,26 +89,8 @@
   const phone = new MediaQuery('(width < 64rem)', false)
   const wide = new MediaQuery('(width >= 80rem)', true)
 
-  const subscribeMinute = createSubscriber((update) => {
-    const minute = 60_000
-    let timer: ReturnType<typeof setTimeout>
-    function schedule(): void {
-      timer = setTimeout(
-        () => {
-          update()
-          schedule()
-        },
-        minute - (Date.now() % minute),
-      )
-    }
-    schedule()
-    return () => clearTimeout(timer)
-  })
-  const now = $derived.by(() => {
-    if (fixedNow !== undefined) return fixedNow
-    subscribeMinute()
-    return new Date()
-  })
+  const clock = createMinuteClock()
+  const now = $derived(fixedNow ?? clock.current)
 
   let tab: 'details' | 'memory' | 'tools' = $state('details')
 
@@ -127,12 +113,8 @@
   }
 
   let root: HTMLElement | undefined = $state()
-  let sidebarView = $state<SidebarView>({ top: 0, limits: {} })
   let list: HTMLDivElement | undefined = $state()
-  let scroller: HTMLElement | undefined
-  let followingLatest = $state(true)
-  let resumeFollowing: (() => void) | undefined
-  let followIfAtLatest: (() => void) | undefined
+  const latest = createFollowLatest()
   let requestedMessage: HTMLElement | undefined
 
   function flight(item: Flight): Attachment<HTMLElement> {
@@ -168,76 +150,14 @@
     }
   }
 
-  const INPUT_SCROLL_MS = 1000
-
-  const followLatest: Attachment<HTMLElement> = (content) => {
-    const viewport = content.parentElement
-    if (!viewport) return
-    scroller = viewport
-    const readBack = Math.max(0, -viewport.scrollTop)
-    viewport.classList.remove('flex', 'flex-col-reverse')
-    let following = readBack <= 1
-    followingLatest = following
-    let followedTop = 0
-    let followedHeight = 0
-    let lastInput = -Infinity
-    if (!following) viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight - readBack
-    const publish = (value: boolean) => {
-      following = value
-      if (followingLatest !== value) followingLatest = value
-    }
-    const updatePosition = () => {
-      if (!following) return
-      viewport.scrollTop = viewport.scrollHeight
-      followedTop = viewport.scrollTop
-      followedHeight = viewport.scrollHeight
-    }
-    const settle = () => {
-      publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
-      updatePosition()
-    }
-    const onscroll = () => {
-      if (following && viewport.scrollTop >= followedTop) return
-      // Shrinking content makes the browser scroll on its own, which looks like reading back.
-      const resized = viewport.scrollHeight !== followedHeight
-      if (following && resized && performance.now() - lastInput > INPUT_SCROLL_MS) updatePosition()
-      else settle()
-    }
-    const observer = new ResizeObserver(updatePosition)
-    observer.observe(content)
-    observer.observe(viewport)
-    const stopScroll = on(viewport, 'scroll', onscroll)
-    const noteInput = () => {
-      lastInput = performance.now()
-    }
-    const stopInput = (['wheel', 'touchmove', 'pointerdown', 'keydown'] as const).map((type) =>
-      on(viewport, type, noteInput, { passive: true }),
-    )
-    const resume = () => {
-      publish(true)
-      updatePosition()
-    }
-    resumeFollowing = resume
-    followIfAtLatest = settle
-    updatePosition()
-    return () => {
-      if (scroller === viewport) scroller = undefined
-      if (resumeFollowing === resume) resumeFollowing = undefined
-      if (followIfAtLatest === settle) followIfAtLatest = undefined
-      stopScroll()
-      for (const stop of stopInput) stop()
-      observer.disconnect()
-    }
-  }
-
   function focusRequest(): boolean {
     const request = requestedMessage
     requestedMessage = undefined
-    if (!request || !scroller?.contains(request)) return false
+    if (!request || !latest.scroller?.contains(request)) return false
     request.scrollIntoView({
-      block: request.offsetHeight > scroller.clientHeight ? 'start' : 'center',
+      block: request.offsetHeight > latest.scroller.clientHeight ? 'start' : 'center',
     })
-    followIfAtLatest?.()
+    latest.settle()
     request.tabIndex = -1
     on(request, 'blur', () => request.removeAttribute('tabindex'), { once: true })
     request.focus({ preventScroll: true })
@@ -246,7 +166,8 @@
 
   function showRequest(key: string): void {
     const find = () =>
-      scroller?.querySelector<HTMLElement>(`[data-entry-key="${CSS.escape(key)}"]`) ?? undefined
+      latest.scroller?.querySelector<HTMLElement>(`[data-entry-key="${CSS.escape(key)}"]`) ??
+      undefined
     requestedMessage = find()
     if (!requestedMessage) {
       onseekhistory?.()
@@ -361,18 +282,18 @@
           >
             <div
               class="mx-auto flex min-h-full w-full max-w-conversation shrink-0 flex-col justify-end"
-              {@attach followLatest}
+              {@attach latest.follow}
             >
               {@render children()}
             </div>
           </div>
-          {#if !followingLatest}
+          {#if !latest.following}
             <div class="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center">
               <Button
                 variant="secondary"
                 size="sm"
                 class="pointer-events-auto rounded-full shadow-lg"
-                onclick={() => resumeFollowing?.()}
+                onclick={() => latest.resume()}
               >
                 <ArrowDown aria-hidden="true" />
                 最新へ
@@ -381,10 +302,7 @@
           {/if}
         </div>
       {/key}
-      <div
-        class="shrink-0 px-3 pt-1 pb-composer lg:px-10 lg:pt-4"
-        onsubmit={() => resumeFollowing?.()}
-      >
+      <div class="shrink-0 px-3 pt-1 pb-composer lg:px-10 lg:pt-4" onsubmit={() => latest.resume()}>
         <div class="relative mx-auto w-full max-w-composer">
           <span
             aria-hidden="true"
