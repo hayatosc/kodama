@@ -68,3 +68,15 @@ it('has nothing to show for a damaged file or another format', async () => {
   expect(await preview(sampleSlides().slice(0, 200))).toBeNull()
   expect(await preview(new TextEncoder().encode('plain'))).toBeNull()
 })
+
+it('limits the cells drawn for the tables of a document, however wide one row is', async () => {
+  const cell = '<w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc>'
+  const wide = `<w:tr>${cell.repeat(400)}</w:tr>`
+  const table = `<w:tbl>${wide}${`<w:tr>${cell.repeat(2)}</w:tr>`.repeat(300)}</w:tbl><w:p/>`
+  const shown = await preview(sampleDocument(table.repeat(4)))
+  const drawn = (shown?.sections[0]?.blocks ?? []).map((block) =>
+    typeof block === 'string' ? 0 : block.length * Math.max(...block.map((row) => row.length)),
+  )
+  expect(drawn).toEqual([10_000, 10_000])
+  expect(shown?.complete).toBe(false)
+})

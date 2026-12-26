@@ -3,7 +3,7 @@
 
   const SHORT_CELL = 12
   let { rows, label }: { rows: string[][]; label?: string } = $props()
-  const columns = $derived(Math.max(...rows.map((row) => row.length)))
+  const columns = $derived(rows.reduce((widest, row) => Math.max(widest, row.length), 0))
 </script>
 
 <table class="w-full border-collapse text-start text-sm tabular-nums" aria-label={label}>

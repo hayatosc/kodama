@@ -4,6 +4,7 @@ import type { ReadOffice } from './read.ts'
 const PREVIEW_BYTES = 512 * 1024
 const PREVIEW_ROWS = 200
 const PREVIEW_COLUMNS = 50
+const PREVIEW_CELLS = 20_000
 
 /** What a file looks like in the preview, or null when it is not an Office file that can be read. */
 export async function previewOffice(
@@ -15,46 +16,56 @@ export async function previewOffice(
     throw error
   })
   if (!kind) return null
-  if (kind === 'workbook') {
-    const sheets = split(text, /^\[Sheet ("(?:[^"\\]|\\.)*")(, hidden)?; each line .*\]$/)
-    const sections = sheets.map(({ head: [, name = '""', hidden], lines }) => {
-      const rows = lines.map((line) => line.split('\t').slice(1))
-      const shown = rows.slice(0, PREVIEW_ROWS).map((row) => row.slice(0, PREVIEW_COLUMNS))
-      const cut = rows.length > PREVIEW_ROWS || rows.some((row) => row.length > PREVIEW_COLUMNS)
+  const table = tableLimit()
+  const sections = sectionsOf(kind, text, table.cut)
+  return { kind, complete: complete && !table.wasCut(), sections }
+}
+
+type Cut = (rows: string[][]) => string[][]
+
+function sectionsOf(kind: OfficePreview['kind'], text: string, cut: Cut): OfficePreviewSection[] {
+  if (kind === 'document') return [{ blocks: blocksOf(text, cut) }]
+  if (kind === 'workbook')
+    return split(text, /^\[Sheet ("(?:[^"\\]|\\.)*")(, hidden)?; each line .*\]$/).map(
+      ({ head: [, name = '""', hidden], lines }) => ({
+        title: String(JSON.parse(name)),
+        hidden: Boolean(hidden),
+        rows: cut(lines.map((line) => line.split('\t').slice(1))),
+      }),
+    )
+  return split(text, /^\[Slide (\d+)(, hidden)?\]$/).map(
+    ({ head: [, title = '', hidden], lines }) => {
+      const notesAt = lines.indexOf('[Notes]')
+      const shown = notesAt < 0 ? lines : lines.slice(0, notesAt)
+      const notes =
+        notesAt < 0 ? [] : lines.slice(notesAt + 1).filter((line) => line.trim() !== title)
       return {
-        section: { title: String(JSON.parse(name)), hidden: Boolean(hidden), rows: shown },
-        cut,
+        title,
+        hidden: Boolean(hidden),
+        blocks: blocksOf(shown.join('\n'), cut),
+        ...(notes.length > 0 && { notes: notes.join('\n') }),
       }
-    })
-    return {
-      kind,
-      complete: complete && !sections.some(({ cut }) => cut),
-      sections: sections.map(({ section }) => section),
-    }
+    },
+  )
+}
+
+/** Rows are drawn as wide as the widest one, so the shared budget counts cells drawn, not cells filled. */
+function tableLimit() {
+  let cellsLeft = PREVIEW_CELLS
+  let wasCut = false
+  const cut: Cut = (rows) => {
+    const width = Math.min(
+      PREVIEW_COLUMNS,
+      rows.reduce((widest, row) => Math.max(widest, row.length), 1),
+    )
+    const shown = rows
+      .slice(0, Math.min(PREVIEW_ROWS, Math.floor(cellsLeft / width)))
+      .map((row) => row.slice(0, width))
+    cellsLeft -= shown.length * width
+    wasCut ||= shown.length < rows.length || rows.some((row) => row.length > width)
+    return shown
   }
-  if (kind === 'document') return { kind, complete, sections: [{ blocks: blocksOf(text) }] }
-  return {
-    kind,
-    complete,
-    sections: split(text, /^\[Slide (\d+)(, hidden)?\]$/).map(
-      ({ head: [, title = '', hidden], lines }): OfficePreviewSection => {
-        const notesAt = lines.indexOf('[Notes]')
-        const [shown, notes] =
-          notesAt < 0
-            ? [lines, []]
-            : [
-                lines.slice(0, notesAt),
-                lines.slice(notesAt + 1).filter((line) => line.trim() !== title),
-              ]
-        return {
-          title,
-          hidden: Boolean(hidden),
-          blocks: blocksOf(shown.join('\n')),
-          ...(notes.length > 0 && { notes: notes.join('\n') }),
-        }
-      },
-    ),
-  }
+  return { cut, wasCut: () => wasCut }
 }
 
 const UNREAD = { text: '', kind: undefined, complete: true }
@@ -70,7 +81,7 @@ function split(text: string, heading: RegExp) {
 }
 
 /** Tables arrive as consecutive tab-separated lines; a single such line is ordinary text. */
-function blocksOf(text: string): (string | string[][])[] {
+function blocksOf(text: string, cut: Cut): (string | string[][])[] {
   const blocks: (string | string[][])[] = []
   let table: string[][] = []
   const plain: string[] = []
@@ -81,7 +92,8 @@ function blocksOf(text: string): (string | string[][])[] {
   const endTable = () => {
     if (table.length > 1) {
       endText()
-      blocks.push(table)
+      const shown = cut(table)
+      if (shown.length > 0) blocks.push(shown)
     } else plain.push(...table.map((cells) => cells.join('\t')))
     table = []
   }
