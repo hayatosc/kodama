@@ -404,6 +404,66 @@ describe('workspace work schedules', () => {
           )
           .filter((item) => item.state === 'active'),
       ).toHaveLength(1)
+
+      const pausedSchedule = await exports.default.createWorkSchedule({
+        ...base,
+        requestId: 'pause-queued-recovery',
+        startAt: Date.now() + 60_000,
+        title: '一時停止回復作業',
+      })
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.sql.exec(
+          'UPDATE workspace_work_schedules SET next_due = ? WHERE schedule_id = ?',
+          Date.now() - 1,
+          pausedSchedule.scheduleId,
+        )
+      })
+      let failures = 0
+      const failSpy = vi
+        .spyOn(WorkspaceObject.prototype, 'workspaceLinkWork')
+        .mockImplementation(async function (this: WorkspaceObject, link) {
+          if (link.status === 'running' && link.title === '一時停止回復作業' && failures < 2) {
+            failures += 1
+            throw new Error('transient link failure')
+          }
+          return Reflect.apply(originalLink, this, [link])
+        })
+      try {
+        await runInDurableObject(stub, async (instance) => {
+          await instance.alarm()
+        })
+        expect(failures).toBe(2)
+      } finally {
+        failSpy.mockRestore()
+      }
+      const queuedWork = (await exports.default.listWorks(room.workspaceId)).find(
+        (work) => work.title === '一時停止回復作業',
+      )
+      expect(queuedWork).toBeDefined()
+      const pausedQueued = await exports.default.controlWorkSchedule(
+        room.workspaceId,
+        pausedSchedule.scheduleId,
+        { requestId: 'pause-queued-command', action: 'pause' },
+      )
+      expect(pausedQueued.state).toBe('paused')
+      expect(pausedQueued.nextDue).toBeUndefined()
+      await exports.default.controlWorkSchedule(room.workspaceId, pausedSchedule.scheduleId, {
+        requestId: 'resume-queued-command',
+        action: 'resume',
+      })
+      await runInDurableObject(stub, async (instance) => {
+        await instance.alarm()
+      })
+      await expect
+        .poll(async () => (await getWork(management, queuedWork?.workId ?? ''))?.status, {
+          timeout: 20_000,
+        })
+        .toBe('completed')
+      const resumed = (await exports.default.listWorkSchedules(room.workspaceId)).find(
+        (item) => item.scheduleId === pausedSchedule.scheduleId,
+      )
+      expect(resumed?.latestWorkId).toBe(queuedWork?.workId)
+      expect(resumed?.executions).toBe(1)
     } finally {
       fetchSpy.mockRestore()
     }
