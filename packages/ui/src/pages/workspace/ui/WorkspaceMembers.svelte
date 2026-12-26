@@ -1,7 +1,7 @@
 <script lang="ts">
   import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
-  import BookOpen from '@lucide/svelte/icons/book-open'
+  import Brain from '@lucide/svelte/icons/brain'
   import Pencil from '@lucide/svelte/icons/pencil'
   import Plus from '@lucide/svelte/icons/plus'
   import X from '@lucide/svelte/icons/x'
@@ -164,7 +164,7 @@
           aria-haspopup="dialog"
           onclick={onmemory}
         >
-          <BookOpen class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+          <Brain class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
           メモリ
         </Button>
         <Button
