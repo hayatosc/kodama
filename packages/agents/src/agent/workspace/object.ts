@@ -70,6 +70,7 @@ import {
   workspacePrimaryMessageId,
   workspaceTurn,
   readWorkspaceExtractionEntries,
+  rewindWorkspaceExtraction,
   setWorkspaceExtractionEnqueued,
   workspaceExtractionState,
   workspaceEvidenceMeta as readWorkspaceEvidenceMeta,
@@ -273,11 +274,19 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (scheduled === null || scheduled > at) await this.ctx.storage.setAlarm(at)
   }
 
-  #flushExtraction(workspaceId: string): Promise<void> {
-    this.#extractionFlush = this.#extractionFlush
-      .catch(() => undefined)
-      .then(() => this.#flushExtractionNow(workspaceId))
+  #serializeExtraction(operation: () => Promise<void>): Promise<void> {
+    this.#extractionFlush = this.#extractionFlush.catch(() => undefined).then(operation)
     return this.#extractionFlush
+  }
+
+  resumeWorkspaceExtraction(agentId: string): Promise<void> {
+    return this.#serializeExtraction(async () => {
+      const db = await this.#local
+      const state = workspaceState(db)
+      if (state?.status !== 'active' || !state.memberIds.includes(agentId)) return
+      rewindWorkspaceExtraction(db, state.workspaceId)
+      await this.#scheduleExtraction(state.workspaceId)
+    })
   }
 
   async #flushExtractionNow(workspaceId: string): Promise<void> {
@@ -836,8 +845,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (initial === undefined) return
     const extraction = workspaceExtractionState(db, initial.workspaceId)
     if (extraction.pendingThrough > extraction.enqueuedThrough) {
-      if (Date.now() >= extraction.flushAfter) await this.#flushExtraction(initial.workspaceId)
-      else await this.#scheduleExtraction(initial.workspaceId)
+      if (Date.now() >= extraction.flushAfter) {
+        await this.#serializeExtraction(() => this.#flushExtractionNow(initial.workspaceId))
+      } else await this.#scheduleExtraction(initial.workspaceId)
     }
     let projectionFailed = false
     if (this.#directoryUnchecked || workspaceProjectionPendingRevision(db) > 0) {

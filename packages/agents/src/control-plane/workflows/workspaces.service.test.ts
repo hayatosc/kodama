@@ -33,7 +33,9 @@ import {
 import { openLocalDb } from '../../agent/local-db/local.ts'
 import {
   sendWorkspaceMessage,
+  setWorkspaceExtractionEnqueued,
   startWorkspaceTurn,
+  workspaceExtractionState,
   workspaceRoute,
 } from '../../agent/local-db/workspace.repository.ts'
 import { currentSettingsByAgentIds } from '../registry.repository.ts'
@@ -3572,53 +3574,68 @@ describe('workspace memory curation', () => {
     }
   })
 
-  it('keeps room messages from the curator until a member allows extraction', async () => {
-    const member = await newAgentId()
-    await updateSettings(member, { memoryPolicy: { remember: true, extract: false } })
-    const workspace = await exports.default.createWorkspace({
-      requestId: 'curation-off-create',
-      name: 'No Extraction Room',
-      memberIds: [member],
-    })
-    const extraction = `Job: extract, from workspace ${workspace.workspaceId}`
-    let starts = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      const body = requestBody(init)
-      if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
-      if (body.includes(extraction)) starts += 1
-      return textResponse('Extracted.')
-    })
-    try {
-      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
-        requestId: 'curation-off-send',
-        content: 'Always answer in Japanese.',
-        mentions: [member],
+  it.each(['pending', 'enqueued'])(
+    'resumes %s room feedback when extraction is enabled',
+    async (phase) => {
+      const member = await newAgentId()
+      await updateSettings(member, { memoryPolicy: { remember: true, extract: false } })
+      const workspace = await exports.default.createWorkspace({
+        requestId: `curation-off-create-${phase}`,
+        name: 'No Extraction Room',
+        memberIds: [member],
       })
-      await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
-      await flushExtraction(workspace.workspaceId)
-      const queued = await env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
-        kind: 'extract',
-        sourceKind: 'workspace',
-        sourceWorkspaceId: workspace.workspaceId,
-        afterEntry: 0,
-        throughEntry: sent.message.seq,
+      const extraction = `Job: extract, from workspace ${workspace.workspaceId}`
+      let starts = 0
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+        const body = requestBody(init)
+        if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
+        if (body.includes(extraction)) starts += 1
+        return textResponse('Extracted.')
       })
-      await flushExtraction(workspace.workspaceId)
-      await expect
-        .poll(
-          async () =>
-            (await env.AGENTS.getByName(MEMORY_AGENT_NAME).jobStatus(queued.jobId))?.status,
-          { timeout: 10_000 },
+      try {
+        const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: 'curation-off-send',
+          content: 'Always answer in Japanese.',
+          mentions: [member],
+        })
+        await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+        const room = env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId))
+        const throughEntry = await runInDurableObject(room, async (_, state) => {
+          const local = await openLocalDb(state.storage)
+          const { pendingThrough } = workspaceExtractionState(local, workspace.workspaceId)
+          if (phase === 'enqueued')
+            setWorkspaceExtractionEnqueued(local, workspace.workspaceId, pendingThrough)
+          return pendingThrough
+        })
+        const queued = await env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
+          kind: 'extract',
+          sourceKind: 'workspace',
+          sourceWorkspaceId: workspace.workspaceId,
+          afterEntry: 0,
+          throughEntry,
+        })
+        await flushExtraction(workspace.workspaceId)
+        await expect
+          .poll(
+            async () =>
+              (await env.AGENTS.getByName(MEMORY_AGENT_NAME).jobStatus(queued.jobId))?.status,
+            { timeout: 10_000 },
+          )
+          .toBe('settled')
+        expect(starts).toBe(0)
+        await runInDurableObject(room, (_, state) => state.storage.deleteAlarm())
+        await updateSettings(member, { memoryPolicy: { remember: true, extract: true } })
+        expect(await runDurableObjectAlarm(room)).toBe(true)
+        await runInDurableObject(env.AGENTS.getByName(MEMORY_AGENT_NAME), (_, state) =>
+          state.storage.put('kodama:alarm:jobs', Date.now() - 1),
         )
-        .toBe('settled')
-      expect(starts).toBe(0)
-      await updateSettings(member, { memoryPolicy: { remember: true, extract: true } })
-      await flushExtraction(workspace.workspaceId)
-      await expect.poll(() => starts, { timeout: 10_000 }).toBeGreaterThan(0)
-    } finally {
-      vi.restoreAllMocks()
-    }
-  })
+        await runDurableObjectAlarm(env.AGENTS.getByName(MEMORY_AGENT_NAME))
+        await expect.poll(() => starts, { timeout: 10_000 }).toBe(1)
+      } finally {
+        vi.restoreAllMocks()
+      }
+    },
+  )
 
   it('leaves the entries of an archived room for after it is restored', async () => {
     const member = await newAgentId()
