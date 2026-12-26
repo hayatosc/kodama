@@ -99,6 +99,8 @@
   let memoryOpen = $state(false)
   let editingMemory = $state<string | undefined>(undefined)
   let editMemoryContent = $state('')
+  const MEMORY_CONTENT_LIMIT = 2_000
+  const memoryTooLong = $derived(editMemoryContent.trim().length > MEMORY_CONTENT_LIMIT)
   let editMemoryScope = $state('')
   let memorySaving = $state(false)
   let memoryMore = $state<WorkspaceMemoryView[]>([])
@@ -279,7 +281,7 @@
   async function saveMemoryEdit(memory: WorkspaceMemoryView): Promise<void> {
     if (memorySaving) return
     const content = editMemoryContent.trim()
-    if (content.length === 0) return
+    if (content.length === 0 || memoryTooLong) return
     memorySaving = true
     try {
       const action = editMemoryScope === memory.scope ? 'correct' : 'move'
@@ -1603,10 +1605,20 @@
           {#if editingMemory === memory.memoryId}
             <Textarea
               aria-label="メモリの内容"
-              maxlength={2000}
+              aria-invalid={memoryTooLong}
+              aria-describedby={memoryTooLong ? 'memory-too-long' : undefined}
               value={editMemoryContent}
               oninput={(event) => (editMemoryContent = event.currentTarget.value)}
             />
+            {#if memoryTooLong}
+              <p id="memory-too-long" class="text-xs text-destructive">
+                {MEMORY_CONTENT_LIMIT.toLocaleString(
+                  'ja-JP',
+                )}文字以内にしてください（現在{editMemoryContent
+                  .trim()
+                  .length.toLocaleString('ja-JP')}文字）
+              </p>
+            {/if}
             <select
               class="h-8 w-full rounded-md border bg-background px-2 text-xs"
               aria-label="移動先"
@@ -1629,7 +1641,11 @@
               >
                 キャンセル
               </Button>
-              <Button size="sm" disabled={memorySaving} onclick={() => void saveMemoryEdit(memory)}>
+              <Button
+                size="sm"
+                disabled={memorySaving || memoryTooLong}
+                onclick={() => void saveMemoryEdit(memory)}
+              >
                 保存
               </Button>
             </div>

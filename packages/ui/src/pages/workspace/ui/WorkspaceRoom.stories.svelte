@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent, waitFor, within } from 'storybook/test'
+  import { fireEvent, expect, userEvent, waitFor, within } from 'storybook/test'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
 
@@ -556,6 +556,14 @@
     await expect(await screen.findByText('research とのDM')).toBeVisible()
     await expect(screen.getByText('「企業向け専用製品は対象外です。」')).toBeVisible()
     const memoryDialog = within(screen.getByRole('dialog', { name: 'Workspace のメモリ' }))
+    await userEvent.click(within(dmCard).getByRole('button', { name: '編集' }))
+    const memoryContent = memoryDialog.getByLabelText('メモリの内容')
+    await fireEvent.input(memoryContent, { target: { value: `${'あ'.repeat(2_000)}    ` } })
+    await expect(memoryDialog.getByRole('button', { name: '保存' })).toBeEnabled()
+    await fireEvent.input(memoryContent, { target: { value: 'あ'.repeat(2_001) } })
+    await expect(memoryDialog.getByText(/2,000文字以内/)).toBeVisible()
+    await expect(memoryDialog.getByRole('button', { name: '保存' })).toBeDisabled()
+    await userEvent.click(memoryDialog.getByRole('button', { name: 'キャンセル' }))
     await userEvent.click(memoryDialog.getByLabelText('閉じる'))
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Workspace のメモリ' })).toBeNull(),
