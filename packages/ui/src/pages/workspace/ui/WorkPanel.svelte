@@ -919,10 +919,9 @@
                   `/(workspace)/workspaces/[workspaceId]?work=${encodeURIComponent(schedule.latestWorkId)}`,
                   { workspaceId },
                 )}
-                onclick={(event) => {
-                  event.preventDefault()
-                  openWork(schedule.latestWorkId)
-                }}
+                onclick={(event) =>
+                  handlePlainLinkClick(event, () => openWork(schedule.latestWorkId ?? ''))
+                }
               >
                 最新の結果:
                 {schedule.latestWorkStatus === undefined
