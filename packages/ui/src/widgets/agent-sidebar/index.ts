@@ -1,2 +1,9 @@
 export { default as Sidebar } from './ui/Sidebar.svelte'
-export { formatRelativeTime, formatUnread, sortAgents, type SidebarAgent } from './model/sidebar.js'
+export {
+  formatRelativeTime,
+  formatUnread,
+  sortAgents,
+  sortWorkspaces,
+  type SidebarAgent,
+  type SidebarWorkspace,
+} from './model/sidebar.js'

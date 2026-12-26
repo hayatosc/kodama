@@ -1,3 +1,4 @@
+import type { PendingSend } from './member-selection.js'
 import type {
   WorkspaceHistoryPage,
   WorkspaceMessageView,
@@ -89,11 +90,15 @@ export function createWorkspaceRoomState(
   let membershipEpoch = $state(0)
   let confirmedReadPosition = 0
   let historyGeneration = 0
+  let selectionGeneration = 0
   let activeAgentIds: Set<string> | undefined
+  let blockedReadSeq = 0
+  let snapshotEpoch = 0
   let drafts = $state<Record<string, string>>({})
   let mentionMap = $state<Record<string, string[]>>({})
   let lostRecipients = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
+  let pendingSends = $state<Record<string, PendingSend | undefined>>({})
 
   function select(id: string | undefined): void {
     if (id === workspaceId) return
@@ -106,6 +111,8 @@ export function createWorkspaceRoomState(
     loadError = undefined
     membershipEpoch = 0
     confirmedReadPosition = 0
+    blockedReadSeq = 0
+    selectionGeneration += 1
     historyGeneration += 1
     loadingOlder = false
   }
@@ -175,6 +182,8 @@ export function createWorkspaceRoomState(
     }
     if (event.workspaceId !== workspaceId) return
     if (event.type === 'snapshot') {
+      snapshotEpoch += 1
+      blockedReadSeq = 0
       const snapshotMessages = event.messages
       const snapshotMin = snapshotMessages[0]?.seq
       const merged = [...messages, ...snapshotMessages]
@@ -257,6 +266,7 @@ export function createWorkspaceRoomState(
     if (id === undefined || loadingOlder || messages.length === 0) return
     const before = oldestContiguousSeq(messages)
     if (before === undefined || before <= 1) return
+    const selection = selectionGeneration
     const generation = ++historyGeneration
     loadingOlder = true
     try {
@@ -264,7 +274,14 @@ export function createWorkspaceRoomState(
       const query = workspaceHistory({ workspaceId: id, before, limit: 50 })
       await query.refresh()
       const page = query.current
-      if (page === undefined || workspaceId !== id) return
+      if (
+        page === undefined ||
+        workspaceId !== id ||
+        selectionGeneration !== selection ||
+        historyGeneration !== generation
+      ) {
+        return
+      }
       const merged = [...page.messages, ...messages]
       const seen = new Set<string>()
       messages = merged
@@ -278,13 +295,17 @@ export function createWorkspaceRoomState(
     } catch {
       return
     } finally {
-      if (historyGeneration === generation) loadingOlder = false
+      if (selectionGeneration === selection && historyGeneration === generation) {
+        loadingOlder = false
+      }
     }
   }
 
   async function markRead(lastSeq: number): Promise<void> {
     const id = workspaceId
-    if (id === undefined || lastSeq <= readPosition) return
+    const generation = selectionGeneration
+    const readSnapshotEpoch = snapshotEpoch
+    if (id === undefined || lastSeq <= readPosition || lastSeq <= blockedReadSeq) return
     readPosition = lastSeq
     if (workspace !== undefined) {
       workspace = { ...workspace, unreadCount: Math.max(0, workspace.lastMessageSeq - lastSeq) }
@@ -292,9 +313,14 @@ export function createWorkspaceRoomState(
     try {
       const { markWorkspaceRead } = await loadRemote()
       await markWorkspaceRead({ workspaceId: id, lastReadSeq: lastSeq })
-      if (workspaceId === id) confirmedReadPosition = Math.max(confirmedReadPosition, lastSeq)
+      if (workspaceId === id && selectionGeneration === generation) {
+        confirmedReadPosition = Math.max(confirmedReadPosition, lastSeq)
+      }
     } catch {
-      if (workspaceId !== id || readPosition !== lastSeq) return
+      if (workspaceId !== id || selectionGeneration !== generation) return
+      if (snapshotEpoch !== readSnapshotEpoch) return
+      blockedReadSeq = Math.max(blockedReadSeq, lastSeq)
+      if (readPosition !== lastSeq) return
       readPosition = confirmedReadPosition
       if (workspace !== undefined) {
         workspace = {
@@ -305,8 +331,13 @@ export function createWorkspaceRoomState(
     }
   }
 
+  function retryBlockedRead(): void {
+    if (blockedReadSeq > 0) blockedReadSeq = 0
+  }
+
   return {
     select,
+    retryBlockedRead,
     setAgentRegistry,
     setWorkspace,
     applyEvent,
@@ -376,6 +407,16 @@ export function createWorkspaceRoomState(
     },
     setReplyTarget(id: string, message: WorkspaceMessageView | undefined): void {
       replyTargets = { ...replyTargets, [id]: message }
+    },
+    pendingSend(id: string | undefined) {
+      return id === undefined ? undefined : pendingSends[id]
+    },
+    setPendingSend(id: string, value: PendingSend): void {
+      pendingSends = { ...pendingSends, [id]: value }
+    },
+    clearPendingSend(id: string, requestId: string): void {
+      if (pendingSends[id]?.requestId !== requestId) return
+      pendingSends = { ...pendingSends, [id]: undefined }
     },
   }
 }

@@ -71,32 +71,35 @@
       </span>
     {/if}
   </div>
-{:else if props.role === 'assistant'}
-  <div
-    data-slot="message"
-    data-role="assistant"
-    class={cn('w-fit max-w-message rounded-2xl bg-muted px-3.5 py-2.5', props.class)}
-  >
-    <Prose streaming={props.streaming}>{@render props.children()}</Prose>
-  </div>
 {:else}
   <div
     data-slot="message"
-    data-role="peer"
-    class={cn('w-fit max-w-message rounded-2xl border bg-background px-3.5 py-2.5', props.class)}
+    data-role={props.role}
+    class={cn('flex w-fit max-w-full min-w-0 items-start gap-2', props.class)}
   >
-    <p class="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+    {#if props.role === 'peer'}
       <AgentAvatar
         color={props.from.color}
         plumage={props.from.plumage}
         accessory={props.from.accessory}
         pose={props.from.pose}
-        size={20}
+        size={32}
         badge={false}
-      /><span class="font-semibold text-foreground">
-        {props.from.name}
-      </span>
-    </p>
-    <Prose streaming={props.streaming}>{@render props.children()}</Prose>
+      />
+    {/if}
+    <div class="max-w-message min-w-0">
+      {#if props.role === 'peer'}
+        <p class="mb-1 truncate ps-1 text-sm font-semibold">{props.from.name}</p>
+      {/if}
+      <Prose
+        streaming={props.streaming}
+        class={cn(
+          'w-fit max-w-full rounded-2xl bg-muted px-3.5 py-2.5',
+          props.role === 'peer' && 'rounded-ss-sm',
+        )}
+      >
+        {@render props.children()}
+      </Prose>
+    </div>
   </div>
 {/if}

@@ -13,6 +13,12 @@ const suites = {
     fakePort: 4013,
     testMatch: 'full/**/*.spec.ts',
   },
+  workspace: {
+    uiPort: 5183,
+    agentsPort: 5196,
+    fakePort: 4019,
+    testMatch: 'workspace/**/*.spec.ts',
+  },
   random: {
     uiPort: 5175,
     agentsPort: 5188,

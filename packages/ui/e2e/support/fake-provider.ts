@@ -1009,6 +1009,25 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       sseToolCall(res, record.id, emission.name, emission.args)
       return
     }
+    if (step === 0) {
+      const decoded = allDecodedStrings(parsed).join('\n')
+      const name = /Your current name is "([^"]+)"/.exec(decoded)?.[1]
+      const owner = /^Operator message \(owner\):\n([\s\S]*)$/
+        .exec(record.lastUserText)?.[1]
+        ?.trim()
+      if (name !== undefined && owner !== undefined && owner.length > 0) {
+        record.kind = 'text'
+        const excerpt = owner.replace(/\s+/g, ' ').slice(0, 80)
+        const lower = name.toLowerCase()
+        const reply = lower.includes('review')
+          ? `レビュー担当です。${excerpt} について、前提と抜けを確認しました。次は評価指標を明文化しましょう。`
+          : lower.includes('research')
+            ? `調査担当です。${excerpt} について、根拠を確認して要点を整理しました。`
+            : `${name}です。${excerpt} を確認しました。`
+        sse(res, reply, record.id)
+        return
+      }
+    }
     record.kind = 'text'
     sse(res, `fake-answer[${record.lastUserText.slice(0, 4_000)}]#${record.id}`, record.id)
     return
