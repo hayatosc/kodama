@@ -13,6 +13,7 @@ catalog:
   csv-parse: 7.0.3
   parse5: 8.1.1
   pdfjs-dist: 6.5.438
+  vaul-svelte: 1.0.0-next.7
   vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vitest: 5.1.2
   vite-plus: 1.11.1

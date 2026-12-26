@@ -22,8 +22,8 @@ async function createWorkspace(
   members: readonly string[],
   instructions?: string,
 ): Promise<void> {
-  await page.getByRole('button', { name: 'Workspace を作成' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Workspace を作成' })
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click()
+  const dialog = page.getByRole('dialog', { name: 'ワークスペースを作成' })
   await expect(dialog).toBeVisible()
   await dialog.getByLabel('名前').fill(name)
   if (instructions !== undefined) await dialog.getByLabel('指示（任意）').fill(instructions)
@@ -42,8 +42,9 @@ async function sendMessage(
   reply = false,
 ): Promise<void> {
   if (mention !== undefined) {
-    const chip = page.getByRole('button', { name: mention, exact: true })
-    if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
+    await page.getByRole('button', { name: '宛先を選択' }).click()
+    await page.getByRole('button', { name: mention, exact: true }).click()
+    await expect(page.getByRole('button', { name: `宛先を変更: ${mention}` })).toBeVisible()
   }
   if (reply) await page.getByRole('button', { name: 'このメッセージに返信' }).last().click()
   const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
@@ -105,19 +106,41 @@ test.describe.serial('Workspace acceptance', () => {
     await createAgent(page, 'research')
     await createAgent(page, 'reviewer')
     await createWorkspace(page, workspaceName, ['research', 'reviewer'], '根拠を添えて簡潔に返す。')
-    await sendMessage(page, 'この計画の弱点を挙げてください。', 'research')
+    await expect(page.getByRole('button', { name: 'research', exact: true })).toBeHidden()
+    await sendMessage(page, 'この計画の弱点を挙げてください。')
+    await expect(page.getByText('誰に送信しますか？')).toBeVisible()
+    await page.getByRole('button', { name: /research\s*に送信/ }).click()
     await expect(page.getByText(/調査担当です。/).first()).toBeVisible({ timeout: 60_000 })
     await waitIdle(page)
     await sendMessage(page, 'では評価指標を具体的にしてください。', undefined, true)
-    await expect
-      .poll(async () => (await page.getByText(/調査担当です。/).count()) >= 2, { timeout: 60_000 })
-      .toBe(true)
+    await expect(
+      page.locator('[data-role="peer"]').filter({ hasText: '調査担当です。' }),
+    ).toHaveCount(2, { timeout: 60_000 })
     await waitIdle(page)
     await sendMessage(page, 'レビュー観点も追加してください。', 'reviewer')
     await expect(page.getByText(/レビュー担当です。/).first()).toBeVisible({ timeout: 60_000 })
     await waitIdle(page)
     await expect(page.getByText('研究メンバー', { exact: true }).first()).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('practical-desktop.png') })
+    await page.getByRole('button', { name: 'ワークスペースを編集' }).click()
+    const edit = page.getByRole('dialog', { name: 'ワークスペースを編集' })
+    await edit.getByLabel('名前').fill('未保存の名前')
+    await page.setViewportSize({ width: 1120, height: 850 })
+    const drawer = page.getByRole('dialog', { name: 'メンバーと詳細' })
+    await expect(drawer).toBeVisible()
+    await expect(edit.getByLabel('名前')).toHaveValue('未保存の名前')
+    const header = edit.getByRole('heading')
+    await header.dragTo(header, {
+      sourcePosition: { x: 4, y: 10 },
+      targetPosition: { x: 240, y: 10 },
+      steps: 10,
+    })
+    await expect(edit.getByLabel('名前')).toBeVisible()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(drawer).toBeHidden()
+    await expect(edit.getByLabel('名前')).toHaveValue('未保存の名前')
+    await page.keyboard.press('Escape')
+    await expect(edit).toBeHidden()
   })
 
   test('reloads history and keeps rooms isolated while streaming and reconnecting', async () => {
@@ -193,7 +216,7 @@ test.describe.serial('Workspace acceptance', () => {
       .first()
       .click()
     await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible()
-    await page.getByRole('button', { name: 'Workspace をアーカイブ' }).click()
+    await page.getByRole('button', { name: 'ワークスペースをアーカイブ' }).click()
     await expect(page.getByText('アーカイブ済みのため新しいメッセージは送れません。')).toBeVisible({
       timeout: 60_000,
     })
@@ -202,7 +225,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByText('アーカイブ済みのため新しいメッセージは送れません。')).toBeVisible({
       timeout: 60_000,
     })
-    await page.getByRole('button', { name: 'Workspace を復元' }).click()
+    await page.getByRole('button', { name: 'ワークスペースを復元' }).click()
     await expect(page.getByRole('textbox', { name: 'メッセージ', exact: true })).toBeVisible({
       timeout: 60_000,
     })
@@ -235,15 +258,23 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(phone.getByText(/調査担当です。/).first()).toBeVisible({ timeout: 60_000 })
     await phone.screenshot({ path: test.info().outputPath('practical-phone.png') })
     await phone.getByRole('button', { name: '一覧に戻る' }).click()
-    await expect(phone.getByRole('heading', { name: 'Workspace' })).toBeVisible()
+    await expect(phone.getByRole('heading', { name: 'ワークスペース' })).toBeVisible()
     await phone
       .getByRole('link', { name: new RegExp(workspaceName) })
       .first()
       .click()
     await phone.getByRole('button', { name: 'メンバーと詳細' }).click()
-    await expect(phone.getByRole('dialog', { name: 'メンバーと詳細' })).toBeVisible()
-    await expect(phone.getByText('reviewer', { exact: true }).first()).toBeVisible()
-    await phone.getByRole('button', { name: '閉じる' }).click()
+    const details = phone.getByRole('dialog', { name: 'メンバーと詳細' })
+    await expect(details).toBeVisible()
+    await expect(details.getByText('reviewer', { exact: true })).toBeVisible()
+    await details.getByRole('button', { name: 'ワークスペースを編集' }).click()
+    const edit = phone.getByRole('dialog', { name: 'ワークスペースを編集' })
+    await expect(edit.getByLabel('名前')).toHaveValue(workspaceName)
+    await phone.keyboard.press('Escape')
+    await expect(edit).toBeHidden()
+    await expect(details).toBeVisible()
+    await details.getByRole('button', { name: '閉じる' }).click()
+    await expect(details).toBeHidden()
     await sendMessage(phone, 'スマホからの確認です。', 'research')
     await expect
       .poll(async () => (await phone.getByText(/スマホからの確認です/).count()) >= 1, {
