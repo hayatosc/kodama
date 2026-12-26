@@ -200,7 +200,7 @@ export function rememberTool(
               status: 'accepted',
               jobId: status.jobId,
               message:
-                'Asynchronous request only. Not necessarily searchable yet. Check memory_job_status before relying on persistence.',
+                'Asynchronous request only. Saving continues in the background and is not necessarily searchable yet. Tell the user you will remember it, without calling memory_job_status now. If they later ask whether it was saved, call it with this jobId before you answer.',
             }),
           },
         ],
