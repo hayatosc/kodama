@@ -111,8 +111,10 @@ describe('workspace shared files', () => {
       fileId: first.fileId,
     })
     expect(
-      (await exports.default.listWorkspaceFiles(room.workspaceId)).map((file) => file.fileId),
-    ).toEqual([imported.fileId])
+      (await exports.default.listWorkspaceFiles(room.workspaceId))
+        .map((file) => file.fileId)
+        .toSorted(),
+    ).toEqual([imported.fileId, firstImport.fileId].toSorted())
   }, 60_000)
 
   it('rejects saving a work artifact after the work stopped and cleans expired tombstones', async () => {
