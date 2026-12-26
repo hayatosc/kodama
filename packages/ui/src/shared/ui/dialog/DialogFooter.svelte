@@ -13,7 +13,7 @@
 <div
   bind:this={ref}
   data-slot="dialog-footer"
-  class={cn('flex flex-wrap justify-end gap-2 group-data-side/dialog:mt-auto', className)}
+  class={cn('flex flex-wrap justify-end gap-2', className)}
   {...restProps}
 >
   {@render children?.()}

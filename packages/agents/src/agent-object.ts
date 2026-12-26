@@ -379,6 +379,10 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceReadEntries(request)
   }
 
+  resumeWorkspaceExtraction(agentId: string): Promise<void> {
+    return this.#requireWorkspace().resumeWorkspaceExtraction(agentId)
+  }
+
   workspaceExtractionContext(): Promise<WorkspaceExtractionContext> {
     return this.#requireWorkspace().workspaceExtractionContext()
   }

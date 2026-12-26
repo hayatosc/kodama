@@ -69,7 +69,7 @@
       selected = []
       oncreated?.(created)
     } catch (error) {
-      toast('Workspace を作成できませんでした', {
+      toast('ワークスペースを作成できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',
       })
@@ -82,7 +82,7 @@
 <Dialog.Root bind:open>
   <Dialog.Content closedby={saving ? 'none' : 'any'} showCloseButton={!saving}>
     <Dialog.Header>
-      <Dialog.Title>Workspace を作成</Dialog.Title>
+      <Dialog.Title>ワークスペースを作成</Dialog.Title>
     </Dialog.Header>
     <form
       class="flex flex-col gap-4"
@@ -108,7 +108,7 @@
           disabled={saving}
           rows={4}
           maxlength={8000}
-          placeholder="この Workspace で守る指示"
+          placeholder="このワークスペースで守る指示"
           class="min-h-20"
         />
       </Field.Root>
