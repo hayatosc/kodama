@@ -87,6 +87,11 @@
 
   const draft = $derived(room.draft(workspaceId))
   let sending = $state(false)
+  // Leaving the room ends a waiting send: the kept draft may be sent from a later visit.
+  let left = false
+  useMount(() => () => {
+    left = true
+  })
   let pickerOpen = $state(false)
   let everyoneEpoch = $state<number | null>(null)
   const everyone = $derived(everyoneEpoch === room.membershipEpoch && activeMembers.length > 1)
@@ -303,17 +308,13 @@
     const picked = sendEveryone ? undefined : forcedMention
     const mentionsBefore = room.mentions(id)
     const lostRecipients = sendEveryone ? [] : room.lostRecipients(id)
-    const selection = sendEveryone
-      ? []
-      : [...(mentionsBefore.length > 0 ? mentionsBefore : lostRecipients)]
+    const selection = sendEveryone ? [] : [...room.chosenRecipients(id)]
     const mentions = sendEveryone ? [] : picked === undefined ? [...mentionsBefore] : [picked]
     const replyToMessageId = replyBefore?.messageId
     const replyAgentId = replyBefore?.actor.kind === 'agent' ? replyBefore.actor.agentId : undefined
     const choiceRequired = lostRecipients.length > 0
     const composer = { draftBefore, mentionsBefore, everyoneBefore }
     const pending = room.pendingSend(id)
-    // Opening a room again starts a new visit, in which the kept draft may already be sent.
-    const visit = room.selection
     const membershipBefore = room.membershipEpoch
     const pendingQueues = room.participationSaves(id)
     const needsRegistry =
@@ -334,7 +335,7 @@
         return
       }
       if (!needsRegistry) await Promise.allSettled(pendingQueues)
-      if (room.selection !== visit) return
+      if (left || room.workspaceId !== id) return
       if (needsRegistry) {
         let latestAgents: readonly AgentSummary[]
         try {
@@ -347,7 +348,7 @@
           })
           return
         }
-        if (room.selection !== visit) return
+        if (left || room.workspaceId !== id) return
         if (sendEveryone && room.membershipEpoch !== membershipBefore) {
           everyoneEpoch = null
           toast('メッセージを送信できません', {

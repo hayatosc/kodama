@@ -803,6 +803,32 @@ describe('workspace room state', () => {
     expect(room.lostRecipients(workspaceId)).toEqual([])
   })
 
+  test('remembers the chosen recipients while unavailable ones are pruned', () => {
+    const room = loadedRoom()
+    const secondId = '019abf00-0000-7000-8000-000000000022'
+    const [first] = workspace.members
+    if (first === undefined) throw new Error('Missing member')
+    room.applyEvent({
+      type: 'summary',
+      workspaceId,
+      workspace: {
+        ...workspace,
+        revision: 2,
+        members: [first, { ...first, agentId: secondId, displayName: 'Review' }],
+      },
+    })
+    room.setMentions(workspaceId, [agentId, secondId])
+    room.setAgentRegistry([secondId])
+    expect(room.mentions(workspaceId)).toEqual([secondId])
+    expect(room.chosenRecipients(workspaceId)).toEqual([agentId, secondId])
+    expect(room.lostRecipients(workspaceId)).toEqual([])
+    room.setAgentRegistry([])
+    expect(room.lostRecipients(workspaceId)).toEqual([agentId, secondId])
+    room.setAgentRegistry([agentId, secondId])
+    room.toggleMention(workspaceId, secondId)
+    expect(room.chosenRecipients(workspaceId)).toEqual([secondId])
+  })
+
   test('prunes only invalid selected mentions when workspace members change', () => {
     const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
     room.select(workspaceId)
