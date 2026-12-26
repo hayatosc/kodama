@@ -166,6 +166,7 @@ export interface WorkspaceReplyRequest {
   actorKind: WorkspaceActorKind
   messages: WorkspaceReplyMessage[]
   replyTo?: WorkspaceReplyReference
+  answeredBy?: readonly string[]
   timezone?: string
   optional?: boolean
 }

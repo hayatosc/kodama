@@ -213,6 +213,31 @@ describe('workspace short replies', () => {
     expect(await ask('clock-kept')).toContain('time zone is Asia/Tokyo')
   })
 
+  it('tells later members who already answered the same message', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse('Answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'answered-create',
+      name: 'Round Room',
+      memberIds: [first, second],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'answered-send',
+      content: 'Which one first?',
+      everyone: true,
+    })
+    for (const turn of sent.turns) {
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    }
+    const notice = 'has already read the answers to the current message'
+    expect(bodies.map((body) => body.includes(notice))).toEqual([false, true])
+  })
+
   it('replies with the member own config, memory, skills and workspace transcript only', async () => {
     const first = await newAgentId()
     const second = await newAgentId()

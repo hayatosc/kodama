@@ -387,6 +387,13 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           ...triggerFlag,
         }
       })
+      const answeredBy = history.flatMap((message) =>
+        message.actorKind === 'agent' &&
+        message.actorAgentId !== agentId &&
+        message.replyToMessageId === trigger.messageId
+          ? [message.actorDisplayName ?? 'Agent']
+          : [],
+      )
       const timezone = userTimezone(this.ctx.storage)
       const response = await this.env.AGENTS.getByName(started.agentId).workspaceReply({
         workspaceId: state.workspaceId,
@@ -396,6 +403,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         actorKind: trigger.actorKind,
         messages: transcript,
         ...(timezone === undefined ? {} : { timezone }),
+        ...(answeredBy.length === 0 ? {} : { answeredBy }),
         ...(started.optional ? { optional: true } : {}),
         ...(replyTarget === undefined
           ? {}

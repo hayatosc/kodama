@@ -172,6 +172,10 @@ function systemPromptFor(
     sections.push(
       'You are an optional contributor writing after another member answered. Add only a genuinely different perspective, correction, or useful missing fact. If there is nothing new to add, respond exactly [[no_add]] and nothing else.',
     )
+  } else if (request.answeredBy !== undefined && request.answeredBy.length > 0) {
+    sections.push(
+      `The owner asked several members, and has already read the answers to the current message from ${JSON.stringify(request.answeredBy)}. Repeating a reason they gave is useless to the owner. Give only what is new: a reason, risk, condition or next step they did not mention, or a different choice and why. If you agree, say whom you agree with in a few words and then add the new point; do not restate their choice's reasons.`,
+    )
   }
   if (memoryText.length > 0) sections.push(memoryText)
   if (skillReadAllowed && skills.length > 0) sections.push(skillsText(skills))
