@@ -4,6 +4,7 @@ SELECT
   name,
   status,
   member_ids_json AS memberIdsJson,
+  member_participation_json AS memberParticipationJson,
   projection_revision AS projectionRevision,
   last_message_seq AS lastMessageSeq,
   read_position AS readPosition,

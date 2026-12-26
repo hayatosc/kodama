@@ -246,6 +246,7 @@ const WorkspaceMember = v.looseObject({
   agentId: v.string(),
   displayName: v.string(),
   status: v.string(),
+  participation: v.optional(v.picklist(['proactive', 'normal', 'quiet', 'mentioned'])),
 })
 const WorkspaceSummaryFields = {
   workspaceId: v.string(),
@@ -280,6 +281,7 @@ const WorkspaceMessage = v.looseObject({
   actor: WorkspaceActor,
   content: v.string(),
   mentions: v.array(v.string()),
+  everyone: v.optional(v.boolean()),
   createdAt: v.number(),
 })
 const WorkspaceTurn = v.looseObject({

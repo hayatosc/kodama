@@ -1,3 +1,5 @@
+import bumpWorkspaceMembership from './bump_workspace_membership.sql'
+import updateWorkspaceMemberParticipation from './update_workspace_member_participation.sql'
 import setWorkspaceTurnPartial from './set_workspace_turn_partial.sql'
 import clearWorkspaceTurnPartial from './clear_workspace_turn_partial.sql'
 import bumpWorkspaceRevision from './bump_workspace_revision.sql'
@@ -198,6 +200,8 @@ import cancelWorkspaceTurn from './cancel_workspace_turn.sql'
 import listWorkspaceMessagesBefore from './list_workspace_messages_before.sql'
 
 export const queries = {
+  bumpWorkspaceMembership,
+  updateWorkspaceMemberParticipation,
   setWorkspaceTurnPartial,
   clearWorkspaceTurnPartial,
   bumpWorkspaceRevision,

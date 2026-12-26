@@ -18,4 +18,7 @@ RETURNING
   error,
   result_message_id AS resultMessageId,
   retry_of_turn_id AS retryOfTurnId,
-  partial_text AS partialText;
+  partial_text AS partialText,
+  round_id AS roundId,
+  slot,
+  member_generation AS memberGeneration;

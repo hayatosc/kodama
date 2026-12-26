@@ -50,7 +50,7 @@
   const heading = 'flex-1 text-xs font-normal text-muted-foreground'
 </script>
 
-{#snippet memberRow(member: WorkspaceMemberView, joined: boolean)}
+{#snippet memberRow(member: WorkspaceMemberView | AgentSummary, joined: boolean)}
   {const look = $derived(
     agentIdentity(
       member.agentId,

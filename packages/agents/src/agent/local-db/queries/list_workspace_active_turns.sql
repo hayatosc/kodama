@@ -10,8 +10,11 @@ SELECT
   t.error,
   t.result_message_id AS resultMessageId,
   t.retry_of_turn_id AS retryOfTurnId,
-  t.partial_text AS partialText
+  t.partial_text AS partialText,
+  t.round_id AS roundId,
+  t.slot,
+  t.member_generation AS memberGeneration
 FROM kodama_workspace_turns t
 JOIN kodama_workspace_messages m ON m.message_id = t.message_id
 WHERE t.state IN ('pending', 'running')
-ORDER BY m.seq ASC, t.attempt ASC, t.turn_id ASC;
+ORDER BY m.seq ASC, t.slot ASC, t.attempt ASC, t.turn_id ASC;

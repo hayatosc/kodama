@@ -66,8 +66,18 @@
         name: '研究メンバー',
         status,
         members: [
-          { agentId: researchId, displayName: 'research', status: 'active' },
-          { agentId: reviewerId, displayName: 'reviewer', status: 'active' },
+          {
+            agentId: researchId,
+            displayName: 'research',
+            status: 'active',
+            participation: 'normal',
+          },
+          {
+            agentId: reviewerId,
+            displayName: 'reviewer',
+            status: 'active',
+            participation: 'normal',
+          },
         ],
         revision: 3,
         lastMessageSeq: 2,
@@ -129,7 +139,7 @@
     replacementRoom.setWorkspace({
       ...workspace,
       revision: workspace.revision + 1,
-      members: [{ agentId, displayName: 'paused', status: 'paused' }],
+      members: [{ agentId, displayName: 'paused', status: 'paused', participation: 'normal' }],
     })
   }
 </script>
