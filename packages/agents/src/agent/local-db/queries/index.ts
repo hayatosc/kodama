@@ -1,3 +1,10 @@
+import requeueWorkspaceTurn from './requeue_workspace_turn.sql'
+import recoverRunningWorkspaceTurns from './recover_running_workspace_turns.sql'
+import startWorkspaceTurn from './start_workspace_turn.sql'
+import listWorkspaceMessagesUpTo from './list_workspace_messages_up_to.sql'
+import listWorkspaceActiveTurns from './list_workspace_active_turns.sql'
+import failWorkspaceTurn from './fail_workspace_turn.sql'
+import completeWorkspaceTurn from './complete_workspace_turn.sql'
 import clearWorkspaceProjectionPending from './clear_workspace_projection_pending.sql'
 import deleteArtifact from './delete_artifact.sql'
 import deleteWorkspaceMembers from './delete_workspace_members.sql'
@@ -188,6 +195,13 @@ import cancelWorkspaceTurn from './cancel_workspace_turn.sql'
 import listWorkspaceMessagesBefore from './list_workspace_messages_before.sql'
 
 export const queries = {
+  requeueWorkspaceTurn,
+  recoverRunningWorkspaceTurns,
+  startWorkspaceTurn,
+  listWorkspaceMessagesUpTo,
+  listWorkspaceActiveTurns,
+  failWorkspaceTurn,
+  completeWorkspaceTurn,
   listWorkspaceMessagesBefore,
   cancelWorkspaceTurn,
   upsertWorkspaceRead,

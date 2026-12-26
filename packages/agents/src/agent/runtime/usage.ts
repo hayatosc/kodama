@@ -1,6 +1,7 @@
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import type { CredentialStore } from '@earendil-works/pi-ai'
-import type { Models } from '@earendil-works/pi-ai'
+import type { AssistantMessage, Models } from '@earendil-works/pi-ai'
+import { errorText } from '../../lib/errors.ts'
 import type { ObserveCredential } from '../../credentials/store.service.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import type { LocalDb } from '../local-db/local.ts'
@@ -11,12 +12,44 @@ import type { UsageAttribution } from '../local-db/usage.repository.ts'
 
 export const USAGE_CONTEXT_KEY = 'kodama:usage-context'
 
+function isAbortFailure(error: unknown): boolean {
+  if (typeof error === 'object' && error !== null && 'name' in error) {
+    if (error.name === 'AbortError') return true
+  }
+  return error instanceof Error && /abort/i.test(error.message)
+}
+
+function failureMessage(
+  model: { api: AssistantMessage['api']; provider: string; id: string },
+  aborted: boolean,
+  reason: string,
+): AssistantMessage {
+  return {
+    role: 'assistant',
+    content: [],
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: aborted ? 'aborted' : 'error',
+    errorMessage: reason,
+    timestamp: Date.now(),
+  }
+}
+
 export function usageModels(
   models: Models,
   local: LocalDb,
   attribution: () => Promise<UsageAttribution & { submissionIds?: readonly SubmissionId[] }>,
   scoped: (observe: ObserveCredential) => CredentialStore,
-  fatal: () => never,
+  fatal: () => void,
   openaiBaseUrl?: string,
   recordChat?: RecordChat,
 ): Models {
@@ -44,14 +77,45 @@ export function usageModels(
         context,
         options,
       )
-      for await (const event of input) {
+      let message: AssistantMessage | undefined
+      let providerFailure: unknown
+      let streamFailed = false
+      const iterator = input[Symbol.asyncIterator]()
+      for (;;) {
+        let next: IteratorResult<
+          Awaited<ReturnType<typeof iterator.next>> extends IteratorResult<infer T> ? T : never
+        >
+        try {
+          next = await iterator.next()
+        } catch (error) {
+          providerFailure = error
+          streamFailed = true
+          break
+        }
+        if (next.done) break
+        const event = next.value
         if (event.type === 'done' || event.type === 'error') {
           finishUsage(local, seq, event.type === 'done' ? event.message : event.error)
         }
         output.push(event)
       }
-      const message = await input.result()
-      finishUsage(local, seq, message)
+      if (!streamFailed) {
+        try {
+          message = await input.result()
+        } catch (error) {
+          providerFailure = error
+          streamFailed = true
+        }
+      }
+      if (streamFailed) {
+        const aborted = options?.signal?.aborted === true || isAbortFailure(providerFailure)
+        message = failureMessage(model, aborted, errorText(providerFailure))
+        finishUsage(local, seq, message)
+        output.push({ type: 'error', reason: aborted ? 'aborted' : 'error', error: message })
+      } else if (message !== undefined) {
+        finishUsage(local, seq, message)
+      }
+      if (message === undefined) throw new Error('Missing assistant message')
       if (recordChat || submissionIds) {
         const toolCalls = message.content.filter((part) => part.type === 'toolCall')
         const step = {

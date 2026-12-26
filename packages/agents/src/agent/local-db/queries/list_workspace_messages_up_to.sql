@@ -1,0 +1,18 @@
+SELECT
+  seq,
+  message_id AS messageId,
+  request_id AS requestId,
+  payload_hash AS payloadHash,
+  actor_kind AS actorKind,
+  actor_agent_id AS actorAgentId,
+  actor_display_name AS actorDisplayName,
+  actor_avatar_json AS actorAvatarJson,
+  content,
+  mentions_json AS mentionsJson,
+  reply_to_message_id AS replyToMessageId,
+  turn_id AS turnId,
+  created_at AS createdAt
+FROM kodama_workspace_messages
+WHERE seq <= :upToSeq
+ORDER BY seq DESC
+LIMIT :limit;

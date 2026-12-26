@@ -116,3 +116,31 @@ export interface WorkspaceHistoryInput {
 export interface MarkWorkspaceReadInput {
   lastReadSeq: number
 }
+
+export interface WorkspaceReplyMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface WorkspaceReplyReference {
+  messageId: string
+  actorKind: WorkspaceActorKind
+  actorName: string | null
+  content: string
+}
+
+export interface WorkspaceReplyRequest {
+  workspaceId: string
+  turnId: string
+  workspaceName: string
+  instructions: string
+  actorKind: WorkspaceActorKind
+  messages: WorkspaceReplyMessage[]
+  replyTo?: WorkspaceReplyReference
+}
+
+export interface WorkspaceReplyResponse {
+  text: string
+  stopReason: string
+  errorMessage?: string
+}
