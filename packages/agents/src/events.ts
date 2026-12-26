@@ -313,7 +313,12 @@ const WorkspaceStreamEventSchema = v.variant('type', [
     workspace: WorkspaceSummary,
   }),
   v.looseObject({ type: v.literal('message'), workspaceId: v.string(), message: WorkspaceMessage }),
-  v.looseObject({ type: v.literal('files'), workspaceId: v.string(), revision: v.number() }),
+  v.looseObject({
+    type: v.literal('files'),
+    workspaceId: v.string(),
+    revision: v.number(),
+    sourceWorkIds: v.optional(v.array(v.string())),
+  }),
   v.looseObject({ type: v.literal('turn'), workspaceId: v.string(), turn: WorkspaceTurn }),
   v.looseObject({
     type: v.literal('turn_delta'),
