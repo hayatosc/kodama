@@ -1244,7 +1244,10 @@ export class Agent extends DurableObject<AgentEnv> {
   stop(): Promise<HeldStatus> {
     return this.#statusSerial(async () => {
       const held = await this.#holdRegistryStatus()
-      if (!CALLING_STATUSES.includes(held.status)) await this.cancel()
+      if (!CALLING_STATUSES.includes(held.status)) {
+        for (const reply of this.#workspaceReplies.values()) reply.abort()
+        await this.cancel()
+      }
       if (isRemovedStatus(held.status))
         await Promise.allSettled([this.#pruning, this.#archivingChat])
       return held

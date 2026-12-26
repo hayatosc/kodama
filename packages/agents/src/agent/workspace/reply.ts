@@ -260,6 +260,7 @@ function replyModels(
   local: LocalDb,
   agentId: string,
   actorKind: WorkspaceActorKind,
+  onStorageFailure: () => void,
 ): Models {
   const base = guardedModels(
     createAgentModels(deps.credentials.store, openaiBaseUrl(deps.env)),
@@ -271,9 +272,7 @@ function replyModels(
       local,
       async () => ({ chargedAgentId: agentId, actorKind: usageActorKind(actorKind) }),
       deps.credentials.scoped,
-      () => {
-        throw new Error('Agent usage storage failed')
-      },
+      onStorageFailure,
       openaiBaseUrl(deps.env),
     ),
     deps.refusal,
@@ -289,13 +288,16 @@ async function completeReply(
   model: Model<Api>,
   context: Context,
   signal: AbortSignal,
+  storageFailed: Promise<never>,
 ): Promise<AssistantMessage> {
   const stream = models.streamSimple(model, context, { signal: modelSignal(signal) })
-  for await (const event of stream) {
-    if (event.type === 'error') break
+  const consume = async (): Promise<AssistantMessage> => {
+    for await (const event of stream) {
+      if (event.type === 'error') break
+    }
+    return stream.result()
   }
-  const result = await stream.result()
-  return result
+  return Promise.race([consume(), storageFailed])
 }
 
 export async function runWorkspaceReply(
@@ -313,7 +315,16 @@ export async function runWorkspaceReply(
   if (applied === undefined) throw new Error('agent_settings_unavailable')
   const settings = toolSettings(deps.storage) ?? applied
   const local = await deps.local()
-  const models = replyModels(deps, local, agentId, request.actorKind)
+  // A usage write failure leaves the model stream open, so it has to end the reply itself.
+  const storage = new AbortController()
+  const storageFailed = Promise.withResolvers<never>()
+  storageFailed.promise.catch(() => undefined)
+  const models = replyModels(deps, local, agentId, request.actorKind, () => {
+    const failure = new Error('Agent usage storage failed')
+    storageFailed.reject(failure)
+    storage.abort(failure)
+  })
+  const replySignal = AbortSignal.any([signal, storage.signal])
   const model = models.getModel(settings.model.provider, settings.model.modelId)
   if (model === undefined) {
     throw new TypeError(`Unknown model: ${settings.model.provider}/${settings.model.modelId}`)
@@ -345,7 +356,7 @@ export async function runWorkspaceReply(
   for (let step = 0; step < MAX_TOOL_STEPS; step++) {
     if (signal.aborted) return { text: '', stopReason: 'aborted' }
     assertAllowed(deps.refusal)
-    const response = await completeReply(models, model, context, signal)
+    const response = await completeReply(models, model, context, replySignal, storageFailed.promise)
     if (response.stopReason === 'error' || response.stopReason === 'aborted') {
       return {
         text: '',

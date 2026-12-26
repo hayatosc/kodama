@@ -340,6 +340,61 @@ describe('workspace short replies', () => {
     expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toHaveLength(0)
   })
 
+  it('aborts the running reply when the agent is paused', async () => {
+    const agentId = await newAgentId()
+    const entered = Promise.withResolvers<AbortSignal>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+      if (!signal) throw new Error('Missing provider signal')
+      entered.resolve(signal)
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'pause-abort-create',
+      name: 'Pause Room',
+      memberIds: [agentId],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'pause-abort-send',
+      content: 'Work now',
+      mentions: [agentId],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    const signal = await entered.promise
+    await exports.default.pauseAgent(agentId)
+    expect(signal.aborted).toBe(true)
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'failed')
+  })
+
+  it('fails the turn when usage cannot be stored', async () => {
+    const agentId = await newAgentId()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Unrecorded'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'usage-failure-create',
+      name: 'Usage Room',
+      memberIds: [agentId],
+    })
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (_instance, state) => {
+      await openLocalDb(state.storage)
+      state.storage.sql.exec(
+        "CREATE TRIGGER refuse_usage BEFORE INSERT ON kodama_usage BEGIN SELECT RAISE(ABORT, 'refused'); END",
+      )
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'usage-failure-send',
+      content: 'Work now',
+      mentions: [agentId],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'failed')
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages).toHaveLength(1)
+  })
+
   it('drops a late result after agent pause and archive', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
