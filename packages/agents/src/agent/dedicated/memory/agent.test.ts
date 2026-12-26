@@ -6,13 +6,12 @@ import { updateMemoryJobStartedAt } from '../../../testing/test-db.repository.ts
 import { JOB_TIME_LIMIT_MS } from './runner.ts'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
-import { Agent } from '../../agent.ts'
 import { AgentObject } from '../../../agent-object.ts'
 import { memoryAgent } from '../../../testing/memory.ts'
 import { rejectionInObject } from '../../../testing/rpc.ts'
 import { MEMORY_AGENT_NAME } from '../../../memory/jobs.ts'
-import { MemoryAgent } from './agent.ts'
-import { seedOnce } from '../../../testing/management.ts'
+import { newAgentId, seedOnce } from '../../../testing/management.ts'
+import { workspaceObjectName } from '../../../lib/workspace-object-name.ts'
 
 beforeAll(seedOnce)
 
@@ -135,7 +134,7 @@ describe('the memory agent', () => {
     })
   })
 
-  it('is a MemoryAgent in the AGENTS namespace that public RPC cannot address', async () => {
+  it('routes each object role by behavior and rejects commands meant for another role', async () => {
     const rejection = (promise: Promise<unknown>) =>
       promise.then(
         () => '',
@@ -144,17 +143,43 @@ describe('the memory agent', () => {
     expect(await rejection(Promise.resolve(exports.default.snapshot(MEMORY_AGENT_NAME)))).toMatch(
       /agentId/,
     )
-    const kinds = (instance: unknown) => [
-      instance instanceof Agent,
-      instance instanceof MemoryAgent,
-    ]
     const working = env.AGENTS.getByName(uuidv7())
-    expect(await runInDurableObject(memoryAgent(), kinds)).toEqual([true, true])
-    expect(await runInDurableObject(working, kinds)).toEqual([true, false])
+    expect(await rejectionInObject(working, async (agent) => agent.workspaceState())).toMatch(
+      /object_role_mismatch/,
+    )
+    expect(
+      await runInDurableObject(working, async (agent) => (await agent.getConfig()).model),
+    ).toBeDefined()
     expect(
       await rejectionInObject(working, (agent) =>
         agent.enqueue({ kind: 'extract', sourceAgentId: 'a', afterEntry: 0 }),
       ),
     ).toMatch(/Only the memory agent/)
+
+    expect(await rejectionInObject(memoryAgent(), async (agent) => agent.workspaceState())).toMatch(
+      /object_role_mismatch/,
+    )
+    expect(
+      await runInDurableObject(memoryAgent(), (agent) => agent.jobStatus('unknown-job')),
+    ).toBeUndefined()
+
+    const agentId = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'role-room',
+      name: 'Role room',
+      memberIds: [agentId],
+    })
+    const room = env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId))
+    expect(
+      await rejectionInObject(room, async (agent) =>
+        agent.sendMessage({ requestId: 'direct', content: 'Wrong role' }),
+      ),
+    ).toMatch(/object_role_mismatch/)
+    expect(
+      await rejectionInObject(room, async (agent) => agent.enqueue({ kind: 'unknown' })),
+    ).toMatch(/object_role_mismatch/)
+    expect(await runInDurableObject(room, (agent) => agent.workspaceState())).toMatchObject({
+      workspaceId: workspace.workspaceId,
+    })
   })
 })

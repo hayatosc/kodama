@@ -9,7 +9,10 @@ import m0007 from '../../../sql/durable-object/migrations/0007_schedule_budget.s
 import m0008 from '../../../sql/durable-object/migrations/0008_contact_wakes.sql?raw'
 import m0009 from '../../../sql/durable-object/migrations/0009_agent_avatar.sql?raw'
 import m0010 from '../../../sql/durable-object/migrations/0010_compacted_attachments.sql?raw'
-import m0011 from '../../../sql/durable-object/migrations/0011_daily_schedule_budget.sql?raw'
+import m0011 from '../../../sql/durable-object/migrations/0011_workspace.sql?raw'
+import m0012 from '../../../sql/durable-object/migrations/0012_workspace_messages.sql?raw'
+import m0013 from '../../../sql/durable-object/migrations/0013_workspace_partial.sql?raw'
+import m0014 from '../../../sql/durable-object/migrations/0014_daily_schedule_budget.sql?raw'
 
 export type LocalDb = DurableObjectStorage
 
@@ -25,7 +28,10 @@ export const localMigrations = [
   { name: '0008_contact_wakes.sql', sql: m0008 },
   { name: '0009_agent_avatar.sql', sql: m0009 },
   { name: '0010_compacted_attachments.sql', sql: m0010 },
-  { name: '0011_daily_schedule_budget.sql', sql: m0011 },
+  { name: '0011_workspace.sql', sql: m0011 },
+  { name: '0012_workspace_messages.sql', sql: m0012 },
+  { name: '0013_workspace_partial.sql', sql: m0013 },
+  { name: '0014_daily_schedule_budget.sql', sql: m0014 },
 ] as const
 
 export const LOCAL_MIGRATIONS_TABLE = '_kodama_migrations'

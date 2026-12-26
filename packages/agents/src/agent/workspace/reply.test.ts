@@ -1,0 +1,676 @@
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
+import { env, exports } from 'cloudflare:workers'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { uuidv7 } from '../../lib/uuid.ts'
+import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
+import { applyOperation } from '../../memory/store/records.service.ts'
+import { memoryDb } from '../../memory/store/db.ts'
+import { writeSkill } from '../../memory/store/skills.service.ts'
+import { requestBody, textResponse, toolCallResponse, toolOutputs } from '../../testing/model.ts'
+import { newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
+import { waitForAnswer } from '../../testing/rpc.ts'
+import { listAllUsage } from '../../testing/test-db.repository.ts'
+import { updateAgentStatus } from '../../testing/test-db.repository.ts'
+import { management } from '../../testing/management.ts'
+import { AgentObject } from '../../agent-object.ts'
+import { openLocalDb } from '../local-db/local.ts'
+import {
+  applyWorkspaceTurnDelta,
+  sendWorkspaceMessage,
+  startWorkspaceTurn,
+} from '../local-db/workspace.repository.ts'
+
+beforeAll(seedOnce)
+afterEach(() => vi.restoreAllMocks())
+
+const memory = memoryDb(env.MEMORY_DB)
+
+async function seedInstruction(agentId: string, content: string): Promise<void> {
+  const now = Date.now()
+  await applyOperation(
+    memory,
+    { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+    {
+      type: 'write',
+      record: {
+        scope: `agent:${agentId}`,
+        kind: 'instruction',
+        content,
+        origin: 'remember',
+        sourceAgentId: agentId,
+        sourceEntries: { from: 1, to: 1 },
+        observedAt: now,
+      },
+    },
+  )
+}
+
+async function seedSkill(agentId: string): Promise<void> {
+  const now = Date.now()
+  const result = await writeSkill(
+    memory,
+    { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+    {
+      agentId,
+      name: 'brief',
+      description: 'Keep replies short and evidence based.',
+      body: 'Answer with three bullets and cite a source.',
+      evidence: 'test',
+    },
+  )
+  expect(result.status).toBe('applied')
+}
+
+async function waitForTurn(workspaceId: string, turnId: string, state: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const timeline = await exports.default.workspaceTimeline(workspaceId, { limit: 50 })
+        return timeline.turns.find((turn) => turn.turnId === turnId)?.state
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(state)
+}
+
+function trackReplies() {
+  const spy = vi.spyOn(AgentObject.prototype, 'workspaceReply')
+  return {
+    async settled(index: number): Promise<void> {
+      await expect.poll(() => spy.mock.results.length, { timeout: 10_000 }).toBeGreaterThan(index)
+      const result = spy.mock.results[index]
+      if (result === undefined || result.type !== 'return') throw new Error('Missing reply result')
+      if (result.value instanceof Promise) await result.value.catch(() => undefined)
+    },
+  }
+}
+
+function deferredFetch() {
+  const response = Promise.withResolvers<Response>()
+  const entered = Promise.withResolvers<void>()
+  return { response, entered }
+}
+
+describe('workspace short replies', () => {
+  it('keeps a long trigger ahead of peer replies within the transcript budget', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    await updateSettings(first, { systemPrompt: 'FIRST_AGENT_MARKER' })
+    await updateSettings(second, { systemPrompt: 'PEER_AGENT_MARKER' })
+    const bodies: string[] = []
+    let firstAttempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      bodies.push(body)
+      if (body.includes('FIRST_AGENT_MARKER')) {
+        firstAttempts += 1
+        if (firstAttempts === 1) throw new Error('first attempt fails')
+        return textResponse('Answer')
+      }
+      return textResponse('Peer budget answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'trigger-budget-create',
+      name: 'Budget Room',
+      instructions: 'Keep answers brief.',
+      memberIds: [first, second],
+    })
+    const longTrigger = `${'A'.repeat(15_986)}LONGTRIGGEREND`
+    expect(longTrigger).toHaveLength(16_000)
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-budget-send',
+      content: longTrigger,
+      mentions: [first, second],
+    })
+    const firstTurn = sent.turns.find((turn) => turn.agentId === first)
+    const peerTurn = sent.turns.find((turn) => turn.agentId === second)
+    if (firstTurn === undefined || peerTurn === undefined) throw new Error('Missing turns')
+    await waitForTurn(workspace.workspaceId, firstTurn.turnId, 'failed')
+    await waitForTurn(workspace.workspaceId, peerTurn.turnId, 'completed')
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.messages.some((message) => message.content === 'Peer budget answer')).toBe(true)
+    const beforeRetry = bodies.length
+    const retried = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+      requestId: 'trigger-budget-retry',
+      turnId: firstTurn.turnId,
+    })
+    await waitForTurn(workspace.workspaceId, retried.turn.turnId, 'completed')
+    const retryBodies = bodies
+      .slice(beforeRetry)
+      .filter((body) => body.includes('FIRST_AGENT_MARKER'))
+    expect(retryBodies).toHaveLength(1)
+    const triggerBody = retryBodies[0]
+    if (triggerBody === undefined) throw new Error('Missing retry request')
+    expect(triggerBody).toContain('LONGTRIGGEREND')
+    expect(triggerBody).toContain('A'.repeat(15_980))
+    expect(triggerBody).not.toContain('Peer budget answer')
+  })
+
+  it('includes peer replies when a short trigger leaves transcript budget', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    let call = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      call += 1
+      return textResponse(call === 1 ? 'Peer budget answer' : 'Answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'trigger-short-create',
+      name: 'Short Budget Room',
+      instructions: 'Keep answers brief.',
+      memberIds: [first, second],
+    })
+    const peerSent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-short-peer',
+      content: 'Share a short note.',
+      mentions: [second],
+    })
+    const peerTurn = peerSent.turns[0]
+    if (peerTurn === undefined) throw new Error('Missing peer turn')
+    await waitForTurn(workspace.workspaceId, peerTurn.turnId, 'completed')
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'trigger-short-send',
+      content: 'SHORTTRIGGER',
+      mentions: [first],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).toContain('SHORTTRIGGER')
+    expect(bodies[1]).toContain('Peer budget answer')
+  })
+
+  it('replies with the member own config, memory, skills and workspace transcript only', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    await updateSettings(first, {
+      systemPrompt: 'You are the research specialist.',
+      memoryPolicy: { remember: true, extract: false },
+    })
+    await seedInstruction(first, 'Always cite primary sources.')
+    await seedSkill(first)
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse('Research answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'reply-create',
+      name: 'Research Room',
+      instructions: 'Keep room answers brief.',
+      memberIds: [first, second],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'reply-send',
+      content: 'Summarize the evidence.',
+      mentions: [first],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    const reply = timeline.messages.find((message) => message.actor.kind === 'agent')
+    expect(reply).toMatchObject({
+      actor: { kind: 'agent', agentId: first },
+      content: 'Research answer',
+      replyToMessageId: sent.message.messageId,
+    })
+    expect(timeline.turns[0]).toMatchObject({
+      state: 'completed',
+      resultMessageId: reply?.messageId,
+    })
+    expect(bodies).toHaveLength(1)
+    const body = bodies[0] ?? ''
+    expect(body).toContain('You are the research specialist.')
+    expect(body).toContain('Always cite primary sources.')
+    expect(body).toContain('Keep room answers brief.')
+    expect(body).toContain('Keep replies short and evidence based.')
+    expect(body).toContain('Summarize the evidence.')
+    expect(body).toContain('Research Room')
+    expect(body).not.toContain('SECRET_DM_HISTORY')
+    const dm = await exports.default.snapshot(first)
+    expect(dm.snapshot.messages).toEqual([])
+    const usage = await runInDurableObject(env.AGENTS.getByName(first), async (_, state) =>
+      listAllUsage((await openLocalDb(state.storage)).sql),
+    )
+    expect(usage).toHaveLength(1)
+    expect(usage[0]).toMatchObject({
+      chargedAgentId: first,
+      actorKind: 'user',
+      status: 'succeeded',
+    })
+  })
+
+  it('allows only memory_search and skill_read lookups and deduplicates replayed sends', async () => {
+    const member = await newAgentId()
+    await seedInstruction(member, 'The launch codename is heron.')
+    await seedSkill(member)
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      bodies.push(body)
+      if (bodies.length === 1) {
+        expect(body).toContain('"name":"memory_search"')
+        expect(body).toContain('"name":"skill_read"')
+        expect(body).not.toContain('execute_code')
+        expect(body).not.toContain('contact_agent')
+        return toolCallResponse({ name: 'memory_search', arguments: { query: 'launch codename' } })
+      }
+      if (bodies.length === 2) {
+        expect(toolOutputs(body).join('\n')).toContain('heron')
+        return toolCallResponse({ name: 'skill_read', arguments: { name: 'brief' } })
+      }
+      expect(toolOutputs(body).join('\n')).toContain('three bullets')
+      return textResponse('Heron with sources.')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'lookup-create',
+      name: 'Lookup Room',
+      memberIds: [member],
+    })
+    const request = {
+      requestId: 'lookup-send',
+      content: 'What is the codename?',
+      mentions: [member],
+    }
+    const firstSend = await exports.default.sendWorkspaceMessage(workspace.workspaceId, request)
+    const turn = firstSend.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    const replay = await exports.default.sendWorkspaceMessage(workspace.workspaceId, request)
+    expect(replay.message.messageId).toBe(firstSend.message.messageId)
+    expect(replay.turns.map((item) => item.turnId)).toEqual([turn.turnId])
+    expect(bodies).toHaveLength(3)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toHaveLength(1)
+    const usage = await runInDurableObject(env.AGENTS.getByName(member), async (_, state) =>
+      listAllUsage((await openLocalDb(state.storage)).sql),
+    )
+    expect(usage).toHaveLength(3)
+  })
+
+  it('isolates DM and other room transcripts and honors denied lookup tools', async () => {
+    const member = await newAgentId()
+    await updateSettings(member, {
+      systemPrompt: 'You are the isolation specialist.',
+      toolPolicy: { memory_search: 'deny', skill_read: 'deny' },
+    })
+    await seedInstruction(member, 'Personal preference: concise.')
+    await seedSkill(member)
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      if (bodies.length === 1) return textResponse('DM answer')
+      if (bodies.length === 2) return textResponse('Other room answer')
+      return textResponse('Isolated answer')
+    })
+    await exports.default.sendMessage(member, {
+      requestId: 'isolation-dm',
+      content: 'DM_SECRET_TOKEN',
+    })
+    await waitForAnswer(member, 'isolation-dm')
+    const other = await exports.default.createWorkspace({
+      requestId: 'isolation-other-create',
+      name: 'Other Room',
+      memberIds: [member],
+    })
+    const otherSent = await exports.default.sendWorkspaceMessage(other.workspaceId, {
+      requestId: 'isolation-other-send',
+      content: 'OTHER_ROOM_SECRET',
+    })
+    const otherTurn = otherSent.turns[0]
+    if (otherTurn === undefined) throw new Error('Missing other turn')
+    await waitForTurn(other.workspaceId, otherTurn.turnId, 'completed')
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'isolation-create',
+      name: 'Isolated Room',
+      memberIds: [member],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'isolation-send',
+      content: 'Current room question',
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect(bodies).toHaveLength(3)
+    const body = bodies[2] ?? ''
+    expect(body).toContain('You are the isolation specialist.')
+    expect(body).toContain('Personal preference: concise.')
+    expect(body).toContain('Current room question')
+    expect(body).not.toContain('DM_SECRET_TOKEN')
+    expect(body).not.toContain('OTHER_ROOM_SECRET')
+    expect(body).not.toContain('"name":"memory_search"')
+    expect(body).not.toContain('"name":"skill_read"')
+    expect(body).not.toContain('Keep replies short and evidence based.')
+    const dm = await exports.default.snapshot(member)
+    expect(dm.snapshot.messages).toHaveLength(2)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages.map((message) => message.content)).toEqual([
+      'Current room question',
+      'Isolated answer',
+    ])
+  })
+
+  it('discards a late result after stop and publishes only the retried attempt', async () => {
+    const member = await newAgentId()
+    const replies = trackReplies()
+    const first = deferredFetch()
+    const signals: AbortSignal[] = []
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      calls += 1
+      const signal = init?.signal
+      if (signal !== undefined && signal !== null) signals.push(signal)
+      if (calls === 1) {
+        first.entered.resolve()
+        return await first.response.promise
+      }
+      return textResponse('Fresh answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'late-create',
+      name: 'Late Room',
+      memberIds: [member],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'late-send',
+      content: 'Answer this',
+      mentions: [member],
+    })
+    const firstTurn = sent.turns[0]
+    if (firstTurn === undefined) throw new Error('Missing turn')
+    await first.entered.promise
+    await exports.default.stopWorkspace(workspace.workspaceId, { turnId: firstTurn.turnId })
+    expect(signals[0]?.aborted).toBe(true)
+    const retried = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+      requestId: 'late-retry',
+      turnId: firstTurn.turnId,
+    })
+    await waitForTurn(workspace.workspaceId, retried.turn.turnId, 'completed')
+    first.response.resolve(textResponse('Late answer'))
+    await replies.settled(0)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toMatchObject([
+      { content: 'Fresh answer' },
+    ])
+    expect(timeline.turns.find((turn) => turn.turnId === firstTurn.turnId)?.state).toBe('cancelled')
+  })
+
+  it('drops a late result after member removal and rejoin', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const replies = trackReplies()
+    const late = deferredFetch()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      late.entered.resolve()
+      return await late.response.promise
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'remove-create',
+      name: 'Remove Room',
+      memberIds: [first, second],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'remove-send',
+      content: 'Work before removal',
+      mentions: [first],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await late.entered.promise
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'remove-first',
+      memberIds: [second],
+    })
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'rejoin-first',
+      memberIds: [first, second],
+    })
+    late.response.resolve(textResponse('Removed late'))
+    await replies.settled(0)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.turns.find((item) => item.turnId === turn.turnId)?.state).toBe('cancelled')
+    expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toHaveLength(0)
+  })
+
+  it('aborts the running reply when the agent is paused', async () => {
+    const agentId = await newAgentId()
+    const entered = Promise.withResolvers<AbortSignal>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+      if (!signal) throw new Error('Missing provider signal')
+      entered.resolve(signal)
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'pause-abort-create',
+      name: 'Pause Room',
+      memberIds: [agentId],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'pause-abort-send',
+      content: 'Work now',
+      mentions: [agentId],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    const signal = await entered.promise
+    await exports.default.pauseAgent(agentId)
+    expect(signal.aborted).toBe(true)
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'failed')
+  })
+
+  it('fails the turn when usage cannot be stored', async () => {
+    const agentId = await newAgentId()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Unrecorded'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'usage-failure-create',
+      name: 'Usage Room',
+      memberIds: [agentId],
+    })
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (_instance, state) => {
+      await openLocalDb(state.storage)
+      state.storage.sql.exec(
+        "CREATE TRIGGER refuse_usage BEFORE INSERT ON kodama_usage BEGIN SELECT RAISE(ABORT, 'refused'); END",
+      )
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'usage-failure-send',
+      content: 'Work now',
+      mentions: [agentId],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'failed')
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages).toHaveLength(1)
+  })
+
+  it('drops a late result after agent pause and archive', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const replies = trackReplies()
+    const paused = deferredFetch()
+    const archived = deferredFetch()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) {
+        paused.entered.resolve()
+        return await paused.response.promise
+      }
+      archived.entered.resolve()
+      return await archived.response.promise
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'cancel-create',
+      name: 'Cancel Room',
+      memberIds: [first, second],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'cancel-send',
+      content: 'Work now',
+      mentions: [first],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await paused.entered.promise
+    await updateAgentStatus(management, { agentId: first, status: 'paused' })
+    paused.response.resolve(textResponse('Should not publish'))
+    await replies.settled(0)
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'failed')
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toHaveLength(0)
+
+    await updateAgentStatus(management, { agentId: second, status: 'active' })
+    const sent2 = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'cancel-send-2',
+      content: 'Archive work',
+      mentions: [second],
+    })
+    const turn2 = sent2.turns[0]
+    if (turn2 === undefined) throw new Error('Missing second turn')
+    await archived.entered.promise
+    await exports.default.archiveWorkspace(workspace.workspaceId, { requestId: 'cancel-archive' })
+    archived.response.resolve(textResponse('Archived late'))
+    await replies.settled(1)
+    const archivedTimeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(archivedTimeline.turns.find((item) => item.turnId === turn2.turnId)?.state).toBe(
+      'cancelled',
+    )
+    expect(
+      archivedTimeline.messages.filter((message) => message.actor.kind === 'agent'),
+    ).toHaveLength(0)
+  })
+
+  it('does not call the provider when a turn is no longer running', async () => {
+    const member = await newAgentId()
+    const held = Promise.withResolvers<string>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      return textResponse(await held.promise)
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'inactive-turn-create',
+      name: 'Inactive Turn Room',
+      memberIds: [member],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'inactive-turn-send',
+      content: 'Work',
+      mentions: [member],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+    await exports.default.stopWorkspace(workspace.workspaceId, { turnId: turn.turnId })
+    const response = await env.AGENTS.getByName(member).workspaceReply({
+      workspaceId: workspace.workspaceId,
+      turnId: turn.turnId,
+      workspaceName: workspace.name,
+      instructions: '',
+      actorKind: 'operator',
+      messages: [{ role: 'user', content: 'Late' }],
+    })
+    expect(response.stopReason).toBe('aborted')
+    expect(calls).toBe(1)
+    held.resolve('Late')
+  })
+
+  it('fails interrupted running turns on eviction without re-billing and reprojects', async () => {
+    const member = await newAgentId()
+    const calls = vi.fn()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls()
+      return textResponse('Unexpected')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'recover-turn-create',
+      name: 'Recover Turn Room',
+      memberIds: [member],
+    })
+    const turnId = await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const sent = sendWorkspaceMessage(local, {
+          requestId: 'recover-turn-send',
+          messageId: uuidv7(),
+          payloadHash: 'recover',
+          content: 'Work',
+          mentions: [member],
+          replyToMessageId: null,
+          targetAgentIds: [member],
+          createdAt: Date.now(),
+        })
+        const turn = sent.turns[0]
+        if (turn === undefined) throw new Error('Missing turn')
+        startWorkspaceTurn(local, turn.turnId, Date.now())
+        applyWorkspaceTurnDelta(local, turn.turnId, 'partial', 0, 'partial')
+        return turn.turnId
+      },
+    )
+    await evictDurableObject(env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)))
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    const failedTurn = timeline.turns.find((item) => item.turnId === turnId)
+    expect(failedTurn).toMatchObject({
+      state: 'failed',
+      error: 'workspace_turn_interrupted',
+    })
+    expect(failedTurn?.partialText).toBeUndefined()
+    expect(calls).not.toHaveBeenCalled()
+    const listed = await exports.default.listWorkspaces()
+    expect(listed.find((item) => item.workspaceId === workspace.workspaceId)?.working).toBe(false)
+  })
+
+  it('runs turns for the same member in order with prior replies in context', async () => {
+    const member = await newAgentId()
+    const first = Promise.withResolvers<string>()
+    const bodies: string[] = []
+    let startedBeforeFirstFinished = false
+    let firstResolved = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      if (bodies.length === 1) return textResponse(await first.promise)
+      if (!firstResolved) startedBeforeFirstFinished = true
+      return textResponse('Second answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'ordered-create',
+      name: 'Ordered Room',
+      memberIds: [member],
+    })
+    const send1 = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'ordered-send-1',
+      content: 'First question',
+      mentions: [member],
+    })
+    const turn1 = send1.turns[0]
+    if (turn1 === undefined) throw new Error('Missing first turn')
+    await expect.poll(() => bodies.length, { timeout: 10_000 }).toBe(1)
+    const send2 = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'ordered-send-2',
+      content: 'Second question',
+      mentions: [member],
+    })
+    const turn2 = send2.turns[0]
+    if (turn2 === undefined) throw new Error('Missing second turn')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(bodies).toHaveLength(1)
+    firstResolved = true
+    first.resolve('First answer')
+    await waitForTurn(workspace.workspaceId, turn1.turnId, 'completed')
+    await waitForTurn(workspace.workspaceId, turn2.turnId, 'completed')
+    expect(startedBeforeFirstFinished).toBe(false)
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).toContain('First answer')
+    expect(bodies[1]).toContain('Second question')
+  })
+})

@@ -21,7 +21,7 @@
     "typecheck:compat": "pnpm run typecheck",
     "test": "vitest run --project unit",
     "test:e2e": "node --experimental-strip-types e2e/support/run-suites.ts smoke",
-    "test:e2e:full": "node --experimental-strip-types e2e/support/run-suites.ts full connection-error clock extract-origin shared-origin agent-rename random",
+    "test:e2e:full": "node --experimental-strip-types e2e/support/run-suites.ts full connection-error clock extract-origin shared-origin agent-rename random workspace",
     "test:storybook": "vitest run --project storybook",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"
@@ -55,7 +55,8 @@
     "unified": "11.0.5",
     "unist-util-visit": "5.2.0",
     "uuid": "14.0.3",
-    "valibot": "1.6.0"
+    "valibot": "1.6.0",
+    "vaul-svelte": "catalog:"
   },
   "devDependencies": {
     "@kodama/agents": "workspace:*",

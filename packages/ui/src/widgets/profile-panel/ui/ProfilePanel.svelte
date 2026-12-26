@@ -9,7 +9,7 @@
   import { DISPLAY_NAME_MAX_LENGTH } from '#features/manage-agent/index.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
-  import { Button } from '#shared/ui/button/index.js'
+  import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Combobox, type ComboboxOption } from '#shared/ui/combobox/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
@@ -92,7 +92,7 @@
     tab?: 'details' | 'memory' | 'tools'
     presentation?: 'inline' | 'drawer' | 'sheet'
     open?: boolean
-    onclose?: () => void
+    onclose?: () => boolean
     now?: Date
     class?: string
   } = $props()
@@ -213,19 +213,17 @@
 {#if presentation === 'inline'}
   {@render panel()}
 {:else}
-  <Drawer.Root bind:open>
+  <Drawer.Root bind:open direction={sheet ? 'bottom' : 'right'} autoFocus>
     <Drawer.Content
-      side={sheet ? 'bottom' : 'right'}
-      aria-label={`${agent.displayName} の詳細`}
-      showCloseButton={false}
-      {onclose}
+      onCloseAutoFocus={(event) => {
+        if (onclose?.()) event.preventDefault()
+      }}
       class={cn(
-        sheet
-          ? 'gap-2 overflow-hidden rounded-t-3xl pt-3 pr-(--safe-right) pl-(--safe-left)'
-          : 'w-panel overflow-hidden p-0',
-        sheet && operationsState !== 'unsupported' && 'h-full',
+        !sheet && 'w-panel',
+        sheet && operationsState !== 'unsupported' && 'h-[calc(100dvh-3rem)]',
       )}
     >
+      <Drawer.Title class="sr-only">{agent.displayName} の詳細</Drawer.Title>
       {@render panel()}
     </Drawer.Content>
   </Drawer.Root>
@@ -233,9 +231,11 @@
 
 {#snippet close()}
   <Drawer.Close
-    variant={sheet ? 'ghost' : 'secondary'}
-    size={sheet ? 'icon' : 'icon-sm'}
-    class={sheet ? undefined : 'rounded-full'}
+    class={buttonVariants({
+      variant: sheet ? 'ghost' : 'secondary',
+      size: sheet ? 'icon' : 'icon-sm',
+      class: sheet ? undefined : 'rounded-full',
+    })}
     aria-label="閉じる"
   >
     <X aria-hidden="true" strokeWidth={1.75} />

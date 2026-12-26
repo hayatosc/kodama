@@ -5,6 +5,7 @@ import {
   formatRelativeTime,
   formatUnread,
   sortAgents,
+  sortWorkspaces,
   type SidebarAgent,
 } from './sidebar.js'
 
@@ -77,5 +78,27 @@ describe('formatUnread', () => {
     expect(formatUnread(2)).toBe('2')
     expect(formatUnread(99)).toBe('99')
     expect(formatUnread(100)).toBe('99+')
+  })
+})
+
+describe('sortWorkspaces', () => {
+  test('puts pinned workspaces first, then working and recent ones', () => {
+    const workspace = (workspaceId: string, extra: Record<string, unknown>) => ({
+      workspaceId,
+      name: workspaceId,
+      status: 'active' as const,
+      unread: 0,
+      working: false,
+      updatedAt: ago(60),
+      members: [],
+      ...extra,
+    })
+    const sorted = sortWorkspaces([
+      workspace('old', { updatedAt: ago(600) }),
+      workspace('working', { working: true, updatedAt: ago(300) }),
+      workspace('pinned', { pinned: true, updatedAt: ago(9000) }),
+      workspace('recent', { updatedAt: ago(5) }),
+    ])
+    expect(sorted.map((item) => item.name)).toEqual(['pinned', 'working', 'recent', 'old'])
   })
 })

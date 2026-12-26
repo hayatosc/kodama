@@ -16,6 +16,7 @@ import { requestBody, textResponse, toolCallResponse, toolOutputs } from '../../
 import { withHarness } from '../../testing/harness.ts'
 import { contactOrigin, MAX_CONTACT_HOPS, reserveToolContact } from './contact.service.ts'
 import { Agent } from '../agent.ts'
+import { AgentObject } from '../../agent-object.ts'
 import {
   contactRequest,
   reserveContact,
@@ -130,7 +131,7 @@ async function manualContactAlarms(sender: string) {
     dispatch = instance.alarm.bind(instance)
   })
   if (!dispatch) throw new Error('Missing manual alarm dispatcher')
-  vi.spyOn(Agent.prototype, 'alarm').mockResolvedValue()
+  vi.spyOn(AgentObject.prototype, 'alarm').mockResolvedValue()
   return dispatch
 }
 
@@ -542,11 +543,13 @@ describe('model contacts', () => {
     const held = Promise.withResolvers<void>()
     await runInDurableObject(env.AGENTS.getByName(receiver), (instance) => {
       const read = instance.trackedContactResult.bind(instance)
-      vi.spyOn(Agent.prototype, 'trackedContactResult').mockImplementation(async (...args) => {
-        reads++
-        await held.promise
-        return read(...args)
-      })
+      vi.spyOn(AgentObject.prototype, 'trackedContactResult').mockImplementation(
+        async (...args) => {
+          reads++
+          await held.promise
+          return read(...args)
+        },
+      )
     })
     vi.mocked(fetch)
       .mockImplementationOnce(async () =>
@@ -971,7 +974,7 @@ describe('durable contact recovery', () => {
     const receiver = await newAgentId()
     const row = await outbox(sender, receiver)
     await updateAgentStatus(management, { agentId: receiver, status: 'deleting' })
-    const reached = vi.spyOn(Agent.prototype, 'acceptTrackedContact')
+    const reached = vi.spyOn(AgentObject.prototype, 'acceptTrackedContact')
     await wake(sender)
     expect(reached).not.toHaveBeenCalled()
     expect(await outbound(sender, row.id)).toMatchObject({
@@ -1018,11 +1021,13 @@ describe('durable contact recovery', () => {
     const held = Promise.withResolvers<void>()
     await runInDurableObject(env.AGENTS.getByName(receiver), (instance) => {
       const accept = instance.acceptTrackedContact.bind(instance)
-      vi.spyOn(Agent.prototype, 'acceptTrackedContact').mockImplementation(async (...args) => {
-        started.resolve()
-        await held.promise
-        return accept(...args)
-      })
+      vi.spyOn(AgentObject.prototype, 'acceptTrackedContact').mockImplementation(
+        async (...args) => {
+          started.resolve()
+          await held.promise
+          return accept(...args)
+        },
+      )
     })
     const woken = wake(sender)
     await started.promise
@@ -1049,7 +1054,7 @@ describe('durable contact recovery', () => {
     const held = Promise.withResolvers<void>()
     await runInDurableObject(env.AGENTS.getByName(sender), (instance) => {
       const deliver = instance.contactDelivery.bind(instance)
-      vi.spyOn(Agent.prototype, 'contactDelivery').mockImplementationOnce(async (...args) => {
+      vi.spyOn(AgentObject.prototype, 'contactDelivery').mockImplementationOnce(async (...args) => {
         started.resolve()
         await held.promise
         return deliver(...args)
@@ -1247,19 +1252,23 @@ describe('durable contact recovery', () => {
         }
         if (stage === 'admission') {
           const accept = instance.acceptTrackedContact.bind(instance)
-          vi.spyOn(Agent.prototype, 'acceptTrackedContact').mockImplementation(async (...args) => {
-            await block()
-            return accept(...args)
-          })
+          vi.spyOn(AgentObject.prototype, 'acceptTrackedContact').mockImplementation(
+            async (...args) => {
+              await block()
+              return accept(...args)
+            },
+          )
         } else if (stage === 'result') {
           const read = instance.trackedContactResult.bind(instance)
-          vi.spyOn(Agent.prototype, 'trackedContactResult').mockImplementation(async (...args) => {
-            await block()
-            return read(...args)
-          })
+          vi.spyOn(AgentObject.prototype, 'trackedContactResult').mockImplementation(
+            async (...args) => {
+              await block()
+              return read(...args)
+            },
+          )
         } else {
           const ack = instance.acknowledgeTrackedContact.bind(instance)
-          vi.spyOn(Agent.prototype, 'acknowledgeTrackedContact').mockImplementation(
+          vi.spyOn(AgentObject.prototype, 'acknowledgeTrackedContact').mockImplementation(
             async (...args) => {
               await block()
               return ack(...args)
@@ -1332,12 +1341,14 @@ describe('durable contact recovery', () => {
     let calls = 0
     await runInDurableObject(env.AGENTS.getByName(receiver), (instance) => {
       const accept = instance.acceptTrackedContact.bind(instance)
-      vi.spyOn(Agent.prototype, 'acceptTrackedContact').mockImplementation(async (...args) => {
-        calls++
-        started.resolve()
-        await held.promise
-        return accept(...args)
-      })
+      vi.spyOn(AgentObject.prototype, 'acceptTrackedContact').mockImplementation(
+        async (...args) => {
+          calls++
+          started.resolve()
+          await held.promise
+          return accept(...args)
+        },
+      )
     })
     vi.mocked(fetch).mockImplementationOnce(async () =>
       toolCallResponse({
@@ -1345,7 +1356,7 @@ describe('durable contact recovery', () => {
         arguments: { target: receiver, message: 'Slow admission' },
       }),
     )
-    const nativeAlarms = vi.spyOn(Agent.prototype, 'alarm').mockResolvedValue()
+    const nativeAlarms = vi.spyOn(AgentObject.prototype, 'alarm').mockResolvedValue()
     const pause = contactBudgetTimers()
     let alarm: Promise<void> | undefined
     try {
@@ -1384,12 +1395,14 @@ describe('durable contact recovery', () => {
     let calls = 0
     await runInDurableObject(env.AGENTS.getByName(receiver), (instance) => {
       const accept = instance.acceptTrackedContact.bind(instance)
-      vi.spyOn(Agent.prototype, 'acceptTrackedContact').mockImplementation(async (...args) => {
-        calls++
-        started.resolve()
-        await held.promise
-        return accept(...args)
-      })
+      vi.spyOn(AgentObject.prototype, 'acceptTrackedContact').mockImplementation(
+        async (...args) => {
+          calls++
+          started.resolve()
+          await held.promise
+          return accept(...args)
+        },
+      )
     })
     const pause = contactBudgetTimers()
     const dispatch = await manualContactAlarms(sender)
@@ -1427,11 +1440,13 @@ describe('durable contact recovery', () => {
     let calls = 0
     await runInDurableObject(env.AGENTS.getByName(receiver), (instance) => {
       const accept = instance.acceptTrackedContact.bind(instance)
-      vi.spyOn(Agent.prototype, 'acceptTrackedContact').mockImplementation(async (...args) => {
-        calls++
-        await held.promise
-        return accept(...args)
-      })
+      vi.spyOn(AgentObject.prototype, 'acceptTrackedContact').mockImplementation(
+        async (...args) => {
+          calls++
+          await held.promise
+          return accept(...args)
+        },
+      )
     })
     const dispatch = await manualContactAlarms(sender)
     const pause = contactBudgetTimers()
@@ -1479,7 +1494,7 @@ describe('durable contact recovery', () => {
     await waitForAnswer(receiver, row.requestId)
     const held = Promise.withResolvers<void>()
     const started = Promise.withResolvers<void>()
-    vi.spyOn(Agent.prototype, 'trackedContactResult').mockImplementationOnce(async () => {
+    vi.spyOn(AgentObject.prototype, 'trackedContactResult').mockImplementationOnce(async () => {
       started.resolve()
       await held.promise
       throw new Error('transport_disconnected')

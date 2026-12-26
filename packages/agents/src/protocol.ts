@@ -316,6 +316,176 @@ export interface CreateAgentRequest {
   settings?: AgentSettings
 }
 
+export type WorkspaceStatus = 'active' | 'archived'
+
+export interface WorkspaceMemberView {
+  agentId: string
+  displayName: string
+  avatar?: AvatarChoice
+  status: AgentStatus
+}
+
+export interface WorkspaceSummary {
+  workspaceId: string
+  name: string
+  status: WorkspaceStatus
+  members: WorkspaceMemberView[]
+  revision: number
+  lastMessageSeq: number
+  unreadCount: number
+  working: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface WorkspaceView extends WorkspaceSummary {
+  instructions: string
+}
+
+export interface WorkspaceListFilter {
+  status?: WorkspaceStatus
+  query?: string
+  memberAgentId?: string
+}
+
+export interface CreateWorkspaceRequest {
+  requestId: string
+  name: string
+  instructions?: string
+  memberIds: string[]
+}
+
+export interface UpdateWorkspaceRequest {
+  requestId: string
+  name?: string
+  instructions?: string
+}
+
+export interface ChangeWorkspaceMembersRequest {
+  requestId: string
+  memberIds: string[]
+  /**
+   * Members the caller based its edit on. When given, the edit is refused if the membership has
+   * changed since, so a stale list cannot undo another edit.
+   */
+  expectedMemberIds?: string[]
+}
+
+export interface WorkspaceLifecycleRequest {
+  requestId: string
+}
+
+export type WorkspaceMessageActor =
+  | { kind: 'operator' }
+  | { kind: 'system' }
+  | { kind: 'agent'; agentId: string; displayName: string; avatar?: AvatarChoice }
+
+export interface WorkspaceMessageView {
+  seq: number
+  messageId: string
+  requestId: string
+  actor: WorkspaceMessageActor
+  content: string
+  mentions: string[]
+  replyToMessageId?: string
+  turnId?: string
+  createdAt: number
+}
+
+export type WorkspaceTurnState = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled'
+
+export interface WorkspaceTurnView {
+  turnId: string
+  messageId: string
+  agentId: string
+  state: WorkspaceTurnState
+  attempt: number
+  createdAt: number
+  startedAt?: number
+  settledAt?: number
+  error?: string
+  resultMessageId?: string
+  retryOfTurnId?: string
+  partialText?: string
+}
+
+export interface WorkspaceSendRequest {
+  requestId: string
+  content: string
+  mentions?: string[]
+  replyToMessageId?: string
+}
+
+export interface WorkspaceSendResponse {
+  message: WorkspaceMessageView
+  turns: WorkspaceTurnView[]
+  needsMemberSelection: boolean
+}
+
+export interface WorkspaceStopRequest {
+  turnId?: string
+}
+
+export interface WorkspaceStopResponse {
+  stoppedTurnIds: string[]
+  turns: WorkspaceTurnView[]
+}
+
+export interface WorkspaceRetryRequest {
+  requestId: string
+  turnId: string
+}
+
+export interface WorkspaceRetryResponse {
+  turn: WorkspaceTurnView
+}
+
+export interface WorkspaceHistoryQuery {
+  before?: number
+  limit?: number
+}
+
+export interface WorkspaceHistoryPage {
+  messages: WorkspaceMessageView[]
+  turns: WorkspaceTurnView[]
+  nextBefore?: number
+  readPosition: number
+}
+
+export interface WorkspaceMarkReadRequest {
+  lastReadSeq: number
+}
+
+export interface WorkspaceReadPosition {
+  lastReadSeq: number
+}
+
+export interface WorkspaceSubscribeOptions {
+  detail?: boolean
+}
+
+export type WorkspaceStreamEvent =
+  | { type: 'list'; workspaces: WorkspaceSummary[] }
+  | {
+      type: 'snapshot'
+      workspaceId: string
+      workspace: WorkspaceView
+      messages: WorkspaceMessageView[]
+      turns: WorkspaceTurnView[]
+      readPosition: number
+    }
+  | {
+      type: 'summary'
+      workspaceId: string
+      /** Instructions are sent to detail subscribers only. */
+      workspace: WorkspaceSummary & { instructions?: string }
+    }
+  | { type: 'message'; workspaceId: string; message: WorkspaceMessageView }
+  | { type: 'turn'; workspaceId: string; turn: WorkspaceTurnView }
+  | { type: 'turn_delta'; workspaceId: string; turnId: string; delta: string }
+  | { type: 'turn_reset'; workspaceId: string; turnId: string }
+  | { type: 'read'; workspaceId: string; readPosition: number }
+
 export interface AgentPresetSummary {
   id: string
   version: number

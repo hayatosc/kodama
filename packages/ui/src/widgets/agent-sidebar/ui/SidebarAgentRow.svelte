@@ -4,15 +4,11 @@
   import { AgentAvatar, AgentStatusLine } from '#entities/agent/index.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { contextMenu, type ContextPoint } from '#shared/lib/context-menu.js'
+  import { followLink } from '#shared/lib/follow-link.js'
   import { cn } from '#shared/lib/utils.js'
-  import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
-  import {
-    splitName,
-    formatRelativeTime,
-    formatUnread,
-    type SidebarAgent,
-  } from '../model/sidebar.js'
+  import { splitName, type SidebarAgent } from '../model/sidebar.js'
+  import SidebarRowMeta from './SidebarRowMeta.svelte'
   import type { AgentMenuTarget } from '#features/manage-agent/index.js'
 
   let {
@@ -54,13 +50,6 @@
     ),
   )
 
-  function selectFromLink(event: MouseEvent): void {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-      return
-    event.preventDefault()
-    onselect()
-  }
-
   function openMenu(point?: ContextPoint): void {
     if (trigger) onmenu?.({ agentId: agent.agentId, trigger, point })
   }
@@ -83,24 +72,6 @@
     else openMenu()
   }
 </script>
-
-{#snippet metadata()}
-  {#if agent.unread === null}
-    <span class="shrink-0 text-xs text-muted-foreground" title="未読数不明">
-      <span class="sr-only">未読数不明</span><span aria-hidden="true">—</span>
-    </span>
-  {:else if agent.unread > 0}
-    <Badge
-      class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground @max-[14rem]/sidebar:self-start"
-    >
-      <span class="sr-only">未読</span>{formatUnread(agent.unread)}<span class="sr-only">件</span>
-    </Badge>
-  {:else}
-    <time datetime={agent.latestAt} class="shrink-0 text-xs text-muted-foreground">
-      {formatRelativeTime(agent.latestAt, now)}
-    </time>
-  {/if}
-{/snippet}
 
 {#snippet agentBody()}
   <span class="shrink-0 @max-[14rem]/sidebar:hidden">
@@ -132,7 +103,9 @@
         {/if}
       </span>
     </span>
-    <span class="col-start-2 row-start-1 flex items-center">{@render metadata()}</span>
+    <span class="col-start-2 row-start-1 flex items-center">
+      <SidebarRowMeta unread={agent.unread} at={agent.latestAt} {now} />
+    </span>
     <span class="col-span-2 block truncate text-sm" title={agent.latest}>
       {#if agent.awaitingReply && !grouped}
         <span class="font-semibold text-running">確認待ち</span>
@@ -150,7 +123,7 @@
     data-agent-id={agent.agentId}
     class={rowLink}
     {@attach onmenu ? context : undefined}
-    onclick={selectFromLink}
+    onclick={(event) => followLink(event, onselect)}
   >
     {@render agentBody()}
   </a>

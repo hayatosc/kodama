@@ -1,0 +1,847 @@
+import { parseEnum, parseJsonValue } from '../../lib/reylo.ts'
+import { stableArgsJson } from '../../lib/stable-args-json.ts'
+import { uuidv7 } from '../../lib/uuid.ts'
+import type {
+  ChangeWorkspaceMembersInput,
+  InitializeWorkspaceInput,
+  MarkWorkspaceReadInput,
+  RetryWorkspaceTurnInput,
+  StopWorkspaceInput,
+  UpdateWorkspaceInput,
+  WorkspaceHistoryInput,
+  WorkspaceHistoryState,
+  WorkspaceLifecycleInput,
+  WorkspaceMessageRecord,
+  WorkspaceSendState,
+  WorkspaceState,
+  WorkspaceStopState,
+  WorkspaceTurnRecord,
+} from '../workspace/types.ts'
+import type { LocalDb } from './local.ts'
+import { queries } from './queries/index.ts'
+
+const WORKSPACE_STATUSES = ['active', 'archived'] as const
+const WORKSPACE_ACTOR_KINDS = ['operator', 'agent', 'system'] as const
+const WORKSPACE_TURN_STATES = ['pending', 'running', 'completed', 'failed', 'cancelled'] as const
+
+interface WorkspaceMessageRow {
+  seq: number
+  messageId: string
+  requestId: string
+  payloadHash: string
+  actorKind: string
+  actorAgentId: string | null
+  actorDisplayName: string | null
+  actorAvatarJson: string | null
+  content: string
+  mentionsJson: string
+  replyToMessageId: string | null
+  turnId: string | null
+  createdAt: number
+}
+
+interface WorkspaceTurnRow {
+  turnId: string
+  messageId: string
+  agentId: string
+  state: string
+  attempt: number
+  createdAt: number
+  startedAt: number | null
+  settledAt: number | null
+  error: string | null
+  resultMessageId: string | null
+  retryOfTurnId: string | null
+  partialText: string
+}
+
+function parseMessage(row: WorkspaceMessageRow): WorkspaceMessageRecord {
+  return {
+    seq: row.seq,
+    messageId: row.messageId,
+    requestId: row.requestId,
+    payloadHash: row.payloadHash,
+    actorKind: parseEnum(WORKSPACE_ACTOR_KINDS, row.actorKind, 'workspace actor kind'),
+    actorAgentId: row.actorAgentId,
+    actorDisplayName: row.actorDisplayName,
+    actorAvatarJson: row.actorAvatarJson,
+    content: row.content,
+    mentions: parseMentions(row.mentionsJson),
+    replyToMessageId: row.replyToMessageId,
+    turnId: row.turnId,
+    createdAt: row.createdAt,
+  }
+}
+
+function parseMentions(raw: string): string[] {
+  const value: unknown = parseJsonValue(raw)
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    throw new TypeError('workspace_mentions_invalid')
+  }
+  return value
+}
+
+function parseTurn(row: WorkspaceTurnRow): WorkspaceTurnRecord {
+  return {
+    ...row,
+    state: parseEnum(WORKSPACE_TURN_STATES, row.state, 'workspace turn state'),
+  }
+}
+
+function parseWorkspaceState(
+  row: {
+    workspaceId: string
+    name: string
+    instructions: string
+    status: string
+    revision: number
+    createRequestId: string
+    createPayloadJson: string
+    createdAt: number
+    updatedAt: number
+    archivedAt: number | null
+  },
+  memberIds: string[],
+  stats: { lastMessageSeq: number; readPosition: number; activeTurnCount: number },
+): WorkspaceState {
+  return {
+    workspaceId: row.workspaceId,
+    name: row.name,
+    instructions: row.instructions,
+    status: parseEnum(WORKSPACE_STATUSES, row.status, 'workspace status'),
+    revision: row.revision,
+    memberIds,
+    createRequestId: row.createRequestId,
+    createPayloadJson: row.createPayloadJson,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    archivedAt: row.archivedAt,
+    lastMessageSeq: stats.lastMessageSeq,
+    readPosition: stats.readPosition,
+    activeTurnCount: stats.activeTurnCount,
+  }
+}
+
+function memberIds(db: LocalDb): string[] {
+  return queries.listWorkspaceMembers.runSync(db.sql).map((row) => row.agentId)
+}
+
+function projectionStats(db: LocalDb): {
+  lastMessageSeq: number
+  readPosition: number
+  activeTurnCount: number
+} {
+  return (
+    queries.getWorkspaceProjectionStats.runSync(db.sql) ?? {
+      lastMessageSeq: 0,
+      readPosition: 0,
+      activeTurnCount: 0,
+    }
+  )
+}
+
+function bumpRevision(db: LocalDb): void {
+  queries.bumpWorkspaceRevision.runSync(db.sql)
+}
+
+export function workspaceState(db: LocalDb): WorkspaceState | undefined {
+  const row = queries.getWorkspace.runSync(db.sql)
+  return row === null ? undefined : parseWorkspaceState(row, memberIds(db), projectionStats(db))
+}
+
+export function workspaceSnapshot(db: LocalDb): WorkspaceState {
+  const state = workspaceState(db)
+  if (state === undefined) throw new Error('workspace_not_initialized')
+  return state
+}
+
+export function workspaceProjectionPendingRevision(db: LocalDb): number {
+  return queries.getWorkspaceProjectionPending.runSync(db.sql)?.pendingRevision ?? 0
+}
+
+export function clearWorkspaceProjectionPending(db: LocalDb, revision: number): void {
+  queries.clearWorkspaceProjectionPending.runSync(db.sql, { revision })
+}
+
+export function initializeWorkspace(db: LocalDb, input: InitializeWorkspaceInput): WorkspaceState {
+  return db.transactionSync(() => {
+    const existing = queries.getWorkspace.runSync(db.sql)
+    if (existing !== null) {
+      if (
+        existing.workspaceId !== input.workspaceId ||
+        existing.createRequestId !== input.requestId ||
+        existing.createPayloadJson !== input.createPayloadJson
+      ) {
+        throw new TypeError('Request ID already used for a different workspace edit')
+      }
+      return workspaceSnapshot(db)
+    }
+    queries.insertWorkspace.runSync(db.sql, {
+      workspaceId: input.workspaceId,
+      name: input.name,
+      instructions: input.instructions,
+      createRequestId: input.requestId,
+      createPayloadJson: input.createPayloadJson,
+      createdAt: input.createdAt,
+    })
+    for (const [position, agentId] of input.memberIds.entries()) {
+      queries.insertWorkspaceMember.runSync(db.sql, {
+        agentId,
+        position,
+        addedAt: input.createdAt,
+      })
+    }
+    return workspaceSnapshot(db)
+  })
+}
+
+function replayRequest(db: LocalDb, requestId: string, kind: string, payloadHash: string): boolean {
+  const row = queries.getWorkspaceRequest.runSync(db.sql, { requestId })
+  if (row === null) return false
+  if (row.kind !== kind || row.payloadHash !== payloadHash) {
+    throw new TypeError('Request ID already used for a different workspace edit')
+  }
+  return true
+}
+
+export function workspaceMembersReplay(
+  db: LocalDb,
+  input: ChangeWorkspaceMembersInput,
+): WorkspaceState | undefined {
+  const payloadHash = stableArgsJson({ memberIds: input.memberIds })
+  if (!replayRequest(db, input.requestId, 'members', payloadHash)) return undefined
+  return workspaceSnapshot(db)
+}
+
+export function assertActive(state: WorkspaceState): void {
+  if (state.status !== 'active') {
+    throw new Error(`workspace_unavailable: ${state.workspaceId} is ${state.status}`)
+  }
+}
+
+export function updateWorkspace(
+  db: LocalDb,
+  input: UpdateWorkspaceInput,
+  now: number,
+): WorkspaceState {
+  return db.transactionSync(() => {
+    const state = workspaceSnapshot(db)
+    const payloadHash = stableArgsJson({
+      name: input.name ?? null,
+      instructions: input.instructions ?? null,
+    })
+    if (replayRequest(db, input.requestId, 'update', payloadHash)) return state
+    assertActive(state)
+    const updatedAt = Math.max(now, state.updatedAt + 1)
+    queries.updateWorkspace.runSync(db.sql, {
+      name: input.name ?? state.name,
+      instructions: input.instructions ?? state.instructions,
+      updatedAt,
+    })
+    queries.insertWorkspaceRequest.runSync(db.sql, {
+      requestId: input.requestId,
+      kind: 'update',
+      payloadHash,
+      createdAt: now,
+    })
+    return workspaceSnapshot(db)
+  })
+}
+
+function hasMembers(state: WorkspaceState, memberIds: readonly string[]): boolean {
+  const expected = new Set(memberIds)
+  return (
+    expected.size === state.memberIds.length &&
+    state.memberIds.every((agentId) => expected.has(agentId))
+  )
+}
+
+function assertExpectedMembers(
+  state: WorkspaceState,
+  expectedMemberIds: readonly string[] | undefined,
+): void {
+  if (expectedMemberIds !== undefined && !hasMembers(state, expectedMemberIds)) {
+    throw new Error(`workspace_members_changed: ${state.workspaceId}`)
+  }
+}
+
+export function changeWorkspaceMembers(
+  db: LocalDb,
+  input: ChangeWorkspaceMembersInput,
+  now: number,
+): WorkspaceState {
+  return db.transactionSync(() => {
+    const state = workspaceSnapshot(db)
+    const payloadHash = stableArgsJson({ memberIds: input.memberIds })
+    if (replayRequest(db, input.requestId, 'members', payloadHash)) return state
+    assertActive(state)
+    assertExpectedMembers(state, input.expectedMemberIds)
+    const previous = new Map(
+      queries.listWorkspaceMembers.runSync(db.sql).map((row) => [row.agentId, row.addedAt]),
+    )
+    const updatedAt = Math.max(now, state.updatedAt + 1)
+    queries.deleteWorkspaceMembers.runSync(db.sql)
+    for (const [position, agentId] of input.memberIds.entries()) {
+      queries.insertWorkspaceMember.runSync(db.sql, {
+        agentId,
+        position,
+        addedAt: previous.get(agentId) ?? now,
+      })
+    }
+    const retained = new Set(input.memberIds)
+    const removed = state.memberIds.filter((agentId) => !retained.has(agentId))
+    if (removed.length > 0) {
+      queries.cancelWorkspaceTurnsForAgents.runSync(db.sql, {
+        agentIdsJson: JSON.stringify(removed),
+        settledAt: now,
+      })
+    }
+    queries.updateWorkspace.runSync(db.sql, {
+      name: state.name,
+      instructions: state.instructions,
+      updatedAt,
+    })
+    queries.insertWorkspaceRequest.runSync(db.sql, {
+      requestId: input.requestId,
+      kind: 'members',
+      payloadHash,
+      createdAt: now,
+    })
+    return workspaceSnapshot(db)
+  })
+}
+
+export function archiveWorkspace(
+  db: LocalDb,
+  input: WorkspaceLifecycleInput,
+  now: number,
+): WorkspaceState {
+  return db.transactionSync(() => {
+    const state = workspaceSnapshot(db)
+    if (replayRequest(db, input.requestId, 'archive', '{}')) return state
+    if (state.status === 'archived') {
+      queries.insertWorkspaceRequest.runSync(db.sql, {
+        requestId: input.requestId,
+        kind: 'archive',
+        payloadHash: '{}',
+        createdAt: now,
+      })
+      return state
+    }
+    queries.updateWorkspaceStatus.runSync(db.sql, {
+      status: 'archived',
+      archivedAt: now,
+      updatedAt: Math.max(now, state.updatedAt + 1),
+    })
+    queries.cancelWorkspaceTurns.runSync(db.sql, { settledAt: now })
+    queries.insertWorkspaceRequest.runSync(db.sql, {
+      requestId: input.requestId,
+      kind: 'archive',
+      payloadHash: '{}',
+      createdAt: now,
+    })
+    return workspaceSnapshot(db)
+  })
+}
+
+export function restoreWorkspace(
+  db: LocalDb,
+  input: WorkspaceLifecycleInput,
+  now: number,
+): WorkspaceState {
+  return db.transactionSync(() => {
+    const state = workspaceSnapshot(db)
+    if (replayRequest(db, input.requestId, 'restore', '{}')) return state
+    if (state.status === 'active') {
+      queries.insertWorkspaceRequest.runSync(db.sql, {
+        requestId: input.requestId,
+        kind: 'restore',
+        payloadHash: '{}',
+        createdAt: now,
+      })
+      return state
+    }
+    queries.updateWorkspaceStatus.runSync(db.sql, {
+      status: 'active',
+      archivedAt: null,
+      updatedAt: Math.max(now, state.updatedAt + 1),
+    })
+    queries.insertWorkspaceRequest.runSync(db.sql, {
+      requestId: input.requestId,
+      kind: 'restore',
+      payloadHash: '{}',
+      createdAt: now,
+    })
+    return workspaceSnapshot(db)
+  })
+}
+
+export function workspaceMessageByRequest(
+  db: LocalDb,
+  requestId: string,
+): WorkspaceMessageRecord | undefined {
+  const row = queries.getWorkspaceMessageByRequest.runSync(db.sql, { requestId })
+  return row === null ? undefined : parseMessage(row)
+}
+
+export function workspaceMessageById(
+  db: LocalDb,
+  messageId: string,
+): WorkspaceMessageRecord | undefined {
+  const row = queries.getWorkspaceMessageById.runSync(db.sql, { messageId })
+  return row === null ? undefined : parseMessage(row)
+}
+
+function turnsByMessage(db: LocalDb, messageId: string): WorkspaceTurnRecord[] {
+  return queries.listWorkspaceTurnsByMessage.runSync(db.sql, { messageId }).map(parseTurn)
+}
+
+function turnsForMessages(db: LocalDb, messageIds: readonly string[]): WorkspaceTurnRecord[] {
+  if (messageIds.length === 0) return []
+  return queries.listWorkspaceTurnsForMessages
+    .runSync(db.sql, { messageIdsJson: JSON.stringify(messageIds) })
+    .map(parseTurn)
+}
+
+function workspaceTurnById(db: LocalDb, turnId: string): WorkspaceTurnRecord | undefined {
+  const row = queries.getWorkspaceTurnById.runSync(db.sql, { turnId })
+  return row === null ? undefined : parseTurn(row)
+}
+
+export function workspaceTurn(db: LocalDb, turnId: string): WorkspaceTurnRecord | undefined {
+  return workspaceTurnById(db, turnId)
+}
+
+function latestTurnForAgent(
+  db: LocalDb,
+  messageId: string,
+  agentId: string,
+): WorkspaceTurnRecord | undefined {
+  const row = queries.getLatestWorkspaceTurn.runSync(db.sql, { messageId, agentId })
+  return row === null ? undefined : parseTurn(row)
+}
+
+function sendReplay(
+  db: LocalDb,
+  requestId: string,
+  payloadHash: string,
+): WorkspaceSendState | undefined {
+  const existing = workspaceMessageByRequest(db, requestId)
+  if (existing === undefined) return undefined
+  if (existing.payloadHash !== payloadHash) {
+    throw new TypeError('Request ID already used for a different workspace message')
+  }
+  const turns = turnsByMessage(db, existing.messageId)
+  return { message: existing, turns, needsMemberSelection: turns.length === 0, created: false }
+}
+
+export function workspaceSendReplay(
+  db: LocalDb,
+  requestId: string,
+  payloadHash: string,
+): WorkspaceSendState | undefined {
+  return sendReplay(db, requestId, payloadHash)
+}
+
+export function sendWorkspaceMessage(
+  db: LocalDb,
+  input: {
+    requestId: string
+    messageId: string
+    payloadHash: string
+    content: string
+    mentions: string[]
+    replyToMessageId: string | null
+    targetAgentIds: string[]
+    /** Members the target was inferred from, when the operator named none. */
+    inferredFromMemberIds?: string[]
+    createdAt: number
+  },
+): WorkspaceSendState {
+  return db.transactionSync(() => {
+    const replayed = sendReplay(db, input.requestId, input.payloadHash)
+    if (replayed !== undefined) return replayed
+    if (queries.getWorkspaceRequest.runSync(db.sql, { requestId: input.requestId }) !== null) {
+      throw new TypeError('Request ID already used for a different workspace edit')
+    }
+    const state = workspaceSnapshot(db)
+    assertActive(state)
+    const targetAgentIds =
+      input.inferredFromMemberIds !== undefined && !hasMembers(state, input.inferredFromMemberIds)
+        ? []
+        : input.targetAgentIds
+    for (const agentId of targetAgentIds) {
+      if (!state.memberIds.includes(agentId)) {
+        throw new TypeError(`workspace_member_unavailable: ${agentId} is not a member`)
+      }
+    }
+    const messageRow = queries.insertWorkspaceMessage.runSync(db.sql, {
+      messageId: input.messageId,
+      requestId: input.requestId,
+      payloadHash: input.payloadHash,
+      actorKind: 'operator',
+      actorAgentId: null,
+      actorDisplayName: null,
+      actorAvatarJson: null,
+      content: input.content,
+      mentionsJson: JSON.stringify(input.mentions),
+      replyToMessageId: input.replyToMessageId,
+      turnId: null,
+      createdAt: input.createdAt,
+    })
+    if (messageRow === null) throw new Error('workspace_message_insert_failed')
+    queries.insertWorkspaceRequest.runSync(db.sql, {
+      requestId: input.requestId,
+      kind: 'send',
+      payloadHash: input.payloadHash,
+      createdAt: input.createdAt,
+    })
+    const message = parseMessage(messageRow)
+    const turns: WorkspaceTurnRecord[] = []
+    for (const [index, agentId] of targetAgentIds.entries()) {
+      const turnRow = queries.insertWorkspaceTurn.runSync(db.sql, {
+        turnId: uuidv7(input.createdAt + index),
+        messageId: message.messageId,
+        agentId,
+        state: 'pending',
+        attempt: 1,
+        createdAt: input.createdAt,
+        retryOfTurnId: null,
+      })
+      if (turnRow === null) throw new Error('workspace_turn_insert_failed')
+      turns.push(parseTurn(turnRow))
+    }
+    bumpRevision(db)
+    return { message, turns, needsMemberSelection: turns.length === 0, created: true }
+  })
+}
+
+export function stopWorkspaceTurns(
+  db: LocalDb,
+  input: StopWorkspaceInput,
+  now: number,
+): WorkspaceStopState {
+  return db.transactionSync(() => {
+    if (input.turnId !== undefined) {
+      const target = workspaceTurnById(db, input.turnId)
+      if (target === undefined) throw new TypeError(`Unknown workspace turn: ${input.turnId}`)
+      const stoppedRow = queries.cancelWorkspaceTurn.runSync(db.sql, {
+        turnId: input.turnId,
+        settledAt: now,
+      })
+      if (stoppedRow === null) return { stoppedTurnIds: [], turns: [] }
+      const stopped = parseTurn(stoppedRow)
+      bumpRevision(db)
+      return { stoppedTurnIds: [stopped.turnId], turns: [stopped] }
+    }
+    const turns = queries.cancelWorkspaceTurns
+      .runSync(db.sql, { settledAt: now })
+      .map(parseTurn)
+      .sort(
+        (left, right) =>
+          left.createdAt - right.createdAt || left.turnId.localeCompare(right.turnId),
+      )
+    if (turns.length > 0) bumpRevision(db)
+    return { stoppedTurnIds: turns.map((turn) => turn.turnId), turns }
+  })
+}
+
+export function workspaceRetryReplay(
+  db: LocalDb,
+  input: RetryWorkspaceTurnInput,
+): WorkspaceTurnRecord | undefined {
+  const row = queries.getWorkspaceRequest.runSync(db.sql, { requestId: input.requestId })
+  if (row === null) return undefined
+  const payloadHash = stableArgsJson({ turnId: input.turnId })
+  if (row.kind !== 'retry' || row.payloadHash !== payloadHash) {
+    throw new TypeError('Request ID already used for a different workspace retry')
+  }
+  if (row.resultId === null) throw new Error('workspace_retry_result_missing')
+  const turn = workspaceTurnById(db, row.resultId)
+  if (turn === undefined) throw new Error('workspace_retry_result_missing')
+  return turn
+}
+
+export function retryableWorkspaceTurn(
+  db: LocalDb,
+  turnId: string,
+): { state: WorkspaceState; turn: WorkspaceTurnRecord } {
+  const state = workspaceSnapshot(db)
+  assertActive(state)
+  const turn = workspaceTurnById(db, turnId)
+  if (turn === undefined) throw new TypeError(`Unknown workspace turn: ${turnId}`)
+  if (turn.state !== 'failed' && turn.state !== 'cancelled') {
+    throw new TypeError(`turn_not_retryable: ${turnId} is ${turn.state}`)
+  }
+  const latest = latestTurnForAgent(db, turn.messageId, turn.agentId)
+  if (latest?.turnId !== turn.turnId) {
+    throw new TypeError(`turn_not_retryable: ${turnId} is not the latest attempt`)
+  }
+  if (!state.memberIds.includes(turn.agentId)) {
+    throw new TypeError(`workspace_member_unavailable: ${turn.agentId} is not a member`)
+  }
+  return { state, turn }
+}
+
+export function retryWorkspaceTurnResult(
+  db: LocalDb,
+  input: RetryWorkspaceTurnInput,
+  now: number,
+): { turn: WorkspaceTurnRecord; created: boolean } {
+  return db.transactionSync(() => {
+    const replayed = workspaceRetryReplay(db, input)
+    if (replayed !== undefined) return { turn: replayed, created: false }
+    const { turn } = retryableWorkspaceTurn(db, input.turnId)
+    const turnRow = queries.insertWorkspaceTurn.runSync(db.sql, {
+      turnId: uuidv7(now),
+      messageId: turn.messageId,
+      agentId: turn.agentId,
+      state: 'pending',
+      attempt: turn.attempt + 1,
+      createdAt: now,
+      retryOfTurnId: turn.turnId,
+    })
+    if (turnRow === null) throw new Error('workspace_turn_insert_failed')
+    const created = parseTurn(turnRow)
+    queries.insertWorkspaceRequestResult.runSync(db.sql, {
+      requestId: input.requestId,
+      kind: 'retry',
+      payloadHash: stableArgsJson({ turnId: input.turnId }),
+      createdAt: now,
+      resultId: created.turnId,
+    })
+    bumpRevision(db)
+    return { turn: created, created: true }
+  })
+}
+
+export function retryWorkspaceTurn(
+  db: LocalDb,
+  input: RetryWorkspaceTurnInput,
+  now: number,
+): WorkspaceTurnRecord {
+  return retryWorkspaceTurnResult(db, input, now).turn
+}
+
+export function workspaceHistory(db: LocalDb, input: WorkspaceHistoryInput): WorkspaceHistoryState {
+  const rows =
+    input.before === undefined
+      ? queries.listWorkspaceMessages.runSync(db.sql, { limit: input.limit + 1 })
+      : queries.listWorkspaceMessagesBefore.runSync(db.sql, {
+          before: input.before,
+          limit: input.limit + 1,
+        })
+  const hasMore = rows.length > input.limit
+  const selected = hasMore ? rows.slice(0, input.limit) : rows
+  const messages = selected.map(parseMessage).reverse()
+  const turns = turnsForMessages(
+    db,
+    messages.map((message) => message.messageId),
+  )
+  const oldest = messages[0]
+  return {
+    messages,
+    turns,
+    ...(hasMore && oldest !== undefined ? { nextBefore: oldest.seq } : {}),
+    readPosition: workspaceReadPosition(db, 'operator'),
+  }
+}
+
+export function workspaceReadPosition(db: LocalDb, readerId: string): number {
+  return queries.getWorkspaceRead.runSync(db.sql, { readerId })?.lastReadSeq ?? 0
+}
+
+export function markWorkspaceRead(db: LocalDb, input: MarkWorkspaceReadInput, now: number): number {
+  return db.transactionSync(() => {
+    const latest = queries.getLatestWorkspaceSeq.runSync(db.sql)?.seq ?? 0
+    const target = Math.min(input.lastReadSeq, latest)
+    const previous = workspaceReadPosition(db, 'operator')
+    queries.upsertWorkspaceRead.runSync(db.sql, {
+      readerId: 'operator',
+      lastReadSeq: target,
+      updatedAt: now,
+    })
+    if (target !== previous) bumpRevision(db)
+    return workspaceReadPosition(db, 'operator')
+  })
+}
+
+export function startWorkspaceTurn(
+  db: LocalDb,
+  turnId: string,
+  now: number,
+): WorkspaceTurnRecord | undefined {
+  return db.transactionSync(() => {
+    const state = workspaceSnapshot(db)
+    if (state.status !== 'active') return undefined
+    const row = queries.startWorkspaceTurn.runSync(db.sql, { turnId, startedAt: now })
+    return row === null ? undefined : parseTurn(row)
+  })
+}
+
+export function failWorkspaceTurn(
+  db: LocalDb,
+  turnId: string,
+  error: string,
+  now: number,
+): WorkspaceTurnRecord | undefined {
+  const row = queries.failWorkspaceTurn.runSync(db.sql, { turnId, error, settledAt: now })
+  if (row === null) return undefined
+  bumpRevision(db)
+  return parseTurn(row)
+}
+
+export function completeWorkspaceTurn(
+  db: LocalDb,
+  input: {
+    turnId: string
+    messageId: string
+    requestId: string
+    payloadHash: string
+    actorAgentId: string
+    actorDisplayName: string | null
+    actorAvatarJson: string | null
+    content: string
+    replyToMessageId: string | null
+    createdAt: number
+  },
+): { message: WorkspaceMessageRecord; turn: WorkspaceTurnRecord } | undefined {
+  return db.transactionSync(() => {
+    const turn = workspaceTurnById(db, input.turnId)
+    if (turn === undefined || turn.state !== 'running') return undefined
+    const state = workspaceSnapshot(db)
+    if (state.status !== 'active' || !state.memberIds.includes(turn.agentId)) return undefined
+    const existing = workspaceMessageByRequest(db, input.requestId)
+    if (existing !== undefined) {
+      if (existing.payloadHash !== input.payloadHash) {
+        throw new TypeError('Request ID already used for a different workspace message')
+      }
+      return { message: existing, turn }
+    }
+    const messageRow = queries.insertWorkspaceMessage.runSync(db.sql, {
+      messageId: input.messageId,
+      requestId: input.requestId,
+      payloadHash: input.payloadHash,
+      actorKind: 'agent',
+      actorAgentId: input.actorAgentId,
+      actorDisplayName: input.actorDisplayName,
+      actorAvatarJson: input.actorAvatarJson,
+      content: input.content,
+      mentionsJson: '[]',
+      replyToMessageId: input.replyToMessageId,
+      turnId: input.turnId,
+      createdAt: input.createdAt,
+    })
+    if (messageRow === null) throw new Error('workspace_message_insert_failed')
+    const message = parseMessage(messageRow)
+    const completedRow = queries.completeWorkspaceTurn.runSync(db.sql, {
+      turnId: input.turnId,
+      settledAt: input.createdAt,
+      resultMessageId: message.messageId,
+    })
+    if (completedRow === null) throw new Error('workspace_turn_complete_failed')
+    bumpRevision(db)
+    return { message, turn: parseTurn(completedRow) }
+  })
+}
+
+export function workspacePromptMessages(
+  db: LocalDb,
+  upToSeq: number,
+  triggerMessageId: string,
+  limit: number,
+): WorkspaceMessageRecord[] {
+  const triggerRow = queries.getWorkspaceMessageById.runSync(db.sql, {
+    messageId: triggerMessageId,
+  })
+  const trigger = triggerRow === null ? undefined : parseMessage(triggerRow)
+  const remaining = Math.max(0, limit - (trigger === undefined ? 0 : 1))
+  const rows =
+    remaining === 0
+      ? []
+      : queries.listWorkspaceMessagesUpTo.runSync(db.sql, {
+          upToSeq,
+          triggerMessageId,
+          limit: remaining,
+        })
+  const messages = [
+    ...(trigger === undefined ? [] : [trigger]),
+    ...rows.map(parseMessage).reverse(),
+  ]
+  const seqById = new Map(messages.map((message) => [message.messageId, message.seq]))
+  const targetSeqById = new Map(rows.map((row) => [row.messageId, row.replyTargetSeq]))
+  return messages.toSorted((left, right) => {
+    const leftKey =
+      left.actorKind === 'agent' && left.replyToMessageId !== null
+        ? (targetSeqById.get(left.messageId) ?? seqById.get(left.replyToMessageId) ?? left.seq) +
+          0.5
+        : left.seq
+    const rightKey =
+      right.actorKind === 'agent' && right.replyToMessageId !== null
+        ? (targetSeqById.get(right.messageId) ?? seqById.get(right.replyToMessageId) ?? right.seq) +
+          0.5
+        : right.seq
+    return leftKey - rightKey || left.seq - right.seq
+  })
+}
+
+export function activeWorkspaceTurns(db: LocalDb): WorkspaceTurnRecord[] {
+  return queries.listWorkspaceActiveTurns.runSync(db.sql).map(parseTurn)
+}
+
+export function recoverRunningWorkspaceTurns(
+  db: LocalDb,
+  now: number,
+): { turnId: string; agentId: string }[] {
+  return db.transactionSync(() => {
+    const recovered = queries.recoverRunningWorkspaceTurns
+      .runSync(db.sql, { settledAt: now, error: 'workspace_turn_interrupted' })
+      .map((row) => ({ turnId: row.turnId, agentId: row.agentId }))
+    if (recovered.length > 0) bumpRevision(db)
+    return recovered
+  })
+}
+
+export function applyWorkspaceTurnDelta(
+  db: LocalDb,
+  turnId: string,
+  delta: string,
+  offset: number,
+  fullText: string,
+): { delta: string; partialText: string } | undefined {
+  return db.transactionSync(() => {
+    const turn = workspaceTurnById(db, turnId)
+    if (turn === undefined || turn.state !== 'running') return undefined
+    const state = workspaceSnapshot(db)
+    if (state.status !== 'active' || !state.memberIds.includes(turn.agentId)) return undefined
+    const current = turn.partialText
+    let next = current
+    let published = ''
+    if (offset === current.length) {
+      next = current + delta
+      published = delta
+    } else if (offset < current.length && current.slice(offset, offset + delta.length) === delta) {
+      return { delta: '', partialText: current }
+    } else if (fullText.startsWith(current)) {
+      next = fullText
+      published = fullText.slice(current.length)
+    } else if (current.startsWith(fullText)) {
+      return { delta: '', partialText: current }
+    } else {
+      return undefined
+    }
+    if (published.length === 0) return { delta: '', partialText: current }
+    queries.setWorkspaceTurnPartial.runSync(db.sql, { turnId, partialText: next })
+    return { delta: published, partialText: next }
+  })
+}
+
+export function resetWorkspaceTurnPartial(db: LocalDb, turnId: string): boolean {
+  return db.transactionSync(() => {
+    const turn = workspaceTurnById(db, turnId)
+    if (turn === undefined || turn.state !== 'running') return false
+    const state = workspaceSnapshot(db)
+    if (state.status !== 'active' || !state.memberIds.includes(turn.agentId)) return false
+    return queries.clearWorkspaceTurnPartial.runSync(db.sql, { turnId }) !== null
+  })
+}

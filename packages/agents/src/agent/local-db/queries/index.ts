@@ -1,4 +1,25 @@
+import setWorkspaceTurnPartial from './set_workspace_turn_partial.sql'
+import clearWorkspaceTurnPartial from './clear_workspace_turn_partial.sql'
+import bumpWorkspaceRevision from './bump_workspace_revision.sql'
+import getWorkspaceProjectionStats from './get_workspace_projection_stats.sql'
+import recoverRunningWorkspaceTurns from './recover_running_workspace_turns.sql'
+import startWorkspaceTurn from './start_workspace_turn.sql'
+import listWorkspaceMessagesUpTo from './list_workspace_messages_up_to.sql'
+import listWorkspaceActiveTurns from './list_workspace_active_turns.sql'
+import failWorkspaceTurn from './fail_workspace_turn.sql'
+import completeWorkspaceTurn from './complete_workspace_turn.sql'
+import clearWorkspaceProjectionPending from './clear_workspace_projection_pending.sql'
 import deleteArtifact from './delete_artifact.sql'
+import deleteWorkspaceMembers from './delete_workspace_members.sql'
+import getWorkspace from './get_workspace.sql'
+import getWorkspaceProjectionPending from './get_workspace_projection_pending.sql'
+import getWorkspaceRequest from './get_workspace_request.sql'
+import insertWorkspace from './insert_workspace.sql'
+import insertWorkspaceMember from './insert_workspace_member.sql'
+import insertWorkspaceRequest from './insert_workspace_request.sql'
+import listWorkspaceMembers from './list_workspace_members.sql'
+import updateWorkspace from './update_workspace.sql'
+import updateWorkspaceStatus from './update_workspace_status.sql'
 import deleteBackgroundRetainedBefore from './delete_background_retained_before.sql'
 import deleteExpiredUsage from './delete_expired_usage.sql'
 import deleteMemoryJobsByIds from './delete_memory_jobs_by_ids.sql'
@@ -157,9 +178,66 @@ import updateSettleOccurrence from './update_settle_occurrence.sql'
 import updateStartMemoryJob from './update_start_memory_job.sql'
 import updateSuppressOutboxBySeqs from './update_suppress_outbox_by_seqs.sql'
 import updateUsageCredential from './update_usage_credential.sql'
+import cancelWorkspaceTurns from './cancel_workspace_turns.sql'
+import cancelWorkspaceTurnsForAgents from './cancel_workspace_turns_for_agents.sql'
+import getWorkspaceMessageByRequest from './get_workspace_message_by_request.sql'
+import getWorkspaceMessageById from './get_workspace_message_by_id.sql'
+import insertWorkspaceMessage from './insert_workspace_message.sql'
+import listWorkspaceMessages from './list_workspace_messages.sql'
+import insertWorkspaceTurn from './insert_workspace_turn.sql'
+import getWorkspaceTurnById from './get_workspace_turn_by_id.sql'
+import listWorkspaceTurnsByMessage from './list_workspace_turns_by_message.sql'
+import listWorkspaceTurnsForMessages from './list_workspace_turns_for_messages.sql'
+import listWorkspaceTurns from './list_workspace_turns.sql'
+import getLatestWorkspaceTurn from './get_latest_workspace_turn.sql'
+import insertWorkspaceRequestResult from './insert_workspace_request_result.sql'
+import getWorkspaceRead from './get_workspace_read.sql'
+import getLatestWorkspaceSeq from './get_latest_workspace_seq.sql'
+import upsertWorkspaceRead from './upsert_workspace_read.sql'
+import cancelWorkspaceTurn from './cancel_workspace_turn.sql'
+import listWorkspaceMessagesBefore from './list_workspace_messages_before.sql'
 
 export const queries = {
+  setWorkspaceTurnPartial,
+  clearWorkspaceTurnPartial,
+  bumpWorkspaceRevision,
+  getWorkspaceProjectionStats,
+  recoverRunningWorkspaceTurns,
+  startWorkspaceTurn,
+  listWorkspaceMessagesUpTo,
+  listWorkspaceActiveTurns,
+  failWorkspaceTurn,
+  completeWorkspaceTurn,
+  listWorkspaceMessagesBefore,
+  cancelWorkspaceTurn,
+  upsertWorkspaceRead,
+  getLatestWorkspaceSeq,
+  getWorkspaceRead,
+  insertWorkspaceRequestResult,
+  getLatestWorkspaceTurn,
+  listWorkspaceTurns,
+  listWorkspaceTurnsForMessages,
+  listWorkspaceTurnsByMessage,
+  getWorkspaceTurnById,
+  insertWorkspaceTurn,
+  listWorkspaceMessages,
+  insertWorkspaceMessage,
+  getWorkspaceMessageById,
+  getWorkspaceMessageByRequest,
+  cancelWorkspaceTurns,
+  cancelWorkspaceTurnsForAgents,
+  clearWorkspaceProjectionPending,
   deleteArtifact,
+  deleteWorkspaceMembers,
+  getWorkspace,
+  getWorkspaceProjectionPending,
+  getWorkspaceRequest,
+  insertWorkspace,
+  insertWorkspaceMember,
+  insertWorkspaceRequest,
+  listWorkspaceMembers,
+  updateWorkspace,
+  updateWorkspaceStatus,
   deleteBackgroundRetainedBefore,
   deleteExpiredUsage,
   deleteMemoryJobsByIds,

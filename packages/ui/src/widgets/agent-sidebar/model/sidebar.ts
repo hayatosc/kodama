@@ -1,6 +1,6 @@
 import { calendarDaysBetween } from '#shared/lib/dates.js'
 import type { AgentLook, RunState } from '#entities/agent/index.js'
-import type { AgentSummary } from '@kodama/agents/protocol'
+import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
 
 export type SidebarAgent = Pick<AgentSummary, 'agentId' | 'kind' | 'displayName'> & {
   status: RunState
@@ -76,4 +76,34 @@ export function formatRelativeTime(at: string, now: Date): string {
 
 export function formatUnread(count: number): string {
   return count > 99 ? '99+' : String(count)
+}
+
+export type SidebarWorkspace = {
+  workspaceId: string
+  name: string
+  status: 'active' | 'archived'
+  unread: number
+  working: boolean
+  updatedAt: string
+  members: readonly WorkspaceMemberView[]
+  pinned?: boolean
+}
+
+export function sortWorkspaces(workspaces: readonly SidebarWorkspace[]): SidebarWorkspace[] {
+  return workspaces.toSorted(
+    (a, b) =>
+      Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+      Number(b.working) - Number(a.working) ||
+      Number(b.status === 'active') - Number(a.status === 'active') ||
+      Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+  )
+}
+
+export function workspaceDetail({ status, working, members }: SidebarWorkspace): string {
+  if (status === 'archived') return 'アーカイブ済み'
+  if (working) return '返信中'
+  const names = members.map((member) => member.displayName)
+  if (names.length === 0) return 'メンバーなし'
+  if (names.length <= 2) return names.join('、')
+  return `${names.slice(0, 2).join('、')} 他${names.length - 2}名`
 }

@@ -28,6 +28,24 @@
   let current = $state<string>(mainAgentId)
   const onchanged = fn(async () => {})
   const onselect = fn((agentId: string) => (current = agentId))
+  const ontoggleworkspacepin = fn(() => {})
+  const onselectworkspace = fn(() => {})
+  const oncreateworkspace = fn(() => {})
+  const workspaces = [
+    {
+      workspaceId: '019abf00-0000-7000-8000-000000000010',
+      name: '研究メンバー',
+      status: 'active' as const,
+      unread: 2,
+      working: false,
+      updatedAt: new Date().toISOString(),
+      pinned: false,
+      members: [
+        { agentId: 'a1', displayName: 'research', status: 'active' as const },
+        { agentId: 'a2', displayName: 'reviewer', status: 'active' as const },
+      ],
+    },
+  ]
 </script>
 
 <Story
@@ -40,7 +58,7 @@
     await expect(unread.getByText('research')).toBeVisible()
     await expect(canvas.getByRole('region', { name: 'その他' })).toBeVisible()
     expect(canvas.queryByRole('group', { name: 'エージェントの絞り込み' })).toBeNull()
-    await userEvent.click(canvas.getByRole('button', { name: 'エージェントを検索' }))
+    await userEvent.click(canvas.getByRole('button', { name: '検索' }))
     await userEvent.type(canvas.getByRole('searchbox'), '論文')
     await expect(canvas.getByText('research')).toBeVisible()
     expect(canvas.queryByText('scheduler')).toBeNull()
@@ -134,15 +152,15 @@
     const canvas = within(canvasElement)
     onchanged.mockClear()
     onselect.mockClear()
-    await userEvent.click(canvas.getByRole('button', { name: 'エージェントを検索' }))
-    const search = await canvas.findByRole('searchbox', { name: 'エージェントを検索' })
+    await userEvent.click(canvas.getByRole('button', { name: '検索' }))
+    const search = await canvas.findByRole('searchbox', { name: '検索' })
     await userEvent.type(search, 'research')
     await waitFor(() => expect(canvas.queryAllByText('research').length).toBeGreaterThan(0))
     expect(canvas.queryByText('Kodama')).toBeNull()
     await userEvent.clear(search)
     await userEvent.type(search, 'no such agent')
     await expect(canvas.findByRole('status')).resolves.toHaveTextContent(
-      '一致するエージェントはありません。',
+      '一致するエージェントやワークスペースはありません。',
     )
     await userEvent.click(canvas.getByRole('button', { name: '検索をクリア' }))
     await waitFor(() => expect(canvas.queryAllByText('Kodama').length).toBeGreaterThan(0))
@@ -212,7 +230,7 @@
   asChild
   play={async ({ canvas }) => {
     onselect.mockClear()
-    await userEvent.click(canvas.getByRole('button', { name: 'エージェントを検索' }))
+    await userEvent.click(canvas.getByRole('button', { name: '検索' }))
     const search = canvas.getByRole('searchbox')
     await userEvent.type(search, 'ＲＥＳＥＡＲＣＨ')
     await expect(canvas.getByRole('button', { name: /^research/ })).toBeVisible()
@@ -256,14 +274,12 @@
   asChild
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await userEvent.click(canvas.getByRole('button', { name: 'エージェントを検索' }))
-    const search = await canvas.findByRole('searchbox', { name: 'エージェントを検索' })
+    await userEvent.click(canvas.getByRole('button', { name: '検索' }))
+    const search = await canvas.findByRole('searchbox', { name: '検索' })
     await userEvent.type(search, 'メモ鳥')
     await waitFor(() => expect(canvas.queryByText('Kodama')).toBeNull())
     await userEvent.keyboard('{Escape}')
-    await waitFor(() =>
-      expect(canvas.queryByRole('searchbox', { name: 'エージェントを検索' })).toBeNull(),
-    )
+    await waitFor(() => expect(canvas.queryByRole('searchbox', { name: '検索' })).toBeNull())
     await expect(canvas.getByRole('button', { name: /^メイン Kodama/ })).toBeVisible()
   }}
 >
@@ -314,7 +330,7 @@
     await expect(rows()[31]).toHaveFocus()
     list.scrollTop = 320
     list.dispatchEvent(new Event('scroll'))
-    await userEvent.click(canvas.getByRole('button', { name: 'エージェントを検索' }))
+    await userEvent.click(canvas.getByRole('button', { name: '検索' }))
     await userEvent.type(canvas.getByRole('searchbox'), '大阪')
     await waitFor(() => expect(rows()).toHaveLength(1))
     await expect(canvas.getByText('海外事業部・週次売上レポート自動配信担当（大阪）')).toBeVisible()
@@ -342,6 +358,66 @@
       }))}
       {account}
       {onselect}
+      {now}
+    />
+  </div>
+</Story>
+
+<Story
+  name="Workspace creation supersedes pending agent selection"
+  asChild
+  play={async ({ canvas }) => {
+    const refresh = Promise.withResolvers<void>()
+    onchanged.mockClear().mockReturnValueOnce(refresh.promise)
+    onselect.mockClear()
+    oncreateworkspace.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
+    await userEvent.click(
+      await canvas.findByText('名前を付けて作成', { selector: '[data-slot="dropdown-menu-item"]' }),
+    )
+    const dialog = within(await canvas.findByRole('dialog'))
+    await userEvent.type(dialog.getByLabelText('名前'), 'Notes')
+    await userEvent.click(dialog.getByRole('button', { name: '作成' }))
+    await waitFor(() => expect(onchanged).toHaveBeenCalledOnce())
+    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull())
+    await userEvent.click(canvas.getByRole('button', { name: 'ワークスペースを作成' }))
+    await expect(oncreateworkspace).toHaveBeenCalledOnce()
+    refresh.resolve()
+    await refresh.promise
+    await expect(onselect).not.toHaveBeenCalled()
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar {agents} {mainAgentId} {account} {onchanged} {onselect} {oncreateworkspace} {now} />
+  </div>
+</Story>
+
+<Story
+  name="Workspace list with participants and pin"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByRole('heading', { name: 'ワークスペース' })).toBeVisible()
+    await expect(
+      canvas.getByRole('button', { name: /研究メンバー.*research、reviewer/ }),
+    ).toBeVisible()
+    const pin = canvas.getByRole('button', { name: 'ワークスペースをピン留め' })
+    await expect(pin).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(pin)
+    expect(ontoggleworkspacepin).toHaveBeenCalledWith('019abf00-0000-7000-8000-000000000010')
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar
+      {agents}
+      {mainAgentId}
+      currentAgentId={current}
+      {account}
+      {workspaces}
+      {ontoggleworkspacepin}
+      {onselect}
+      {onselectworkspace}
+      {oncreateworkspace}
       {now}
     />
   </div>

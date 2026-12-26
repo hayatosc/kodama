@@ -20,13 +20,23 @@ import type { AgentEvent, HistoryPage, MemoryView } from '@kodama/agents/protoco
 const service = (): AgentServiceRpc => agentService()
 
 const AgentId = v.pipe(v.string(), v.uuid())
+const WorkspaceId = v.pipe(v.string(), v.uuid())
+const RequestId = v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.regex(/^[A-Za-z0-9_-]+$/))
+const WorkspaceName = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100))
+const WorkspaceInstructions = v.pipe(v.string(), v.maxLength(8_000))
+const WorkspaceMemberIds = v.pipe(
+  v.array(AgentId),
+  v.minLength(1),
+  v.maxLength(50),
+  v.check((ids) => new Set(ids).size === ids.length),
+)
 
 export const workspace = query(async () => {
   const rpc = service()
-  const [agents, mainAgentId] = await attempt(() =>
-    Promise.all([rpc.listAgents(), rpc.mainAgentId()]),
+  const [agents, mainAgentId, workspaces] = await attempt(() =>
+    Promise.all([rpc.listAgents(), rpc.mainAgentId(), rpc.listWorkspaces()]),
   )
-  return { agents, mainAgentId, operator: getRequestEvent().locals.operator }
+  return { agents, mainAgentId, workspaces, operator: getRequestEvent().locals.operator }
 })
 
 export const unreadCounts = query(async () => {
@@ -365,4 +375,119 @@ export const saveSettings = command(
       rejectWith(error)
     }
   },
+)
+
+export const createWorkspace = command(
+  v.object({
+    requestId: RequestId,
+    name: WorkspaceName,
+    instructions: v.optional(WorkspaceInstructions),
+    memberIds: WorkspaceMemberIds,
+  }),
+  async (input) =>
+    attempt(async () => {
+      const created = await service().createWorkspace(input)
+      void workspace().refresh()
+      return created
+    }),
+)
+
+export const updateWorkspace = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    name: v.optional(WorkspaceName),
+    instructions: v.optional(WorkspaceInstructions),
+  }),
+  async ({ workspaceId, ...change }) =>
+    attempt(async () => {
+      const updated = await service().updateWorkspace(workspaceId, change)
+      void workspace().refresh()
+      return updated
+    }),
+)
+
+export const changeWorkspaceMembers = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    memberIds: WorkspaceMemberIds,
+    expectedMemberIds: v.optional(WorkspaceMemberIds),
+  }),
+  async ({ workspaceId, ...change }) =>
+    attempt(async () => {
+      const updated = await service().changeWorkspaceMembers(workspaceId, change)
+      void workspace().refresh()
+      return updated
+    }),
+)
+
+export const archiveWorkspace = command(
+  v.object({ workspaceId: WorkspaceId, requestId: RequestId }),
+  async ({ workspaceId, requestId }) =>
+    attempt(async () => {
+      const archived = await service().archiveWorkspace(workspaceId, { requestId })
+      void workspace().refresh()
+      return archived
+    }),
+)
+
+export const restoreWorkspace = command(
+  v.object({ workspaceId: WorkspaceId, requestId: RequestId }),
+  async ({ workspaceId, requestId }) =>
+    attempt(async () => {
+      const restored = await service().restoreWorkspace(workspaceId, { requestId })
+      void workspace().refresh()
+      return restored
+    }),
+)
+
+export const sendWorkspaceMessage = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    content: MessageContent,
+    mentions: v.optional(v.array(AgentId)),
+    replyToMessageId: v.optional(v.string()),
+  }),
+  async ({ workspaceId, ...request }) =>
+    attempt(() => service().sendWorkspaceMessage(workspaceId, request)),
+)
+
+export const stopWorkspace = command(
+  v.object({ workspaceId: WorkspaceId, turnId: v.optional(v.string()) }),
+  async ({ workspaceId, turnId }) =>
+    attempt(() => service().stopWorkspace(workspaceId, turnId === undefined ? {} : { turnId })),
+)
+
+export const retryWorkspaceTurn = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    turnId: v.pipe(v.string(), v.minLength(1)),
+  }),
+  async ({ workspaceId, requestId, turnId }) =>
+    attempt(() => service().retryWorkspaceTurn(workspaceId, { requestId, turnId })),
+)
+
+export const markWorkspaceRead = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    lastReadSeq: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  }),
+  async ({ workspaceId, lastReadSeq }) =>
+    attempt(() => service().markWorkspaceRead(workspaceId, { lastReadSeq })),
+)
+
+export const workspaceHistory = query(
+  v.object({
+    workspaceId: WorkspaceId,
+    before: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+    limit: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(100))),
+  }),
+  async ({ workspaceId, before, limit }) =>
+    service().workspaceTimeline(workspaceId, {
+      ...(before === undefined ? {} : { before }),
+      limit: limit ?? 50,
+    }),
 )

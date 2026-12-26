@@ -1,0 +1,3 @@
+ALTER TABLE workspaces ADD COLUMN last_message_seq INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE workspaces ADD COLUMN read_position INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE workspaces ADD COLUMN active_turn_count INTEGER NOT NULL DEFAULT 0;

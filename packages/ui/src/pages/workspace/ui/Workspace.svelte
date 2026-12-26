@@ -9,7 +9,12 @@
   import { AgentAvatar, AgentStatusLine } from '#entities/agent/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
-  import { Sidebar, type SidebarAgent, type SidebarView } from '#widgets/agent-sidebar/index.js'
+  import {
+    Sidebar,
+    type SidebarAgent,
+    type SidebarView,
+    type SidebarWorkspace,
+  } from '#widgets/agent-sidebar/index.js'
   import { ProfilePanel } from '#widgets/profile-panel/index.js'
   import type { Flight } from '../model/live.svelte.js'
   import type { AgentSummary } from '@kodama/agents/protocol'
@@ -38,6 +43,10 @@
     onsettings,
     agentSummaries,
     onagentchanged,
+    workspaces,
+    onselectworkspace,
+    oncreateworkspace,
+    ontoggleworkspacepin,
     now: fixedNow,
     class: className,
   }: {
@@ -65,6 +74,10 @@
     onsettings?: (agentId?: string) => void
     agentSummaries?: readonly AgentSummary[]
     onagentchanged?: (agentId: string) => Promise<void>
+    workspaces?: readonly SidebarWorkspace[]
+    onselectworkspace?: (workspaceId: string) => void
+    oncreateworkspace?: () => void
+    ontoggleworkspacepin?: (workspaceId: string) => void
     now?: Date
     class?: string
   } = $props()
@@ -217,10 +230,10 @@
     }
   }
 
-  function focusRequest(): void {
+  function focusRequest(): boolean {
     const request = requestedMessage
     requestedMessage = undefined
-    if (!request || !scroller?.contains(request)) return
+    if (!request || !scroller?.contains(request)) return false
     request.scrollIntoView({
       block: request.offsetHeight > scroller.clientHeight ? 'start' : 'center',
     })
@@ -228,6 +241,7 @@
     request.tabIndex = -1
     on(request, 'blur', () => request.removeAttribute('tabindex'), { once: true })
     request.focus({ preventScroll: true })
+    return true
   }
 
   function showRequest(key: string): void {
@@ -285,6 +299,10 @@
         onclose={phone.current ? () => (pane = 'conversation') : undefined}
         summaries={agentSummaries}
         onchanged={onagentchanged}
+        {workspaces}
+        {onselectworkspace}
+        {oncreateworkspace}
+        {ontoggleworkspacepin}
         mobile={phone.current}
         {now}
         class="shrink-0"

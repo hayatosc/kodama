@@ -338,8 +338,8 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
     await page.keyboard.press('Escape')
     await expect(presets).toBeHidden()
 
-    await page.getByRole('button', { name: 'エージェントを検索' }).click()
-    const search = page.getByRole('searchbox', { name: 'エージェントを検索' })
+    await page.getByRole('button', { name: '検索' }).click()
+    const search = page.getByRole('searchbox', { name: '検索' })
     await search.fill('ｋｏｄａｍａ')
     await page.setViewportSize({ width: 1023, height: 768 })
     await expect(sidebar).toHaveAttribute('data-mobile', 'true')

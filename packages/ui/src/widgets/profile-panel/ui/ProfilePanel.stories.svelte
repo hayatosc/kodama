@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, fn, screen, userEvent, waitFor } from 'storybook/test'
+  import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
   import {
     activity,
     agents,
@@ -351,12 +351,13 @@
     renamed.mockClear()
   }}
   {template}
-  play={async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Kodama の名前を変更' }))
-    const edit = await canvas.findByRole('textbox', { name: 'エージェント名' })
+  play={async () => {
+    const panel = within(await screen.findByRole('dialog', { name: 'Kodama の詳細' }))
+    await userEvent.click(panel.getByRole('button', { name: 'Kodama の名前を変更' }))
+    const edit = await panel.findByRole('textbox', { name: 'エージェント名' })
     await userEvent.clear(edit)
     await userEvent.type(edit, 'ぴよ太')
-    await userEvent.click(canvas.getByRole('button', { name: '名前を保存' }))
+    await userEvent.click(panel.getByRole('button', { name: '名前を保存' }))
     await waitFor(() => expect(renamed).toHaveBeenCalledWith('ぴよ太'))
   }}
 />

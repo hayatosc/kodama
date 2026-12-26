@@ -1,0 +1,1415 @@
+import {
+  evictDurableObject,
+  listDurableObjectIds,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from 'cloudflare:test'
+import { env, exports } from 'cloudflare:workers'
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { openLocalDb } from '../../agent/local-db/local.ts'
+import { sendWorkspaceMessage } from '../../agent/local-db/workspace.repository.ts'
+import { stableArgsJson } from '../../lib/stable-args-json.ts'
+import { uuidv7 } from '../../lib/uuid.ts'
+import {
+  WORKSPACE_DIRECTORY_OBJECT_NAME,
+  workspaceObjectName,
+} from '../../lib/workspace-object-name.ts'
+import { decodeWorkspaceEvent, sseFrames } from '../../events.ts'
+import { textResponse, toolCallResponse } from '../../testing/model.ts'
+import { management, newAgentId, seedOnce } from '../../testing/management.ts'
+import { updateAgentStatus } from '../../testing/test-db.repository.ts'
+import {
+  projectWorkspaceDirectory,
+  findWorkspaceById,
+  insertWorkspaceDirectory,
+} from '../workspace.repository.ts'
+import type { CreateWorkspaceRequest, WorkspaceStreamEvent } from '../../protocol.ts'
+
+function streamReader(stream: ReadableStream<Uint8Array>) {
+  const abort = new AbortController()
+  const iterator = sseFrames(stream, abort.signal)
+  return {
+    async next() {
+      const next = await iterator.next()
+      if (next.done) throw new Error('Workspace stream ended unexpectedly')
+      if (next.value.event !== 'workspace') throw new Error(`Unexpected event ${next.value.event}`)
+      const event = decodeWorkspaceEvent(next.value.data)
+      if (event === undefined) throw new Error('Invalid workspace frame')
+      return event
+    },
+    async close() {
+      abort.abort()
+      await iterator.return(undefined)
+    },
+  }
+}
+
+async function waitForTurn(workspaceId: string, turnId: string, state: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const timeline = await exports.default.workspaceTimeline(workspaceId, { limit: 50 })
+        return timeline.turns.find((turn) => turn.turnId === turnId)?.state
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(state)
+}
+
+async function nextSummaryFor(
+  reader: ReturnType<typeof streamReader>,
+  workspaceId: string,
+): Promise<WorkspaceStreamEvent> {
+  for (;;) {
+    const event = await reader.next()
+    if (event.type === 'summary' && event.workspaceId === workspaceId) return event
+  }
+}
+
+async function hasStorage(name: string): Promise<boolean> {
+  const id = env.AGENTS.idFromName(name)
+  return (await listDurableObjectIds(env.AGENTS)).some((listed) => listed.equals(id))
+}
+
+function rejection(promise: Promise<unknown>): Promise<string> {
+  return Promise.resolve(promise).then(
+    () => 'accepted',
+    (error: unknown) => String(error),
+  )
+}
+
+describe('workspace lifecycle RPC', () => {
+  beforeEach(async () => {
+    await management.prepare('DELETE FROM workspaces').run()
+  })
+
+  it('creates, updates, changes members, archives and restores with stable IDs', async () => {
+    await seedOnce()
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const created = await exports.default.createWorkspace({
+      requestId: 'create-1',
+      name: 'Research',
+      instructions: 'Plan the study',
+      memberIds: [first, second],
+    })
+    expect(created.workspaceId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/)
+    expect(created.status).toBe('active')
+    expect(created.name).toBe('Research')
+    expect(created.instructions).toBe('Plan the study')
+    expect(created.members.map((member) => member.agentId)).toEqual([first, second])
+    expect(created.members.map((member) => member.displayName)).toEqual([
+      `test ${first.slice(0, 8)}`,
+      `test ${second.slice(0, 8)}`,
+    ])
+    const objectName = workspaceObjectName(created.workspaceId)
+    expect(await hasStorage(objectName)).toBe(true)
+
+    const listed = await exports.default.listWorkspaces()
+    expect(listed).toEqual([
+      {
+        workspaceId: created.workspaceId,
+        name: 'Research',
+        status: 'active',
+        members: created.members,
+        revision: 1,
+        lastMessageSeq: 0,
+        unreadCount: 0,
+        working: false,
+        createdAt: created.createdAt,
+        updatedAt: created.updatedAt,
+      },
+    ])
+    expect(await exports.default.listWorkspaces({ query: 'search' })).toHaveLength(1)
+    expect(await exports.default.listWorkspaces({ query: 'zebra' })).toHaveLength(0)
+    expect(await exports.default.listWorkspaces({ memberAgentId: second })).toHaveLength(1)
+
+    const updated = await exports.default.updateWorkspace(created.workspaceId, {
+      requestId: 'update-1',
+      name: 'Research Lab',
+      instructions: 'Plan and review',
+    })
+    expect(updated.name).toBe('Research Lab')
+    expect(updated.instructions).toBe('Plan and review')
+    expect(updated.updatedAt).toBeGreaterThan(created.updatedAt)
+
+    const members = await exports.default.changeWorkspaceMembers(created.workspaceId, {
+      requestId: 'members-1',
+      memberIds: [second],
+    })
+    expect(members.members.map((member) => member.agentId)).toEqual([second])
+    const directory = await findWorkspaceById(management, created.workspaceId)
+    expect(directory?.memberIds).toEqual([second])
+    expect(directory?.name).toBe('Research Lab')
+
+    const archived = await exports.default.archiveWorkspace(created.workspaceId, {
+      requestId: 'archive-1',
+    })
+    expect(archived.status).toBe('archived')
+    expect((await findWorkspaceById(management, created.workspaceId))?.status).toBe('archived')
+    expect(
+      (await exports.default.listWorkspaces({ status: 'archived' })).map((w) => w.workspaceId),
+    ).toEqual([created.workspaceId])
+    expect(await exports.default.listWorkspaces({ status: 'active' })).toEqual([])
+    expect((await exports.default.getWorkspace(created.workspaceId)).status).toBe('archived')
+    expect(
+      await rejection(
+        exports.default.updateWorkspace(created.workspaceId, { requestId: 'update-2', name: 'No' }),
+      ),
+    ).toMatch(/workspace_unavailable/)
+    expect(
+      await rejection(
+        exports.default.changeWorkspaceMembers(created.workspaceId, {
+          requestId: 'members-2',
+          memberIds: [first],
+        }),
+      ),
+    ).toMatch(/workspace_unavailable/)
+
+    const restored = await exports.default.restoreWorkspace(created.workspaceId, {
+      requestId: 'restore-1',
+    })
+    expect(restored.status).toBe('active')
+    expect((await findWorkspaceById(management, created.workspaceId))?.status).toBe('active')
+  })
+
+  it('replays create, edit and lifecycle requests without duplicating or reverting state', async () => {
+    await seedOnce()
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const request: CreateWorkspaceRequest = {
+      requestId: 'same-create',
+      name: 'Research',
+      memberIds: [first, second],
+    }
+    const created = await exports.default.createWorkspace(request)
+    const replayed = await exports.default.createWorkspace(request)
+    expect(replayed.workspaceId).toBe(created.workspaceId)
+    expect(await exports.default.listWorkspaces()).toHaveLength(1)
+    expect(
+      await rejection(exports.default.createWorkspace({ ...request, name: 'Different' })),
+    ).toMatch(/Request ID already used for a different workspace creation/)
+    expect(await exports.default.listWorkspaces()).toHaveLength(1)
+
+    await exports.default.updateWorkspace(created.workspaceId, {
+      requestId: 'update-a',
+      name: 'First name',
+    })
+    const latest = await exports.default.updateWorkspace(created.workspaceId, {
+      requestId: 'update-b',
+      name: 'Latest name',
+    })
+    expect(latest.name).toBe('Latest name')
+    const replayUpdate = await exports.default.updateWorkspace(created.workspaceId, {
+      requestId: 'update-a',
+      name: 'First name',
+    })
+    expect(replayUpdate.name).toBe('Latest name')
+    expect(
+      await rejection(
+        exports.default.updateWorkspace(created.workspaceId, {
+          requestId: 'update-a',
+          name: 'Mismatch',
+        }),
+      ),
+    ).toMatch(/Request ID already used for a different workspace edit/)
+
+    await exports.default.changeWorkspaceMembers(created.workspaceId, {
+      requestId: 'members-a',
+      memberIds: [first],
+    })
+    await exports.default.changeWorkspaceMembers(created.workspaceId, {
+      requestId: 'members-b',
+      memberIds: [second],
+    })
+    const replayMembers = await exports.default.changeWorkspaceMembers(created.workspaceId, {
+      requestId: 'members-a',
+      memberIds: [first],
+    })
+    expect(replayMembers.members.map((member) => member.agentId)).toEqual([second])
+
+    await exports.default.archiveWorkspace(created.workspaceId, { requestId: 'archive-old' })
+    await exports.default.restoreWorkspace(created.workspaceId, { requestId: 'restore-old' })
+    const replayArchive = await exports.default.archiveWorkspace(created.workspaceId, {
+      requestId: 'archive-old',
+    })
+    expect(replayArchive.status).toBe('active')
+    const replayRestore = await exports.default.restoreWorkspace(created.workspaceId, {
+      requestId: 'restore-old',
+    })
+    expect(replayRestore.status).toBe('active')
+    expect((await findWorkspaceById(management, created.workspaceId))?.status).toBe('active')
+
+    await exports.default.archiveWorkspace(created.workspaceId, { requestId: 'archive-new' })
+    const delayedRestore = await exports.default.restoreWorkspace(created.workspaceId, {
+      requestId: 'restore-old',
+    })
+    expect(delayedRestore.status).toBe('archived')
+    expect((await findWorkspaceById(management, created.workspaceId))?.status).toBe('archived')
+  })
+
+  it('rejects unknown workspace IDs before allocating object storage', async () => {
+    await seedOnce()
+    const unknown = uuidv7()
+    const name = workspaceObjectName(unknown)
+    expect(await rejection(exports.default.getWorkspace(unknown))).toMatch(/Unknown workspace/)
+    expect(
+      await rejection(exports.default.updateWorkspace(unknown, { requestId: 'u', name: 'N' })),
+    ).toMatch(/Unknown workspace/)
+    expect(
+      await rejection(
+        exports.default.changeWorkspaceMembers(unknown, { requestId: 'm', memberIds: [unknown] }),
+      ),
+    ).toMatch(/Unknown workspace/)
+    expect(await rejection(exports.default.archiveWorkspace(unknown, { requestId: 'a' }))).toMatch(
+      /Unknown workspace/,
+    )
+    expect(await rejection(exports.default.restoreWorkspace(unknown, { requestId: 'r' }))).toMatch(
+      /Unknown workspace/,
+    )
+    expect(await hasStorage(name)).toBe(false)
+    expect(await rejection(exports.default.getWorkspace('assistant'))).toMatch(
+      /workspaceId must be a lowercase UUID v7/,
+    )
+  })
+
+  it('rejects dedicated, unknown and inactive agent members without creating a workspace', async () => {
+    const { memoryAgentId } = await seedOnce()
+    const active = await newAgentId()
+    const inactive = await newAgentId()
+    await updateAgentStatus(management, { agentId: inactive, status: 'paused' })
+    const unknown = uuidv7()
+    for (const [memberIds, message] of [
+      [[memoryAgentId], /Unknown agent/],
+      [[unknown], /Unknown agent/],
+      [[inactive], /agent_unavailable/],
+    ] as const) {
+      expect(
+        await rejection(
+          exports.default.createWorkspace({
+            requestId: `create-${memberIds[0]}`,
+            name: 'Rejected',
+            memberIds: [...memberIds],
+          }),
+        ),
+      ).toMatch(message)
+    }
+    expect(await exports.default.listWorkspaces()).toEqual([])
+
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'create-active',
+      name: 'Active',
+      memberIds: [active],
+    })
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'members-replay',
+      memberIds: [active],
+    })
+    await updateAgentStatus(management, { agentId: active, status: 'provisioning' })
+    const replayedMembers = await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'members-replay',
+      memberIds: [active],
+    })
+    expect(replayedMembers.members.map((member) => member.agentId)).toEqual([active])
+    expect(
+      await rejection(
+        exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+          requestId: 'members-inactive',
+          memberIds: [active, inactive],
+        }),
+      ),
+    ).toMatch(/agent_unavailable/)
+    expect(
+      await rejection(
+        exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+          requestId: 'members-dedicated',
+          memberIds: [memoryAgentId],
+        }),
+      ),
+    ).toMatch(/Unknown agent/)
+    expect(
+      (await exports.default.getWorkspace(workspace.workspaceId)).members.map((m) => m.agentId),
+    ).toEqual([active])
+  })
+
+  it('changes other members while an existing member is paused', async () => {
+    await seedOnce()
+    const kept = await newAgentId()
+    const paused = await newAgentId()
+    const added = await newAgentId()
+    const { workspaceId } = await exports.default.createWorkspace({
+      requestId: 'paused-member-create',
+      name: 'Paused member',
+      memberIds: [kept, paused],
+    })
+    await updateAgentStatus(management, { agentId: paused, status: 'paused' })
+    const grown = await exports.default.changeWorkspaceMembers(workspaceId, {
+      requestId: 'paused-member-add',
+      memberIds: [kept, paused, added],
+    })
+    expect(grown.members.map((member) => member.agentId)).toEqual([kept, paused, added])
+    const shrunk = await exports.default.changeWorkspaceMembers(workspaceId, {
+      requestId: 'paused-member-remove-other',
+      memberIds: [paused, added],
+    })
+    expect(shrunk.members.map((member) => member.agentId)).toEqual([paused, added])
+    await exports.default.changeWorkspaceMembers(workspaceId, {
+      requestId: 'paused-member-remove',
+      memberIds: [added],
+    })
+    expect(
+      await rejection(
+        exports.default.changeWorkspaceMembers(workspaceId, {
+          requestId: 'paused-member-rejoin',
+          memberIds: [added, paused],
+        }),
+      ),
+    ).toMatch(/agent_unavailable/)
+  })
+
+  it('refuses a membership edit based on a stale member list', async () => {
+    await seedOnce()
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const third = await newAgentId()
+    const { workspaceId } = await exports.default.createWorkspace({
+      requestId: 'stale-members-create',
+      name: 'Stale members',
+      memberIds: [first],
+    })
+    const request = {
+      requestId: 'stale-members-first',
+      memberIds: [first, second],
+      expectedMemberIds: [first],
+    }
+    await exports.default.changeWorkspaceMembers(workspaceId, request)
+    expect(
+      await rejection(
+        exports.default.changeWorkspaceMembers(workspaceId, {
+          requestId: 'stale-members-second',
+          memberIds: [first, third],
+          expectedMemberIds: [first],
+        }),
+      ),
+    ).toMatch(/workspace_members_changed/)
+    const replayed = await exports.default.changeWorkspaceMembers(workspaceId, request)
+    expect(replayed.members.map((member) => member.agentId)).toEqual([first, second])
+    const reordered = await exports.default.changeWorkspaceMembers(workspaceId, {
+      requestId: 'stale-members-third',
+      memberIds: [first, second, third],
+      expectedMemberIds: [second, first],
+    })
+    expect(reordered.members.map((member) => member.agentId)).toEqual([first, second, third])
+  })
+
+  it('recovers a partial creation and repairs a stale directory projection', async () => {
+    await seedOnce()
+    const agentId = await newAgentId()
+    const request: CreateWorkspaceRequest = {
+      requestId: 'partial-create',
+      name: 'Partial',
+      instructions: 'Recover me',
+      memberIds: [agentId],
+    }
+    const workspaceId = uuidv7()
+    await insertWorkspaceDirectory(management, {
+      workspaceId,
+      objectName: workspaceObjectName(workspaceId),
+      name: request.name,
+      createRequestId: request.requestId,
+      createPayloadJson: stableArgsJson(request),
+      createdAt: Date.now(),
+    })
+    expect((await findWorkspaceById(management, workspaceId))?.status).toBe('creating')
+    const listed = await exports.default.listWorkspaces()
+    expect(listed.map((workspace) => workspace.workspaceId)).toEqual([workspaceId])
+    expect(listed[0]?.status).toBe('active')
+    expect((await findWorkspaceById(management, workspaceId))?.status).toBe('active')
+    const recovered = await exports.default.createWorkspace(request)
+    expect(recovered.workspaceId).toBe(workspaceId)
+    expect(recovered.status).toBe('active')
+    expect(recovered.instructions).toBe('Recover me')
+    expect((await findWorkspaceById(management, workspaceId))?.status).toBe('active')
+    expect(await hasStorage(workspaceObjectName(workspaceId))).toBe(true)
+
+    const updated = await exports.default.updateWorkspace(workspaceId, {
+      requestId: 'update-projection',
+      name: 'Current',
+      instructions: 'Authoritative',
+    })
+    const current = await findWorkspaceById(management, workspaceId)
+    if (current === undefined) throw new Error('Missing workspace')
+    await projectWorkspaceDirectory(management, {
+      workspaceId,
+      name: 'Stale',
+      instructions: 'Old',
+      status: 'archived',
+      revision: current.projectionRevision - 1,
+      memberIds: [],
+      createRequestId: current.createRequestId,
+      createPayloadJson: current.createPayloadJson,
+      createdAt: current.createdAt,
+      updatedAt: current.updatedAt,
+      archivedAt: Date.now(),
+      lastMessageSeq: 0,
+      readPosition: 0,
+      activeTurnCount: 0,
+    })
+    expect((await findWorkspaceById(management, workspaceId))?.name).toBe(updated.name)
+    await management
+      .prepare(
+        'UPDATE workspaces SET name = ?, status = ?, member_ids_json = ? WHERE workspace_id = ?',
+      )
+      .bind('Corrupt', 'archived', '[]', workspaceId)
+      .run()
+    const healed = await exports.default.getWorkspace(workspaceId)
+    expect(healed.name).toBe('Current')
+    expect(healed.instructions).toBe('Authoritative')
+    expect(healed.status).toBe('active')
+    expect(healed.members.map((member) => member.agentId)).toEqual([agentId])
+    const directory = await findWorkspaceById(management, workspaceId)
+    expect(directory?.name).toBe('Current')
+    expect(directory?.status).toBe('active')
+    expect(directory?.memberIds).toEqual([agentId])
+  })
+
+  it('re-projects a pending directory change when membership replay succeeds', async () => {
+    await seedOnce()
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const created = await exports.default.createWorkspace({
+      requestId: 'replay-projection-create',
+      name: 'Replay projection',
+      memberIds: [first],
+    })
+    const request = {
+      requestId: 'replay-projection-members',
+      memberIds: [second],
+    }
+    const updated = await exports.default.changeWorkspaceMembers(created.workspaceId, request)
+    expect(updated.members.map((member) => member.agentId)).toEqual([second])
+    const before = await findWorkspaceById(management, created.workspaceId)
+    if (before === undefined) throw new Error('Missing workspace directory row')
+    await management
+      .prepare(
+        'UPDATE workspaces SET member_ids_json = ?, projection_revision = ? WHERE workspace_id = ?',
+      )
+      .bind(JSON.stringify([first]), before.projectionRevision - 1, created.workspaceId)
+      .run()
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(created.workspaceId)),
+      async (_instance, state) => {
+        state.storage.sql.exec(
+          'UPDATE kodama_workspace SET projection_pending_revision = revision WHERE id = 1',
+        )
+      },
+    )
+    const replayed = await exports.default.changeWorkspaceMembers(created.workspaceId, request)
+    expect(replayed.members.map((member) => member.agentId)).toEqual([second])
+    const directory = await findWorkspaceById(management, created.workspaceId)
+    expect(directory?.memberIds).toEqual([second])
+  })
+
+  it('keeps listing workspaces when a projected member is missing', async () => {
+    await seedOnce()
+    const active = await newAgentId()
+    const created = await exports.default.createWorkspace({
+      requestId: 'missing-member-create',
+      name: 'Missing member',
+      memberIds: [active],
+    })
+    const missing = uuidv7()
+    await management
+      .prepare('UPDATE workspaces SET member_ids_json = ? WHERE workspace_id = ?')
+      .bind(JSON.stringify([active, missing]), created.workspaceId)
+      .run()
+    const listed = await exports.default.listWorkspaces()
+    expect(listed).toHaveLength(1)
+    expect(listed[0]?.members).toEqual([
+      expect.objectContaining({ agentId: active, status: 'active' }),
+      { agentId: missing, displayName: 'Deleted agent', status: 'deleted' },
+    ])
+  })
+
+  it('survives Durable Object eviction with persisted workspace state', async () => {
+    await seedOnce()
+    const agentId = await newAgentId()
+    const created = await exports.default.createWorkspace({
+      requestId: 'evict-create',
+      name: 'Persistent',
+      instructions: 'Keep this',
+      memberIds: [agentId],
+    })
+    const objectName = workspaceObjectName(created.workspaceId)
+    await exports.default.updateWorkspace(created.workspaceId, {
+      requestId: 'evict-update',
+      name: 'Still persistent',
+    })
+    await evictDurableObject(env.AGENTS.getByName(objectName))
+    const restored = await exports.default.getWorkspace(created.workspaceId)
+    expect(restored.name).toBe('Still persistent')
+    expect(restored.instructions).toBe('Keep this')
+    expect(restored.members.map((member) => member.agentId)).toEqual([agentId])
+  })
+})
+
+describe('workspace messages and turns RPC', () => {
+  beforeEach(async () => {
+    await management.prepare('DELETE FROM workspaces').run()
+  })
+
+  async function setup(members: 'single' | 'pair') {
+    await seedOnce()
+    const first = await newAgentId()
+    const second = members === 'pair' ? await newAgentId() : first
+    const memberIds = members === 'pair' ? [first, second] : [first]
+    const workspace = await exports.default.createWorkspace({
+      requestId: `create-${first}`,
+      name: 'Room',
+      memberIds,
+    })
+    return { first, second, workspace }
+  }
+
+  it('sends addressed messages with mentions and reply targets, and asks for a picker when unaddressed', async () => {
+    const { first, second, workspace } = await setup('pair')
+    const unaddressed = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'send-unaddressed',
+      content: 'Hello everyone',
+    })
+    expect(unaddressed.needsMemberSelection).toBe(true)
+    expect(unaddressed.turns).toEqual([])
+    expect(unaddressed.message).toMatchObject({
+      requestId: 'send-unaddressed',
+      actor: { kind: 'operator' },
+      content: 'Hello everyone',
+      mentions: [],
+    })
+    expect(unaddressed.message.seq).toBe(1)
+    expect(
+      await rejection(
+        exports.default.updateWorkspace(workspace.workspaceId, {
+          requestId: 'send-unaddressed',
+          name: 'No',
+        }),
+      ),
+    ).toMatch(/Request ID already used for a different workspace edit/)
+    await exports.default.updateWorkspace(workspace.workspaceId, {
+      requestId: 'update-shared',
+      instructions: 'Keep',
+    })
+    expect(
+      await rejection(
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: 'update-shared',
+          content: `Please check @${first}`,
+          mentions: [first],
+        }),
+      ),
+    ).toMatch(/Request ID already used for a different workspace edit/)
+
+    const addressed = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'send-addressed',
+      content: `Please check @${first}`,
+      mentions: [first],
+      replyToMessageId: unaddressed.message.messageId,
+    })
+    expect(addressed.needsMemberSelection).toBe(false)
+    expect(addressed.message).toMatchObject({
+      mentions: [first],
+      replyToMessageId: unaddressed.message.messageId,
+    })
+    expect(addressed.turns).toHaveLength(1)
+    expect(addressed.turns[0]).toMatchObject({
+      messageId: addressed.message.messageId,
+      agentId: first,
+      state: 'pending',
+      attempt: 1,
+    })
+
+    const quoted = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'send-quoted',
+      content: `@${second} is quoted, not a mention`,
+    })
+    expect(quoted.needsMemberSelection).toBe(true)
+    expect(quoted.turns).toEqual([])
+
+    expect(
+      await rejection(
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: 'send-invalid-reply',
+          content: 'Reply',
+          replyToMessageId: uuidv7(),
+        }),
+      ),
+    ).toMatch(/Unknown workspace message/)
+
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages.map((message) => message.seq)).toEqual([1, 2, 3])
+    expect(timeline.turns.map((turn) => turn.agentId)).toEqual([first])
+  })
+
+  it('auto-reserves the sole member for an unaddressed message', async () => {
+    const { first, workspace } = await setup('single')
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'send-single',
+      content: 'Please answer',
+    })
+    expect(sent.needsMemberSelection).toBe(false)
+    expect(sent.turns).toHaveLength(1)
+    expect(sent.turns[0]).toMatchObject({ agentId: first, state: 'pending' })
+  })
+  it('asks for a member when membership changes while the sole target is inferred', async () => {
+    await seedOnce()
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const created = await exports.default.createWorkspace({
+      requestId: 'send-inferred-race',
+      name: 'Inferred race',
+      memberIds: [first, second],
+    })
+    const stub = env.AGENTS.getByName(workspaceObjectName(created.workspaceId))
+    const sent = await runInDurableObject(stub, async (_instance, state) =>
+      sendWorkspaceMessage(await openLocalDb(state.storage), {
+        requestId: 'send-inferred-race-1',
+        messageId: uuidv7(),
+        payloadHash: '{}',
+        content: 'Hello',
+        mentions: [],
+        replyToMessageId: null,
+        targetAgentIds: [first],
+        inferredFromMemberIds: [first],
+        createdAt: Date.now(),
+      }),
+    )
+    expect(sent.turns).toEqual([])
+    expect(sent.needsMemberSelection).toBe(true)
+  })
+
+  it('auto-reserves the sole active member for an unaddressed message', async () => {
+    const { first, second, workspace } = await setup('pair')
+    await updateAgentStatus(management, { agentId: second, status: 'paused' })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'send-sole-active',
+      content: 'Please answer',
+    })
+    expect(sent.needsMemberSelection).toBe(false)
+    expect(sent.turns).toHaveLength(1)
+    expect(sent.turns[0]).toMatchObject({ agentId: first, state: 'pending' })
+  })
+
+  it('cancels a removed member turn permanently and keeps it cancelled after re-adding', async () => {
+    const { first, second, workspace } = await setup('pair')
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'send-remove-member',
+      content: 'Work',
+      mentions: [first],
+    })
+    const turnId = sent.turns[0]?.turnId
+    if (turnId === undefined) throw new Error('Missing turn')
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'remove-first',
+      memberIds: [second],
+    })
+    const removedTimeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(removedTimeline.turns.find((turn) => turn.turnId === turnId)?.state).toBe('cancelled')
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'readd-first',
+      memberIds: [first, second],
+    })
+    const readdedTimeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(readdedTimeline.turns.find((turn) => turn.turnId === turnId)?.state).toBe('cancelled')
+  })
+
+  it('deduplicates replayed and concurrent sends across tabs', async () => {
+    const { first, workspace } = await setup('pair')
+    const request = {
+      requestId: 'send-same',
+      content: 'Once',
+      mentions: [first],
+    }
+    const firstSend = await exports.default.sendWorkspaceMessage(workspace.workspaceId, request)
+    const replay = await exports.default.sendWorkspaceMessage(workspace.workspaceId, request)
+    expect(replay.message.messageId).toBe(firstSend.message.messageId)
+    expect(replay.message.seq).toBe(firstSend.message.seq)
+    expect(replay.turns.map((turn) => turn.turnId)).toEqual(
+      firstSend.turns.map((turn) => turn.turnId),
+    )
+
+    const concurrentRequest = {
+      requestId: 'send-concurrent',
+      content: 'Concurrent',
+      mentions: [first],
+    }
+    const [left, right] = await Promise.all([
+      exports.default.sendWorkspaceMessage(workspace.workspaceId, concurrentRequest),
+      exports.default.sendWorkspaceMessage(workspace.workspaceId, concurrentRequest),
+    ])
+    expect(left.message.messageId).toBe(right.message.messageId)
+    expect(left.turns.map((turn) => turn.turnId)).toEqual(right.turns.map((turn) => turn.turnId))
+
+    expect(
+      await rejection(
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          ...request,
+          content: 'Different',
+        }),
+      ),
+    ).toMatch(/Request ID already used for a different workspace message/)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages).toHaveLength(2)
+    expect(timeline.turns).toHaveLength(2)
+  })
+
+  it('rejects non-member, dedicated, unknown and inactive mentioned agents', async () => {
+    const { memoryAgentId } = await seedOnce()
+    const member = await newAgentId()
+    const nonMember = await newAgentId()
+    const inactive = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'create-validation',
+      name: 'Validation',
+      memberIds: [member, inactive],
+    })
+    await updateAgentStatus(management, { agentId: inactive, status: 'paused' })
+    for (const [agentId, pattern] of [
+      [nonMember, /workspace_member_unavailable/],
+      [memoryAgentId, /workspace_member_unavailable/],
+      [uuidv7(), /workspace_member_unavailable/],
+      [inactive, /agent_unavailable/],
+    ] as const) {
+      expect(
+        await rejection(
+          exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+            requestId: `send-${agentId}`,
+            content: 'Mention',
+            mentions: [agentId],
+          }),
+        ),
+      ).toMatch(pattern)
+    }
+  })
+
+  it('stops, retries, archives and restores turns without resurrecting cancelled attempts', async () => {
+    const { first, workspace } = await setup('pair')
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'send-turn',
+      content: 'Work',
+      mentions: [first],
+    })
+    const firstTurn = sent.turns[0]
+    if (firstTurn === undefined) throw new Error('Missing turn')
+
+    const stopped = await exports.default.stopWorkspace(workspace.workspaceId, {
+      turnId: firstTurn.turnId,
+    })
+    expect(stopped.stoppedTurnIds).toEqual([firstTurn.turnId])
+    expect(stopped.turns[0]?.state).toBe('cancelled')
+    const stoppedAgain = await exports.default.stopWorkspace(workspace.workspaceId, {
+      turnId: firstTurn.turnId,
+    })
+    expect(stoppedAgain.stoppedTurnIds).toEqual([])
+    expect(
+      await rejection(exports.default.stopWorkspace(workspace.workspaceId, { turnId: uuidv7() })),
+    ).toMatch(/Unknown workspace turn/)
+
+    const retried = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+      requestId: 'retry-1',
+      turnId: firstTurn.turnId,
+    })
+    expect(retried.turn).toMatchObject({
+      messageId: sent.message.messageId,
+      agentId: first,
+      state: 'pending',
+      attempt: 2,
+      retryOfTurnId: firstTurn.turnId,
+    })
+    const retriedReplay = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+      requestId: 'retry-1',
+      turnId: firstTurn.turnId,
+    })
+    expect(retriedReplay.turn.turnId).toBe(retried.turn.turnId)
+    expect(
+      await rejection(
+        exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+          requestId: 'retry-1',
+          turnId: retried.turn.turnId,
+        }),
+      ),
+    ).toMatch(/Request ID already used for a different workspace retry/)
+    expect(
+      await rejection(
+        exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+          requestId: 'retry-pending',
+          turnId: retried.turn.turnId,
+        }),
+      ),
+    ).toMatch(/turn_not_retryable/)
+    await exports.default.stopWorkspace(workspace.workspaceId, { turnId: retried.turn.turnId })
+    expect(
+      await rejection(
+        exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+          requestId: 'retry-old',
+          turnId: firstTurn.turnId,
+        }),
+      ),
+    ).toMatch(/not the latest attempt/)
+
+    const sent2 = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'send-turn-2',
+      content: 'Second',
+      mentions: [first],
+    })
+    const secondTurn = sent2.turns[0]
+    if (secondTurn === undefined) throw new Error('Missing second turn')
+    await exports.default.archiveWorkspace(workspace.workspaceId, { requestId: 'archive-turns' })
+    const archivedTimeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(archivedTimeline.turns.find((turn) => turn.turnId === secondTurn.turnId)?.state).toBe(
+      'cancelled',
+    )
+    expect(
+      await rejection(
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: 'send-archived',
+          content: 'No',
+          mentions: [first],
+        }),
+      ),
+    ).toMatch(/workspace_unavailable/)
+    expect(
+      await rejection(
+        exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+          requestId: 'retry-archived',
+          turnId: secondTurn.turnId,
+        }),
+      ),
+    ).toMatch(/workspace_unavailable/)
+
+    await exports.default.restoreWorkspace(workspace.workspaceId, { requestId: 'restore-turns' })
+    const restoredTimeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(restoredTimeline.turns.find((turn) => turn.turnId === secondTurn.turnId)?.state).toBe(
+      'cancelled',
+    )
+    const retriedAfterRestore = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+      requestId: 'retry-after-restore',
+      turnId: secondTurn.turnId,
+    })
+    expect(retriedAfterRestore.turn).toMatchObject({
+      state: 'pending',
+      attempt: 2,
+      retryOfTurnId: secondTurn.turnId,
+    })
+  })
+
+  it('stops all active turns and persists history, turns and read position across eviction', async () => {
+    const { first, workspace } = await setup('pair')
+    const firstMessage = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'send-all-1',
+      content: 'One',
+      mentions: [first],
+    })
+    const secondMessage = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'send-all-2',
+      content: 'Two',
+      mentions: [first],
+    })
+    const stopped = await exports.default.stopWorkspace(workspace.workspaceId, {})
+    expect(new Set(stopped.stoppedTurnIds)).toEqual(
+      new Set([firstMessage.turns[0]?.turnId, secondMessage.turns[0]?.turnId]),
+    )
+    await exports.default.markWorkspaceRead(workspace.workspaceId, { lastReadSeq: 999 })
+    const objectName = workspaceObjectName(workspace.workspaceId)
+    await evictDurableObject(env.AGENTS.getByName(objectName))
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages.map((message) => message.content)).toEqual(['One', 'Two'])
+    expect(timeline.turns.map((turn) => turn.state)).toEqual(['cancelled', 'cancelled'])
+    expect(timeline.readPosition).toBe(2)
+    const clamped = await exports.default.markWorkspaceRead(workspace.workspaceId, {
+      lastReadSeq: 1,
+    })
+    expect(clamped.lastReadSeq).toBe(2)
+  })
+
+  it('serves history when the directory is unreachable at startup and repairs it later', async () => {
+    const { workspace } = await setup('pair')
+    const stub = env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId))
+    await management
+      .prepare('UPDATE workspaces SET last_message_seq = 99 WHERE workspace_id = ?')
+      .bind(workspace.workspaceId)
+      .run()
+    await evictDurableObject(stub)
+    const failure = vi.spyOn(env.MANAGEMENT_DB, 'prepare').mockImplementation(() => {
+      throw new Error('D1 unavailable')
+    })
+    try {
+      const history = await stub.workspaceHistory({ limit: 10 })
+      expect(history.messages).toEqual([])
+      expect(failure).toHaveBeenCalled()
+    } finally {
+      failure.mockRestore()
+    }
+    expect(await runDurableObjectAlarm(stub)).toBe(true)
+    expect((await findWorkspaceById(management, workspace.workspaceId))?.lastMessageSeq).toBe(0)
+  })
+
+  it('returns only the turns stopped by a stop-all request', async () => {
+    const { first, workspace } = await setup('pair')
+    const firstSend = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'stop-all-only-1',
+      content: 'One',
+      mentions: [first],
+    })
+    const secondSend = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'stop-all-only-2',
+      content: 'Two',
+      mentions: [first],
+    })
+    const firstTurnId = firstSend.turns[0]?.turnId
+    const secondTurnId = secondSend.turns[0]?.turnId
+    if (firstTurnId === undefined || secondTurnId === undefined) throw new Error('Missing turns')
+    await exports.default.stopWorkspace(workspace.workspaceId, { turnId: firstTurnId })
+    const stopped = await exports.default.stopWorkspace(workspace.workspaceId, {})
+    expect(stopped.stoppedTurnIds).toEqual([secondTurnId])
+    expect(stopped.turns.map((turn) => turn.turnId)).toEqual([secondTurnId])
+  })
+
+  it('paginates history and returns turns for the page', async () => {
+    const { first, workspace } = await setup('pair')
+    for (const content of ['First', 'Second', 'Third']) {
+      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: `send-page-${content}`,
+        content,
+        mentions: [first],
+      })
+    }
+    const latest = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 2 })
+    expect(latest.messages.map((message) => message.content)).toEqual(['Second', 'Third'])
+    expect(latest.nextBefore).toBe(2)
+    expect(latest.turns).toHaveLength(2)
+    const older = await exports.default.workspaceTimeline(workspace.workspaceId, {
+      limit: 2,
+      before: 2,
+    })
+    expect(older.messages.map((message) => message.content)).toEqual(['First'])
+    expect(older.nextBefore).toBeUndefined()
+    expect(older.turns).toHaveLength(1)
+  })
+
+  it('streams lightweight summaries and selected detail with ordered workspace frames', async () => {
+    const { first, workspace } = await setup('pair')
+    const held = Promise.withResolvers<Response>()
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => await held.promise)
+    const summaryStream = await exports.default.subscribeWorkspace(workspace.workspaceId, {
+      detail: false,
+    })
+    const detailStream = await exports.default.subscribeWorkspace(workspace.workspaceId, {
+      detail: true,
+    })
+    const summary = streamReader(summaryStream)
+    const detail = streamReader(detailStream)
+    try {
+      expect(await summary.next()).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { name: 'Room' },
+      })
+      expect(await detail.next()).toMatchObject({
+        type: 'snapshot',
+        workspaceId: workspace.workspaceId,
+        workspace: { name: 'Room' },
+        messages: [],
+        turns: [],
+        readPosition: 0,
+      })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'subscribe-send',
+        content: 'Hello room',
+        mentions: [first],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      expect(await detail.next()).toMatchObject({
+        type: 'message',
+        workspaceId: workspace.workspaceId,
+        message: { seq: 1, content: 'Hello room', actor: { kind: 'operator' } },
+      })
+      expect(await detail.next()).toMatchObject({
+        type: 'turn',
+        workspaceId: workspace.workspaceId,
+        turn: { turnId: turn.turnId, state: 'pending' },
+      })
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId: turn.turnId })
+      const stopped = []
+      for (;;) {
+        const event = await detail.next()
+        stopped.push(event)
+        if (
+          event.type === 'turn' &&
+          event.turn.turnId === turn.turnId &&
+          event.turn.state === 'cancelled'
+        ) {
+          break
+        }
+      }
+      expect(
+        stopped
+          .filter((event) => event.type === 'turn')
+          .every(
+            (event) =>
+              event.type === 'turn' &&
+              (event.turn.state === 'running' || event.turn.state === 'cancelled'),
+          ),
+      ).toBe(true)
+      await exports.default.updateWorkspace(workspace.workspaceId, {
+        requestId: 'subscribe-rename',
+        name: 'Renamed Room',
+        instructions: 'Revised instructions',
+      })
+      for (;;) {
+        const event = await summary.next()
+        if (event.type === 'summary' && event.workspace.name === 'Renamed Room') {
+          expect(event.workspace).not.toHaveProperty('instructions')
+          break
+        }
+      }
+      for (;;) {
+        const event = await detail.next()
+        if (event.type === 'summary' && event.workspace.name === 'Renamed Room') {
+          expect(event.workspace.instructions).toBe('Revised instructions')
+          break
+        }
+      }
+      await exports.default.markWorkspaceRead(workspace.workspaceId, { lastReadSeq: 1 })
+      expect(await detail.next()).toMatchObject({
+        type: 'read',
+        workspaceId: workspace.workspaceId,
+        readPosition: 1,
+      })
+    } finally {
+      await detail.close()
+      await summary.close()
+      held.resolve(textResponse('Late reply'))
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('streams real reply text deltas without tool arguments or thinking', async () => {
+    const { first, workspace } = await setup('pair')
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) {
+        return toolCallResponse({ name: 'memory_search', arguments: { query: 'missing' } })
+      }
+      return textResponse('Final answer')
+    })
+    const detailStream = await exports.default.subscribeWorkspace(workspace.workspaceId, {
+      detail: true,
+    })
+    const detail = streamReader(detailStream)
+    try {
+      expect(await detail.next()).toMatchObject({ type: 'snapshot' })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'delta-send',
+        content: 'Stream a reply',
+        mentions: [first],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      const deltas: string[] = []
+      let completed = false
+      for (;;) {
+        const event = await detail.next()
+        if (event.type === 'turn_delta') deltas.push(event.delta)
+        if (
+          event.type === 'turn' &&
+          event.turn.turnId === turn.turnId &&
+          event.turn.state === 'completed'
+        ) {
+          completed = true
+          break
+        }
+      }
+      expect(completed).toBe(true)
+      expect(deltas.join('')).toBe('Final answer')
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.turns.find((item) => item.turnId === turn.turnId)).toMatchObject({
+        state: 'completed',
+      })
+      expect(
+        timeline.turns.find((item) => item.turnId === turn.turnId)?.partialText,
+      ).toBeUndefined()
+      expect(timeline.messages.find((message) => message.actor.kind === 'agent')).toMatchObject({
+        content: 'Final answer',
+      })
+    } finally {
+      await detail.close()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('replays partial text on reconnect and clears it when stopped', async () => {
+    const { first, workspace } = await setup('pair')
+    const held = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    const detailStream = await exports.default.subscribeWorkspace(workspace.workspaceId, {
+      detail: true,
+    })
+    const detail = streamReader(detailStream)
+    try {
+      expect(await detail.next()).toMatchObject({ type: 'snapshot' })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'partial-send',
+        content: 'Stream a reply',
+        mentions: [first],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'running')
+      const object = env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId))
+      await object.workspaceTurnDelta(turn.turnId, {
+        delta: 'Partial',
+        offset: 0,
+        text: 'Partial',
+      })
+      let sawDelta = false
+      for (;;) {
+        const event = await detail.next()
+        if (event.type === 'turn_delta' && event.delta === 'Partial') {
+          sawDelta = true
+          break
+        }
+      }
+      expect(sawDelta).toBe(true)
+      const partial = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(partial.turns.find((item) => item.turnId === turn.turnId)).toMatchObject({
+        state: 'running',
+        partialText: 'Partial',
+      })
+      const resumedStream = await exports.default.subscribeWorkspace(workspace.workspaceId, {
+        detail: true,
+      })
+      const resumed = streamReader(resumedStream)
+      try {
+        const snapshot = await resumed.next()
+        if (snapshot.type !== 'snapshot') throw new Error('Expected snapshot')
+        expect(snapshot.turns.find((item) => item.turnId === turn.turnId)).toMatchObject({
+          state: 'running',
+          partialText: 'Partial',
+        })
+      } finally {
+        await resumed.close()
+      }
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId: turn.turnId })
+      const stopped = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(stopped.turns.find((item) => item.turnId === turn.turnId)).toMatchObject({
+        state: 'cancelled',
+      })
+      expect(stopped.turns.find((item) => item.turnId === turn.turnId)?.partialText).toBeUndefined()
+    } finally {
+      await detail.close()
+      held.resolve(textResponse('Late answer'))
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('streams directory summaries for new rooms and send, stop and read updates', async () => {
+    const { first, workspace } = await setup('pair')
+    const held = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    const directoryStream = await exports.default.subscribeWorkspaceDirectory()
+    const directory = streamReader(directoryStream)
+    try {
+      expect(await directory.next()).toMatchObject({ type: 'list' })
+      const created = await exports.default.createWorkspace({
+        requestId: 'directory-create',
+        name: 'Second Room',
+        memberIds: [first],
+      })
+      expect(await nextSummaryFor(directory, created.workspaceId)).toMatchObject({
+        type: 'summary',
+        workspaceId: created.workspaceId,
+        workspace: {
+          name: 'Second Room',
+          revision: expect.any(Number),
+          lastMessageSeq: 0,
+          unreadCount: 0,
+          working: false,
+        },
+      })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'directory-send',
+        content: 'Update directory',
+        mentions: [first],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      const afterSend = await nextSummaryFor(directory, workspace.workspaceId)
+      expect(afterSend).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { lastMessageSeq: 1, unreadCount: 1, working: true },
+      })
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId: turn.turnId })
+      const afterStop = await nextSummaryFor(directory, workspace.workspaceId)
+      expect(afterStop).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { working: false },
+      })
+      await exports.default.markWorkspaceRead(workspace.workspaceId, { lastReadSeq: 1 })
+      const afterRead = await nextSummaryFor(directory, workspace.workspaceId)
+      expect(afterRead).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { unreadCount: 0, lastMessageSeq: 1 },
+      })
+      if (afterRead.type !== 'summary') throw new Error('Expected summary')
+      const latest = afterRead.workspace
+      const directoryObject = env.AGENTS.getByName(WORKSPACE_DIRECTORY_OBJECT_NAME)
+      await directoryObject.publishWorkspaceSummary({
+        ...latest,
+        name: 'Stale name',
+        revision: latest.revision - 1,
+      })
+      await directoryObject.publishWorkspaceSummary({
+        ...latest,
+        name: 'Fresh name',
+        revision: latest.revision + 1,
+      })
+      const fresh = await nextSummaryFor(directory, workspace.workspaceId)
+      expect(fresh).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { name: 'Fresh name' },
+      })
+      if (fresh.type !== 'summary') throw new Error('Expected summary')
+      const concurrentLatest = fresh.workspace
+      await Promise.all([
+        directoryObject.publishWorkspaceSummary({
+          ...concurrentLatest,
+          name: 'Concurrent high',
+          revision: concurrentLatest.revision + 2,
+        }),
+        directoryObject.publishWorkspaceSummary({
+          ...concurrentLatest,
+          name: 'Concurrent low',
+          revision: concurrentLatest.revision + 1,
+        }),
+      ])
+      let concurrent = await nextSummaryFor(directory, workspace.workspaceId)
+      while (concurrent.type === 'summary' && concurrent.workspace.name !== 'Concurrent high') {
+        concurrent = await nextSummaryFor(directory, workspace.workspaceId)
+      }
+      expect(concurrent).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { name: 'Concurrent high' },
+      })
+      await directoryObject.publishWorkspaceSummary({
+        ...concurrentLatest,
+        name: 'After concurrent',
+        revision: concurrentLatest.revision + 3,
+      })
+      expect(await nextSummaryFor(directory, workspace.workspaceId)).toMatchObject({
+        type: 'summary',
+        workspaceId: workspace.workspaceId,
+        workspace: { name: 'After concurrent' },
+      })
+    } finally {
+      await directory.close()
+      held.resolve(textResponse('Late reply'))
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('rejects unknown workspaces for message commands without allocating storage', async () => {
+    await seedOnce()
+    const unknown = uuidv7()
+    const name = workspaceObjectName(unknown)
+    expect(
+      await rejection(
+        exports.default.sendWorkspaceMessage(unknown, { requestId: 'send', content: 'Hi' }),
+      ),
+    ).toMatch(/Unknown workspace/)
+    expect(await rejection(exports.default.stopWorkspace(unknown))).toMatch(/Unknown workspace/)
+    expect(
+      await rejection(
+        exports.default.retryWorkspaceTurn(unknown, { requestId: 'retry', turnId: uuidv7() }),
+      ),
+    ).toMatch(/Unknown workspace/)
+    expect(await rejection(exports.default.workspaceTimeline(unknown))).toMatch(/Unknown workspace/)
+    expect(await rejection(exports.default.markWorkspaceRead(unknown, { lastReadSeq: 1 }))).toMatch(
+      /Unknown workspace/,
+    )
+    expect(await rejection(exports.default.subscribeWorkspace(unknown))).toMatch(
+      /Unknown workspace/,
+    )
+    expect(await hasStorage(name)).toBe(false)
+  })
+
+  it('publishes concurrent send and retry replays only once', async () => {
+    const { first, workspace } = await setup('pair')
+    const held = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    const detail = streamReader(
+      await exports.default.subscribeWorkspace(workspace.workspaceId, { detail: true }),
+    )
+    const frames: WorkspaceStreamEvent[] = []
+    const pump = (async () => {
+      try {
+        for (;;) frames.push(await detail.next())
+      } catch {
+        return
+      }
+    })()
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+    try {
+      await expect.poll(() => frames.length).toBeGreaterThan(0)
+      const request = { requestId: 'frame-send', content: 'Frame once', mentions: [first] }
+      const [left, right] = await Promise.all([
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, request),
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, request),
+      ])
+      expect(left.message.messageId).toBe(right.message.messageId)
+      await pause(250)
+      expect(frames.filter((frame) => frame.type === 'message')).toHaveLength(1)
+      const turn = left.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      expect(
+        frames.filter(
+          (frame) =>
+            frame.type === 'turn' &&
+            frame.turn.turnId === turn.turnId &&
+            frame.turn.state === 'pending',
+        ),
+      ).toHaveLength(1)
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId: turn.turnId })
+      await pause(150)
+      const beforeRetry = frames.length
+      const retryRequest = { requestId: 'frame-retry', turnId: turn.turnId }
+      const [retryLeft, retryRight] = await Promise.all([
+        exports.default.retryWorkspaceTurn(workspace.workspaceId, retryRequest),
+        exports.default.retryWorkspaceTurn(workspace.workspaceId, retryRequest),
+      ])
+      expect(retryLeft.turn.turnId).toBe(retryRight.turn.turnId)
+      await pause(250)
+      const retryFrames = frames.slice(beforeRetry)
+      expect(
+        retryFrames.filter(
+          (frame) =>
+            frame.type === 'turn' &&
+            frame.turn.turnId === retryLeft.turn.turnId &&
+            frame.turn.state === 'pending',
+        ),
+      ).toHaveLength(1)
+    } finally {
+      held.resolve(textResponse('Done'))
+      await detail.close()
+      await pump
+      vi.restoreAllMocks()
+    }
+  })
+})

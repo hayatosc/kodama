@@ -1,10 +1,11 @@
 <script lang="ts">
+  import Plus from '@lucide/svelte/icons/plus'
   import Search from '@lucide/svelte/icons/search'
   import Settings from '@lucide/svelte/icons/settings'
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { AgentCreateMenu, AgentMenu, type AgentMenuTarget } from '#features/manage-agent/index.js'
-  import { watch } from '#shared/lib/effects/index.js'
+  import { useMount, watch } from '#shared/lib/effects/index.js'
   import { searchKey } from '#shared/lib/search.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -12,11 +13,14 @@
   import {
     groupAgents,
     sortAgents,
+    sortWorkspaces,
     type SidebarGroup,
     type SidebarAgent,
     type SidebarView,
+    type SidebarWorkspace,
   } from '../model/sidebar.js'
   import SidebarAgentRow from './SidebarAgentRow.svelte'
+  import SidebarWorkspaceRow from './SidebarWorkspaceRow.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 
   let {
@@ -31,6 +35,11 @@
     onclose,
     summaries,
     onchanged,
+    workspaces = [],
+    currentWorkspaceId,
+    onselectworkspace,
+    oncreateworkspace,
+    ontoggleworkspacepin,
     mobile = false,
     now = new Date(),
     class: className,
@@ -46,6 +55,11 @@
     onclose?: () => void
     summaries?: readonly AgentSummary[]
     onchanged?: (agentId: string) => Promise<void>
+    workspaces?: readonly SidebarWorkspace[]
+    currentWorkspaceId?: string | undefined
+    onselectworkspace?: ((workspaceId: string) => void) | undefined
+    oncreateworkspace?: (() => void) | undefined
+    ontoggleworkspacepin?: ((workspaceId: string) => void) | undefined
     mobile?: boolean
     now?: Date
     class?: string
@@ -84,7 +98,9 @@
   function onarrow(event: KeyboardEvent): void {
     if (!searchOpen || event.isComposing) return
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-    const rows = Array.from(results?.querySelectorAll<HTMLElement>('[data-agent-id]') ?? [])
+    const rows = Array.from(
+      results?.querySelectorAll<HTMLElement>('[data-agent-id], [data-workspace-id]') ?? [],
+    )
     const at = rows.findIndex((row) => row === document.activeElement)
     if (at === -1 && document.activeElement !== searchInput) return
     event.preventDefault()
@@ -137,6 +153,9 @@
     return named.length ? named : rows.filter((agent) => searchKey(agent.latest).includes(needle))
   })
   const groups = $derived(groupAgents(visibleRows, searchOpen))
+  const visibleWorkspaces = $derived(
+    sortWorkspaces(workspaces).filter((workspace) => searchKey(workspace.name).includes(needle)),
+  )
 
   function rememberPosition(): void {
     if (!searchOpen && results) view.top = results.scrollTop
@@ -150,17 +169,36 @@
     },
   )
 
+  let pendingSelection: string | undefined
+
+  function cancelSelection(): void {
+    pendingSelection = undefined
+  }
+
+  useMount(() => cancelSelection)
+
+  function leaveSearch(): void {
+    cancelSelection()
+    query = ''
+    searchOpen = false
+  }
+
   function select(agentId: string): void {
-    if (searchOpen) {
-      query = ''
-      searchOpen = false
-    }
+    leaveSearch()
     onselect?.(agentId)
+  }
+
+  function selectWorkspace(workspaceId: string): void {
+    leaveSearch()
+    onselectworkspace?.(workspaceId)
   }
 
   function selectMatch(): void {
     const match = visibleRows[0]
-    if (needle && match) select(match.agentId)
+    const workspace = visibleWorkspaces[0]
+    if (!needle) return
+    if (match) select(match.agentId)
+    else if (workspace) selectWorkspace(workspace.workspaceId)
   }
 
   function losesNothing(agentId: string): boolean {
@@ -169,10 +207,9 @@
   }
 
   async function created(agent: AgentSummary, action: 'open' | 'refresh'): Promise<void> {
+    if (action === 'open') pendingSelection = agent.agentId
     await onchanged?.(agent.agentId)
-    if (action === 'open') {
-      select(agent.agentId)
-    }
+    if (action === 'open' && pendingSelection === agent.agentId) select(agent.agentId)
   }
 </script>
 
@@ -181,7 +218,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Arrow keys move between the links and buttons inside.) -->
 <nav
   onkeydown={onarrow}
-  aria-label="エージェント"
+  aria-label="エージェントとワークスペース"
   data-slot="sidebar"
   data-mobile={mobile || undefined}
   class={cn(
@@ -249,9 +286,9 @@
       variant="ghost"
       size="icon-sm"
       class="shrink-0 rounded-full text-muted-foreground hover:text-foreground pointer-coarse:size-11"
-      aria-label="エージェントを検索"
+      aria-label="検索"
       aria-keyshortcuts="Control+K Meta+K"
-      title="エージェントを検索（Ctrl / ⌘ + K）"
+      title="検索（Ctrl / ⌘ + K）"
       aria-expanded={searchOpen}
       onclick={() => void toggleSearch()}
     >
@@ -265,7 +302,7 @@
       <SearchInput
         bind:ref={searchInput}
         bind:value={query}
-        label="エージェントを検索"
+        label="検索"
         placeholder="名前・作業内容を検索"
         onenter={selectMatch}
         onescape={() => void closeSearch()}
@@ -305,12 +342,54 @@
         {/if}
       </section>
     {:else}
-      {#if !shownMain}
+      {#if !shownMain && !(needle && visibleWorkspaces.length)}
         <p role="status" class="px-3 py-4 text-center text-sm text-muted-foreground">
-          {needle ? '一致するエージェントはありません。' : '＋からエージェントを作成できます。'}
+          {needle
+            ? '一致するエージェントやワークスペースはありません。'
+            : '＋からエージェントを作成できます。'}
         </p>
       {/if}
     {/each}
+    {#if oncreateworkspace || workspaces.length}
+      {#if !searchOpen || visibleWorkspaces.length}
+        <section aria-label="ワークスペース" class="mt-3">
+          <div class="flex items-center gap-0.5 ps-3 pe-1 pb-1">
+            <h2 class="flex-1 text-xs font-normal text-muted-foreground">ワークスペース</h2>
+            {#if oncreateworkspace && !searchOpen}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="shrink-0 rounded-full text-muted-foreground hover:text-foreground pointer-coarse:size-11"
+                aria-label="ワークスペースを作成"
+                onclick={() => {
+                  cancelSelection()
+                  oncreateworkspace()
+                }}
+              >
+                <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
+              </Button>
+            {/if}
+          </div>
+          <ul class="flex flex-col gap-1">
+            {#each visibleWorkspaces as workspace, i (workspace.workspaceId)}
+              <li class="relative">
+                <SidebarWorkspaceRow
+                  {workspace}
+                  current={workspace.workspaceId === currentWorkspaceId}
+                  suggested={searchOpen && needle !== '' && i === 0 && !visibleRows.length}
+                  {now}
+                  linked={linkAgents}
+                  onselect={() => selectWorkspace(workspace.workspaceId)}
+                  onpin={
+                    ontoggleworkspacepin && (() => ontoggleworkspacepin(workspace.workspaceId))
+                  }
+                />
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    {/if}
   </div>
 
   {#if !mobile}
