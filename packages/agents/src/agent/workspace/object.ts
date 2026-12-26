@@ -288,8 +288,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         'workspace',
         workspaceId,
       )
-      const after = Math.max(state.enqueuedThrough, checkpoint)
-      for (const job of workspaceExtractionJobs(workspaceId, after, state.pendingThrough)) {
+      // Start from what was extracted, not from what was enqueued: a job may fail or stop early.
+      for (const job of workspaceExtractionJobs(workspaceId, checkpoint, state.pendingThrough)) {
         await this.env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue(job)
       }
       setWorkspaceExtractionEnqueued(db, workspaceId, state.pendingThrough)
@@ -905,6 +905,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     )
     return {
       workspaceId: state.workspaceId,
+      status: state.status,
       name: state.name,
       instructions: state.instructions,
       sharedSpaces,

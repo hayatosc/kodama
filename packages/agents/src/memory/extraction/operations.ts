@@ -3,6 +3,7 @@ import { jobOperationContext, requireMemoryJob } from './context.ts'
 import type { MemoryJobDeps, RunningJob } from './context.ts'
 import type { MemoryJob } from '../jobs.ts'
 import { memoryDb, parseScope } from '../store/db.ts'
+import type { MemoryRecord } from '../store/db.ts'
 import { isWorkspaceExtract } from '../jobs.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { findMemoryRecordById } from '../store/records.repository.ts'
@@ -43,6 +44,15 @@ export async function skillJobContext(deps: MemoryJobDeps, callId = '') {
     agentId: running.job.scope.slice('agent:'.length),
     context: await jobOperationContext(running, callId, deps.now?.() ?? Date.now()),
   }
+}
+
+// A member lesson learned in one room applies everywhere, so any room may correct it.
+// Records from the member's own conversations stay out of reach of room curation.
+function revisableFromWorkspace(old: MemoryRecord, workspaceId: string): boolean {
+  return (
+    old.sourceKind === 'workspace' &&
+    (old.sourceAgentId === workspaceId || old.scope.startsWith('agent:'))
+  )
 }
 
 export async function executeJobOperation(
@@ -86,7 +96,7 @@ export async function executeJobOperation(
       } else if (op.type === 'supersede') {
         const old = await findMemoryRecordById(db, op.oldId)
         if (old === undefined) throw new Error('Workspace curation supersede target is missing')
-        if (old.sourceKind !== 'workspace' || old.sourceAgentId !== job.sourceWorkspaceId) {
+        if (!revisableFromWorkspace(old, job.sourceWorkspaceId)) {
           throw new Error(
             'workspace_memory_scope_denied: supersede target belongs to another source',
           )
@@ -98,7 +108,7 @@ export async function executeJobOperation(
       } else {
         const old = await findMemoryRecordById(db, op.id)
         if (old === undefined) throw new Error('Workspace curation invalidate target is missing')
-        if (old.sourceKind !== 'workspace' || old.sourceAgentId !== job.sourceWorkspaceId) {
+        if (!revisableFromWorkspace(old, job.sourceWorkspaceId)) {
           throw new Error(
             'workspace_memory_scope_denied: invalidate target belongs to another source',
           )
@@ -115,17 +125,21 @@ export async function executeJobOperation(
         throw new Error('Workspace curation evidence is outside the read range')
       }
       const workspace = deps.env.AGENTS.getByName(workspaceObjectName(job.sourceWorkspaceId))
+      const evidence = await workspace.workspaceEvidenceMeta({
+        from: range.from,
+        to: range.to,
+      })
+      if (evidence === undefined) {
+        throw new Error(
+          `Cite exactly one operator message as sourceEntryFrom, not entries ${range.from}..${range.to}`,
+        )
+      }
       const allowed = await workspace.workspaceCurationAllowed({
         scope,
         from: range.from,
         to: range.to,
       })
       if (!allowed) throw new Error(`workspace_memory_scope_denied: ${scope}`)
-      const evidence = await workspace.workspaceEvidenceMeta({
-        from: range.from,
-        to: range.to,
-      })
-      if (evidence === undefined) throw new Error(`workspace_memory_scope_denied: ${scope}`)
       const sourceMeta = JSON.stringify({
         actorKind: evidence.actorKind,
         actorAgentId: evidence.actorAgentId,
@@ -135,13 +149,21 @@ export async function executeJobOperation(
         seq: evidence.seq,
         messageId: evidence.messageId,
       })
-      if (op.type === 'write') {
-        op.record.sourceMeta = sourceMeta
-      } else if (op.type === 'supersede') {
-        op.record.sourceMeta = sourceMeta
-      } else {
+      if (op.type === 'invalidate') {
         op.evidence.sourceMeta = sourceMeta
+        op.evidence.evidenceAt = evidence.createdAt
+      } else {
+        op.record.sourceMeta = sourceMeta
+        op.record.observedAt = evidence.createdAt
+        op.record.evidenceAt = evidence.createdAt
       }
+    }
+    if (op.type === 'checkpoint') {
+      const { status } = await deps.env.AGENTS.getByName(
+        workspaceObjectName(job.sourceWorkspaceId),
+      ).workspaceExtractionContext()
+      if (status !== 'active')
+        throw new Error('The workspace is archived; leave its entries unread')
     }
     return applyOperation(memoryDb(deps.env.MEMORY_DB), context, op)
   }

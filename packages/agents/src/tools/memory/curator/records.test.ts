@@ -1,6 +1,7 @@
 import { uuidv7 } from '../../../lib/uuid.ts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runInDurableObject } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
 import { jobId } from '../../../memory/jobs.ts'
 import { EXTRACTION_READ_KEY } from '../../../agent/local-db/memory.repository.ts'
 import {
@@ -220,6 +221,59 @@ describe('memory_invalidate', () => {
     expect((await record(id))?.status).toBe('active')
     expect(response).toContain('other_agent')
   })
+
+  it.each(['supersede', 'invalidate'] as const)(
+    'lets newer DM evidence %s a lesson learned in a workspace',
+    async (action) => {
+      const owner = await newAgentId()
+      const seed = (observedAt: number, content: string) =>
+        write({
+          scope: `agent:${owner}`,
+          kind: 'instruction',
+          content,
+          sourceKind: 'workspace',
+          sourceAgentId: uuidv7(),
+          sourceEntries: { from: 900, to: 900 },
+          observedAt,
+        })
+      const older = await seed(1, 'Write reports in Japanese.')
+      const newer = await seed(Date.now() + 60_000, 'Add a summary.')
+      mockModel({ usage: () => 5, memory: () => textResponse('Finished.') })
+      await say(owner, 'source', 'Write reports in English and drop the summary.')
+      const page = await env.AGENTS.getByName(owner).readEntries({ after: 0, limit: 1 })
+      const said = page.entries[0]?.id
+      if (said === undefined) throw new Error('Missing source entry')
+      const change = (id: string) =>
+        action === 'supersede'
+          ? {
+              name: 'memory_supersede',
+              arguments: {
+                oldId: id,
+                oldRevision: 1,
+                kind: 'instruction',
+                content: 'Write reports in English.',
+                sourceEntryFrom: said,
+              },
+            }
+          : {
+              name: 'memory_invalidate',
+              arguments: { id, revision: 1, reason: 'Changed', sourceEntryFrom: said },
+            }
+      const { outputs } = await runScriptedJob(job('extract', owner), [
+        { name: 'read_entries', arguments: {} },
+        change(newer),
+        change(older),
+      ])
+      expect(outputs[1]).toContain('stale:')
+      expect(outputs[2]).toContain('applied')
+      expect(await activeContents(owner)).toEqual(
+        action === 'supersede'
+          ? expect.arrayContaining(['Add a summary.', 'Write reports in English.'])
+          : ['Add a summary.'],
+      )
+      expect((await record(older))?.status).not.toBe('active')
+    },
+  )
 
   it('requires strictly newer evidence, not the same entry', async () => {
     const owner = uuidv7()

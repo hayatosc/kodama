@@ -3368,4 +3368,197 @@ describe('workspace memory curation', () => {
       vi.restoreAllMocks()
     }
   })
+
+  async function flushExtraction(workspaceId: string): Promise<void> {
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspaceId)),
+      async (instance, state) => {
+        const local = await openLocalDb(state.storage)
+        local.sql.exec('UPDATE kodama_workspace_extraction SET flush_after = 0')
+        await instance.alarm()
+      },
+    )
+    await runInDurableObject(env.AGENTS.getByName(MEMORY_AGENT_NAME), (_instance, state) =>
+      state.storage.put('kodama:alarm:jobs', Date.now() - 1),
+    )
+    await runDurableObjectAlarm(env.AGENTS.getByName(MEMORY_AGENT_NAME))
+  }
+
+  it('reads a range again after an extraction that finished nothing', async () => {
+    const member = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'curation-unfinished-create',
+      name: 'Unfinished Room',
+      memberIds: [member],
+    })
+    const starts: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
+      if (body.includes(`Job: extract, from workspace ${workspace.workspaceId}`)) {
+        starts.push(/entries after (\d+)/.exec(body)?.[1] ?? '')
+      }
+      return textResponse('Stopped early.')
+    })
+    try {
+      for (const index of [1, 2]) {
+        const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: `curation-unfinished-send-${index}`,
+          content: `Always use format ${index}.`,
+          mentions: [member],
+        })
+        await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+        await flushExtraction(workspace.workspaceId)
+        await expect.poll(() => starts.length, { timeout: 10_000 }).toBe(index)
+      }
+      expect(starts).toEqual(['0', '0'])
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('leaves the entries of an archived room for after it is restored', async () => {
+    const member = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'curation-archived-create',
+      name: 'Archived Room',
+      memberIds: [member],
+    })
+    const extraction = `Job: extract, from workspace ${workspace.workspaceId}`
+    let starts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
+      if (body.includes(extraction)) starts += 1
+      return textResponse('Extracted.')
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'curation-archived-send',
+        content: 'Always answer in Japanese.',
+        mentions: [member],
+      })
+      await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+      await exports.default.archiveWorkspace(workspace.workspaceId, {
+        requestId: 'curation-archived-archive',
+      })
+      const queued = await env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: workspace.workspaceId,
+        afterEntry: 0,
+        throughEntry: sent.message.seq,
+      })
+      await flushExtraction(workspace.workspaceId)
+      await expect
+        .poll(
+          async () =>
+            (await env.AGENTS.getByName(MEMORY_AGENT_NAME).jobStatus(queued.jobId))?.status,
+          { timeout: 10_000 },
+        )
+        .toBe('settled')
+      expect(starts).toBe(0)
+      expect(
+        await sourceExtractionCheckpoint(
+          memoryDb(env.MEMORY_DB),
+          'workspace',
+          workspace.workspaceId,
+        ),
+      ).toBe(0)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('corrects a member lesson from another room and explains a multi-message citation', async () => {
+    const member = await newAgentId()
+    const other = uuidv7()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'curation-cross-create',
+      name: 'Second Room',
+      memberIds: [member],
+    })
+    const seed = async (scope: 'agent' | 'workspace') => {
+      const written = await applyOperation(
+        memoryDb(env.MEMORY_DB),
+        { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now: 1 },
+        {
+          type: 'write',
+          record: {
+            scope: scope === 'agent' ? `agent:${member}` : `workspace:${other}`,
+            kind: 'instruction',
+            content: 'Write reports in Japanese.',
+            origin: 'extraction',
+            sourceKind: 'workspace',
+            sourceAgentId: other,
+            sourceEntries: { from: 90, to: 90 },
+            observedAt: 1,
+          },
+        },
+      )
+      if (written.status !== 'applied') throw new Error('seed write failed')
+      return written.recordId
+    }
+    const lesson = await seed('agent')
+    const roomRecord = await seed('workspace')
+    let seq = 0
+    let outputs: string[] = []
+    const replace = (oldId: string, from: number, to: number) =>
+      toolCallResponse({
+        name: 'memory_supersede',
+        arguments: {
+          oldId,
+          oldRevision: 1,
+          kind: 'instruction',
+          content: 'Write reports in English.',
+          sourceEntryFrom: from,
+          sourceEntryTo: to,
+        },
+      })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
+      if (!body.includes(`Job: extract, from workspace ${workspace.workspaceId}`)) {
+        return textResponse('')
+      }
+      outputs = toolOutputs(body)
+      switch (toolResults(body)) {
+        case 0:
+          return toolCallResponse({ name: 'read_entries', arguments: {} })
+        case 1:
+          return toolCallResponse({ name: 'memory_search', arguments: { query: 'reports' } })
+        case 2:
+          return replace(roomRecord, seq, seq)
+        case 3:
+          return replace(lesson, 1, seq)
+        case 4:
+          return replace(lesson, seq, seq)
+        default:
+          return textResponse('Extracted.')
+      }
+    })
+    try {
+      for (const index of [1, 2]) {
+        const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: `curation-cross-send-${index}`,
+          content: 'Write reports in English from now on.',
+          mentions: [member],
+        })
+        await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+        seq = sent.message.seq
+      }
+      await flushExtraction(workspace.workspaceId)
+      await expect.poll(() => outputs.length, { timeout: 10_000 }).toBe(5)
+      expect(outputs[1]).toContain(`id=${lesson}`)
+      expect(outputs[1]).not.toContain(roomRecord)
+      expect(outputs[2]).toContain('belongs to another source')
+      expect(outputs[3]).toContain('Cite exactly one operator message')
+      expect(outputs[4]).toContain('applied')
+      expect(await listActiveRecordContents(memoryDb(env.MEMORY_DB), `agent:${member}`)).toEqual([
+        'Write reports in English.',
+      ])
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
 })

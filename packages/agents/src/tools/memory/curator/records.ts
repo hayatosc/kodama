@@ -35,7 +35,7 @@ import { MIN_SOURCE_AGENTS } from '../../../memory/shared.service.ts'
 async function searchVisibility(
   deps: MemoryJobDeps,
   job: MemoryJob,
-): Promise<Pick<SearchOptions, 'scopes' | 'forAgent' | 'sourceKind' | 'sourceId'>> {
+): Promise<Pick<SearchOptions, 'scopes' | 'forAgent' | 'sourceKind'>> {
   if (job.kind === 'consolidate') {
     return { scopes: job.scope === 'shared:global' ? [job.scope] : [job.scope, 'shared:global'] }
   }
@@ -50,7 +50,7 @@ async function searchVisibility(
         .filter((member) => member.status === 'active')
         .map((member) => `agent:${member.agentId}` as const),
     ]
-    return { scopes, sourceKind: 'workspace', sourceId: id }
+    return { scopes, sourceKind: 'workspace' }
   }
   using config = await deps.env.AGENTS.getByName(job.sourceAgentId).getConfig()
   return {

@@ -57,6 +57,28 @@ function isStale(old: MemoryRecord, record: RecordEvidence): boolean {
   return newer === undefined || (old.sourceEntryTo !== null && newer <= old.sourceEntryTo)
 }
 
+function sameSource(old: MemoryRecord, evidence: RecordEvidence): boolean {
+  return (
+    old.sourceAgentId === evidence.sourceAgentId &&
+    (old.sourceKind ?? 'agent') === (evidence.sourceKind ?? 'agent')
+  )
+}
+
+// A lesson a room taught one agent may be corrected in that agent's own conversation or in
+// another room. Entry numbers are local to a source, so recency is compared by time.
+function correctsWorkspaceLesson(old: MemoryRecord, evidence: RecordEvidence): boolean {
+  return (
+    old.sourceKind === 'workspace' &&
+    old.scope.startsWith('agent:') &&
+    (evidence.sourceKind === 'workspace' || old.scope === `agent:${evidence.sourceAgentId}`)
+  )
+}
+
+function isOutdated(old: MemoryRecord, evidence: RecordEvidence): boolean {
+  if (sameSource(old, evidence)) return isStale(old, evidence)
+  return evidence.evidenceAt !== undefined && evidence.evidenceAt <= old.observedAt
+}
+
 function validateRecord(record: NewRecord): void {
   if (record.content.length === 0 || record.content.length > 2_000) {
     throw new TypeError('A record has 1–2000 characters')
@@ -162,11 +184,7 @@ export async function planSupersede(
   }
   if (old.scope !== op.record.scope) return conflict(db, context, op.oldId, 'other_scope')
   const reorganizes = op.record.origin === 'consolidation' || op.record.origin === 'shared'
-  if (
-    !reorganizes &&
-    (old.sourceAgentId !== op.record.sourceAgentId ||
-      (old.sourceKind ?? 'agent') !== (op.record.sourceKind ?? 'agent'))
-  ) {
+  if (!reorganizes && !sameSource(old, op.record) && !correctsWorkspaceLesson(old, op.record)) {
     return conflict(db, context, op.oldId, 'other_agent')
   }
   const preserved: NewRecord = reorganizes
@@ -189,7 +207,7 @@ export async function planSupersede(
           },
         }
       : preserved
-  if (!reorganizes && isStale(old, record)) {
+  if (!reorganizes && isOutdated(old, record)) {
     const result: OperationResult = { status: 'stale' }
     return {
       result,
@@ -257,10 +275,14 @@ export async function planInvalidate(
     return conflict(db, context, op.id, 'target_changed')
   }
   if (old.scope !== op.evidence.scope) return conflict(db, context, op.id, 'other_scope')
-  if (op.evidence.origin !== 'consolidation' && old.sourceAgentId !== op.evidence.sourceAgentId) {
+  if (
+    op.evidence.origin !== 'consolidation' &&
+    !sameSource(old, op.evidence) &&
+    !correctsWorkspaceLesson(old, op.evidence)
+  ) {
     return conflict(db, context, op.id, 'other_agent')
   }
-  if (op.evidence.origin !== 'consolidation' && isStale(old, op.evidence)) {
+  if (op.evidence.origin !== 'consolidation' && isOutdated(old, op.evidence)) {
     const result: OperationResult = { status: 'stale' }
     return {
       result,

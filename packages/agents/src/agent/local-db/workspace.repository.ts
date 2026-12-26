@@ -1368,6 +1368,7 @@ export function workspaceEvidenceMeta(
     mentions,
     everyone: row.everyone !== 0,
     replyToMessageId: row.replyToMessageId,
+    createdAt: row.createdAt,
   }
 }
 
