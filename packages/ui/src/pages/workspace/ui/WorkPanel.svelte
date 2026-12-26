@@ -1220,6 +1220,7 @@
               startScheduledAt = Date.now() + startFirstOffsetMinutes * 60_000
             }
             if (!startRecurring) startScheduledAt = undefined
+            error = undefined
             confirmStart = true
           }}
         >
