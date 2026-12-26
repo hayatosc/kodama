@@ -559,6 +559,7 @@ function naturalHandoffEmission(
         requestText: '候補の部屋への比較依頼',
         summary: '候補の部屋への送信確認',
         workspaceIds: `${state.handoffWorkspaceId},${state.handoffSecondWorkspaceId}`,
+        selectedWorkspaceId: state.handoffWorkspaceId,
       },
     }
   }
