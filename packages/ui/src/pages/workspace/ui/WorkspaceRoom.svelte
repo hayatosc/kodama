@@ -11,6 +11,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
+  import { isHttpError } from '@sveltejs/kit'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
@@ -22,6 +23,8 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
+  import * as Field from '#shared/ui/field/index.js'
+  import { Input } from '#shared/ui/input/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -38,7 +41,13 @@
     updateWorkspace,
     workspaceMemories,
   } from '../api/workspace.remote.js'
-  import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
+  import {
+    memberActive,
+    recipientProblem,
+    repeatsPendingSend,
+    singleMemberReplacementNeeded,
+    type PendingSend,
+  } from '../model/member-selection.js'
   import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
@@ -361,6 +370,7 @@
   const everyone = $derived(everyoneEpoch === room.membershipEpoch && activeMembers.length > 1)
   let detailsOpen = $state(false)
   let editOpen = $state(false)
+  let editBase = $state.raw({ name: '', instructions: '' })
   let editName = $state('')
   let editInstructions = $state('')
   let saving = $state(false)
@@ -559,60 +569,50 @@
     )
   }
 
-  function requestIdFor(
-    content: string,
-    mentions: string[],
-    replyToMessageId: string | undefined,
-    everyone: boolean,
-  ): string {
-    const pending = room.pendingSend(workspaceId)
-    if (
-      pending !== undefined &&
-      pending.content === content &&
-      (pending.everyone ?? false) === everyone &&
-      pending.replyToMessageId === replyToMessageId &&
-      pending.mentions.length === mentions.length &&
-      pending.mentions.every((id, index) => id === mentions[index])
-    ) {
-      return pending.requestId
-    }
-    const requestId = crypto.randomUUID()
-    room.setPendingSend(workspaceId, {
-      requestId,
-      content,
-      mentions,
-      everyone,
-      ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
-    })
-    return requestId
-  }
-
   async function send(forcedMention?: string): Promise<void> {
     const id = workspaceId
     if (sending || archived || room.workspaceId !== id) return
     const content = draft.trim()
     if (content.length === 0) return
-    const replyTarget = room.replyTarget(id)
     const draftBefore = room.draft(id)
     const everyoneBefore = everyoneEpoch
-    const replyBefore = replyTarget
-    const sendEveryone = everyone && replyTarget === undefined
-    if (forcedMention !== undefined && !sendEveryone) room.setMentions(id, [forcedMention])
+    const replyBefore = room.replyTarget(id)
+    const sendEveryone = everyone && replyBefore === undefined
+    const picked = sendEveryone ? undefined : forcedMention
     const mentionsBefore = room.mentions(id)
-    const mentions = sendEveryone
+    const lostRecipients = sendEveryone ? [] : room.lostRecipients(id)
+    const selection = sendEveryone
       ? []
-      : forcedMention === undefined
-        ? mentionsBefore
-        : [forcedMention]
-    const replyToMessageId = replyTarget?.messageId
-    const routeEpoch = room.snapshotEpoch
+      : [...(mentionsBefore.length > 0 ? mentionsBefore : lostRecipients)]
+    const mentions = sendEveryone ? [] : picked === undefined ? [...mentionsBefore] : [picked]
+    const replyToMessageId = replyBefore?.messageId
+    const replyAgentId = replyBefore?.actor.kind === 'agent' ? replyBefore.actor.agentId : undefined
+    const choiceRequired = lostRecipients.length > 0
+    const composer = { draftBefore, mentionsBefore, everyoneBefore }
+    const pending = room.pendingSend(id)
+    // Opening a room again starts a new visit, in which the kept draft may already be sent.
+    const visit = room.selection
     const membershipBefore = room.membershipEpoch
     const pendingQueues = room.participationSaves(id)
-    const needsRegistry = sendEveryone || mentions.length > 0 || replyTarget?.actor.kind === 'agent'
+    const needsRegistry =
+      sendEveryone || mentions.length > 0 || replyAgentId !== undefined || choiceRequired
     sending = true
     try {
+      if (
+        pending !== undefined &&
+        repeatsPendingSend(pending, {
+          content,
+          everyone: sendEveryone,
+          selection,
+          picked,
+          replyToMessageId,
+        })
+      ) {
+        await deliver(id, pending, composer)
+        return
+      }
       if (!needsRegistry) await Promise.allSettled(pendingQueues)
-      if (room.workspaceId !== id) return
+      if (room.selection !== visit) return
       if (needsRegistry) {
         let latestAgents: readonly AgentSummary[]
         try {
@@ -625,7 +625,7 @@
           })
           return
         }
-        if (room.workspaceId !== id) return
+        if (room.selection !== visit) return
         if (sendEveryone && room.membershipEpoch !== membershipBefore) {
           everyoneEpoch = null
           toast('メッセージを送信できません', {
@@ -635,42 +635,59 @@
           })
           return
         }
-        const currentMembers = room.workspace?.members ?? []
-        if (
-          !currentMembers.some((member) =>
-            memberActive(member.agentId, latestAgents, currentMembers),
-          )
-        ) {
-          toast('メッセージを送信できません', {
-            description:
-              '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
-            variant: 'destructive',
-          })
+        const problem = recipientProblem(
+          mentions,
+          replyAgentId,
+          latestAgents,
+          room.workspace?.members ?? [],
+          choiceRequired,
+        )
+        if (problem === 'picker') {
+          pickerOpen = true
           return
         }
-        if (mentions.some((agentId) => !memberActive(agentId, latestAgents, currentMembers))) {
+        if (problem !== undefined) {
           toast('メッセージを送信できません', {
             description:
-              '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。',
-            variant: 'destructive',
-          })
-          return
-        }
-        if (
-          mentions.length === 0 &&
-          replyTarget?.actor.kind === 'agent' &&
-          !memberActive(replyTarget.actor.agentId, latestAgents, currentMembers)
-        ) {
-          toast('メッセージを送信できません', {
-            description:
-              '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。',
+              problem === 'mention'
+                ? '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。'
+                : problem === 'reply'
+                  ? '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。'
+                  : '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
             variant: 'destructive',
           })
           return
         }
       }
-      const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
-      pickerOpen = false
+      const request: PendingSend = {
+        requestId: crypto.randomUUID(),
+        content,
+        mentions,
+        everyone: sendEveryone,
+        selection,
+        ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
+      }
+      room.setPendingSend(id, request)
+      await deliver(id, request, composer)
+    } finally {
+      sending = false
+    }
+  }
+
+  async function deliver(
+    id: string,
+    request: PendingSend,
+    composer: {
+      draftBefore: string
+      mentionsBefore: readonly string[]
+      everyoneBefore: number | null
+    },
+  ): Promise<void> {
+    const { requestId, content, mentions, everyone: sendEveryone, replyToMessageId } = request
+    const { draftBefore, mentionsBefore, everyoneBefore } = composer
+    const routeEpoch = room.snapshotEpoch
+    pickerOpen = false
+    try {
       const result = await sendWorkspaceMessage({
         workspaceId: id,
         requestId,
@@ -713,10 +730,13 @@
       ) {
         room.setMentions(id, [])
       }
-      if (room.replyTarget(id)?.messageId === replyBefore?.messageId) {
+      if (room.replyTarget(id)?.messageId === replyToMessageId) {
         room.setReplyTarget(id, undefined)
       }
     } catch (error) {
+      // The service looks up the request before it checks anything else, so a refusal means the
+      // message was never saved and the next attempt may choose recipients again.
+      if (isHttpError(error, 400)) room.clearPendingSend(id, requestId)
       if (reasonOf(error).includes('workspace_member_selection_required')) {
         pickerOpen = true
         return
@@ -725,8 +745,6 @@
         description: formatFailureReason(error),
         variant: 'destructive',
       })
-    } finally {
-      sending = false
     }
   }
 
@@ -802,21 +820,30 @@
 
   function openEdit(): void {
     if (workspace === undefined) return
-    editName = workspace.name
-    editInstructions = workspace.instructions
+    editBase = { name: workspace.name, instructions: workspace.instructions }
+    editName = editBase.name
+    editInstructions = editBase.instructions
     editOpen = true
   }
 
   async function saveEdit(): Promise<void> {
     const id = workspaceId
     if (workspace === undefined || saving) return
+    // Send only what was edited here, so an edit made elsewhere to the other field is kept.
+    const change = {
+      ...(editName.trim() === editBase.name ? {} : { name: editName }),
+      ...(editInstructions === editBase.instructions ? {} : { instructions: editInstructions }),
+    }
+    if (Object.keys(change).length === 0) {
+      editOpen = false
+      return
+    }
     saving = true
     try {
       const updated = await updateWorkspace({
         workspaceId: id,
         requestId: crypto.randomUUID(),
-        name: editName,
-        instructions: editInstructions,
+        ...change,
       })
       room.setWorkspace(updated)
       if (room.workspaceId === id) editOpen = false
@@ -865,6 +892,7 @@
         workspaceId: id,
         requestId: crypto.randomUUID(),
         memberIds,
+        expectedMemberIds: workspace.members.map((member) => member.agentId),
       })
       room.setWorkspace(updated)
       onupdated?.()
@@ -1012,15 +1040,17 @@
         <div class="flex items-center justify-between gap-2">
           <h2 class="text-xs font-normal text-muted-foreground">Workspace</h2>
           <div class="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="rounded-full text-muted-foreground"
-              aria-label="Workspace を編集"
-              onclick={openEdit}
-            >
-              <Pencil class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-            </Button>
+            {#if !archived}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="rounded-full text-muted-foreground"
+                aria-label="Workspace を編集"
+                onclick={openEdit}
+              >
+                <Pencil class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+              </Button>
+            {/if}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -1760,19 +1790,14 @@
         void saveEdit()
       }}
     >
-      <label class="flex flex-col gap-1.5 text-sm font-semibold">
-        名前
-        <input
-          class="h-9 rounded-lg border bg-background px-3 text-sm"
-          bind:value={editName}
-          maxlength={100}
-          required
-        />
-      </label>
-      <label class="flex flex-col gap-1.5 text-sm font-semibold">
-        指示（任意）
+      <Field.Root>
+        <Field.Label>名前</Field.Label>
+        <Input bind:value={editName} maxlength={100} required />
+      </Field.Root>
+      <Field.Root>
+        <Field.Label>指示（任意）</Field.Label>
         <Textarea bind:value={editInstructions} rows={5} maxlength={8000} class="min-h-24" />
-      </label>
+      </Field.Root>
       <Dialog.Footer>
         <Dialog.Close variant="secondary">キャンセル</Dialog.Close>
         <Button type="submit" disabled={saving || editName.trim().length === 0}>保存</Button>

@@ -8,6 +8,7 @@ import {
   invalidateMemoryRecordStatement,
   supersedeMemoryRecordStatement,
   updateMemoryRecordImportanceStatement,
+  updateMemoryOverrideTargetStatement,
   updateMemoryRecordOperatorStatement,
 } from './records.repository.ts'
 import type { NewRecord, Operation, RecordEvidence } from './records.service.ts'
@@ -340,6 +341,16 @@ export async function planSupersede(
     ...insertRecord(db, context, id, replacement),
     recordLedger(db, context, 'supersede', id, { replaces: op.oldId }),
   ]
+  if (record.operatorEdit === true && record.scope.startsWith('shared:')) {
+    // An agent's own record that replaces this shared one keeps replacing the corrected text.
+    statements.push(
+      updateMemoryOverrideTargetStatement(db, {
+        oldId: op.oldId,
+        newId: id,
+        updatedAt: context.now,
+      }),
+    )
+  }
   if (affectsAlwaysLoaded(replacement) || affectsAlwaysLoaded(old)) {
     statements.push(bumpScope(db, context, record.scope))
   }

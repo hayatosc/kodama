@@ -605,6 +605,65 @@ test.describe.serial('Workspace acceptance', () => {
     }
   })
 
+  test('does not revive a waiting send after the room was reopened', async () => {
+    test.setTimeout(180_000)
+    const openRoom = async (name: string) => {
+      await page
+        .getByRole('link', { name: new RegExp(name) })
+        .first()
+        .click()
+      await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({ timeout: 60_000 })
+    }
+    const reviewerStyle = page.getByRole('complementary').getByLabel('reviewer の参加スタイル')
+    const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
+    const sent = page
+      .locator('[data-slot="message"][data-role="user"]')
+      .filter({ hasText: '開き直した後の送信です。' })
+    const gate = Promise.withResolvers<void>()
+    let requested = 0
+    let saved = 0
+    let sends = 0
+    const onResponse = (response: { url(): string }) => {
+      if (response.url().includes('/setWorkspaceMemberParticipation')) saved += 1
+    }
+    const onRequest = (request: { url(): string }) => {
+      if (request.url().includes('/sendWorkspaceMessage')) sends += 1
+    }
+    page.on('response', onResponse)
+    page.on('request', onRequest)
+    await page.route(/setWorkspaceMemberParticipation/, async (route) => {
+      requested += 1
+      await gate.promise
+      await route.continue()
+    })
+    try {
+      await openRoom(workspaceName)
+      await reviewerStyle.selectOption('quiet')
+      await expect.poll(() => requested, { timeout: 15_000 }).toBe(1)
+      await composer.fill('開き直した後の送信です。')
+      await page.getByRole('button', { name: '送信' }).click()
+      await openRoom(secondWorkspaceName)
+      await openRoom(workspaceName)
+      await expect(composer).toHaveValue('開き直した後の送信です。')
+      await page.getByRole('button', { name: 'research', exact: true }).click()
+      await page.getByRole('button', { name: '送信' }).click()
+      await expect(sent).toHaveCount(1, { timeout: 60_000 })
+      gate.resolve()
+      await expect.poll(() => saved, { timeout: 15_000 }).toBe(1)
+      await waitIdle(page)
+      expect(sends).toBe(1)
+      await page.reload()
+      await expect(sent).toHaveCount(1, { timeout: 60_000 })
+      await reviewerStyle.selectOption('normal')
+      await expect.poll(() => saved, { timeout: 15_000 }).toBe(2)
+    } finally {
+      gate.resolve()
+      page.off('response', onResponse)
+      page.off('request', onRequest)
+      await page.unroute(/setWorkspaceMemberParticipation/).catch(() => {})
+    }
+  })
+
   test('archives and restores the room without touching the DM', async () => {
     test.setTimeout(300_000)
     await page

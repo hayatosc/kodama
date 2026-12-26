@@ -120,16 +120,11 @@ const AFFIRMATION =
 const TRAILING_QUESTION = /[?？](?:["'”」』）)*_\s]*)$/u
 
 // A short affirmation answers the agent whose question is the latest message in the room.
-function affirmedQuestion(
-  db: LocalDb,
-  content: string,
-): { messageId: string; agentId: string } | undefined {
+function affirmedAgentId(db: LocalDb, content: string): string | undefined {
   if (!AFFIRMATION.test(content.trim())) return undefined
   const latest = readWorkspaceHistory(db, { limit: 1 }).messages[0]
   if (latest?.actorKind !== 'agent' || !TRAILING_QUESTION.test(latest.content)) return undefined
-  return latest.actorAgentId === null
-    ? undefined
-    : { messageId: latest.messageId, agentId: latest.actorAgentId }
+  return latest.actorAgentId ?? undefined
 }
 
 function descriptionFromSettings(json: string): string {
@@ -193,6 +188,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   readonly #subscribers = new Set<WorkspaceSubscriber>()
   #projection: Promise<void> = Promise.resolve()
   #extractionFlush: Promise<void> = Promise.resolve()
+  /** The directory row could not be compared or repaired at startup, so the alarm projects again. */
+  #directoryUnchecked = false
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
@@ -207,24 +204,25 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       const pending = activeWorkspaceTurns(db).some((turn) => turn.state === 'pending')
       const selecting =
         selectingWorkspaceRoutes(db).length > 0 || planningWorkspaceRoutes(db).length > 0
-      const row = await findWorkspaceById(managementDb(this.env.MANAGEMENT_DB), state.workspaceId)
-      const staleProjection =
-        row !== undefined &&
-        (row.lastMessageSeq !== state.lastMessageSeq ||
-          row.readPosition !== state.readPosition ||
-          row.activeTurnCount !== state.activeTurnCount ||
-          row.projectionRevision < state.revision)
-      if (
-        recovered.length > 0 ||
-        cancelledOptional.length > 0 ||
-        workspaceProjectionPendingRevision(db) > 0 ||
-        staleProjection
-      ) {
-        try {
+      try {
+        const row = await findWorkspaceById(managementDb(this.env.MANAGEMENT_DB), state.workspaceId)
+        const staleProjection =
+          row !== undefined &&
+          (row.lastMessageSeq !== state.lastMessageSeq ||
+            row.readPosition !== state.readPosition ||
+            row.activeTurnCount !== state.activeTurnCount ||
+            row.projectionRevision < state.revision)
+        if (
+          recovered.length > 0 ||
+          cancelledOptional.length > 0 ||
+          workspaceProjectionPendingRevision(db) > 0 ||
+          staleProjection
+        ) {
           await this.#project(workspaceSnapshot(db))
-        } catch {
-          await this.#scheduleRetry(Date.now() + PROJECTION_RETRY_MS)
         }
+      } catch {
+        this.#directoryUnchecked = true
+        await this.#scheduleRetry(Date.now() + PROJECTION_RETRY_MS)
       }
       await this.#scheduleExtraction(state.workspaceId)
       if (pending || selecting) await this.ctx.storage.setAlarm(Date.now())
@@ -241,10 +239,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     )
   }
 
-  #publish(event: WorkspaceStreamEvent, options: { detailOnly?: boolean } = {}): void {
+  #publish(event: WorkspaceStreamEvent, options: { audience: 'detail' | 'summary' }): void {
     const encoded = new TextEncoder().encode(encodeWorkspaceEvent(event))
     for (const subscriber of this.#subscribers) {
-      if (options.detailOnly === true && !subscriber.detail) continue
+      if (subscriber.detail !== (options.audience === 'detail')) continue
       try {
         subscriber.controller.enqueue(encoded)
       } catch {
@@ -256,12 +254,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   #publishTurn(workspaceId: string, turn: WorkspaceTurnRecord): void {
     this.#publish(
       { type: 'turn', workspaceId, turn: workspaceTurnViewOf(turn) },
-      { detailOnly: true },
+      { audience: 'detail' },
     )
   }
 
   #publishRoute(workspaceId: string, messageId: string, active: boolean): void {
-    this.#publish({ type: 'route', workspaceId, messageId, active }, { detailOnly: true })
+    this.#publish({ type: 'route', workspaceId, messageId, active }, { audience: 'detail' })
   }
 
   async #scheduleExtraction(workspaceId: string): Promise<void> {
@@ -289,6 +287,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       return
     }
     try {
+      // Nothing could be saved, so the entries stay unread until a member allows extraction.
+      if (!(await this.workspaceExtractionContext()).extracts) return
       const checkpoint = await sourceExtractionCheckpoint(
         memoryDb(this.env.MEMORY_DB),
         'workspace',
@@ -534,7 +534,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
             workspaceId: state.workspaceId,
             message: workspaceMessageViewOf(completed.message),
           },
-          { detailOnly: true },
+          { audience: 'detail' },
         )
         this.#publishTurn(state.workspaceId, completed.turn)
         await this.#project(workspaceSnapshot(db))
@@ -793,11 +793,23 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       const latest = workspaceSnapshot(await this.#local)
       if (latest.revision > state.revision) return
       const summary = workspaceSummaryOf(state, agents)
-      this.#publish({ type: 'summary', workspaceId: state.workspaceId, workspace: summary })
+      this.#publish(
+        { type: 'summary', workspaceId: state.workspaceId, workspace: summary },
+        { audience: 'summary' },
+      )
+      this.#publish(
+        {
+          type: 'summary',
+          workspaceId: state.workspaceId,
+          workspace: workspaceViewOf(state, agents),
+        },
+        { audience: 'detail' },
+      )
       await this.env.AGENTS.getByName(WORKSPACE_DIRECTORY_OBJECT_NAME).publishWorkspaceSummary(
         summary,
       )
       clearWorkspaceProjectionPending(await this.#local, state.revision)
+      this.#directoryUnchecked = false
     } catch (error) {
       await this.#scheduleRetry(Date.now() + PROJECTION_RETRY_MS)
       throw error
@@ -823,7 +835,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       else await this.#scheduleExtraction(initial.workspaceId)
     }
     let projectionFailed = false
-    if (workspaceProjectionPendingRevision(db) > 0) {
+    if (this.#directoryUnchecked || workspaceProjectionPendingRevision(db) > 0) {
       try {
         await this.#project(workspaceSnapshot(db))
       } catch {
@@ -912,6 +924,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     return {
       workspaceId: state.workspaceId,
       status: state.status,
+      extracts: state.memberIds.some(
+        (agentId) =>
+          agents.get(agentId)?.status === 'active' && settings.get(agentId)?.extract === true,
+      ),
       name: state.name,
       instructions: state.instructions,
       sharedSpaces,
@@ -1100,19 +1116,21 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
     }
     if (sharedSpaces.size > 0) {
-      const settings = await this.#memberSettings(state.memberIds)
-      for (const agentId of state.memberIds) {
+      const subscribers = new Set(state.memberIds)
+      const agents = await listRegistryAgents(managementDb(this.env.MANAGEMENT_DB), {
+        kind: 'working',
+        status: 'active',
+      })
+      for (const agent of agents) subscribers.add(agent.agentId)
+      const settings = await this.#memberSettings([...subscribers])
+      for (const agentId of subscribers) {
         const spaces = settings.get(agentId)?.sharedSpaces ?? []
         if ([...sharedSpaces].some((space) => spaces.includes(space))) targets.add(agentId)
       }
     }
-    for (const agentId of targets) {
-      try {
-        await this.env.AGENTS.getByName(agentId).memoryChanged()
-      } catch {
-        continue
-      }
-    }
+    await Promise.allSettled(
+      [...targets].map((agentId) => this.env.AGENTS.getByName(agentId).memoryChanged()),
+    )
   }
 
   async updateWorkspace(input: UpdateWorkspaceInput): Promise<WorkspaceState> {
@@ -1197,7 +1215,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const db = await this.#local
     const mentions = request.mentions ?? []
     const everyone = request.everyone === true
-    let replyToMessageId = request.replyToMessageId ?? null
+    const replyToMessageId = request.replyToMessageId ?? null
     const payloadHash = stableArgsJson({
       content: request.content,
       mentions,
@@ -1227,6 +1245,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     let targetAgentIds: string[] = []
     let routingCandidates: string[] | undefined
     let silence = false
+    let inferredFromMemberIds: string[] | undefined
     if (uniqueMentions.length > 0) {
       for (const agentId of uniqueMentions) {
         if (!state.memberIds.includes(agentId)) {
@@ -1264,24 +1283,24 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       )
       if (isTrivialAcknowledgement(request.content)) {
         const affirmed =
-          replyToMessageId === null ? affirmedQuestion(db, request.content) : undefined
+          replyToMessageId === null ? affirmedAgentId(db, request.content) : undefined
         const [sole] = eligible
-        if (affirmed !== undefined && eligible.includes(affirmed.agentId)) {
-          targetAgentIds = [affirmed.agentId]
-          // The question may be too long for the transcript budget; a reply always includes it.
-          replyToMessageId = affirmed.messageId
+        if (affirmed !== undefined && eligible.includes(affirmed)) {
+          targetAgentIds = [affirmed]
         } else if (
           activeMembers.length === 1 &&
           sole !== undefined &&
           GREETING.test(request.content.trim())
         ) {
           targetAgentIds = [sole]
+          inferredFromMemberIds = state.memberIds
         } else {
           silence = true
         }
       } else if (eligible.length === 1) {
         const [sole] = eligible
         if (sole !== undefined) targetAgentIds = [sole]
+        inferredFromMemberIds = state.memberIds
       } else if (eligible.length > 1) {
         routingCandidates = eligible
       } else {
@@ -1307,6 +1326,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
             ),
           }),
       ...(silence ? { silence: true } : {}),
+      ...(inferredFromMemberIds === undefined ? {} : { inferredFromMemberIds }),
       createdAt: now,
     })
     if (!result.created) return result
@@ -1320,7 +1340,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         workspaceId: state.workspaceId,
         message: workspaceMessageViewOf(result.message),
       },
-      { detailOnly: true },
+      { audience: 'detail' },
     )
     for (const turn of result.turns) this.#publishTurn(state.workspaceId, turn)
     if (result.routing) this.#publishRoute(state.workspaceId, result.message.messageId, true)
@@ -1380,7 +1400,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (lastReadSeq !== before.readPosition) {
       this.#publish(
         { type: 'read', workspaceId: before.workspaceId, readPosition: lastReadSeq },
-        { detailOnly: true },
+        { audience: 'detail' },
       )
       await this.#project(workspaceSnapshot(db))
     }
@@ -1434,7 +1454,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const state = workspaceSnapshot(db)
     this.#publish(
       { type: 'turn_delta', workspaceId: state.workspaceId, turnId, delta: applied.delta },
-      { detailOnly: true },
+      { audience: 'detail' },
     )
   }
 
@@ -1446,7 +1466,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const state = workspaceSnapshot(db)
     this.#publish(
       { type: 'turn_reset', workspaceId: state.workspaceId, turnId },
-      { detailOnly: true },
+      { audience: 'detail' },
     )
   }
 
