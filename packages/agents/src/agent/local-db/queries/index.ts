@@ -1,3 +1,17 @@
+import cancelOptionalTurnsWithoutPrimary from './cancel_optional_turns_without_primary.sql'
+import cancelPendingOptionalWorkspaceTurnsForMessage from './cancel_pending_optional_workspace_turns_for_message.sql'
+import listPlanningWorkspaceRoutes from './list_planning_workspace_routes.sql'
+import listPendingWorkspaceRoutes from './list_pending_workspace_routes.sql'
+import claimWorkspaceRoute from './claim_workspace_route.sql'
+import latestOperatorWorkspaceSeq from './latest_operator_workspace_seq.sql'
+import listSelectingWorkspaceRoutes from './list_selecting_workspace_routes.sql'
+import cancelSelectingWorkspaceRoutes from './cancel_selecting_workspace_routes.sql'
+import cancelWorkspaceRoute from './cancel_workspace_route.sql'
+import planWorkspaceRoute from './plan_workspace_route.sql'
+import getWorkspaceRoute from './get_workspace_route.sql'
+import insertWorkspaceRoute from './insert_workspace_route.sql'
+import cancelPendingOptionalWorkspaceTurns from './cancel_pending_optional_workspace_turns.sql'
+import declineWorkspaceTurn from './decline_workspace_turn.sql'
 import bumpWorkspaceMembership from './bump_workspace_membership.sql'
 import updateWorkspaceMemberParticipation from './update_workspace_member_participation.sql'
 import setWorkspaceTurnPartial from './set_workspace_turn_partial.sql'
@@ -12,6 +26,7 @@ import failWorkspaceTurn from './fail_workspace_turn.sql'
 import completeWorkspaceTurn from './complete_workspace_turn.sql'
 import clearWorkspaceProjectionPending from './clear_workspace_projection_pending.sql'
 import deleteArtifact from './delete_artifact.sql'
+import deleteWorkspaceMemberRollbacks from './delete_workspace_member_rollbacks.sql'
 import deleteWorkspaceMembers from './delete_workspace_members.sql'
 import getWorkspace from './get_workspace.sql'
 import getWorkspaceProjectionPending from './get_workspace_projection_pending.sql'
@@ -200,6 +215,20 @@ import cancelWorkspaceTurn from './cancel_workspace_turn.sql'
 import listWorkspaceMessagesBefore from './list_workspace_messages_before.sql'
 
 export const queries = {
+  cancelOptionalTurnsWithoutPrimary,
+  cancelPendingOptionalWorkspaceTurnsForMessage,
+  listPlanningWorkspaceRoutes,
+  listPendingWorkspaceRoutes,
+  claimWorkspaceRoute,
+  latestOperatorWorkspaceSeq,
+  listSelectingWorkspaceRoutes,
+  cancelSelectingWorkspaceRoutes,
+  cancelWorkspaceRoute,
+  planWorkspaceRoute,
+  getWorkspaceRoute,
+  insertWorkspaceRoute,
+  cancelPendingOptionalWorkspaceTurns,
+  declineWorkspaceTurn,
   bumpWorkspaceMembership,
   updateWorkspaceMemberParticipation,
   setWorkspaceTurnPartial,
@@ -232,6 +261,7 @@ export const queries = {
   cancelWorkspaceTurnsForAgents,
   clearWorkspaceProjectionPending,
   deleteArtifact,
+  deleteWorkspaceMemberRollbacks,
   deleteWorkspaceMembers,
   getWorkspace,
   getWorkspaceProjectionPending,

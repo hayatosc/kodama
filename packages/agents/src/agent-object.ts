@@ -224,6 +224,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireAgent().applyExtractionOperation(...args)
   }
 
+  workspaceRoute(
+    ...args: Parameters<Agent['workspaceRoute']>
+  ): ReturnType<Agent['workspaceRoute']> {
+    return this.#requireAgent().workspaceRoute(...args)
+  }
+
   workspaceReply(
     ...args: Parameters<Agent['workspaceReply']>
   ): ReturnType<Agent['workspaceReply']> {

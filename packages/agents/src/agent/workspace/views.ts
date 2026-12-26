@@ -106,5 +106,9 @@ export function workspaceTurnViewOf(turn: WorkspaceTurnRecord): WorkspaceTurnVie
     ...(turn.resultMessageId === null ? {} : { resultMessageId: turn.resultMessageId }),
     ...(turn.retryOfTurnId === null ? {} : { retryOfTurnId: turn.retryOfTurnId }),
     ...(turn.partialText.length === 0 ? {} : { partialText: turn.partialText }),
+    ...(turn.optional ? { optional: true } : {}),
+    ...(turn.declined ? { declined: true } : {}),
+    slot: turn.slot,
+    ...(turn.roundId.length === 0 ? {} : { roundId: turn.roundId }),
   }
 }

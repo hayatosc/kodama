@@ -19,6 +19,15 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
     '別の画面でメンバーが変更されました。最新のメンバーを確認してやり直してください。',
   conflict: '別の更新と競合しました。確認してやり直してください。',
   offline: 'ネットワークに接続できませんでした。接続を確認してやり直してください。',
+  workspace_no_available_members:
+    '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
+  workspace_member_selection_required: '返信するメンバーを選んでください。',
+  workspace_member_unavailable:
+    'このメンバーは Workspace に参加していないため送信できません。宛先を確認してください。',
+  workspace_member_mentioned_only:
+    'このメンバーは「指名時のみ」に設定されています。メッセージで指名して送り直してください。',
+  agent_unavailable:
+    'このエージェントは現在返信できない状態です。メンバーの状態を確認してください。',
 }
 
 const INTERNAL_CODE_PATTERN = /^[a-z][a-z0-9_.-]*(?::\s*.*)?$/
@@ -29,6 +38,10 @@ const FALLBACK_FAILURE_MESSAGE = '時間をおいてもう一度お試しくだ�
 const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^slug is taken(?::|$)/i, 'このスラッグはすでに使われています'],
   [/^Unknown agent(?::|$)/i, 'エージェントが見つかりません。'],
+  [
+    /^Unknown workspace message(?::|$)/i,
+    '返信先のメッセージが見つかりません。返信先を解除してやり直してください。',
+  ],
   [/^Unknown credential(?::|$)/i, '認証情報が見つかりません。'],
   [/^Unknown server(?::|$)/i, 'MCP サーバーが見つかりません。'],
 ]

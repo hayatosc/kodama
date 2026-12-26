@@ -31,6 +31,7 @@ const WorkspaceId = v.pipe(v.string(), v.uuid())
 const RequestId = v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.regex(/^[A-Za-z0-9_-]+$/))
 const WorkspaceName = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100))
 const WorkspaceInstructions = v.pipe(v.string(), v.maxLength(8_000))
+const WorkspaceParticipation = v.picklist(['proactive', 'normal', 'quiet', 'mentioned'])
 const WorkspaceMemberIds = v.pipe(
   v.array(AgentId),
   v.minLength(1),
@@ -355,6 +356,7 @@ export const sendWorkspaceMessage = command(
     requestId: RequestId,
     content: MessageContent,
     mentions: v.optional(v.array(AgentId)),
+    everyone: v.optional(v.boolean()),
     replyToMessageId: v.optional(v.string()),
   }),
   async ({ workspaceId, ...request }) =>
@@ -397,4 +399,15 @@ export const workspaceHistory = query(
       ...(before === undefined ? {} : { before }),
       limit: limit ?? 50,
     }),
+)
+
+export const setWorkspaceMemberParticipation = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    agentId: AgentId,
+    participation: WorkspaceParticipation,
+  }),
+  async ({ workspaceId, ...request }) =>
+    attempt(() => service().setWorkspaceMemberParticipation(workspaceId, request)),
 )
