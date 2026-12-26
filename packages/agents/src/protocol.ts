@@ -479,6 +479,7 @@ export interface WorkspaceMessageView {
   requestId: string
   actor: WorkspaceMessageActor
   content: string
+  context?: string
   mentions: string[]
   everyone?: boolean
   replyToMessageId?: string
@@ -510,6 +511,7 @@ export interface WorkspaceTurnView {
 export interface WorkspaceSendRequest {
   requestId: string
   content: string
+  context?: string
   mentions?: string[]
   everyone?: boolean
   replyToMessageId?: string
@@ -1156,4 +1158,78 @@ export interface AuditView {
 export interface AuditPage {
   entries: AuditView[]
   nextCursor: number | null
+}
+
+export type HandoffState = 'proposed' | 'sending' | 'opened' | 'sent' | 'dismissed' | 'failed'
+export type HandoffAction = 'open' | 'send'
+
+export interface HandoffNewWorkspace {
+  name: string
+  instructions?: string
+  memberIds: string[]
+}
+
+export interface HandoffView {
+  handoffKey: string
+  state: HandoffState
+  action: HandoffAction
+  sourceAgentId: string
+  sourceRequestId: string
+  sourceSubmissionIds: string[]
+  sourceLink?: string
+  mainAgentId: string
+  mainGeneration: number
+  candidateWorkspaceIds: string[]
+  selectedWorkspaceId?: string
+  newWorkspace?: HandoffNewWorkspace
+  requestText: string
+  summary?: string
+  resultWorkspaceId?: string
+  resultMessageId?: string
+  destinationLink?: string
+  error?: string
+  revision: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface HandoffProposalInput {
+  action: HandoffAction
+  requestText: string
+  summary?: string
+  workspaceIds?: string[]
+  selectedWorkspaceId?: string
+  newWorkspace?: {
+    name: string
+    instructions?: string
+    memberIds?: string[]
+  }
+}
+
+export interface HandoffUpdateRequest {
+  expectedRevision: number
+  action?: HandoffAction
+  requestText?: string
+  summary?: string
+  workspaceIds?: string[]
+  selectedWorkspaceId?: string
+  newWorkspace?: {
+    name: string
+    instructions?: string
+    memberIds?: string[]
+  }
+}
+
+export interface HandoffConfirmRequest {
+  expectedRevision?: number
+  selectedWorkspaceId?: string
+  explicitInput?: boolean
+}
+
+export interface HandoffDismissRequest {
+  expectedRevision?: number
+}
+
+export interface HandoffRetryRequest {
+  expectedRevision?: number
 }

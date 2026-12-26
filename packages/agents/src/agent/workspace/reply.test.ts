@@ -876,6 +876,77 @@ describe('workspace short replies', () => {
     expect(bodies[1]).toContain('Second question')
   })
 
+  it('counts historical handoff summaries inside the 16k transcript budget', async () => {
+    const member = await newAgentId()
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
+      return textResponse('Summary-aware reply')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'summary-budget-create',
+      name: 'Summary Budget Room',
+      memberIds: [member],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        for (let index = 0; index < 39; index++) {
+          sendWorkspaceMessage(local, {
+            requestId: `summary-history-${index}`,
+            messageId: uuidv7(),
+            payloadHash: `summary-history-${index}`,
+            content: `HISTORY_${index}`,
+            context: `SUMMARY_${index}_${'S'.repeat(520)}`,
+            mentions: [],
+            everyone: false,
+            silence: true,
+            replyToMessageId: null,
+            targetAgentIds: [],
+            createdAt: Date.now() + index,
+          })
+        }
+      },
+    )
+    await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'summary-trigger',
+      content: 'CURRENT_TRIGGER_MESSAGE',
+      context: 'CURRENT_TRIGGER_CONTEXT',
+      mentions: [member],
+    })
+    await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(1)
+    const body = bodies[0] ?? ''
+    expect(body).toContain('CURRENT_TRIGGER_MESSAGE')
+    expect(body).toContain('CURRENT_TRIGGER_CONTEXT')
+    expect(body).toContain('HISTORY_38')
+    expect(body).not.toContain('HISTORY_0')
+    const parsed: unknown = JSON.parse(body)
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      !('input' in parsed) ||
+      !Array.isArray(parsed.input)
+    ) {
+      throw new Error('Missing model input')
+    }
+    let userCharacters = 0
+    for (const item of parsed.input) {
+      if (typeof item !== 'object' || item === null) continue
+      if (
+        'role' in item &&
+        item.role === 'user' &&
+        'content' in item &&
+        typeof item.content === 'string'
+      ) {
+        userCharacters += item.content.length
+      }
+    }
+    expect(userCharacters).toBeLessThanOrEqual(16_000)
+  })
+
   it('keeps the trigger message in an optional reply after a very long primary answer', async () => {
     const first = await newAgentId()
     const second = await newAgentId()

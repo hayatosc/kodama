@@ -19,6 +19,7 @@ import {
 import { reconcileMemoryPreset } from './seed.service.ts'
 import { legacyDefaultTools } from '../config.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../../lib/workspace-discovery-tools.ts'
+import { HANDOFF_TOOLS } from '../../lib/handoff-tools.ts'
 
 const PAGE_SIZE = 20
 
@@ -53,24 +54,42 @@ async function migrateReadAsks(
   const inherited = await inheritedReadAsks(call.db, agentId, version)
   const legacy = legacyDefaultTools()
   const legacySet = new Set(legacy)
+  const discoverySet = new Set<string>(WORKSPACE_DISCOVERY_TOOLS)
   const legacyDefault =
     settings.tools.length === legacy.length && settings.tools.every((tool) => legacySet.has(tool))
+  const discoveryMigrated =
+    !legacyDefault &&
+    settings.tools.length === legacy.length + WORKSPACE_DISCOVERY_TOOLS.length &&
+    WORKSPACE_DISCOVERY_TOOLS.every((name) => settings.tools.includes(name)) &&
+    settings.tools.every((tool) => legacySet.has(tool) || discoverySet.has(tool))
   const explicitDiscoveryPolicy = WORKSPACE_DISCOVERY_TOOLS.some((name) =>
     Object.hasOwn(settings.toolPolicy ?? {}, name),
   )
-  const missing =
+  const explicitHandoffPolicy = HANDOFF_TOOLS.some((name) =>
+    Object.hasOwn(settings.toolPolicy ?? {}, name),
+  )
+  const missingDiscovery =
     legacyDefault &&
     !explicitDiscoveryPolicy &&
     !(await hadAnyTool(call.db, agentId, WORKSPACE_DISCOVERY_TOOLS))
       ? WORKSPACE_DISCOVERY_TOOLS.filter((name) => !settings.tools.includes(name))
       : []
+  const missingHandoff =
+    (legacyDefault || discoveryMigrated) &&
+    !explicitHandoffPolicy &&
+    !(await hadAnyTool(call.db, agentId, HANDOFF_TOOLS))
+      ? HANDOFF_TOOLS.filter((name) => !settings.tools.includes(name))
+      : []
+  const missing = [...missingDiscovery, ...missingHandoff]
   if (!inherited.size && missing.length === 0) return
   const toolPolicy = { ...settings.toolPolicy }
   for (const name of inherited) delete toolPolicy[name]
   return migrateConfigMetadata(call, agentId, {
     requestId: inherited.size
       ? `migrate:inherited-read-asks:v${version}`
-      : 'migrate:workspace-discovery-tools:v1',
+      : missingDiscovery.length > 0
+        ? 'migrate:workspace-discovery-tools:v1'
+        : 'migrate:handoff-tools:v1',
     expectedVersion: version,
     settings: {
       ...settings,
