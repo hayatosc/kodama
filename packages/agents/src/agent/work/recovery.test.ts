@@ -176,6 +176,7 @@ describe('work operations that never reach the harness', () => {
       .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
       .toBe('completed')
     expect(model.calls).toBe(2)
+    expect((await getWork(management, work.workId))?.reportText).toBe('回答2')
   }, 60_000)
 })
 

@@ -1244,13 +1244,11 @@ export class WorkObject extends Agent {
         return { state: 'published', messageId: existing.messageId }
       }
       const agent = await findAgentById(this.#call().db, work.assigneeAgentId)
-      if (
-        agent === undefined ||
-        agent.kind !== 'working' ||
-        agent.status !== 'active' ||
-        agent.currentVersion !== agent.appliedVersion
-      ) {
+      if (agent === undefined || agent.kind !== 'working' || agent.status !== 'active') {
         return { state: 'rejected', error: 'work_report_unauthorized:owner_unavailable' }
+      }
+      if (agent.currentVersion !== agent.appliedVersion) {
+        return { state: 'retryable', error: 'work_report_config_pending' }
       }
       const result = await workspace.workspacePublishWorkReport({
         workId: work.workId,
