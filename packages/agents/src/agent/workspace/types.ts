@@ -39,6 +39,7 @@ export interface UpdateWorkspaceInput {
 export interface ChangeWorkspaceMembersInput {
   requestId: string
   memberIds: string[]
+  expectedMemberIds?: string[]
 }
 
 export interface SetWorkspaceMemberParticipationInput {

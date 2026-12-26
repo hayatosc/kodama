@@ -10,6 +10,7 @@
   import Square from '@lucide/svelte/icons/square'
   import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
+  import { isHttpError } from '@sveltejs/kit'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
   import { MediaQuery } from 'svelte/reactivity'
@@ -21,6 +22,8 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
+  import * as Field from '#shared/ui/field/index.js'
+  import { Input } from '#shared/ui/input/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -34,8 +37,10 @@
   } from '../api/workspace.remote.js'
   import {
     memberActive,
+    repeatsPendingSend,
     resolveRoomRecipients,
     singleMemberReplacementNeeded,
+    type PendingSend,
   } from '../model/member-selection.js'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
@@ -81,6 +86,7 @@
   let pickerOpen = $state(false)
   let detailsOpen = $state(false)
   let editOpen = $state(false)
+  let editBase = $state.raw({ name: '', instructions: '' })
   let editName = $state('')
   let editInstructions = $state('')
   let saving = $state(false)
@@ -272,31 +278,6 @@
     )
   }
 
-  function requestIdFor(
-    content: string,
-    mentions: string[],
-    replyToMessageId: string | undefined,
-  ): string {
-    const pending = room.pendingSend(workspaceId)
-    if (
-      pending !== undefined &&
-      pending.content === content &&
-      pending.replyToMessageId === replyToMessageId &&
-      pending.mentions.length === mentions.length &&
-      pending.mentions.every((id, index) => id === mentions[index])
-    ) {
-      return pending.requestId
-    }
-    const requestId = crypto.randomUUID()
-    room.setPendingSend(workspaceId, {
-      requestId,
-      content,
-      mentions,
-      ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
-    })
-    return requestId
-  }
-
   async function send(forcedMention?: string): Promise<void> {
     const id = workspaceId
     if (sending || archived || room.workspaceId !== id) return
@@ -305,11 +286,19 @@
     const mentionsBefore = room.mentions(id)
     const content = draft.trim()
     if (content.length === 0) return
-    let mentions = forcedMention === undefined ? mentionsBefore.slice(0, 1) : [forcedMention]
-    const replyTarget = replyBefore
-    const replyToAgent = replyTarget?.actor.kind === 'agent'
+    const lostRecipients = room.lostRecipients(id)
+    const selection = (mentionsBefore.length > 0 ? mentionsBefore : lostRecipients).slice(0, 1)
+    const replyToMessageId = replyBefore?.messageId
+    const pending = room.pendingSend(id)
     sending = true
     try {
+      if (
+        pending !== undefined &&
+        repeatsPendingSend(pending, { content, selection, picked: forcedMention, replyToMessageId })
+      ) {
+        await deliver(id, pending, { draftBefore, mentionsBefore })
+        return
+      }
       let latestAgents: readonly AgentSummary[]
       try {
         latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
@@ -323,10 +312,11 @@
       if (room.workspaceId !== id) return
       const currentMembers = room.workspace?.members ?? []
       const resolution = resolveRoomRecipients(
-        mentions,
-        replyToAgent && replyTarget?.actor.kind === 'agent' ? replyTarget.actor.agentId : undefined,
+        forcedMention === undefined ? mentionsBefore.slice(0, 1) : [forcedMention],
+        replyBefore?.actor.kind === 'agent' ? replyBefore.actor.agentId : undefined,
         latestAgents,
         currentMembers,
+        lostRecipients.length > 0,
       )
       if (resolution.kind === 'picker') {
         pickerOpen = true
@@ -344,10 +334,29 @@
         })
         return
       }
-      mentions = resolution.mentions
-      const replyToMessageId = replyTarget?.messageId
-      const requestId = requestIdFor(content, mentions, replyToMessageId)
-      pickerOpen = false
+      const request: PendingSend = {
+        requestId: crypto.randomUUID(),
+        content,
+        mentions: resolution.mentions,
+        selection,
+        ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
+      }
+      room.setPendingSend(id, request)
+      await deliver(id, request, { draftBefore, mentionsBefore })
+    } finally {
+      sending = false
+    }
+  }
+
+  async function deliver(
+    id: string,
+    request: PendingSend,
+    composer: { draftBefore: string; mentionsBefore: readonly string[] },
+  ): Promise<void> {
+    const { requestId, content, mentions, replyToMessageId } = request
+    const { draftBefore, mentionsBefore } = composer
+    pickerOpen = false
+    try {
       const result = await sendWorkspaceMessage({
         workspaceId: id,
         requestId,
@@ -376,16 +385,17 @@
       ) {
         room.setMentions(id, [])
       }
-      if (room.replyTarget(id)?.messageId === replyBefore?.messageId) {
+      if (room.replyTarget(id)?.messageId === replyToMessageId) {
         room.setReplyTarget(id, undefined)
       }
     } catch (error) {
+      // The service looks up the request before it checks anything else, so a refusal means the
+      // message was never saved and the next attempt may choose recipients again.
+      if (isHttpError(error, 400)) room.clearPendingSend(id, requestId)
       toast('メッセージを送信できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',
       })
-    } finally {
-      sending = false
     }
   }
 
@@ -432,21 +442,30 @@
 
   function openEdit(): void {
     if (workspace === undefined) return
-    editName = workspace.name
-    editInstructions = workspace.instructions
+    editBase = { name: workspace.name, instructions: workspace.instructions }
+    editName = editBase.name
+    editInstructions = editBase.instructions
     editOpen = true
   }
 
   async function saveEdit(): Promise<void> {
     const id = workspaceId
     if (workspace === undefined || saving) return
+    // Send only what was edited here, so an edit made elsewhere to the other field is kept.
+    const change = {
+      ...(editName.trim() === editBase.name ? {} : { name: editName }),
+      ...(editInstructions === editBase.instructions ? {} : { instructions: editInstructions }),
+    }
+    if (Object.keys(change).length === 0) {
+      editOpen = false
+      return
+    }
     saving = true
     try {
       const updated = await updateWorkspace({
         workspaceId: id,
         requestId: crypto.randomUUID(),
-        name: editName,
-        instructions: editInstructions,
+        ...change,
       })
       room.setWorkspace(updated)
       if (room.workspaceId === id) editOpen = false
@@ -494,6 +513,7 @@
         workspaceId: id,
         requestId: crypto.randomUUID(),
         memberIds,
+        expectedMemberIds: workspace.members.map((member) => member.agentId),
       })
       room.setWorkspace(updated)
       onupdated?.()
@@ -579,15 +599,17 @@
         <div class="flex items-center justify-between gap-2">
           <h2 class="text-xs font-normal text-muted-foreground">Workspace</h2>
           <div class="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="rounded-full text-muted-foreground"
-              aria-label="Workspace を編集"
-              onclick={openEdit}
-            >
-              <Pencil class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-            </Button>
+            {#if !archived}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="rounded-full text-muted-foreground"
+                aria-label="Workspace を編集"
+                onclick={openEdit}
+              >
+                <Pencil class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+              </Button>
+            {/if}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -1047,19 +1069,14 @@
         void saveEdit()
       }}
     >
-      <label class="flex flex-col gap-1.5 text-sm font-semibold">
-        名前
-        <input
-          class="h-9 rounded-lg border bg-background px-3 text-sm"
-          bind:value={editName}
-          maxlength={100}
-          required
-        />
-      </label>
-      <label class="flex flex-col gap-1.5 text-sm font-semibold">
-        指示（任意）
+      <Field.Root>
+        <Field.Label>名前</Field.Label>
+        <Input bind:value={editName} maxlength={100} required />
+      </Field.Root>
+      <Field.Root>
+        <Field.Label>指示（任意）</Field.Label>
         <Textarea bind:value={editInstructions} rows={5} maxlength={8000} class="min-h-24" />
-      </label>
+      </Field.Root>
       <Dialog.Footer>
         <Dialog.Close variant="secondary">キャンセル</Dialog.Close>
         <Button type="submit" disabled={saving || editName.trim().length === 0}>保存</Button>

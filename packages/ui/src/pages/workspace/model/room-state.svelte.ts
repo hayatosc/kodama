@@ -1,3 +1,4 @@
+import type { PendingSend } from './member-selection.js'
 import type {
   WorkspaceHistoryPage,
   WorkspaceMessageView,
@@ -95,14 +96,9 @@ export function createWorkspaceRoomState(
   let snapshotEpoch = 0
   let drafts = $state<Record<string, string>>({})
   let mentionMap = $state<Record<string, string[]>>({})
+  let lostRecipients = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
-  let pendingSends = $state<
-    Record<
-      string,
-      | { requestId: string; content: string; mentions: string[]; replyToMessageId?: string }
-      | undefined
-    >
-  >({})
+  let pendingSends = $state<Record<string, PendingSend | undefined>>({})
 
   function select(id: string | undefined): void {
     if (id === workspaceId) return
@@ -141,7 +137,13 @@ export function createWorkspaceRoomState(
     const next = selected.filter((agentId) => valid.has(agentId))
     if (next.length !== selected.length) {
       mentionMap = { ...mentionMap, [workspaceId]: next }
+      if (next.length === 0) setLostRecipients(workspaceId, selected)
     }
+  }
+
+  function setLostRecipients(id: string, agentIds: string[]): void {
+    if ((lostRecipients[id]?.length ?? 0) === 0 && agentIds.length === 0) return
+    lostRecipients = { ...lostRecipients, [id]: agentIds }
   }
 
   function setAgentRegistry(agentIds: readonly string[]): void {
@@ -165,7 +167,7 @@ export function createWorkspaceRoomState(
     if (!loaded) loaded = true
   }
 
-  function applySummary(summary: WorkspaceSummary): void {
+  function applySummary(summary: WorkspaceSummary & { instructions?: string }): void {
     if (workspace === undefined || summary.workspaceId !== workspace.workspaceId) return
     if (summary.revision < workspace.revision) return
     syncMembership(summary)
@@ -377,12 +379,14 @@ export function createWorkspaceRoomState(
     },
     setDraft(id: string, value: string): void {
       drafts = { ...drafts, [id]: value }
+      if (value === '') setLostRecipients(id, [])
     },
     mentions(id: string | undefined): string[] {
       return id === undefined ? [] : (mentionMap[id] ?? [])
     },
     setMentions(id: string, agentIds: string[]): void {
       mentionMap = { ...mentionMap, [id]: agentIds }
+      setLostRecipients(id, [])
     },
     toggleMention(id: string, agentId: string): void {
       const current = mentionMap[id] ?? []
@@ -392,6 +396,11 @@ export function createWorkspaceRoomState(
           ? current.filter((item) => item !== agentId)
           : [...current, agentId],
       }
+      setLostRecipients(id, [])
+    },
+    /** Chosen recipients that became unavailable; the operator has to choose again. */
+    lostRecipients(id: string | undefined): string[] {
+      return id === undefined ? [] : (lostRecipients[id] ?? [])
     },
     replyTarget(id: string | undefined): WorkspaceMessageView | undefined {
       return id === undefined ? undefined : replyTargets[id]
@@ -402,10 +411,7 @@ export function createWorkspaceRoomState(
     pendingSend(id: string | undefined) {
       return id === undefined ? undefined : pendingSends[id]
     },
-    setPendingSend(
-      id: string,
-      value: { requestId: string; content: string; mentions: string[]; replyToMessageId?: string },
-    ): void {
+    setPendingSend(id: string, value: PendingSend): void {
       pendingSends = { ...pendingSends, [id]: value }
     },
     clearPendingSend(id: string, requestId: string): void {
