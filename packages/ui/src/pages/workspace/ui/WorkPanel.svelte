@@ -4,7 +4,7 @@
   import { page } from '$app/state'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import { SvelteMap } from 'svelte/reactivity'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -242,7 +242,18 @@
       await action(requestId(key))
       actionRequests.delete(key)
     } catch (failure) {
-      error = formatFailureReason(failure)
+      const reason = reasonOf(failure)
+      if (
+        key.startsWith('start:') &&
+        (reason.includes('workspace_file_unavailable') ||
+          reason.includes('work_inputs_unavailable'))
+      ) {
+        error =
+          '選択したファイルは削除または期限切れのため利用できません。ファイルを選び直してください'
+        confirmStart = false
+      } else {
+        error = formatFailureReason(failure)
+      }
       busy = false
       return false
     }
