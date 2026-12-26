@@ -440,6 +440,7 @@ const HIDDEN_AUDIT_KEYS = new Set([
   'expectedVersion',
   'expectedRevision',
   'generation',
+  'handoffKey',
   'transactionId',
   'catalogDigest',
   'shortId',

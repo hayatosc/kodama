@@ -14,4 +14,8 @@ UPDATE handoffs SET
   error = :error,
   revision = :revision,
   updated_at = :updatedAt
-WHERE handoff_key = :handoffKey AND revision = :expectedRevision;
+WHERE handoff_key = :handoffKey AND revision = :expectedRevision
+  AND NOT EXISTS (
+    SELECT 1 FROM audit_log claim
+    WHERE claim.op_id = :claimOpId::nullable(text) AND claim.detail_json != :claimDetailJson::nullable(text)
+  );

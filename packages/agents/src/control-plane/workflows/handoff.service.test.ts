@@ -623,6 +623,33 @@ describe('workspace handoff service', () => {
     expect((await confirmDirective(repeated, directive)).state).toBe('sent')
   })
 
+  it('keeps a directive usable when an edit wins the revision race', async () => {
+    const target = await room('Race target')
+    const edited = await proposeSend(target, 'race')
+    const other = await proposeSend(target, 'race')
+    const directive = 'send to Race target: race'
+    const requestId = uuidv7()
+    const original = handoffRepository.startDirectedHandoff
+    const spy = vi
+      .spyOn(handoffRepository, 'startDirectedHandoff')
+      .mockImplementationOnce(async (...args) => {
+        await exports.default.updateHandoff(edited.handoffKey, {
+          expectedRevision: edited.revision,
+          requestText: 'edited',
+        })
+        return original(...args)
+      })
+    try {
+      await expect(confirmDirective(edited, directive, requestId)).rejects.toThrow(
+        'handoff_conflict',
+      )
+    } finally {
+      spy.mockRestore()
+    }
+    expect((await confirmDirective(other, directive, requestId)).state).toBe('sent')
+    expect(await contents(target)).toEqual(['race'])
+  })
+
   it('sends an acknowledgement to a workspace where members need a mention', async () => {
     const target = await room('Mention only')
     await exports.default.setWorkspaceMemberParticipation(target, {

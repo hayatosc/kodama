@@ -20,6 +20,7 @@ import updateHandoff from './update_handoff.sql'
 import insertHandoff from './insert_handoff.sql'
 import listHandoffsBySource from './list_handoffs_by_source.sql'
 import getHandoff from './get_handoff.sql'
+import insertHandoffClaim from './insert_handoff_claim.sql'
 import listOtherActiveWorkspaceNames from './list_other_active_workspace_names.sql'
 import insertWorkspace from './insert_workspace.sql'
 import listWorkspaces from './list_workspaces.sql'
@@ -115,6 +116,7 @@ export const queries = {
   insertHandoff,
   listHandoffsBySource,
   getHandoff,
+  insertHandoffClaim,
   listOtherActiveWorkspaceNames,
   insertWorkspace,
   listWorkspaces,
