@@ -58,6 +58,7 @@
     replyAnnouncement,
     resultObject,
     unansweredInput,
+    untoldFailure,
     withoutSupersededAttempts,
     transcriptView,
     withEarlier,
@@ -200,6 +201,7 @@
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
   const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
   const unanswered = $derived(awaitingEcho ? undefined : unansweredInput(live))
+  const untold = $derived(awaitingEcho ? undefined : untoldFailure(live))
   const stopped = $derived(
     live.outcome?.status === 'unanswered' && live.outcome.reason === 'aborted',
   )
@@ -460,6 +462,14 @@
   {/if}
 {/snippet}
 
+{#snippet failure(detail: string)}
+  <Callout.Root variant="destructive" class="max-w-message">
+    <CircleAlert aria-hidden="true" />
+    <Callout.Title>応答できませんでした</Callout.Title>
+    <Callout.Description>{formatFailureReason(detail)}</Callout.Description>
+  </Callout.Root>
+{/snippet}
+
 {#snippet entry(item: (typeof shown)[number])}
   {#if item.kind === 'user'}
     <Message role="user" entryKey={item.key}>{@render userContent(item)}</Message>
@@ -503,15 +513,12 @@
       <Callout.Title>自動でやり直しています</Callout.Title>
       {#if cause}<Callout.Description>{cause}</Callout.Description>{/if}
     </Callout.Root>
-  {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
-    <Callout.Root
-      variant={item.kind === 'failed' ? 'destructive' : 'neutral'}
-      class="max-w-message"
-    >
+  {:else if item.kind === 'failed'}
+    {@render failure(item.detail)}
+  {:else if item.kind === 'attempt-error'}
+    <Callout.Root variant="neutral" class="max-w-message">
       <CircleAlert aria-hidden="true" />
-      <Callout.Title>
-        {item.kind === 'failed' ? '応答できませんでした' : 'モデルの呼び出しでエラーが発生しました'}
-      </Callout.Title>
+      <Callout.Title>モデルの呼び出しでエラーが発生しました</Callout.Title>
       {#if item.detail}
         <Callout.Description>
           {formatFailureReason(item.detail)}
@@ -621,6 +628,9 @@
         </Button>
       {/each}
     </section>
+  {/if}
+  {#if untold !== undefined}
+    {@render failure(untold)}
   {/if}
   {#if unanswered !== undefined}
     <div class="flex flex-wrap items-center gap-2">

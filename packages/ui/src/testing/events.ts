@@ -245,7 +245,12 @@ export const event = {
       answer: id<EntryId>(answer),
     },
   }),
-  unanswered: (submission: number, reason: string, entry?: number): AgentEvent => ({
+  unanswered: (
+    submission: number,
+    reason: string,
+    entry?: number,
+    detail?: string,
+  ): AgentEvent => ({
     type: 'submission',
     record: {
       id: id<SubmissionId>(submission),
@@ -254,6 +259,7 @@ export const event = {
       status: 'unanswered',
       ...(entry === undefined ? {} : { entry: id<EntryId>(entry) }),
       reason,
+      ...(detail === undefined ? {} : { detail }),
     },
   }),
 }

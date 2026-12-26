@@ -145,6 +145,13 @@
     0,
   )
 
+  const summaryFailed = [
+    event.snapshot([userEntry(1, 'さっきの資料の続きをお願い')]),
+    event.runStart(2),
+    event.unanswered(2, 'model_error', 1, 'Compaction failed: Summarization failed: 429 slow down'),
+    event.runEnd(2),
+  ].reduce((live, item) => applyEvent(live, item, 0), emptyLive())
+
   const failed = applyEvent(attempt, event.unanswered(1, 'model_error', 1), 1)
 
   const retrying = [
@@ -511,6 +518,16 @@
           'A reply the model failed to give: 応答できませんでした with the provider’s error, confirmed by the terminal submission receipt. If the event stream has no final receipt, the transcript shows the provider attempt without asserting a final outcome.',
       },
     },
+  }}
+/>
+
+<Story
+  name="Run failed before any reply"
+  args={{ live: summaryFailed, onretry: retry }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('応答できませんでした')).toBeVisible()
+    await expect(canvas.getByText(/^プロバイダーの利用上限に達しました/)).toBeVisible()
+    await expect(canvas.getByRole('button', { name: '再試行' })).toBeVisible()
   }}
 />
 

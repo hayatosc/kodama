@@ -28,6 +28,7 @@ import {
   replyAnnouncement,
   settleSends,
   unansweredInput,
+  untoldFailure,
   withoutSupersededAttempts,
   workingCue,
   type AgentLive,
@@ -683,6 +684,25 @@ describe('a reply the provider failed to give', () => {
     expect(terminal.items).toEqual([{ ...attempt, kind: 'failed' }])
     expect(activityOf(terminal)).toBe('応答できませんでした')
     expect(applyEvent(terminal, history, 10).items.at(-1)?.kind).toBe('failed')
+  })
+
+  test('tells why a run failed only when no entry does', () => {
+    const history = event.snapshot([userEntry(1, 'こんにちは')])
+    const reason = 'Compaction failed: Summarization failed: 429 slow down'
+    const silent = play([
+      history,
+      event.runStart(1),
+      event.unanswered(1, 'model_error', 1, reason),
+      event.runEnd(1),
+    ])
+    expect(untoldFailure(silent)).toBe('429 slow down')
+    expect(untoldFailure(play([history, event.unanswered(1, 'faulted', 1)]))).toBe('')
+    expect(untoldFailure(play([history, event.unanswered(1, 'aborted', 1)]))).toBeUndefined()
+    expect(
+      untoldFailure(
+        play([history, event.messageEnd(entry), event.unanswered(1, 'model_error', 1)]),
+      ),
+    ).toBeUndefined()
   })
 
   test('a reply that ended normally adds no failure', () => {

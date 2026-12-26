@@ -52,7 +52,7 @@ type ToolProgress = {
 
 export type Outcome =
   | { status: 'done' }
-  | { status: 'unanswered'; reason: string; inputEntryId?: number }
+  | { status: 'unanswered'; reason: string; detail?: string; inputEntryId?: number }
 
 type Flash = { look: Omit<AgentLook, keyof AgentIdentity>; until: number }
 
@@ -833,6 +833,7 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
         const outcome: Outcome = {
           status: 'unanswered',
           reason: record.reason,
+          ...(typeof record.detail === 'string' ? { detail: record.detail } : {}),
           ...(record.entry === undefined ? {} : { inputEntryId: record.entry }),
         }
         const last = live.items.at(-1)
@@ -861,6 +862,13 @@ const FAILURES = new Set(['model_error', 'no_model', 'faulted', 'missing_result'
 
 export function failed(live: AgentLive): boolean {
   return live.outcome?.status === 'unanswered' && FAILURES.has(live.outcome.reason)
+}
+
+/** Why the last run failed, when no entry in the conversation tells it. */
+export function untoldFailure(live: AgentLive): string | undefined {
+  if (live.running || live.outcome?.status !== 'unanswered' || !failed(live)) return undefined
+  if (live.items.at(-1)?.kind === 'failed') return undefined
+  return (live.outcome.detail ?? '').replace(/^(?:(?:Compaction|Summarization) failed: )+/, '')
 }
 
 const REPLIES = new Set<TurnItem['kind']>([
