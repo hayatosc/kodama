@@ -1,8 +1,10 @@
+import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test'
 import * as v from 'valibot'
 import { uuidv7 } from '../lib/uuid.ts'
-import { management, newAgentId } from '../testing/management.ts'
+import { desiredSettings, management, newAgentId, updateSettings } from '../testing/management.ts'
+import { toolCallResponse } from '../testing/model.ts'
 import {
   invokeTool,
   mockToolCall,
@@ -17,6 +19,7 @@ import {
   setMainAgent,
 } from '../control-plane/main-agent.repository.ts'
 import { updateAgentStatus } from '../testing/test-db.repository.ts'
+import { setAlarm } from './runtime/alarms.ts'
 import { WorkspaceObject } from './workspace/object.ts'
 import * as discoveryTools from '../tools/workspace-discovery.ts'
 
@@ -266,6 +269,41 @@ describe('workspace discovery tools', () => {
       gateResolve()
       spy.mockRestore()
       await updateAgentStatus(management, { agentId: main, status: 'active' })
+    }
+  })
+
+  it('runs after the operator approves a call that requires confirmation', async () => {
+    const settings = await desiredSettings(main)
+    await updateSettings(main, { toolPolicy: { workspace_status: 'ask' } })
+    const call = { name: 'workspace_status', arguments: { workspaceId } }
+    try {
+      const requestId = uuidv7()
+      const marker = `Approve status ${requestId}`
+      mockToolCall(marker, call)
+      await exports.default.sendMessage(main, { requestId, content: marker })
+      await waitForAnswer(main, requestId)
+      const [pending] = await exports.default.deferredCalls(main)
+      if (!pending) throw new Error('Expected pending deferred call')
+      const outcome = Promise.withResolvers<ToolOutcome>()
+      observeTool = (_call, result) => {
+        observeTool = undefined
+        void result.then(outcome.resolve)
+      }
+      vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+      await exports.default.resolveDeferredCall(main, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+      })
+      await runInDurableObject(env.AGENTS.getByName(main), async (instance, state) => {
+        await setAlarm(state.storage, 'inbox', Date.now() - 1)
+        await instance.alarm()
+      })
+      const result = await outcome.promise
+      if (!result.ok) throw result.error
+      expect(v.parse(StatusSchema, JSON.parse(result.output)).available).toBe(true)
+    } finally {
+      observeTool = undefined
+      await updateSettings(main, { toolPolicy: settings.toolPolicy ?? {} })
     }
   })
 

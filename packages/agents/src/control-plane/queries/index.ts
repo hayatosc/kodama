@@ -3,6 +3,7 @@ import getMainAgentPermission from './get_main_agent_permission.sql'
 import insertMainAgentIfAbsent from './insert_main_agent_if_absent.sql'
 import updateMainAgent from './update_main_agent.sql'
 import insertMainAgentInitial from './insert_main_agent_initial.sql'
+import insertMainAgentAudit from './insert_main_agent_audit.sql'
 import listCurrentConfigVersionsByAgentIds from './list_current_config_versions_by_agent_ids.sql'
 import deleteAgentWriteFence from './delete_agent_write_fence.sql'
 import deleteConsistencyCursor from './delete_consistency_cursor.sql'
@@ -64,6 +65,7 @@ import listAgentsForReconcileWrap from './list_agents_for_reconcile_wrap.sql'
 import listAgentsUnstopped from './list_agents_unstopped.sql'
 import listAgentsWrap from './list_agents_wrap.sql'
 import listAudit from './list_audit.sql'
+import listConfigToolsHistory from './list_config_tools_history.sql'
 import listInheritedReadAsks from './list_inherited_read_asks.sql'
 import listConfigVersions from './list_config_versions.sql'
 import listConsistencyCoverage from './list_consistency_coverage.sql'
@@ -158,6 +160,7 @@ export const queries = {
   listAgentsUnstopped,
   listAgentsWrap,
   listAudit,
+  listConfigToolsHistory,
   listInheritedReadAsks,
   listConfigVersions,
   listConsistencyCoverage,
@@ -194,4 +197,5 @@ export const queries = {
   insertMainAgentIfAbsent,
   updateMainAgent,
   insertMainAgentInitial,
+  insertMainAgentAudit,
 } as const

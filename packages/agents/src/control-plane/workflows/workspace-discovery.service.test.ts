@@ -96,6 +96,48 @@ describe('workspace discovery service', () => {
     expect(item?.members.map((member) => member.agentId)).toContain(liveSecond)
   })
 
+  it('applies status and waiting filters to live rooms when the directory is stale', async () => {
+    const room = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '古い一覧の部屋',
+      instructions: '状態の確認',
+      memberIds: [first],
+    })
+    const makeStale = () =>
+      management
+        .prepare(
+          "UPDATE workspaces SET status = 'active', projection_revision = 0, last_message_seq = 9, read_position = 0 WHERE workspace_id = ?",
+        )
+        .bind(room.workspaceId)
+        .run()
+    await makeStale()
+    const query = { query: '古い一覧の部屋' }
+    expect(
+      (await discoverWorkspaces(env, management, { ...query, waiting: true })).workspaces,
+    ).toEqual([])
+    await exports.default.archiveWorkspace(room.workspaceId, { requestId: uuidv7() })
+    await makeStale()
+    expect(
+      (await discoverWorkspaces(env, management, { ...query, status: 'active' })).workspaces,
+    ).toEqual([])
+    const repaired = await discoverWorkspaces(env, management, { ...query, status: 'archived' })
+    expect(repaired.workspaces.map((item) => item.workspaceId)).toEqual([room.workspaceId])
+  })
+
+  it('finds names whose non-ASCII letters differ only in case', async () => {
+    const room = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'Équipe Été',
+      instructions: 'planning',
+      memberIds: [first],
+    })
+    for (const query of ['équipe', 'ÉQUIPE', 'été', 'É'])
+      expect(
+        (await discoverWorkspaces(env, management, { query })).workspaces.map((w) => w.workspaceId),
+      ).toContain(room.workspaceId)
+    expect((await discoverWorkspaces(env, management, { query: 'àquipe' })).workspaces).toEqual([])
+  })
+
   it('reads only room-scope decisions in overview and reports freshness', async () => {
     const now = Date.now()
     const context = { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now }
