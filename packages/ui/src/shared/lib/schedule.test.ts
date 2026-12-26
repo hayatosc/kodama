@@ -7,7 +7,7 @@ describe('formatRule', () => {
   const cron = (expression: string) =>
     formatRule({ kind: 'cron', start: 0, expression, timezone: 'Asia/Tokyo' }, 'Asia/Tokyo')
 
-  test('describes common cron schedules while keeping complex expressions exact', () => {
+  test('describes common cron schedules in plain words', () => {
     expect(cron('0 9 * * *')).toBe('毎日 09:00')
     expect(cron('30 8 * * 1-5')).toBe('平日 08:30')
     expect(cron('0 9 * * 0')).toBe('毎週日曜 09:00')
@@ -15,11 +15,31 @@ describe('formatRule', () => {
     expect(cron('0 9 * * 1,3,5')).toBe('毎週月・水・金曜 09:00')
     expect(cron('* * * * *')).toBe('毎分')
     expect(cron('*/15 * * * *')).toBe('15分ごと')
-    expect(cron('*/17 * * * *')).toBe('*/17 * * * *')
     expect(cron('0 * * * *')).toBe('毎時ちょうど')
     expect(cron('5 * * * *')).toBe('毎時5分')
     expect(cron('0 9 1 * *')).toBe('毎月1日 09:00')
-    expect(cron('0 9 1 2 *')).toBe('0 9 1 2 *')
+    expect(cron('0 9 1 2 *')).toBe('毎年2月1日 09:00')
+  })
+
+  test.each([
+    ['0 17 L * *', '毎月末日 17:00'],
+    ['0 9 15,L * *', '毎月15日・末日 09:00'],
+    ['0 17 28-31 * *', '毎月28〜31日 17:00'],
+    ['0 10 * * 2#2', '毎月第2火曜 10:00'],
+    ['0 10 * * 2#1,2#3', '毎月第1火曜・第3火曜 10:00'],
+    ['0 18 * * 5L', '毎月最終金曜 18:00'],
+    ['0 9 1 1,7 *', '毎年1月・7月の1日 09:00'],
+    ['0 9 * 12 1-5', '毎年12月の平日 09:00'],
+    ['0 9 * * 1-3', '毎週月・火・水曜 09:00'],
+    ['0 9,18 * * *', '毎日 09:00・18:00'],
+    ['0 9-17 * * 1-5', '平日 09:00〜17:00の1時間ごと'],
+    ['*/30 9-17 * * 1-5', '平日 9時台〜17時台の30分ごと'],
+    ['0 */2 * * *', '00:00から2時間ごと'],
+    ['*/17 * * * *', '細かく指定した繰り返し'],
+    ['0 9 */3 * *', '細かく指定した繰り返し'],
+    ['0 9 * */2 *', '細かく指定した繰り返し'],
+  ])('describes %s without cron symbols', (expression, words) => {
+    expect(cron(expression)).toBe(words)
   })
 
   test('names a cron rule’s time zone when the device is elsewhere, keeping its own time', () => {

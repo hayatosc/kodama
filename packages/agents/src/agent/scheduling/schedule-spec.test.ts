@@ -125,7 +125,7 @@ describe('schedule specifications', () => {
   })
 
   it('rejects unsupported cron features and empty calendars', () => {
-    for (const expression of ['0 0 9 * * *', '@daily', '0 9 L * *', '0 9 1 * 0', '0 9 30 2 *'])
+    for (const expression of ['0 0 9 * * *', '@daily', '0 9 1 * 0', '0 9 30 2 *'])
       expect(() => normalizeSchedule({ kind: 'cron', expression, timezone: 'UTC' }, now)).toThrow()
     expect(() =>
       normalizeSchedule({ kind: 'cron', expression: '* * * * *', timezone: '+09:00' }, now),

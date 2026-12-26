@@ -32,7 +32,11 @@ export const scheduleParameter = union([
   obj(
     {
       kind: lit('cron'),
-      expression: str({ maxLength: 256 }),
+      expression: str({
+        maxLength: 256,
+        description:
+          'Five numeric fields: minute hour day-of-month month day-of-week. Day-of-month L is the last day of the month (0 17 L * *). Day-of-week 2#1 is the first Tuesday of the month and 5L the last Friday. Day-of-month or day-of-week must be *.',
+      }),
       timezone: str({ maxLength: 100 }),
       ...bounds,
     },

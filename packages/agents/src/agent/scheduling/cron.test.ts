@@ -18,7 +18,9 @@ describe('cron grammar', () => {
       hours: [9, 13, 17],
       days: Array.from({ length: 31 }, (_, i) => i + 1),
       months: [1, 6, 7, 8],
+      lastDay: false,
       weekdays: [0],
+      monthWeekdays: [],
     })
     expect(parseCron('*/15 0 * * 5-7').minutes).toEqual([0, 15, 30, 45])
     expect(parseCron('0 0 * * 5-7').weekdays).toEqual([0, 5, 6])
@@ -46,13 +48,43 @@ describe('cron grammar', () => {
     '0 0 0 * * *',
     '0 0 1 * 1',
     '0 0 */1 * */1',
-    '0 0 L * *',
-    '0 0 * * 1#2',
+    '0 0 L-1 * *',
+    '0 0 L/2 * *',
+    '0 0 * L *',
+    '0 0 * * L',
+    '0 0 * * 1#0',
+    '0 0 * * 1#6',
+    '0 0 * * 8#1',
+    '0 0 L * 1',
+    '0 0 1 * 1#2',
     '0 0 1W * *',
     '*/99999999999999999999 * * * *',
     '',
   ])('rejects invalid or unsupported expression %s', (expression) => {
     expect(() => parseCron(expression)).toThrow('schedule_cron')
+  })
+
+  it.each([
+    ['0 17 L * *', ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']],
+    ['0 17 15,L * *', ['2027-01-15', '2027-01-31', '2027-02-15', '2027-02-28']],
+    ['0 17 L 2 *', ['2027-02-28', '2028-02-29', '2029-02-28']],
+    ['0 17 * * 2#2', ['2027-01-12', '2027-02-09', '2027-03-09', '2027-04-13']],
+    ['0 17 * * 5L', ['2027-01-29', '2027-02-26', '2027-03-26', '2027-04-30']],
+    ['0 17 * * 7#1,1#5', ['2027-01-03', '2027-02-07', '2027-03-07', '2027-03-29']],
+  ])('finds the days of a month for %s in both directions', (expression, dates) => {
+    const zone = 'Asia/Tokyo'
+    const at = dates.map((date) => Date.parse(`${date}T17:00:00+09:00`))
+    const found: number[] = []
+    let lower = Date.parse('2027-01-01T00:00:00+09:00')
+    for (const _ of at) {
+      const next = cronTime(expression, zone, lower, Infinity, true)
+      if (next === undefined) break
+      found.push(next)
+      lower = next + 1
+    }
+    expect(found).toEqual(at)
+    for (const [i, time] of at.entries())
+      expect(cronTime(expression, zone, at[0] ?? 0, (at[i + 1] ?? time + 1) - 1, false)).toBe(time)
   })
 
   it('accepts named IANA zones but not fixed offsets or unknown zones', () => {

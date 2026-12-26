@@ -29,27 +29,79 @@ export function formatRule(
   return rule.timezone === deviceZone ? words : `${words}（${rule.timezone}）`
 }
 
+const list = (words: string[]) => words.join('・')
+
 function cronWords(expression: string): string {
-  const [minute = '', hour = '', day = '', month, weekday = ''] = expression.trim().split(/\s+/)
-  if (month !== '*') return expression
-  if (day === '*' && weekday === '*' && hour === '*') {
-    if (minute === '*' || minute === '*/1') return '毎分'
-    const step = Number(/^\*\/(\d+)$/.exec(minute)?.[1])
-    if (step && 60 % step === 0) return `${step}分ごと`
-    if (/^\d+$/.test(minute))
-      return Number(minute) === 0 ? '毎時ちょうど' : `毎時${Number(minute)}分`
+  const [minute = '', hour = '', day = '', month = '', weekday = ''] = expression
+    .trim()
+    .split(/\s+/)
+  const days = dayWords(day, month, weekday)
+  const time = timeWords(minute, hour)
+  if (!days || !time) return '細かく指定した繰り返し'
+  return days === '毎日' && /^(?:毎|\d+分ごと|\d\d:\d\dから)/.test(time) ? time : `${days} ${time}`
+}
+
+function dayWords(day: string, month: string, weekday: string): string | undefined {
+  if (month !== '*' && !/^\d+(?:,\d+)*$/.test(month)) return undefined
+  const months = month === '*' ? [] : month.split(',').map((n) => `${Number(n)}月`)
+  const period = months.length ? `毎年${list(months)}` : '毎月'
+  const joined = months.length > 1 ? `${period}の` : period
+  if (day !== '*') {
+    const words = day.split(',').map(monthDayWord)
+    return words.every((word) => word !== undefined) ? `${joined}${list(words)}` : undefined
   }
-  if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour)) return expression
-  const time = `${pad(Number(hour))}:${pad(Number(minute))}`
-  if (weekday === '*' && /^\d+$/.test(day)) return `毎月${Number(day)}日 ${time}`
-  if (day !== '*') return expression
-  if (weekday === '*') return `毎日 ${time}`
-  if (weekday === '1-5') return `平日 ${time}`
-  if (/^[0-7](?:,[0-7])*$/.test(weekday)) {
-    const days = new Set(weekday.split(',').map((n) => WEEKDAYS[Number(n) % 7]))
-    return `毎週${[...days].join('・')}曜 ${time}`
+  if (/[#L]/.test(weekday)) {
+    const words = weekday.split(',').map(monthWeekdayWord)
+    if (!words.every((word) => word !== undefined)) return undefined
+    return `${months.length ? `${period}の` : period}${list(words)}`
   }
-  return expression
+  const every = weekday === '*' ? '毎日' : weekdayWords(weekday)
+  return every && months.length ? `${period}の${every}` : every
+}
+
+function monthDayWord(part: string): string | undefined {
+  if (part === 'L') return '末日'
+  const [first, last] = /^(\d+)(?:-(\d+))?$/.exec(part)?.slice(1) ?? []
+  if (!first) return undefined
+  return last ? `${Number(first)}〜${Number(last)}日` : `${Number(first)}日`
+}
+
+function monthWeekdayWord(part: string): string | undefined {
+  const [weekday, week] = /^([0-7])(?:#([1-5])|L)$/.exec(part)?.slice(1) ?? []
+  if (!weekday) return undefined
+  return `${week ? `第${week}` : '最終'}${WEEKDAYS[Number(weekday) % 7]}曜`
+}
+
+function weekdayWords(field: string): string | undefined {
+  if (field === '1-5') return '平日'
+  const days = new Set<string | undefined>()
+  for (const part of field.split(',')) {
+    const [first, last = first] = /^([0-7])(?:-([0-7]))?$/.exec(part)?.slice(1) ?? []
+    if (!first) return undefined
+    for (let n = Number(first); n <= Number(last); n++) days.add(WEEKDAYS[n % 7])
+  }
+  return days.size === 7 ? '毎日' : `毎週${[...days].join('・')}曜`
+}
+
+function timeWords(minute: string, hour: string): string | undefined {
+  const every = minute === '*' ? 1 : Number(/^\*\/(\d+)$/.exec(minute)?.[1])
+  const span = /^(\d+)-(\d+)$/.exec(hour)
+  if (every && 60 % every === 0) {
+    const step = every === 1 ? '毎分' : `${every}分ごと`
+    if (hour === '*') return step
+    return span ? `${Number(span[1])}時台〜${Number(span[2])}時台の${step}` : undefined
+  }
+  if (!/^\d+(?:,\d+)*$/.test(minute)) return undefined
+  const minutes = minute.split(',').map(Number)
+  const [at = 0] = minutes
+  if (hour === '*') return `毎時${list(minutes.map((n) => (n === 0 ? 'ちょうど' : `${n}分`)))}`
+  if (minutes.length === 1 && span)
+    return `${pad(Number(span[1]))}:${pad(at)}〜${pad(Number(span[2]))}:${pad(at)}の1時間ごと`
+  const step = Number(/^\*\/(\d+)$/.exec(hour)?.[1])
+  if (minutes.length === 1 && step && 24 % step === 0) return `00:${pad(at)}から${step}時間ごと`
+  if (!/^\d+(?:,\d+)*$/.test(hour)) return undefined
+  const times = hour.split(',').flatMap((h) => minutes.map((m) => `${pad(Number(h))}:${pad(m)}`))
+  return list(times)
 }
 
 export function formatNextRun(at: number, now: Date): string {
