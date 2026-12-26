@@ -225,7 +225,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   readonly #subscribers = new Set<WorkspaceSubscriber>()
   #projection: Promise<void> = Promise.resolve()
   #extractionFlush: Promise<void> = Promise.resolve()
-  readonly #dmImportLocks = new Map<string, Promise<void>>()
+  readonly #fileRequestLocks = new Map<string, Promise<void>>()
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
@@ -1439,6 +1439,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async workspaceUploadFile(request: WorkspaceFileUploadRequest): Promise<WorkspaceFileView> {
+    return this.#withFileRequestLock('operator', request.requestId, () => this.#uploadFile(request))
+  }
+
+  async #uploadFile(request: WorkspaceFileUploadRequest): Promise<WorkspaceFileView> {
     const { db, state } = await this.#activeFilesState()
     if (request.bytes.byteLength > MAX_ARTIFACT_BYTES) throw new Error('workspace_file_too_large')
     const payloadHash = await workspaceFilePayloadHash(
@@ -1521,22 +1525,29 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#scheduleFileCleanup(db)
   }
 
-  async #withDmImportLock<T>(requestId: string, run: () => Promise<T>): Promise<T> {
-    const previous = this.#dmImportLocks.get(requestId) ?? Promise.resolve()
+  async #withFileRequestLock<T>(
+    sourceKind: 'operator' | 'dm_import',
+    requestId: string,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const key = `${sourceKind}:${requestId}`
+    const previous = this.#fileRequestLocks.get(key) ?? Promise.resolve()
     const runPromise = previous.then(run)
     const tail = runPromise.then(
       () => undefined,
       () => undefined,
     )
-    this.#dmImportLocks.set(requestId, tail)
+    this.#fileRequestLocks.set(key, tail)
     void tail.finally(() => {
-      if (this.#dmImportLocks.get(requestId) === tail) this.#dmImportLocks.delete(requestId)
+      if (this.#fileRequestLocks.get(key) === tail) this.#fileRequestLocks.delete(key)
     })
     return runPromise
   }
 
   async workspaceImportDmArtifact(request: WorkspaceDmImportRequest): Promise<WorkspaceFileView> {
-    return this.#withDmImportLock(request.requestId, () => this.#importDmArtifact(request))
+    return this.#withFileRequestLock('dm_import', request.requestId, () =>
+      this.#importDmArtifact(request),
+    )
   }
 
   async #importDmArtifact(request: WorkspaceDmImportRequest): Promise<WorkspaceFileView> {
