@@ -1425,7 +1425,7 @@ test.describe.serial('Workspace acceptance', () => {
     const originalUrl = page.url()
     const [popup] = await Promise.all([
       page.context().waitForEvent('page'),
-      link.click({ modifiers: ['Control'] }),
+      link.click({ modifiers: ['ControlOrMeta'] }),
     ])
     await popup.waitForLoadState('domcontentloaded')
     expect(popup.url()).toContain('work=')
