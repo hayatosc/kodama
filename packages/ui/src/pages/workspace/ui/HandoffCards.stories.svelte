@@ -1,10 +1,16 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import { expect, fn, userEvent, within } from 'storybook/test'
-  import { confirmHandoff, dismissHandoff, retryHandoff } from '#testing/workspace-remote.js'
+  import {
+    confirmHandoff,
+    dismissHandoff,
+    retryHandoff,
+    updateHandoff,
+  } from '#testing/workspace-remote.js'
   import HandoffCards from './HandoffCards.svelte'
 
   const reload = fn(async () => {})
+  let refreshed = $state(false)
 
   const { Story } = defineMeta({
     title: 'Kodama/HandoffCards',
@@ -65,6 +71,12 @@
       },
     },
   ]
+  const editedElsewhere = newProposal.map((item) => ({
+    ...item,
+    requestText: '別の画面で直した依頼',
+    revision: 2,
+  }))
+  const opening = [{ ...base, state: 'sending' as const, revision: 2 }]
   const receiptLink =
     '/workspaces/019abf00-0000-7000-8000-000000000030?message=019abf00-0000-7000-8000-000000000040'
   const sending = [{ ...base, action: 'send' as const, state: 'sending' as const, revision: 2 }]
@@ -177,5 +189,57 @@
       items={newProposal}
       onchanged={reload}
     />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Draft waits for review after another tab edits"
+  play={async ({ canvasElement }) => {
+    refreshed = false
+    updateHandoff.mockClear()
+    updateHandoff.mockImplementationOnce(async () => {
+      throw new Error('handoff_conflict')
+    })
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: '編集' }))
+    await userEvent.type(canvas.getByRole('textbox', { name: 'ワークスペース名' }), '（改）')
+    await userEvent.click(canvas.getByRole('button', { name: '作成して開く' }))
+    await expect(await canvas.findByText(/別の画面でこの提案が更新されました/)).toBeVisible()
+    await expect(canvas.getByRole('button', { name: '作成して開く' })).toBeDisabled()
+    await userEvent.click(canvas.getByRole('button', { name: '最新の内容を読み込む' }))
+    await expect(canvas.getByRole('textbox', { name: '依頼内容' })).toHaveValue(
+      '別の画面で直した依頼',
+    )
+    await expect(canvas.getByRole('button', { name: '作成して開く' })).toBeEnabled()
+    await expect(updateHandoff).toHaveBeenCalledTimes(1)
+  }}
+>
+  <div class="p-4">
+    <HandoffCards
+      {agentId}
+      {requestId}
+      {agents}
+      workspaces={[]}
+      items={refreshed ? editedElsewhere : newProposal}
+      onchanged={() => {
+        refreshed = true
+      }}
+    />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Interrupted open"
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByText('開いています…')).toBeVisible()
+    await expect(canvas.queryByText(/投稿/)).toBeNull()
+    await expect(canvas.getByRole('button', { name: '再試行' })).toBeEnabled()
+  }}
+>
+  <div class="p-4">
+    <HandoffCards {agentId} {requestId} {agents} workspaces={[]} items={opening} />
   </div>
 </Story>

@@ -52,6 +52,7 @@
     agents.filter((agent) => agent.kind === 'working' && agent.status === 'active'),
   )
   let editingKey = $state<string | undefined>()
+  let editingRevision = $state(0)
   let text = $state('')
   let summary = $state('')
   let name = $state('')
@@ -98,12 +99,18 @@
 
   function startEdit(item: HandoffView): void {
     editingKey = item.handoffKey
+    editingRevision = item.revision
     text = item.requestText
     summary = item.summary ?? ''
     name = item.newWorkspace?.name ?? ''
     instructions = item.newWorkspace?.instructions ?? ''
     memberIds = [...(item.newWorkspace?.memberIds ?? [])]
     error = undefined
+  }
+
+  /** Another tab changed the proposal, so confirming this draft would overwrite unseen edits. */
+  function draftIsStale(item: HandoffView): boolean {
+    return editingKey === item.handoffKey && editingRevision !== item.revision
   }
 
   function remember(view: HandoffView): void {
@@ -226,6 +233,7 @@
               : { newWorkspace: nextNew }),
           })
           revision = updated.revision
+          editingRevision = updated.revision
           remember(updated)
         }
       }
@@ -421,14 +429,29 @@
             <p class="mt-1 text-xs text-muted-foreground">要約: {item.summary}</p>
           {/if}
         {/if}
-        {#if error}
+        {#if draftIsStale(item)}
+          <div class="mt-2 text-xs" role="alert">
+            <p class="text-destructive">
+              別の画面でこの提案が更新されました。最新の内容を読み込んでから確定してください。編集中の内容は破棄されます。
+            </p>
+            <p class="mt-1 whitespace-pre-wrap text-muted-foreground">
+              最新の依頼内容: {item.requestText}
+            </p>
+          </div>
+        {:else if error}
           <p class="mt-2 text-xs text-destructive" role="alert">{error}</p>
         {/if}
         <div class="mt-3 flex flex-wrap gap-2">
+          {#if draftIsStale(item)}
+            <Button size="sm" variant="secondary" onclick={() => startEdit(item)}>
+              最新の内容を読み込む
+            </Button>
+          {/if}
           <Button
             size="sm"
             disabled={
               busy === item.handoffKey ||
+              draftIsStale(item) ||
               (item.newWorkspace === undefined &&
                 item.candidateWorkspaceIds.length > 1 &&
                 choiceFor(item) === undefined)
@@ -472,7 +495,9 @@
           </Button>
         </div>
       {:else if item.state === 'failed'}
-        <p class="font-semibold">送信できませんでした</p>
+        <p class="font-semibold">
+          {item.action === 'open' ? '開けませんでした' : '送信できませんでした'}
+        </p>
         <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
         {#if item.summary}
           <p class="mt-1 text-xs text-muted-foreground">要約: {item.summary}</p>
@@ -529,10 +554,12 @@
           </a>
         {/if}
       {:else if item.state === 'sending'}
-        <p class="text-muted-foreground">送信中…</p>
+        <p class="text-muted-foreground">{item.action === 'open' ? '開いています…' : '送信中…'}</p>
         <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
         <p class="mt-2 text-xs text-muted-foreground">
-          終わらない場合は再試行してください。二重に投稿されることはありません。
+          {item.action === 'open'
+            ? '終わらない場合は再試行してください。'
+            : '終わらない場合は再試行してください。二重に投稿されることはありません。'}
         </p>
         {#if error}
           <p class="mt-2 text-xs text-destructive" role="alert">{error}</p>
