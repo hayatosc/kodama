@@ -124,7 +124,7 @@ export function placeWithoutAnchor(
   placement: Placement,
   gap = 4,
 ): void {
-  if (CSS.supports('position-area', 'block-end') || !trigger) return
+  if (CSS.supports('(position-area: block-end) and (scrollbar-color: auto)') || !trigger) return
   placeByTrigger(popover, trigger, placement, gap)
 }
 

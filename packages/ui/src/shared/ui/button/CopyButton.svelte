@@ -37,7 +37,7 @@
 
   function listen(button: HTMLButtonElement): () => void {
     function oncommand(event: Event): void {
-      if (!(event instanceof CommandEvent) || event.source !== button) return
+      if (!('source' in event) || event.source !== button) return
       if (!(event.target instanceof HTMLElement)) return
       void copy(event.target.innerText)
     }
