@@ -480,30 +480,29 @@ describe('workspace work schedules', () => {
         requestId: 'resume-concurrent-pause',
         action: 'pause',
       })
-      const resumeIds = ['resume-concurrent-a', 'resume-concurrent-b']
-      const resumeResults = await Promise.allSettled(
-        resumeIds.map((requestId) =>
-          Promise.resolve(
-            exports.default.controlWorkSchedule(room.workspaceId, concurrentSchedule.scheduleId, {
-              requestId,
-              action: 'resume',
-            }),
+      const resumeRequests = ['resume-concurrent-a', 'resume-concurrent-b'].map((requestId) => ({
+        requestId,
+        action: 'resume' as const,
+      }))
+      const resumeStates = await runInDurableObject(stub, async (instance) =>
+        Promise.all(
+          resumeRequests.map(
+            async (request) =>
+              (await instance.workspaceControlWorkSchedule(concurrentSchedule.scheduleId, request))
+                .state,
           ),
         ),
       )
-      const succeededResumeIds = resumeIds.filter(
-        (_id, index) => resumeResults[index]?.status === 'fulfilled',
-      )
-      expect(succeededResumeIds).toHaveLength(2)
+      expect(resumeStates).toEqual(['active', 'active'])
       await exports.default.controlWorkSchedule(room.workspaceId, concurrentSchedule.scheduleId, {
         requestId: 'resume-concurrent-pause-after',
         action: 'pause',
       })
-      for (const requestId of succeededResumeIds) {
+      for (const request of resumeRequests) {
         const replayed = await exports.default.controlWorkSchedule(
           room.workspaceId,
           concurrentSchedule.scheduleId,
-          { requestId, action: 'resume' },
+          request,
         )
         expect(replayed.state).toBe('paused')
       }
