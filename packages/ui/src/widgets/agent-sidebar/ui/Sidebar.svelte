@@ -1,8 +1,11 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
   import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical'
+  import Pin from '@lucide/svelte/icons/pin'
+  import Plus from '@lucide/svelte/icons/plus'
   import Search from '@lucide/svelte/icons/search'
   import Settings from '@lucide/svelte/icons/settings'
+  import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
@@ -16,7 +19,9 @@
     formatRelativeTime,
     formatUnread,
     sortAgents,
+    sortWorkspaces,
     type SidebarAgent,
+    type SidebarWorkspace,
   } from '../model/sidebar.js'
   import type { AgentSummary } from '@kodama/agents/protocol'
 
@@ -31,6 +36,11 @@
     onclose,
     summaries,
     onchanged,
+    workspaces = [],
+    currentWorkspaceId,
+    onselectworkspace,
+    oncreateworkspace,
+    ontoggleworkspacepin,
     mobile = false,
     now = new Date(),
     class: className,
@@ -45,6 +55,11 @@
     onclose?: () => void
     summaries?: readonly AgentSummary[]
     onchanged?: (agentId: string) => Promise<void>
+    workspaces?: readonly SidebarWorkspace[]
+    currentWorkspaceId?: string
+    onselectworkspace?: (workspaceId: string) => void
+    oncreateworkspace?: () => void
+    ontoggleworkspacepin?: (workspaceId: string) => void
     mobile?: boolean
     now?: Date
     class?: string
@@ -125,7 +140,15 @@
     )
   const shownMain = $derived(main && matches(main) ? main : undefined)
   const shownOther = $derived(otherAgents.filter(matches))
-  const noMatches = $derived(needle !== '' && !shownMain && shownOther.length === 0)
+  const orderedWorkspaces = $derived(sortWorkspaces(workspaces))
+  const shownWorkspaces = $derived(
+    orderedWorkspaces.filter(
+      (workspace) => needle === '' || workspace.name.toLocaleLowerCase().includes(needle),
+    ),
+  )
+  const noMatches = $derived(
+    needle !== '' && !shownMain && shownOther.length === 0 && shownWorkspaces.length === 0,
+  )
 
   async function created(agent: AgentSummary): Promise<void> {
     await onchanged?.(agent.agentId)
@@ -144,10 +167,25 @@
     event.preventDefault()
     onselect?.(agentId)
   }
+
+  function workspaceMembersLabel(workspace: SidebarWorkspace): string {
+    const names = workspace.members.map((member) => member.displayName)
+    if (names.length === 0) return 'メンバーなし'
+    if (names.length <= 2) return names.join('、')
+    return `${names.slice(0, 2).join('、')} 他${names.length - 2}名`
+  }
+
+  function selectWorkspaceFromLink(event: MouseEvent, workspaceId: string): void {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return
+    }
+    event.preventDefault()
+    onselectworkspace?.(workspaceId)
+  }
 </script>
 
 <nav
-  aria-label="エージェント"
+  aria-label="エージェントとWorkspace"
   data-slot="sidebar"
   data-mobile={mobile || undefined}
   class={cn(
@@ -346,7 +384,7 @@
       variant="ghost"
       size="icon-sm"
       class="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
-      aria-label="エージェントを検索"
+      aria-label="検索"
       aria-expanded={searchOpen}
       onclick={() => void toggleSearch()}
     >
@@ -366,8 +404,8 @@
         bind:ref={searchInput}
         type="search"
         class="h-8 bg-background px-8 text-sm"
-        placeholder="エージェントを検索"
-        aria-label="エージェントを検索"
+        placeholder="検索"
+        aria-label="検索"
         bind:value={query}
         onkeydown={(event) => {
           if (event.key === 'Escape') void closeSearch()
@@ -386,11 +424,106 @@
 
   {#if noMatches}
     <p role="status" class="px-3 py-4 text-center text-sm text-muted-foreground">
-      一致するエージェントはありません。
+      一致するエージェントや Workspace はありません。
     </p>
   {/if}
   {#if shownOther.length > 0}
     {@render agentList(shownOther)}
+  {/if}
+
+  <div class="flex items-center gap-0.5 ps-3 pe-1 pt-3 pb-1">
+    <h2 class="flex-1 text-xs font-normal text-muted-foreground">Workspace</h2>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+      aria-label="Workspace を作成"
+      onclick={() => oncreateworkspace?.()}
+    >
+      <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
+    </Button>
+  </div>
+  {#if shownWorkspaces.length > 0}
+    <ul class="flex flex-col gap-1">
+      {#each shownWorkspaces as workspace (workspace.workspaceId)}
+        {#snippet workspaceBody()}
+          <span
+            class="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-muted-foreground"
+            aria-hidden="true"
+          >
+            <UsersRound class="size-4" strokeWidth={1.75} />
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="flex items-baseline gap-2">
+              <span class="min-w-0 flex-1 truncate font-semibold">{workspace.name}</span>
+              {#if workspace.unread > 0}
+                <Badge
+                  class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
+                >
+                  <span class="sr-only">未読</span>{formatUnread(workspace.unread)}<span
+                    class="sr-only"
+                  >
+                    件
+                  </span>
+                </Badge>
+              {:else}
+                <time datetime={workspace.updatedAt} class="shrink-0 text-xs text-muted-foreground">
+                  {formatRelativeTime(workspace.updatedAt, now)}
+                </time>
+              {/if}
+            </span>
+            <span class="block truncate text-sm text-muted-foreground">
+              {workspace.status === 'archived'
+                ? 'アーカイブ済み'
+                : workspace.working
+                  ? '返信中'
+                  : workspaceMembersLabel(workspace)}
+            </span>
+          </span>
+        {/snippet}
+        <li class="flex items-center gap-0.5">
+          {#if linkAgents}
+            <a
+              href={resolve('/(workspace)/workspaces/[workspaceId]', {
+                workspaceId: workspace.workspaceId,
+              })}
+              aria-current={workspace.workspaceId === currentWorkspaceId ? 'true' : undefined}
+              data-workspace-id={workspace.workspaceId}
+              class={cn(rowLink, 'min-w-0 flex-1')}
+              onclick={(event) => selectWorkspaceFromLink(event, workspace.workspaceId)}
+            >
+              {@render workspaceBody()}
+            </a>
+          {:else}
+            <button
+              type="button"
+              aria-current={workspace.workspaceId === currentWorkspaceId ? 'true' : undefined}
+              data-workspace-id={workspace.workspaceId}
+              class={cn(rowLink, 'min-w-0 flex-1')}
+              onclick={() => onselectworkspace?.(workspace.workspaceId)}
+            >
+              {@render workspaceBody()}
+            </button>
+          {/if}
+          {#if ontoggleworkspacepin}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="shrink-0 rounded-full text-muted-foreground"
+              aria-label={workspace.pinned ? 'Workspace のピン留めを解除' : 'Workspace をピン留め'}
+              aria-pressed={Boolean(workspace.pinned)}
+              onclick={() => ontoggleworkspacepin(workspace.workspaceId)}
+            >
+              <Pin
+                class={cn('size-3.5', workspace.pinned && 'fill-current')}
+                aria-hidden="true"
+                strokeWidth={1.75}
+              />
+            </Button>
+          {/if}
+        </li>
+      {/each}
+    </ul>
   {/if}
 
   {#if !mobile}

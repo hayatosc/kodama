@@ -150,7 +150,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [connection-error, clock, extract-origin, shared-origin, slug-rename, random]
+        suite:
+          [connection-error, clock, extract-origin, shared-origin, slug-rename, random, workspace]
         include:
           - { suite: full, shard: 1/3 }
           - { suite: full, shard: 2/3 }

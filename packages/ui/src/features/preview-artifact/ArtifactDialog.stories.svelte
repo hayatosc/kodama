@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent, waitFor, within } from 'storybook/test'
+  import { expect, userEvent, within } from 'storybook/test'
   import ArtifactDialog from './ArtifactDialog.svelte'
 
   const { Story } = defineMeta({ title: 'Features/Artifact preview', component: ArtifactDialog })
@@ -51,24 +51,79 @@
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
-    const dialog = within(await canvas.findByRole('dialog'))
+    const dialogElement = await canvas.findByRole('dialog')
+    const dialog = within(dialogElement)
     let image: HTMLImageElement | undefined
-    let source = ''
-    await waitFor(() => {
-      const current = dialog.getByRole('img')
-      if (!(current instanceof HTMLImageElement)) throw new Error('Expected an image element')
-      const src = current.getAttribute('src')
-      if (src === null || !/^(?:blob:|data:image\/svg\+xml)/u.test(src)) {
-        throw new Error('Expected a rendered SVG source')
+    await new Promise<void>((resolve, reject) => {
+      let settled = false
+      const detach = () => {
+        image?.removeEventListener('load', onLoad)
+        image?.removeEventListener('error', onError)
       }
-      if (!current.complete) throw new Error('Expected a complete image')
-      if (current.naturalWidth !== 80) throw new Error('Expected a decoded 80px SVG')
-      source = src
-      image = current
+      const cleanup = () => {
+        observer.disconnect()
+        detach()
+      }
+      const fail = (message: string) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        reject(new Error(message))
+      }
+      const succeed = () => {
+        if (settled) return
+        settled = true
+        cleanup()
+        resolve()
+      }
+      const check = () => {
+        if (settled) return
+        const alert = dialog.queryByRole('alert')
+        if (alert !== null) {
+          fail(alert.textContent ?? 'Image preview failed')
+          return
+        }
+        const current = dialog.queryByRole('img')
+        if (!(current instanceof HTMLImageElement)) {
+          detach()
+          image = undefined
+          return
+        }
+        if (current !== image) {
+          detach()
+          image = current
+          image.addEventListener('load', onLoad)
+          image.addEventListener('error', onError)
+        }
+        const src = image.getAttribute('src')
+        if (src === null) return
+        if (!/^(?:blob:|data:image\/svg\+xml)/u.test(src)) {
+          fail('Expected a rendered SVG source')
+          return
+        }
+        if (!image.complete) return
+        if (image.naturalWidth !== 80) {
+          fail('Expected a decoded 80px SVG')
+          return
+        }
+        succeed()
+      }
+      const onLoad = () => check()
+      const onError = () => fail(dialog.queryByRole('alert')?.textContent ?? 'Image load failed')
+      const observer = new MutationObserver(() => check())
+      observer.observe(dialogElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['src'],
+      })
+      check()
     })
-    if (image === undefined) throw new Error('Expected a decoded image element')
+    if (image === undefined) throw new Error('Expected an image element')
     await image.decode()
     expect(image.naturalWidth).toBe(80)
+    const source = image.getAttribute('src')
+    if (source === null) throw new Error('Expected an SVG source')
     if (source.startsWith('blob:')) {
       const blob = await (await fetch(source)).blob()
       expect(blob.size).toBeGreaterThan(0)
