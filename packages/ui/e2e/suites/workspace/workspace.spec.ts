@@ -608,7 +608,7 @@ test.describe.serial('Workspace acceptance', () => {
     await waitIdle(page)
     await expect(
       page
-        .locator('li[data-message-id]')
+        .locator('[data-slot="message"][data-role="peer"]')
         .filter({ hasText: /調査担当です。[\s\S]*企業向け専用製品/ })
         .first(),
     ).toBeVisible({ timeout: 60_000 })
