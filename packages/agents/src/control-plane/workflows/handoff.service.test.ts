@@ -4,7 +4,11 @@ import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId } from '../../testing/management.ts'
 import { credentialCall } from '../../testing/credentials.ts'
 import { activeMainAgent } from '../main-agent.repository.ts'
-import { confirmHandoff as confirmService, proposeHandoff } from './handoff.service.ts'
+import {
+  confirmHandoff as confirmService,
+  handoffReceiptsForRequests,
+  proposeHandoff,
+} from './handoff.service.ts'
 import { mainAgentState, setMainAgent } from '../main-agent.repository.ts'
 import * as handoffRepository from '../handoff.repository.ts'
 import { getHandoff } from '../handoff.repository.ts'
@@ -144,7 +148,7 @@ describe('workspace handoff service', () => {
     const history = await exports.default.workspaceTimeline(destinationId, {})
     expect(history.messages.map((entry) => entry.content)).toContain('次の調査をお願いします')
     expect(history.messages.map((entry) => entry.content)).not.toContain('調査依頼')
-    expect(history.messages[0]?.context).toBe('Summary: 調査依頼')
+    expect(history.messages[0]?.context).toBe('調査依頼')
     expect(sent.sourceAgentId).toBe(main)
     expect(sent.sourceRequestId).toBe(requestId)
     const receipts = await exports.default.workspaceHandoffReceipts(main, requestId)
@@ -169,7 +173,7 @@ describe('workspace handoff service', () => {
       (message) => message.messageId === sent.resultMessageId,
     )
     expect(delivered?.content).toBe('本文だけを送る')
-    expect(delivered?.context).toBe('Summary: 要約は別context')
+    expect(delivered?.context).toBe('要約は別context')
     expect(sent.sourceAgentId).toBe(main)
     expect(sent.sourceRequestId).toBe(requestId)
   })
@@ -732,5 +736,19 @@ describe('workspace handoff service', () => {
         }),
       ),
     ).rejects.toThrow('handoff_too_many_members')
+  })
+
+  it('finds receipts across more than twenty request ids in one bounded query', async () => {
+    const ids = Array.from({ length: 21 }, () => uuidv7())
+    const last = ids.at(-1)
+    if (last === undefined) throw new Error('missing request id')
+    const proposal = await propose(last, {
+      action: 'open',
+      requestText: '古い依頼',
+      workspaceIds: [destinationId],
+      selectedWorkspaceId: destinationId,
+    })
+    const receipts = await handoffReceiptsForRequests(management, main, ids)
+    expect(receipts.map((item) => item.handoffKey)).toContain(proposal.handoffKey)
   })
 })

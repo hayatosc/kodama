@@ -19,6 +19,7 @@ import {
   getHandoff,
   insertHandoff,
   listHandoffsBySource,
+  listHandoffsBySourceRequests,
   otherActiveWorkspaceNames,
   updateHandoff,
   type HandoffRecord,
@@ -280,6 +281,15 @@ export async function getHandoffView(db: ManagementDb, key: string): Promise<Han
   const record = await getHandoff(db, key)
   if (record === undefined) throw new TypeError(`Unknown handoff: ${key}`)
   return viewOf(record)
+}
+
+export async function handoffReceiptsForRequests(
+  db: ManagementDb,
+  sourceAgentId: string,
+  requestIds: readonly string[],
+): Promise<HandoffView[]> {
+  const unique = [...new Set(requestIds)].slice(0, 200)
+  return (await listHandoffsBySourceRequests(db, sourceAgentId, unique)).map(viewOf)
 }
 
 export async function handoffReceipts(
@@ -581,7 +591,7 @@ async function executeHandoff(
     const sent = await sendWorkspaceMessage(call, workspaceId, {
       requestId: `handoff-send-${record.handoffKey}`,
       content: record.requestText,
-      ...(record.summary === undefined ? {} : { context: `Summary: ${record.summary}` }),
+      ...(record.summary === undefined ? {} : { context: record.summary }),
     })
     const final: HandoffRecord = {
       ...record,

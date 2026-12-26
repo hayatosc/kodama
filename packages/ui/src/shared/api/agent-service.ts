@@ -67,6 +67,13 @@ import type {
   WorkspaceSubscribeOptions,
   WorkspaceSummary,
   WorkspaceView,
+  WorkspaceDiscoveryPage,
+  WorkspaceDiscoveryQuery,
+  HandoffView,
+  HandoffUpdateRequest,
+  HandoffConfirmRequest,
+  HandoffDismissRequest,
+  HandoffRetryRequest,
 } from '@kodama/agents/protocol'
 
 export interface AgentServiceRpc {
@@ -102,6 +109,17 @@ export interface AgentServiceRpc {
     workspaceId: string,
     request: WorkspaceSendRequest,
   ): Promise<WorkspaceSendResponse>
+  discoverWorkspaces(query?: WorkspaceDiscoveryQuery): Promise<WorkspaceDiscoveryPage>
+  getHandoff(handoffKey: string): Promise<HandoffView>
+  workspaceHandoffReceipts(sourceAgentId: string, sourceRequestId: string): Promise<HandoffView[]>
+  workspaceHandoffReceiptsForRequests(
+    sourceAgentId: string,
+    requestIds: readonly string[],
+  ): Promise<HandoffView[]>
+  updateHandoff(handoffKey: string, request: HandoffUpdateRequest): Promise<HandoffView>
+  confirmHandoff(handoffKey: string, request?: HandoffConfirmRequest): Promise<HandoffView>
+  dismissHandoff(handoffKey: string, request?: HandoffDismissRequest): Promise<HandoffView>
+  retryHandoff(handoffKey: string, request?: HandoffRetryRequest): Promise<HandoffView>
   setWorkspaceMemberParticipation(
     workspaceId: string,
     request: SetWorkspaceMemberParticipationRequest,

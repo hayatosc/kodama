@@ -43,7 +43,14 @@
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import type { OpeningTranscript } from '../model/opening.js'
   import type { AttachmentRef } from '@kodama/agents/events'
-  import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
+  import type {
+    AgentSummary,
+    DeferredCallView,
+    HandoffView,
+    ResolveDeferredCallRequest,
+    WorkspaceSummary,
+  } from '@kodama/agents/protocol'
+  import type { Component } from 'svelte'
 
   let {
     live,
@@ -51,6 +58,11 @@
     prose: parsed = {},
     agents,
     agentId = '',
+    agentSummaries = [],
+    workspaces = [],
+    handoffGroups,
+    HandoffComponent,
+    onhandoffchanged,
     loadArtifact,
     approvals = [],
     decisions = [],
@@ -65,6 +77,18 @@
     prose?: OpeningTranscript['prose'] | undefined
     agents: readonly SidebarAgent[]
     agentId?: string
+    agentSummaries?: readonly AgentSummary[]
+    workspaces?: readonly WorkspaceSummary[]
+    handoffGroups?: ReadonlyMap<string, readonly HandoffView[]>
+    HandoffComponent?: Component<{
+      agentId: string
+      requestId: string
+      items: readonly HandoffView[]
+      workspaces: readonly WorkspaceSummary[]
+      agents: readonly AgentSummary[]
+      onchanged?: () => void | Promise<void>
+    }>
+    onhandoffchanged?: () => void | Promise<void>
     loadArtifact?: LoadArtifact
     approvals?: readonly DeferredCallView[]
     decisions?: readonly ApprovalDecision[]
@@ -175,7 +199,41 @@
     return undefined
   }
 
-  function summaryOf(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
+  const HANDOFF_TOOLS = new Set(['propose_handoff', 'confirm_handoff', 'list_handoffs'])
+
+  function toolArgs(item: Extract<TurnItem, { kind: 'tool' }>) {
+    return HANDOFF_TOOLS.has(item.name) ? {} : item.args
+  }
+
+  function toolResult(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
+    return HANDOFF_TOOLS.has(item.name) ? '内容はカードで確認できます。' : result
+  }
+
+  function summaryOf(
+    item: Extract<TurnItem, { kind: 'tool' }>,
+    result: string,
+    state: 'running' | 'error' | 'done' = 'done',
+  ): string {
+    const handoffSummary = (running: string, failed: string, done: string) =>
+      state === 'running' ? running : state === 'error' ? failed : done
+    if (item.name === 'propose_handoff')
+      return handoffSummary(
+        '提案を作成しています',
+        '提案を作成できませんでした',
+        '提案を作成しました',
+      )
+    if (item.name === 'confirm_handoff')
+      return handoffSummary(
+        '提案を確定しています',
+        '提案を確定できませんでした',
+        '提案を確定しました',
+      )
+    if (item.name === 'list_handoffs')
+      return handoffSummary(
+        '提案と受領を確認しています',
+        '提案と受領を確認できませんでした',
+        '提案と受領を確認しました',
+      )
     const target = 'target' in item.args ? item.args['target'] : undefined
     if (item.name === 'contact_agent' && typeof target === 'string') {
       const recipient = contactRecipient(result)
@@ -264,6 +322,19 @@
   {#each items.filter((item) => !approvalRows.hidden.has(item.key)) as item (item.key)}
     {#if item.kind === 'user'}
       <Message role="user">{@render userContent(item)}</Message>
+      {#if item.requestId && agentId && HandoffComponent}
+        {const handoffItems = $derived(handoffGroups?.get(item.requestId) ?? [])}
+        {#if handoffItems.length > 0}
+          <HandoffComponent
+            {agentId}
+            requestId={item.requestId}
+            items={handoffItems}
+            {workspaces}
+            agents={agentSummaries}
+            onchanged={onhandoffchanged}
+          />
+        {/if}
+      {/if}
     {:else if item.kind === 'peer'}
       <Message role="peer" from={senderOf(item)}>
         {@render prose(item.text, false, item.key)}
@@ -334,32 +405,36 @@
           <ToolCall
             class="w-full max-w-message"
             name={toolName}
-            summary={summaryOf(item, item.name === 'contact_agent' ? progress.result : result)}
+            summary={summaryOf(
+              item,
+              item.name === 'contact_agent' ? progress.result : result,
+              'done',
+            )}
             state="done"
             durationMs={progress.durationMs}
-            args={item.args}
-            {result}
+            args={toolArgs(item)}
+            result={toolResult(item, result)}
           />
         {/if}
       {:else if !progress || progress.state === 'error' || !live.running}
         <ToolCall
           class="w-full max-w-message"
           name={toolName}
-          summary={summaryOf(item, '')}
+          summary={summaryOf(item, '', 'error')}
           state="error"
           durationMs={progress?.durationMs ?? 0}
-          args={item.args}
+          args={toolArgs(item)}
           error={progress?.result ? mcpFailureWords(progress.result) : '結果がありません'}
         />
       {:else}
         <ToolCall
           class="w-full max-w-message"
           name={toolName}
-          summary={summaryOf(item, '')}
+          summary={summaryOf(item, '', 'running')}
           state={progress.state}
           startedAt={progress.startedAt}
           durationMs={progress.durationMs}
-          args={item.args}
+          args={toolArgs(item)}
         />
       {/if}
     {/if}

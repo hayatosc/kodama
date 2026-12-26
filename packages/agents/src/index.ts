@@ -627,6 +627,21 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     )
   }
 
+  async workspaceHandoffReceiptsForRequests(
+    sourceAgentId: string,
+    requestIds: readonly string[],
+  ): Promise<HandoffView[]> {
+    const ids = parseInput(
+      v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(200))), v.maxLength(200)),
+      requestIds,
+    )
+    return handoffFlows.handoffReceiptsForRequests(
+      this.#call().db,
+      parseAgentId(sourceAgentId),
+      ids,
+    )
+  }
+
   async updateHandoff(handoffKey: string, request: HandoffUpdateRequest): Promise<HandoffView> {
     return handoffFlows.updateHandoffProposal(
       this.#call(),
