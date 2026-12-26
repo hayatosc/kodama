@@ -42,6 +42,7 @@ const MAX_TOOL_RESULT_CHARS = 4_000
 const SKILL_LIST_CHAR_BUDGET = 2_000
 const MODEL_TIMEOUT_MS = 120_000
 const TRANSCRIPT_CHAR_LIMIT = 16_000
+const SHORTENED_ANSWER_CHARS = 4_000
 
 export interface WorkspaceReplyDeps {
   env: AgentEnv
@@ -178,11 +179,30 @@ function transcriptMessages(
     : undefined
   let characters = trigger?.content.length ?? 0
   const selected: WorkspaceReplyMessage[] = []
+  let shortened: WorkspaceReplyMessage | undefined
   for (let index = transcript.length - 1; index >= 0; index--) {
     const message = transcript[index]
     if (message === undefined || message === trigger) continue
     const overBudget = characters + message.content.length > TRANSCRIPT_CHAR_LIMIT
-    if (trigger !== undefined ? overBudget : selected.length > 0 && overBudget) break
+    if (trigger !== undefined ? overBudget : selected.length > 0 && overBudget) {
+      // The trigger may answer the end of this agent's own last message, so keep that end.
+      if (
+        !optional &&
+        selected.length === 0 &&
+        message.role === 'assistant' &&
+        characters + SHORTENED_ANSWER_CHARS <= TRANSCRIPT_CHAR_LIMIT
+      ) {
+        shortened = {
+          ...message,
+          content: `(start omitted) …${sliceCodePoints(
+            message.content,
+            message.content.length - SHORTENED_ANSWER_CHARS,
+            message.content.length,
+          )}`,
+        }
+      }
+      break
+    }
     selected.push(message)
     characters += message.content.length
   }
@@ -200,6 +220,7 @@ function transcriptMessages(
     }
   }
   const ordered = [
+    ...(shortened === undefined ? [] : [shortened]),
     ...transcript.filter((message) => {
       if (message === trigger) return true
       return selected.includes(message)

@@ -13,7 +13,12 @@ import {
   workspaceObjectName,
 } from '../../lib/workspace-object-name.ts'
 import { decodeWorkspaceEvent, sseFrames } from '../../events.ts'
-import { requestBody, textResponse, toolCallResponse } from '../../testing/model.ts'
+import {
+  isMemoryAgentRequest,
+  requestBody,
+  textResponse,
+  toolCallResponse,
+} from '../../testing/model.ts'
 import { management, newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { listAllUsage, updateAgentStatus } from '../../testing/test-db.repository.ts'
 import * as consistency from '../consistency.repository.ts'
@@ -2127,7 +2132,8 @@ describe('workspace messages and turns RPC', () => {
     let answer = `${'Long plan. '.repeat(1_700)}Shall I continue?`
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) bodies.push(body)
       return textResponse(answer)
     })
     const solo = await exports.default.createWorkspace({
@@ -2167,10 +2173,10 @@ describe('workspace messages and turns RPC', () => {
       answer = 'The plan is ready.'
       const yes = await send(pair.workspaceId, 'short-yes', 'はい')
       expect(yes.turns.map((turn) => turn.agentId)).toEqual([second])
-      expect(yes.message.replyToMessageId).toBeDefined()
+      expect(yes.message.replyToMessageId).toBeUndefined()
       await waitForTurn(pair.workspaceId, yes.turns[0]?.turnId ?? '', 'completed')
-      expect(bodies.some((body) => body.includes('replies to this earlier message'))).toBe(true)
-      expect(bodies.at(-1)).toContain('Shall I continue?')
+      expect(bodies.at(-1)?.split('Shall I continue?')).toHaveLength(2)
+      expect(bodies.at(-1)?.split('Long plan. ').length).toBeLessThan(500)
       const ok = await send(pair.workspaceId, 'short-ok', 'OK')
       expect(ok.turns).toEqual([])
     } finally {
