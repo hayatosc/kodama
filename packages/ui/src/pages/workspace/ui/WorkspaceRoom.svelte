@@ -1547,7 +1547,7 @@
                     variant="ghost"
                     size="sm"
                     class="justify-start px-0 text-xs"
-                    disabled={sourceLoading && sourceOpen === memory.memoryId}
+                    aria-expanded={sourceOpen === memory.memoryId}
                     onclick={() => void openMemorySource(memory)}
                   >
                     {sourceOpen === memory.memoryId ? '出典を閉じる' : '出典を開く'}

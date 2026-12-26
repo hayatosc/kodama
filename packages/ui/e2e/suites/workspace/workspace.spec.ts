@@ -176,7 +176,10 @@ test.describe.serial('Workspace acceptance', () => {
     await phone.getByRole('button', { name: 'メンバーと詳細' }).click()
     const drawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
     await expect(drawer).toBeVisible()
-    await phone.screenshot({ path: test.info().outputPath('members-phone.png') })
+    await phone.screenshot({
+      path: test.info().outputPath('members-phone.png'),
+      animations: 'disabled',
+    })
     await phone.getByRole('button', { name: '閉じる' }).click()
   })
 
@@ -856,7 +859,14 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(memoryDialog.getByText(/「この比較では企業向け専用製品/)).toBeVisible({
       timeout: 30_000,
     })
+    await expect(memoryDialog.getByRole('button', { name: '出典を閉じる' })).toBeFocused()
     await phone.screenshot({ path: test.info().outputPath('memory-phone.png') })
+    await phone.keyboard.press('Escape')
+    await expect(memoryDialog).toBeHidden()
+    await expect(drawer).toBeVisible()
+    await drawer.getByRole('button', { name: 'メモリ', exact: true }).click()
+    await memoryDialog.getByRole('button', { name: '編集', exact: true }).click()
+    await memoryDialog.getByRole('button', { name: 'キャンセル' }).click()
     await phone.keyboard.press('Escape')
     await expect(memoryDialog).toBeHidden()
     await expect(drawer).toBeVisible()
