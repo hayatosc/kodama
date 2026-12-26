@@ -952,7 +952,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       maxExecutions: row.maxExecutions,
       executions: row.executions,
       state: row.state,
-      ...(row.nextDue === undefined ? {} : { nextDue: row.nextDue }),
+      ...(row.state === 'active' && row.nextDue !== undefined ? { nextDue: row.nextDue } : {}),
       ...(row.latestWorkId === undefined ? {} : { latestWorkId: row.latestWorkId }),
       ...(row.latestRequestId === undefined ? {} : { latestRequestId: row.latestRequestId }),
       ...(work === undefined ? {} : { latestWorkStatus: work.status }),
@@ -1157,9 +1157,13 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         },
         now,
       )
+      const queued =
+        row.nextDue === undefined
+          ? undefined
+          : getScheduleOccurrenceByDue(db, scheduleId, row.nextDue)
       updateWorkSchedule(db, state.workspaceId, scheduleId, {
         state: 'paused',
-        nextDue: null,
+        nextDue: queued?.state === 'queued' ? row.nextDue : null,
         updatedAt: now,
       })
     } else {
@@ -1184,7 +1188,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         },
         row.startAt - 1,
       )
-      const next = nextAfter(spec, now)
+      const queued =
+        row.nextDue === undefined
+          ? undefined
+          : getScheduleOccurrenceByDue(db, scheduleId, row.nextDue)
+      const next =
+        queued?.state === 'queued' && row.nextDue !== undefined ? row.nextDue : nextAfter(spec, now)
       if (next === undefined) throw new TypeError('work_schedule_exhausted')
       const fresh = getWorkSchedule(db, state.workspaceId, scheduleId)
       if (fresh === undefined) throw new TypeError('work_schedule_unavailable')
