@@ -23,6 +23,12 @@ import type {
 import { VersionSchema } from '../../validation.ts'
 import { auditByOpId, auditStatement } from '../audit.service.ts'
 import {
+  insertMainAgentIfAbsentStatement,
+  isMainAgent,
+  mainAgentState,
+  setMainAgent,
+} from '../main-agent.repository.ts'
+import {
   defaultAgentSettings,
   parseSettings,
   parseStoredSettings,
@@ -177,6 +183,10 @@ export async function createAgent(
   const opId = seed ? 'agent.create:installation:seed' : `agent.create:${request.requestId}`
   const earlier = await auditByOpId(call.db, opId)
   if (earlier !== undefined) {
+    const existing = await agentRow(call.db, earlier.targetId)
+    if (seed && (existing.status === 'deleting' || existing.status === 'deleted')) {
+      return summaryOf(existing)
+    }
     return summaryOf(await finishProvisioning(call, earlier.targetId))
   }
   const settings = parseSettings(
@@ -225,6 +235,7 @@ export async function createAgent(
           ...(approvedMcp?.length ? { approvedMcp } : {}),
         },
       }),
+      ...(seed ? [insertMainAgentIfAbsentStatement(call.db, agentId, call.now)] : []),
     ])
   } catch (error) {
     if (!isConstraintError(error)) throw error
@@ -252,7 +263,32 @@ export async function listAgents(
   call: ManagementCall,
   filter: { kind?: AgentRow['kind']; status?: AgentStatus },
 ): Promise<AgentSummary[]> {
-  return (await listAgentRows(call.db, filter)).map(summaryOf)
+  const state = await mainAgentState(call.db, call.now)
+  const main = state.agentId
+  return (await listAgentRows(call.db, filter)).map((row) => ({
+    ...summaryOf(row),
+    main: row.agentId === main,
+    ...(row.agentId === main ? { mainGeneration: state.generation } : {}),
+  }))
+}
+
+export async function mainAgent(call: ManagementCall) {
+  return mainAgentState(call.db, call.now)
+}
+
+export async function reassignMainAgent(
+  call: ManagementCall,
+  request: { agentId: string; expectedAgentId?: string; expectedGeneration: number },
+) {
+  const result = await setMainAgent(call.db, request, call.now, call.source)
+  if (result.status === 'conflict') {
+    throw new TypeError('main_agent_conflict: main agent changed')
+  }
+  return mainAgent(call)
+}
+
+export async function checkMainAgent(call: ManagementCall, agentId: string): Promise<boolean> {
+  return isMainAgent(call.db, agentId, call.now)
 }
 
 export async function getAgent(call: ManagementCall, agentId: string): Promise<AgentSummary> {
