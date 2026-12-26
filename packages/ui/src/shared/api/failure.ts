@@ -15,6 +15,8 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   internal_error: 'サーバー側でエラーが発生しました。時間をおいてやり直してください。',
   attachment_unavailable: '添付ファイルの保存期限が切れたか、削除されています。',
   not_found: '対象が見つかりません。',
+  workspace_members_changed:
+    '別の画面でメンバーが変更されました。最新のメンバーを確認してやり直してください。',
   conflict: '別の更新と競合しました。確認してやり直してください。',
   offline: 'ネットワークに接続できませんでした。接続を確認してやり直してください。',
 }

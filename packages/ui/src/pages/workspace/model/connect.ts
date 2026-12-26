@@ -1,4 +1,4 @@
-import { isAgentEvent } from '@kodama/agents/events'
+import { isAgentEvent, isWorkspaceStreamEvent } from '@kodama/agents/events'
 import { on } from 'svelte/events'
 import {
   agentIdentity,
@@ -10,7 +10,13 @@ import {
 import type { ComboboxOption } from '#shared/ui/combobox/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
 import type { AgentTool, ToolPolicy } from '#widgets/profile-panel/index.js'
-import type { AgentCatalog, AgentEvent, AgentSettings, AgentSummary } from '@kodama/agents/protocol'
+import type {
+  AgentCatalog,
+  AgentEvent,
+  AgentSettings,
+  AgentSummary,
+  WorkspaceStreamEvent,
+} from '@kodama/agents/protocol'
 
 export function streamKeyOf(agents: readonly AgentSummary[]): string {
   return agents
@@ -343,4 +349,23 @@ export function shownSettings<T extends { agentId: string }>(
   agentId: string | undefined,
 ): T | undefined {
   return saved !== undefined && saved.agentId === agentId ? saved : undefined
+}
+
+export function parseWorkspaceFrame(data: string): WorkspaceStreamEvent | undefined {
+  let value: unknown
+  try {
+    value = JSON.parse(data)
+  } catch {
+    return undefined
+  }
+  return isWorkspaceStreamEvent(value) ? value : undefined
+}
+
+export function streamKeyFor(
+  agentKey: string,
+  workspaceId: string | undefined,
+  hasWorkspaceHandler: boolean,
+): string {
+  if (!agentKey && workspaceId === undefined && !hasWorkspaceHandler) return ''
+  return `${agentKey}|ws:${workspaceId ?? ''}`
 }
