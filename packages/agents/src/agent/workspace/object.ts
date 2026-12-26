@@ -62,6 +62,7 @@ import {
   workspaceState,
   workspaceSendReplay,
   workspaceSnapshot,
+  workspaceMessageAddresses,
   workspacePrimaryMessageId,
   workspaceTurn,
 } from '../local-db/workspace.repository.ts'
@@ -98,6 +99,20 @@ const TRIVIAL_ACK =
 function isTrivialAcknowledgement(content: string): boolean {
   const text = content.trim()
   return text.length <= 32 && TRIVIAL_ACK.test(text)
+}
+
+const GREETING =
+  /^(?:こんにちは|こんばんは|おはよう|おはようございます|hello|hi|hey|よろしく|よろしくお願いします)(?:\s+(?:all|everyone|team))?[!！。.\s]*$/iu
+const AFFIRMATION =
+  /^(?:ok|okay|うん|はい|yes|yep|sure|よろしく|よろしくお願いします)(?:\s+(?:all|everyone|team))?[!！。.\s]*$/iu
+const TRAILING_QUESTION = /[?？](?:["'”」』）)*_\s]*)$/u
+
+// A short affirmation answers the agent whose question is the latest message in the room.
+function affirmedAgentId(db: LocalDb, content: string): string | undefined {
+  if (!AFFIRMATION.test(content.trim())) return undefined
+  const latest = readWorkspaceHistory(db, { limit: 1 }).messages[0]
+  if (latest?.actorKind !== 'agent' || !TRAILING_QUESTION.test(latest.content)) return undefined
+  return latest.actorAgentId ?? undefined
 }
 
 function descriptionFromSettings(json: string): string {
@@ -288,10 +303,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           : workspaceMessageById(db, trigger.replyToMessageId)
       const agentId = started.agentId
       const memberGeneration = started.memberGeneration
-      const explicit =
-        trigger.mentions.includes(agentId) ||
-        trigger.everyone ||
-        (replyTarget?.actorKind === 'agent' && replyTarget.actorAgentId === agentId)
+      const explicit = workspaceMessageAddresses(db, trigger, agentId)
       const eligible = (snapshot: WorkspaceState): boolean =>
         snapshot.status === 'active' &&
         snapshot.memberIds.includes(agentId) &&
@@ -945,7 +957,19 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         (agentId) => state.participations[agentId] !== 'mentioned',
       )
       if (isTrivialAcknowledgement(request.content)) {
-        silence = true
+        const affirmed = affirmedAgentId(db, request.content)
+        const [sole] = eligible
+        if (affirmed !== undefined && eligible.includes(affirmed)) {
+          targetAgentIds = [affirmed]
+        } else if (
+          activeMembers.length === 1 &&
+          sole !== undefined &&
+          GREETING.test(request.content.trim())
+        ) {
+          targetAgentIds = [sole]
+        } else {
+          silence = true
+        }
       } else if (eligible.length === 1) {
         const [sole] = eligible
         if (sole !== undefined) targetAgentIds = [sole]
