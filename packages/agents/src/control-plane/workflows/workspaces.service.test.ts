@@ -1,4 +1,9 @@
-import { evictDurableObject, listDurableObjectIds, runInDurableObject } from 'cloudflare:test'
+import {
+  evictDurableObject,
+  listDurableObjectIds,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { openLocalDb } from '../../agent/local-db/local.ts'
@@ -925,6 +930,28 @@ describe('workspace messages and turns RPC', () => {
     expect(clamped.lastReadSeq).toBe(2)
   })
 
+  it('serves history when the directory is unreachable at startup and repairs it later', async () => {
+    const { workspace } = await setup('pair')
+    const stub = env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId))
+    await management
+      .prepare('UPDATE workspaces SET last_message_seq = 99 WHERE workspace_id = ?')
+      .bind(workspace.workspaceId)
+      .run()
+    await evictDurableObject(stub)
+    const failure = vi.spyOn(env.MANAGEMENT_DB, 'prepare').mockImplementation(() => {
+      throw new Error('D1 unavailable')
+    })
+    try {
+      const history = await stub.workspaceHistory({ limit: 10 })
+      expect(history.messages).toEqual([])
+      expect(failure).toHaveBeenCalled()
+    } finally {
+      failure.mockRestore()
+    }
+    expect(await runDurableObjectAlarm(stub)).toBe(true)
+    expect((await findWorkspaceById(management, workspace.workspaceId))?.lastMessageSeq).toBe(0)
+  })
+
   it('returns only the turns stopped by a stop-all request', async () => {
     const { first, workspace } = await setup('pair')
     const firstSend = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
@@ -1038,14 +1065,21 @@ describe('workspace messages and turns RPC', () => {
       await exports.default.updateWorkspace(workspace.workspaceId, {
         requestId: 'subscribe-rename',
         name: 'Renamed Room',
+        instructions: 'Revised instructions',
       })
       for (;;) {
         const event = await summary.next()
-        if (event.type === 'summary' && event.workspace.name === 'Renamed Room') break
+        if (event.type === 'summary' && event.workspace.name === 'Renamed Room') {
+          expect(event.workspace).not.toHaveProperty('instructions')
+          break
+        }
       }
       for (;;) {
         const event = await detail.next()
-        if (event.type === 'summary' && event.workspace.name === 'Renamed Room') break
+        if (event.type === 'summary' && event.workspace.name === 'Renamed Room') {
+          expect(event.workspace.instructions).toBe('Revised instructions')
+          break
+        }
       }
       await exports.default.markWorkspaceRead(workspace.workspaceId, { lastReadSeq: 1 })
       expect(await detail.next()).toMatchObject({

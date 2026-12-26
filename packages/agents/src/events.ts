@@ -304,7 +304,7 @@ const WorkspaceStreamEventSchema = v.variant('type', [
   v.looseObject({
     type: v.literal('summary'),
     workspaceId: v.string(),
-    workspace: WorkspaceSummary,
+    workspace: v.looseObject({ ...WorkspaceSummaryFields, instructions: v.optional(v.string()) }),
   }),
   v.looseObject({ type: v.literal('message'), workspaceId: v.string(), message: WorkspaceMessage }),
   v.looseObject({ type: v.literal('turn'), workspaceId: v.string(), turn: WorkspaceTurn }),

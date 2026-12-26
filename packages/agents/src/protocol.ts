@@ -473,7 +473,12 @@ export type WorkspaceStreamEvent =
       turns: WorkspaceTurnView[]
       readPosition: number
     }
-  | { type: 'summary'; workspaceId: string; workspace: WorkspaceSummary }
+  | {
+      type: 'summary'
+      workspaceId: string
+      /** Instructions are sent to detail subscribers only. */
+      workspace: WorkspaceSummary & { instructions?: string }
+    }
   | { type: 'message'; workspaceId: string; message: WorkspaceMessageView }
   | { type: 'turn'; workspaceId: string; turn: WorkspaceTurnView }
   | { type: 'turn_delta'; workspaceId: string; turnId: string; delta: string }
