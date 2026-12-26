@@ -62,8 +62,7 @@
   const heading = 'flex-1 text-xs font-normal text-muted-foreground'
 </script>
 
-{#snippet memberRow(member: WorkspaceMemberView | AgentSummary)}
-  {const joined = $derived('participation' in member)}
+{#snippet memberRow(member: WorkspaceMemberView | AgentSummary, joined: boolean)}
   {const look = $derived(
     agentIdentity(
       member.agentId,
@@ -194,7 +193,7 @@
     <h2 class={cn(heading, 'px-3')}>メンバー</h2>
     <Item.Group>
       {#each workspace.members as member (member.agentId)}
-        {@render memberRow(member)}
+        {@render memberRow(member, true)}
       {/each}
     </Item.Group>
   </section>
@@ -203,7 +202,7 @@
       <h2 class={cn(heading, 'px-3')}>{replace ? '置き換え' : '追加'}</h2>
       <Item.Group>
         {#each candidates as agent (agent.agentId)}
-          {@render memberRow(agent)}
+          {@render memberRow(agent, false)}
         {/each}
       </Item.Group>
     </section>
