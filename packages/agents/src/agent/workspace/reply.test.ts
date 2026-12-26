@@ -512,7 +512,9 @@ describe('workspace short replies', () => {
     const outputs: string[] = []
     let granted = false
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      const results = toolOutputs(requestBody(init))
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      const results = toolOutputs(body)
       if (results.length > 0) {
         outputs.push(results.join('\n'))
         return textResponse('Finished looking up the style.')

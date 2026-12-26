@@ -3574,7 +3574,7 @@ describe('workspace memory curation', () => {
     }
   })
 
-  it.each(['pending', 'enqueued'])(
+  it.each(['pending', 'enqueued', 'deferred'])(
     'resumes %s room feedback when extraction is enabled',
     async (phase) => {
       const member = await newAgentId()
@@ -3624,7 +3624,26 @@ describe('workspace memory curation', () => {
           .toBe('settled')
         expect(starts).toBe(0)
         await runInDurableObject(room, (_, state) => state.storage.deleteAlarm())
-        await updateSettings(member, { memoryPolicy: { remember: true, extract: true } })
+        if (phase === 'deferred') {
+          vi.spyOn(AgentObject.prototype, 'resumeWorkspaceExtraction').mockRejectedValueOnce(
+            new Error('Room temporarily unavailable'),
+          )
+        }
+        const saved = await updateSettings(member, {
+          memoryPolicy: { remember: true, extract: true },
+        })
+        expect(saved.apply).toEqual({ state: 'applied', appliedVersion: saved.version })
+        if (phase === 'deferred') {
+          expect(await runDurableObjectAlarm(room)).toBe(false)
+          const agent = env.AGENTS.getByName(member)
+          await evictDurableObject(agent)
+          await runInDurableObject(agent, async (_, state) => {
+            const key = 'kodama:alarm:workspace-extract'
+            expect(await state.storage.get(key)).toEqual(expect.any(Number))
+            await state.storage.put(key, Date.now() - 1)
+          })
+          expect(await runDurableObjectAlarm(agent)).toBe(true)
+        }
         expect(await runDurableObjectAlarm(room)).toBe(true)
         await runInDurableObject(env.AGENTS.getByName(MEMORY_AGENT_NAME), (_, state) =>
           state.storage.put('kodama:alarm:jobs', Date.now() - 1),
