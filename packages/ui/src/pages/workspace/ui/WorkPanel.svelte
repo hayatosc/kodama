@@ -88,6 +88,8 @@
     }),
   )
   let busy = $state(false)
+  const START_TITLE_MAX = 200
+  const TEXT_MAX = 4000
   let error = $state<string | undefined>()
   let followDrafts = $state<Record<string, string>>({})
   const followText = $derived(detail === undefined ? '' : (followDrafts[detail.workId] ?? ''))
@@ -98,8 +100,6 @@
   let startOpen = $state(false)
   let startSourceId = $state('')
   let startMemberId = $state('')
-  const START_TITLE_MAX = 200
-  const TEXT_MAX = 4000
   let startTitle = $state('')
   let startContext = $state('')
   let startTools = $state<string[]>([])
