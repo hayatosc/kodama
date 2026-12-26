@@ -1,8 +1,13 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import { error } from '@sveltejs/kit'
-  import { expect, mocked, userEvent, waitFor, within } from 'storybook/test'
-  import { sendWorkspaceMessage, updateWorkspace } from '../api/workspace.remote.js'
+  import { expect, userEvent, waitFor, within } from 'storybook/test'
+  import {
+    changeWorkspaceMembers,
+    sendWorkspaceMessage,
+    setWorkspaceMemberParticipation,
+    updateWorkspace,
+  } from '#testing/workspace-remote.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
 
@@ -439,13 +444,26 @@
   const activeRoom = roomFor('active')
   const lostRecipientRoom = roomFor('active')
   const uncertainRoom = roomFor('active')
-  const pausedRecipientRoom = roomFor('active')
+  const pickerRoom = roomFor('active')
+  const competingRoom = roomFor('active')
+  const replacementRoom = roomFor('active')
   const editRoom = roomFor('active')
   const archivedRoom = roomFor('archived')
+
+  const pausedRecipientRoom = roomFor('active')
   const participation = participationRoom()
   const limit = limitRoom()
   const composing = composingRoom()
   const declined = declinedRoom()
+  function replacePausedMember(agentId: string) {
+    const workspace = replacementRoom.workspace
+    if (!workspace) throw new Error('Missing workspace')
+    replacementRoom.setWorkspace({
+      ...workspace,
+      revision: workspace.revision + 1,
+      members: [{ agentId, displayName: 'paused', status: 'paused', participation: 'normal' }],
+    })
+  }
 </script>
 
 <Story name="Default" asChild>
@@ -459,7 +477,7 @@
   asChild
   play={async ({ canvas }) => {
     await canvas.findByText('アーカイブ済みのため新しいメッセージは送れません。')
-    await expect(canvas.queryByRole('button', { name: 'Workspace を編集' })).toBeNull()
+    await expect(canvas.queryByRole('button', { name: 'ワークスペースを編集' })).toBeNull()
   }}
 >
   <div class="h-dvh">
@@ -468,30 +486,52 @@
 </Story>
 
 <Story
+  name="Choose recipients without sending"
+  asChild
+  play={async ({ canvas }) => {
+    const trigger = await canvas.findByRole('button', { name: '宛先を選択' })
+    sendWorkspaceMessage.mockClear()
+    await expect(canvas.queryByRole('button', { name: 'research' })).toBeNull()
+    await expect(canvas.queryByRole('button', { name: '全員' })).toBeNull()
+    await userEvent.click(trigger)
+    await userEvent.click(await canvas.findByRole('button', { name: 'research' }))
+    await expect(trigger).toHaveTextContent('@research')
+    await userEvent.click(canvas.getByRole('button', { name: 'reviewer' }))
+    await expect(trigger).toHaveTextContent('@2人')
+    await userEvent.click(canvas.getByRole('button', { name: '完了' }))
+    await expect(canvas.getByRole('textbox', { name: 'メッセージ' })).toHaveFocus()
+    await userEvent.click(trigger)
+    await userEvent.click(await canvas.findByRole('button', { name: '全員' }))
+    await expect(trigger).toHaveTextContent('@全員')
+    await userEvent.click(canvas.getByRole('button', { name: 'reviewer', pressed: false }))
+    await expect(trigger).toHaveTextContent('@reviewer')
+    await userEvent.click(canvas.getByRole('button', { name: 'reviewer', pressed: true }))
+    await expect(trigger).toHaveAccessibleName('宛先を選択')
+    await userEvent.keyboard('{Escape}')
+    await expect(sendWorkspaceMessage).not.toHaveBeenCalled()
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
   name="ParticipationAndMentions"
   asChild
   play={async ({ canvas }) => {
-    const findFocusable = (): HTMLSelectElement | undefined => {
-      const selects = canvas
-        .getAllByLabelText('research の参加スタイル')
-        .filter((element): element is HTMLSelectElement => element instanceof HTMLSelectElement)
-      for (const candidate of selects) {
-        candidate.focus()
-        if (document.activeElement === candidate) return candidate
-      }
-      return undefined
-    }
-    let select = findFocusable()
-    if (select === undefined) {
-      await userEvent.click(canvas.getByRole('button', { name: 'メンバーと詳細' }))
-      await waitFor(() => expect(findFocusable()).toBeDefined())
-      select = findFocusable()
-    }
-    if (select === undefined) throw new Error('Expected a focusable select element')
+    const body = within(document.body)
+    const details = canvas.queryByRole('button', { name: 'メンバーと詳細' })
+    if (details) await userEvent.click(details)
+    const select = await body.findByRole('combobox', { name: 'research の参加スタイル' })
+    setWorkspaceMemberParticipation.mockClear()
     select.focus()
     await userEvent.selectOptions(select, 'proactive')
     await userEvent.selectOptions(select, 'quiet')
-    await waitFor(() => expect(select.value).toBe('quiet'))
+    await waitFor(() => expect(select).toHaveValue('quiet'))
+    await expect(setWorkspaceMemberParticipation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agentId: researchId, participation: 'quiet' }),
+    )
     expect(document.activeElement).toBe(select)
   }}
 >
@@ -516,18 +556,11 @@
   parameters={{ layout: 'fullscreen' }}
   asChild
   play={async ({ canvas }) => {
-    const screen = within(document.body)
-    const chip = (name: string): HTMLElement | undefined =>
-      screen
-        .getAllByRole('button', { name })
-        .find((element): element is HTMLElement => element.getClientRects().length > 0)
-    if (chip('メンバー1') === undefined) {
-      await userEvent.click(canvas.getByRole('button', { name: 'メンバーと詳細' }))
-      await waitFor(() => expect(chip('メンバー1')).toBeDefined())
-    }
+    await userEvent.click(await canvas.findByRole('button', { name: '宛先を選択' }))
+    const screen = within(await canvas.findByRole('group', { name: '宛先' }))
+    const option = (name: string) => screen.getByRole('button', { name })
     for (let index = 1; index <= 10; index++) {
-      const target = chip(`メンバー${index}`)
-      if (target === undefined) throw new Error('Missing member chip')
+      const target = option(`メンバー${index}`)
       await userEvent.click(target)
       await waitFor(() => expect(target.getAttribute('aria-pressed')).toBe('true'))
     }
@@ -537,12 +570,10 @@
     const hintBox = hint.getBoundingClientRect()
     expect(hintBox.left).toBeGreaterThanOrEqual(0)
     expect(hintBox.right).toBeLessThanOrEqual(window.innerWidth)
-    const eleventh = chip('メンバー11')
-    if (eleventh === undefined) throw new Error('Missing eleventh chip')
+    const eleventh = option('メンバー11')
     expect(eleventh.hasAttribute('disabled')).toBe(true)
     expect(eleventh.getAttribute('aria-pressed')).toBe('false')
-    const first = chip('メンバー1')
-    if (first === undefined) throw new Error('Missing first chip')
+    const first = option('メンバー1')
     await userEvent.click(first)
     await waitFor(() => expect(first.getAttribute('aria-pressed')).toBe('false'))
     expect(eleventh.hasAttribute('disabled')).toBe(false)
@@ -566,11 +597,12 @@
     },
   }}
   play={async ({ canvas }) => {
-    mocked(sendWorkspaceMessage).mockClear()
-    await userEvent.click(await canvas.findByRole('button', { name: /^reviewer$/ }))
+    sendWorkspaceMessage.mockClear()
+    await userEvent.click(await canvas.findByRole('button', { name: '宛先を選択' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'reviewer' }))
     lostRecipientRoom.setAgentRegistry([researchId])
     await userEvent.type(canvas.getByRole('textbox', { name: 'メッセージ' }), '確認{Enter}')
-    await expect(await canvas.findByText('誰に返信しますか？')).toBeVisible()
+    await expect(await canvas.findByText('誰に送信しますか？')).toBeVisible()
     await expect(sendWorkspaceMessage).not.toHaveBeenCalled()
   }}
 >
@@ -591,14 +623,20 @@
     },
   }}
   play={async ({ canvas }) => {
-    const send = mocked(sendWorkspaceMessage)
+    const send = sendWorkspaceMessage
     send.mockClear()
-    send.mockRejectedValueOnce(new Error('Failed to fetch'))
+    const firstAttempt = Promise.withResolvers<never>()
+    send.mockReturnValueOnce(firstAttempt.promise)
     send.mockRejectedValueOnce(refusal('agent_unavailable: paused'))
-    await userEvent.click(await canvas.findByRole('button', { name: /^reviewer$/ }))
+    await userEvent.click(await canvas.findByRole('button', { name: '宛先を選択' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'reviewer' }))
     const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
     await userEvent.type(composer, '確認{Enter}')
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    const recipient = canvas.getByRole('button', { name: '宛先を変更: reviewer' })
+    await expect(recipient).toBeDisabled()
+    firstAttempt.reject(new Error('Failed to fetch'))
+    await waitFor(() => expect(recipient).toBeEnabled())
     uncertainRoom.setAgentRegistry([researchId])
     await expect(uncertainRoom.mentions(workspaceId)).toEqual([])
     await userEvent.type(composer, '{Enter}')
@@ -606,11 +644,92 @@
     await expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
     await waitFor(() => expect(uncertainRoom.pendingSend(workspaceId)).toBeUndefined())
     await userEvent.type(composer, '{Enter}')
-    await expect(await canvas.findByText('誰に返信しますか？')).toBeVisible()
+    await expect(await canvas.findByText('誰に送信しますか？')).toBeVisible()
   }}
 >
   <div class="h-dvh">
     <WorkspaceRoom {workspaceId} room={uncertainRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="Retry a prompted send with an explicit recipient"
+  asChild
+  play={async ({ canvas }) => {
+    sendWorkspaceMessage
+      .mockClear()
+      .mockRejectedValueOnce(refusal('workspace_member_selection_required: no eligible recipients'))
+      .mockRejectedValueOnce(new Error('Failed to fetch'))
+    const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
+    await userEvent.type(composer, '確認{Enter}')
+    await userEvent.click(await canvas.findByRole('button', { name: /reviewer\s*に送信/ }))
+    await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(2))
+    await userEvent.click(canvas.getByRole('button', { name: '宛先を選択' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'reviewer' }))
+    await userEvent.type(composer, '{Enter}')
+    await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(3))
+    await expect(sendWorkspaceMessage.mock.calls[2]).toEqual(sendWorkspaceMessage.mock.calls[1])
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={pickerRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="A newer send owns the pending request"
+  asChild
+  play={async ({ canvas }) => {
+    sendWorkspaceMessage.mockClear()
+    await userEvent.click(await canvas.findByRole('button', { name: '宛先を選択' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'research' }))
+    await userEvent.type(canvas.getByRole('textbox', { name: 'メッセージ' }), '確認{Enter}')
+    await expect(competingRoom.pendingSend(workspaceId)?.requestId).toBe('newer')
+    await expect(sendWorkspaceMessage).not.toHaveBeenCalled()
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom
+      {workspaceId}
+      room={competingRoom}
+      agents={storyAgents}
+      refreshAgents={async () => {
+        competingRoom.setPendingSend(workspaceId, {
+          content: '確認',
+          requestId: 'newer',
+          everyone: false,
+          mentions: [researchId],
+          selection: [researchId],
+        })
+        return storyAgents
+      }}
+    />
+  </div>
+</Story>
+
+<Story
+  name="Member changed while confirming a replacement"
+  asChild
+  play={async ({ canvas }) => {
+    changeWorkspaceMembers.mockClear()
+    replacePausedMember(researchId)
+    await userEvent.click(await canvas.findByRole('button', { name: 'メンバーと詳細' }))
+    const body = within(document.body)
+    await userEvent.click(await body.findByRole('button', { name: 'reviewer に置き換える' }))
+    await expect(replacementRoom.workspace?.members[0]?.agentId).toBe('another')
+    await expect(changeWorkspaceMembers).not.toHaveBeenCalled()
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom
+      {workspaceId}
+      room={replacementRoom}
+      agents={storyAgents.slice(1)}
+      refreshAgents={async () => {
+        replacePausedMember('another')
+        return storyAgents.slice(1)
+      }}
+    />
   </div>
 </Story>
 
@@ -625,10 +744,11 @@
     },
   }}
   play={async ({ canvas }) => {
-    const send = mocked(sendWorkspaceMessage)
+    const send = sendWorkspaceMessage
     send.mockClear()
     send.mockRejectedValueOnce(new Error('Failed to fetch'))
     send.mockRejectedValueOnce(new Error('Failed to fetch'))
+    await userEvent.click(await canvas.findByRole('button', { name: '宛先を選択' }))
     await userEvent.click(await canvas.findByRole('button', { name: /^research$/ }))
     await userEvent.click(await canvas.findByRole('button', { name: /^reviewer$/ }))
     const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
@@ -651,21 +771,19 @@
   asChild
   parameters={{ viewport: { value: 'desktop' } }}
   play={async ({ canvas }) => {
-    const update = mocked(updateWorkspace)
-    update.mockClear()
+    updateWorkspace.mockClear()
     await userEvent.click(await canvas.findByRole('button', { name: 'メンバーと詳細' }))
     const body = within(document.body)
-    const [edit] = await body.findAllByRole('button', { name: 'Workspace を編集' })
-    if (edit === undefined) throw new Error('Missing edit button')
-    await userEvent.click(edit)
-    const dialog = within(await body.findByRole('dialog', { name: 'Workspace を編集' }))
+    const drawer = within(await body.findByRole('dialog', { name: 'メンバーと詳細' }))
+    await userEvent.click(drawer.getByRole('button', { name: 'ワークスペースを編集' }))
+    const dialog = within(await body.findByRole('dialog', { name: 'ワークスペースを編集' }))
     const name = dialog.getByLabelText('名前')
     await userEvent.clear(name)
     await userEvent.type(name, '新しい名前')
     await userEvent.click(dialog.getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
-    await expect(update.mock.calls[0]?.[0]).toMatchObject({ name: '新しい名前' })
-    await expect(update.mock.calls[0]?.[0]).not.toHaveProperty('instructions')
+    await waitFor(() => expect(updateWorkspace).toHaveBeenCalledTimes(1))
+    await expect(updateWorkspace.mock.calls[0]).toMatchObject([{ name: '新しい名前' }])
+    await expect(updateWorkspace.mock.calls[0]).not.toHaveProperty('0.instructions')
   }}
 >
   <div class="h-dvh">
