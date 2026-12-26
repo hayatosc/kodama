@@ -4,6 +4,7 @@ SELECT
   instructions,
   status,
   revision,
+  membership_generation AS membershipGeneration,
   create_request_id AS createRequestId,
   create_payload_json AS createPayloadJson,
   created_at AS createdAt,

@@ -90,6 +90,7 @@ import type {
   WorkspaceRetryRequest,
   WorkspaceRetryResponse,
   WorkspaceSendRequest,
+  SetWorkspaceMemberParticipationRequest,
   WorkspaceSendResponse,
   WorkspaceStopRequest,
   WorkspaceStopResponse,
@@ -142,6 +143,7 @@ import {
   UpdateWorkspaceSchema,
   WorkspaceHistoryQuerySchema,
   WorkspaceLifecycleSchema,
+  SetWorkspaceMemberParticipationSchema,
   WorkspaceListFilterSchema,
   WorkspaceMarkReadSchema,
   WorkspaceRetrySchema,
@@ -610,6 +612,17 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       this.#call(),
       parseWorkspaceId(workspaceId),
       parseInput(ChangeWorkspaceMembersSchema, request),
+    )
+  }
+
+  async setWorkspaceMemberParticipation(
+    workspaceId: string,
+    request: SetWorkspaceMemberParticipationRequest,
+  ): Promise<WorkspaceView> {
+    return workspaceFlows.setWorkspaceMemberParticipation(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(SetWorkspaceMemberParticipationSchema, request),
     )
   }
 

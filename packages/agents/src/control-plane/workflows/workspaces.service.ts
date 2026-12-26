@@ -26,6 +26,7 @@ import type {
   WorkspaceRetryRequest,
   WorkspaceRetryResponse,
   WorkspaceSendRequest,
+  SetWorkspaceMemberParticipationRequest,
   WorkspaceSendResponse,
   WorkspaceStopRequest,
   WorkspaceSubscribeOptions,
@@ -64,7 +65,7 @@ function summaryOf(
     workspaceId: row.workspaceId,
     name: row.name,
     status: row.status,
-    members: workspaceMemberViews(row.memberIds, agents),
+    members: workspaceMemberViews(row.memberIds, agents, row.participations),
     revision: row.projectionRevision,
     lastMessageSeq: row.lastMessageSeq,
     unreadCount: Math.max(0, row.lastMessageSeq - row.readPosition),
@@ -174,6 +175,7 @@ export async function createWorkspace(
     name: request.name,
     status: 'creating',
     memberIds: [],
+    participations: {},
     projectionRevision: 0,
     lastMessageSeq: 0,
     readPosition: 0,
@@ -230,6 +232,16 @@ export async function changeWorkspaceMembers(
   return workspaceViewOf(call, state)
 }
 
+export async function setWorkspaceMemberParticipation(
+  call: ManagementCall,
+  workspaceId: string,
+  request: SetWorkspaceMemberParticipationRequest,
+): Promise<WorkspaceView> {
+  const row = await initializedRow(call, workspaceId)
+  const state = await stubOf(call, row).setWorkspaceMemberParticipation(request)
+  return workspaceViewOf(call, state)
+}
+
 export async function archiveWorkspace(
   call: ManagementCall,
   workspaceId: string,
@@ -263,6 +275,7 @@ export async function workspaceTimeline(
   return {
     messages: state.messages.map(messageViewOf),
     turns: state.turns.map(turnViewOf),
+    routingMessageIds: state.routingMessageIds,
     ...(state.nextBefore === undefined ? {} : { nextBefore: state.nextBefore }),
     readPosition: state.readPosition,
   }
@@ -278,6 +291,7 @@ export async function sendWorkspaceMessage(
     requestId: request.requestId,
     content: request.content,
     ...(request.mentions === undefined ? {} : { mentions: request.mentions }),
+    ...(request.everyone === true ? { everyone: true } : {}),
     ...(request.replyToMessageId === undefined
       ? {}
       : { replyToMessageId: request.replyToMessageId }),
@@ -287,6 +301,10 @@ export async function sendWorkspaceMessage(
     message: messageViewOf(result.message),
     turns: result.turns.map(turnViewOf),
     needsMemberSelection: result.needsMemberSelection,
+    routing: result.routing,
+    ...(result.cancelledTurns === undefined
+      ? {}
+      : { cancelledTurns: result.cancelledTurns.map(turnViewOf) }),
   }
 }
 
@@ -302,6 +320,9 @@ export async function stopWorkspace(
   return {
     stoppedTurnIds: result.stoppedTurnIds,
     turns: result.turns.map(turnViewOf),
+    ...(result.cancelledRouteMessageIds === undefined
+      ? {}
+      : { cancelledRouteMessageIds: result.cancelledRouteMessageIds }),
   }
 }
 

@@ -15,8 +15,8 @@ const view: WorkspaceView = {
   name: '研究メンバー',
   status: 'active',
   members: [
-    { agentId: researchId, displayName: 'research', status: 'active' },
-    { agentId: reviewerId, displayName: 'reviewer', status: 'active' },
+    { agentId: researchId, displayName: 'research', status: 'active', participation: 'normal' },
+    { agentId: reviewerId, displayName: 'reviewer', status: 'active', participation: 'normal' },
   ],
   revision: 1,
   lastMessageSeq: 0,
@@ -68,7 +68,19 @@ export const sendWorkspaceMessage = fn(async () => ({
   message,
   turns: [turn],
   needsMemberSelection: false,
+  routing: false,
 }))
+export const setWorkspaceMemberParticipation = fn(
+  async (input: {
+    agentId: string
+    participation: WorkspaceView['members'][number]['participation']
+  }) => ({
+    ...view,
+    members: view.members.map((member) =>
+      member.agentId === input.agentId ? { ...member, participation: input.participation } : member,
+    ),
+  }),
+)
 export const stopWorkspace = fn(async () => ({
   stoppedTurnIds: [turn.turnId],
   turns: [{ ...turn, state: 'cancelled' as const }],

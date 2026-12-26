@@ -9,7 +9,14 @@ const workspace = {
   workspaceId,
   name: 'Room',
   status: 'active' as const,
-  members: [{ agentId, displayName: 'Research', status: 'active' as const }],
+  members: [
+    {
+      agentId,
+      displayName: 'Research',
+      status: 'active' as const,
+      participation: 'normal' as const,
+    },
+  ],
   revision: 1,
   lastMessageSeq: 1,
   unreadCount: 0,
@@ -147,6 +154,30 @@ describe('workspace room state', () => {
     room.setDraft(otherId, 'draft B')
     expect(room.draft(workspaceId)).toBe('draft A')
     expect(room.draft(otherId)).toBe('draft B')
+  })
+
+  test('keeps terminal routes closed across delayed responses and snapshots', () => {
+    const room = loadedRoom()
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm1', active: true })
+    expect(room.routingMessageIds).toEqual(['m1'])
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm1', active: false })
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm1', active: true })
+    expect(room.routingMessageIds).toEqual([])
+    const epoch = room.snapshotEpoch
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace,
+      messages: [],
+      turns: [],
+      routingMessageIds: [],
+      readPosition: 1,
+    })
+    expect(room.snapshotEpoch).toBe(epoch + 1)
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm1', active: true })
+    expect(room.routingMessageIds).toEqual([])
+    room.applyEvent({ type: 'route', workspaceId, messageId: 'm2', active: true })
+    expect(room.routingMessageIds).toEqual(['m2'])
   })
 
   test('keeps the newer summary revision', () => {
@@ -517,6 +548,43 @@ describe('workspace room state', () => {
     expect(room.membershipEpoch).toBe(before + 1)
   })
 
+  test('drops a stale failed turn when a later reply from the same author succeeded', () => {
+    const room = loadedRoom()
+    room.applyEvent({
+      type: 'turn',
+      workspaceId,
+      turn: {
+        turnId: 't1',
+        messageId: 'm1',
+        agentId,
+        state: 'failed',
+        attempt: 1,
+        createdAt: 1,
+        error: 'failed',
+      },
+    })
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: { ...workspace, revision: 2 },
+      messages: [
+        {
+          seq: 2,
+          messageId: 'm2',
+          requestId: 'r2',
+          actor: { kind: 'agent', agentId, displayName: 'Research' },
+          content: 'Retried answer',
+          mentions: [],
+          replyToMessageId: 'm1',
+          createdAt: 2,
+        },
+      ],
+      turns: [],
+      readPosition: 0,
+    })
+    expect(room.turns).toEqual([])
+  })
+
   test('does not let an older room history load block a newly selected room', async () => {
     const first = Promise.withResolvers<void>()
     const second = vi.fn(async () => {})
@@ -695,7 +763,7 @@ describe('workspace room state', () => {
       workspace: {
         ...workspace,
         revision: 2,
-        members: [{ agentId, displayName: 'Research', status: 'paused' }],
+        members: [{ agentId, displayName: 'Research', status: 'paused', participation: 'normal' }],
       },
     })
     expect(room.mentions(workspaceId)).toEqual([agentId])
@@ -735,12 +803,48 @@ describe('workspace room state', () => {
     expect(room.lostRecipients(workspaceId)).toEqual([])
   })
 
+  test('remembers the chosen recipients while unavailable ones are pruned', () => {
+    const room = loadedRoom()
+    const secondId = '019abf00-0000-7000-8000-000000000022'
+    const [first] = workspace.members
+    if (first === undefined) throw new Error('Missing member')
+    room.applyEvent({
+      type: 'summary',
+      workspaceId,
+      workspace: {
+        ...workspace,
+        revision: 2,
+        members: [first, { ...first, agentId: secondId, displayName: 'Review' }],
+      },
+    })
+    room.setMentions(workspaceId, [agentId, secondId])
+    room.setAgentRegistry([secondId])
+    expect(room.mentions(workspaceId)).toEqual([secondId])
+    expect(room.chosenRecipients(workspaceId)).toEqual([agentId, secondId])
+    expect(room.lostRecipients(workspaceId)).toEqual([])
+    room.setAgentRegistry([])
+    expect(room.lostRecipients(workspaceId)).toEqual([agentId, secondId])
+    room.setAgentRegistry([agentId, secondId])
+    room.toggleMention(workspaceId, secondId)
+    expect(room.chosenRecipients(workspaceId)).toEqual([secondId])
+  })
+
   test('prunes only invalid selected mentions when workspace members change', () => {
     const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
     room.select(workspaceId)
     const secondId = '019abf00-0000-7000-8000-000000000022'
-    const firstMember = { agentId, displayName: 'Research', status: 'active' as const }
-    const secondMember = { agentId: secondId, displayName: 'Reviewer', status: 'active' as const }
+    const firstMember = {
+      agentId,
+      displayName: 'Research',
+      status: 'active' as const,
+      participation: 'normal' as const,
+    }
+    const secondMember = {
+      agentId: secondId,
+      displayName: 'Reviewer',
+      status: 'active' as const,
+      participation: 'normal' as const,
+    }
     const twoMembers = [firstMember, secondMember]
     room.applyEvent(
       snapshot({
@@ -1037,6 +1141,7 @@ describe('workspace room state', () => {
       requestId: 'request-1',
       content: 'Hello',
       mentions: [],
+      everyone: false,
       selection: [],
     })
     room.select('019abf00-0000-7000-8000-000000000099')
@@ -1134,5 +1239,126 @@ describe('workspace room state', () => {
     after.setDraft(workspaceId, '')
     expect(values.size).toBe(0)
     vi.unstubAllGlobals()
+  })
+
+  test('does not revive routes or unsettled turns from history older than a snapshot', async () => {
+    const pending = Promise.withResolvers<void>()
+    workspaceHistory.mockReturnValueOnce({
+      refresh: () => pending.promise,
+      current: {
+        messages: [
+          {
+            seq: 1,
+            messageId: 'm1',
+            requestId: 'r1',
+            actor: { kind: 'operator' },
+            content: 'Old',
+            mentions: [],
+            createdAt: 1,
+          },
+        ],
+        turns: [
+          {
+            turnId: 'old-pending',
+            messageId: 'm1',
+            agentId,
+            state: 'pending',
+            attempt: 1,
+            createdAt: 1,
+          },
+          {
+            turnId: 'old-running',
+            messageId: 'm1',
+            agentId,
+            state: 'running',
+            attempt: 1,
+            createdAt: 1,
+          },
+          {
+            turnId: 'old-done',
+            messageId: 'm1',
+            agentId,
+            state: 'completed',
+            attempt: 1,
+            createdAt: 1,
+          },
+        ],
+        routingMessageIds: ['old-route'],
+        readPosition: 0,
+      },
+    })
+    const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
+    room.select(workspaceId)
+    room.applyEvent(
+      snapshot({
+        type: 'snapshot',
+        workspaceId,
+        workspace: { ...workspace, lastMessageSeq: 2 },
+        messages: [
+          {
+            seq: 2,
+            messageId: 'm2',
+            requestId: 'r2',
+            actor: { kind: 'operator' },
+            content: 'New',
+            mentions: [],
+            createdAt: 2,
+          },
+        ],
+        turns: [],
+        routingMessageIds: [],
+        readPosition: 2,
+      }),
+    )
+    const loading = room.loadOlder()
+    room.applyEvent(
+      snapshot({
+        type: 'snapshot',
+        workspaceId,
+        workspace: { ...workspace, lastMessageSeq: 2 },
+        messages: [
+          {
+            seq: 2,
+            messageId: 'm2',
+            requestId: 'r2',
+            actor: { kind: 'operator' },
+            content: 'New',
+            mentions: [],
+            createdAt: 2,
+          },
+        ],
+        turns: [],
+        routingMessageIds: [],
+        readPosition: 2,
+      }),
+    )
+    pending.resolve()
+    await loading
+    expect(room.messages.map((message) => message.seq)).toEqual([1, 2])
+    expect(room.routingMessageIds).toEqual([])
+    expect(room.turns.map((turn) => turn.turnId)).toEqual(['old-done'])
+  })
+
+  test('keeps participation saves in order after another room was opened', async () => {
+    const room = loadedRoom()
+    const first = Promise.withResolvers<void>()
+    const order: string[] = []
+    const older = room.queueParticipationSave(workspaceId, agentId, async () => {
+      await first.promise
+      order.push('older')
+      throw new Error('offline')
+    })
+    room.select('019abf00-0000-7000-8000-000000000099')
+    room.select(workspaceId)
+    const newer = room.queueParticipationSave(workspaceId, agentId, async () => {
+      order.push('newer')
+    })
+    expect(room.participationSaves(workspaceId)).toHaveLength(1)
+    expect(room.participationSaves('019abf00-0000-7000-8000-000000000099')).toEqual([])
+    first.resolve()
+    await expect(older).rejects.toThrow('offline')
+    await newer
+    expect(order).toEqual(['older', 'newer'])
+    await vi.waitFor(() => expect(room.participationSaves(workspaceId)).toEqual([]))
   })
 })

@@ -1,3 +1,5 @@
+export const WORKSPACE_MENTION_LIMIT = 10
+
 import type { JsonValue } from '@earendil-works/chord/json'
 import type { AssistantMessage, Message, ModelThinkingLevel, Usage } from '@earendil-works/pi-ai'
 import type {
@@ -317,12 +319,14 @@ export interface CreateAgentRequest {
 }
 
 export type WorkspaceStatus = 'active' | 'archived'
+export type WorkspaceParticipation = 'proactive' | 'normal' | 'quiet' | 'mentioned'
 
 export interface WorkspaceMemberView {
   agentId: string
   displayName: string
   avatar?: AvatarChoice
   status: AgentStatus
+  participation: WorkspaceParticipation
 }
 
 export interface WorkspaceSummary {
@@ -371,6 +375,12 @@ export interface ChangeWorkspaceMembersRequest {
   expectedMemberIds?: string[]
 }
 
+export interface SetWorkspaceMemberParticipationRequest {
+  requestId: string
+  agentId: string
+  participation: WorkspaceParticipation
+}
+
 export interface WorkspaceLifecycleRequest {
   requestId: string
 }
@@ -387,6 +397,7 @@ export interface WorkspaceMessageView {
   actor: WorkspaceMessageActor
   content: string
   mentions: string[]
+  everyone?: boolean
   replyToMessageId?: string
   turnId?: string
   createdAt: number
@@ -407,12 +418,17 @@ export interface WorkspaceTurnView {
   resultMessageId?: string
   retryOfTurnId?: string
   partialText?: string
+  optional?: boolean
+  declined?: boolean
+  slot?: number
+  roundId?: string
 }
 
 export interface WorkspaceSendRequest {
   requestId: string
   content: string
   mentions?: string[]
+  everyone?: boolean
   replyToMessageId?: string
   timezone?: string
 }
@@ -421,6 +437,8 @@ export interface WorkspaceSendResponse {
   message: WorkspaceMessageView
   turns: WorkspaceTurnView[]
   needsMemberSelection: boolean
+  routing?: boolean
+  cancelledTurns?: WorkspaceTurnView[]
 }
 
 export interface WorkspaceStopRequest {
@@ -430,6 +448,7 @@ export interface WorkspaceStopRequest {
 export interface WorkspaceStopResponse {
   stoppedTurnIds: string[]
   turns: WorkspaceTurnView[]
+  cancelledRouteMessageIds?: string[]
 }
 
 export interface WorkspaceRetryRequest {
@@ -449,6 +468,7 @@ export interface WorkspaceHistoryQuery {
 export interface WorkspaceHistoryPage {
   messages: WorkspaceMessageView[]
   turns: WorkspaceTurnView[]
+  routingMessageIds?: string[]
   nextBefore?: number
   readPosition: number
 }
@@ -473,6 +493,7 @@ export type WorkspaceStreamEvent =
       workspace: WorkspaceView
       messages: WorkspaceMessageView[]
       turns: WorkspaceTurnView[]
+      routingMessageIds?: string[]
       readPosition: number
     }
   | {
@@ -485,6 +506,7 @@ export type WorkspaceStreamEvent =
   | { type: 'turn'; workspaceId: string; turn: WorkspaceTurnView }
   | { type: 'turn_delta'; workspaceId: string; turnId: string; delta: string }
   | { type: 'turn_reset'; workspaceId: string; turnId: string }
+  | { type: 'route'; workspaceId: string; messageId: string; active: boolean }
   | { type: 'read'; workspaceId: string; readPosition: number }
 
 export interface AgentPresetSummary {

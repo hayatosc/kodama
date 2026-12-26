@@ -59,6 +59,7 @@ import type {
   WorkspaceRetryRequest,
   WorkspaceRetryResponse,
   WorkspaceSendRequest,
+  SetWorkspaceMemberParticipationRequest,
   WorkspaceSendResponse,
   WorkspaceStopRequest,
   WorkspaceStopResponse,
@@ -97,6 +98,10 @@ export interface AgentServiceRpc {
     workspaceId: string,
     request: WorkspaceSendRequest,
   ): Promise<WorkspaceSendResponse>
+  setWorkspaceMemberParticipation(
+    workspaceId: string,
+    request: SetWorkspaceMemberParticipationRequest,
+  ): Promise<WorkspaceView>
   stopWorkspace(workspaceId: string, request?: WorkspaceStopRequest): Promise<WorkspaceStopResponse>
   retryWorkspaceTurn(
     workspaceId: string,

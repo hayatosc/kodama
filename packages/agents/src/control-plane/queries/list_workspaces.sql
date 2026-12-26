@@ -10,6 +10,7 @@ SELECT
   w.name,
   w.status,
   w.member_ids_json AS memberIdsJson,
+  w.member_participation_json AS memberParticipationJson,
   w.projection_revision AS projectionRevision,
   w.last_message_seq AS lastMessageSeq,
   w.read_position AS readPosition,

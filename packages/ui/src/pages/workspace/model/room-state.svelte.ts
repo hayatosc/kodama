@@ -84,6 +84,9 @@ export function createWorkspaceRoomState(
   let workspace = $state<WorkspaceView>()
   let messages = $state<WorkspaceMessageView[]>([])
   let turns = $state<WorkspaceTurnView[]>([])
+  let routingMessageIds = $state<string[]>([])
+  let closedRouteMessageIds = $state<string[]>([])
+  let snapshotEpoch = $state(0)
   let readPosition = $state(0)
   let loaded = $state(false)
   let loadingOlder = $state(false)
@@ -93,10 +96,12 @@ export function createWorkspaceRoomState(
   let selectionGeneration = 0
   let activeAgentIds: Set<string> | undefined
   let blockedReadSeq = 0
-  let snapshotEpoch = 0
   const drafts = createDrafts('kodama.workspace.drafts')
+  // Kept here because the room view is recreated whenever another room is opened.
+  const participationSaves = new Map<string, Map<string, Promise<void>>>()
   let mentionMap = $state<Record<string, string[]>>({})
-  let lostRecipients = $state<Record<string, string[]>>({})
+  // What the operator last chose; members that became unavailable are removed from mentionMap only.
+  let chosenMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
   let pendingSends = $state<Record<string, PendingSend | undefined>>({})
 
@@ -106,6 +111,9 @@ export function createWorkspaceRoomState(
     workspace = undefined
     messages = []
     turns = []
+    routingMessageIds = []
+    closedRouteMessageIds = []
+    snapshotEpoch = 0
     readPosition = 0
     loaded = false
     membershipEpoch = 0
@@ -136,13 +144,12 @@ export function createWorkspaceRoomState(
     const next = selected.filter((agentId) => valid.has(agentId))
     if (next.length !== selected.length) {
       mentionMap = { ...mentionMap, [workspaceId]: next }
-      if (next.length === 0) setLostRecipients(workspaceId, selected)
     }
   }
 
-  function setLostRecipients(id: string, agentIds: string[]): void {
-    if ((lostRecipients[id]?.length ?? 0) === 0 && agentIds.length === 0) return
-    lostRecipients = { ...lostRecipients, [id]: agentIds }
+  function chooseMentions(id: string, agentIds: string[]): void {
+    mentionMap = { ...mentionMap, [id]: agentIds }
+    chosenMap = { ...chosenMap, [id]: agentIds }
   }
 
   function setAgentRegistry(agentIds: readonly string[]): void {
@@ -181,7 +188,6 @@ export function createWorkspaceRoomState(
     }
     if (event.workspaceId !== workspaceId) return
     if (event.type === 'snapshot') {
-      snapshotEpoch += 1
       blockedReadSeq = 0
       const snapshotMessages = event.messages
       const snapshotMin = snapshotMessages[0]?.seq
@@ -203,7 +209,13 @@ export function createWorkspaceRoomState(
           messageIds.has(turn.messageId) &&
           !snapshotMessageIds.has(turn.messageId) &&
           !snapshotTurnIds.has(turn.turnId) &&
-          (turn.state === 'completed' || turn.state === 'failed' || turn.state === 'cancelled'),
+          (turn.state === 'completed' || turn.state === 'failed' || turn.state === 'cancelled') &&
+          !nextMessages.some(
+            (message) =>
+              message.actor.kind === 'agent' &&
+              message.actor.agentId === turn.agentId &&
+              message.replyToMessageId === turn.messageId,
+          ),
       )
       if (workspace === undefined || event.workspace.revision >= workspace.revision) {
         syncMembership(event.workspace)
@@ -212,6 +224,15 @@ export function createWorkspaceRoomState(
       }
       messages = nextMessages
       turns = [...retained, ...event.turns.filter((turn) => messageIds.has(turn.messageId))]
+      const previousRouting = routingMessageIds
+      routingMessageIds = event.routingMessageIds ?? []
+      closedRouteMessageIds = [
+        ...new Set([
+          ...closedRouteMessageIds.filter((messageId) => !routingMessageIds.includes(messageId)),
+          ...previousRouting.filter((messageId) => !routingMessageIds.includes(messageId)),
+        ]),
+      ]
+      snapshotEpoch += 1
       readPosition = event.readPosition
       confirmedReadPosition = event.readPosition
       loaded = true
@@ -231,6 +252,17 @@ export function createWorkspaceRoomState(
     }
     if (event.type === 'turn') {
       turns = upsertTurn(turns, event.turn)
+      return
+    }
+    if (event.type === 'route') {
+      if (event.active) {
+        if (!closedRouteMessageIds.includes(event.messageId)) {
+          routingMessageIds = [...new Set([...routingMessageIds, event.messageId])]
+        }
+      } else {
+        routingMessageIds = routingMessageIds.filter((messageId) => messageId !== event.messageId)
+        closedRouteMessageIds = [...new Set([...closedRouteMessageIds, event.messageId])]
+      }
       return
     }
     if (event.type === 'turn_delta') {
@@ -266,6 +298,7 @@ export function createWorkspaceRoomState(
     if (before === undefined || before <= 1) return
     const selection = selectionGeneration
     const generation = ++historyGeneration
+    const historySnapshotEpoch = snapshotEpoch
     loadingOlder = true
     try {
       const { workspaceHistory } = await loadRemote()
@@ -289,7 +322,21 @@ export function createWorkspaceRoomState(
           return true
         })
         .toSorted((a, b) => a.seq - b.seq)
-      turns = page.turns.reduce((current, turn) => upsertTurn(current, turn), turns)
+      const snapshotChanged = snapshotEpoch !== historySnapshotEpoch
+      const historyTurns = snapshotChanged
+        ? page.turns.filter((turn) => turn.state !== 'pending' && turn.state !== 'running')
+        : page.turns
+      turns = historyTurns.reduce((current, turn) => upsertTurn(current, turn), turns)
+      if (!snapshotChanged && page.routingMessageIds !== undefined) {
+        routingMessageIds = [
+          ...new Set([
+            ...routingMessageIds,
+            ...page.routingMessageIds.filter(
+              (messageId) => !closedRouteMessageIds.includes(messageId),
+            ),
+          ]),
+        ]
+      }
     } catch (error) {
       if (selectionGeneration === selection && historyGeneration === generation) throw error
     } finally {
@@ -354,6 +401,12 @@ export function createWorkspaceRoomState(
     get turns() {
       return turns
     },
+    get routingMessageIds() {
+      return routingMessageIds
+    },
+    get snapshotEpoch() {
+      return snapshotEpoch
+    },
     get readPosition() {
       return readPosition
     },
@@ -370,33 +423,51 @@ export function createWorkspaceRoomState(
     get membershipEpoch() {
       return membershipEpoch
     },
+    participationSaves(id: string): Promise<void>[] {
+      return [...(participationSaves.get(id)?.values() ?? [])]
+    },
+    queueParticipationSave(id: string, agentId: string, save: () => Promise<void>): Promise<void> {
+      const saves = participationSaves.get(id) ?? new Map<string, Promise<void>>()
+      participationSaves.set(id, saves)
+      const task = (saves.get(agentId) ?? Promise.resolve()).catch(() => undefined).then(save)
+      saves.set(agentId, task)
+      const settle = () => {
+        if (saves.get(agentId) === task) saves.delete(agentId)
+        if (saves.size === 0 && participationSaves.get(id) === saves) participationSaves.delete(id)
+      }
+      void task.then(settle, settle)
+      return task
+    },
     draft(id: string | undefined): string {
       return id === undefined ? '' : drafts.of(id)
     },
     setDraft(id: string, value: string): void {
       drafts.set(id, value)
-      if (value === '') setLostRecipients(id, [])
+      if (value === '') chosenMap = { ...chosenMap, [id]: mentionMap[id] ?? [] }
     },
     mentions(id: string | undefined): string[] {
       return id === undefined ? [] : (mentionMap[id] ?? [])
     },
     setMentions(id: string, agentIds: string[]): void {
-      mentionMap = { ...mentionMap, [id]: agentIds }
-      setLostRecipients(id, [])
+      chooseMentions(id, agentIds)
     },
     toggleMention(id: string, agentId: string): void {
       const current = mentionMap[id] ?? []
-      mentionMap = {
-        ...mentionMap,
-        [id]: current.includes(agentId)
+      chooseMentions(
+        id,
+        current.includes(agentId)
           ? current.filter((item) => item !== agentId)
           : [...current, agentId],
-      }
-      setLostRecipients(id, [])
+      )
     },
     /** Chosen recipients that became unavailable; the operator has to choose again. */
     lostRecipients(id: string | undefined): string[] {
-      return id === undefined ? [] : (lostRecipients[id] ?? [])
+      if (id === undefined || (mentionMap[id]?.length ?? 0) > 0) return []
+      return chosenMap[id] ?? []
+    },
+    /** Recipients as the operator chose them, including any that became unavailable since. */
+    chosenRecipients(id: string | undefined): string[] {
+      return id === undefined ? [] : (chosenMap[id] ?? [])
     },
     replyTarget(id: string | undefined): WorkspaceMessageView | undefined {
       return id === undefined ? undefined : replyTargets[id]

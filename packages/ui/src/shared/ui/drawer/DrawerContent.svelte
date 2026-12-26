@@ -13,7 +13,10 @@
   function nestedDismissal(element: HTMLElement) {
     return on(element, 'keydown', (event) => {
       if (event.key !== 'Escape') return
-      if (event.defaultPrevented || element.querySelector('dialog:modal, :popover-open')) {
+      if (
+        event.defaultPrevented ||
+        element.querySelector(':is(dialog:modal, :popover-open, select:open)')
+      ) {
         event.stopPropagation()
       }
     })

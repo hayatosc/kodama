@@ -6,8 +6,6 @@ import {
 } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { openLocalDb } from '../../agent/local-db/local.ts'
-import { sendWorkspaceMessage } from '../../agent/local-db/workspace.repository.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
@@ -15,14 +13,28 @@ import {
   workspaceObjectName,
 } from '../../lib/workspace-object-name.ts'
 import { decodeWorkspaceEvent, sseFrames } from '../../events.ts'
-import { textResponse, toolCallResponse } from '../../testing/model.ts'
-import { management, newAgentId, seedOnce } from '../../testing/management.ts'
-import { updateAgentStatus } from '../../testing/test-db.repository.ts'
+import {
+  isMemoryAgentRequest,
+  requestBody,
+  textResponse,
+  toolCallResponse,
+} from '../../testing/model.ts'
+import { management, newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
+import { listAllUsage, updateAgentStatus } from '../../testing/test-db.repository.ts'
+import * as consistency from '../consistency.repository.ts'
 import {
   projectWorkspaceDirectory,
   findWorkspaceById,
   insertWorkspaceDirectory,
 } from '../workspace.repository.ts'
+import { openLocalDb } from '../../agent/local-db/local.ts'
+import {
+  sendWorkspaceMessage,
+  startWorkspaceTurn,
+  workspaceRoute,
+} from '../../agent/local-db/workspace.repository.ts'
+import { currentSettingsByAgentIds } from '../registry.repository.ts'
+import { AgentObject } from '../../agent-object.ts'
 import type { CreateWorkspaceRequest, WorkspaceStreamEvent } from '../../protocol.ts'
 
 function streamReader(stream: ReadableStream<Uint8Array>) {
@@ -66,6 +78,20 @@ async function nextSummaryFor(
   }
 }
 
+async function resetWorkspaces(): Promise<void> {
+  const rows = await management
+    .prepare('SELECT workspace_id AS workspaceId FROM workspaces')
+    .all<{ workspaceId: string }>()
+  for (const row of rows.results) {
+    try {
+      await exports.default.stopWorkspace(row.workspaceId, {})
+    } catch {
+      continue
+    }
+  }
+  await management.prepare('DELETE FROM workspaces').run()
+}
+
 async function hasStorage(name: string): Promise<boolean> {
   const id = env.AGENTS.idFromName(name)
   return (await listDurableObjectIds(env.AGENTS)).some((listed) => listed.equals(id))
@@ -79,9 +105,7 @@ function rejection(promise: Promise<unknown>): Promise<string> {
 }
 
 describe('workspace lifecycle RPC', () => {
-  beforeEach(async () => {
-    await management.prepare('DELETE FROM workspaces').run()
-  })
+  beforeEach(resetWorkspaces)
 
   it('creates, updates, changes members, archives and restores with stable IDs', async () => {
     await seedOnce()
@@ -454,6 +478,9 @@ describe('workspace lifecycle RPC', () => {
       lastMessageSeq: 0,
       readPosition: 0,
       activeTurnCount: 0,
+      membershipGeneration: 1,
+      participations: {},
+      memberGenerations: {},
     })
     expect((await findWorkspaceById(management, workspaceId))?.name).toBe(updated.name)
     await management
@@ -527,7 +554,12 @@ describe('workspace lifecycle RPC', () => {
     expect(listed).toHaveLength(1)
     expect(listed[0]?.members).toEqual([
       expect.objectContaining({ agentId: active, status: 'active' }),
-      { agentId: missing, displayName: 'Deleted agent', status: 'deleted' },
+      {
+        agentId: missing,
+        displayName: 'Deleted agent',
+        status: 'deleted',
+        participation: 'normal',
+      },
     ])
   })
 
@@ -554,9 +586,7 @@ describe('workspace lifecycle RPC', () => {
 })
 
 describe('workspace messages and turns RPC', () => {
-  beforeEach(async () => {
-    await management.prepare('DELETE FROM workspaces').run()
-  })
+  beforeEach(resetWorkspaces)
 
   async function setup(members: 'single' | 'pair') {
     await seedOnce()
@@ -571,13 +601,13 @@ describe('workspace messages and turns RPC', () => {
     return { first, second, workspace }
   }
 
-  it('sends addressed messages with mentions and reply targets, and asks for a picker when unaddressed', async () => {
-    const { first, second, workspace } = await setup('pair')
+  it('sends addressed messages with mentions and reply targets, and keeps greetings silent', async () => {
+    const { first, workspace } = await setup('pair')
     const unaddressed = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: 'send-unaddressed',
       content: 'Hello everyone',
     })
-    expect(unaddressed.needsMemberSelection).toBe(true)
+    expect(unaddressed.needsMemberSelection).toBe(false)
     expect(unaddressed.turns).toEqual([])
     expect(unaddressed.message).toMatchObject({
       requestId: 'send-unaddressed',
@@ -629,9 +659,9 @@ describe('workspace messages and turns RPC', () => {
 
     const quoted = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: 'send-quoted',
-      content: `@${second} is quoted, not a mention`,
+      content: '了解',
     })
-    expect(quoted.needsMemberSelection).toBe(true)
+    expect(quoted.needsMemberSelection).toBe(false)
     expect(quoted.turns).toEqual([])
 
     expect(
@@ -676,6 +706,7 @@ describe('workspace messages and turns RPC', () => {
         payloadHash: '{}',
         content: 'Hello',
         mentions: [],
+        everyone: false,
         replyToMessageId: null,
         targetAgentIds: [first],
         inferredFromMemberIds: [first],
@@ -787,6 +818,33 @@ describe('workspace messages and turns RPC', () => {
           }),
         ),
       ).toMatch(pattern)
+    }
+  })
+
+  it('queues a mention when the member resumes before admission', async () => {
+    const member = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'create-resume-race',
+      name: 'Resume Race',
+      memberIds: [member],
+    })
+    await updateAgentStatus(management, { agentId: member, status: 'paused' })
+    const statuses = vi.spyOn(consistency, 'listAgentStatuses').mockImplementation(async () => {
+      await updateAgentStatus(management, { agentId: member, status: 'active' })
+      return [{ agentId: member, status: 'paused' }]
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'send-resume-race',
+        content: 'Please answer after resuming.',
+        mentions: [member],
+      })
+      expect(sent.needsMemberSelection).toBe(false)
+      expect(sent.turns).toHaveLength(1)
+      expect(sent.turns[0]).toMatchObject({ agentId: member, state: 'pending' })
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+    } finally {
+      statuses.mockRestore()
     }
   })
 
@@ -973,6 +1031,75 @@ describe('workspace messages and turns RPC', () => {
     expect(stopped.turns.map((turn) => turn.turnId)).toEqual([secondTurnId])
   })
 
+  it('stops only the target and first attempts of later slots in its round', async () => {
+    const { first, second, workspace } = await setup('pair')
+    const held = Promise.withResolvers<Response>()
+    const followHeld = Promise.withResolvers<Response>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      return calls === 1 ? await held.promise : await followHeld.promise
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'stop-round-slots',
+        content: 'Both',
+        mentions: [first, second],
+      })
+      const primary = sent.turns[0]
+      const follow = sent.turns[1]
+      if (primary === undefined || follow === undefined) throw new Error('Missing turns')
+      await waitForTurn(workspace.workspaceId, primary.turnId, 'running')
+      const stoppedFollow = await exports.default.stopWorkspace(workspace.workspaceId, {
+        turnId: follow.turnId,
+      })
+      expect(stoppedFollow.stoppedTurnIds).toEqual([follow.turnId])
+      const retriedFollow = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+        requestId: 'retry-follow',
+        turnId: follow.turnId,
+      })
+      expect(retriedFollow.turn).toMatchObject({ attempt: 2, state: 'pending' })
+      const stoppedPrimary = await exports.default.stopWorkspace(workspace.workspaceId, {
+        turnId: primary.turnId,
+      })
+      expect(stoppedPrimary.stoppedTurnIds).toEqual([primary.turnId])
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 1 })
+      expect(['pending', 'running']).toContain(
+        timeline.turns.find((turn) => turn.turnId === retriedFollow.turn.turnId)?.state,
+      )
+      expect(
+        (await exports.default.stopWorkspace(workspace.workspaceId, { turnId: follow.turnId }))
+          .stoppedTurnIds,
+      ).toEqual([])
+      expect(
+        (
+          await exports.default.stopWorkspace(workspace.workspaceId, {
+            turnId: retriedFollow.turn.turnId,
+          })
+        ).stoppedTurnIds,
+      ).toEqual([retriedFollow.turn.turnId])
+
+      const fresh = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'stop-round-fresh',
+        content: 'Both again',
+        mentions: [first, second],
+      })
+      const freshPrimary = fresh.turns[0]
+      const freshFollow = fresh.turns[1]
+      if (freshPrimary === undefined || freshFollow === undefined) throw new Error('Missing turns')
+      const stoppedFresh = await exports.default.stopWorkspace(workspace.workspaceId, {
+        turnId: freshPrimary.turnId,
+      })
+      expect(new Set(stoppedFresh.stoppedTurnIds)).toEqual(
+        new Set([freshPrimary.turnId, freshFollow.turnId]),
+      )
+    } finally {
+      held.resolve(textResponse('Late reply'))
+      followHeld.resolve(textResponse('Late follow'))
+      vi.restoreAllMocks()
+    }
+  })
+
   it('paginates history and returns turns for the page', async () => {
     const { first, workspace } = await setup('pair')
     for (const content of ['First', 'Second', 'Third']) {
@@ -1082,7 +1209,10 @@ describe('workspace messages and turns RPC', () => {
         }
       }
       await exports.default.markWorkspaceRead(workspace.workspaceId, { lastReadSeq: 1 })
-      expect(await detail.next()).toMatchObject({
+      // The stopped turn may still project the renamed summary once more.
+      let read = await detail.next()
+      while (read.type === 'summary') read = await detail.next()
+      expect(read).toMatchObject({
         type: 'read',
         workspaceId: workspace.workspaceId,
         readPosition: 1,
@@ -1325,6 +1455,1252 @@ describe('workspace messages and turns RPC', () => {
     }
   })
 
+  it('persists participation per membership and exposes it in views and directory', async () => {
+    const { first, second, workspace } = await setup('pair')
+    expect(workspace.members.map((member) => member.participation)).toEqual(['normal', 'normal'])
+    const updated = await exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+      requestId: 'participation-1',
+      agentId: first,
+      participation: 'quiet',
+    })
+    expect(updated.members.find((member) => member.agentId === first)?.participation).toBe('quiet')
+    const replay = await exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+      requestId: 'participation-1',
+      agentId: first,
+      participation: 'quiet',
+    })
+    expect(replay.members.find((member) => member.agentId === first)?.participation).toBe('quiet')
+    expect(
+      await rejection(
+        exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+          requestId: 'participation-1',
+          agentId: first,
+          participation: 'proactive',
+        }),
+      ),
+    ).toMatch(/Request ID already used/)
+    await evictDurableObject(env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)))
+    expect(
+      (await exports.default.getWorkspace(workspace.workspaceId)).members.find(
+        (member) => member.agentId === first,
+      )?.participation,
+    ).toBe('quiet')
+    const other = await exports.default.createWorkspace({
+      requestId: 'participation-other',
+      name: 'Other Room',
+      memberIds: [first, second],
+    })
+    expect(other.members.find((member) => member.agentId === first)?.participation).toBe('normal')
+    expect(
+      (await exports.default.listWorkspaces())
+        .find((item) => item.workspaceId === workspace.workspaceId)
+        ?.members.find((member) => member.agentId === first)?.participation,
+    ).toBe('quiet')
+    expect(
+      await rejection(
+        exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+          requestId: 'participation-missing',
+          agentId: uuidv7(),
+          participation: 'normal',
+        }),
+      ),
+    ).toMatch(/workspace_member_unavailable/)
+    await exports.default.archiveWorkspace(workspace.workspaceId, {
+      requestId: 'participation-archive',
+    })
+    expect(
+      await rejection(
+        exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+          requestId: 'participation-archived',
+          agentId: first,
+          participation: 'normal',
+        }),
+      ),
+    ).toMatch(/workspace_unavailable/)
+  })
+
+  it('deduplicates mentions in order and applies reply precedence', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const third = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'routing-create',
+      name: 'Routing Room',
+      memberIds: [first, second, third],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'routing-mentions',
+      content: 'Please answer',
+      mentions: [second, first, second],
+    })
+    expect(sent.turns.map((turn) => turn.agentId)).toEqual([second, first])
+    expect(sent.message.mentions).toEqual([second, first])
+    await exports.default.stopWorkspace(workspace.workspaceId, {})
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => textResponse('Agent reply'))
+    try {
+      const thirdSend = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'routing-third',
+        content: 'Third answer',
+        mentions: [third],
+      })
+      const thirdTurn = thirdSend.turns[0]
+      if (thirdTurn === undefined) throw new Error('Missing third turn')
+      await waitForTurn(workspace.workspaceId, thirdTurn.turnId, 'completed')
+      const thirdMessage = (
+        await exports.default.workspaceTimeline(workspace.workspaceId)
+      ).messages.find(
+        (message) => message.actor.kind === 'agent' && message.actor.agentId === third,
+      )
+      if (thirdMessage === undefined) throw new Error('Missing agent message')
+      const explicit = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'routing-explicit-wins',
+        content: 'Explicit wins',
+        mentions: [second],
+        replyToMessageId: thirdMessage.messageId,
+      })
+      expect(explicit.turns.map((turn) => turn.agentId)).toEqual([second])
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      const reply = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'routing-reply',
+        content: 'Reply without mention',
+        replyToMessageId: thirdMessage.messageId,
+      })
+      expect(reply.turns.map((turn) => turn.agentId)).toEqual([third])
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+        requestId: 'routing-remove-third',
+        memberIds: [first, second],
+      })
+      expect(
+        await rejection(
+          exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+            requestId: 'routing-reply-removed',
+            content: 'Reply to removed',
+            replyToMessageId: thirdMessage.messageId,
+          }),
+        ),
+      ).toMatch(/workspace_member_unavailable/)
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('expands everyone at send time and excludes mentioned-only from ordinary routing', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const third = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'everyone-create',
+      name: 'Everyone Room',
+      memberIds: [first, second, third],
+    })
+    await exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+      requestId: 'everyone-third',
+      agentId: third,
+      participation: 'mentioned',
+    })
+    const all = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'everyone-send',
+      content: 'Update everyone',
+      everyone: true,
+    })
+    expect(all.message.everyone).toBe(true)
+    expect(all.turns.map((turn) => turn.agentId)).toEqual([first, second, third])
+    await exports.default.stopWorkspace(workspace.workspaceId, {})
+    await updateAgentStatus(management, { agentId: second, status: 'paused' })
+    const all2 = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'everyone-send-2',
+      content: 'Update active',
+      everyone: true,
+    })
+    expect(all2.turns.map((turn) => turn.agentId)).toEqual([first, third])
+    await exports.default.stopWorkspace(workspace.workspaceId, {})
+    await updateAgentStatus(management, { agentId: second, status: 'active' })
+    const fourth = await newAgentId()
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'everyone-add-fourth',
+      memberIds: [first, second, third, fourth],
+    })
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(
+      timeline.turns
+        .filter((turn) => turn.messageId === all2.message.messageId)
+        .map((turn) => turn.agentId),
+    ).toEqual([first, third])
+    const ordinary = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'everyone-ordinary',
+      content: 'Hello',
+    })
+    expect(ordinary.turns).toEqual([])
+    expect(ordinary.needsMemberSelection).toBe(false)
+    await exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+      requestId: 'everyone-fourth',
+      agentId: fourth,
+      participation: 'mentioned',
+    })
+    await updateAgentStatus(management, { agentId: second, status: 'paused' })
+    const auto = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'everyone-auto',
+      content: 'Hello again',
+    })
+    expect(auto.turns.map((turn) => turn.agentId)).toEqual([first])
+    await exports.default.stopWorkspace(workspace.workspaceId, {})
+    expect(
+      await rejection(
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: 'everyone-invalid',
+          content: 'Invalid',
+          mentions: [first],
+          everyone: true,
+        }),
+      ),
+    ).toMatch(/cannot be combined/)
+  })
+
+  it('serializes a round in slot order and continues after a member failure', async () => {
+    const { first, second, workspace } = await setup('pair')
+    let calls = 0
+    const bodies: string[] = []
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      calls += 1
+      bodies.push(requestBody(init))
+      return textResponse(calls === 1 ? 'First answer' : 'Second answer')
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'ordered-round',
+        content: 'Please both answer',
+        mentions: [first, second],
+      })
+      const [firstTurn, secondTurn] = sent.turns
+      if (firstTurn === undefined || secondTurn === undefined) throw new Error('Missing turns')
+      await waitForTurn(workspace.workspaceId, firstTurn.turnId, 'completed')
+      await waitForTurn(workspace.workspaceId, secondTurn.turnId, 'completed')
+      expect(calls).toBe(2)
+      expect(bodies[1]).toContain('First answer')
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(
+        timeline.messages
+          .filter((message) => message.actor.kind === 'agent')
+          .map((message) => message.content),
+      ).toEqual(['First answer', 'Second answer'])
+      calls = 0
+      vi.mocked(fetch).mockImplementation(async () => {
+        calls += 1
+        if (calls === 1) return new Response('fail', { status: 500 })
+        return textResponse('Recovered')
+      })
+      const failedRound = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'failed-round',
+        content: 'Try again',
+        mentions: [first, second],
+      })
+      const [failedFirst, recoveredSecond] = failedRound.turns
+      if (failedFirst === undefined || recoveredSecond === undefined) {
+        throw new Error('Missing round turns')
+      }
+      await waitForTurn(workspace.workspaceId, failedFirst.turnId, 'failed')
+      await waitForTurn(workspace.workspaceId, recoveredSecond.turnId, 'completed')
+      const after = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(after.messages.filter((message) => message.actor.kind === 'agent')).toHaveLength(3)
+      expect(after.messages.at(-1)).toMatchObject({ content: 'Recovered' })
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('resumes pending round slots after eviction and fails the interrupted running slot', async () => {
+    const { first, second, workspace } = await setup('pair')
+    let calls = 0
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      return textResponse('Second after eviction')
+    })
+    const objectName = workspaceObjectName(workspace.workspaceId)
+    const [firstTurnId, secondTurnId] = await runInDurableObject(
+      env.AGENTS.getByName(objectName),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const sent = sendWorkspaceMessage(local, {
+          requestId: 'evict-round',
+          messageId: uuidv7(),
+          payloadHash: 'evict-round',
+          content: 'Answer both',
+          mentions: [first, second],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [first, second],
+          createdAt: Date.now(),
+        })
+        const [firstTurn, secondTurn] = sent.turns
+        if (firstTurn === undefined || secondTurn === undefined) throw new Error('Missing turns')
+        startWorkspaceTurn(local, firstTurn.turnId, Date.now())
+        return [firstTurn.turnId, secondTurn.turnId] as const
+      },
+    )
+    await evictDurableObject(env.AGENTS.getByName(objectName))
+    await waitForTurn(workspace.workspaceId, firstTurnId, 'failed')
+    await waitForTurn(workspace.workspaceId, secondTurnId, 'completed')
+    expect(calls).toBe(1)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.turns.find((turn) => turn.turnId === firstTurnId)?.error).toContain(
+      'workspace_turn_interrupted',
+    )
+    expect(timeline.messages.at(-1)).toMatchObject({ content: 'Second after eviction' })
+    fetchSpy.mockRestore()
+  })
+
+  it('stops every remaining slot of the same round when stopping one turn', async () => {
+    const { first, second, workspace } = await setup('pair')
+    const held = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'stop-round-send',
+        content: 'Both answer',
+        mentions: [first, second],
+      })
+      const [firstTurn, secondTurn] = sent.turns
+      if (firstTurn === undefined || secondTurn === undefined) throw new Error('Missing turns')
+      await expect
+        .poll(async () => {
+          const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+          return timeline.turns.find((turn) => turn.turnId === firstTurn.turnId)?.state
+        })
+        .toBe('running')
+      const stopped = await exports.default.stopWorkspace(workspace.workspaceId, {
+        turnId: firstTurn.turnId,
+      })
+      expect(new Set(stopped.stoppedTurnIds)).toEqual(
+        new Set([firstTurn.turnId, secondTurn.turnId]),
+      )
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(
+        timeline.turns
+          .filter((turn) => turn.messageId === sent.message.messageId)
+          .map((turn) => turn.state),
+      ).toEqual(['cancelled', 'cancelled'])
+    } finally {
+      held.resolve(textResponse('Late'))
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('treats a delayed stop of an already settled turn as a no-op for retries', async () => {
+    const { first, workspace } = await setup('pair')
+    const held = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'stale-stop-send',
+        content: 'Answer once',
+        mentions: [first],
+      })
+      const firstTurn = sent.turns[0]
+      if (firstTurn === undefined) throw new Error('Missing turn')
+      await expect
+        .poll(async () => {
+          const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+          return timeline.turns.find((turn) => turn.turnId === firstTurn.turnId)?.state
+        })
+        .toBe('running')
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId: firstTurn.turnId })
+      const retried = await exports.default.retryWorkspaceTurn(workspace.workspaceId, {
+        requestId: 'stale-stop-retry',
+        turnId: firstTurn.turnId,
+      })
+      const oldStop = await exports.default.stopWorkspace(workspace.workspaceId, {
+        turnId: firstTurn.turnId,
+      })
+      expect(oldStop.stoppedTurnIds).toEqual([])
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      const retryState = timeline.turns.find((turn) => turn.turnId === retried.turn.turnId)?.state
+      expect(retryState === 'pending' || retryState === 'running').toBe(true)
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId: retried.turn.turnId })
+    } finally {
+      held.resolve(textResponse('Late'))
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('keeps legacy send replay compatible without an explicit everyone flag', async () => {
+    const { first, workspace } = await setup('pair')
+    const request = {
+      requestId: 'legacy-send',
+      content: 'Legacy payload',
+      mentions: [first],
+    }
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, request)
+    await exports.default.stopWorkspace(workspace.workspaceId, {})
+    const replay = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      ...request,
+      everyone: false,
+    })
+    expect(replay.message.messageId).toBe(sent.message.messageId)
+    expect(replay.turns.map((turn) => turn.turnId)).toEqual(sent.turns.map((turn) => turn.turnId))
+    expect(
+      await rejection(
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: request.requestId,
+          content: request.content,
+          everyone: true,
+        }),
+      ),
+    ).toMatch(/Request ID already used/)
+  })
+
+  it('drops unavailable members from explicit mentions and never substitutes a reply target', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const third = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'mixed-create',
+      name: 'Mixed Room',
+      memberIds: [first, second, third],
+    })
+    await updateAgentStatus(management, { agentId: second, status: 'paused' })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'mixed-send',
+      content: 'Answer all explicit',
+      mentions: [first, second, third],
+    })
+    expect(sent.turns.map((turn) => turn.agentId)).toEqual([first, third])
+    await exports.default.stopWorkspace(workspace.workspaceId, {})
+    expect(
+      await rejection(
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: 'mixed-single-inactive',
+          content: 'Only inactive',
+          mentions: [second],
+        }),
+      ),
+    ).toMatch(/agent_unavailable/)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Agent post'))
+    try {
+      const posted = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'mixed-post',
+        content: 'Post',
+        mentions: [first],
+      })
+      const turn = posted.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      const agentMessage = timeline.messages.find((message) => message.actor.kind === 'agent')
+      if (agentMessage === undefined) throw new Error('Missing agent message')
+      await updateAgentStatus(management, { agentId: first, status: 'paused' })
+      expect(
+        await rejection(
+          exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+            requestId: 'mixed-reply-unavailable',
+            content: 'Reply to paused',
+            replyToMessageId: agentMessage.messageId,
+          }),
+        ),
+      ).toMatch(/agent_unavailable/)
+      const after = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(after.turns.filter((item) => item.messageId === agentMessage.messageId)).toHaveLength(
+        0,
+      )
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('routes ordinary questions through the selector and lets the optional contributor decline', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const third = await newAgentId()
+    await updateSettings(first, { systemPrompt: 'PERSONAL_SECRET_PROMPT' })
+    await updateSettings(second, { description: 'Research specialist' })
+    await updateSettings(third, { description: 'Reviewer' })
+    const bodies: string[] = []
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      calls += 1
+      bodies.push(requestBody(init))
+      if (calls === 1) {
+        return textResponse(JSON.stringify({ primaryAgentId: second, optionalAgentId: third }))
+      }
+      if (calls === 2) return textResponse('Primary answer')
+      return textResponse('[[no_add]]')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'selector-create',
+      name: 'Selector Room',
+      instructions: 'Keep the room concise.',
+      memberIds: [first, second, third],
+    })
+    try {
+      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'selector-send',
+        content: 'What should we research next?',
+      })
+      await expect
+        .poll(
+          async () => (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.length,
+          { timeout: 10_000 },
+        )
+        .toBe(2)
+      const planned = await exports.default.workspaceTimeline(workspace.workspaceId)
+      const primaryTurn = planned.turns.find((turn) => turn.slot === 0)
+      const optionalTurn = planned.turns.find((turn) => turn.slot === 1)
+      if (primaryTurn === undefined || optionalTurn === undefined) throw new Error('Missing turns')
+      await waitForTurn(workspace.workspaceId, primaryTurn.turnId, 'completed')
+      await waitForTurn(workspace.workspaceId, optionalTurn.turnId, 'completed')
+      expect(calls).toBe(3)
+      const selectorBody = bodies[0] ?? ''
+      expect(selectorBody).toContain('routing selector')
+      expect(selectorBody).toContain('Research specialist')
+      expect(selectorBody).toContain('Reviewer')
+      expect(selectorBody).toContain('What should we research next?')
+      expect(selectorBody).toContain('Selector Room')
+      expect(selectorBody).toContain('Weight participation')
+      expect(selectorBody).toContain('\\"participation\\":\\"normal\\"')
+      expect(selectorBody).not.toContain('PERSONAL_SECRET_PROMPT')
+      expect(bodies[2]).toContain('Primary answer')
+      expect(bodies[2]).toContain('[[no_add]]')
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toMatchObject([
+        { actor: { agentId: second }, content: 'Primary answer' },
+      ])
+      expect(timeline.turns.find((turn) => turn.turnId === optionalTurn.turnId)).toMatchObject({
+        state: 'completed',
+        declined: true,
+      })
+      expect(timeline.turns.find((turn) => turn.turnId === optionalTurn.turnId)?.optional).toBe(
+        true,
+      )
+      const usageCounts = await Promise.all(
+        [first, second, third].map((agentId) =>
+          runInDurableObject(env.AGENTS.getByName(agentId), async (_, state) =>
+            listAllUsage((await openLocalDb(state.storage)).sql),
+          ),
+        ),
+      )
+      expect(usageCounts[0]).toHaveLength(1)
+      expect(usageCounts[0]?.[0]).toMatchObject({ chargedAgentId: first, actorKind: 'system' })
+      expect(usageCounts[1]).toHaveLength(1)
+      expect(usageCounts[1]?.[0]).toMatchObject({ chargedAgentId: second, actorKind: 'user' })
+      expect(usageCounts[2]).toHaveLength(1)
+      expect(usageCounts[2]?.[0]).toMatchObject({ chargedAgentId: third, actorKind: 'user' })
+    } finally {
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('falls back to a deterministic primary when the selector is invalid or times out', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) return textResponse('not-json')
+      return textResponse('Fallback answer')
+    })
+    const invalid = await exports.default.createWorkspace({
+      requestId: 'selector-invalid-create',
+      name: 'Fallback Room',
+      memberIds: [first, second],
+    })
+    try {
+      await exports.default.sendWorkspaceMessage(invalid.workspaceId, {
+        requestId: 'selector-invalid-send',
+        content: 'Please investigate this carefully.',
+      })
+      await expect
+        .poll(
+          async () => (await exports.default.workspaceTimeline(invalid.workspaceId)).turns.length,
+          { timeout: 10_000 },
+        )
+        .toBe(1)
+      const planned = await exports.default.workspaceTimeline(invalid.workspaceId)
+      const turn = planned.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      expect(turn.agentId).toBe(first)
+      await waitForTurn(invalid.workspaceId, turn.turnId, 'completed')
+      expect(calls).toBe(2)
+      const timeline = await exports.default.workspaceTimeline(invalid.workspaceId)
+      expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toMatchObject([
+        { actor: { agentId: first }, content: 'Fallback answer' },
+      ])
+    } finally {
+      await exports.default.stopWorkspace(invalid.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+
+    calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      calls += 1
+      if (calls === 1) {
+        return await new Promise<Response>((_resolve, reject) => {
+          const abort = () => reject(new DOMException('Aborted', 'AbortError'))
+          if (init?.signal?.aborted) abort()
+          else init?.signal?.addEventListener('abort', abort, { once: true })
+        })
+      }
+      return textResponse('After timeout')
+    })
+    const timeout = await exports.default.createWorkspace({
+      requestId: 'selector-timeout-create',
+      name: 'Timeout Room',
+      memberIds: [first, second],
+    })
+    try {
+      await exports.default.sendWorkspaceMessage(timeout.workspaceId, {
+        requestId: 'selector-timeout-send',
+        content: 'Please investigate timeout handling.',
+      })
+      await expect
+        .poll(
+          async () => (await exports.default.workspaceTimeline(timeout.workspaceId)).turns.length,
+          { timeout: 10_000 },
+        )
+        .toBe(1)
+      const timeline = await exports.default.workspaceTimeline(timeout.workspaceId)
+      const turn = timeline.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      expect(turn.agentId).toBe(first)
+      await waitForTurn(timeout.workspaceId, turn.turnId, 'completed')
+      expect(calls).toBe(2)
+    } finally {
+      await exports.default.stopWorkspace(timeout.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('keeps acknowledgements silent and bypasses the selector for explicit and everyone requests', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      calls += 1
+      bodies.push(requestBody(init))
+      return textResponse('Reply')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'bypass-create',
+      name: 'Bypass Room',
+      memberIds: [first, second],
+    })
+    try {
+      const ack = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'bypass-ack',
+        content: 'ありがとう',
+      })
+      expect(ack.turns).toEqual([])
+      expect(ack.needsMemberSelection).toBe(false)
+      const greeting = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'bypass-greeting',
+        content: 'Hello everyone',
+      })
+      expect(greeting.turns).toEqual([])
+      expect(calls).toBe(0)
+      const explicit = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'bypass-explicit',
+        content: 'Please answer explicitly',
+        mentions: [first],
+      })
+      expect(explicit.turns).toHaveLength(1)
+      await waitForTurn(workspace.workspaceId, explicit.turns[0]?.turnId ?? '', 'completed')
+      expect(calls).toBe(1)
+      expect(bodies[0]).not.toContain('routing selector')
+      const all = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'bypass-everyone',
+        content: 'Please both answer',
+        everyone: true,
+      })
+      expect(all.turns.map((turn) => turn.agentId)).toEqual([first, second])
+      expect(calls).toBe(1)
+      await waitForTurn(workspace.workspaceId, all.turns[0]?.turnId ?? '', 'completed')
+      expect(calls).toBeGreaterThanOrEqual(2)
+      expect(bodies.every((body) => !body.includes('routing selector'))).toBe(true)
+    } finally {
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('answers a greeting in a one-member room and an affirmation of an agent question', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    let answer = `${'Long plan. '.repeat(1_700)}Shall I continue?`
+    const delayed = Promise.withResolvers<void>()
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) {
+        bodies.push(body)
+        if (body.includes('Draft it again')) await delayed.promise
+      }
+      return textResponse(answer)
+    })
+    const solo = await exports.default.createWorkspace({
+      requestId: 'short-solo-create',
+      name: 'Solo Room',
+      memberIds: [first],
+    })
+    const pair = await exports.default.createWorkspace({
+      requestId: 'short-pair-create',
+      name: 'Pair Room',
+      memberIds: [first, second],
+    })
+    const send = (workspaceId: string, requestId: string, content: string, mentions?: string[]) =>
+      exports.default.sendWorkspaceMessage(workspaceId, {
+        requestId,
+        content,
+        ...(mentions === undefined ? {} : { mentions }),
+      })
+    try {
+      const greeting = await send(solo.workspaceId, 'short-greeting', 'こんにちは')
+      expect(greeting.turns.map((turn) => turn.agentId)).toEqual([first])
+      const thanks = await send(solo.workspaceId, 'short-thanks', 'ありがとう')
+      expect(thanks.turns).toEqual([])
+
+      const early = await send(pair.workspaceId, 'short-early-yes', 'はい')
+      expect(early.turns).toEqual([])
+      const asked = await send(pair.workspaceId, 'short-ask', 'Draft the plan', [second])
+      await waitForTurn(pair.workspaceId, asked.turns[0]?.turnId ?? '', 'completed')
+      const elsewhere = await exports.default.sendWorkspaceMessage(pair.workspaceId, {
+        requestId: 'short-yes-elsewhere',
+        content: 'はい',
+        replyToMessageId: early.message.messageId,
+      })
+      expect(elsewhere.turns).toEqual([])
+      const again = await send(pair.workspaceId, 'short-ask-again', 'Draft it again', [second])
+      try {
+        await waitForTurn(pair.workspaceId, again.turns[0]?.turnId ?? '', 'running')
+        const interim = await send(pair.workspaceId, 'short-interim', 'Thanks')
+        expect(interim.turns).toEqual([])
+      } finally {
+        delayed.resolve()
+      }
+      await waitForTurn(pair.workspaceId, again.turns[0]?.turnId ?? '', 'completed')
+      answer = 'The plan is ready.'
+      const yes = await send(pair.workspaceId, 'short-yes', 'はい')
+      expect(yes.turns.map((turn) => turn.agentId)).toEqual([second])
+      expect(yes.message.replyToMessageId).toBeUndefined()
+      await waitForTurn(pair.workspaceId, yes.turns[0]?.turnId ?? '', 'completed')
+      expect(bodies.at(-1)?.split('Shall I continue?')).toHaveLength(2)
+      expect(bodies.at(-1)?.split('Long plan. ').length).toBeLessThan(500)
+      const ok = await send(pair.workspaceId, 'short-ok', 'OK')
+      expect(ok.turns).toEqual([])
+    } finally {
+      await exports.default.stopWorkspace(solo.workspaceId, {})
+      await exports.default.stopWorkspace(pair.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('reserves a selector route before calling the model so replayed sends do not double bill', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const selector = Promise.withResolvers<Response>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) return await selector.promise
+      return textResponse('Primary answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'reserve-create',
+      name: 'Reserve Room',
+      memberIds: [first, second],
+    })
+    try {
+      const request = {
+        requestId: 'reserve-send',
+        content: 'Please investigate the reservation behavior.',
+      }
+      const [left, right] = await Promise.all([
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, request),
+        exports.default.sendWorkspaceMessage(workspace.workspaceId, request),
+      ])
+      expect(left.message.messageId).toBe(right.message.messageId)
+      expect(left.needsMemberSelection).toBe(false)
+      expect(right.needsMemberSelection).toBe(false)
+      await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+      selector.resolve(
+        textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: null })),
+      )
+      await expect
+        .poll(
+          async () => (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.length,
+          { timeout: 10_000 },
+        )
+        .toBe(1)
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      const turn = timeline.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+      expect(calls).toBe(2)
+      const usage = await runInDurableObject(env.AGENTS.getByName(first), async (_, state) =>
+        listAllUsage((await openLocalDb(state.storage)).sql),
+      )
+      expect(usage.filter((row) => row.actorKind === 'system')).toHaveLength(1)
+    } finally {
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('cancels an uncommitted optional supplement when a new operator post arrives', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const third = await newAgentId()
+    let calls = 0
+    const optionalHeld = Promise.withResolvers<string>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) {
+        return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
+      }
+      if (calls === 2) return textResponse('Primary answer')
+      if (calls === 3) return textResponse(await optionalHeld.promise)
+      return textResponse('New answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'cancel-optional-create',
+      name: 'Cancel Optional Room',
+      memberIds: [first, second, third],
+    })
+    try {
+      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'cancel-optional-send',
+        content: 'Please investigate the original question.',
+      })
+      await expect
+        .poll(
+          async () => (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.length,
+          { timeout: 10_000 },
+        )
+        .toBe(2)
+      const planned = await exports.default.workspaceTimeline(workspace.workspaceId)
+      const primary = planned.turns.find((turn) => turn.slot === 0)
+      const optional = planned.turns.find((turn) => turn.slot === 1)
+      if (primary === undefined || optional === undefined) throw new Error('Missing turns')
+      await waitForTurn(workspace.workspaceId, primary.turnId, 'completed')
+      await waitForTurn(workspace.workspaceId, optional.turnId, 'running')
+      await expect.poll(() => calls).toBe(3)
+      const next = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'cancel-optional-next',
+        content: 'Actually answer this new question.',
+        mentions: [third],
+      })
+      expect(next.cancelledTurns?.map((turn) => turn.turnId)).toEqual([optional.turnId])
+      const nextTurn = next.turns[0]
+      if (nextTurn === undefined) throw new Error('Missing next turn')
+      await expect
+        .poll(
+          async () =>
+            (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.find(
+              (turn) => turn.turnId === optional.turnId,
+            )?.state,
+          { timeout: 10_000 },
+        )
+        .toBe('cancelled')
+      optionalHeld.resolve('Late optional answer')
+      await waitForTurn(workspace.workspaceId, nextTurn.turnId, 'completed')
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.turns.find((turn) => turn.turnId === optional.turnId)).toMatchObject({
+        state: 'cancelled',
+      })
+      expect(
+        timeline.messages.filter(
+          (message) => message.actor.kind === 'agent' && message.actor.agentId === second,
+        ),
+      ).toHaveLength(0)
+      expect(
+        timeline.messages
+          .filter((message) => message.actor.kind === 'agent')
+          .map((message) => message.content),
+      ).toEqual(['Primary answer', 'New answer'])
+      expect(calls).toBe(4)
+    } finally {
+      optionalHeld.resolve('Late optional answer')
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('replays silent acknowledgements and rejects empty-eligible messages without storing them', async () => {
+    const { first, second, workspace } = await setup('pair')
+    const ackRequest = { requestId: 'silent-ack', content: 'ありがとう' }
+    const ack = await exports.default.sendWorkspaceMessage(workspace.workspaceId, ackRequest)
+    expect(ack.needsMemberSelection).toBe(false)
+    const ackReplay = await exports.default.sendWorkspaceMessage(workspace.workspaceId, ackRequest)
+    expect(ackReplay.needsMemberSelection).toBe(false)
+    expect(ackReplay.message.messageId).toBe(ack.message.messageId)
+    await exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+      requestId: 'silent-first',
+      agentId: first,
+      participation: 'mentioned',
+    })
+    await exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+      requestId: 'silent-second',
+      agentId: second,
+      participation: 'mentioned',
+    })
+    const pickerRequest = { requestId: 'silent-picker', content: 'Please answer this question.' }
+    await expect(
+      rejection(exports.default.sendWorkspaceMessage(workspace.workspaceId, pickerRequest)),
+    ).resolves.toMatch(/workspace_member_selection_required/)
+    const afterRejection = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(afterRejection.messages.map((message) => message.requestId)).toEqual(['silent-ack'])
+    await exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+      requestId: 'silent-first-restore',
+      agentId: first,
+      participation: 'normal',
+    })
+    const retried = await exports.default.sendWorkspaceMessage(workspace.workspaceId, pickerRequest)
+    expect(retried.needsMemberSelection).toBe(false)
+    expect(retried.turns.map((turn) => turn.agentId)).toEqual([first])
+    const retriedReplay = await exports.default.sendWorkspaceMessage(
+      workspace.workspaceId,
+      pickerRequest,
+    )
+    expect(retriedReplay.message.messageId).toBe(retried.message.messageId)
+  })
+
+  it('rejects sends with no available members before storing or replaying them', async () => {
+    const { first, second, workspace } = await setup('pair')
+    await updateAgentStatus(management, { agentId: first, status: 'paused' })
+    await updateAgentStatus(management, { agentId: second, status: 'paused' })
+    const everyoneRequest = {
+      requestId: 'none-everyone',
+      content: 'Update everyone',
+      everyone: true,
+    }
+    await expect(
+      rejection(exports.default.sendWorkspaceMessage(workspace.workspaceId, everyoneRequest)),
+    ).resolves.toMatch(/workspace_no_available_members/)
+    const ordinaryRequest = { requestId: 'none-ordinary', content: 'Please answer' }
+    await expect(
+      rejection(exports.default.sendWorkspaceMessage(workspace.workspaceId, ordinaryRequest)),
+    ).resolves.toMatch(/workspace_no_available_members/)
+    const ackRequest = { requestId: 'none-ack', content: 'ありがとう' }
+    await expect(
+      rejection(exports.default.sendWorkspaceMessage(workspace.workspaceId, ackRequest)),
+    ).resolves.toMatch(/workspace_no_available_members/)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages).toEqual([])
+    await updateAgentStatus(management, { agentId: first, status: 'active' })
+    const retried = await exports.default.sendWorkspaceMessage(
+      workspace.workspaceId,
+      everyoneRequest,
+    )
+    expect(retried.needsMemberSelection).toBe(false)
+    expect(retried.turns.map((turn) => turn.agentId)).toEqual([first])
+  })
+
+  it('suppresses the optional contributor when the primary fails', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const third = await newAgentId()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) {
+        return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
+      }
+      if (calls === 2) return new Response('fail', { status: 500 })
+      return textResponse('Optional should not run')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'primary-fail-create',
+      name: 'Primary Fail Room',
+      memberIds: [first, second, third],
+    })
+    try {
+      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'primary-fail-send',
+        content: 'Please investigate this carefully.',
+      })
+      await expect
+        .poll(
+          async () => (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.length,
+          { timeout: 10_000 },
+        )
+        .toBe(2)
+      const planned = await exports.default.workspaceTimeline(workspace.workspaceId)
+      const primary = planned.turns.find((turn) => turn.slot === 0)
+      const optional = planned.turns.find((turn) => turn.slot === 1)
+      if (primary === undefined || optional === undefined) throw new Error('Missing turns')
+      await waitForTurn(workspace.workspaceId, primary.turnId, 'failed')
+      await waitForTurn(workspace.workspaceId, optional.turnId, 'cancelled')
+      expect(calls).toBe(2)
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toHaveLength(0)
+    } finally {
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('re-evaluates pending turns when a member becomes mentioned-only', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const third = await newAgentId()
+    const held = Promise.withResolvers<string>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) {
+        return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
+      }
+      if (calls === 2) return textResponse(await held.promise)
+      return textResponse('Optional should not run')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'mentioned-pending-create',
+      name: 'Mentioned Pending Room',
+      memberIds: [first, second, third],
+    })
+    try {
+      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'mentioned-pending-send',
+        content: 'Please investigate this carefully.',
+      })
+      await expect
+        .poll(
+          async () => (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.length,
+          { timeout: 10_000 },
+        )
+        .toBe(2)
+      const planned = await exports.default.workspaceTimeline(workspace.workspaceId)
+      const primary = planned.turns.find((turn) => turn.slot === 0)
+      const optional = planned.turns.find((turn) => turn.slot === 1)
+      if (primary === undefined || optional === undefined) throw new Error('Missing turns')
+      await expect.poll(() => calls, { timeout: 10_000 }).toBe(2)
+      await exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+        requestId: 'mentioned-pending-update',
+        agentId: second,
+        participation: 'mentioned',
+      })
+      held.resolve('Primary answer')
+      await waitForTurn(workspace.workspaceId, primary.turnId, 'completed')
+      await waitForTurn(workspace.workspaceId, optional.turnId, 'cancelled')
+      expect(calls).toBe(2)
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toMatchObject([
+        { actor: { agentId: first }, content: 'Primary answer' },
+      ])
+    } finally {
+      held.resolve('Late')
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('exposes and cancels a pending selector route through history and stop-all', async () => {
+    const { first, workspace } = await setup('pair')
+    const held = Promise.withResolvers<string>()
+    const selectorSpy = vi.spyOn(AgentObject.prototype, 'workspaceRoute')
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      return textResponse(await held.promise)
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'pending-route-send',
+        content: 'Please investigate this carefully.',
+      })
+      expect(sent.routing).toBe(true)
+      expect(sent.turns).toEqual([])
+      await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+      const pending = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(pending.routingMessageIds).toEqual([sent.message.messageId])
+      const stopped = await exports.default.stopWorkspace(workspace.workspaceId, {})
+      expect(stopped.cancelledRouteMessageIds).toEqual([sent.message.messageId])
+      await expect.poll(() => selectorSpy.mock.results.length, { timeout: 10_000 }).toBe(1)
+      const selectorResult = selectorSpy.mock.results[0]
+      held.resolve(JSON.stringify({ primaryAgentId: first, optionalAgentId: null }))
+      if (selectorResult?.type === 'return' && selectorResult.value instanceof Promise) {
+        await selectorResult.value.catch(() => undefined)
+      }
+      await expect
+        .poll(
+          async () =>
+            (await exports.default.workspaceTimeline(workspace.workspaceId)).routingMessageIds,
+          { timeout: 10_000 },
+        )
+        .toEqual([])
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.turns).toHaveLength(0)
+      expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toHaveLength(0)
+      expect(calls).toBe(1)
+    } finally {
+      held.resolve('Late')
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('cancels a selecting route when the workspace is archived', async () => {
+    const { second, workspace } = await setup('pair')
+    const held = Promise.withResolvers<string>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      return textResponse(await held.promise)
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'archive-selector-send',
+        content: 'Please investigate this carefully.',
+      })
+      await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+      await exports.default.archiveWorkspace(workspace.workspaceId, {
+        requestId: 'archive-selector-archive',
+      })
+      held.resolve(JSON.stringify({ primaryAgentId: second, optionalAgentId: null }))
+      await expect
+        .poll(
+          async () =>
+            runInDurableObject(
+              env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+              async (_, state) => {
+                const db = await openLocalDb(state.storage)
+                return workspaceRoute(db, sent.message.messageId)?.state
+              },
+            ),
+          { timeout: 10_000 },
+        )
+        .toBe('cancelled')
+      expect(calls).toBe(1)
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.turns).toHaveLength(0)
+      expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toHaveLength(0)
+    } finally {
+      held.resolve('Late')
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('recovers a planning route after eviction without calling the selector again', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const held = Promise.withResolvers<string>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) return textResponse(await held.promise)
+      return textResponse('Recovered answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'selector-evict-create',
+      name: 'Selector Evict Room',
+      memberIds: [first, second],
+    })
+    try {
+      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'selector-evict-send',
+        content: 'Please investigate this carefully.',
+      })
+      await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+      await evictDurableObject(env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)))
+      held.resolve(JSON.stringify({ primaryAgentId: second, optionalAgentId: null }))
+      await expect
+        .poll(
+          async () => (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.length,
+          { timeout: 10_000 },
+        )
+        .toBe(1)
+      const planned = await exports.default.workspaceTimeline(workspace.workspaceId)
+      const turn = planned.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      expect(turn.agentId).toBe(first)
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+      expect(calls).toBe(2)
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toMatchObject([
+        { actor: { agentId: first }, content: 'Recovered answer' },
+      ])
+    } finally {
+      held.resolve('Late')
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('cancels a pending optional turn when its member is removed and rejoined', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const third = await newAgentId()
+    const held = Promise.withResolvers<string>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) {
+        return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
+      }
+      if (calls === 2) return textResponse(await held.promise)
+      return textResponse('Optional should not run')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'rejoin-pending-create',
+      name: 'Rejoin Pending Room',
+      memberIds: [first, second, third],
+    })
+    try {
+      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'rejoin-pending-send',
+        content: 'Please investigate this carefully.',
+      })
+      await expect
+        .poll(
+          async () => (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.length,
+          { timeout: 10_000 },
+        )
+        .toBe(2)
+      const planned = await exports.default.workspaceTimeline(workspace.workspaceId)
+      const primary = planned.turns.find((turn) => turn.slot === 0)
+      const optional = planned.turns.find((turn) => turn.slot === 1)
+      if (primary === undefined || optional === undefined) throw new Error('Missing turns')
+      await expect.poll(() => calls, { timeout: 10_000 }).toBe(2)
+      await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+        requestId: 'rejoin-pending-remove',
+        memberIds: [first, third],
+      })
+      await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+        requestId: 'rejoin-pending-add',
+        memberIds: [first, second, third],
+      })
+      held.resolve('Primary answer')
+      await waitForTurn(workspace.workspaceId, primary.turnId, 'completed')
+      await waitForTurn(workspace.workspaceId, optional.turnId, 'cancelled')
+      expect(calls).toBe(2)
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.messages.filter((message) => message.actor.kind === 'agent')).toMatchObject([
+        { actor: { agentId: first }, content: 'Primary answer' },
+      ])
+    } finally {
+      held.resolve('Late')
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('batches member settings for routing candidates in one lookup', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const third = await newAgentId()
+    await updateSettings(first, { description: 'First specialist' })
+    await updateSettings(second, { description: 'Second specialist' })
+    const settings = await currentSettingsByAgentIds(management, [first, second, third])
+    expect(settings.get(first)).toContain('First specialist')
+    expect(settings.get(second)).toContain('Second specialist')
+    expect(settings.size).toBe(3)
+    expect(await currentSettingsByAgentIds(management, [])).toEqual(new Map())
+  })
+
   it('rejects unknown workspaces for message commands without allocating storage', async () => {
     await seedOnce()
     const unknown = uuidv7()
@@ -1412,4 +2788,52 @@ describe('workspace messages and turns RPC', () => {
       vi.restoreAllMocks()
     }
   })
+})
+
+it('continues a route when a departed candidate leaves another valid candidate', async () => {
+  const first = await newAgentId()
+  const second = await newAgentId()
+  let calls = 0
+  const selector = Promise.withResolvers<Response>()
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    calls += 1
+    if (calls === 1) return await selector.promise
+    return textResponse('Remaining answer')
+  })
+  const workspace = await exports.default.createWorkspace({
+    requestId: 'route-depart-create',
+    name: 'Route Depart Room',
+    memberIds: [first, second],
+  })
+  try {
+    await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'route-depart-send',
+      content: 'Who should answer this?',
+    })
+    await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+    await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
+      requestId: 'route-depart-members',
+      memberIds: [second],
+    })
+    selector.resolve(textResponse(JSON.stringify({ primaryAgentId: first })))
+    await expect
+      .poll(
+        async () => (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.length,
+        { timeout: 10_000 },
+      )
+      .toBe(1)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    const turn = timeline.turns[0]
+    if (turn === undefined) throw new Error('Missing route turn')
+    expect(turn.agentId).toBe(second)
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    const done = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(done.messages.filter((message) => message.actor.kind === 'agent')).toMatchObject([
+      { actor: { agentId: second }, content: 'Remaining answer' },
+    ])
+    expect(calls).toBe(2)
+  } finally {
+    await exports.default.stopWorkspace(workspace.workspaceId, {})
+    vi.restoreAllMocks()
+  }
 })

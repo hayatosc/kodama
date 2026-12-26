@@ -1,4 +1,4 @@
-import type { WorkspaceStatus } from '../../protocol.ts'
+import type { WorkspaceParticipation, WorkspaceStatus } from '../../protocol.ts'
 
 export interface WorkspaceState {
   workspaceId: string
@@ -12,6 +12,9 @@ export interface WorkspaceState {
   createdAt: number
   updatedAt: number
   archivedAt: number | null
+  membershipGeneration: number
+  participations: Record<string, WorkspaceParticipation>
+  memberGenerations: Record<string, number>
   lastMessageSeq: number
   readPosition: number
   activeTurnCount: number
@@ -39,6 +42,12 @@ export interface ChangeWorkspaceMembersInput {
   expectedMemberIds?: string[]
 }
 
+export interface SetWorkspaceMemberParticipationInput {
+  requestId: string
+  agentId: string
+  participation: WorkspaceParticipation
+}
+
 export interface WorkspaceLifecycleInput {
   requestId: string
 }
@@ -56,6 +65,8 @@ export interface WorkspaceMessageRecord {
   actorAvatarJson: string | null
   content: string
   mentions: string[]
+  everyone: boolean
+  silence: boolean
   replyToMessageId: string | null
   turnId: string | null
   createdAt: number
@@ -76,23 +87,32 @@ export interface WorkspaceTurnRecord {
   resultMessageId: string | null
   retryOfTurnId: string | null
   partialText: string
+  roundId: string
+  slot: number
+  memberGeneration: number
+  optional: boolean
+  declined: boolean
 }
 
 export interface WorkspaceSendState {
   message: WorkspaceMessageRecord
   turns: WorkspaceTurnRecord[]
   needsMemberSelection: boolean
-  created?: boolean
+  created: boolean
+  routing: boolean
+  cancelledTurns?: WorkspaceTurnRecord[]
 }
 
 export interface WorkspaceStopState {
   stoppedTurnIds: string[]
   turns: WorkspaceTurnRecord[]
+  cancelledRouteMessageIds?: string[]
 }
 
 export interface WorkspaceHistoryState {
   messages: WorkspaceMessageRecord[]
   turns: WorkspaceTurnRecord[]
+  routingMessageIds: string[]
   nextBefore?: number
   readPosition: number
 }
@@ -101,6 +121,7 @@ export interface SendWorkspaceMessageInput {
   requestId: string
   content: string
   mentions?: string[]
+  everyone?: boolean
   replyToMessageId?: string
   timezone?: string
 }
@@ -127,6 +148,7 @@ export interface WorkspaceReplyMessage {
   role: 'user' | 'assistant'
   content: string
   trigger?: boolean
+  primary?: { name: string; agentId: string | null; excerpt: string }
 }
 
 export interface WorkspaceReplyReference {
@@ -145,9 +167,41 @@ export interface WorkspaceReplyRequest {
   messages: WorkspaceReplyMessage[]
   replyTo?: WorkspaceReplyReference
   timezone?: string
+  optional?: boolean
 }
 
 export interface WorkspaceReplyResponse {
+  text: string
+  stopReason: string
+  errorMessage?: string
+}
+
+export interface WorkspaceRouteMember {
+  agentId: string
+  displayName: string
+  description: string
+  participation: WorkspaceParticipation
+  status: string
+}
+
+export interface WorkspaceRouteMessage {
+  seq: number
+  actorKind: WorkspaceActorKind
+  actorName: string | null
+  content: string
+}
+
+export interface WorkspaceRouteRequest {
+  workspaceId: string
+  messageId: string
+  workspaceName: string
+  instructions: string
+  content: string
+  recentMessages: WorkspaceRouteMessage[]
+  members: WorkspaceRouteMember[]
+}
+
+export interface WorkspaceRouteResponse {
   text: string
   stopReason: string
   errorMessage?: string

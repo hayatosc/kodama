@@ -8,6 +8,8 @@ INSERT INTO kodama_workspace_messages (
   actor_avatar_json,
   content,
   mentions_json,
+  everyone,
+  silence,
   reply_to_message_id,
   turn_id,
   created_at
@@ -21,6 +23,8 @@ INSERT INTO kodama_workspace_messages (
   :actorAvatarJson,
   :content,
   :mentionsJson,
+  :everyone,
+  :silence,
   :replyToMessageId,
   :turnId,
   :createdAt
@@ -36,6 +40,8 @@ RETURNING
   actor_avatar_json AS actorAvatarJson,
   content,
   mentions_json AS mentionsJson,
+  everyone,
+  silence,
   reply_to_message_id AS replyToMessageId,
   turn_id AS turnId,
   created_at AS createdAt;

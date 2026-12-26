@@ -1,3 +1,4 @@
+import listCurrentConfigVersionsByAgentIds from './list_current_config_versions_by_agent_ids.sql'
 import deleteAgentWriteFence from './delete_agent_write_fence.sql'
 import deleteConsistencyCursor from './delete_consistency_cursor.sql'
 import deletePurgeConfigVersions from './delete_purge_config_versions.sql'
@@ -83,6 +84,7 @@ import updateStopAttempted from './update_stop_attempted.sql'
 import updateUsageIngestion from './update_usage_ingestion.sql'
 
 export const queries = {
+  listCurrentConfigVersionsByAgentIds,
   deleteAgentWriteFence,
   deleteConsistencyCursor,
   deletePurgeConfigVersions,

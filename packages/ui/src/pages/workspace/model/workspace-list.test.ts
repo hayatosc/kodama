@@ -11,6 +11,7 @@ function member(displayName: string): WorkspaceMemberView {
     agentId: '01915945-42bc-7579-a70c-566f8273dabf',
     displayName,
     status: 'active',
+    participation: 'normal',
   }
 }
 

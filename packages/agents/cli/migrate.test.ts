@@ -52,7 +52,7 @@ it.each([
   'migrates a $mode main agent without changing identities or settings',
   ({ mode, expected }) => {
     const folder = join(import.meta.dirname, '../sql/management/migrations')
-    const migration = '0015_main_agent.sql'
+    const migration = '0016_main_agent.sql'
     const db = new DatabaseSync(':memory:')
     try {
       for (const name of readdirSync(folder)
