@@ -703,6 +703,38 @@ describe('workspace room state', () => {
     expect(room.mentions(workspaceId)).toEqual([])
   })
 
+  test('takes instructions from a detail summary and keeps them otherwise', () => {
+    const room = loadedRoom()
+    room.applyEvent({
+      type: 'summary',
+      workspaceId,
+      workspace: { ...workspace, revision: 2, instructions: 'Edited elsewhere' },
+    })
+    expect(room.workspace?.instructions).toBe('Edited elsewhere')
+    const { instructions: _instructions, ...summary } = workspace
+    room.applyEvent({ type: 'summary', workspaceId, workspace: { ...summary, revision: 3 } })
+    expect(room.workspace?.instructions).toBe('Edited elsewhere')
+  })
+
+  test('reports a lost recipient until the operator chooses again or drops the draft', () => {
+    const room = loadedRoom()
+    const loseRecipient = () => {
+      room.setAgentRegistry([agentId])
+      room.setMentions(workspaceId, [agentId])
+      expect(room.lostRecipients(workspaceId)).toEqual([])
+      room.setAgentRegistry([])
+      expect(room.mentions(workspaceId)).toEqual([])
+      expect(room.lostRecipients(workspaceId)).toEqual([agentId])
+    }
+    room.setDraft(workspaceId, 'For research only')
+    loseRecipient()
+    room.toggleMention(workspaceId, agentId)
+    expect(room.lostRecipients(workspaceId)).toEqual([])
+    loseRecipient()
+    room.setDraft(workspaceId, '')
+    expect(room.lostRecipients(workspaceId)).toEqual([])
+  })
+
   test('prunes only invalid selected mentions when workspace members change', () => {
     const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
     room.select(workspaceId)
