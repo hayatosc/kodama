@@ -689,6 +689,7 @@ describe('workspace short replies', () => {
     const agentId = await newAgentId()
     const entered = Promise.withResolvers<AbortSignal>()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (isMemoryAgentRequest(requestBody(init))) return textResponse('')
       const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
       if (!signal) throw new Error('Missing provider signal')
       entered.resolve(signal)
