@@ -1,5 +1,6 @@
 import * as v from 'valibot'
 import { parseEnum, prepareQuery } from '../lib/reylo.ts'
+import { findAuditByOpId, type AuditEntry } from './audit.repository.ts'
 import type { ManagementDb } from './db.ts'
 import type { HandoffNewWorkspace, HandoffView } from '../protocol.ts'
 import { queries } from './queries/index.ts'
@@ -130,12 +131,13 @@ export async function insertHandoff(db: ManagementDb, record: HandoffRecord): Pr
   return result.meta.changes === 1
 }
 
-export async function updateHandoff(
+function updateStatement(
   db: ManagementDb,
   record: HandoffRecord,
   expectedRevision: number,
-): Promise<boolean> {
-  const result = await prepareQuery(db, queries.updateHandoff, {
+  claim?: { opId: string; detailJson: string },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateHandoff, {
     handoffKey: record.handoffKey,
     sourceSubmissionIdsJson: JSON.stringify(record.sourceSubmissionIds),
     state: record.state,
@@ -154,15 +156,73 @@ export async function updateHandoff(
     revision: record.revision,
     updatedAt: record.updatedAt,
     expectedRevision,
-  }).run()
+    claimOpId: claim?.opId ?? null,
+    claimDetailJson: claim?.detailJson ?? null,
+  })
+}
+
+export async function updateHandoff(
+  db: ManagementDb,
+  record: HandoffRecord,
+  expectedRevision: number,
+): Promise<boolean> {
+  const result = await updateStatement(db, record, expectedRevision).run()
   return result.meta.changes === 1
 }
 
-export async function countOtherWorkspacesByName(
+export async function otherActiveWorkspaceNames(
   db: ManagementDb,
-  name: string,
   excludeId: string,
-): Promise<number> {
-  const row = await queries.countWorkspacesByName.run(db, { name, excludeId })
-  return row.count
+): Promise<string[]> {
+  const rows = await queries.listOtherActiveWorkspaceNames.run(db, { excludeId })
+  return rows.map((row) => row.name)
+}
+
+export interface HandoffDirective {
+  sourceAgentId: string
+  sourceRequestId: string
+}
+
+function directiveClaim(directive: HandoffDirective, handoffKey: string) {
+  return {
+    opId: `handoff.confirm:${directive.sourceAgentId}:${directive.sourceRequestId}`,
+    detailJson: JSON.stringify({ handoffKey }),
+  }
+}
+
+/**
+ * Start sending and bind the operator directive to this handoff in one transaction, so a lost
+ * revision race leaves the directive usable.
+ */
+export async function startDirectedHandoff(
+  db: ManagementDb,
+  record: HandoffRecord,
+  expectedRevision: number,
+  directive: HandoffDirective,
+  source: AuditEntry['source'],
+): Promise<boolean> {
+  const claim = directiveClaim(directive, record.handoffKey)
+  const [update] = await db.batch([
+    updateStatement(db, record, expectedRevision, claim),
+    prepareQuery(db, queries.insertHandoffClaim, {
+      ...claim,
+      at: record.updatedAt,
+      source,
+      agentId: directive.sourceAgentId,
+      handoffKey: record.handoffKey,
+      revision: record.revision,
+    }),
+  ])
+  return update?.meta.changes === 1
+}
+
+/** Whether the operator directive already confirmed a different handoff. */
+export async function directiveUsedElsewhere(
+  db: ManagementDb,
+  directive: HandoffDirective,
+  handoffKey: string,
+): Promise<boolean> {
+  const claim = directiveClaim(directive, handoffKey)
+  const row = await findAuditByOpId(db, claim.opId)
+  return row !== undefined && row.detailJson !== claim.detailJson
 }

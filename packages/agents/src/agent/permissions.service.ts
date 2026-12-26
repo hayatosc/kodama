@@ -118,6 +118,10 @@ export function approvedBinding(api: ToolExecutionApi): string | undefined {
   return approvedBindings.get(api)
 }
 
+// These tools check who asked. After an approval they need the original owner
+// message, because the resumed run only contains the approval event.
+const OWNER_CHECKED_TOOLS = new Set<string>([...WORKSPACE_DISCOVERY_TOOLS, ...HANDOFF_TOOLS])
+
 const LOW_RISK_TOOLS = new Set([
   'current_time',
   'web_search',
@@ -356,7 +360,20 @@ export function wrapToolWithPermissions(
         tool.name === 'write_agent_skill' ||
         tool.name === 'manage_agent_schedule'
       const mandatoryApproval = tool.name === 'create_agent' || fleetMutation
-      if (automatic && !mandatoryApproval) return run(false)
+      const ownerChecked = OWNER_CHECKED_TOOLS.has(tool.name)
+      const resumeOwner = (approvalId: string, entries: string | null | undefined) => {
+        const decision = notice ?? steered?.notices.find((item) => item.approvalId === approvalId)
+        if (decision && entries)
+          mutationResumes.set(api, {
+            entryId: decision.entryId,
+            inputEntries: entries,
+            archivedEntry: deps.archivedEntry,
+          })
+      }
+      if (automatic && !mandatoryApproval) {
+        if (ownerChecked && resumed) resumeOwner(resumed.approvalId, resumed.inputEntries)
+        return run(false)
+      }
       const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
       if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {
         return {
@@ -504,7 +521,9 @@ export function wrapToolWithPermissions(
         const inputEntries =
           scoped && notice && match && (match.toolName === tool.name || scheduleFollowUp)
             ? match.inputEntries
-            : inputs && JSON.stringify(inputs.map(({ id }) => id))
+            : ownerChecked && notice && resumed?.inputEntries
+              ? resumed.inputEntries
+              : inputs && JSON.stringify(inputs.map(({ id }) => id))
         if (match && exact(match) && (!notice || !scoped || inputEntries)) {
           if (prompt?.kind === 'question') throw new Error('Question already answered')
           if (prompt)
@@ -523,16 +542,8 @@ export function wrapToolWithPermissions(
                 throw new Error('approval_unavailable')
               activateGrant(local, match.approvalId)
             })
-          if (scoped) {
-            const decision =
-              notice ?? steered?.notices.find((item) => item.approvalId === match.approvalId)
-            if (decision && inputEntries)
-              mutationResumes.set(api, {
-                entryId: decision.entryId,
-                inputEntries,
-                archivedEntry: deps.archivedEntry,
-              })
-          }
+          if (scoped) resumeOwner(match.approvalId, inputEntries)
+          else if (ownerChecked) resumeOwner(match.approvalId, match.inputEntries)
           const consumeOnMutation = scoped || !!deps.toolDigest || tool.name === 'execute_code'
           if (consumeOnMutation) mutationApprovals.set(api, consume)
           return {
@@ -546,8 +557,10 @@ export function wrapToolWithPermissions(
           version !== undefined &&
           version === deps.configVersion?.() &&
           hasGrant(local, grantKey, version, now, continuation)
-        )
+        ) {
+          if (ownerChecked && resumed) resumeOwner(resumed.approvalId, resumed.inputEntries)
           return { kind: 'approved' as const, overrides: undefined }
+        }
         const row = createDeferredCall(
           local,
           {
