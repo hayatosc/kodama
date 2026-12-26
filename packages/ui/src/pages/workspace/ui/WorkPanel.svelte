@@ -1036,6 +1036,9 @@
             value={startSourceId}
             onchange={(event) => selectSource(event.currentTarget.value)}
           >
+            {#if !startSourceValid && startSourceId !== ''}
+              <option value={startSourceId} disabled>元の発言を選び直してください</option>
+            {/if}
             {#each operatorMessages as message (message.messageId)}
               <option value={message.messageId}>{message.content.slice(0, 80)}</option>
             {/each}
@@ -1204,9 +1207,13 @@
           {/if}
         </div>
         {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
-        {#if startSourceId === ''}
+        {#if startSourceId === '' || operatorMessages.length === 0}
           <p class="text-xs text-muted-foreground" role="status">
             元の発言がありません。先に会話で依頼内容を送信してください。
+          </p>
+        {:else if !startSourceValid}
+          <p class="text-xs text-muted-foreground" role="status">
+            元の発言が候補から外れました。別の発言を選んで確認してください。
           </p>
         {/if}
         <Button
