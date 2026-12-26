@@ -1072,7 +1072,10 @@ describe('workspace messages and turns RPC', () => {
         if (event.type === 'summary' && event.workspace.name === 'Renamed Room') break
       }
       await exports.default.markWorkspaceRead(workspace.workspaceId, { lastReadSeq: 1 })
-      expect(await detail.next()).toMatchObject({
+      // The stopped turn may still project the renamed summary once more.
+      let read = await detail.next()
+      while (read.type === 'summary') read = await detail.next()
+      expect(read).toMatchObject({
         type: 'read',
         workspaceId: workspace.workspaceId,
         readPosition: 1,
