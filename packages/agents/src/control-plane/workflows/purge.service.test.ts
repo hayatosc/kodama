@@ -3,6 +3,9 @@ import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { Agent } from '../../agent/agent.ts'
 import { STATUS_KEY } from '../../agent/runtime/restrictions.ts'
+import { setAlarm } from '../../agent/runtime/alarms.ts'
+import { getWork } from '../work.repository.ts'
+import * as workRepository from '../work.repository.ts'
 import { isConstraintError } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
@@ -52,6 +55,7 @@ import { PURGE_GRACE_MS } from './lifecycle.service.ts'
 import { finishProvisioning, pushDesired, renameAgent } from './agents.service.ts'
 import { agentR2Prefixes, continuePurge, purgeAgent, purgeAgents } from './purge.service.ts'
 import { aggregateUsage } from './usage-sync.service.ts'
+import { workObjectName } from '../../lib/work-object-name.ts'
 import { ingestUsage, usageCheckpoint } from '../usage.service.ts'
 import { usageRecord } from '../../testing/usage.ts'
 
@@ -856,4 +860,103 @@ describe('purge', () => {
     const timeline = await agentService().workspaceTimeline(room.workspaceId, {})
     expect(timeline.messages.map((message) => message.content)).toContain('残す投稿本文')
   })
+
+  it('purges work threads with pending alarms and uncollected usage without touching rooms or bystanders', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    const research = await newAgentId()
+    await updateAgentVersions(management, {
+      agentId: research,
+      currentVersion: 1,
+      appliedVersion: 1,
+    })
+    const workspace = await agentService().createWorkspace({
+      requestId: uuidv7(),
+      name: 'Purge work room',
+      instructions: 'keep room history',
+      memberIds: [research],
+    })
+    const sent = await agentService().sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'purge work source',
+    })
+    const work = await agentService().startWork({
+      requestId: 'purge-work-1',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: 'purge work',
+      context: 'purge check',
+    })
+    const workStub = env.AGENTS.getByName(workObjectName(research, work.workId))
+    await expect
+      .poll(async () => (await workStub.usageSince(0, 20)).rows.length, { timeout: 20_000 })
+      .toBeGreaterThan(0)
+    const workArchiveKey = `archive/${research}/work/${work.workId}/messages/v1/test.jsonl.gz`
+    await env.ARCHIVE.put(workArchiveKey, new Uint8Array([1, 2, 3]))
+    expect(await env.ARCHIVE.head(workArchiveKey)).not.toBeNull()
+    await runInDurableObject(workStub, async (_instance, state) => {
+      await setAlarm(state.storage, 'chat-archive', Date.now() + 60_000)
+    })
+    const bystander = await populatedAgent()
+    const beforeRoom = await agentService().workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(beforeRoom.messages.some((m) => m.content === 'purge work source')).toBe(true)
+    await agentService().deleteAgent(research)
+    const originalDelete = workRepository.deleteWork
+    let failedOnce = false
+    const deleteSpy = vi
+      .spyOn(workRepository, 'deleteWork')
+      .mockImplementation(async (db, workId) => {
+        if (!failedOnce) {
+          failedOnce = true
+          throw new Error('delete row failed')
+        }
+        return originalDelete(db, workId)
+      })
+    await expect(Promise.resolve(purgeLater(research))).rejects.toThrow('delete row failed')
+    const archived = await purgeLater(research)
+    deleteSpy.mockRestore()
+    expect(failedOnce).toBe(true)
+    expect(archived.status).toBe('deleted')
+    expect(await getWork(management, work.workId)).toBeUndefined()
+    expect(
+      (await listUsageDailyByAgent(management, { chargedAgentId: research })).some(
+        (row) => row.input + row.output > 0,
+      ),
+    ).toBe(true)
+    for (const prefix of agentR2Prefixes(research)) {
+      expect((await env.ARCHIVE.list({ prefix })).objects).toHaveLength(0)
+    }
+    expect(
+      (await agentService().workspaceTimeline(workspace.workspaceId, { limit: 50 })).messages.some(
+        (m) => m.content === 'purge work source',
+      ),
+    ).toBe(true)
+    expect((await findAgentById(management, bystander.agentId))?.status).not.toBe('deleted')
+    const workTables = await runInDurableObject(workStub, async (_instance, state) =>
+      state.storage.sql
+        .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'kodama_%'")
+        .toArray(),
+    )
+    expect(workTables).toHaveLength(0)
+    let alarmError: unknown
+    try {
+      await evictDurableObject(workStub)
+      await runInDurableObject(workStub, async (instance) => {
+        await instance.alarm()
+      })
+    } catch (error) {
+      alarmError = error
+    }
+    if (alarmError !== undefined) {
+      expect(alarmError).toBeInstanceOf(Error)
+      if (alarmError instanceof Error) {
+        expect(alarmError.message).toMatch(/agent_unavailable: .* is purged/)
+      }
+    }
+    for (const prefix of agentR2Prefixes(research)) {
+      expect((await env.ARCHIVE.list({ prefix })).objects).toHaveLength(0)
+    }
+    const again = await purgeLater(research)
+    expect(again.status).toBe('deleted')
+  }, 60_000)
 })

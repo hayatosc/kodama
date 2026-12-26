@@ -259,3 +259,19 @@ export interface WorkspaceEvidenceQuote {
   messageId: string
   content: string
 }
+
+export interface WorkspaceWorkSource {
+  workspaceId: string
+  status: WorkspaceStatus
+  revision: number
+  membershipGeneration: number
+  memberIds: string[]
+  memberGenerations: Record<string, number>
+  message: {
+    messageId: string
+    content: string
+    actorKind: 'operator' | 'agent' | 'system'
+    actorAgentId: string | null
+    createdAt: number
+  }
+}

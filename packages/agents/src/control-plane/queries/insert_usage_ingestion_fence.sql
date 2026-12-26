@@ -8,4 +8,10 @@ VALUES (
       AND status <> 'deleted'
       AND purge_state IS NOT 'done'
   )
+  OR (
+    :agentId LIKE 'work:%'
+    AND EXISTS (
+      SELECT 1 FROM works WHERE work_id = substr(:agentId, 6)
+    )
+  )
 );

@@ -1,6 +1,6 @@
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import type { CredentialStore } from '@earendil-works/pi-ai'
-import type { AssistantMessage, Models } from '@earendil-works/pi-ai'
+import type { AssistantMessage, Context, Models } from '@earendil-works/pi-ai'
 import { errorText } from '../../lib/errors.ts'
 import type { ObserveCredential } from '../../credentials/store.service.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
@@ -52,12 +52,21 @@ export function usageModels(
   fatal: () => never,
   openaiBaseUrl?: string,
   recordChat?: RecordChat,
+  guard?: (context: Context) => Promise<void>,
 ): Models {
   const recorded: Models = Object.create(models)
   recorded.streamSimple = (model, context, options) => {
     const output = createAssistantMessageEventStream()
     void (async () => {
       const source = await attribution()
+      try {
+        await guard?.(context)
+      } catch (error) {
+        const message = failureMessage(model, false, errorText(error))
+        output.push({ type: 'error', reason: 'error', error: message })
+        output.end(message)
+        return
+      }
       const seq = startUsage(local, source, model)
       const startedAt = Date.now()
       const trace = { usageSeq: seq, provider: model.provider, model: model.id }

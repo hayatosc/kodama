@@ -15,11 +15,20 @@ import deletePurgeMcpRequests from './delete_purge_mcp_requests.sql'
 import deleteProviderSearchModel from './delete_provider_search_model.sql'
 import getWorkspaceByCreateRequestId from './get_workspace_by_create_request_id.sql'
 import getWorkspaceById from './get_workspace_by_id.sql'
+import listWorksForUsageWrap from './list_works_for_usage_wrap.sql'
+import listWorksForUsageAfter from './list_works_for_usage_after.sql'
 import updateHandoff from './update_handoff.sql'
 import insertHandoff from './insert_handoff.sql'
 import listHandoffsBySource from './list_handoffs_by_source.sql'
 import listHandoffsBySourceRequests from './list_handoffs_by_source_requests.sql'
 import getHandoff from './get_handoff.sql'
+import updateWorkStatus from './update_work_status.sql'
+import updateWorkSubmission from './update_work_submission.sql'
+import getWorkByRequest from './get_work_by_request.sql'
+import getWork from './get_work.sql'
+import insertWork from './insert_work.sql'
+import deleteWork from './delete_work.sql'
+import listWorkIdsByAssigneePage from './list_work_ids_by_assignee_page.sql'
 import countWorkspacesByName from './count_workspaces_by_name.sql'
 import insertWorkspace from './insert_workspace.sql'
 import listWorkspaces from './list_workspaces.sql'
@@ -110,11 +119,20 @@ export const queries = {
   deleteProviderSearchModel,
   getWorkspaceByCreateRequestId,
   getWorkspaceById,
+  listWorksForUsageWrap,
+  listWorksForUsageAfter,
   updateHandoff,
   insertHandoff,
   listHandoffsBySource,
   listHandoffsBySourceRequests,
   getHandoff,
+  updateWorkStatus,
+  updateWorkSubmission,
+  getWorkByRequest,
+  getWork,
+  insertWork,
+  deleteWork,
+  listWorkIdsByAssigneePage,
   countWorkspacesByName,
   insertWorkspace,
   listWorkspaces,

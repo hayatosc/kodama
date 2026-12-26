@@ -1,0 +1,1 @@
+SELECT w.work_id AS workId, w.assignee_agent_id AS assigneeAgentId FROM works w JOIN agents a ON a.agent_id = w.assignee_agent_id WHERE a.status != 'deleted' AND w.work_id <= :cursor ORDER BY w.work_id ASC LIMIT :limit;

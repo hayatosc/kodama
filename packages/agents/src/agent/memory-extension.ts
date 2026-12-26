@@ -52,6 +52,7 @@ export function createWorkingMemoryExtension(
   deps: WorkingMemoryDeps,
   harness: () => Promise<Harness>,
   permissions?: PermissionDeps,
+  allowedTools?: ReadonlySet<string>,
 ): Extension {
   const rawTools = [
     memorySearchTool(deps),
@@ -62,14 +63,16 @@ export function createWorkingMemoryExtension(
     taskReadTool(deps),
     ...memoryInspectionTools(deps),
   ]
+  const tools =
+    allowedTools === undefined ? rawTools : rawTools.filter((tool) => allowedTools.has(tool.name))
   return defineExtension({
     name: 'kodama-memory',
     tools: permissions
-      ? wrapToolsWithPermissions(rawTools, {
+      ? wrapToolsWithPermissions(tools, {
           ...permissions,
           taskWriteReceipt: (slug, taskId) => taskWriteReceipt(deps, slug, taskId),
         })
-      : rawTools,
+      : tools,
     sections: [
       section('memory', async () => {
         const text = await storedMemoryText(deps)
