@@ -320,6 +320,7 @@ export const changeWorkspaceMembers = command(
     workspaceId: WorkspaceId,
     requestId: RequestId,
     memberIds: WorkspaceMemberIds,
+    expectedMemberIds: v.optional(WorkspaceMemberIds),
   }),
   async ({ workspaceId, ...change }) =>
     attempt(async () => {

@@ -43,6 +43,7 @@ const MAX_TOOL_RESULT_CHARS = 4_000
 const SKILL_LIST_CHAR_BUDGET = 2_000
 const MODEL_TIMEOUT_MS = 120_000
 const TRANSCRIPT_CHAR_LIMIT = 16_000
+const SHORTENED_ANSWER_CHARS = 4_000
 
 export interface WorkspaceReplyDeps {
   env: AgentEnv
@@ -194,11 +195,30 @@ function transcriptMessages(
     : undefined
   let characters = trigger === undefined ? 0 : transcriptMessageCost(trigger)
   const selected: WorkspaceReplyMessage[] = []
+  let shortened: WorkspaceReplyMessage | undefined
   for (let index = transcript.length - 1; index >= 0; index--) {
     const message = transcript[index]
     if (message === undefined || message === trigger) continue
     const overBudget = characters + transcriptMessageCost(message) > TRANSCRIPT_CHAR_LIMIT
-    if (trigger !== undefined ? overBudget : selected.length > 0 && overBudget) break
+    if (trigger !== undefined ? overBudget : selected.length > 0 && overBudget) {
+      // The trigger may answer the end of this agent's own last message, so keep that end.
+      if (
+        !optional &&
+        selected.length === 0 &&
+        message.role === 'assistant' &&
+        characters + SHORTENED_ANSWER_CHARS <= TRANSCRIPT_CHAR_LIMIT
+      ) {
+        shortened = {
+          ...message,
+          content: `(start omitted) …${sliceCodePoints(
+            message.content,
+            message.content.length - SHORTENED_ANSWER_CHARS,
+            message.content.length,
+          )}`,
+        }
+      }
+      break
+    }
     selected.push(message)
     characters += transcriptMessageCost(message)
   }
@@ -216,6 +236,7 @@ function transcriptMessages(
     }
   }
   const ordered = [
+    ...(shortened === undefined ? [] : [shortened]),
     ...transcript.filter((message) => {
       if (message === trigger) return true
       return selected.includes(message)
@@ -330,6 +351,7 @@ function replyModels(
   local: LocalDb,
   agentId: string,
   actorKind: WorkspaceActorKind,
+  onStorageFailure: () => void,
 ): Models {
   const base = guardedModels(
     createAgentModels(deps.credentials.store, openaiBaseUrl(deps.env)),
@@ -341,9 +363,7 @@ function replyModels(
       local,
       async () => ({ chargedAgentId: agentId, actorKind: usageActorKind(actorKind) }),
       deps.credentials.scoped,
-      () => {
-        throw new Error('Agent usage storage failed')
-      },
+      onStorageFailure,
       openaiBaseUrl(deps.env),
     ),
     deps.refusal,
@@ -359,17 +379,20 @@ async function completeReply(
   model: Model<Api>,
   context: Context,
   signal: AbortSignal,
+  storageFailed: Promise<never>,
   onDelta?: (delta: string) => Promise<void> | void,
 ): Promise<AssistantMessage> {
   const stream = models.streamSimple(model, context, { signal: modelSignal(signal) })
-  for await (const event of stream) {
-    if (event.type === 'error') break
-    if (event.type === 'text_delta' && !signal.aborted && onDelta !== undefined) {
-      await onDelta(event.delta)
+  const consume = async (): Promise<AssistantMessage> => {
+    for await (const event of stream) {
+      if (event.type === 'error') break
+      if (event.type === 'text_delta' && !signal.aborted && onDelta !== undefined) {
+        await onDelta(event.delta)
+      }
     }
+    return stream.result()
   }
-  const result = await stream.result()
-  return result
+  return Promise.race([consume(), storageFailed])
 }
 
 export async function runWorkspaceReply(
@@ -390,7 +413,16 @@ export async function runWorkspaceReply(
   const settings = toolSettings(deps.storage) ?? applied
   const initialSharedSpaces = [...settings.sharedSpaces]
   const local = await deps.local()
-  const models = replyModels(deps, local, agentId, request.actorKind)
+  // A usage write failure leaves the model stream open, so it has to end the reply itself.
+  const storage = new AbortController()
+  const storageFailed = Promise.withResolvers<never>()
+  storageFailed.promise.catch(() => undefined)
+  const models = replyModels(deps, local, agentId, request.actorKind, () => {
+    const failure = new Error('Agent usage storage failed')
+    storageFailed.reject(failure)
+    storage.abort(failure)
+  })
+  const replySignal = AbortSignal.any([signal, storage.signal])
   const model = models.getModel(settings.model.provider, settings.model.modelId)
   if (model === undefined) {
     throw new TypeError(`Unknown model: ${settings.model.provider}/${settings.model.modelId}`)
@@ -434,7 +466,14 @@ export async function runWorkspaceReply(
     if (initialSharedSpaces.some((space) => !latestSettings.sharedSpaces.includes(space))) {
       return { text: '', stopReason: 'aborted' }
     }
-    const response = await completeReply(models, model, context, signal, onDelta)
+    const response = await completeReply(
+      models,
+      model,
+      context,
+      replySignal,
+      storageFailed.promise,
+      onDelta,
+    )
     if (response.stopReason === 'error' || response.stopReason === 'aborted') {
       return {
         text: '',
