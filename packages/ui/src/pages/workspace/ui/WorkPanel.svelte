@@ -23,6 +23,7 @@
     stopWork,
     workProgress,
     workSchedules,
+    workspaceFile,
   } from '../api/workspace.remote.js'
   import { handlePlainLinkClick } from '../model/link-click.js'
   import WorkFileLinks from './WorkFileLinks.svelte'
@@ -66,11 +67,31 @@
   const titleHintId = `${fieldId}-title-hint`
   const contextHintId = `${fieldId}-context-hint`
 
-  const availableFiles = $derived(
+  const listedFiles = $derived(
     selectedFile === undefined || files.some((file) => file.fileId === selectedFile.fileId)
       ? files
       : [selectedFile, ...files],
   )
+  // The room list returns to its first page on every file event, so look up chosen files it dropped.
+  const unlistedFiles = $derived(
+    startFiles
+      .filter((id) => !listedFiles.some((file) => file.fileId === id))
+      .map((fileId) => ({ fileId, query: workspaceFile({ workspaceId, fileId }) })),
+  )
+  const availableFiles = $derived([
+    ...listedFiles,
+    ...unlistedFiles.flatMap(({ query }) =>
+      query.error === undefined && query.current !== undefined ? [query.current] : [],
+    ),
+  ])
+  function fileUsable(file: WorkspaceFileView): boolean {
+    return file.state === 'ready' && file.expiresAt > Date.now()
+  }
+  function fileUnavailable(fileId: string): boolean {
+    const file = availableFiles.find((item) => item.fileId === fileId)
+    if (file !== undefined) return !fileUsable(file)
+    return unlistedFiles.some((item) => item.fileId === fileId && item.query.error !== undefined)
+  }
   const statusLabels: Record<WorkStatus, string> = {
     queued: '待機中',
     running: '進行中',
@@ -336,14 +357,7 @@
       return
     }
     const inputIds = [...startFiles].sort()
-    if (
-      inputIds.some(
-        (id) =>
-          !availableFiles.some(
-            (file) => file.fileId === id && file.state === 'ready' && file.expiresAt > Date.now(),
-          ),
-      )
-    ) {
+    if (inputIds.some(fileUnavailable)) {
       error =
         '選択したファイルは期限切れか削除されたため利用できません。初回実行までに期限切れになるファイルは添付できません'
       confirmStart = false
@@ -434,7 +448,7 @@
         {work.title}
       </button>
       <span class="text-muted-foreground">{statusLabels[work.status]}</span>
-      {#if work.status === 'failed' && work.reportState === 'rejected'}
+      {#if work.reportState === 'rejected'}
         <span class="block text-destructive">報告を投稿できませんでした</span>
       {/if}
       <div class="mt-1 flex flex-wrap gap-2 text-muted-foreground">
@@ -1140,11 +1154,7 @@
               上限に達しました。追加するには選択済みのファイルを外してください。
             </span>
           {/if}
-          {#each
-            availableFiles.filter(
-              (file) => file.state === 'ready' && file.expiresAt > Date.now(),
-            ) as file (file.fileId)
-          }
+          {#each availableFiles.filter(fileUsable) as file (file.fileId)}
             <label class="flex items-center gap-2 text-xs">
               <input
                 type="checkbox"
@@ -1159,15 +1169,7 @@
               <span class="truncate">{file.filename}</span>
             </label>
           {/each}
-          {#each
-            startFiles.filter(
-              (id) =>
-                !availableFiles.some(
-                  (file) =>
-                    file.fileId === id && file.state === 'ready' && file.expiresAt > Date.now(),
-                ),
-            ) as id, index (id)
-          }
+          {#each startFiles.filter(fileUnavailable) as id, index (id)}
             <label class="flex items-center gap-2 text-xs text-muted-foreground">
               <input
                 type="checkbox"
@@ -1178,6 +1180,11 @@
           {/each}
           {#if availableFiles.length === 0}
             <span class="text-xs text-muted-foreground">添付できるファイルはありません</span>
+          {/if}
+          {#if startFiles.length > 0 && startFilterTools && !startTools.includes('read_artifact')}
+            <span class="text-xs text-destructive" role="status">
+              「成果物の参照」を許可しないと、担当メンバーは添付ファイルを読めません。
+            </span>
           {/if}
         </div>
         {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
