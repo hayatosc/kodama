@@ -1,4 +1,7 @@
+import findActiveDuplicateMemoryRecord from './find_active_duplicate_memory_record.sql'
 import deleteMemoryTermsByRecord from './delete_memory_terms_by_record.sql'
+import getWorkspaceMemoryRequest from './get_workspace_memory_request.sql'
+import insertWorkspaceMemoryRequest from './insert_workspace_memory_request.sql'
 import deleteOldMemoryLedger from './delete_old_memory_ledger.sql'
 import deleteOldRevisionClaims from './delete_old_revision_claims.sql'
 import deletePurgeArchiveSegments from './delete_purge_archive_segments.sql'
@@ -49,8 +52,9 @@ import listConsolidationRecords from './list_consolidation_records.sql'
 import listCountActiveRecordsByScope from './list_count_active_records_by_scope.sql'
 import listHistorySegments from './list_history_segments.sql'
 import listMemories from './list_memories.sql'
-import listMemoryAgentIds from './list_memory_agent_ids.sql'
+import listWorkspaceMemoryRecords from './list_workspace_memory_records.sql'
 import listMemoryRecordScopesByRun from './list_memory_record_scopes_by_run.sql'
+import listMemoryAgentIds from './list_memory_agent_ids.sql'
 import listMemoryReports from './list_memory_reports.sql'
 import listOverridesOfRequired from './list_overrides_of_required.sql'
 import listPageMemories from './list_page_memories.sql'
@@ -70,6 +74,7 @@ import updateWorkspaceExtractionCheckpoint from './update_workspace_extraction_c
 import updateIncrementMemoryRecordUse from './update_increment_memory_record_use.sql'
 import updateIncrementSkillUse from './update_increment_skill_use.sql'
 import updateMemoryRecordImportance from './update_memory_record_importance.sql'
+import updateMemoryRecordOperator from './update_memory_record_operator.sql'
 import updateMemoryRecordInvalid from './update_memory_record_invalid.sql'
 import updateMemoryRecordSuperseded from './update_memory_record_superseded.sql'
 import updateRecordSearchVersion from './update_record_search_version.sql'
@@ -80,6 +85,9 @@ import updateTaskProgress from './update_task_progress.sql'
 
 export const queries = {
   deleteMemoryTermsByRecord,
+  findActiveDuplicateMemoryRecord,
+  getWorkspaceMemoryRequest,
+  insertWorkspaceMemoryRequest,
   deleteOldMemoryLedger,
   deleteOldRevisionClaims,
   deletePurgeArchiveSegments,
@@ -130,8 +138,9 @@ export const queries = {
   listCountActiveRecordsByScope,
   listHistorySegments,
   listMemories,
-  listMemoryAgentIds,
+  listWorkspaceMemoryRecords,
   listMemoryRecordScopesByRun,
+  listMemoryAgentIds,
   listMemoryReports,
   listOverridesOfRequired,
   listPageMemories,
@@ -151,6 +160,7 @@ export const queries = {
   updateIncrementMemoryRecordUse,
   updateIncrementSkillUse,
   updateMemoryRecordImportance,
+  updateMemoryRecordOperator,
   updateMemoryRecordInvalid,
   updateMemoryRecordSuperseded,
   updateRecordSearchVersion,

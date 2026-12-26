@@ -796,6 +796,63 @@ export interface MemoryPage {
   nextBefore?: string
 }
 
+export type WorkspaceMemoryScopeKind = 'workspace' | 'agent' | 'shared'
+
+export interface WorkspaceMemorySourceView {
+  kind: 'agent' | 'workspace' | 'memory'
+  id: string
+  entries?: { from: number; to: number }
+  actorKind?: 'operator' | 'agent'
+  actorAgentId?: string | null
+  mentions?: string[]
+  everyone?: boolean
+  replyToMessageId?: string | null
+  available: boolean
+}
+
+export interface WorkspaceMemoryView {
+  memoryId: string
+  scope: string
+  scopeKind: WorkspaceMemoryScopeKind
+  kind: MemoryKind
+  content: string
+  origin: MemoryView['origin']
+  importance: number
+  pinned: boolean
+  observedAt: number
+  createdAt: number
+  revision: number
+  source: WorkspaceMemorySourceView
+}
+
+export interface WorkspaceMemoryQuery {
+  kind?: MemoryKind
+  before?: string
+  limit?: number
+}
+
+export interface WorkspaceMemoryPage {
+  memories: WorkspaceMemoryView[]
+  nextBefore?: string
+}
+
+export interface WorkspaceMemoryMutation {
+  requestId: string
+  action: 'correct' | 'delete' | 'move'
+  memoryId: string
+  revision: number
+  content?: string
+  kind?: MemoryKind
+  importance?: number
+  scope?: string
+}
+
+export interface WorkspaceMemoryMutationResult {
+  status: 'applied' | 'conflict' | 'stale' | 'declined'
+  memoryId?: string
+  reason?: string
+}
+
 export type ConsistencyCheck =
   | 'credential_status'
   | 'coverage'

@@ -905,7 +905,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const sharedSpaces = [...(settings.values().next().value?.sharedSpaces ?? [])].filter((space) =>
       state.memberIds.every((agentId) => {
         const entry = settings.get(agentId)
-        return entry !== undefined && entry.extract && entry.sharedSpaces.includes(space)
+        return entry !== undefined && entry.sharedSpaces.includes(space)
       }),
     )
     return {

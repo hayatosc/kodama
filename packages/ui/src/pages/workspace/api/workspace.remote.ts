@@ -378,6 +378,33 @@ export const retryWorkspaceTurn = command(
     attempt(() => service().retryWorkspaceTurn(workspaceId, { requestId, turnId })),
 )
 
+export const workspaceMemories = query(
+  v.object({
+    workspaceId: WorkspaceId,
+    before: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  }),
+  async ({ workspaceId, before }) =>
+    attempt(() =>
+      service().workspaceMemories(workspaceId, before === undefined ? undefined : { before }),
+    ),
+)
+
+export const mutateWorkspaceMemory = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    action: v.picklist(['correct', 'delete', 'move']),
+    memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+    revision: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    content: v.optional(MessageContent),
+    kind: v.optional(v.picklist(['fact', 'instruction', 'event', 'task'])),
+    importance: v.optional(v.pipe(v.number(), v.minValue(0), v.maxValue(1))),
+    scope: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  }),
+  async ({ workspaceId, ...request }) =>
+    attempt(() => service().mutateWorkspaceMemory(workspaceId, request)),
+)
+
 export const markWorkspaceRead = command(
   v.object({
     workspaceId: WorkspaceId,
