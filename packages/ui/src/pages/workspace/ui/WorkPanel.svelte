@@ -243,14 +243,16 @@
       actionRequests.delete(key)
     } catch (failure) {
       const reason = reasonOf(failure)
-      if (
-        key.startsWith('start:') &&
-        (reason.includes('workspace_file_unavailable') ||
-          reason.includes('work_inputs_unavailable'))
-      ) {
-        error =
-          '選択したファイルは削除または期限切れのため利用できません。ファイルを選び直してください'
-        confirmStart = false
+      const fileUnavailable =
+        reason.includes('workspace_file_unavailable') || reason.includes('work_inputs_unavailable')
+      if (fileUnavailable) {
+        if (key.startsWith('start:')) {
+          error =
+            '選択したファイルは削除または期限切れのため利用できません。ファイルを選び直してください'
+          confirmStart = false
+        } else {
+          error = '依頼に使用したファイルが削除または期限切れのため、再試行できません'
+        }
       } else {
         error = formatFailureReason(failure)
       }
