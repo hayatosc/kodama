@@ -37,7 +37,7 @@ function cronWords(expression: string): string {
     .split(/\s+/)
   const days = dayWords(day, month, weekday)
   const time = timeWords(minute, hour)
-  if (!days || !time) return '細かく指定した繰り返し'
+  if (!days || !time) return `細かく指定した繰り返し（${expression}）`
   return days === '毎日' && /^(?:毎|\d+分ごと|\d\d:\d\dから)/.test(time) ? time : `${days} ${time}`
 }
 

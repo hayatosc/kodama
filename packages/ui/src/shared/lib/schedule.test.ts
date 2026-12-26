@@ -35,10 +35,10 @@ describe('formatRule', () => {
     ['0 9-17 * * 1-5', '平日 09:00〜17:00の1時間ごと'],
     ['*/30 9-17 * * 1-5', '平日 9時台〜17時台の30分ごと'],
     ['0 */2 * * *', '00:00から2時間ごと'],
-    ['*/17 * * * *', '細かく指定した繰り返し'],
-    ['0 9 */3 * *', '細かく指定した繰り返し'],
-    ['0 9 * */2 *', '細かく指定した繰り返し'],
-  ])('describes %s without cron symbols', (expression, words) => {
+    ['*/17 * * * *', '細かく指定した繰り返し（*/17 * * * *）'],
+    ['0 9 */3 * *', '細かく指定した繰り返し（0 9 */3 * *）'],
+    ['0 9 * */2 *', '細かく指定した繰り返し（0 9 * */2 *）'],
+  ])('describes %s, keeping the expression only when words cannot say it', (expression, words) => {
     expect(cron(expression)).toBe(words)
   })
 
