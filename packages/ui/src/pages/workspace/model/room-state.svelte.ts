@@ -96,6 +96,8 @@ export function createWorkspaceRoomState(
   let activeAgentIds: Set<string> | undefined
   let blockedReadSeq = 0
   let drafts = $state<Record<string, string>>({})
+  // Kept here because the room view is recreated whenever another room is opened.
+  const participationSaves = new Map<string, Map<string, Promise<void>>>()
   let mentionMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
   let pendingSends = $state<
@@ -428,6 +430,21 @@ export function createWorkspaceRoomState(
     },
     get membershipEpoch() {
       return membershipEpoch
+    },
+    participationSaves(id: string): Promise<void>[] {
+      return [...(participationSaves.get(id)?.values() ?? [])]
+    },
+    queueParticipationSave(id: string, agentId: string, save: () => Promise<void>): Promise<void> {
+      const saves = participationSaves.get(id) ?? new Map<string, Promise<void>>()
+      participationSaves.set(id, saves)
+      const task = (saves.get(agentId) ?? Promise.resolve()).catch(() => undefined).then(save)
+      saves.set(agentId, task)
+      const settle = () => {
+        if (saves.get(agentId) === task) saves.delete(agentId)
+        if (saves.size === 0 && participationSaves.get(id) === saves) participationSaves.delete(id)
+      }
+      void task.then(settle, settle)
+      return task
     },
     draft(id: string | undefined): string {
       return id === undefined ? '' : (drafts[id] ?? '')
