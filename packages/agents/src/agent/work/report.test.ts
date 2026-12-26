@@ -364,6 +364,46 @@ describe('work reports', () => {
     ).toHaveLength(1)
   }, 60_000)
 
+  it('rejects a waiting report once its room is archived even while an update is pending', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '反映待ち中の終了',
+      instructions: '',
+      memberIds: [research],
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (!body.includes('Context (selected by operator):')) return textResponse('了解しました')
+      await updateAgentVersions(management, {
+        agentId: research,
+        currentVersion: 2,
+        appliedVersion: 1,
+      })
+      return textResponse('投稿されないレポート')
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '反映待ち中の終了を依頼',
+    })
+    const work = await exports.default.startWork({
+      requestId: 'pending-config-archive',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: '終了作業',
+      context: '終了',
+    })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 20_000 })
+      .toBe('retryable')
+    await exports.default.archiveWorkspace(workspace.workspaceId, { requestId: uuidv7() })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 30_000 })
+      .toBe('rejected')
+  }, 60_000)
+
   it('preserves rejected report text and denies old work after archive or leave/rejoin', async () => {
     const research = await readyAgent()
     const workspace = await exports.default.createWorkspace({

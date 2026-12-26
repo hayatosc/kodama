@@ -1224,6 +1224,17 @@ export class WorkObject extends Agent {
     await this.onIdle()
   }
 
+  async #roomAccepts(work: WorkRecord): Promise<boolean> {
+    const source = await this.env.AGENTS.getByName(
+      workspaceObjectName(work.workspaceId),
+    ).workspaceWorkSource({ messageId: work.sourceMessageId })
+    return (
+      source?.status === 'active' &&
+      source.memberIds.includes(work.assigneeAgentId) &&
+      (source.memberGenerations[work.assigneeAgentId] ?? 1) === work.memberGeneration
+    )
+  }
+
   async #attemptReport(
     work: WorkRecord,
     text: string,
@@ -1253,7 +1264,8 @@ export class WorkObject extends Agent {
       if (agent === undefined || agent.kind !== 'working' || agent.status !== 'active') {
         return { state: 'rejected', error: 'work_report_unauthorized:owner_unavailable' }
       }
-      if (agent.currentVersion !== agent.appliedVersion) {
+      // Publishing rejects a report the room no longer accepts, so only an eligible one waits here.
+      if (agent.currentVersion !== agent.appliedVersion && (await this.#roomAccepts(work))) {
         return { state: 'retryable', error: 'work_report_config_pending' }
       }
       const result = await workspace.workspacePublishWorkReport({
