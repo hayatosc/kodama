@@ -9,7 +9,8 @@
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
   import { watch } from '#shared/lib/effects/index.js'
-  import { placeByTrigger, placePopoverAt } from '#shared/lib/top-layer.js'
+  import { placePopoverAt } from '#shared/lib/top-layer.js'
+  import { cn } from '#shared/lib/utils.js'
   import { issueOf } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -90,16 +91,14 @@
         if (element.matches(':popover-open')) element.hidePopover()
         return
       }
-      if (!element.matches(':popover-open')) element.showPopover()
-      const align = () => placeByTrigger(element, menu.trigger)
       if (shown !== menu) {
+        if (element.matches(':popover-open')) element.hidePopover()
+        element.showPopover({ source: menu.trigger })
         if (menu.point) placePopoverAt(element, menu.point.x, menu.point.y)
-        else align()
         shown = menu
         void tick().then(() => focusFirst(element))
       }
-      const stopResize = on(window, 'resize', align)
-      const stopScroll = on(
+      return on(
         document,
         'scroll',
         (event) => {
@@ -107,10 +106,6 @@
         },
         { capture: true },
       )
-      return () => {
-        stopResize()
-        stopScroll()
-      }
     },
   )
 
@@ -181,8 +176,12 @@
   bind:this={panel}
   popover="auto"
   data-slot="agent-menu"
-  class="fixed inset-auto m-0 max-h-[calc(var(--safe-height)-1rem)] min-w-48 scrollbar-thin overflow-y-auto overscroll-contain popover-surface p-1 text-foreground"
-  style="left: 0; top: 0;"
+  class={cn(
+    'inset-auto max-h-[calc(var(--safe-height)-1rem)] min-w-48 scrollbar-thin overflow-y-auto overscroll-contain popover-surface p-1 text-foreground',
+    menu?.point ? 'm-0' : 'my-1 position-area-below-start try-flip',
+  )}
+  style:left={menu?.point ? '0' : undefined}
+  style:top={menu?.point ? '0' : undefined}
   ontoggle={(event) => {
     const element = event.currentTarget
     if (element instanceof HTMLElement && !element.matches(':popover-open') && menu) {

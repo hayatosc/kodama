@@ -65,22 +65,3 @@ export function placePopoverAt(
   popover.style.left = `${Math.max(limits.left, Math.min(x, limits.right))}px`
   popover.style.top = `${Math.max(limits.top, Math.min(y, limits.bottom))}px`
 }
-
-export function placeByTrigger(popover: HTMLElement, trigger: Element): void {
-  const gap = 4
-  const anchor = trigger.getBoundingClientRect()
-  const limits = popoverLimits(popover)
-  const below = anchor.bottom + gap
-  const above = anchor.top - gap - popover.offsetHeight
-  const fitsBelow = below <= limits.bottom
-  const fitsAbove = above >= limits.top
-  if (!fitsBelow && !fitsAbove) {
-    const before = anchor.left - gap - popover.offsetWidth
-    const after = anchor.right + gap
-    if (before >= limits.left || after <= limits.right) {
-      placePopoverAt(popover, before >= limits.left ? before : after, anchor.top, limits)
-      return
-    }
-  }
-  placePopoverAt(popover, anchor.left, fitsBelow || !fitsAbove ? below : above, limits)
-}
