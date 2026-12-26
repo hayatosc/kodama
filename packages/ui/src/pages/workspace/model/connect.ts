@@ -35,6 +35,8 @@ const RESTING_LINE: Partial<Record<AgentSummary['status'], string>> = {
   archived: 'アーカイブ済み',
 }
 
+const DEDICATED_LINE = '記憶をまとめる係です'
+
 function restingPose(status: AgentSummary['status']): AgentPose {
   if (status === 'paused' || status === 'pausing') return 'paused'
   if (status === 'archived') return 'sleep'
@@ -45,12 +47,13 @@ export function sidebarRows(
   agents: readonly AgentSummary[],
   unread: Readonly<Record<string, number | null>>,
   mainAgentId: string | undefined,
+  waiting: readonly string[] = [],
 ): SidebarAgent[] {
+  const awaiting = new Set(waiting)
   return agents.filter(isListed).map((agent) => ({
     agentId: agent.agentId,
     kind: agent.kind,
     displayName: agent.displayName,
-    ...(agent.slug === undefined ? {} : { slug: agent.slug }),
     status: runStateOf(agent.status),
     avatar: {
       ...agentIdentity(
@@ -60,8 +63,9 @@ export function sidebarRows(
       ),
       pose: restingPose(agent.status),
     },
-    latest: RESTING_LINE[agent.status] ?? '',
+    latest: RESTING_LINE[agent.status] ?? (agent.kind === 'dedicated' ? DEDICATED_LINE : ''),
     latestAt: new Date(agent.updatedAt).toISOString(),
+    awaitingReply: awaiting.has(agent.agentId),
     unread: unread[agent.agentId] === null ? null : (unread[agent.agentId] ?? 0),
   }))
 }
@@ -139,7 +143,10 @@ export function toolRows(
 
 export function providerOptions(catalog: AgentCatalog, saved?: string): ComboboxOption[] {
   const providers = new Set(catalog.models.map((model) => model.provider))
-  const options: ComboboxOption[] = [...providers].map((value) => ({ value }))
+  const options: ComboboxOption[] = [...providers].map((value) => {
+    const label = catalog.providerNames?.[value]
+    return label ? { value, label } : { value }
+  })
   if (saved && !providers.has(saved)) options.unshift({ value: saved, disabled: true })
   return options
 }

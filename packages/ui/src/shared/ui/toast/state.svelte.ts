@@ -25,12 +25,13 @@ export type Toast = ToastOptions & {
 }
 
 const EXIT_MS = 200
+const SUCCESS_MS = 4000
 
 const toasts = $state<Toast[]>([])
 let count = 0
 
 function currentHost(): Element | null {
-  const modals = document.querySelectorAll('dialog:modal')
+  const modals = document.querySelectorAll('dialog:modal:not([data-closing])')
   const top = modals.item(modals.length - 1)
   if (top) {
     // Closed child dialogs can precede the active dialog's own toaster in DOM order.
@@ -63,6 +64,7 @@ export function toast(title: string, options: ToastOptions = {}): string {
     id: `toast-${count}`,
     title,
     variant: options.variant ?? 'neutral',
+    duration: options.duration ?? (options.variant === 'success' ? SUCCESS_MS : undefined),
     origin: document.activeElement,
     host: currentHost(),
     closing: false,

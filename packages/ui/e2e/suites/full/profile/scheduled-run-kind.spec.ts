@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
   fakeControl,
+  reservationId,
   userPillCount,
   waitIdle,
   waitTranscriptLoaded,
@@ -42,6 +43,7 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
     const detailsTab = tabs.getByRole('tab', { name: '詳細' })
     const toolsPanel = panel.getByRole('tabpanel', { name: 'できること' })
     const transcript = page.locator('[data-slot="transcript"]')
+    const reservations = panel.getByRole('region', { name: '予約', exact: true })
     const activityFeed = panel.locator('[data-slot="activity-feed"]')
     const schedule = toolsPanel.getByRole('switch', { name: 'タスクの予約・定期実行' })
     const countInTranscript = (text: string, needle: string): number =>
@@ -49,11 +51,11 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
     const transcriptText = async (): Promise<string> =>
       (await transcript.textContent().catch(() => '')) ?? ''
     const panelText = async (): Promise<string> => {
-      const text = (await panel.textContent().catch(() => '')) ?? ''
+      const text = (await reservations.textContent().catch(() => '')) ?? ''
       return text.replace(/\s+/g, ' ').trim()
     }
     const activityTexts = async (): Promise<string[]> =>
-      (await activityFeed.locator('li').allTextContents()).map((text) =>
+      (await activityFeed.locator('li[data-source="schedule"]').allTextContents()).map((text) =>
         text.replace(/\s+/g, ' ').trim(),
       )
     const openToolsTab = async (): Promise<void> => {
@@ -102,7 +104,8 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       await expect(cancelRow).toBeVisible()
       await cancelRow.locator('summary').first().click()
       await expect(cancelRow.getByText('結果', { exact: true }).first()).toBeVisible()
-      await expect(cancelRow).toContainText(taskId)
+      await expect(cancelRow).toContainText('取り消し済み')
+      await expect(cancelRow).not.toContainText(taskId)
       await openDetailsTab()
       await expect
         .poll(async () => (await panelText()).includes(TOKEN), {
@@ -156,30 +159,19 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
         .toBeGreaterThanOrEqual(1)
       await waitIdle(page)
       await expect(
-        page.locator('[data-slot="approval-request"]').filter({ hasText: 'schedule_task' }),
+        page.locator('[data-slot="approval-request"]').filter({ hasText: 'タスクの予約' }),
       ).toHaveCount(0)
       expect(await userPillCount(page, TOKEN)).toBe(pillsBefore + 1)
-      const scheduleRow = transcript.locator('details').filter({ hasText: 'schedule_task' }).last()
+      const scheduleRow = transcript.locator('details').filter({ hasText: 'タスクの予約' }).last()
       await expect(scheduleRow).toBeVisible()
       await scheduleRow.locator('summary').first().click()
-      await expect(scheduleRow.getByText('結果', { exact: true }).first()).toBeVisible()
-      await expect
-        .poll(
-          async () => {
-            const text = ((await scheduleRow.textContent().catch(() => '')) ?? '').replace(
-              /\s+/g,
-              ' ',
-            )
-            const at = text.lastIndexOf('結果')
-            if (at < 0) return ''
-            const matched = text.slice(at).match(/"id"\s*:\s*"([^"]+)"/)
-            taskId = matched?.[1] ?? ''
-            return taskId
-          },
-          { timeout: 30_000, intervals: [250] },
-        )
-        .not.toBe('')
+      await expect(scheduleRow.getByText('結果', { exact: true })).toBeVisible()
+      await expect(scheduleRow).toContainText(INSTRUCTION)
+      await expect(scheduleRow).toContainText('予約済み')
+      await expect(scheduleRow).toContainText(/\d{1,2}\/\d{1,2} \d{2}:\d{2} に1回/)
+      taskId = await reservationId(MESSAGE)
       expect(taskId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+      await expect(scheduleRow).not.toContainText(taskId)
       await openDetailsTab()
       await expect
         .poll(async () => (await panelText()).includes(TOKEN), {
@@ -187,16 +179,19 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
           intervals: [500],
         })
         .toBe(true)
-      await expect(panel.getByText(INSTRUCTION).first()).toBeVisible()
+      await expect(reservations.getByText(INSTRUCTION).first()).toBeVisible()
       await expect
-        .poll(async () => /\d{1,2}\/\d{1,2} \d{2}:\d{2} に1回/.test(await panelText()), {
-          timeout: 30_000,
-          intervals: [500],
-        })
+        .poll(
+          async () => /次回の実行\s*(?:明日\s*)?\d{2}:\d{2}\s*· 1回のみ/.test(await panelText()),
+          {
+            timeout: 30_000,
+            intervals: [500],
+          },
+        )
         .toBe(true)
       await expect(panel.getByText('次回の実行').first()).toBeVisible()
       await expect(panel.getByText('予約はありません')).toHaveCount(0)
-      await expect(panel.getByText('· 停止中')).toHaveCount(0)
+      await expect(reservations.getByText(/停止中/)).toHaveCount(0)
 
       await expect(runs).toHaveCount(runsBefore + 1, { timeout: 240_000 })
       await waitIdle(page)
@@ -241,6 +236,41 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
         await setConfirmation(toolsPanel, 'standard')
       } catch {}
       await fakeControl({ delayMs: 0 }).catch(() => {})
+    }
+  })
+
+  test('A reservation can be paused, resumed and cancelled without asking the agent', async () => {
+    test.setTimeout(300_000)
+    const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
+    const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
+    const tabs = panel.getByRole('tablist', { name: '表示する内容' })
+    const toolsPanel = panel.getByRole('tabpanel', { name: 'できること' })
+    const reservations = panel.getByRole('region', { name: '予約', exact: true })
+    const instruction = 'SCHEDCANCEL operator cancel probe'
+    try {
+      await tabs.getByRole('tab', { name: 'できること' }).click()
+      await setConfirmation(toolsPanel, 'allow')
+      await composer.fill(`[e2e:schedule-cron] ${instruction}`)
+      await composer.press('Enter')
+      await tabs.getByRole('tab', { name: '詳細' }).click()
+      const cancel = reservations.getByRole('button', { name: `${instruction}を取り消す` })
+      const pause = reservations.getByRole('button', { name: `${instruction}を停止` })
+      const resume = reservations.getByRole('button', { name: `${instruction}を再開` })
+      await pause.click({ timeout: 60_000 })
+      await expect(reservations.getByText(/停止中/)).toBeVisible()
+      await expect(resume).toBeFocused()
+      await resume.click()
+      await expect(reservations.getByText('次回の実行')).toBeVisible()
+      await expect(pause).toBeFocused()
+      await cancel.click()
+      await page.getByRole('alertdialog').getByRole('button', { name: '予約を取り消す' }).click()
+      await expect(page.getByText('予約を取り消しました')).toBeVisible()
+      await expect(cancel).toHaveCount(0)
+      await waitIdle(page)
+      expect(pageErrors).toEqual([])
+    } finally {
+      await tabs.getByRole('tab', { name: 'できること' }).click()
+      await setConfirmation(toolsPanel, 'standard')
     }
   })
 })

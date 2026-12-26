@@ -61,3 +61,23 @@ export async function readInputEntries(
   }
   return inputs
 }
+
+type LiveRun = { taskId: unknown; inputs: readonly unknown[] }
+type LiveCalls = Record<'tools' | 'nestedTools', readonly { taskId?: unknown; status: string }[]>
+type Live = Partial<LiveCalls> & { run?: LiveRun | undefined }
+
+export function isCallRunning(live: Live, taskId: unknown): boolean {
+  return [...(live.tools ?? []), ...(live.nestedTools ?? [])].some(
+    (tool) => tool.taskId === taskId && tool.status === 'running',
+  )
+}
+
+/** Whether `run` still holds the same inputs and its call has not ended. */
+export function isSameExecution(current: Live, run: LiveRun, taskId: unknown): boolean {
+  return (
+    current.run !== undefined &&
+    current.run.taskId === run.taskId &&
+    JSON.stringify(current.run.inputs) === JSON.stringify(run.inputs) &&
+    isCallRunning(current, taskId)
+  )
+}

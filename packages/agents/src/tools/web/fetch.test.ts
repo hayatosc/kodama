@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { fetchPage } from './fetch.ts'
+import { samplePdf } from '../../testing/pdf.ts'
+import { env } from 'cloudflare:workers'
+import { createPdfReader } from '../pdf/read.ts'
+import { fetchPage as fetchPageWith } from './fetch.ts'
+
+const readPdf = createPdfReader(env.CODE_LOADER, 'fetch')
+const fetchPage = (url: string, maximum?: number, signal?: AbortSignal) =>
+  fetchPageWith(url, readPdf, maximum, signal)
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -108,6 +115,25 @@ describe('fetchPage', () => {
       'https://other.org/x',
     ])
   })
+  it('reads the text of a PDF', async () => {
+    const request = vi.spyOn(globalThis, 'fetch')
+    const headers = { 'content-type': 'application/pdf' }
+    request.mockResolvedValueOnce(
+      new Response(samplePdf(['First page', 'Second page']), { headers }),
+    )
+    expect(await fetchPage('https://example.org/paper.pdf')).toMatchObject({
+      text: '[p. 1]\nFirst page\n\n[p. 2]\nSecond page\n\n',
+      truncated: false,
+    })
+    request.mockResolvedValueOnce(
+      new Response(samplePdf(['a'.repeat(900), 'b'.repeat(900)]), { headers }),
+    )
+    expect(await fetchPage('https://example.org/paper.pdf', 1000)).toMatchObject({
+      truncated: true,
+    })
+    request.mockResolvedValueOnce(new Response('<html>', { headers }))
+    await expect(fetchPage('https://example.org/paper.pdf')).rejects.toThrow('unreadable_pdf')
+  })
   it('rejects loops, unsupported types and transfer overflow', async () => {
     const request = vi
       .spyOn(globalThis, 'fetch')
@@ -161,4 +187,14 @@ describe('fetchPage', () => {
     await expect(fetchPage('https://example.org/', 1_000, AbortSignal.abort())).rejects.toThrow()
     expect(request).not.toHaveBeenCalled()
   })
+})
+
+it.each([
+  [403, 'page_refused'],
+  [429, 'page_refused'],
+  [404, 'fetch_failed'],
+  [500, 'fetch_failed'],
+])('tells a site that refuses readers from a page that is missing (%i)', async (status, reason) => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status }))
+  await expect(fetchPage('https://example.org/news')).rejects.toThrow(reason)
 })

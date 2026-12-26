@@ -389,13 +389,6 @@ export function listUsageDailyByAgent(db: ManagementDb, params: { chargedAgentId
   return queries.listUsageDailyByAgent.run(db, params)
 }
 
-export function updateAgentSlug(
-  db: ManagementDb,
-  params: { slug?: string | null; agentId: string },
-) {
-  return queries.updateAgentSlug.run(db, params)
-}
-
 export function updateAgentPurgeState(
   db: ManagementDb,
   params: { purgeState: string; agentId: string },

@@ -1,3 +1,4 @@
+import { dev } from '$app/env'
 import { isReadable, mainAgentOf } from '#entities/agent/index.js'
 import {
   createStreamedQuery,
@@ -19,7 +20,8 @@ import {
 } from './workspace.remote.js'
 import type { RemoteQuery } from '$app/server'
 
-const CONTENT_BUDGET_MS = 500
+/** The development server answers several times slower than a deployed one. */
+const CONTENT_BUDGET_MS = dev ? 2_500 : 500
 
 type Value<Read extends (...args: never[]) => unknown> = Awaited<ReturnType<Read>>
 
@@ -38,6 +40,9 @@ export type InitialReads = AgentReads & {
   missingProviders?: Streamed<Value<typeof missingSeedProviders>>
   reports?: Streamed<Value<typeof memoryReports>>
 }
+
+const mainAgentIn = (registry: Value<typeof workspace>) =>
+  mainAgentOf(registry.agents, registry.mainAgentId)
 
 const after = (ms: number): Promise<undefined> =>
   new Promise((resolve) => {
@@ -67,9 +72,9 @@ export async function readInitial(routeAgentId: string | undefined): Promise<Ini
     return first
   }
 
-  const agents = workspace().then((registry) => registry.agents)
+  const listed = workspace()
   const opened =
-    routeAgentId === undefined ? agents.then(mainAgentOf) : Promise.resolve(routeAgentId)
+    routeAgentId === undefined ? listed.then(mainAgentIn) : Promise.resolve(routeAgentId)
   const readOpened = <T>(
     query: (agentId: string) => PromiseLike<T>,
     patience: Promise<unknown>,
@@ -84,12 +89,12 @@ export async function readInitial(routeAgentId: string | undefined): Promise<Ini
     readOpened(openingTranscript, budget),
     readOpened((agentId) => agentApprovals({ agentId }), budget),
     read(
-      agents.then((rows) => (mainAgentOf(rows) ? undefined : missingSeedProviders())),
+      listed.then((registry) => (mainAgentIn(registry) ? undefined : missingSeedProviders())),
       budget,
     ),
     read(
-      agents.then((rows) => {
-        const agent = rows.find((candidate) => candidate.agentId === routeAgentId)
+      listed.then(({ agents }) => {
+        const agent = agents.find((candidate) => candidate.agentId === routeAgentId)
         return agent?.kind === 'dedicated' && isReadable(agent.status) ? memoryReports() : undefined
       }),
       budget,
@@ -110,8 +115,7 @@ export async function readInitial(routeAgentId: string | undefined): Promise<Ini
   ])
   return {
     agentId:
-      routeAgentId ??
-      (registry && 'value' in registry ? mainAgentOf(registry.value.agents) : undefined),
+      routeAgentId ?? (registry && 'value' in registry ? mainAgentIn(registry.value) : undefined),
     registry,
     unread,
     catalog: tools,
@@ -129,7 +133,7 @@ export function createWorkspaceReads(initial: InitialReads) {
   if (initial.registry && 'arriving' in initial.registry)
     void initial.registry.arriving.then(
       (registry) => {
-        openedAgentId ??= registry && mainAgentOf(registry.agents)
+        openedAgentId ??= registry && mainAgentIn(registry)
       },
       () => undefined,
     )
@@ -163,9 +167,10 @@ export function createWorkspaceReads(initial: InitialReads) {
 }
 
 export function warmAgent(agentId: string, routeAgentId: string | undefined): void {
-  const agents = workspace().current?.agents ?? []
-  const shownAgentId = routeAgentId ?? mainAgentOf(agents)
-  const agent = agents.find((candidate) => candidate.agentId === agentId)
+  const registry = workspace().current
+  if (!registry) return
+  const shownAgentId = routeAgentId ?? mainAgentIn(registry)
+  const agent = registry.agents.find((candidate) => candidate.agentId === agentId)
   if (!agent || agentId === shownAgentId) return
   void Promise.allSettled([
     agentDetails(agentId),

@@ -1,6 +1,12 @@
-import { createExecutionContext, createScheduledController } from 'cloudflare:test'
+import {
+  createExecutionContext,
+  createScheduledController,
+  runInDurableObject,
+} from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { openLocalDb } from './agent/local-db/local.ts'
+import { storedMemoryCopy } from './agent/local-db/memory.repository.ts'
 import { DAILY_MAINTENANCE_CRON } from './contracts.ts'
 import { defaultAgentSettings } from './control-plane/config.ts'
 import { findAgentById } from './control-plane/registry.repository.ts'
@@ -18,7 +24,9 @@ import type { MemoryJob } from './memory/jobs.ts'
 import { jobId, MEMORY_AGENT_ID } from './memory/jobs.ts'
 import { management, newAgentId, seedOnce } from './testing/management.ts'
 import { context, db, memoryAgent, write } from './testing/memory.ts'
+import { searchMemory } from './memory/store/search.service.ts'
 import { recordLedger } from './memory/store/statements.repository.ts'
+import { writeTaskProgress } from './memory/store/tasks.service.ts'
 import { applyOperation } from './memory/store/records.service.ts'
 import type { NewRecord } from './memory/store/records.service.ts'
 import { agentScope } from './memory/store/db.ts'
@@ -58,6 +66,36 @@ async function agentWithLostVersion(systemPrompt: string): Promise<string> {
 }
 
 describe('AgentService', () => {
+  it('only exposes recent task summaries belonging to the requested readable agent', async () => {
+    const agentId = await newAgentId()
+    const other = await newAgentId()
+    const task = {
+      slug: 'weekly-review',
+      title: '週報の作成',
+      status: 'blocked' as const,
+      summary: '売上データを確認中',
+    }
+    await writeTaskProgress(db, context(1000), { ...task, agentId, body: 'Internal notes' })
+    await writeTaskProgress(db, context(2000), {
+      ...task,
+      agentId: other,
+      body: 'Other notes',
+      title: 'Other',
+    })
+    await writeTaskProgress(db, context(3000), {
+      ...task,
+      agentId,
+      slug: 'earlier',
+      status: 'completed',
+      body: 'History',
+    })
+    expect(await exports.default.taskProgress(agentId)).toEqual([
+      { ...task, updatedAt: 1000 },
+      { ...task, slug: 'earlier', status: 'completed', updatedAt: 3000 },
+    ])
+    await expect(Promise.resolve(exports.default.taskProgress(uuidv7()))).rejects.toThrow(TypeError)
+  })
+
   it('reports committed curator changes by Japan day without exposing memory contents', async () => {
     const at = Date.parse('2026-01-01T15:00:00Z')
     const change = (action: string, now: number, actor = 'memory-agent') =>
@@ -133,6 +171,7 @@ describe('AgentService', () => {
       'uploadArtifact',
       'listArtifacts',
       'downloadArtifact',
+      'previewOffice',
       'deleteArtifact',
       'usage',
       'audit',
@@ -343,6 +382,96 @@ describe('memories', () => {
     ).rejects.toThrow(TypeError)
   })
 
+  it('corrects a memory in place, once per version, and finds it by its new words', async () => {
+    const agentId = await newAgentId()
+    const scope = agentScope(agentId)
+    const memoryId = await write({
+      scope,
+      kind: 'fact',
+      content: '発表は大阪',
+      sourceAgentId: agentId,
+    })
+    const revise = (content: string, expected: string, id = memoryId) =>
+      exports.default.reviseMemory(agentId, { memoryId: id, content, expected })
+    const contents = async () =>
+      (await exports.default.memories(agentId)).memories
+        .filter((memory) => memory.memoryId === memoryId)
+        .map((memory) => memory.content)
+    const found = async (query: string) =>
+      (await searchMemory(db, { scopes: [scope], query, now: Date.now(), limit: 5 })).map(
+        (row) => row.id,
+      )
+    expect(await revise('発表は札幌', '発表は大阪')).toBe(true)
+    expect(await contents()).toEqual(['発表は札幌'])
+    expect(await found('札幌')).toEqual([memoryId])
+    expect(await found('大阪')).toEqual([])
+    await expect(Promise.resolve(revise('発表は福岡', '発表は大阪'))).rejects.toThrow(
+      'version_conflict',
+    )
+    expect(await revise('発表は大阪', '発表は札幌')).toBe(true)
+    expect(await contents()).toEqual(['発表は大阪'])
+    const other = await newAgentId()
+    const foreign = await write({
+      scope: agentScope(other),
+      kind: 'fact',
+      content: '別の記憶',
+      sourceAgentId: other,
+    })
+    expect(await revise('書き換え', '別の記憶', foreign)).toBe(false)
+  })
+
+  it('forgets a memory the agent can read and leaves the others', async () => {
+    const agentId = await newAgentId()
+    const other = await newAgentId()
+    const record = { kind: 'fact' } as const
+    const own = await write({
+      ...record,
+      scope: agentScope(agentId),
+      content: '間違った記憶',
+      sourceAgentId: agentId,
+    })
+    const kept = await write({
+      ...record,
+      scope: agentScope(agentId),
+      content: '正しい記憶',
+      sourceAgentId: agentId,
+    })
+    const shared = await write({
+      ...record,
+      scope: 'shared:global',
+      content: '間違った共有',
+      sourceAgentId: 'memory',
+    })
+    const foreign = await write({
+      ...record,
+      scope: agentScope(other),
+      content: '別のエージェントの記憶',
+      sourceAgentId: other,
+    })
+    const agent = env.AGENTS.getByName(agentId)
+    const prompt = () =>
+      runInDurableObject(
+        agent,
+        async (_instance, state) => storedMemoryCopy(await openLocalDb(state.storage))?.text,
+      )
+    await agent.memoryChanged()
+    expect(await prompt()).toContain('間違った記憶')
+    expect(await exports.default.forgetMemory(agentId, own)).toBe(true)
+    expect(await prompt()).not.toContain('間違った記憶')
+    expect(await prompt()).toContain('正しい記憶')
+    expect(await exports.default.forgetMemory(agentId, own)).toBe(true)
+    expect(await exports.default.forgetMemory(agentId, shared)).toBe(true)
+    expect(await exports.default.forgetMemory(agentId, foreign)).toBe(false)
+    expect(await exports.default.forgetMemory(agentId, 'missing')).toBe(false)
+    const ids = async (id: string) =>
+      (await exports.default.memories(id)).memories.map((memory) => memory.memoryId)
+    const left = await ids(agentId)
+    expect(left).toContain(kept)
+    expect(left).not.toContain(own)
+    expect(left).not.toContain(shared)
+    expect(await ids(other)).toContain(foreign)
+  })
+
   it('rejects an unknown agent and an invalid page', async () => {
     const agentId = await newAgentId()
     await expect(Promise.resolve(exports.default.memories(uuidv7()))).rejects.toThrow(TypeError)
@@ -369,6 +498,7 @@ describe('memories', () => {
 describe('catalog', () => {
   it('lists the registered optional tools and the models of providers with a credential', async () => {
     const catalog = await exports.default.catalog()
+    expect(catalog.providerNames?.['openai']).toBe('OpenAI')
     expect(catalog.tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(['web_search', 'web_fetch', 'contact_agent', 'schedule_task']),
     )

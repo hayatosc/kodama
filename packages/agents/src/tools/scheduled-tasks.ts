@@ -1,8 +1,9 @@
-import { int, lit, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
+import { obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
 import type { Schedule } from '../agent/scheduling/schedule-spec.ts'
+import { scheduleParameter } from './schedule-parameter.ts'
 import { LARGE_TOOL_OUTPUT_BYTES } from '../lib/tool-output.ts'
 
 import type { SessionMode } from '../protocol.ts'
@@ -30,34 +31,8 @@ export type ScheduleTools = (
   context: Context,
 ) => Promise<string>
 
-const bounds = { start_at: opt(str()), end_at: opt(str()) }
-const scheduleParameter = union([
-  obj(
-    {
-      kind: lit('once'),
-      run_at: opt(str()),
-      delay_seconds: opt(int({ minimum: 60, maximum: 31536000 })),
-    },
-    { open: true },
-  ),
-  obj(
-    {
-      kind: lit('interval'),
-      every_seconds: int({ minimum: 60, maximum: 31536000 }),
-      ...bounds,
-    },
-    { open: true },
-  ),
-  obj(
-    {
-      kind: lit('cron'),
-      expression: str({ maxLength: 256 }),
-      timezone: str({ maxLength: 100 }),
-      ...bounds,
-    },
-    { open: true },
-  ),
-])
+const INSTRUCTION =
+  'What to do in each run, without when it runs or which dates it skips; those belong in schedule. The user reads it as the name of the reservation.'
 
 export function createScheduleTools(execute?: ScheduleTools) {
   const run = async (call: ScheduleCall, api: ToolExecutionApi, context: Context) => {
@@ -69,11 +44,11 @@ export function createScheduleTools(execute?: ScheduleTools) {
       name: 'schedule_task',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
-        'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. Only an owner run may create recurring schedules. Each reservation stops after 100 executions or at end_at, whichever comes first. Updates and resumes do not replenish the budget. A scheduled-only run may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called.',
+        'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. Only an owner run may create recurring schedules. Each reservation stops after 100 executions (365 when it runs at most once a day) or at end_at, whichever comes first. Updates and resumes do not replenish the budget. A scheduled-only run may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called. The result has nextRun: tell the user that date and time as written.',
       replay: 'safe',
       parameters: obj(
         {
-          instruction: str({ minLength: 1, maxLength: 16000 }),
+          instruction: str({ minLength: 1, maxLength: 16000, description: INSTRUCTION }),
           schedule: scheduleParameter,
           session_mode: opt(oneOf(['new', 'resume'])),
         },
@@ -85,7 +60,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
       name: 'list_scheduled_tasks',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
-        "List this agent's reservations, next nominal times and retained execution receipts. submitted means accepted, not successful. Pass nextCursor to continue.",
+        "List this agent's reservations, next run times (nextRun) and retained execution receipts. Tell the user the date and time of nextRun as written. submitted means accepted, not successful. Pass nextCursor to continue.",
       replay: 'safe',
       parameters: obj(
         {
@@ -106,7 +81,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
         {
           task_id: str({ minLength: 1, maxLength: 100 }),
           action: opt(oneOf(['pause', 'resume', 'edit'])),
-          instruction: opt(str({ minLength: 1, maxLength: 16000 })),
+          instruction: opt(str({ minLength: 1, maxLength: 16000, description: INSTRUCTION })),
           schedule: opt(scheduleParameter),
           session_mode: opt(oneOf(['new', 'resume'])),
         },

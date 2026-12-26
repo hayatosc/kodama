@@ -9,7 +9,9 @@ import { newAgentId, updateSettings } from '../testing/management.ts'
 import { toolCallResponse } from '../testing/model.ts'
 import { invokeTool, useMockModel } from '../testing/rpc.ts'
 import { updateArtifactExpiresAt } from '../testing/test-db.repository.ts'
-import { artifactReadResult, createArtifactTools } from './artifacts.ts'
+import { sampleDocument, sampleWorkbook } from '../testing/office.ts'
+import { samplePdf } from '../testing/pdf.ts'
+import { createArtifactTools, fileReaders, readArtifactFile } from './artifacts.ts'
 import { isRegisteredTool } from './index.ts'
 
 useMockModel()
@@ -23,17 +25,22 @@ async function textOwner(tools = ['create_artifact', 'read_artifact']) {
   return owner
 }
 
-function read(bytes: Uint8Array, mediaType = 'text/plain'): unknown {
+const readers = fileReaders(env.CODE_LOADER, 'reader')
+
+async function read(bytes: Uint8Array, mediaType = 'text/plain'): Promise<unknown> {
   return JSON.parse(
-    artifactReadResult({
-      artifactId: 'sample',
-      filename: 'sample.txt',
-      mediaType,
-      size: bytes.byteLength,
-      createdAt: 1,
-      expiresAt: 2,
-      bytes,
-    }),
+    await readArtifactFile(
+      {
+        artifactId: 'sample',
+        filename: 'sample.txt',
+        mediaType,
+        size: bytes.byteLength,
+        createdAt: 1,
+        expiresAt: 2,
+        bytes,
+      },
+      readers,
+    ),
   )
 }
 
@@ -77,10 +84,11 @@ it.each([undefined, 'application/json', 'text/markdown; charset="UTF-8"'])(
       content: {
         status: 'text',
         text: content,
+        offset: 0,
         returnedBytes: new TextEncoder().encode(content).byteLength,
         truncated: false,
-        byteLimit: 8192,
-        lineLimit: 200,
+        byteLimit: 32_768,
+        lineLimit: 1000,
         outputByteLimit: 50 * 1024,
       },
     })
@@ -147,8 +155,8 @@ it('returns metadata/status without byte payloads through real binary and malfor
     {
       filename: 'bad.txt',
       mediaType: 'text/plain',
-      bytes: new Uint8Array([0xc3, 0x28]),
-      status: 'invalid_utf8',
+      bytes: new Uint8Array([0xc3, 0xff]),
+      status: 'undecodable_text',
     },
   ]) {
     const { status, ...upload } = input
@@ -165,8 +173,8 @@ it('returns metadata/status without byte payloads through real binary and malfor
 
 it.each(['image/png', 'application/zip', 'application/pdf', 'application/octet-stream'])(
   'returns metadata only for unsupported %s, even when its bytes happen to be UTF-8',
-  (mediaType) => {
-    const result: unknown = read(
+  async (mediaType) => {
+    const result: unknown = await read(
       new TextEncoder().encode('do not expose this binary payload'),
       mediaType,
     )
@@ -184,8 +192,8 @@ it.each(['image/png', 'application/zip', 'application/pdf', 'application/octet-s
 
 it.each(['text/plain; charset=iso-8859-1', 'application/json; profile=custom'])(
   'does not guess unsupported encoding parameters: %s',
-  (mediaType) => {
-    expect(read(new Uint8Array([65]), mediaType)).toMatchObject({
+  async (mediaType) => {
+    expect(await read(new Uint8Array([65]), mediaType)).toMatchObject({
       content: { status: 'unsupported_encoding' },
     })
   },
@@ -193,57 +201,141 @@ it.each(['text/plain; charset=iso-8859-1', 'application/json; profile=custom'])(
 
 it.each(['text/plain', 'application/json', 'application/problem+json'])(
   'validates the entire declared %s as UTF-8 before returning any text',
-  (mediaType) => {
-    const bytes = new Uint8Array([...new TextEncoder().encode('x'.repeat(9000)), 0xc3, 0x28])
-    const result: unknown = read(bytes, mediaType)
-    expect(result).toMatchObject({ content: { status: 'invalid_utf8' } })
+  async (mediaType) => {
+    const bytes = new Uint8Array([...new TextEncoder().encode('x'.repeat(9000)), 0xc3, 0xff])
+    const result: unknown = await read(bytes, mediaType)
+    expect(result).toMatchObject({ content: { status: 'undecodable_text' } })
     expect(JSON.stringify(result)).not.toContain('xxxxx')
   },
 )
 
-it('bounds bytes at complete Unicode scalars and lines without breaking the JSON envelope', () => {
-  const bytes = new TextEncoder().encode('a'.repeat(8191) + '🌲end')
-  expect(read(bytes)).toMatchObject({
-    content: { status: 'text', text: 'a'.repeat(8191), returnedBytes: 8191, truncated: true },
+it('bounds bytes at complete Unicode scalars and lines without breaking the JSON envelope', async () => {
+  const bytes = new TextEncoder().encode('a'.repeat(32_767) + '🌲end')
+  expect(await read(bytes)).toMatchObject({
+    content: { status: 'text', text: 'a'.repeat(32_767), returnedBytes: 32_767, truncated: true },
   })
-  const lines = Array.from({ length: 201 }, () => 'あ').join('\n')
-  expect(read(new TextEncoder().encode(lines))).toMatchObject({
+  const lines = Array.from({ length: 1001 }, () => 'あ').join('\n')
+  expect(await read(new TextEncoder().encode(lines))).toMatchObject({
     content: {
-      text: Array.from({ length: 200 }, () => 'あ').join('\n'),
-      returnedBytes: 799,
+      text: Array.from({ length: 1000 }, () => 'あ').join('\n'),
+      returnedBytes: 3999,
       truncated: true,
     },
   })
-  const escaped = artifactReadResult({
-    artifactId: 'sample',
-    filename: 'sample.txt',
-    mediaType: 'text/plain',
-    size: 8193,
-    createdAt: 1,
-    expiresAt: 2,
-    bytes: new Uint8Array(8193),
-  })
+  const escaped = await readArtifactFile(
+    {
+      artifactId: 'sample',
+      filename: 'sample.txt',
+      mediaType: 'text/plain',
+      size: 32_769,
+      createdAt: 1,
+      expiresAt: 2,
+      bytes: new Uint8Array(32_769),
+    },
+    readers,
+  )
   expect(new TextEncoder().encode(escaped).byteLength).toBeLessThan(50 * 1024)
-  expect(JSON.parse(escaped)).toMatchObject({ content: { returnedBytes: 8192, truncated: true } })
-  expect(read(new TextEncoder().encode('x'.repeat(8192)))).toMatchObject({
-    content: { returnedBytes: 8192, truncated: false },
+  expect(JSON.parse(escaped)).toMatchObject({ content: { truncated: true } })
+  expect(await read(new TextEncoder().encode('x'.repeat(32_768)))).toMatchObject({
+    content: { returnedBytes: 32_768, truncated: false },
   })
 })
 
-it('keeps worst-case escaped text and maximum metadata inside the serialized tool budget', () => {
-  const output = artifactReadResult({
-    artifactId: '00000000-0000-7000-8000-000000000000',
-    filename: '\ud800'.repeat(255),
-    mediaType: 'text/' + 'a'.repeat(250),
-    size: 8192,
-    createdAt: 1793550000000,
-    expiresAt: 1796142000000,
-    bytes: new Uint8Array(8192),
-  })
+it('keeps worst-case escaped text and maximum metadata inside the serialized tool budget', async () => {
+  const output = await readArtifactFile(
+    {
+      artifactId: '00000000-0000-7000-8000-000000000000',
+      filename: '\ud800'.repeat(255),
+      mediaType: 'text/' + 'a'.repeat(250),
+      size: 32_768,
+      createdAt: 1793550000000,
+      expiresAt: 1796142000000,
+      bytes: new Uint8Array(32_768),
+    },
+    readers,
+  )
   expect(new TextEncoder().encode(output).byteLength).toBeLessThanOrEqual(50 * 1024)
   expect(JSON.parse(output)).toMatchObject({
     artifact: { filename: '\ud800'.repeat(255) },
     content: { status: 'text', truncated: true, outputByteLimit: 50 * 1024 },
+  })
+})
+
+it('reads a long file to the end in consecutive parts', async () => {
+  const owner = await textOwner(['read_artifact'])
+  const text = '長い文章🌲\n'.repeat(4000)
+  const { artifactId } = await exports.default.uploadArtifact(owner, {
+    filename: 'long.txt',
+    mediaType: 'text/plain',
+    bytes: new TextEncoder().encode(text),
+  })
+  let joined = ''
+  let offset: number | undefined = 0
+  while (offset !== undefined) {
+    const { content }: { content: { text: string; nextOffset?: number } } = JSON.parse(
+      await invokeTool(owner, 'read_artifact', { artifactId, offset }),
+    )
+    expect(content.text).not.toBe('')
+    joined += content.text
+    offset = content.nextOffset
+  }
+  expect(joined).toBe(text)
+})
+
+it('reads a PDF page by page to the end and explains one without text', async () => {
+  const owner = await textOwner(['read_artifact'])
+  const upload = async (bytes: Uint8Array) =>
+    (
+      await exports.default.uploadArtifact(owner, {
+        filename: 'report.pdf',
+        mediaType: 'application/pdf',
+        bytes,
+      })
+    ).artifactId
+  type Part = { content: { status: string; text: string; nextOffset?: number } }
+  const read = async (artifactId: string, offset = 0): Promise<Part['content']> => {
+    const part: Part = JSON.parse(await invokeTool(owner, 'read_artifact', { artifactId, offset }))
+    return part.content
+  }
+  const pages = Array.from({ length: 30 }, (_, i) => `Page ${i + 1} ${'word '.repeat(500)}end`)
+  const long = await upload(samplePdf(pages))
+  let text = ''
+  let offset: number | undefined = 0
+  let calls = 0
+  while (offset !== undefined && calls < 10) {
+    const part = await read(long, offset)
+    text += part.text
+    offset = part.nextOffset
+    calls++
+  }
+  expect(calls).toBeGreaterThan(1)
+  const words = (value: string) => value.replaceAll(/\s+/gu, '')
+  expect(words(text)).toBe(words(pages.map((page, i) => `[p. ${i + 1}]${page}`).join('')))
+  expect(await read(await upload(samplePdf([''])))).toMatchObject({ status: 'pdf_without_text' })
+  expect(await read(await upload(new TextEncoder().encode('%PDF-broken')))).toMatchObject({
+    status: 'unreadable_pdf',
+  })
+})
+
+it('names the files of a report and those that are not available', async () => {
+  const owner = await textOwner(['send_outbox'])
+  const { artifactId } = await exports.default.uploadArtifact(owner, {
+    filename: 'report.csv',
+    mediaType: 'text/csv',
+    bytes: new TextEncoder().encode('a,b'),
+  })
+  const send = async (artifactIds: string[]) =>
+    JSON.parse(
+      await invokeTool(owner, 'send_outbox', {
+        summary: 'Done',
+        urgency: 'immediate',
+        artifactIds,
+      }),
+    )
+  expect(await send([artifactId, 'missing'])).toMatchObject({
+    deliveryState: 'dispatched',
+    files: [{ artifactId, filename: 'report.csv' }],
+    unavailableArtifactIds: ['missing'],
   })
 })
 
@@ -344,3 +436,76 @@ it.each(['create_artifact', 'read_artifact'])(
     expect(await exports.default.listArtifacts(owner)).toEqual([file])
   },
 )
+
+it('reads Office files, Shift_JIS text, and old formats as far as they can be read', async () => {
+  const cell = (at: string, value: string) => `<c r="${at}"><v>${value}</v></c>`
+  expect(
+    await read(
+      sampleWorkbook(`<row r="1">${cell('A1', '12')}${cell('B1', '30')}</row>`),
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ),
+  ).toMatchObject({
+    content: {
+      status: 'text',
+      text: expect.stringContaining('1\t12\t30\n'),
+      calculation: expect.stringContaining('execute_code'),
+    },
+  })
+  const names = new Uint8Array([0x90, 0xc2, 0x96, 0xd8, 0x2c, 0x31])
+  for (const mediaType of ['text/csv', 'application/vnd.ms-excel'])
+    expect(await read(names, mediaType)).toMatchObject({ content: { text: '青木,1' } })
+  expect(
+    await read(
+      new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+      'application/vnd.ms-excel',
+    ),
+  ).toMatchObject({
+    content: { status: 'legacy_office', guidance: expect.stringContaining('.xlsx') },
+  })
+})
+
+it('hands the text of a workbook to code, so that every row can be added up', async () => {
+  const owner = await textOwner(['execute_code'])
+  const rows = Array.from(
+    { length: 5_000 },
+    (_, index) => `<row r="${index + 1}"><c r="A${index + 1}"><v>${index}</v></c></row>`,
+  )
+  const { artifactId } = await exports.default.uploadArtifact(owner, {
+    filename: 'sales.xlsx',
+    mediaType: 'application/octet-stream',
+    bytes: sampleWorkbook(rows.join('')),
+  })
+  const output = await invokeTool(owner, 'execute_code', {
+    code: `export default (input, files) => ({ result: files[0].text.split('[Sheet')[1].split('\\n').slice(1).reduce((sum, row) => sum + Number(row.split('\\t')[1] ?? 0), 0) })`,
+    files: [artifactId],
+  })
+  expect(JSON.parse(output)).toMatchObject({ result: 12_497_500 })
+})
+
+it('reads a document that is one long line to the end in consecutive parts', async () => {
+  const text = 'あいう🌲'.repeat(9_000)
+  const bytes = sampleDocument(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`)
+  let joined = ''
+  let offset: number | undefined = 0
+  while (offset !== undefined) {
+    const { content }: { content: { text: string; nextOffset?: number } } = JSON.parse(
+      await readArtifactFile(
+        {
+          artifactId: 'long',
+          filename: 'long.docx',
+          mediaType: 'application/octet-stream',
+          size: bytes.byteLength,
+          createdAt: 1,
+          expiresAt: 2,
+          bytes,
+        },
+        readers,
+        offset,
+      ),
+    )
+    expect(content.text.length).toBeGreaterThan(0)
+    joined += content.text
+    offset = content.nextOffset
+  }
+  expect(joined.trimEnd()).toBe(text)
+})

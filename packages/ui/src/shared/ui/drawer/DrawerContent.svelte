@@ -23,15 +23,15 @@
     variants: {
       side: {
         right: [
-          'my-0 ms-auto me-0 h-full max-h-full w-dialog max-w-[calc(100%-3rem)] border-s',
+          'safe-inset my-0 ms-auto me-0 h-full max-h-(--safe-height) w-dialog max-w-[calc(var(--safe-width)-3rem)] border-s',
           'motion-safe:translate-x-full motion-safe:starting:shown:translate-x-full',
         ],
         left: [
-          'my-0 ms-0 me-auto h-full max-h-full w-dialog max-w-[calc(100%-3rem)] border-e',
+          'safe-inset my-0 ms-0 me-auto h-full max-h-(--safe-height) w-dialog max-w-[calc(var(--safe-width)-3rem)] border-e',
           'motion-safe:-translate-x-full motion-safe:starting:shown:-translate-x-full',
         ],
         bottom: [
-          'mx-0 mt-auto mb-0 max-h-[calc(100%-3rem)] w-full rounded-t-xl border-t pb-safe',
+          'mx-0 mt-auto mb-0 max-h-[calc(100dvh-max(3rem,var(--safe-top)))] w-full rounded-t-xl border-t pb-safe',
           'motion-safe:translate-y-full motion-safe:starting:shown:translate-y-full',
         ],
       },

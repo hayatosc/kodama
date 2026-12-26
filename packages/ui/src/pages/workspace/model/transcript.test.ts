@@ -12,12 +12,10 @@ import {
 } from '#testing/events.js'
 import {
   activityOf,
-  contactOutcome,
-  contactRecipient,
   failed,
   applyEvent,
   approvalSlots,
-  transcriptItems,
+  transcriptView,
   emptyLive,
   FLASH_MS,
   lookOf,
@@ -26,13 +24,17 @@ import {
   pendingEchoes,
   pendingFollowUps,
   reconcileRestored,
+  replayed,
   replyAnnouncement,
   settleSends,
-  stoppedInput,
+  unansweredInput,
+  untoldFailure,
+  withoutSupersededAttempts,
   workingCue,
   type AgentLive,
   type OptimisticSend,
   unplacedSends,
+  withEarlier,
 } from './transcript.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
 
@@ -62,12 +64,17 @@ test('promotes paced reports only after their batch dispatch and keeps a repeate
   for (const state of [
     play([event.entry(sent)], 2000, live),
     play([event.snapshot([...entries, sent])]),
-  ])
-    expect(transcriptItems(state)).toMatchObject([
+  ]) {
+    const { items, reports } = transcriptView(state)
+    expect(reports.size).toBe(2)
+    expect(reports.get(1)?.entryKey).toBe('e2.0')
+    expect(reports.get(2)?.entryKey).toBe('e8.0')
+    expect(items).toMatchObject([
       { kind: 'assistant', text: 'Report 1' },
       { kind: 'tool' },
       { kind: 'assistant', text: 'Report 2' },
     ])
+  }
 })
 
 test('renders each dispatched report once on live delivery and replay', () => {
@@ -87,7 +94,7 @@ test('renders each dispatched report once on live delivery and replay', () => {
   const live = play(entries.map((entry) => event.entry(entry)))
   const replay = play([event.snapshot(entries)], 2000, live)
   for (const state of [live, replay]) {
-    expect(transcriptItems(state)).toMatchObject([
+    expect(transcriptView(state).items).toMatchObject([
       { kind: 'scheduled' },
       { kind: 'assistant', text: 'First' },
       { kind: 'scheduled' },
@@ -107,9 +114,27 @@ test.each(['pending', 'expired', 'failed'])(
         }),
       ]),
     ])
-    expect(transcriptItems(live)).toMatchObject([{ kind: 'tool' }])
+    expect(transcriptView(live).items).toMatchObject([{ kind: 'tool' }])
   },
 )
+
+test('keeps the files of a report with the report or the reply that repeats it', () => {
+  const file = { artifactId: '0198c0de-0000-7000-8000-000000000001', filename: 'report.csv' }
+  const entries = [
+    scheduledEntry(1, 'morning', 5000),
+    assistantEntry(2, [block.toolCall('report', 'send_outbox', { summary: 'Done' })]),
+    toolResultEntry(
+      3,
+      'report',
+      'send_outbox',
+      JSON.stringify({ seq: 1, deliveryState: 'dispatched', files: [file] }),
+    ),
+  ]
+  const expected = [{ kind: 'scheduled' }, { kind: 'assistant', text: 'Done', files: [file] }]
+  expect(transcriptView(play([event.snapshot(entries)])).items).toMatchObject(expected)
+  const repeated = play([event.snapshot([...entries, assistantEntry(4, [block.text('Done')])])])
+  expect(transcriptView(repeated).items).toMatchObject(expected)
+})
 
 test('stops loading on an initial memory report error', () => {
   expect(memoryTranscript(undefined).loaded).toBe(false)
@@ -184,7 +209,15 @@ test('prefers current expiry over an earlier approval event', () => {
   const live = emptyLive()
   const approvalId = 'request'
   live.items.push(
-    { kind: 'tool', key: 'tool', entryId: 1, toolCallId: 'call', name: 'save', args: {} },
+    {
+      kind: 'tool',
+      key: 'tool',
+      timestamp: 0,
+      entryId: 1,
+      toolCallId: 'call',
+      name: 'save',
+      args: {},
+    },
     {
       kind: 'event',
       key: 'event',
@@ -239,20 +272,6 @@ test('shows only actual changes in the memory chat', () => {
   ])
 })
 
-describe('contactOutcome', () => {
-  test('uses the persisted peer outcome, not merely a nonempty result', () => {
-    expect(contactOutcome('{"status":"answered","answer":"yes"}')).toBe('返信あり')
-    expect(contactOutcome('{"status":"approval_requested"}')).toBe(
-      '依頼先のチャットで承認を確認してください',
-    )
-    expect(contactOutcome('{"status":"pending"}')).toBe('返信待ち')
-    expect(contactOutcome('{"status":"failed"}')).toBe('連絡失敗')
-    expect(contactOutcome('{"status":"unanswered"}')).toBe('返信なし')
-    expect(contactOutcome('other tool output')).toBeUndefined()
-    expect(contactRecipient('{"status":"answered","agentId":"original"}')).toBe('original')
-  })
-})
-
 describe('applyEvent', () => {
   test('a snapshot replaces the state with its entries, run, and inbox', () => {
     const before = play([event.runStart(1), event.thinking('考え中')])
@@ -267,7 +286,7 @@ describe('applyEvent', () => {
     expect(live.draft).toBeUndefined()
     expect(live.inbox).toEqual([{ id: 4, mode: 'followUp' }])
     expect(live.items).toEqual([
-      { kind: 'user', key: 'e1', entryId: 1, text: 'まとめて' },
+      { kind: 'user', key: 'e1', entryId: 1, text: 'まとめて', timestamp: 0 },
       { kind: 'assistant', key: 'e2.0', entryId: 2, text: '了解' },
     ])
   })
@@ -327,18 +346,28 @@ describe('applyEvent', () => {
     ).toEqual([{ type: 'text', text: 'replaced' }])
   })
 
-  test('a head keeps only its suffix and a self-reset removes the old tools and transcript', () => {
+  test('a summary keeps the messages on screen, and a reset removes them', () => {
     const old = assistantEntry(1, [block.toolCall('old', 'web_fetch', {})])
     const oldResult = toolResultEntry(2, 'old', 'web_fetch', 'discard')
     const kept = assistantEntry(3, [block.toolCall('kept', 'web_fetch', {})])
     const result = toolResultEntry(4, 'kept', 'web_fetch', 'retain')
-    const marker = { ...userEntry(5, 'summary'), head: kept.id }
+    const marker = { ...userEntry(5, ''), kind: 'pi.compaction', head: kept.id }
     const live = play([event.snapshot([old, oldResult, kept, result]), event.messageEnd(marker)])
-    expect(live).toEqual(play([event.snapshot([marker, kept, result])]))
-    const resultOnly = { ...userEntry(6, 'summary'), head: result.id }
-    expect(applyEvent(live, event.entry(resultOnly), 2000)).toEqual(
-      play([event.snapshot([resultOnly, result])]),
-    )
+    expect(live.items.map((item) => item.entryId)).toEqual([old.id, kept.id])
+    expect(live.since).toBeUndefined()
+    const reloaded = play([event.snapshot([kept, result, marker], { before: oldResult.id })])
+    expect(reloaded.items.map((item) => item.entryId)).toEqual([kept.id])
+    expect(reloaded.since).toBe(kept.id)
+    expect(withEarlier(reloaded, replayed([old, oldResult]))).toMatchObject({
+      items: live.items,
+      tools: live.tools,
+    })
+    const split = play([event.snapshot([oldResult, kept, result], { before: old.id })])
+    expect(split.since).toBe(kept.id)
+    expect(withEarlier(split, replayed([old, oldResult]))).toMatchObject({
+      items: live.items,
+      tools: live.tools,
+    })
     const reset = userEntry(6, '')
     const boundary = { ...reset, kind: 'pi.reset', head: reset.id }
     const next = userEntry(7, 'new session')
@@ -374,6 +403,7 @@ describe('applyEvent', () => {
       {
         kind: 'tool',
         key: 'e2.0',
+        timestamp: 0,
         entryId: 2,
         toolCallId: 't1',
         name: 'web_search',
@@ -395,9 +425,10 @@ describe('applyEvent', () => {
         key: 'e1',
         entryId: 1,
         senderAgentId: 'kodama-id',
+        timestamp: 0,
         text: '論文側をお願い',
       },
-      { kind: 'scheduled', key: 'e2', entryId: 2, nominalAt: 5000 },
+      { kind: 'scheduled', key: 'e2', entryId: 2, taskId: 'task-1', nominalAt: 5000 },
     ])
   })
 
@@ -538,7 +569,7 @@ describe('applyEvent on a snapshot mid-tool', () => {
     )
     expect(live.tools['e2.0']).toMatchObject({ state: 'running' })
     expect(lookOf(live, 1000)).toEqual({ pose: 'work' })
-    expect(activityOf(live)).toBe('web_fetch を実行中')
+    expect(activityOf(live)).toBe('ウェブページの取得中 · example.org')
   })
 })
 
@@ -547,7 +578,7 @@ describe('tool calls', () => {
     const args = { values: [null, [1, 2]], flag: null }
     const live = play([event.messageEnd(assistantEntry(2, [block.toolCall('t1', 'x', args)]))])
     expect(live.items).toEqual([
-      { kind: 'tool', key: 'e2.0', entryId: 2, toolCallId: 't1', name: 'x', args },
+      { kind: 'tool', key: 'e2.0', timestamp: 0, entryId: 2, toolCallId: 't1', name: 'x', args },
     ])
   })
 
@@ -605,6 +636,38 @@ describe('a reply the provider failed to give', () => {
     expect(play([event.snapshot([entry, answer])]).items).toEqual(resolved.items)
   })
 
+  test('an automatic retry is announced until it ends, and only its latest attempt stays', () => {
+    const waiting = play([
+      event.runStart(1),
+      event.messageEnd(entry),
+      event.messageEnd(failedEntry(3, 'provider unavailable')),
+      { type: 'auto_retry_start', attempt: 2, at: 2000, errorMessage: 'provider unavailable' },
+    ])
+    expect(activityOf(waiting)).toBe('自動でやり直しています')
+    expect(withoutSupersededAttempts(waiting.items).map(({ entryId }) => entryId)).toEqual([3])
+    const resumed = applyEvent(waiting, { type: 'auto_retry_end', attempt: 2 }, 3000)
+    expect(activityOf(resumed)).not.toBe('自動でやり直しています')
+    const answered = applyEvent(
+      resumed,
+      event.messageEnd(assistantEntry(4, [block.text('復旧')])),
+      4000,
+    )
+    expect(withoutSupersededAttempts(answered.items).map(({ entryId }) => entryId)).toEqual([4])
+    const history = play([event.snapshot([entry, userEntry(5, 'もう一度')])])
+    expect(withoutSupersededAttempts(history.items)).toEqual(history.items)
+  })
+
+  test('offers the prompt again after the provider failed for good', () => {
+    const terminal = play([
+      event.snapshot([userEntry(1, 'こんにちは')]),
+      event.runStart(1),
+      event.messageEnd(entry),
+      event.runEnd(1),
+      event.unanswered(1, 'model_error', 1),
+    ])
+    expect(unansweredInput(terminal)?.text).toBe('こんにちは')
+  })
+
   test('only a confirmed model error marks the attempt as a terminal unanswered reply', () => {
     const history = event.snapshot([userEntry(1, 'こんにちは'), entry])
     const cold = play([history])
@@ -621,6 +684,25 @@ describe('a reply the provider failed to give', () => {
     expect(terminal.items).toEqual([{ ...attempt, kind: 'failed' }])
     expect(activityOf(terminal)).toBe('応答できませんでした')
     expect(applyEvent(terminal, history, 10).items.at(-1)?.kind).toBe('failed')
+  })
+
+  test('tells why a run failed only when no entry does', () => {
+    const history = event.snapshot([userEntry(1, 'こんにちは')])
+    const reason = 'Compaction failed: Summarization failed: 429 slow down'
+    const silent = play([
+      history,
+      event.runStart(1),
+      event.unanswered(1, 'model_error', 1, reason),
+      event.runEnd(1),
+    ])
+    expect(untoldFailure(silent)).toBe('429 slow down')
+    expect(untoldFailure(play([history, event.unanswered(1, 'faulted', 1)]))).toBe('')
+    expect(untoldFailure(play([history, event.unanswered(1, 'aborted', 1)]))).toBeUndefined()
+    expect(
+      untoldFailure(
+        play([history, event.messageEnd(entry), event.unanswered(1, 'model_error', 1)]),
+      ),
+    ).toBeUndefined()
   })
 
   test('a reply that ended normally adds no failure', () => {
@@ -700,12 +782,12 @@ describe('lookOf', () => {
       event.unanswered(2, 'aborted', 1),
       event.runEnd(2),
     ])
-    expect(stoppedInput(stopped)?.text).toBe('やっぱりやめて')
+    expect(unansweredInput(stopped)?.text).toBe('やっぱりやめて')
     expect(
-      stoppedInput(play([event.runStart(1), event.unanswered(1, 'aborted', 1)])),
+      unansweredInput(play([event.runStart(1), event.unanswered(1, 'aborted', 1)])),
     ).toBeUndefined()
     expect(
-      stoppedInput(
+      unansweredInput(
         play([
           event.snapshot([userEntry(1, 'overflow')]),
           event.runStart(2),
@@ -721,13 +803,13 @@ describe('lookOf', () => {
       event.snapshot([userEntry(1, 'やっぱりやめて'), scheduledEntry(2, 'task-1', 0)]),
       event.unanswered(2, 'aborted', 2),
     ])
-    expect(stoppedInput(stopped)).toBeUndefined()
+    expect(unansweredInput(stopped)).toBeUndefined()
     const restored = play([
       event.snapshot([userEntry(1, '古い依頼')]),
       event.unanswered(2, 'aborted', 1),
     ])
-    expect(stoppedInput(restored)?.text).toBe('古い依頼')
-    expect(stoppedInput(applyEvent(restored, event.runStart(3), 1000))).toBeUndefined()
+    expect(unansweredInput(restored)?.text).toBe('古い依頼')
+    expect(unansweredInput(applyEvent(restored, event.runStart(3), 1000))).toBeUndefined()
   })
 
   test('stretches when a reservation wakes it, and a new run ends a passing pose', () => {
@@ -740,14 +822,47 @@ describe('lookOf', () => {
 })
 
 describe('activityOf', () => {
-  test('names the running tool, then writing, then the latest thought', () => {
+  test('names the active request until a tool or a reply takes over', () => {
+    const request = userEntry(1, '**来週の資料を準備して**\n添付のファイルを参考に')
+    const thinking = assistantEntry(2, [block.thinking('internal')])
+    const show = (rows: Parameters<typeof event.snapshot>[0]) =>
+      activityOf(play([event.snapshot(rows, { running: true })]))
+    expect(show([request, thinking])).toBe('来週の資料を準備して')
+    expect(show([request, scheduledEntry(3, 'task-id', 1234), thinking])).toBe(
+      '予約したタスクを実行中',
+    )
+    const search = block.toolCall('t1', 'web_search', { query: '会場の開館時間' })
+    expect(
+      activityOf(
+        play([
+          event.snapshot([request, assistantEntry(2, [search])], {
+            running: true,
+            tools: [['t1', 'web_search']],
+          }),
+        ]),
+      ),
+    ).toBe('ウェブ検索中 · 会場の開館時間')
+    const fetch = block.toolCall('t1', 'web_fetch', { url: 'https://example.org/private?q=omit' })
+    expect(
+      activityOf(
+        play([
+          event.snapshot([request, assistantEntry(2, [fetch])], {
+            running: true,
+            tools: [['t1', 'web_fetch']],
+          }),
+        ]),
+      ),
+    ).toBe('ウェブページの取得中 · example.org')
+  })
+
+  test('names the running tool, then writing, then a neutral fallback', () => {
     expect(activityOf(emptyLive())).toBeUndefined()
     const tool = play([
       event.runStart(1),
       event.messageEnd(assistantEntry(2, [block.toolCall('t1', 'web_fetch', {})])),
       event.toolStart('t1', 'web_fetch', {}),
     ])
-    expect(activityOf(tool)).toBe('web_fetch を実行中')
+    expect(activityOf(tool)).toBe('ウェブページの取得中')
     const mcpTool = play([
       event.runStart(1),
       event.messageEnd(
@@ -758,7 +873,7 @@ describe('activityOf', () => {
       event.toolStart('m1', 'mcp_7247a06065503c3b0129_774192c5999b604182bb', {}),
     ])
     expect(activityOf(mcpTool)).toBe('MCP ツール を実行中')
-    expect(activityOf(mcpTool, undefined, () => 'Linear / list_issues')).toBe(
+    expect(activityOf(mcpTool, undefined, () => 'Linear / list_issues を実行中')).toBe(
       'Linear / list_issues を実行中',
     )
     const contact = play([
@@ -775,7 +890,7 @@ describe('activityOf', () => {
     )
     expect(
       activityOf(play([event.runStart(1), event.thinking('一行目\n公式と突き合わせ中')])),
-    ).toBe('公式と突き合わせ中')
+    ).toBe('考えています')
     expect(activityOf(play([event.runStart(1)]))).toBe('考えています')
   })
 })
@@ -800,6 +915,30 @@ describe('workingCue', () => {
     ])
     expect(workingCue(answered)).toBe('none')
     expect(workingCue(answered, true)).toBe('pill')
+  })
+
+  test('says why the reply waits while the conversation is being summarized', () => {
+    const waiting = play([
+      event.snapshot([userEntry(1, 'hello')]),
+      event.runStart(1),
+      event.compactionStart(7, true),
+    ])
+    expect(workingCue(waiting)).toBe('pill')
+    expect(activityOf(waiting)).toBe('これまでの会話を整理しています')
+    const other = applyEvent(waiting, event.compactionEnd(8), 2000)
+    expect(activityOf(other)).toBe('これまでの会話を整理しています')
+    const resumed = applyEvent(waiting, event.compactionEnd(7), 2000)
+    expect(activityOf(resumed)).toBe('hello')
+    expect(activityOf(applyEvent(waiting, event.runEnd(1), 2000))).toBeUndefined()
+  })
+
+  test('a summary made in the background is not mentioned', () => {
+    const live = play([
+      event.snapshot([userEntry(1, 'hello')]),
+      event.runStart(1),
+      event.compactionStart(7, false),
+    ])
+    expect(activityOf(live)).toBe('hello')
   })
 })
 

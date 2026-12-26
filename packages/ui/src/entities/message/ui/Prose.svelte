@@ -57,15 +57,15 @@
   }
 
   .prose :global(:is(h1, h2, h3)) {
-    font-size: 18px;
+    font-size: 1.125rem;
     font-weight: 600;
-    line-height: 28px;
+    line-height: 1.75rem;
   }
 
   .prose :global(h4) {
-    font-size: 16px;
+    font-size: 1rem;
     font-weight: 600;
-    line-height: 28px;
+    line-height: 1.75rem;
   }
 
   .prose :global(:is(ul, ol)) {
@@ -100,8 +100,8 @@
     border-radius: var(--radius-sm);
     background: var(--accent);
     font-family: var(--font-mono);
-    font-size: 14px;
-    line-height: 28px;
+    font-size: 0.875rem;
+    line-height: 1.75rem;
   }
 
   .prose :global(.contains-task-list) {
@@ -128,8 +128,8 @@
   .prose :global(table) {
     inline-size: 100%;
     border-collapse: collapse;
-    font-size: 14px;
-    line-height: 20px;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
   }
 
   .prose :global(th) {

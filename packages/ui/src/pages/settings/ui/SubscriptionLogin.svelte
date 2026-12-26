@@ -2,7 +2,7 @@
   import { isRefused, reasonOf } from '#shared/api/failure.js'
   import { useInterval } from '#shared/lib/effects/index.js'
   import { issueOf } from '#shared/lib/validation.js'
-  import { Button } from '#shared/ui/button/index.js'
+  import { Button, buttonVariants, CopyButton } from '#shared/ui/button/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
@@ -42,12 +42,15 @@
   } = $props()
 
   let callbackUrl = $state('')
+  let checking = $state(false)
+  let answerRequested = false
+  const busy = $derived(session.finishing && !checking)
   const callbackError = $derived(issueOf(CallbackInput, callbackUrl))
   const device = $derived(session.pending?.mode === 'device')
   const choosing = $derived(session.pending?.mode === 'prompt')
   const finishDisabled = $derived(
     !readable ||
-      session.finishing ||
+      busy ||
       callbackError !== undefined ||
       (device
         ? false
@@ -59,6 +62,7 @@
             : callbackUrl.trim().length < 1),
   )
   let card: HTMLElement | null = $state(null)
+  const serviceName = $derived(provider === 'openai' ? 'ChatGPT' : providerName)
   const openLabel = $derived(provider === 'openai' ? 'ChatGPT を開く' : 'サインイン画面を開く')
   const doneLabel = $derived(
     device
@@ -67,7 +71,9 @@
         : 'ログインを確認'
       : current
         ? 'ログインして置き換える'
-        : 'ログインを完了',
+        : choosing
+          ? '次へ'
+          : 'ログインを完了',
   )
 
   export async function begin(): Promise<void> {
@@ -85,7 +91,7 @@
     } catch (failure) {
       if (run !== session.starts) return
       toast('ログインを開始できませんでした', {
-        description: loginFailure(reasonOf(failure)),
+        description: loginFailure(reasonOf(failure), serviceName),
         variant: 'destructive',
       })
     } finally {
@@ -111,8 +117,15 @@
     quiet = false,
     answer?: string,
   ): Promise<void> {
-    if (!session.pending || session.finishing) return
+    if (!session.pending) return
+    if (session.finishing) {
+      if (checking && !quiet) answerRequested = true
+      return
+    }
     const pending = session.pending
+    let settled = true
+    answerRequested = !quiet
+    checking = quiet
     session.finishing = true
     try {
       const step = await finishSubscriptionLogin({
@@ -134,28 +147,40 @@
         )
         return
       }
+      settled = false
+      if (session.pending !== pending) return
       session.pending = step
       callbackUrl = ''
     } catch (failure) {
       const reason = reasonOf(failure)
+      if (session.pending !== pending) return
+      const ended = provider !== 'openai'
       if (reason === 'credential_changed') {
+        if (ended) session.pending = undefined
         reportCredentialChanged()
         return
       }
       if (reason === 'credential_login: pending') {
-        if (!quiet) toast('まだサインインが完了していません')
+        settled = false
+        if (answerRequested) toast('まだサインインが完了していません')
         return
       }
       const decided = isRefused(failure) && reason !== 'credential_login: in_progress'
+      if (decided && ended) cancel()
+      if (!decided && !answerRequested) {
+        settled = false
+        return
+      }
       toast(decided ? 'ログインできませんでした' : 'ログインが完了したか分かりません', {
         description: decided
-          ? loginFailure(reason)
+          ? loginFailure(reason, serviceName)
           : '同じ手続きのまま、もう一度完了を押してください',
         variant: 'destructive',
       })
     } finally {
-      onsettled()
+      if (settled) onsettled()
       session.finishing = false
+      checking = false
     }
   }
 
@@ -171,15 +196,23 @@
         : null,
   )
 
-  async function copyCode(code: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(code)
-      toast('コードをコピーしました', { variant: 'success', duration: 2500 })
-    } catch {
-      toast('コードを選択してコピーしてください')
-    }
-  }
+  const codeId = $props.id()
 </script>
+
+{#snippet signInLink(url: string | undefined)}
+  {#if url}
+    <li>
+      <a
+        href={url}
+        target="_blank"
+        rel="external noopener noreferrer"
+        class={buttonVariants({ size: 'sm', variant: 'secondary' })}
+      >
+        {openLabel}
+      </a>
+    </li>
+  {/if}
+{/snippet}
 
 <!--
   Subscription sign-in. Redirect providers leave the browser on a loopback address the Worker
@@ -188,7 +221,7 @@
 <Card.Root bind:ref={card}>
   <Card.Header>
     <Card.Title>
-      {provider === 'openai' ? 'ChatGPT でログイン' : `${providerName} でログイン`}
+      {`${serviceName} でログイン`}
     </Card.Title>
   </Card.Header>
   <Card.Content>
@@ -208,7 +241,7 @@
                 size="sm"
                 variant="secondary"
                 class="w-fit"
-                disabled={session.finishing}
+                disabled={busy}
                 onclick={() => void finish(current?.credentialId ?? null, false, option.id)}
               >
                 {option.label}
@@ -217,48 +250,22 @@
           </div>
         {:else if session.pending.mode === 'device' && session.pending.userCode}
           <ol class="flex list-decimal flex-col gap-4 ps-5 text-sm">
-            <li>
-              <Button
-                size="sm"
-                variant="secondary"
-                onclick={() =>
-                  window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')
-                }
-              >
-                {openLabel}
-              </Button>
-            </li>
+            {@render signInLink(session.pending.authorizationUrl)}
             <li>
               <div class="flex flex-wrap items-center gap-2">
-                <code class="mono-sm rounded-md bg-muted px-2 py-1 text-base tracking-widest">
+                <code
+                  id={codeId}
+                  class="mono-sm min-w-0 rounded-md bg-muted px-2 py-1 text-base tracking-widest wrap-anywhere select-all"
+                >
                   {session.pending.userCode}
                 </code>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  type="button"
-                  onclick={() => void copyCode(session.pending?.userCode ?? '')}
-                >
-                  コードをコピー
-                </Button>
+                <CopyButton for={codeId} what="コード" />
               </div>
             </li>
           </ol>
         {:else}
           <ol class="flex list-decimal flex-col gap-4 ps-5 text-sm">
-            {#if session.pending.authorizationUrl}
-              <li>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onclick={() =>
-                    window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')
-                  }
-                >
-                  {openLabel}
-                </Button>
-              </li>
-            {/if}
+            {@render signInLink(session.pending.authorizationUrl)}
             <li>
               <Field.Root invalid={callbackError !== undefined}>
                 <Field.Label>
@@ -283,8 +290,14 @@
                   }
                   bind:value={callbackUrl}
                   required={session.pending.prompt?.type !== 'text'}
-                  readonly={session.finishing}
+                  readonly={busy}
                 />
+                {#if provider === 'openai'}
+                  <Field.Description>
+                    サインイン後に「接続できません」と表示されるページの URL
+                    を、アドレスバーからコピーして貼り付けてください。
+                  </Field.Description>
+                {/if}
                 <Field.Error message={callbackError} />
               </Field.Root>
             </li>
@@ -292,7 +305,7 @@
         {/if}
         <div class="flex flex-wrap gap-2">
           <Button type="submit" disabled={finishDisabled}>{doneLabel}</Button>
-          <Button variant="ghost" disabled={session.finishing} onclick={cancel}>キャンセル</Button>
+          <Button variant="ghost" disabled={busy} onclick={cancel}>キャンセル</Button>
         </div>
       </CredentialRegistrationForm>
     {:else}

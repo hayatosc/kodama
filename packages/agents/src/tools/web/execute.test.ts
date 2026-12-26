@@ -1,6 +1,7 @@
 import { env, exports } from 'cloudflare:workers'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { beforeAll, expect, it, vi } from 'vite-plus/test'
+import { createPdfReader } from '../pdf/read.ts'
 import { management, newAgentId, updateSettings, seedOnce } from '../../testing/management.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
 import {
@@ -19,16 +20,17 @@ import {
   grantUrls,
   markContact,
 } from '../../agent/local-db/external-data.repository.ts'
-import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { configure, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/context'
 import { withHarness } from '../../testing/harness.ts'
-import { testCredentialStore } from '../../testing/credentials.ts'
+import { registerTestSubscription, testCredentialStore } from '../../testing/credentials.ts'
 import { defaultAgentSettings } from '../../control-plane/config.ts'
 import { piBuiltinModels } from '../../control-plane/models.ts'
 import {
   deleteProviderSearchModel,
   upsertProviderSearchModel,
 } from '../../control-plane/search-model.repository.ts'
+import { createCredentialStore } from '../../credentials/store.service.ts'
 import { serialQueue } from '../../lib/serial.ts'
 import { searchRoute } from './search.ts'
 import {
@@ -47,6 +49,8 @@ import {
 beforeAll(seedOnce)
 
 useMockModel()
+
+const readPdf = createPdfReader(env.CODE_LOADER, 'web')
 
 it('delivers a complete multibyte web envelope to the next model turn', async () => {
   const id = await newAgentId()
@@ -120,6 +124,7 @@ it.each([
         () => credentials,
         serialQueue(),
         () => refusal,
+        readPdf,
         tool,
         tool === 'web_fetch' ? 'https://example.org/' : 'question',
         withAbortSignal(controller.signal, BACKGROUND_CONTEXT),
@@ -626,12 +631,12 @@ it.each(['write-first', 'contact-first'] as const)(
 
 it.each([
   ['exhausted', 4, 'search_rate_limited'],
-  ['http500', 1, 'provider_failed'],
-  ['malformed', 1, 'provider_response_invalid'],
-  ['network', 1, 'web_failed'],
-  ['oversized', 1, 'response_too_large'],
+  ['http500', 4, 'provider_failed'],
+  ['malformed', 4, 'provider_response_invalid'],
+  ['network', 4, 'web_failed'],
+  ['oversized', 4, 'response_too_large'],
 ] as const)(
-  'records keyless failure in Pi transcript and rotates only on 429: %s',
+  'records keyless failure in Pi transcript after every provider: %s',
   async (mode, count, expectedError) => {
     const id = await newAgentId()
     await updateSettings(id, { webSearchRoute: 'keyless' })
@@ -711,6 +716,7 @@ it('preserves admission capacity when keyless attempts are rate limited or a que
         () => credentials,
         serial,
         () => undefined,
+        readPdf,
         'web_search',
         query,
         BACKGROUND_CONTEXT,
@@ -750,7 +756,7 @@ it('preserves admission capacity when keyless attempts are rate limited or a que
   })
 })
 
-it('runs three fetches and a search in one batch with at most two concurrent requests', async () => {
+it('runs three fetches and a search in one batch with at most three concurrent requests', async () => {
   const credentials = await testCredentialStore(await newAgentId())
   const pages = ['https://example.org/a', 'https://example.org/b', 'https://example.org/c']
   let active = 0
@@ -798,6 +804,7 @@ it('runs three fetches and a search in one batch with at most two concurrent req
         () => credentials,
         serial,
         () => undefined,
+        readPdf,
         tool,
         value,
         BACKGROUND_CONTEXT,
@@ -809,7 +816,7 @@ it('runs three fetches and a search in one batch with at most two concurrent req
     expect(results.map((value) => JSON.parse(value))).toEqual(
       Array.from({ length: 4 }, () => expect.objectContaining({ type: 'untrusted_external_data' })),
     )
-    expect(peak).toBe(2)
+    expect(peak).toBe(3)
     expect(web.fetchAdmissions).toHaveLength(3)
     expect(web.searchAdmissions).toHaveLength(1)
     expect(web.inFlight).toBe(0)
@@ -823,6 +830,7 @@ it('hands slots to eligible waiters and removes cancelled requests without charg
   const releaseKeyless = await reserveWeb(state, true, signal)
   const nextKeyless = reserveWeb(state, true, signal)
   const releaseNative = await reserveWeb(state, false, signal)
+  const releaseOther = await reserveWeb(state, false, signal)
   const cancelled = reserveWeb(state, false, cancel.signal)
   const nextNative = reserveWeb(state, false, signal)
   expect(state.waiting.size).toBe(3)
@@ -835,6 +843,7 @@ it('hands slots to eligible waiters and removes cancelled requests without charg
   const finishKeyless = await nextKeyless
   finish()
   finishKeyless()
+  releaseOther()
   expect(state.waiting.size).toBe(0)
   expect(state.inFlight).toBe(0)
   expect(state.keylessInFlight).toBe(0)
@@ -859,7 +868,7 @@ it('enforces rolling rate limits and keyless provider cooldowns', () => {
   const state = createWebState()
   const now = 100_000
 
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < webLimits.searchesPerMinute; i++) {
     checkAdmissionRate(state, 'web_search', now)
     recordAdmission(state, 'web_search', now)
   }
@@ -915,6 +924,7 @@ it('includes scoped auth in cancellation and makes no request after deadline', a
       }),
       serialQueue(),
       () => undefined,
+      readPdf,
       'web_search',
       'question',
       withAbortSignal(controller.signal, BACKGROUND_CONTEXT),
@@ -1009,6 +1019,114 @@ it('uses the configured search model for native web_search and falls back otherw
   } finally {
     await deleteProviderSearchModel(management, 'xai')
   }
+})
+
+it('searches without the provider when its sign-in cannot search, and offers no search model', async () => {
+  const model = piBuiltinModels()
+    .getModels('anthropic')
+    .find((candidate) => searchRoute(candidate))
+  if (!model) throw new Error('Anthropic search catalog needs a model')
+  const searchModels = async () =>
+    (await exports.default.providerCatalog()).providers.find((entry) => entry.id === 'anthropic')
+      ?.searchModels
+  expect(await searchModels()).not.toBeUndefined()
+  await registerTestSubscription('anthropic')
+  expect(await searchModels()).toBeUndefined()
+  const settings = defaultAgentSettings(env)
+  await withHarness({}, async (harness, state) => {
+    const local = await openLocalDb(state.storage)
+    await harness.root(BACKGROUND_CONTEXT)
+    await harness.commit(async (tx) => {
+      await configure(tx, ROOT_CONVERSATION_ID, {
+        model: { provider: 'anthropic', modelId: model.id },
+      })
+    }, BACKGROUND_CONTEXT)
+    const urls: string[] = []
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      urls.push(input instanceof Request ? input.url : input.toString())
+      return new Response('{}', { status: 500 })
+    })
+    const id = await newAgentId()
+    const { scoped } = createCredentialStore(
+      management,
+      async () => id,
+      () => env.CREDENTIAL_KEK_V1,
+    )
+    const result: unknown = JSON.parse(
+      await executeWeb(
+        local,
+        createWebState(),
+        harness,
+        async () => settings,
+        scoped,
+        serialQueue(),
+        () => undefined,
+        readPdf,
+        'web_search',
+        'question',
+        BACKGROUND_CONTEXT,
+      ),
+    )
+    expect(result).toEqual({ error: 'provider_failed' })
+    expect(urls).toHaveLength(4)
+    expect(urls.map((url) => new URL(url).hostname)).not.toContain('api.anthropic.com')
+  })
+})
+
+it('searches the web and X through Grok when signed in with a subscription', async () => {
+  const model = piBuiltinModels()
+    .getModels('xai')
+    .find((candidate) => searchRoute(candidate))
+  if (!model) throw new Error('xAI search catalog needs a model')
+  const { scoped } = createCredentialStore(
+    management,
+    async () => newAgentId(),
+    () => env.CREDENTIAL_KEK_V1,
+  )
+  await withHarness({}, async (harness, state) => {
+    await registerTestSubscription('xai')
+    const local = await openLocalDb(state.storage)
+    await harness.root(BACKGROUND_CONTEXT)
+    await harness.commit(async (tx) => {
+      await configure(tx, ROOT_CONVERSATION_ID, {
+        model: { provider: 'xai', modelId: model.id },
+      })
+    }, BACKGROUND_CONTEXT)
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      expect(input).toBe('https://api.x.ai/v1/responses')
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer access-token')
+      expect(requestBody(init)).toContain('"x_search"')
+      return new Response(
+        `data: ${JSON.stringify({
+          type: 'response.completed',
+          response: {
+            status: 'completed',
+            output: [
+              { type: 'custom_tool_call', call_id: 'xs_1', status: 'completed' },
+              { type: 'message', content: [{ type: 'output_text', text: 'Posts on X' }] },
+            ],
+          },
+        })}\n\n`,
+        { headers: { 'content-type': 'text/event-stream' } },
+      )
+    })
+    const result: unknown = JSON.parse(
+      await executeWeb(
+        local,
+        createWebState(),
+        harness,
+        async () => defaultAgentSettings(env),
+        scoped,
+        serialQueue(),
+        () => undefined,
+        readPdf,
+        'web_search',
+        'question',
+        BACKGROUND_CONTEXT,
+      ),
+    )
+    expect(result).toMatchObject({ data: { answer: 'Posts on X', provider: 'xai' } })
+  })
 })
 
 it('tells the model a native route has no usable credential', () => {

@@ -1,13 +1,20 @@
 import { describe, expect, test } from 'vite-plus/test'
-import { formatRelativeTime, formatUnread, sortAgents, type SidebarAgent } from './sidebar.js'
+import {
+  splitName,
+  groupAgents,
+  formatRelativeTime,
+  formatUnread,
+  sortAgents,
+  type SidebarAgent,
+} from './sidebar.js'
 
 const now = new Date(2026, 10, 25, 9, 30)
 const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString()
 
-function agent(slug: string, extra: Partial<SidebarAgent>): SidebarAgent {
+function agent(name: string, extra: Partial<SidebarAgent>): SidebarAgent {
   return {
-    agentId: slug,
-    displayName: slug,
+    agentId: name,
+    displayName: name,
     kind: 'working',
     status: 'live',
     avatar: { color: 'violet', plumage: 'capped', accessory: 'none', pose: 'idle' },
@@ -17,6 +24,29 @@ function agent(slug: string, extra: Partial<SidebarAgent>): SidebarAgent {
     ...extra,
   }
 }
+
+test('keeps distinguishing suffixes and complete emoji when truncating names', () => {
+  expect(splitName('海外事業部・週次売上レポート（東京）').end).toBe('（東京）')
+  expect(splitName('開発チーム担当者👩🏽‍💻東京組').end).toBe('👩🏽‍💻東京組')
+  expect(splitName('👩🏽‍💻 Priya')).toEqual({ start: '👩🏽‍💻 Priya', end: '' })
+  expect(splitName('نور الهدى عبد الرحمن')).toEqual({ start: 'نور الهدى عبد الرحمن', end: '' })
+})
+
+test('shows each conversation once and keeps all results together during search', () => {
+  const rows = [
+    agent('new', { unread: 1 }),
+    agent('read', {}),
+    agent('both', { unread: 3, awaitingReply: true }),
+  ]
+  const groups = groupAgents(rows, false)
+  expect(groups.map((group) => [group.label, group.rows.map((row) => row.agentId)])).toEqual([
+    ['確認待ち', ['both']],
+    ['未読', ['new']],
+    ['その他', ['read']],
+  ])
+  expect(groupAgents(rows, true)).toEqual([{ id: 'all', label: 'すべて', rows }])
+  expect(groupAgents([], false)).toEqual([])
+})
 
 describe('sortAgents', () => {
   test('puts pinned agents first, then running ones, then the most recent', () => {
@@ -32,6 +62,7 @@ describe('sortAgents', () => {
 
 describe('formatRelativeTime', () => {
   test('writes minutes, hours, yesterday, days, then the date', () => {
+    expect(formatRelativeTime(new Date(2023, 10, 26).toISOString(), now)).toBe('2023/11/26')
     expect(formatRelativeTime(ago(0), now)).toBe('今')
     expect(formatRelativeTime(ago(12), now)).toBe('12分')
     expect(formatRelativeTime(ago(185), now)).toBe('3時間')

@@ -29,7 +29,7 @@
     saving = true
     try {
       await setProviderSearchModel({ provider, searchModel: next === '' ? null : next })
-      toast('検索用モデルを保存しました', { variant: 'success', duration: 4000 })
+      toast('検索用モデルを保存しました', { variant: 'success' })
     } catch (error) {
       override = previous
       toastFailure(

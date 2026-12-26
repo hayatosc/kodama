@@ -69,43 +69,45 @@ test('rename reports success and returns true', async () => {
   await expect(reportRename(agent.agentId, { displayName: 'Renamed' }, refresh)).resolves.toBe(true)
   expect(rename).toHaveBeenCalledWith({ agentId: agent.agentId, displayName: 'Renamed' })
   expect(refresh).toHaveBeenCalledWith(agent.agentId)
-  expect(toast).toHaveBeenCalledWith('名前とスラッグを変更しました', {
+  expect(toast).toHaveBeenCalledWith('名前を変更しました', {
     variant: 'success',
-    duration: 4000,
   })
 })
 
 test('create reports success and returns the new agent', async () => {
   const [agent] = agentRows
   if (!agent) throw new Error('Missing agent')
-  const created = { ...agent, displayName: 'Notes', slug: 'notes' }
+  const created = { ...agent, displayName: 'Notes' }
   create.mockResolvedValueOnce(created)
-  await expect(
-    reportCreate({ requestId: 'create-1', displayName: 'Notes', slug: 'notes' }),
-  ).resolves.toEqual(created)
+  await expect(reportCreate({ requestId: 'create-1', displayName: 'Notes' })).resolves.toEqual(
+    created,
+  )
   expect(create).toHaveBeenCalledWith({
     requestId: 'create-1',
     displayName: 'Notes',
-    slug: 'notes',
   })
   expect(toast).toHaveBeenCalledWith('エージェントを作成しました', {
     variant: 'success',
-    duration: 4000,
   })
 })
 
 test.each([
   [
-    { status: 400, body: { message: 'slug is taken: notes' } },
-    'このスラッグはすでに使われています',
+    { status: 400, body: { message: 'invalid_request' } },
+    'エージェントを作成できませんでした',
+    '入力内容を確認してやり直してください。',
   ],
-  [new Error('network down'), '時間をおいてもう一度お試しください。'],
-] as const)('create failure reports the reason', async (failure, description) => {
+  [
+    new Error('network down'),
+    'エージェントを作成できたか分かりません',
+    '時間をおいてもう一度お試しください。',
+  ],
+] as const)('create failure reports the reason', async (failure, title, description) => {
   create.mockRejectedValueOnce(failure)
   await expect(
     reportCreate({ requestId: 'create-1', displayName: 'Notes' }),
   ).resolves.toBeUndefined()
-  expect(toast).toHaveBeenCalledWith('エージェントを作成できませんでした', {
+  expect(toast).toHaveBeenCalledWith(title, {
     description,
     variant: 'destructive',
   })
@@ -113,14 +115,14 @@ test.each([
 
 test.each([
   [
-    { status: 400, body: { message: 'invalid_slug' } },
+    { status: 400, body: { message: 'invalid_request' } },
     /変更できませんでした/,
-    'スラッグの形式が正しくありません。',
+    '入力内容を確認してやり直してください。',
   ],
   [
-    { status: 409, body: { message: 'slug is taken: writer' } },
+    { status: 409, body: { message: 'conflict' } },
     /変更できませんでした/,
-    'このスラッグはすでに使われています',
+    '別の更新と競合しました。確認してやり直してください。',
   ],
   [
     { status: 404, body: { message: 'Unknown agent: 019abf00-0000-7000-8000-000000000001' } },

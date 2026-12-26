@@ -1,0 +1,350 @@
+import { describe, expect, test } from 'vite-plus/test'
+import { createdFiles } from './builtin-result.js'
+import { toolView } from './tool-view.js'
+
+const agentId = 'abcdb722-73a4-7db0-904b-b954a8481c54'
+const agents = [{ agentId, displayName: '調査係' }]
+
+function completed(name: string, args: Parameters<typeof toolView>[0]['args'], result: unknown) {
+  const view = toolView(
+    { name, args },
+    {
+      state: 'done',
+      result: typeof result === 'string' ? result : JSON.stringify(result),
+      durationMs: 120,
+    },
+    false,
+    agents,
+  )
+  if (view.state !== 'done') throw new Error('Expected a completed tool call')
+  return view
+}
+
+test('summarizes a memory receipt without exposing its contents or claiming completion', () => {
+  const args = { content: '[instruction] Prefer tabs' }
+  const view = completed('remember', args, { status: 'accepted', jobId: 'internal-job' })
+  expect(view.summary).toBe('記憶の保存依頼を受け付けました')
+  expect(view.result).toBe(view.summary)
+  expect(view.args).toEqual(args)
+  expect(JSON.stringify(view)).not.toContain('internal-job')
+})
+
+describe('contact outcomes', () => {
+  test.each([
+    ['answered', '返信あり'],
+    ['pending', '返信待ち'],
+    ['failed', '連絡失敗'],
+    ['unanswered', '返信なし'],
+  ])('uses the persisted status %s', (status, label) => {
+    const view = completed(
+      'contact_agent',
+      { target: 'another' },
+      { status, agentId, answer: 'yes' },
+    )
+    expect(view.summary).toBe(`調査係 · ${label}`)
+  })
+  test('does not infer a reply from plain output', () => {
+    const view = completed('contact_agent', { target: agentId }, 'other tool output')
+    expect(view.summary).toBe('調査係')
+    expect(view.result).toBe('other tool output')
+  })
+})
+
+describe('task progress', () => {
+  const task = {
+    slug: 'internal-key',
+    title: '資料の準備',
+    status: 'in_progress',
+    summary: '収集した情報を確認中',
+    body: 'internal notes',
+    revision: 3,
+  }
+  test('uses the same public title, status and summary on reads and writes', () => {
+    const write = completed('task_write', task, { status: 'applied', recordId: agentId })
+    const read = completed('task_read', { slug: task.slug }, task)
+    expect(read).toEqual(write)
+    expect(read).toMatchObject({
+      args: {},
+      summary: task.title,
+      result: '進行中 · 資料の準備\n収集した情報を確認中',
+    })
+    expect(Object.keys(write.args)).toHaveLength(0)
+  })
+  test('does not present uncommitted updates as successful', () => {
+    const view = completed('task_write', task, { status: 'conflict', reason: 'target_changed' })
+    expect(view.result).toContain('更新できませんでした')
+    expect(view.result).not.toContain(task.summary)
+  })
+  test('keeps public updates from a paged task list', () => {
+    const view = completed(
+      'task_read',
+      { cursor: '173:abc' },
+      '- [completed] a-1 (rev 3): 準備 — 完了しました\n- [blocked] b (rev 1): 調査 — 回答待ち\n[Continue with cursor=172:b]',
+    )
+    expect(view.result).toBe(
+      '完了 · 準備 — 完了しました\n中断中 · 調査 — 回答待ち\nほかにも作業があります',
+    )
+    expect(completed('task_read', {}, 'No task checkpoints.').result).toBe(
+      '記録された作業はありません',
+    )
+  })
+})
+
+describe('reservations', () => {
+  const task = {
+    id: agentId,
+    state: 'active',
+    instruction: '日報を作成',
+    rule: { kind: 'once', start: new Date(2026, 8, 12, 16, 0).getTime() },
+  }
+  test('uses the actual scheduled time and instruction on creation and listing', () => {
+    const created = completed('schedule_task', { instruction: task.instruction }, task)
+    const { id: taskId, rule: schedule, ...rest } = task
+    const listed = { taskId, schedule, ...rest }
+    const list = completed('list_scheduled_tasks', { cursor: 'cursor' }, { tasks: [listed] })
+    expect(created.result).toBe('予約済み · 9/12 16:00 に1回 · 日報を作成')
+    expect(list.result).toBe(created.result)
+    expect(Object.keys(list.args)).toHaveLength(0)
+  })
+  test('distinguishes a cancellation after a run started from a missing reservation', () => {
+    const cancelled = completed(
+      'cancel_scheduled_task',
+      { task_id: agentId },
+      { status: 'cancelled', tooLateForCurrent: true, inFlight: agentId },
+    )
+    expect(cancelled.result).toBe('取り消し済み\n開始済みの実行は取り消せません')
+    expect(
+      completed('update_scheduled_task', { task_id: agentId }, { status: 'not_found' }).result,
+    ).toBe('予約が見つかりません')
+    const start = new Date(2026, 11, 26, 19).getTime()
+    expect(
+      completed(
+        'update_scheduled_task',
+        { task_id: agentId, schedule: { kind: 'once', run_at: '2026-12-26T19:00:00+09:00' } },
+        {
+          status: 'updated',
+          task: { state: 'active', schedule: { kind: 'once', start }, instruction: '買い物' },
+        },
+      ).summary,
+    ).toBe('12/26 19:00 に1回')
+  })
+})
+
+describe('agent tools', () => {
+  test('uses the persisted destination across name changes, including in copied inputs', () => {
+    const view = completed(
+      'contact_agent',
+      { target: 'previous-reference', message: '教えて' },
+      { status: 'answered', agentId, result: { text: '回答' } },
+    )
+    expect(view).toMatchObject({
+      args: { target: '調査係', message: '教えて' },
+      summary: '調査係 · 返信あり',
+      result: '回答',
+    })
+    expect(
+      completed(
+        'list_contacts',
+        {},
+        { contacts: [{ agentId, contactId: 'internal', status: 'pending' }] },
+      ).result,
+    ).toBe('調査係 · 返信待ち')
+  })
+  test('presents the query, name and description on discovery', () => {
+    const view = completed(
+      'discover_agents',
+      { query: '調査', cursor: agentId },
+      { agents: [{ ...agents[0], description: '資料を検索' }] },
+    )
+    expect(view.args).toEqual({ query: '調査' })
+    expect(view.result).toBe('調査係 · 資料を検索')
+  })
+  test('shows the name and creation settings in older messages without a second identifier', () => {
+    const view = completed(
+      'create_agent',
+      { displayName: '調査係', slug: 'legacy-name', permissions: 'standard' },
+      { agentId, displayName: '調査係', status: 'active' },
+    )
+    expect(view.args).toEqual({ displayName: '調査係', permissions: 'standard' })
+    expect(view.result).toBe('「調査係」を作成しました')
+    expect(
+      completed(
+        'create_agent',
+        { displayName: '調査係' },
+        {
+          agentId,
+          displayName: '調査係',
+          status: 'active',
+          reservations: [
+            { instruction: '朝の報告', status: 'active' },
+            { instruction: '夜の報告', status: 'failed', error: 'x' },
+          ],
+        },
+      ).result,
+    ).toBe('「調査係」を作成しました\n予約済み · 朝の報告\n予約できませんでした · 夜の報告')
+  })
+  test('confirms a deleted agent by name', () => {
+    const view = completed(
+      'delete_agent',
+      { target: agentId },
+      { agentId, displayName: '調査係', status: 'deleted' },
+    )
+    expect(view.args).toEqual({ target: '調査係' })
+    expect(view.result).toBe('「調査係」を削除しました')
+  })
+  test('presents another agent’s information and transcript with a readable name', () => {
+    const inspect = completed(
+      'inspect_agent',
+      { target: agentId },
+      {
+        agentId,
+        displayName: '調査係',
+        description: '資料を調べる',
+        tools: ['web_search'],
+        skills: [{ name: '要約', revision: 3 }],
+      },
+    )
+    expect(inspect.args).toEqual({ target: '調査係' })
+    expect(inspect.result).toBe('調査係\n資料を調べる\nできること　ウェブ検索\nスキル　要約')
+    const history = completed(
+      'read_agent_transcript',
+      { target: agentId, mode: 'search', query: '月報', cursor: 'internal' },
+      { agentId, hits: [{ firstEntry: 52, text: '月報を作ります' }] },
+    )
+    expect(history.args).toEqual({ target: '調査係', query: '月報' })
+    expect(history.result).toBe('月報を作ります')
+  })
+  test('distinguishes pending, saved and applied configuration changes', () => {
+    const target = { target: agentId, expectedVersion: 2 }
+    const show = (receipt: unknown) => completed('update_agent_config', target, receipt).result
+    expect(
+      show({ status: 'deferred', approvalId: 'internal', toolName: 'update_agent_config' }),
+    ).toBe('承認を依頼しました')
+    expect(show({ version: 3, apply: { appliedVersion: 2 } })).toBe('設定を保存しました')
+    expect(show({ version: 3, apply: { appliedVersion: 3 } })).toBe('設定を反映しました')
+    expect(show({ status: 'unverified', message: 'Internal instructions' })).toBe(
+      '設定の反映を確認できませんでした',
+    )
+  })
+  test('leaves external tool output intact', () => {
+    const raw = '{"status":"actual result","agentId":"part of the requested data"}'
+    expect(completed('custom_tool', { target: 'ユーザー指定の入力' }, raw)).toMatchObject({
+      args: { target: 'ユーザー指定の入力' },
+      result: raw,
+    })
+  })
+})
+
+describe('built-in results', () => {
+  const web = (data: unknown) => ({ type: 'untrusted_external_data', version: 1, data })
+
+  test.each([
+    [
+      'web_search',
+      web({
+        answer: '晴れです。',
+        sources: [
+          { title: '天気予報', url: 'https://weather.example/' },
+          { title: 'https://plain.example/', url: 'https://plain.example/' },
+        ],
+        provider: 'exa',
+      }),
+      '晴れです。\n\n出典\n天気予報\nhttps://weather.example/\nhttps://plain.example/',
+    ],
+    ['web_search', web({ answer: '', sources: [] }), '検索結果はありませんでした'],
+    [
+      'web_fetch',
+      web({ title: '見出し', text: '本文', truncated: true, links: ['https://a.example/'] }),
+      '見出し\n\n本文\n\n（続きを省略しました）',
+    ],
+    ['execute_code', { result: 42, files: [] }, '42'],
+    [
+      'execute_code',
+      { result: 'ok', files: [{ artifactId: 'id', filename: 'a.csv' }] },
+      'ok\n\n作成したファイル\na.csv',
+    ],
+    [
+      'execute_code',
+      { result: null, files: [{ artifactId: 'id', filename: 'a.csv' }] },
+      '作成したファイル\na.csv',
+    ],
+    ['create_artifact', { artifactId: 'id', filename: 'メモ.txt' }, '「メモ.txt」を保存しました'],
+    [
+      'read_artifact',
+      { artifact: { filename: 'a.txt' }, content: { status: 'text', text: '中身' } },
+      'a.txt\n\n中身',
+    ],
+    ['list_artifacts', [{ artifactId: 'id', filename: 'a.txt' }], 'a.txt'],
+    ['list_artifacts', [], 'ファイルはありません'],
+    ['delete_artifact', { deleted: true }, 'ファイルを削除しました'],
+    ['memory_list', { memories: [{ id: 'id', kind: 'fact', content: '甘党' }] }, '事実 · 甘党'],
+    ['memory_search', '- [instruction] 敬語で話す', '指示 · 敬語で話す'],
+    ['memory_search', 'No matching memory.', '一致する記憶はありません'],
+    ['memory_job_status', { status: 'settled', outcome: 'persisted' }, '記憶を保存しました'],
+    ['approval_status', { toolName: 'web_search', state: 'denied' }, 'ウェブ検索 · 拒否'],
+    ['get_usage', { inputTokens: 1200, outputTokens: 30 }, '入力 1,200 トークン\n出力 30 トークン'],
+    ['runtime_info', { commit: 'abc', configVersion: 4 }, '設定はバージョン 4 で動作中です'],
+  ])('shows %s in words', (name, output, expected) => {
+    expect(completed(name, {}, output).result).toBe(expected)
+  })
+
+  test('keeps output it cannot read', () => {
+    expect(completed('web_search', {}, 'First page').result).toBe('First page')
+  })
+
+  test('hides internal identifiers in the arguments', () => {
+    expect(completed('read_artifact', { artifactId: 'id' }, { content: {} }).args).toEqual({})
+  })
+
+  test.each([
+    ['web_search', 'search_rate_limited', '検索サービスが混み合っています'],
+    ['web_fetch', 'fetch_failed', 'ページを開けませんでした'],
+    ['web_search', 'web_failed', '検索できませんでした'],
+  ])('reports a failed %s as an error (%s)', (name, error, words) => {
+    const view = toolView(
+      { name, args: {} },
+      { state: 'done', result: JSON.stringify({ error }), durationMs: 1 },
+      false,
+      agents,
+    )
+    if (view.state !== 'error') throw new Error('Expected a failure')
+    expect(view.error).toContain(words)
+  })
+})
+
+test('lists only the files a tool call saved', () => {
+  const file = { artifactId: agentId, filename: 'a.csv', size: 1 }
+  const made = [{ artifactId: agentId, filename: 'a.csv' }]
+  const output = JSON.stringify({ result: 1, files: [file, file, { ...file, artifactId: '../x' }] })
+  expect(createdFiles('create_artifact', {}, JSON.stringify(file))).toEqual(made)
+  expect(createdFiles('execute_code', { files: [] }, output)).toEqual(made)
+  expect(createdFiles('execute_code', {}, output)).toEqual([])
+  expect(createdFiles('list_artifacts', {}, JSON.stringify([file]))).toEqual([])
+  expect(createdFiles('execute_code', { files: [] }, 'code_disabled')).toEqual([])
+})
+
+test.each([
+  [
+    'create_artifact',
+    '<harness>\n[error] file_does_not_open: "申請書.docx" is not a Word document.\n</harness>',
+    '作成したファイルが正しく開けない状態だったため、保存しませんでした。',
+  ],
+  [
+    'execute_code',
+    'TypeError: 合計 is not iterable',
+    'コードにエラーがあり、最後まで実行できませんでした。',
+  ],
+  [
+    'execute_code',
+    'code_build_failed\nExpected "]" but found "}"',
+    'コードにエラーがあり、最後まで実行できませんでした。',
+  ],
+])('words a failed %s without its internal text', (name, result, error) => {
+  const view = toolView(
+    { name, args: {} },
+    { state: 'error', result, startedAt: 0, durationMs: 1 },
+    false,
+    [],
+  )
+  expect(view).toMatchObject({ state: 'error', error })
+})

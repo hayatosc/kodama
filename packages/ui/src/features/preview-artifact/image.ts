@@ -1,3 +1,6 @@
+const SVG = 'image/svg+xml'
+const SAVED_EDGE = 2048
+
 function source(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
@@ -11,10 +14,7 @@ function source(blob: Blob) {
 }
 
 function sizedSvg(bytes: Uint8Array, edge: number) {
-  const root = new DOMParser().parseFromString(
-    new TextDecoder().decode(bytes),
-    'image/svg+xml',
-  ).documentElement
+  const root = new DOMParser().parseFromString(new TextDecoder().decode(bytes), SVG).documentElement
   if (!(root instanceof SVGSVGElement)) return
   const relative = (axis: 'width' | 'height') => {
     const value = root.getAttribute(axis)?.trim()
@@ -29,25 +29,39 @@ function sizedSvg(bytes: Uint8Array, edge: number) {
     root.setAttribute(axis, String(size))
     root.style.setProperty(axis, `${size}px`, 'important')
   }
-  return new Blob([new XMLSerializer().serializeToString(root)], { type: 'image/svg+xml' })
+  return new Blob([new XMLSerializer().serializeToString(root)], { type: SVG })
 }
 
 export async function displayImage(bytes: Uint8Array, type: string, thumbnail = false) {
   const edge = thumbnail ? 768 : 4096
-  const sized = type === 'image/svg+xml' ? sizedSvg(bytes, edge) : undefined
+  const sized = type === SVG ? sizedSvg(bytes, edge) : undefined
   const blob = sized ?? new Blob([new Uint8Array(bytes)], { type })
-  if (!thumbnail && type !== 'image/svg+xml') return blob
+  if (!thumbnail && type !== SVG) return blob
+  return png(blob, (longest) => Math.min(1, edge / longest))
+}
+
+export async function svgAsPng(bytes: Uint8Array) {
+  const svg = sizedSvg(bytes, SAVED_EDGE) ?? new Blob([new Uint8Array(bytes)], { type: SVG })
+  const blob = await png(svg, (longest) => SAVED_EDGE / longest, 'white')
+  return new Uint8Array(await blob.arrayBuffer())
+}
+
+async function png(blob: Blob, scaleFor: (longest: number) => number, background?: string) {
   const image = new Image()
   image.src = await source(blob)
   await image.decode()
   const { naturalWidth: width, naturalHeight: height } = image
   if (!width || !height) throw new Error('Empty image')
-  const scale = Math.min(1, edge / Math.max(width, height))
+  const scale = scaleFor(Math.max(width, height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(width * scale))
   canvas.height = Math.max(1, Math.round(height * scale))
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Image rendering unavailable')
+  if (background) {
+    context.fillStyle = background
+    context.fillRect(0, 0, canvas.width, canvas.height)
+  }
   context.drawImage(image, 0, 0, canvas.width, canvas.height)
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Image encoding failed'))))

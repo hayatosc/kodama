@@ -44,7 +44,7 @@
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-      <AlertDialog.Action variant="destructive" onclick={onconfirm}>
+      <AlertDialog.Action variant="destructive" onclick={() => onconfirm()}>
         {confirmLabel}
       </AlertDialog.Action>
     </AlertDialog.Footer>

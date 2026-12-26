@@ -43,7 +43,7 @@ export async function report<T>(
     toastFailure(titles, failure)
     return undefined
   }
-  toast(titles.done, { variant: 'success', duration: 4000 })
+  toast(titles.done, { variant: 'success' })
   return result
 }
 
@@ -58,7 +58,7 @@ export async function reportConfigWrite(
       toast(`${stored}が、エージェントに反映できませんでした`, { variant: 'destructive' })
     else if (apply.state === 'pending' && apply.appliedVersion < version)
       toast(`${stored}。エージェントへの反映待ちです`)
-    else toast(stored, { variant: 'success', duration: 4000 })
+    else toast(stored, { variant: 'success' })
     return 'done'
   } catch (failure) {
     return toastFailure(
@@ -74,7 +74,7 @@ export function reportRegistration(receipt: CredentialMetadata, activeTitle: str
   if (receipt.status === 'revoked')
     toast('以前に登録しましたが、すでに置き換えられたか失効しています')
   else if (receipt.status === 'needs_reauth') toast('登録済みですが、再ログインが必要です')
-  else toast(activeTitle, { variant: 'success', duration: 4000 })
+  else toast(activeTitle, { variant: 'success' })
 }
 
 export function reportCredentialChanged(): void {

@@ -14,8 +14,9 @@
   const accordion = getAccordionState()
 
   const disclosure = cn(
-    'details-content:overflow-clip details-content:contain-layout details-content:allow-keywords not-open:details-content:h-0',
-    'motion-safe:details-content:transition-[block-size,content-visibility] motion-safe:details-content:transition-discrete motion-safe:details-content:duration-200 motion-safe:details-content:ease-in-out',
+    'details-content:overflow-x-visible details-content:overflow-y-clip details-content:contain-layout details-content:allow-keywords not-open:details-content:h-0 open:details-content:[overflow-clip-margin:0.375rem]',
+    'motion-safe:not-open:details-content:transition-[block-size,content-visibility] motion-safe:open:details-content:transition-[block-size]',
+    'motion-safe:details-content:transition-discrete motion-safe:details-content:duration-200 motion-safe:details-content:ease-in-out',
   )
 </script>
 
@@ -24,7 +25,7 @@
   bind:open
   name={accordion?.name}
   data-slot="accordion-item"
-  class={cn('group/accordion border-b', disclosure, className)}
+  class={cn('border-b', disclosure, className)}
   {...restProps}
 >
   {@render children?.()}

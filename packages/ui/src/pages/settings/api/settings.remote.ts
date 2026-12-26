@@ -1,8 +1,7 @@
 import { dev } from '$app/env'
 import { command, getRequestEvent, query } from '$app/server'
-import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
-import { isServiceRefusal } from '#shared/api/failure.js'
+import { HISTORY_PAGE } from '#features/manage-agent/model/agent.js'
 import {
   McpAssignResultSchema,
   McpAttachResultSchema,
@@ -24,13 +23,13 @@ import {
   type McpServerSummary,
 } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
+import { attempt } from '#shared/server/attempt.server.js'
 import {
   ensureMcpBrowserNonce,
   readMcpBrowserNonce,
   requireSameOrigin,
 } from '#shared/server/mcp-oauth.server.js'
 import { summarizeMcpServer, syncMcpServerToAgents } from '#shared/server/mcp-sync.server.js'
-import { HISTORY_PAGE } from '../model/admin.js'
 import {
   CallbackInput,
   ConfigComment,
@@ -54,18 +53,6 @@ const ServerBinding = {
 const CredentialId = v.pipe(v.string(), v.uuid())
 const Version = v.pipe(v.number(), v.integer(), v.minValue(1))
 const RequestId = v.pipe(v.string(), v.uuid())
-
-function messageOf(failure: unknown): string {
-  return failure instanceof Error ? failure.message : String(failure)
-}
-
-async function attempt<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call()
-  } catch (failure) {
-    error(isServiceRefusal(failure) ? 400 : 502, messageOf(failure))
-  }
-}
 
 export const configHistoryPage = query(
   v.object({ agentId: AgentId, before: v.pipe(v.number(), v.integer(), v.minValue(2)) }),
@@ -265,7 +252,7 @@ export const mcpCatalog = query(() =>
         } catch {
           return [
             server.serverId,
-            { authStatus: 'unconnected' as const, activeToolCount: 0, totalToolCount: 0 },
+            { authStatus: 'unknown' as const, activeToolCount: 0, totalToolCount: 0 },
           ] as const
         }
       }),

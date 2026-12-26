@@ -1,57 +1,91 @@
+<script module lang="ts">
+  const FIRST_ITEMS = 30
+  const BACKFILL_ITEMS = 10
+
+  export type EarlierMessages = {
+    live: AgentLive
+    loading: boolean
+    error?: unknown
+    onretry: () => void
+    onmore?: (() => void) | undefined
+  }
+</script>
+
 <script lang="ts">
   import CalendarClock from '@lucide/svelte/icons/calendar-clock'
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
+  import Download from '@lucide/svelte/icons/download'
   import Inbox from '@lucide/svelte/icons/inbox'
   import Paperclip from '@lucide/svelte/icons/paperclip'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import Square from '@lucide/svelte/icons/square'
-  import { validate } from 'uuid'
+  import { flushSync } from 'svelte'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import {
     loadStreamdown,
     Message,
     ProseTree,
     ToolCall,
+    ToolRun,
+    UserText,
     type PeerSender,
   } from '#entities/message/index.js'
-  import { ArtifactDialog, type LoadArtifact } from '#features/preview-artifact/index.js'
-  import { ApprovalRequest, ChoiceRequest } from '#features/resolve-tool-call/index.js'
+  import {
+    ArtifactDialog,
+    type LoadArtifact,
+    type PreviewOffice,
+  } from '#features/preview-artifact/index.js'
+  import {
+    ApprovalRequest,
+    bulkApprovable,
+    bulkDecision,
+    ChoiceRequest,
+  } from '#features/resolve-tool-call/index.js'
+  import { formatFailureCause, formatFailureReason } from '#shared/api/failure.js'
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
-  import {
-    formatToolDisplayName,
-    mcpFailureWords,
-    type McpToolDisplayMap,
-  } from '#shared/lib/mcp.js'
-  import { Button } from '#shared/ui/button/index.js'
+  import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
+  import { reconciled } from '#shared/lib/reconciled.svelte.js'
+  import { cn } from '#shared/lib/utils.js'
+  import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
+  import { resolveTarget } from '../model/agent-reference.js'
+  import { createdFiles, type ToolFile } from '../model/builtin-result.js'
+  import { foldToolRuns, toolRunView } from '../model/tool-runs.js'
+  import { toolView } from '../model/tool-view.js'
   import {
+    approvalEntryKey,
     approvalSlots,
     type ApprovalDecision,
     assistantReplyKeys,
-    contactOutcome,
-    contactRecipient,
     replyAnnouncement,
-    stoppedInput,
-    toolResultText,
-    transcriptItems,
+    resultObject,
+    unansweredInput,
+    untoldFailure,
+    withoutSupersededAttempts,
+    transcriptView,
+    withEarlier,
+    COMPACTING_WORDS,
     workingCue,
     type AgentLive,
     type TurnItem,
   } from '../model/transcript.js'
+  import FileLink from './FileLink.svelte'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import type { OpeningTranscript } from '../model/opening.js'
   import type { AttachmentRef } from '@kodama/agents/events'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let {
-    live,
+    live: current,
     settled = true,
     prose: parsed = {},
+    earlier,
     agents,
     agentId = '',
     loadArtifact,
+    previewOffice,
     approvals = [],
     decisions = [],
     mcpTools,
@@ -59,13 +93,18 @@
     readOnly = false,
     onresolve,
     onretry,
+    onopenagent,
+    starters = [],
+    onstart,
   }: {
     live: AgentLive
     settled?: boolean
     prose?: OpeningTranscript['prose'] | undefined
+    earlier?: EarlierMessages | undefined
     agents: readonly SidebarAgent[]
     agentId?: string
     loadArtifact?: LoadArtifact
+    previewOffice?: PreviewOffice
     approvals?: readonly DeferredCallView[]
     decisions?: readonly ApprovalDecision[]
     mcpTools?: McpToolDisplayMap
@@ -78,15 +117,171 @@
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
     onretry?: (text: string, attachments?: AttachmentRef[]) => void
+    onopenagent?: (agentId: string) => void
+    starters?: readonly string[]
+    onstart?: (text: string) => void
   } = $props()
+
+  const id = $props.id()
+  const live = $derived(withEarlier(current, earlier?.live))
+  let resolvingAll = $state(false)
+  const bulk = $derived(bulkApprovable(approvals))
+
+  async function resolveAll(decision: 'approve' | 'deny'): Promise<void> {
+    if (resolvingAll || readOnly) return
+    resolvingAll = true
+    const target = agentId
+    try {
+      for (const call of bulk) {
+        if (agentId !== target) return
+        await onresolve?.(bulkDecision(call, decision))
+      }
+    } finally {
+      resolvingAll = false
+    }
+  }
+
+  function createdAgent(item: Extract<TurnItem, { kind: 'tool' }>): SidebarAgent | undefined {
+    if (item.name !== 'create_agent' || !onopenagent) return undefined
+    const progress = live.tools[item.key]
+    if (progress?.state !== 'done') return undefined
+    const created = resultObject(progress.result)?.agentId
+    return agents.find((agent) => agent.agentId === created)
+  }
+
+  type ToolItem = Extract<TurnItem, { kind: 'tool' }>
+  type ToolInputs = [
+    progress: AgentLive['tools'][string] | undefined,
+    running: boolean,
+    agents: readonly SidebarAgent[],
+  ]
+  type ToolRow = {
+    view: ReturnType<typeof toolView>
+    files: ReturnType<typeof createdFiles>
+  }
+  const rows = new WeakMap<ToolItem, ToolRow & { inputs: ToolInputs }>()
+
+  function rowOf(item: ToolItem, progress: ToolInputs[0]): ToolRow {
+    const settled = progress?.state === 'done' || progress?.state === 'error'
+    const inputs: ToolInputs = [progress, !settled && live.running, agents]
+    const known = rows.get(item)
+    if (known && inputs.every((input, index) => input === known.inputs[index])) return known
+    const row = {
+      inputs,
+      view: toolView(item, ...inputs),
+      files:
+        progress?.state === 'done' && !progress.artifacts?.length
+          ? createdFiles(item.name, item.args, progress.result)
+          : [],
+    }
+    rows.set(item, row)
+    return row
+  }
+
+  function isQuiet(item: ToolItem): boolean {
+    const progress = live.tools[item.key]
+    return (
+      !approvalRows.slots.has(item.key) &&
+      !progress?.artifacts?.length &&
+      rowOf(item, progress).files.length === 0 &&
+      !createdAgent(item)
+    )
+  }
+
+  function runView(items: readonly TurnItem[]) {
+    return toolRunView(
+      items.flatMap((item) =>
+        item.kind === 'tool'
+          ? [
+              {
+                name: formatToolDisplayName(item.name, mcpTools),
+                view: rowOf(item, live.tools[item.key]).view,
+              },
+            ]
+          : [],
+      ),
+    )
+  }
 
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
   const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
-  const stopped = $derived(awaitingEcho ? undefined : stoppedInput(live))
+  const unanswered = $derived(awaitingEcho ? undefined : unansweredInput(live))
+  const untold = $derived(awaitingEcho ? undefined : untoldFailure(live))
+  const stopped = $derived(
+    live.outcome?.status === 'unanswered' && live.outcome.reason === 'aborted',
+  )
   const cue = $derived(workingCue(live, awaitingEcho))
-  const items = $derived(transcriptItems(live))
-  const replyMark = $derived(live.loaded ? assistantReplyKeys(items) : '')
+  const items = $derived(transcriptView(live).items)
+  const shown = $derived(
+    withoutSupersededAttempts(items.filter((item) => !approvalRows.hidden.has(item.key))),
+  )
+  const excess = $derived(Math.max(0, shown.length - FIRST_ITEMS))
+  const prepended = $derived(earlier?.live.items.length ?? 0)
+  const backlog = reconciled(
+    () => (live.loaded ? { excess, prepended } : undefined),
+    (next, kept: { count: number; prepended: number } | undefined) => ({
+      count: Math.min(
+        kept ? kept.count + Math.max(0, next.prepended - kept.prepended) : Infinity,
+        next.excess,
+      ),
+      prepended: next.prepended,
+    }),
+  )
+  const older = $derived(Math.min(backlog.current?.count ?? Infinity, excess))
+  const entries = $derived(foldToolRuns(shown.slice(older), isQuiet))
+  let root: HTMLDivElement | undefined
+  let expandedAgent = $state<string>()
+  const showsMore = $derived(
+    older === 0 ? earlier?.onmore !== undefined : expandedAgent === agentId,
+  )
+
+  function showMore(): void {
+    expandedAgent = agentId
+    earlier?.onmore?.()
+  }
+
+  function readingAnchor(scroller: Element): Element | undefined {
+    const { top, bottom } = scroller.getBoundingClientRect()
+    const entries = [...(root?.querySelectorAll('[data-entry-key]') ?? [])]
+    const starts = (entry: Element) => entry.getBoundingClientRect().top
+    return (
+      entries.find((entry) => starts(entry) >= top && starts(entry) < bottom) ??
+      entries.findLast((entry) => starts(entry) < top) ??
+      root?.lastElementChild ??
+      undefined
+    )
+  }
+
+  function holdPosition(change: () => void): void {
+    const scroller = root?.closest('[role="region"]')
+    const anchor = scroller && readingAnchor(scroller)
+    const top = anchor?.getBoundingClientRect().top ?? 0
+    change()
+    flushSync()
+    if (anchor && scroller) scroller.scrollTop += anchor.getBoundingClientRect().top - top
+  }
+
+  function renderOlder(count: number): void {
+    holdPosition(() => {
+      backlog.current = { count: Math.max(0, older - count), prepended }
+    })
+  }
+
+  export function renderAll(): void {
+    if (older > 0) renderOlder(Infinity)
+  }
+
+  const fresh = $derived(
+    live.loaded &&
+      !live.running &&
+      !readOnly &&
+      starters.length > 0 &&
+      items.every((item) => item.kind === 'assistant' && item.plain) &&
+      optimistic.length === 0 &&
+      approvalRows.remaining.length === 0,
+  )
+  const replyMark = $derived(live.loaded ? assistantReplyKeys(transcriptView(current).items) : '')
 
   const hasProse = $derived(
     live.draft?.some((block) => block?.type === 'text' && block.text) ||
@@ -100,13 +295,23 @@
   )
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
+  let formattingFailures = $state(0)
 
   async function loadFormatting(): Promise<void> {
     if (loadingFormatting) return
     loadingFormatting = true
     try {
-      Streamdown = await loadStreamdown()
+      const component = await loadStreamdown()
+      const scroller = root?.closest('[role="region"]')
+      const atLatest =
+        !scroller || scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1
+      const apply = () => {
+        Streamdown = component
+      }
+      if (atLatest) apply()
+      else holdPosition(apply)
     } catch {
+      formattingFailures++
       Streamdown = 'failed'
     } finally {
       loadingFormatting = false
@@ -117,6 +322,23 @@
     () => Streamdown === undefined && (hasProse || !live.loaded),
     (needed) => {
       if (needed) void loadFormatting()
+    },
+  )
+
+  const formatted = $derived(
+    !hasProse || typeof Streamdown === 'function' || Streamdown === 'failed',
+  )
+  watch(
+    () => (live.loaded ? { count: older, formatted } : undefined),
+    (next) => {
+      if (!next) return
+      if (next.count === 0 || !next.formatted) return
+      if (typeof requestIdleCallback === 'function') {
+        const idle = requestIdleCallback(() => renderOlder(BACKFILL_ITEMS), { timeout: 500 })
+        return () => cancelIdleCallback(idle)
+      }
+      const timer = setTimeout(() => renderOlder(BACKFILL_ITEMS), 50)
+      return () => clearTimeout(timer)
     },
   )
 
@@ -163,38 +385,6 @@
     }
   }
 
-  function resolveAgent(ref: string | undefined): SidebarAgent | undefined {
-    if (!ref) return undefined
-    const exact = agents.find((agent) => agent.agentId === ref)
-    if (exact) return exact
-    if (/^[0-9a-f-]{4,}$/i.test(ref)) {
-      const lower = ref.toLowerCase()
-      const matches = agents.filter((agent) => agent.agentId.toLowerCase().startsWith(lower))
-      if (matches.length === 1) return matches[0]
-    }
-    return undefined
-  }
-
-  function summaryOf(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
-    const target = 'target' in item.args ? item.args['target'] : undefined
-    if (item.name === 'contact_agent' && typeof target === 'string') {
-      const recipient = contactRecipient(result)
-      const row = resolveAgent(recipient) ?? resolveAgent(target)
-      const label =
-        row?.displayName ??
-        (recipient && !validate(recipient)
-          ? recipient
-          : !validate(target)
-            ? target
-            : '不明なエージェント')
-      return [label, contactOutcome(result)].filter(Boolean).join(' · ')
-    }
-    const line = result.trim().split('\n', 1)[0] ?? ''
-    const limit = 40
-    const characters = Array.from(line.slice(0, limit * 2))
-    return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : line
-  }
-
   const clock = (at: number) => {
     const date = new Date(at)
     return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
@@ -208,30 +398,63 @@
   }
 </script>
 
-{#snippet userContent(item: { text: string; attachments?: { filename: string }[] })}
-  {item.text}{#each item.attachments ?? [] as file (file)}
-    <span class="flex items-center gap-1.5 text-sm">
-      <Paperclip class="size-4 shrink-0" aria-hidden="true" />{file.filename}
-    </span>
+{#snippet userContent(item: {
+  text: string
+  attachments?: { artifactId?: string; filename: string }[]
+})}
+  <UserText text={item.text} />{#each item.attachments ?? [] as file (file)}
+    {#if file.artifactId && agentId}
+      <FileLink
+        {agentId}
+        file={{ artifactId: file.artifactId, filename: file.filename }}
+        class="flex items-center gap-1.5 text-sm underline-offset-4 hover:underline pointer-coarse:min-h-11"
+      >
+        <Paperclip class="size-4 shrink-0" aria-hidden="true" />{file.filename}
+      </FileLink>
+    {:else}
+      <span class="flex items-center gap-1.5 text-sm">
+        <Paperclip class="size-4 shrink-0" aria-hidden="true" />{file.filename}
+      </span>
+    {/if}
+  {/each}
+{/snippet}
+
+{#snippet downloads(files: readonly ToolFile[])}
+  {#each agentId ? files : [] as file (file.artifactId)}
+    <FileLink
+      {agentId}
+      {file}
+      class={cn(
+        buttonVariants({ variant: 'secondary', size: 'sm' }),
+        'max-w-full gap-1.5 self-start sm:max-w-message',
+      )}
+    >
+      <Download class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+      <span class="truncate">{file.filename}</span>
+    </FileLink>
   {/each}
 {/snippet}
 
 {#snippet request(call: DeferredCallView)}
-  {#if call.prompt}
-    <Message role="assistant"><p class="whitespace-pre-wrap">{call.prompt.question}</p></Message>
-    {#key call.approvalId}
-      <ChoiceRequest prompt={call.prompt} approvalId={call.approvalId} {readOnly} {onresolve} />
-    {/key}
-  {:else}
-    <ApprovalRequest
-      {call}
-      toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
-      {readOnly}
-      onresolve={(decision, options) =>
-        onresolve?.({ approvalId: call.approvalId, decision, ...options })
-      }
-    />
-  {/if}
+  <div data-entry-key={approvalEntryKey(call)} class="flex min-w-0 flex-col gap-3 rounded-xl">
+    {#if call.prompt}
+      <Message role="assistant"><p class="whitespace-pre-wrap">{call.prompt.question}</p></Message>
+      {#key call.approvalId}
+        <ChoiceRequest prompt={call.prompt} approvalId={call.approvalId} {readOnly} {onresolve} />
+      {/key}
+    {:else}
+      <ApprovalRequest
+        {call}
+        {mcpTools}
+        toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
+        recipientName={resolveTarget(agents, call.targetAgentId)?.displayName}
+        {readOnly}
+        onresolve={(decision, options) => {
+          return onresolve?.({ approvalId: call.approvalId, decision, ...options })
+        }}
+      />
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet prose(content: string, streaming = false, key?: string)}
@@ -247,136 +470,191 @@
   {/if}
 {/snippet}
 
+{#snippet failure(detail: string)}
+  <Callout.Root variant="destructive" class="max-w-message">
+    <CircleAlert aria-hidden="true" />
+    <Callout.Title>応答できませんでした</Callout.Title>
+    <Callout.Description>{formatFailureReason(detail)}</Callout.Description>
+  </Callout.Root>
+{/snippet}
+
+{#snippet entry(item: (typeof shown)[number])}
+  {#if item.kind === 'user'}
+    <Message role="user" entryKey={item.key}>{@render userContent(item)}</Message>
+  {:else if item.kind === 'peer'}
+    <Message role="peer" entryKey={item.key} from={senderOf(item)}>
+      {@render prose(item.text, false, item.key)}
+    </Message>
+  {:else if item.kind === 'scheduled'}
+    <p
+      data-entry-key={item.key}
+      class="flex items-center justify-center gap-1.5 rounded-lg text-xs text-muted-foreground"
+    >
+      <CalendarClock class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+      予約で起動 ·
+      <time datetime={new Date(item.nominalAt).toISOString()}>{clock(item.nominalAt)}</time>
+    </p>
+  {:else if item.kind === 'event'}
+    {#if item.source !== 'approval'}
+      <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+        <Inbox class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+        {SOURCE_WORDS[item.source] ?? '外部サービス'} から {item.count} 件
+      </p>
+    {/if}
+  {:else if item.kind === 'thinking'}
+    <Message role="thinking" typing={cue === 'typing' && item.key === live.items.at(-1)?.key}>
+      {lastLine(item.text)}
+    </Message>
+  {:else if item.kind === 'assistant'}
+    <Message role="assistant" entryKey={item.key}>
+      {#if item.plain}
+        <p class="whitespace-pre-wrap">{item.text}</p>
+      {:else}
+        {@render prose(item.text, false, item.key)}
+      {/if}
+    </Message>
+    {@render downloads(item.files ?? [])}
+  {:else if item.kind === 'attempt-error' && live.retrying && item.key === live.items.at(-1)?.key}
+    {const cause = $derived(formatFailureCause(item.detail))}
+    <Callout.Root role="status" variant="neutral" class="max-w-message">
+      <RotateCcw aria-hidden="true" />
+      <Callout.Title>自動でやり直しています</Callout.Title>
+      {#if cause}<Callout.Description>{cause}</Callout.Description>{/if}
+    </Callout.Root>
+  {:else if item.kind === 'failed'}
+    {@render failure(item.detail)}
+  {:else if item.kind === 'attempt-error'}
+    <Callout.Root variant="neutral" class="max-w-message">
+      <CircleAlert aria-hidden="true" />
+      <Callout.Title>モデルの呼び出しでエラーが発生しました</Callout.Title>
+      {#if item.detail}
+        <Callout.Description>
+          {formatFailureReason(item.detail)}
+        </Callout.Description>
+      {/if}
+    </Callout.Root>
+  {:else}
+    {const progress = $derived(live.tools[item.key])}
+    {const toolName = $derived(formatToolDisplayName(item.name, mcpTools))}
+    {const slot = $derived(approvalRows.slots.get(item.key))}
+    {#if typeof slot === 'string'}
+      {const report = $derived(approvalRows.reports.get(item.key))}
+      {#if report}
+        <Message role="assistant"><p class="whitespace-pre-wrap">{report}</p></Message>
+      {/if}
+      <p role="status" class="text-sm text-muted-foreground">
+        {report ? slot : `${toolName} · ${slot}`}
+      </p>
+    {:else if slot}
+      {@render request(slot)}
+    {:else}
+      {const row = $derived(rowOf(item, progress))}
+      {const cards = $derived(agentId && loadArtifact ? (progress?.artifacts ?? []) : [])}
+      {#if item.name !== 'create_artifact' || cards.length === 0}
+        <ToolCall class="w-full max-w-message" name={toolName} {...row.view} />
+      {/if}
+      {#if loadArtifact}
+        {#each cards as file (file.artifactId)}
+          <ArtifactDialog {file} {agentId} load={loadArtifact} {previewOffice} />
+        {/each}
+      {/if}
+      {@render downloads(row.files)}
+      {const created = $derived(createdAgent(item))}
+      {#if created}
+        <Button
+          size="sm"
+          variant="secondary"
+          class="max-w-full gap-0 self-start"
+          onclick={() => onopenagent?.(created.agentId)}
+        >
+          <span class="truncate">{created.displayName}</span>
+          <span class="shrink-0">と話す</span>
+        </Button>
+      {/if}
+    {/if}
+  {/if}
+{/snippet}
+
 <div
+  bind:this={root}
   data-slot="transcript"
-  data-rendered={live.loaded}
   data-loaded={live.loaded && settled}
-  class="flex flex-col gap-3"
+  class={cn(
+    formatted && older > 0 && '[overflow-anchor:none]',
+    'flex flex-col gap-3 **:data-entry-key:scroll-my-1 **:data-entry-key:focus:ring-2 **:data-entry-key:focus:ring-ring **:data-entry-key:focus:ring-offset-2 **:data-entry-key:focus:ring-offset-background',
+  )}
 >
   {#if !live.loaded}
-    <div role="status" class="visible flex flex-col gap-3">
+    <div role="status" class="relative flex max-h-[34dvh] flex-col gap-3">
       <span class="sr-only">会話を読み込んでいます</span>
       <Skeleton class="ms-auto h-10 w-2/5 rounded-3xl" />
       <Skeleton class="h-16 w-3/5 max-w-message rounded-2xl" />
       <Skeleton class="ms-auto h-10 w-1/3 rounded-3xl" />
     </div>
   {/if}
-  {#each items.filter((item) => !approvalRows.hidden.has(item.key)) as item (item.key)}
-    {#if item.kind === 'user'}
-      <Message role="user">{@render userContent(item)}</Message>
-    {:else if item.kind === 'peer'}
-      <Message role="peer" from={senderOf(item)}>
-        {@render prose(item.text, false, item.key)}
-      </Message>
-    {:else if item.kind === 'scheduled'}
-      <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-        <CalendarClock class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-        予約で起動 ·
-        <time datetime={new Date(item.nominalAt).toISOString()}>{clock(item.nominalAt)}</time>
+  {#if older === 0 && earlier?.error}
+    <div role="alert" class="flex flex-col items-center gap-2 text-center text-sm">
+      <p class="text-muted-foreground">
+        以前の会話を読み込めませんでした。{formatFailureReason(earlier.error)}
       </p>
-    {:else if item.kind === 'event'}
-      {#if item.source !== 'approval'}
-        <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-          <Inbox class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-          {SOURCE_WORDS[item.source] ?? item.source} から {item.count} 件
-        </p>
-      {/if}
-    {:else if item.kind === 'thinking'}
-      <Message role="thinking" typing={cue === 'typing' && item.key === live.items.at(-1)?.key}>
-        {lastLine(item.text)}
-      </Message>
-    {:else if item.kind === 'assistant'}
-      <Message role="assistant">
-        {#if item.plain}
-          <p class="whitespace-pre-wrap">{item.text}</p>
-        {:else}
-          {@render prose(item.text, false, item.key)}
-        {/if}
-      </Message>
-    {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
-      <Callout.Root
-        variant={item.kind === 'failed' ? 'destructive' : 'neutral'}
-        class="max-w-message"
-      >
-        <CircleAlert aria-hidden="true" />
-        <Callout.Title>
-          {item.kind === 'failed'
-            ? '応答できませんでした'
-            : 'モデルの呼び出しでエラーが発生しました'}
-        </Callout.Title>
-        {#if item.detail}
-          <Callout.Description class="mono-xs line-clamp-3 break-all" title={item.detail}>
-            {item.detail}
-          </Callout.Description>
-        {/if}
-      </Callout.Root>
+      <Button variant="secondary" size="sm" disabled={earlier.loading} onclick={earlier.onretry}>
+        再読み込み
+      </Button>
+    </div>
+  {:else if showsMore}
+    <Button
+      variant="ghost"
+      size="sm"
+      class="self-center"
+      disabled={older > 0 || earlier?.loading}
+      onclick={showMore}
+    >
+      さらに以前の会話を表示
+    </Button>
+  {/if}
+  {#each entries as item (item.key)}
+    {#if item.kind === 'run'}
+      <ToolRun class="w-full max-w-message" {...runView(item.items)}>
+        {#each item.items as step (step.key)}{@render entry(step)}{/each}
+      </ToolRun>
     {:else}
-      {const progress = $derived(live.tools[item.key])}
-      {const toolName = $derived(formatToolDisplayName(item.name, mcpTools))}
-      {const slot = $derived(approvalRows.slots.get(item.key))}
-      {#if typeof slot === 'string'}
-        {const report = $derived(approvalRows.reports.get(item.key))}
-        {#if report}
-          <Message role="assistant"><p class="whitespace-pre-wrap">{report}</p></Message>
-        {/if}
-        <p role="status" class="text-sm text-muted-foreground">
-          {report ? slot : `${toolName} · ${slot}`}
-        </p>
-      {:else if slot}
-        {@render request(slot)}
-      {:else if progress?.state === 'done'}
-        {#if progress.artifacts?.length && loadArtifact}
-          {#each progress.artifacts as file (file.artifactId)}
-            <ArtifactDialog {file} {agentId} load={loadArtifact} />
-          {/each}
-        {:else}
-          {const result = $derived(toolResultText(item.name, progress.result))}
-          <ToolCall
-            class="w-full max-w-message"
-            name={toolName}
-            summary={summaryOf(item, item.name === 'contact_agent' ? progress.result : result)}
-            state="done"
-            durationMs={progress.durationMs}
-            args={item.args}
-            {result}
-          />
-        {/if}
-      {:else if !progress || progress.state === 'error' || !live.running}
-        <ToolCall
-          class="w-full max-w-message"
-          name={toolName}
-          summary={summaryOf(item, '')}
-          state="error"
-          durationMs={progress?.durationMs ?? 0}
-          args={item.args}
-          error={progress?.result ? mcpFailureWords(progress.result) : '結果がありません'}
-        />
-      {:else}
-        <ToolCall
-          class="w-full max-w-message"
-          name={toolName}
-          summary={summaryOf(item, '')}
-          state={progress.state}
-          startedAt={progress.startedAt}
-          durationMs={progress.durationMs}
-          args={item.args}
-        />
-      {/if}
+      {@render entry(item)}
     {/if}
   {/each}
-  {#if stopped !== undefined}
+  {#if fresh}
+    <section aria-labelledby={`${id}-starters`} class="flex flex-col items-start gap-2 pb-2">
+      <h2 id={`${id}-starters`} class="text-sm text-muted-foreground">
+        たとえば、こんなことから始められます
+      </h2>
+      {#each starters as text (text)}
+        <Button
+          variant="secondary"
+          class="h-auto min-h-9 max-w-full rounded-2xl py-2 text-start font-normal whitespace-normal pointer-coarse:h-auto pointer-coarse:min-h-11"
+          onclick={() => onstart?.(text)}
+        >
+          {text}
+        </Button>
+      {/each}
+    </section>
+  {/if}
+  {#if untold !== undefined}
+    {@render failure(untold)}
+  {/if}
+  {#if unanswered !== undefined}
     <div class="flex flex-wrap items-center gap-2">
-      <p role="status" class="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <Square class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
-        応答を停止しました
-      </p>
+      {#if stopped}
+        <p role="status" class="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <Square class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+          応答を停止しました
+        </p>
+      {/if}
       {#if onretry && !failedEcho}
         <Button
           type="button"
           size="sm"
           variant="secondary"
           disabled={readOnly}
-          onclick={() => onretry(stopped.text, stopped.attachments)}
+          onclick={() => onretry(unanswered.text, unanswered.attachments)}
         >
           <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
           再試行
@@ -387,6 +665,29 @@
   {#each approvalRows.remaining as call (call.approvalId)}
     {@render request(call)}
   {/each}
+  {#if bulk.length && !readOnly}
+    <div
+      role="group"
+      aria-label="承認待ちの一括操作"
+      class="flex w-full max-w-message flex-wrap items-center justify-end gap-2 rounded-xl border bg-card p-3"
+    >
+      <p class="me-auto text-sm">
+        承認待ちが{bulk.length}件あります
+        <span class="block text-xs text-muted-foreground">どれも今回だけ許可します。</span>
+      </p>
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={resolvingAll}
+        onclick={() => void resolveAll('deny')}
+      >
+        すべて拒否
+      </Button>
+      <Button size="sm" disabled={resolvingAll} onclick={() => void resolveAll('approve')}>
+        {resolvingAll ? '反映しています…' : 'すべて承認'}
+      </Button>
+    </div>
+  {/if}
   {#each live.draft ?? [] as block, index (index)}
     {#if block?.type === 'thinking' && block.text}
       <Message role="thinking" typing>{lastLine(block.text)}</Message>
@@ -404,7 +705,9 @@
   {/each}
   {#if cue === 'pill'}
     <div role="status">
-      <Message role="thinking" typing>考えています</Message>
+      <Message role="thinking" typing>
+        {live.compacting === undefined ? '考えています' : COMPACTING_WORDS}
+      </Message>
     </div>
   {/if}
   {#if Streamdown === 'failed' && hasPlainProse}
@@ -412,8 +715,12 @@
       <CircleAlert aria-hidden="true" />
       <Callout.Title>書式を読み込めないため、返信をテキストで表示しています</Callout.Title>
       <div class="col-start-2 mt-2">
-        <Button size="sm" variant="secondary" onclick={() => (Streamdown = undefined)}>
-          書式を再読み込み
+        <Button
+          size="sm"
+          variant="secondary"
+          onclick={() => (formattingFailures > 1 ? location.reload() : (Streamdown = undefined))}
+        >
+          {formattingFailures > 1 ? 'ページを読み直す' : '書式を再読み込み'}
         </Button>
       </div>
     </Callout.Root>

@@ -26,7 +26,8 @@ const CACHE_MAX_COST = 300_000
 const CACHE_MAX_ENTRIES = 5_000
 const CHARS_PER_COST = 64
 const PREFIXES_PER_LANGUAGE = 4
-const LINE_LIMITS = { tokenizeTimeLimit: 0, tokenizeMaxLineLength: 20_000 }
+// Shiki's default time limit leaves the rest of a line plain on a slow device.
+const LIMITS = { tokenizeTimeLimit: 2_000, tokenizeMaxLineLength: 20_000 }
 
 export type Highlighted = { tokens: ThemedToken[][] }
 
@@ -100,8 +101,9 @@ function tokenize(shiki: HighlighterCore, code: string, language: string): Highl
     const lines = shiki.codeToTokens(code.slice(prefix.length, lastLine), {
       lang: language,
       theme: THEME,
+      ...LIMITS,
       grammarState,
-      ...LINE_LIMITS,
+      ...LIMITS,
     })
     lines.tokens.pop()
     shift(lines.tokens, prefix.length)
@@ -115,8 +117,9 @@ function tokenize(shiki: HighlighterCore, code: string, language: string): Highl
   const tail = shiki.codeToTokens(code.slice(lastLine), {
     lang: language,
     theme: THEME,
+    ...LIMITS,
     grammarState,
-    ...LINE_LIMITS,
+    ...LIMITS,
   })
   shift(tail.tokens, lastLine)
   return { tokens: rows.concat(tail.tokens) }

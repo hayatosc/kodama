@@ -1,3 +1,4 @@
+import { localTime } from '../../lib/timezone.ts'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -6,6 +7,7 @@ import { COMPACT_AFTER_TURN_7, FILLER, headOf, mockModel, say } from '../../test
 import { withHarness } from '../../testing/harness.ts'
 import { busyForNewSessionError } from '../inbox.service.ts'
 import { dispatchSchedules, mutateSchedule, rearmScheduling } from './scheduling.service.ts'
+import { executionLimit } from './schedule-spec.ts'
 import { recordNotification } from '../notifications.service.ts'
 import { EXTENSION_RETENTION_MS } from '../../contracts.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
@@ -18,7 +20,6 @@ import {
   insertReservation,
   claimOccurrence,
   getReservation,
-  MAX_SCHEDULE_EXECUTIONS,
   settleOccurrence,
   updateReservation,
   rekeyOccurrence,
@@ -102,11 +103,12 @@ it('stops a recurring reservation at its durable lifetime limit even after edits
   const task = await due(id, true)
   await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
     const db = await openLocalDb(state.storage)
-    for (let i = 0; i < MAX_SCHEDULE_EXECUTIONS; i++) {
+    const limit = executionLimit(task.rule)
+    for (let i = 0; i < limit; i++) {
       const row = getReservation(db, task.id)
       if (!row?.nextDue) throw new Error('Missing next occurrence')
       const occurrence = claimOccurrence(db, row, row.nextDue, row.nextDue + 60_000, Date.now())
-      if (i === MAX_SCHEDULE_EXECUTIONS - 1) {
+      if (i === limit - 1) {
         expect(() =>
           updateReservation(db, task.id, { action: 'resume', nextDue: Date.now() + 60_000 }),
         ).toThrow('schedule_execution_limit')
@@ -116,6 +118,11 @@ it('stops a recurring reservation at its durable lifetime limit even after edits
     }
     expect(getReservation(db, task.id)).toMatchObject({ state: 'completed', nextDue: null })
   })
+  expect(
+    (await exports.default.notifications(id)).notifications.filter(
+      ({ source }) => source === 'schedule',
+    ),
+  ).toMatchObject([{ summary: 'Schedule reached its execution limit.', details: 'Updated' }])
 })
 
 async function wake(id: string) {
@@ -248,7 +255,11 @@ describe('agent-managed reservations', () => {
         )
       }
     })
-    const { tasks } = await rows(id)
+    const { tasks: stored } = await rows(id)
+    const tasks = stored.map((task) => ({
+      ...task,
+      nextRun: localTime(task.nextDue ?? 0, 'UTC'),
+    }))
     expect(tasks).toHaveLength(2)
     const cursor = tasks[0]?.taskId
     expect(JSON.parse(await invokeTool(id, 'list_scheduled_tasks', {}))).toEqual({
@@ -1446,6 +1457,24 @@ describe('scheduledTasks', () => {
     })
     expect(await exports.default.scheduledTasks(id, { state: 'open' })).toEqual(page)
     expect((await exports.default.scheduledTasks(id, { state: 'paused' })).tasks).toEqual([])
+  })
+
+  it('lets the operator pause, resume and cancel a reservation', async () => {
+    const id = await enabled()
+    const { id: taskId } = await due(id, true)
+    const manage = (operation: 'pause' | 'resume' | 'cancel') =>
+      exports.default.manageScheduledTask(id, { taskId, operation })
+    const states = async () => (await exports.default.scheduledTasks(id)).tasks.map((t) => t.state)
+    expect(await manage('pause')).toEqual({ status: 'updated' })
+    expect(await states()).toEqual(['paused'])
+    expect(await manage('resume')).toEqual({ status: 'updated' })
+    expect(await states()).toEqual(['active'])
+    expect(await manage('cancel')).toEqual({ status: 'cancelled' })
+    expect(await states()).toEqual(['cancelled'])
+    expect(await manage('resume')).toEqual({ status: 'cancelled' })
+    expect(
+      await exports.default.manageScheduledTask(id, { taskId: 'missing', operation: 'cancel' }),
+    ).toEqual({ status: 'not_found' })
   })
 
   it('rejects an invalid cursor before reaching the agent', async () => {

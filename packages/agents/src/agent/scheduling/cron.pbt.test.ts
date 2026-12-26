@@ -75,7 +75,9 @@ const expression = gen
         hours: hour.expected,
         days: values(1, 31, 1, (value) => value),
         months: month.expected,
+        lastDay: false,
         weekdays: weekday.expected,
+        monthWeekdays: [],
       },
     }),
   )

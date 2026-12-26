@@ -4,12 +4,11 @@
   import { page } from '$app/state'
   import { tick, untrack } from 'svelte'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
-  import { activityOf } from '#entities/activity/index.js'
   import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import { reportRename } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatFailureReason, isRefused } from '#shared/api/failure.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
   import {
@@ -19,17 +18,25 @@
   } from '#shared/config/settings-route.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
+  import { held } from '#shared/lib/held.svelte.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
   import { createWorkspaceReads, type InitialReads } from '../api/initial-reads.js'
   import {
     agentDetails,
-    agentVersions,
+    agentHistory,
+    agentMemories,
+    agentState,
     createFirstAgent,
+    forgetMemory,
+    manageReservation,
     downloadArtifact,
+    previewOffice,
     readNotifications,
+    reviseMemory,
     resolveApproval,
     saveSettings,
   } from '../api/workspace.remote.js'
+  import { workActivity } from '../model/activity.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
   import {
     isSavable,
@@ -50,15 +57,22 @@
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
-  import { emptyLive, memoryTranscript } from '../model/transcript.js'
+  import {
+    emptyLive,
+    memoryTranscript,
+    replayed,
+    withEarlier,
+    type AgentLive,
+  } from '../model/transcript.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
   import WorkspaceStatusCallouts from './WorkspaceStatusCallouts.svelte'
-  import type { AgentTool } from '#widgets/profile-panel/index.js'
+  import type { AgentTool, MemoryRevision, ReservationMove } from '#widgets/profile-panel/index.js'
   import type {
     AgentCatalog,
     AgentSummary,
+    MemoryView,
     ResolveDeferredCallRequest,
   } from '@kodama/agents/protocol'
 
@@ -73,7 +87,16 @@
   } = $props()
 
   const REGISTRY_REFRESH_MS = 30_000
+  const MEMORY_REFRESH_MS = 5_000
+  const MAX_MEMORY_PAGES = 40
+  const MAX_HISTORY_PAGES = 40
+  const TRANSITION_REFRESH_MS = 2_000
   const SAVE_DELAY_MS = 600
+  const STARTERS = [
+    'できることを教えて',
+    '最近の気になるニュースを調べて、要点を3つにまとめて',
+    '毎朝9時に、今日やることを確認して',
+  ]
 
   const reads = untrack(() => createWorkspaceReads(initial))
   const { registry, unread, catalog: tools, missingProviders: firstAgent } = reads
@@ -90,8 +113,10 @@
 
   const known = $derived(registry.current)
   const summaries = $derived(known?.agents ?? [])
-  const mainAgentId = $derived(mainAgentOf(summaries))
-  const rows = $derived(sidebarRows(summaries, unread.current ?? {}, mainAgentId))
+  const mainAgentId = $derived(mainAgentOf(summaries, known?.mainAgentId))
+  const rows = $derived(
+    sidebarRows(summaries, unread.current?.unread ?? {}, mainAgentId, unread.current?.waiting),
+  )
   const routeAgentFound = $derived(
     routeAgentId !== undefined && rows.some((row) => row.agentId === routeAgentId),
   )
@@ -143,10 +168,67 @@
   )
   const operations = $derived(readable ? reads.operations(readable) : undefined)
   const operationsNow = $derived(operations?.current)
+  let viewingMemory = $state(false)
+  let memoryRange = $state({ agentId: '', pages: 1 })
+  const memoryPages = $derived(memoryRange.agentId === readable ? memoryRange.pages : 1)
+  const memory = $derived(
+    readable && viewingMemory
+      ? agentMemories({ agentId: readable, pages: memoryPages })
+      : undefined,
+  )
+  const loadedMemory = held<
+    { agentId: string; page: { memories: MemoryView[]; moreMemories: boolean } } | undefined
+  >(
+    () => (readable && memory?.current ? { agentId: readable, page: memory.current } : undefined),
+    undefined,
+  )
+  const memoryPage = $derived(
+    loadedMemory.current?.agentId === readable ? loadedMemory.current?.page : undefined,
+  )
+
+  async function revise(agentId: string, revision: MemoryRevision): Promise<boolean> {
+    let saved = false
+    try {
+      saved = await reviseMemory({ agentId, ...revision })
+      toast(saved ? '記憶を直しました' : 'この記憶はもうありません', {
+        variant: saved ? 'success' : 'destructive',
+        duration: 4000,
+      })
+    } catch (failure) {
+      toast(isRefused(failure) ? '記憶を直せませんでした' : '記憶を直せたか分かりません', {
+        description: formatFailureReason(failure),
+        variant: 'destructive',
+      })
+    }
+    if (memory && readable === agentId) await readAgain(memory)
+    return saved
+  }
+
+  async function forget(agentId: string, memoryId: string): Promise<void> {
+    try {
+      await forgetMemory({ agentId, memoryId })
+      toast('記憶を削除しました', { variant: 'success' })
+    } catch (failure) {
+      toast(isRefused(failure) ? '記憶を削除できませんでした' : '記憶を削除できたか分かりません', {
+        description: formatFailureReason(failure),
+        variant: 'destructive',
+      })
+    }
+    if (memory && readable === agentId) await readAgain(memory)
+  }
+
+  useInterval(
+    () => {
+      if (memory && !document.hidden && !memory.loading) void readAgain(memory)
+    },
+    () => (memory && memoryPages === 1 ? MEMORY_REFRESH_MS : null),
+  )
+
   const reports = $derived(
     selected?.kind === 'dedicated' && isReadable(selected.status) ? reads.reports : undefined,
   )
   const reportHistory = $derived(memoryTranscript(reports?.current, Boolean(reports?.error)))
+  let reading = $state<string>()
   let shownAgentId = untrack(() => currentAgentId)
   watch(
     () => currentAgentId,
@@ -164,8 +246,11 @@
   watch(
     () => {
       const agentId = readable
-      if (!agentId) return undefined
-      return (unread.current?.[agentId] ?? 0) > 0 ? agentId : undefined
+      if (!agentId || agentId !== reading || parseSettingsHash(page.url.hash)) return undefined
+      const unseen =
+        (unread.current?.unread[agentId] ?? 0) > 0 ||
+        operationsNow?.notifications.some((notice) => notice.readAt === null)
+      return unseen ? agentId : undefined
     },
     (agentId) => {
       if (!agentId || ackInFlight.has(agentId)) return
@@ -179,12 +264,23 @@
   const streamKey = $derived(streamKeyOf(summaries))
   const stream = createAgentEventStream(
     () => streamKey,
-    (agentId, event) => live.dispatch(agentId, event),
+    (agentId, event) => {
+      live.dispatch(agentId, event)
+      if (agentId !== readable || !operations) return
+      if (
+        event.type === 'tool_execution_end' &&
+        ['task_write', 'schedule_task', 'update_scheduled_task', 'cancel_scheduled_task'].includes(
+          event.toolName,
+        )
+      )
+        void readAgain(operations)
+    },
   )
   const live = createLiveWorkspace(
     () => rows,
     Date.now,
     (agentId) => {
+      void refreshRegistry()
       if (agentId !== currentAgentId) return
       void detailReads.refresh(agentId)
       if (approvals) void readAgain(approvals)
@@ -207,6 +303,46 @@
   const details = $derived(currentAgentId ? reads.details(currentAgentId) : undefined)
   const agentsNow = $derived(live.agents)
   const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
+  const since = $derived(readable ? live.live(readable).since : undefined)
+  let historyRange = $state({ agentId: '', pages: 1 })
+  const historyPages = $derived(historyRange.agentId === readable ? historyRange.pages : 1)
+  const history = $derived(
+    readable && since !== undefined
+      ? agentHistory({ agentId: readable, before: since, pages: historyPages })
+      : undefined,
+  )
+  const loadedHistory = held<
+    { agentId: string; since: number; live: AgentLive; more: boolean } | undefined
+  >(
+    () =>
+      readable && since !== undefined && history?.current
+        ? {
+            agentId: readable,
+            since,
+            live: replayed(history.current.entries),
+            more: history.current.more,
+          }
+        : undefined,
+    undefined,
+  )
+  const earlier = $derived.by(() => {
+    const read = history
+    if (!read) return undefined
+    const kept = loadedHistory.current
+    const page = kept?.agentId === readable && kept?.since === since ? kept : undefined
+    return {
+      live: page?.live ?? emptyLive(),
+      loading: read.loading,
+      error: read.error,
+      onretry: () => void readAgain(read),
+      onmore:
+        page?.more && historyPages < MAX_HISTORY_PAGES
+          ? () => {
+              historyRange = { agentId: readable ?? '', pages: historyPages + 1 }
+            }
+          : undefined,
+    }
+  })
   const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
   const refusal = $derived(sendRefusal(selected))
 
@@ -257,8 +393,28 @@
     () => REGISTRY_REFRESH_MS,
   )
 
+  const changing = $derived(
+    summaries.filter((agent) => agent.status === 'provisioning' || agent.status === 'pausing'),
+  )
+  async function checkTransitions(): Promise<void> {
+    const settled = await Promise.all(
+      changing.map(async ({ agentId, status }) => {
+        const state = agentState(agentId)
+        await readAgain(state)
+        return state.current !== undefined && state.current.status !== status
+      }),
+    )
+    if (settled.includes(true)) void registryReads.refresh()
+  }
+  useInterval(
+    () => {
+      if (!document.hidden) void checkTransitions()
+    },
+    () => (changing.length > 0 ? TRANSITION_REFRESH_MS : null),
+  )
+
   const applies = createApplyGate(async (agentId) => {
-    const versions = agentVersions(agentId)
+    const versions = agentState(agentId)
     await versions.refresh()
     return await versions
   })
@@ -356,17 +512,28 @@
     if (!mainAgentId) void seedReads.refresh()
   }
 
+  let transcript = $state<Transcript>()
   let creatingFirst = $state(false)
 
-  async function createFirst(): Promise<void> {
+  export function firstAgentReady(): boolean {
+    return Boolean(registry.current && !mainAgentId && firstAgent.current?.length === 0)
+  }
+
+  export async function createFirst(): Promise<void> {
+    if (creatingFirst) return
     creatingFirst = true
     try {
       await createFirstAgent()
     } catch (error) {
-      toast('エージェントを作成できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toast(
+        isRefused(error)
+          ? 'エージェントを作成できませんでした'
+          : 'エージェントを作成できたか分かりません',
+        {
+          description: formatFailureReason(error),
+          variant: 'destructive',
+        },
+      )
       void seedReads.refresh()
     } finally {
       creatingFirst = false
@@ -469,13 +636,38 @@
       const shown = editor.base.version
       const settled = await editor.settle()
       if (settled !== 'saved') return settled
-      return applies.applied(agentId, shown)
+      return applies.applied(
+        agentId,
+        shown,
+        summaries.find((agent) => agent.agentId === agentId),
+      )
     },
     onStale: (agentId) => {
       reloads.reload(agentId)
       void catalogReads.refresh()
     },
+    onFailed: () => void refreshRegistry(),
   })
+
+  let starterPicks = $state(0)
+
+  function startWith(text: string): void {
+    composerState.setDraft(text)
+    starterPicks += 1
+  }
+
+  const attentionCount = $derived(
+    rows.filter((row) => row.awaitingReply || (row.unread ?? 0) > 0).length,
+  )
+  const title = $derived(
+    [
+      attentionCount > 0 && `(${attentionCount})`,
+      current && current.displayName !== 'Kodama' && `${current.displayName} ·`,
+      'Kodama',
+    ]
+      .filter(Boolean)
+      .join(' '),
+  )
 
   async function decide({
     approvalId,
@@ -504,8 +696,70 @@
         toast(result.state === 'approved' ? 'すでに承認されています' : 'すでに拒否されています')
     } catch (error) {
       if (page) void readAgain(page)
-      toast('承認・拒否を反映できませんでした', {
-        description: formatFailureReason(error),
+      void refreshRegistry()
+      toast(
+        isRefused(error)
+          ? '承認・拒否を反映できませんでした'
+          : '承認・拒否を反映できたか分かりません',
+        {
+          description: formatFailureReason(error),
+          variant: 'destructive',
+        },
+      )
+    }
+  }
+
+  const runningLabel = $derived(current?.latest)
+  const activity = $derived(
+    readable
+      ? workActivity({
+          live: withEarlier(live.live(readable), earlier?.live),
+          agents: summaries,
+          notifications: operations?.current?.notifications ?? [],
+          progress: operations?.current?.progress ?? [],
+          tasks: operations?.current?.tasks ?? [],
+          approvals: pendingApprovals,
+          decisions: approvals?.current?.decisions,
+          mcpTools: tools.current?.mcpTools,
+          runningLabel,
+        })
+      : [],
+  )
+
+  const RESERVATION_WORDS: Record<
+    ReservationMove,
+    { done: string; refused: string; unknown: string }
+  > = {
+    pause: {
+      done: '予約を停止しました',
+      refused: '予約を停止できませんでした',
+      unknown: '予約を停止できたか分かりません',
+    },
+    resume: {
+      done: '予約を再開しました',
+      refused: '予約を再開できませんでした',
+      unknown: '予約を再開できたか分かりません',
+    },
+    cancel: {
+      done: '予約を取り消しました',
+      refused: '予約を取り消せませんでした',
+      unknown: '予約を取り消せたか分かりません',
+    },
+  }
+
+  async function moveReservation(
+    agentId: string,
+    taskId: string,
+    operation: ReservationMove,
+  ): Promise<void> {
+    const words = RESERVATION_WORDS[operation]
+    try {
+      const { status } = await manageReservation({ agentId, taskId, operation })
+      if (status === 'updated' || status === 'cancelled') toast(words.done, { variant: 'success' })
+      else toast('この予約はすでに終わっています')
+    } catch (failure) {
+      toast(isRefused(failure) ? words.refused : words.unknown, {
+        description: formatFailureReason(failure),
         variant: 'destructive',
       })
     }
@@ -515,11 +769,12 @@
     agent: current
       ? {
           displayName: current.displayName,
-          ...(current.slug === undefined ? {} : { slug: current.slug }),
+          agentId: current.agentId,
           status: current.status,
           avatar: current.avatar,
         }
       : {
+          agentId: currentAgentId ?? '',
           displayName: '',
           status: 'live' as const,
           avatar: { ...DEDICATED_IDENTITY, pose: 'idle' as const },
@@ -535,18 +790,41 @@
     retryOperations: () => {
       if (operations) void readAgain(operations)
     },
-    moreMemories: operationsNow?.moreMemories ?? false,
+    onmemoryopen: () => {
+      viewingMemory = true
+      return () => {
+        viewingMemory = false
+      }
+    },
+    memoryState: memory?.error
+      ? ('error' as const)
+      : memoryPage
+        ? ('ready' as const)
+        : ('loading' as const),
+    retryMemory: () => {
+      if (memory) void readAgain(memory)
+    },
+    moreMemories: memoryPage?.moreMemories ?? false,
+    onmorememories:
+      memoryPages < MAX_MEMORY_PAGES
+        ? () => {
+            memoryRange = { agentId: readable ?? '', pages: memoryPages + 1 }
+          }
+        : undefined,
+    onrevise: readable ? (revision: MemoryRevision) => revise(readable, revision) : undefined,
+    onforget: readable ? (memoryId: string) => forget(readable, memoryId) : undefined,
     providers: tools.current && saved ? providerOptions(tools.current, saved.provider) : [],
     models: tools.current && draft ? modelOptions(tools.current, draft.provider, saved) : [],
-    activity: (operationsNow?.notifications ?? []).map((notification) =>
-      activityOf(notification, { agents: summaries, mcpTools: tools.current?.mcpTools }),
-    ),
-    memories: operationsNow?.memories ?? [],
+    activity,
+    memories: memoryPage?.memories ?? [],
     disabled: !editing || reloads.locked(currentAgentId),
     modelUnavailable: Boolean(tools.current && editing && !isSavable(tools.current, editing.draft)),
     saveConflict: editing?.conflict ?? false,
     retrySave: editing?.retryNeeded ? () => editing?.retry() : undefined,
     onresolveconflict: (keep: boolean) => editing?.resolve(keep),
+    onmanagetask: readable
+      ? (taskId: string, operation: ReservationMove) => moveReservation(readable, taskId, operation)
+      : undefined,
     onrename: currentAgentId
       ? (displayName: string) => reportRename(currentAgentId, { displayName }, agentChanged)
       : undefined,
@@ -559,9 +837,10 @@
     bind:attachments={() => composerState.attachments, composerState.setAttachments}
     agentName={current?.displayName ?? ''}
     running={running || composerState.uploading}
+    starting={composerState.starting}
     queue={composerState.queue}
     {mobile}
-    focusToken={currentAgentId ?? ''}
+    focusToken={currentAgentId ? `${currentAgentId}:${starterPicks}` : ''}
     unavailable={refusal}
     failed={composerState.failed}
     onretry={(requestId) => void composerState.retry(requestId)}
@@ -576,6 +855,10 @@
     oncancel={() => void composerState.cancel()}
   />
 {/snippet}
+
+<svelte:head>
+  <title>{title}</title>
+</svelte:head>
 
 <svelte:window onpagehide={composerState.caughtUp} />
 
@@ -640,17 +923,22 @@
     peek={running && composerState.draft.trim() !== ''}
     flights={live.flights}
     onland={live.land}
+    onseekhistory={() => transcript?.renderAll()}
+    onreading={(id) => (reading = id)}
     onsettings={(agentId) => void openSettings(agentId ? { section: 'agents', agentId } : {})}
     agentSummaries={summaries}
     onagentchanged={agentChanged}
   >
     {#if currentAgentId}
       <Transcript
+        bind:this={transcript}
         live={conversation}
         settled={received.loaded}
         prose={opening?.prose}
+        earlier={reports ? undefined : earlier}
         loadArtifact={downloadArtifact}
-        agents={agentsNow}
+        {previewOffice}
+        agents={rows}
         agentId={currentAgentId}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}
@@ -658,11 +946,12 @@
         mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
+        onopenagent={choose}
+        starters={!readable ? [] : readable === mainAgentId ? STARTERS : STARTERS.slice(0, 1)}
+        onstart={startWith}
         onretry={(text, files) => void composerState.send(text, 'steer', files)}
       />
-      {#if reports?.error}
-        <p role="alert">整理結果を読み込めませんでした。</p>
-      {:else if reports?.current?.length === 0}
+      {#if reports?.current && !reports.error && reportHistory.items.length === 0}
         <p class="text-sm text-muted-foreground">記憶を整理すると、ここに結果が表示されます。</p>
       {/if}
       {#if approvalPage?.nextCursor}
@@ -674,6 +963,10 @@
         disconnected={Boolean(stream.disconnected && readable && !stream.hasSnapshot(readable))}
         settingsError={Boolean(details?.error || tools.error)}
         approvalsError={approvals?.error}
+        reportsError={reports?.error}
+        onreloadreports={() => {
+          if (reports) void readAgain(reports)
+        }}
         onreloadsettings={() => {
           if (currentAgentId && details?.error) void detailReads.refresh(currentAgentId)
           if (tools.error) void catalogReads.refresh()

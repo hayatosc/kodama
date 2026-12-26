@@ -8,13 +8,21 @@
     new Date(2026, 10, day, hour, minute).toISOString()
 
   const items: ActivityItem[] = [
-    { id: 'run', at: at(25, 9, 0), source: 'run', summary: '朝のまとめを作成中', active: true },
+    {
+      id: 'run',
+      at: at(25, 9, 0),
+      source: 'run',
+      summary: '朝のまとめ',
+      detail: '会議のメモから決定事項を整理中',
+      status: 'in_progress',
+    },
     {
       id: 'n5',
       at: at(25, 8, 12),
       source: 'contact',
       outcome: 'succeeded',
-      summary: 'research から返信: 論文3件の要約',
+      summary: '調査係から返信が届きました',
+      detail: '関連する論文3件の要約',
       unread: true,
     },
     {
@@ -27,9 +35,10 @@
     {
       id: 'n3',
       at: at(25, 2, 40),
-      source: 'approval',
+      source: 'run',
       outcome: 'failed',
-      summary: 'execute_code の承認が期限切れ',
+      summary: '集計スクリプトの実行',
+      detail: '承認の期限が切れました',
     },
     { id: 'n2', at: at(24, 18, 5), source: 'outbox', outcome: 'succeeded', summary: '週報を送信' },
     {
@@ -51,7 +60,7 @@
       docs: {
         description: {
           component:
-            'What an agent did while nobody was watching, newest first: its notifications (`AgentService.notifications`) from requests to other agents, scheduled runs, tool approvals, the outbox, and MCP, plus the run in progress. Each row is a right-aligned time (09:00 today, 昨日, then 10/28), a node on a thin line (the source’s 16px icon, or a dot), and the summary, bold until it is read, then how it ended unless it succeeded. Work in progress has the running dot; a failure has the destructive dot and summary. The compact form, with a 44px time column, goes in the right pane.',
+            'Current work and pending decisions come first. Recent requests, replies, and scheduled work are grouped by local date. Select a linked item to return to the conversation.',
         },
       },
     },

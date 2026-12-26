@@ -7,7 +7,7 @@
     beginMcpOAuth,
     launchMcpAuthorization,
   } from '#testing/settings-remote.js'
-  import { mcpIds, useSettings } from '#testing/settings.js'
+  import { mcpIds, mcpServerDetails, useSettings } from '#testing/settings.js'
   import McpConnectPage from './McpConnectPage.svelte'
 
   const { Story } = defineMeta({
@@ -43,7 +43,7 @@
   }}
   play={async ({ canvas }) => {
     await canvas.findByRole('heading', { name: 'Linear' })
-    await expect(canvas.getByText('チャットからのツール取得リクエストに紐付きます')).toBeVisible()
+    await expect(canvas.getByText('チャットの依頼を再開します')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: '既存の認証情報で再開' }))
     await waitFor(() =>
       expect(attachMcpCredential).toHaveBeenCalledWith({
@@ -52,6 +52,53 @@
       }),
     )
     await canvas.findByText(/チャットから依頼されたツール一覧の取得も完了し/)
+    await expect(canvas.queryByRole('button', { name: '既存の認証情報で再開' })).toBeNull()
+  }}
+>
+  {@render connectScreen()}
+</Story>
+
+<Story
+  name="Choose a credential for a chat request"
+  asChild
+  beforeEach={() => {
+    const detail = mcpServerDetails[mcpIds.linearServer]
+    const credential = detail?.credentials[0]
+    if (!detail || !credential) throw new Error('Missing Linear credential fixture')
+    useSettings({
+      mcpDetails: {
+        [mcpIds.linearServer]: {
+          ...detail,
+          credentials: [
+            credential,
+            {
+              ...credential,
+              kind: 'mcp_bearer',
+              credentialId: '019abf00-0000-7000-8000-000000000099',
+            },
+          ],
+        },
+      },
+    })
+    attachMcpCredential.mockClear()
+  }}
+  parameters={{
+    kodamaPath: `/auth/mcp/connect?server=${mcpIds.linearServer}&request=${mcpIds.chatRequest}`,
+  }}
+  play={async ({ canvas }) => {
+    const resume = await canvas.findByRole('button', { name: '既存の認証情報で再開' })
+    await expect(resume).toBeDisabled()
+    await userEvent.selectOptions(
+      canvas.getByRole('combobox', { name: '使用する認証情報' }),
+      '019abf00-0000-7000-8000-000000000099',
+    )
+    await userEvent.click(resume)
+    await waitFor(() =>
+      expect(attachMcpCredential).toHaveBeenCalledWith({
+        requestId: mcpIds.chatRequest,
+        credentialId: '019abf00-0000-7000-8000-000000000099',
+      }),
+    )
   }}
 >
   {@render connectScreen()}
@@ -101,10 +148,46 @@
 </Story>
 
 <Story
+  name="Long connection details"
+  asChild
+  beforeEach={() => {
+    const detail = mcpServerDetails[mcpIds.linearServer]
+    if (!detail) throw new Error('Missing Linear server fixture')
+    useSettings({
+      mcpDetails: {
+        [mcpIds.linearServer]: {
+          ...detail,
+          credentials: [],
+          server: {
+            ...detail.server,
+            name: 'Integration'.repeat(8),
+            endpoint: `https://example.com/${'project/'.repeat(41)}mcp`,
+          },
+        },
+      },
+      mcpClientMetadata: null,
+    })
+  }}
+  parameters={{ kodamaPath: `/auth/mcp/connect?server=${mcpIds.linearServer}` }}
+  play={async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: '接続方法を選ぶ' }))
+    const dialog = await canvas.findByRole('dialog')
+    await expect(dialog.scrollWidth).toBe(dialog.clientWidth)
+    await expect(canvas.getByText('OAuth 接続は現在利用できません')).toBeVisible()
+  }}
+>
+  {@render connectScreen()}
+</Story>
+
+<Story
   name="Origin not configured"
   asChild
   beforeEach={() => useSettings({ mcpClientMetadata: null })}
   parameters={{ kodamaPath: `/auth/mcp/connect?server=${mcpIds.githubServer}` }}
+  play={async ({ canvas }) => {
+    await expect(await canvas.findByRole('button', { name: '接続方法を選ぶ' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'OAuth で接続' })).toBeNull()
+  }}
 >
   {@render connectScreen()}
 </Story>

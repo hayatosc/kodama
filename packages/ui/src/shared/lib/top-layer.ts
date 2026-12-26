@@ -1,25 +1,5 @@
-import { on } from 'svelte/events'
-
-let displayTransition: boolean | undefined
-
-function canTransitionDisplay(): boolean {
-  if (displayTransition !== undefined) return displayTransition
-  if (!CSS.supports('transition-behavior', 'allow-discrete')) {
-    displayTransition = false
-    return displayTransition
-  }
-  const probe = document.createElement('div')
-  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;'
-  document.body.append(probe)
-  const before = getComputedStyle(probe).display
-  probe.style.display = 'none'
-  displayTransition = before === 'block' && getComputedStyle(probe).display === 'block'
-  probe.remove()
-  return displayTransition
-}
-
 export function supportsTopLayerExit(): boolean {
-  return CSS.supports('overlay', 'auto') && canTransitionDisplay()
+  return CSS.supports('overlay', 'auto')
 }
 
 function stillRunning(animation: Animation): boolean {
@@ -45,36 +25,6 @@ export async function closeDialog(dialog: HTMLDialogElement): Promise<void> {
   dialog.close()
 }
 
-function outside(event: PointerEvent, dialog: HTMLDialogElement): boolean {
-  const box = dialog.getBoundingClientRect()
-  return (
-    event.clientX < box.left ||
-    event.clientX > box.right ||
-    event.clientY < box.top ||
-    event.clientY > box.bottom
-  )
-}
-
-export function closeOnBackdrop(
-  dialog: HTMLDialogElement,
-  close: () => void,
-): (() => void) | undefined {
-  if ('closedBy' in HTMLDialogElement.prototype) return undefined
-  let pressedOutside = false
-  const down = (event: PointerEvent): void => {
-    pressedOutside = outside(event, dialog)
-  }
-  const up = (event: PointerEvent): void => {
-    if (pressedOutside && outside(event, dialog)) close()
-  }
-  const stopDown = on(dialog, 'pointerdown', down)
-  const stopUp = on(dialog, 'pointerup', up)
-  return () => {
-    stopDown()
-    stopUp()
-  }
-}
-
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -95,36 +45,23 @@ export function containTab(element: HTMLElement, event: KeyboardEvent): void {
   }
 }
 
-type Placement = 'below-start' | 'below-center' | 'below-end' | 'above-center'
+function popoverLimits(popover: HTMLElement) {
+  const style = getComputedStyle(document.documentElement)
+  const spacing = (side: string) => (parseFloat(style.getPropertyValue(`--safe-${side}`)) || 0) + 8
+  return {
+    left: spacing('left'),
+    top: spacing('top'),
+    right: innerWidth - spacing('right') - popover.offsetWidth,
+    bottom: innerHeight - spacing('bottom') - popover.offsetHeight,
+  }
+}
 
-export function placeWithoutAnchor(
+export function placePopoverAt(
   popover: HTMLElement,
-  trigger: Element | null,
-  placement: Placement,
-  gap = 4,
+  x: number,
+  y: number,
+  limits = popoverLimits(popover),
 ): void {
-  if (CSS.supports('position-area', 'block-end') || !trigger) return
-  const anchor = trigger.getBoundingClientRect()
-  const box = popover.getBoundingClientRect()
-  const margin = 8
-  const below = anchor.bottom + gap
-  const above = anchor.top - gap - box.height
-  const fitsBelow = below + box.height <= innerHeight - margin
-  const fitsAbove = above >= margin
-  const top =
-    placement === 'above-center'
-      ? fitsAbove || !fitsBelow
-        ? above
-        : below
-      : fitsBelow || !fitsAbove
-        ? below
-        : above
-  const left =
-    placement === 'below-start'
-      ? anchor.left
-      : placement === 'below-end'
-        ? anchor.right - box.width
-        : anchor.left + (anchor.width - box.width) / 2
-  popover.style.left = `${Math.min(Math.max(left, margin), innerWidth - box.width - margin)}px`
-  popover.style.top = `${Math.min(Math.max(top, margin), innerHeight - box.height - margin)}px`
+  popover.style.left = `${Math.max(limits.left, Math.min(x, limits.right))}px`
+  popover.style.top = `${Math.max(limits.top, Math.min(y, limits.bottom))}px`
 }

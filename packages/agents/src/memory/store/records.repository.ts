@@ -1,8 +1,10 @@
 import { errorText } from '../../lib/errors.ts'
 import { parseEnum, prepareQuery } from '../../lib/reylo.ts'
+import { SEARCH_VERSION } from '../../lib/search-text.ts'
 import { RECORD_KINDS, RECORD_ORIGINS, agentScope, parseMemoryRecord, parseScope } from './db.ts'
 import type { MemoryDb, MemoryRecord, RecordKind, Scope } from './db.ts'
 import { queries } from './queries/index.ts'
+import { termStatements } from './statements.repository.ts'
 
 export async function findMemoryRecordById(
   db: MemoryDb,
@@ -117,6 +119,26 @@ export function insertMemoryRecordStatement(
   },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.insertMemoryRecord, params)
+}
+
+export function updateMemoryRecordContentStatements(
+  db: MemoryDb,
+  params: {
+    id: string
+    revision: number
+    content: string
+    nextRevision: number
+    updatedAt: number
+  },
+): D1PreparedStatement[] {
+  return [
+    prepareQuery(db, queries.updateMemoryRecordContent, {
+      ...params,
+      searchVersion: SEARCH_VERSION,
+    }),
+    prepareQuery(db, queries.deleteMemoryTermsByRecord, { recordId: params.id }),
+    ...termStatements(db, params.id, params.content),
+  ]
 }
 
 export function updateMemoryRecordImportanceStatement(

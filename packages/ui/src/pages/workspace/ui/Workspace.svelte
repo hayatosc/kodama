@@ -1,16 +1,15 @@
 <script lang="ts">
+  import { browser } from '$app/env'
   import ArrowDown from '@lucide/svelte/icons/arrow-down'
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
   import Info from '@lucide/svelte/icons/info'
   import Mail from '@lucide/svelte/icons/mail'
-  import X from '@lucide/svelte/icons/x'
   import { on } from 'svelte/events'
   import { createSubscriber, MediaQuery } from 'svelte/reactivity'
-  import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
+  import { AgentAvatar, AgentStatusLine } from '#entities/agent/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
-  import * as Drawer from '#shared/ui/drawer/index.js'
-  import { Sidebar, type SidebarAgent } from '#widgets/agent-sidebar/index.js'
+  import { Sidebar, type SidebarAgent, type SidebarView } from '#widgets/agent-sidebar/index.js'
   import { ProfilePanel } from '#widgets/profile-panel/index.js'
   import type { Flight } from '../model/live.svelte.js'
   import type { AgentSummary } from '@kodama/agents/protocol'
@@ -34,6 +33,8 @@
     peek = false,
     flights = [],
     onland,
+    onseekhistory,
+    onreading,
     onsettings,
     agentSummaries,
     onagentchanged,
@@ -47,7 +48,7 @@
     linkAgents?: boolean
     profile: Omit<
       ComponentProps<typeof ProfilePanel>,
-      'provider' | 'model' | 'tools' | 'sheet' | 'close' | 'tab' | 'now' | 'class'
+      'provider' | 'model' | 'tools' | 'presentation' | 'open' | 'onclose' | 'tab' | 'now' | 'class'
     >
     provider?: string
     model?: string
@@ -58,7 +59,9 @@
     children: Snippet
     peek?: boolean
     flights?: readonly Flight[]
+    onreading?: (agentId: string | undefined) => void
     onland?: (id: number) => void
+    onseekhistory?: () => void
     onsettings?: (agentId?: string) => void
     agentSummaries?: readonly AgentSummary[]
     onagentchanged?: (agentId: string) => Promise<void>
@@ -98,9 +101,26 @@
       agents.find((agent) => agent.kind === 'working'),
   )
 
+  const conversationId = $derived(current?.agentId)
+  const trackReading: Attachment<HTMLElement> = () => {
+    const id = conversationId
+    const update = () => onreading?.(document.hidden ? undefined : id)
+    update()
+    const dispose = on(document, 'visibilitychange', update)
+    return () => {
+      dispose()
+      onreading?.(undefined)
+    }
+  }
+
   let root: HTMLElement | undefined = $state()
+  let sidebarView = $state<SidebarView>({ top: 0, limits: {} })
+  let list: HTMLDivElement | undefined = $state()
   let scroller: HTMLElement | undefined
   let followingLatest = $state(true)
+  let resumeFollowing: (() => void) | undefined
+  let followIfAtLatest: (() => void) | undefined
+  let requestedMessage: HTMLElement | undefined
 
   function flight(item: Flight): Attachment<HTMLElement> {
     return (letter) => {
@@ -110,7 +130,7 @@
       const to = avatar(item.to)
       const box = root?.getBoundingClientRect()
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (!from || !to || !box || still) {
+      if (!from?.width || !to?.width || !box || still) {
         onland?.(item.id)
         return
       }
@@ -135,6 +155,8 @@
     }
   }
 
+  const INPUT_SCROLL_MS = 1000
+
   const followLatest: Attachment<HTMLElement> = (content) => {
     const viewport = content.parentElement
     if (!viewport) return
@@ -144,6 +166,8 @@
     let following = readBack <= 1
     followingLatest = following
     let followedTop = 0
+    let followedHeight = 0
+    let lastInput = -Infinity
     if (!following) viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight - readBack
     const publish = (value: boolean) => {
       following = value
@@ -153,30 +177,77 @@
       if (!following) return
       viewport.scrollTop = viewport.scrollHeight
       followedTop = viewport.scrollTop
+      followedHeight = viewport.scrollHeight
+    }
+    const settle = () => {
+      publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
+      updatePosition()
     }
     const onscroll = () => {
-      if (following && viewport.scrollTop === followedTop) return
-      publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
+      if (following && viewport.scrollTop >= followedTop) return
+      // Shrinking content makes the browser scroll on its own, which looks like reading back.
+      const resized = viewport.scrollHeight !== followedHeight
+      if (following && resized && performance.now() - lastInput > INPUT_SCROLL_MS) updatePosition()
+      else settle()
     }
     const observer = new ResizeObserver(updatePosition)
     observer.observe(content)
     observer.observe(viewport)
     const stopScroll = on(viewport, 'scroll', onscroll)
-    const giveUp = setTimeout(() => content.classList.remove('invisible'), 8000)
+    const noteInput = () => {
+      lastInput = performance.now()
+    }
+    const stopInput = (['wheel', 'touchmove', 'pointerdown', 'keydown'] as const).map((type) =>
+      on(viewport, type, noteInput, { passive: true }),
+    )
+    const resume = () => {
+      publish(true)
+      updatePosition()
+    }
+    resumeFollowing = resume
+    followIfAtLatest = settle
     updatePosition()
     return () => {
-      clearTimeout(giveUp)
       if (scroller === viewport) scroller = undefined
+      if (resumeFollowing === resume) resumeFollowing = undefined
+      if (followIfAtLatest === settle) followIfAtLatest = undefined
       stopScroll()
+      for (const stop of stopInput) stop()
       observer.disconnect()
     }
   }
 
-  function jumpToLatest(): void {
-    const viewport = scroller
-    if (!viewport) return
-    viewport.scrollTop = viewport.scrollHeight
-    followingLatest = true
+  function focusRequest(): void {
+    const request = requestedMessage
+    requestedMessage = undefined
+    if (!request || !scroller?.contains(request)) return
+    request.scrollIntoView({
+      block: request.offsetHeight > scroller.clientHeight ? 'start' : 'center',
+    })
+    followIfAtLatest?.()
+    request.tabIndex = -1
+    on(request, 'blur', () => request.removeAttribute('tabindex'), { once: true })
+    request.focus({ preventScroll: true })
+  }
+
+  function showRequest(key: string): void {
+    const find = () =>
+      scroller?.querySelector<HTMLElement>(`[data-entry-key="${CSS.escape(key)}"]`) ?? undefined
+    requestedMessage = find()
+    if (!requestedMessage) {
+      onseekhistory?.()
+      requestedMessage = find()
+    }
+    if (!requestedMessage) return
+    if (detailsOpen && !wide.current) detailsOpen = false
+    else focusRequest()
+  }
+
+  function rememberPane(event: FocusEvent): void {
+    const { target } = event
+    if (phone.current || !(target instanceof Element)) return
+    pane = list?.contains(target) ? 'list' : 'conversation'
+    if (wide.current) detailsOpen = target.closest('[data-slot="profile-panel"]') !== null
   }
 
   function choose(agentId: string): void {
@@ -188,21 +259,53 @@
 <div
   bind:this={root}
   data-slot="workspace"
-  class={cn('relative flex h-dvh overflow-hidden bg-background', className)}
+  onfocusin={rememberPane}
+  class={cn(
+    'relative flex h-dvh overflow-hidden bg-background safe-frame',
+    // The server does not know the reader's time zone.
+    !browser && '[&_[data-slot=activity-feed]_h4]:invisible **:[time]:invisible',
+    className,
+  )}
 >
-  {#if !phone.current}
-    {@render list('hidden shrink-0 lg:flex')}
-  {:else if pane === 'list'}
-    <main class="flex min-w-0 flex-1">{@render list('shrink-0')}</main>
+  {#if !phone.current || pane === 'list'}
+    <div
+      bind:this={list}
+      role={phone.current ? 'main' : undefined}
+      class={cn('flex min-w-0 flex-1 lg:flex-none', pane === 'conversation' && 'max-lg:hidden')}
+    >
+      <Sidebar
+        bind:view={sidebarView}
+        {agents}
+        {mainAgentId}
+        {account}
+        currentAgentId={current?.agentId}
+        {linkAgents}
+        onselect={choose}
+        {onsettings}
+        onclose={phone.current ? () => (pane = 'conversation') : undefined}
+        summaries={agentSummaries}
+        onchanged={onagentchanged}
+        mobile={phone.current}
+        {now}
+        class="shrink-0"
+      />
+    </div>
   {/if}
 
   {#if current && (!phone.current || pane === 'conversation')}
     <main
+      {@attach trackReading}
       aria-label={`${current.displayName} との会話`}
-      class="relative flex min-w-0 flex-1 flex-col"
+      class={cn('relative flex min-w-0 flex-1 flex-col', pane === 'list' && 'max-lg:hidden')}
     >
-      <header class="flex h-14 shrink-0 items-center gap-2 border-b px-2 lg:hidden">
-        <Button variant="ghost" size="icon" aria-label="戻る" onclick={() => (pane = 'list')}>
+      <header class="flex h-14 shrink-0 items-center gap-2 border-b px-2 lg:px-5 xl:hidden">
+        <Button
+          class="lg:hidden"
+          variant="ghost"
+          size="icon"
+          aria-label="戻る"
+          onclick={() => (pane = 'list')}
+        >
           <ChevronLeft aria-hidden="true" strokeWidth={1.75} />
         </Button>
         <span class="contents" data-agent-id={current.agentId}>
@@ -212,19 +315,22 @@
           <h1 class="truncate text-base/snug font-semibold">
             {current.displayName}
           </h1>
-          <p class="truncate text-xs text-muted-foreground">
-            <span class={statusTextVariants({ status: current.status }) || undefined}>
-              {STATUS_WORDS[current.status]}
-            </span>
-            {#if current.latest}· {current.latest}{/if}
+          <p class="min-w-0 text-xs">
+            <AgentStatusLine status={current.status} latest={current.latest} />
           </p>
         </div>
-        {@render detailsButton()}
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="詳細"
+          class="rounded-full"
+          aria-haspopup="dialog"
+          onclick={() => (detailsOpen = true)}
+        >
+          <Info aria-hidden="true" strokeWidth={1.75} />
+        </Button>
       </header>
-      <h1 data-slot="desktop-title" class="max-lg:hidden lg:sr-only">{current.displayName}</h1>
-      <div class="absolute inset-e-3 top-3 z-10 hidden lg:block xl:hidden">
-        {@render detailsButton()}
-      </div>
+      <h1 data-slot="desktop-title" class="max-xl:hidden xl:sr-only">{current.displayName}</h1>
 
       {#key current.agentId}
         <div class="relative min-h-0 flex-1">
@@ -233,10 +339,10 @@
             role="region"
             aria-label="会話履歴"
             tabindex="0"
-            class="flex h-full flex-col-reverse overflow-y-auto px-4 pt-4 pb-2 lg:px-10 lg:pt-12"
+            class="relative flex h-full scrollbar-thin flex-col-reverse overflow-y-auto overscroll-contain px-4 pt-4 pb-2 lg:px-10 xl:pt-12"
           >
             <div
-              class="invisible mx-auto flex min-h-full w-full max-w-conversation shrink-0 flex-col justify-end has-data-[rendered=true]:visible has-data-[slot=callout]:visible"
+              class="mx-auto flex min-h-full w-full max-w-conversation shrink-0 flex-col justify-end"
               {@attach followLatest}
             >
               {@render children()}
@@ -245,9 +351,10 @@
           {#if !followingLatest}
             <div class="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center">
               <Button
+                variant="secondary"
                 size="sm"
                 class="pointer-events-auto rounded-full shadow-lg"
-                onclick={jumpToLatest}
+                onclick={() => resumeFollowing?.()}
               >
                 <ArrowDown aria-hidden="true" />
                 最新へ
@@ -256,7 +363,10 @@
           {/if}
         </div>
       {/key}
-      <div class="shrink-0 px-3 pt-1 pb-safe lg:px-10 lg:pt-4">
+      <div
+        class="shrink-0 px-3 pt-1 pb-composer lg:px-10 lg:pt-4"
+        onsubmit={() => resumeFollowing?.()}
+      >
         <div class="relative mx-auto w-full max-w-composer">
           <span
             aria-hidden="true"
@@ -280,51 +390,19 @@
     </main>
   {/if}
 
-  {#if wide.current && !phone.current}
-    <ProfilePanel
-      {...profile}
-      bind:provider
-      bind:model
-      bind:tools
-      bind:tab
-      {now}
-      class="hidden shrink-0 xl:flex"
-    />
-  {:else}
-    <Drawer.Root bind:open={detailsOpen}>
-      <Drawer.Content
-        side={phone.current ? 'bottom' : 'right'}
-        aria-label={`${profile.agent.displayName} の詳細`}
-        showCloseButton={false}
-        class={cn(phone.current ? 'rounded-t-3xl px-4 pt-2 open:gap-2' : 'w-panel p-0')}
-      >
-        {#if phone.current}
-          <div class="mx-auto h-1 w-9 shrink-0 rounded-full bg-input" aria-hidden="true"></div>
-        {/if}
-        <ProfilePanel
-          {...profile}
-          bind:provider
-          bind:model
-          bind:tools
-          bind:tab
-          {now}
-          sheet={phone.current}
-          class={phone.current ? undefined : 'w-full border-s-0'}
-        >
-          {#snippet close()}
-            <Drawer.Close
-              variant={phone.current ? 'ghost' : 'secondary'}
-              size={phone.current ? 'icon' : 'icon-sm'}
-              class={phone.current ? undefined : 'rounded-full'}
-              aria-label="閉じる"
-            >
-              <X aria-hidden="true" strokeWidth={1.75} />
-            </Drawer.Close>
-          {/snippet}
-        </ProfilePanel>
-      </Drawer.Content>
-    </Drawer.Root>
-  {/if}
+  <ProfilePanel
+    {...profile}
+    onrequest={showRequest}
+    bind:provider
+    bind:model
+    bind:tools
+    bind:tab
+    bind:open={detailsOpen}
+    presentation={phone.current ? 'sheet' : wide.current ? 'inline' : 'drawer'}
+    onclose={focusRequest}
+    {now}
+    class={wide.current && !phone.current ? 'hidden shrink-0 xl:flex' : undefined}
+  />
   {#each flights as item (item.id)}
     <span
       aria-hidden="true"
@@ -335,33 +413,3 @@
     </span>
   {/each}
 </div>
-
-{#snippet list(paneClass: string)}
-  <Sidebar
-    {agents}
-    {mainAgentId}
-    {account}
-    currentAgentId={current?.agentId}
-    {linkAgents}
-    onselect={choose}
-    {onsettings}
-    onclose={phone.current ? () => (pane = 'conversation') : undefined}
-    summaries={agentSummaries}
-    onchanged={onagentchanged}
-    mobile={phone.current}
-    {now}
-    class={paneClass}
-  />
-{/snippet}
-
-{#snippet detailsButton()}
-  <Button
-    variant="ghost"
-    size="icon"
-    aria-label="詳細"
-    aria-haspopup="dialog"
-    onclick={() => (detailsOpen = true)}
-  >
-    <Info aria-hidden="true" strokeWidth={1.75} />
-  </Button>
-{/snippet}

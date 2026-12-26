@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { anchoredBase, topLayerFadeScale } from '#shared/lib/styles.js'
-  import { placeWithoutAnchor } from '#shared/lib/top-layer.js'
+  import { topLayerFadeScale } from '#shared/lib/styles.js'
   import { variants, type WithElementRef } from '#shared/lib/utils.js'
   import { getPopoverState } from './context.js'
   import type { Attachment } from 'svelte/attachments'
@@ -20,17 +19,12 @@
   const popover = getPopoverState()
 
   const popoverVariants = variants({
-    base: [
-      'min-w-56 rounded-xl border bg-popover p-1 shadow-lg',
-      anchoredBase,
-      'anchored:my-1 anchored:try-flip',
-      topLayerFadeScale,
-    ],
+    base: ['min-w-56 popover-surface p-1', 'inset-auto my-1 try-flip', topLayerFadeScale],
     variants: {
       align: {
-        start: 'anchored:origin-top-left anchored:position-area-below-start',
-        center: 'anchored:origin-top anchored:position-area-below',
-        end: 'anchored:origin-top-right anchored:position-area-below-end',
+        start: 'origin-top-left position-area-below-start',
+        center: 'origin-top position-area-below',
+        end: 'origin-top-right position-area-below-end',
       },
     },
     defaultVariants: {
@@ -56,7 +50,6 @@
       onToggleProp?.(event)
       return
     }
-    placeWithoutAnchor(event.currentTarget, popover.trigger, `below-${align}`)
     event.currentTarget.querySelector<HTMLElement>('[data-autofocus]')?.focus()
     onToggleProp?.(event)
   }

@@ -40,7 +40,7 @@
         しばらく待ってから再試行してください。改善しない場合は管理者に連絡してください。
       </Empty.Description>
       <Empty.Content>
-        <Button size="sm" variant="secondary" onclick={onretryregistry}>再試行</Button>
+        <Button size="sm" variant="secondary" onclick={() => onretryregistry()}>再試行</Button>
       </Empty.Content>
     </Empty.Root>
   </main>
@@ -64,13 +64,15 @@
       {/if}
       <Empty.Content>
         {#if seedError}
-          <Button size="sm" variant="secondary" onclick={onretryseed}>再試行</Button>
+          <Button size="sm" variant="secondary" onclick={() => onretryseed()}>再試行</Button>
         {:else if ready}
-          <Button size="sm" disabled={creatingFirst} onclick={oncreatefirst}>
+          <Button size="sm" disabled={creatingFirst} onclick={() => oncreatefirst()}>
             最初のエージェントを作成
           </Button>
         {:else if missingProviders}
-          <Button size="sm" variant="secondary" onclick={onopencredentials}>認証情報を登録</Button>
+          <Button size="sm" variant="secondary" onclick={() => onopencredentials()}>
+            認証情報を登録
+          </Button>
         {/if}
       </Empty.Content>
     </Empty.Root>
@@ -82,12 +84,18 @@
       <Empty.Title>エージェントが見つかりません</Empty.Title>
       <Empty.Description>指定されたエージェントは削除されたか、存在しません。</Empty.Description>
       <Empty.Content>
-        <Button size="sm" variant="secondary" onclick={onopenmain}>メインエージェントへ戻る</Button>
+        <Button size="sm" variant="secondary" onclick={() => onopenmain?.()}>
+          メインエージェントへ戻る
+        </Button>
       </Empty.Content>
     </Empty.Root>
   </main>
 {:else}
-  <div data-slot="workspace" class="flex h-dvh overflow-hidden bg-background" aria-busy="true">
+  <div
+    data-slot="workspace"
+    class="flex h-dvh overflow-hidden bg-background safe-frame"
+    aria-busy="true"
+  >
     <div data-slot="sidebar" class="hidden h-full w-sidebar shrink-0 bg-sidebar lg:block"></div>
     <main class="flex min-w-0 flex-1 flex-col">
       <header class="flex h-14 shrink-0 items-center border-b px-4 lg:hidden">
@@ -100,7 +108,7 @@
           <Skeleton class="h-16 w-3/5 max-w-message rounded-2xl" />
         </div>
       </div>
-      <div class="shrink-0 px-3 pt-1 pb-safe lg:px-10 lg:pt-4">
+      <div class="shrink-0 px-3 pt-1 pb-composer lg:px-10 lg:pt-4">
         <Skeleton class="mx-auto h-12 w-full max-w-composer rounded-3xl" />
       </div>
     </main>

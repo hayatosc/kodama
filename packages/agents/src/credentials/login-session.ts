@@ -22,9 +22,9 @@ import { isOAuthProvider } from './provider-catalog.ts'
 
 const LOGIN_TTL_MS = 15 * 60_000
 const SEAL_KIND = 'pi'
-const DEVICE_CHECK = 'device'
 const RADIUS_DEFAULT_GATEWAY = 'https://radius.pi.dev'
 export const LOGIN_OBJECT_PREFIX = 'login:'
+const DEVICE_POLL = 'device'
 
 interface LoginRuntime {
   env: AgentEnv
@@ -79,12 +79,19 @@ function loginCategory(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
   const named = /^credential_login: (\w+)$/.exec(message)?.[1]
   if (named) return named
+  if (message === 'credential_changed') return message
   if (/state mismatch/i.test(message)) return 'state_mismatch'
   if (/missing authorization code|missing code/i.test(message)) return 'missing_code'
+  if (/invalid github enterprise/i.test(message)) return 'invalid_domain'
+  if (/access_denied|\bdenied\b/i.test(message)) return 'authorization_rejected'
   if (/cancel/i.test(message)) return 'sign_in_again'
-  if (/timed out|timeout/i.test(message)) return 'expired'
+  if (/timed out|timeout|expired/i.test(message)) return 'expired'
   if (/HTTP 4\d\d|\bstatus[= ]4\d\d|\(4\d\d\)/.test(message)) return 'token_rejected'
   return 'invalid_token_response'
+}
+
+function loginError(category: string): Error {
+  return new Error(category === 'credential_changed' ? category : `credential_login: ${category}`)
 }
 
 function promptView(prompt: AuthPrompt): PromptView {
@@ -173,10 +180,11 @@ function sleep(ms: number): Promise<void> {
 export class LoginHost {
   #abort = new AbortController()
   #pending: PendingPrompt | undefined
-  #step = 0
+  #version = 0
   #keepalive: ReturnType<typeof setInterval> | undefined
   #expected: string | null = null
   #requestId = ''
+  #answering = false
   readonly #runtime: LoginRuntime
   #view: SessionView = {
     provider: '',
@@ -190,7 +198,7 @@ export class LoginHost {
   }
 
   async start(input: StartInput): Promise<SessionView> {
-    if (this.#requestId) return this.#wait(this.#step, 8_000)
+    if (this.#requestId) return this.#wait(this.#version, 8_000)
     this.#requestId = input.requestId
     this.#expected = input.expectedCredentialId
     this.#view = {
@@ -208,18 +216,24 @@ export class LoginHost {
   async submit(answer: string): Promise<SessionView> {
     if (!this.#requestId) throw new Error('credential_login: invalid_login')
     if (this.#view.credential) return this.#view
-    if (this.#view.error) throw new Error(`credential_login: ${this.#view.error}`)
-    const before = this.#step
-    const pending = this.#pending
-    const checking =
-      answer === DEVICE_CHECK || (answer === '' && this.#view.prompt?.type !== 'text')
-    if (pending && !checking) {
+    if (this.#view.error) throw loginError(this.#view.error)
+    if (answer === DEVICE_POLL) {
+      const view = await this.#wait(this.#version, 400)
+      if (view.error) throw loginError(view.error)
+      if (!view.credential && !view.prompt) throw new Error('credential_login: pending')
+      return view
+    }
+    if (this.#pending) {
+      const pending = this.#pending
       this.#pending = undefined
       this.#view = { ...this.#view, prompt: undefined }
+      this.#answering = true
       pending.resolve(answer)
     }
-    const view = await this.#wait(before, checking ? 400 : 20_000)
-    if (view.error) throw new Error(`credential_login: ${view.error}`)
+    if (this.#answering) await this.#wait(this.#version, 20_000)
+    const view = this.#view
+    if (view.error) throw loginError(view.error)
+    if (this.#answering) throw new Error('credential_login: in_progress')
     return view
   }
 
@@ -243,7 +257,7 @@ export class LoginHost {
       if (credential.type !== 'oauth') throw new Error('Invalid subscription credential')
       const saved = await this.#store(input, credential)
       this.#view = { ...this.#view, credential: saved, prompt: undefined }
-      this.#nextStep()
+      this.#bump()
     } catch (error) {
       if (!this.#view.credential) this.#fail(loginCategory(error))
     } finally {
@@ -269,10 +283,11 @@ export class LoginHost {
             authorizationUrl: event.verificationUri,
             mode: 'device',
           }
-          this.#nextStep()
         } else if (event.type === 'progress' || event.type === 'info') {
           this.#view = { ...this.#view, progress: event.message }
+          return
         }
+        this.#bump()
       },
       prompt: (prompt) => {
         const chosen = webMethod(this.#view.provider, prompt)
@@ -300,7 +315,7 @@ export class LoginHost {
             prompt: promptView(prompt),
             mode: prompt.type === 'manual_code' ? 'redirect' : 'prompt',
           }
-          this.#nextStep()
+          this.#bump()
         })
       },
     }
@@ -326,7 +341,7 @@ export class LoginHost {
   async #wait(after: number, budgetMs: number): Promise<SessionView> {
     const deadline = Date.now() + budgetMs
     while (
-      this.#step === after &&
+      this.#version === after &&
       !this.#view.error &&
       !this.#view.credential &&
       Date.now() < deadline
@@ -335,15 +350,16 @@ export class LoginHost {
     return this.#view
   }
 
-  #nextStep(): void {
-    this.#step += 1
+  #bump(): void {
+    this.#answering = false
+    this.#version += 1
   }
 
   #fail(category: string): void {
     this.#view = { ...this.#view, error: category }
     this.#pending?.reject(new Error('Login cancelled'))
     this.#pending = undefined
-    this.#nextStep()
+    this.#bump()
   }
 
   #stop(): void {
@@ -390,7 +406,7 @@ export async function beginPiSubscriptionLogin(
     ...(options.clientSecret ? { clientSecret: options.clientSecret } : {}),
     ...(options.gateway ? { gateway: options.gateway } : {}),
   })
-  if (view.error) throw new Error(`credential_login: ${view.error}`)
+  if (view.error) throw loginError(view.error)
   const login = await seal(
     JSON.stringify({ kind: SEAL_KIND, loginId }),
     SEAL_INFO,
@@ -413,8 +429,6 @@ export async function advancePiSubscriptionLogin(
 ): Promise<CredentialMetadata | SubscriptionLoginStart> {
   const view = await session(env, loginId).submitLogin(answer)
   if (view.credential) return view.credential
-  if (!view.prompt && view.mode !== 'device') throw new Error('credential_login: in_progress')
-  if (!view.prompt && answer === DEVICE_CHECK) throw new Error('credential_login: pending')
   const login = await seal(
     JSON.stringify({ kind: SEAL_KIND, loginId }),
     SEAL_INFO,

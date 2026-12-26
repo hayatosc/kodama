@@ -9,10 +9,9 @@ import {
 } from '../../../support/boot.ts'
 
 const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
-const SLUG = 'probe62'
 const DISPLAY_NAME = 'ProbeSixtyTwo'
-const MESSAGE = '[e2e:create] ProbeSixtyTwo | probe62'
-const HEADING = 'create_agent の実行に承認が必要です'
+const MESSAGE = `[e2e:create] ${DISPLAY_NAME}`
+const HEADING = 'エージェントの作成には承認が必要です'
 const DELETE_HEADING = DISPLAY_NAME + ' を削除しますか？'
 const DELETE_BODY = '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
 const PURGE_EXPLANATION = '以降の定期処理で、設定・記憶・履歴・ファイルを削除します。'
@@ -44,7 +43,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const probeSidebarButton = sidebarNav.getByRole('link').filter({ hasText: DISPLAY_NAME })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
-    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
+    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: DISPLAY_NAME })
     const approveButton = card.getByRole('button', { name: '承認', exact: true })
     const denyButton = card.getByRole('button', { name: '拒否', exact: true })
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
@@ -54,8 +53,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    const probeRow = agentsTable.getByRole('row').filter({ hasText: SLUG })
-    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'assistant' })
+    const probeRow = agentsTable.getByRole('row').filter({ hasText: DISPLAY_NAME })
+    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'Kodama' })
     const probeStatusCell = probeRow.getByRole('cell').nth(1)
     const kodamaStatusCell = kodamaRow.getByRole('cell').nth(1)
     const deleteTrigger = probeRow.getByRole('button', { name: '削除', exact: true }).first()
@@ -134,14 +133,14 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await composer.fill(MESSAGE)
       await composer.press('Enter')
       await expect
-        .poll(async () => userPillCount(page, SLUG), { timeout: 30_000, intervals: [250] })
+        .poll(async () => userPillCount(page, DISPLAY_NAME), { timeout: 30_000, intervals: [250] })
         .toBe(1)
       await waitIdle(page)
-      expect(await userPillCount(page, SLUG)).toBe(1)
+      expect(await userPillCount(page, DISPLAY_NAME)).toBe(1)
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(card.getByRole('heading', { name: HEADING })).toBeVisible()
       await expect(card.locator('pre')).toContainText('"displayName": "ProbeSixtyTwo"')
-      await expect(card.locator('pre')).toContainText('"slug": "probe62"')
+      await expect(card.locator('pre')).not.toContainText('"slug"')
       await expect(approveButton).toBeEnabled()
       await expect(denyButton).toBeEnabled()
       await approveButton.click()

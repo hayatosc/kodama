@@ -1,9 +1,8 @@
+import { AttachmentFilename, AttachmentIds } from './attachments.ts'
 import * as v from 'valibot'
-import { validate } from 'uuid'
 import { AGENT_KINDS, AGENT_STATUSES } from './control-plane/db.ts'
 import { AvatarChoiceSchema } from './avatar.ts'
-import { UUID_PATTERN } from './lib/uuid.ts'
-import { AttachmentFilename, AttachmentIds } from './attachments.ts'
+import { AGENT_REF_PATTERN, UUID_PATTERN } from './lib/uuid.ts'
 import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 import type {
   ApplyAgentPresetRequest,
@@ -63,14 +62,32 @@ export const NotificationQuerySchema = v.strictObject({
   limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)), 50),
 })
 
+export const HistoryQuerySchema = v.strictObject({
+  before: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)), 100),
+})
+
 export const ScheduledTaskQuerySchema = v.strictObject({
   state: v.optional(v.picklist(['open', 'active', 'paused', 'completed', 'cancelled', 'failed'])),
   cursor: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
 })
 
+export const ManageScheduledTaskSchema = v.strictObject({
+  taskId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+  operation: v.picklist(['pause', 'resume', 'cancel']),
+})
+
+export const MemoryIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(100))
+
+export const ReviseMemorySchema = v.strictObject({
+  memoryId: MemoryIdSchema,
+  content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2_000)),
+  expected: v.pipe(v.string(), v.maxLength(2_000)),
+})
+
 export const MemoryQuerySchema = v.strictObject({
   kind: v.optional(v.picklist(['fact', 'instruction', 'event', 'task'])),
-  before: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  before: v.optional(MemoryIdSchema),
   limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)), 50),
 })
 
@@ -128,20 +145,12 @@ export const UsageQuerySchema = v.pipe(
   }, 'Usage range must contain 1–366 UTC days'),
 )
 
-const slugMessage = 'slug must contain 1–48 lowercase letters, digits, or hyphens'
-
-export const SlugSchema = v.pipe(
-  v.string(slugMessage),
-  v.regex(/^[a-z0-9-]{1,48}$/, slugMessage),
-  v.check((slug) => !validate(slug), 'slug cannot be a UUID'),
-)
-
-const refMessage = 'Expected an agent UUID, slug, or UUID prefix'
+const refMessage = 'Expected an agent UUID or a unique UUID prefix of at least 4 characters'
 
 const AgentRefSchema = v.pipe(
   v.string(refMessage),
   v.toLowerCase(),
-  v.regex(/^[a-z0-9-]{1,48}$/, refMessage),
+  v.regex(AGENT_REF_PATTERN, refMessage),
 )
 
 const displayNameMessage = 'displayName must contain 1–100 characters and cannot be blank'
@@ -152,19 +161,9 @@ export const DisplayNameSchema = v.pipe(
   v.maxLength(100, displayNameMessage),
 )
 
-export const RenameAgentSchema = v.pipe(
-  v.strictObject(
-    {
-      displayName: v.optional(DisplayNameSchema),
-      slug: v.optional(v.nullable(SlugSchema)),
-    },
-    'Expected displayName or slug',
-  ),
-  v.check(
-    (change) => change.displayName !== undefined || change.slug !== undefined,
-    'Expected displayName or slug',
-  ),
-) satisfies v.GenericSchema<unknown, RenameAgentRequest>
+export const RenameAgentSchema = v.strictObject({
+  displayName: DisplayNameSchema,
+}) satisfies v.GenericSchema<unknown, RenameAgentRequest>
 
 export const SetAgentAvatarSchema = v.nullable(AvatarChoiceSchema)
 
@@ -187,7 +186,6 @@ export const CreateAgentSchema = v.strictObject(
   {
     requestId: RequestIdSchema,
     displayName: DisplayNameSchema,
-    slug: v.optional(SlugSchema),
     avatar: v.optional(AvatarChoiceSchema),
     settings: v.optional(v.unknown()),
   },
@@ -227,6 +225,8 @@ export const HistoryPageSchema = v.strictObject({
 const MESSAGE_CONTENT_MAX_LENGTH = 16_000
 const contentMessage = `content must contain 1–${MESSAGE_CONTENT_MAX_LENGTH} characters and cannot be blank`
 
+export const TimezoneSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(100))
+
 const SendMessageRequestSchema = v.object(
   {
     requestId: RequestIdSchema,
@@ -243,6 +243,7 @@ const SendMessageRequestSchema = v.object(
         'whenBusy must be followUp, steer, or interrupt',
       ),
     ),
+    timezone: v.optional(TimezoneSchema),
   },
   'Expected a message with requestId and content',
 ) satisfies v.GenericSchema<unknown, SendMessageRequest>
@@ -313,13 +314,10 @@ export const PresetIdSchema = v.pipe(
   v.regex(/^[a-z0-9-]{1,64}$/, presetIdMessage),
 )
 
-export const TimezoneSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(100))
-
 export const CreateAgentFromPresetSchema = v.strictObject({
   requestId: RequestIdSchema,
   presetId: PresetIdSchema,
   displayName: v.optional(DisplayNameSchema),
-  slug: v.optional(SlugSchema),
   timezone: v.optional(TimezoneSchema),
 }) satisfies v.GenericSchema<unknown, CreateAgentFromPresetRequest>
 

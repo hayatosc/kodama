@@ -66,6 +66,22 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
     await expect(menu).toBeHidden()
   })
 
+  test('a settings panel that fails to download twice recovers by reloading the page', async () => {
+    await page.route(
+      (url) => url.pathname.endsWith('/AgentsPanel.svelte'),
+      (route) => route.abort('failed'),
+      { times: 2 },
+    )
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await waitTranscriptLoaded(page)
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await page.getByRole('button', { name: '再読み込み', exact: true }).click()
+    await page.getByRole('button', { name: 'ページを読み直す', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'エージェント一覧' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('navigation', { name: '設定の項目' })).toBeHidden()
+  })
+
   test('Hash deep-links: section direct open and agent-detail direct open', async () => {
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsDialog = page
@@ -75,14 +91,14 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
     const agentsTable = agentsRegion.getByRole('table')
     const kodamaLink = agentsTable
       .getByRole('row')
-      .filter({ hasText: 'assistant' })
+      .filter({ hasText: 'Kodama' })
       .getByRole('link', { name: 'Kodama', exact: true })
     let popup: Page | undefined
 
     try {
       await page.goto('/#settings/usage')
       await expect(settingsDialog).toBeVisible()
-      await expect(page.getByRole('region', { name: '使用量の集計' })).toBeVisible()
+      await expect(settingsDialog.getByLabel('期間のプリセット')).toBeVisible()
       await expect
         .poll(() => new URL(page.url()).hash, { timeout: 30_000, intervals: [250] })
         .toBe('#settings/usage')

@@ -2,11 +2,12 @@ import { untrack } from 'svelte'
 import { on } from 'svelte/events'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { messageLabel, type DraftFile } from '#features/compose-message/index.js'
-import { formatFailureReason } from '#shared/api/failure.js'
+import { formatFailureReason, isRefused } from '#shared/api/failure.js'
 import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
 import { toast } from '#shared/ui/toast/index.js'
 import { cancelRun, sendInput, uploadAttachment, wasWithdrawn } from '../api/workspace.remote.js'
+import { createDrafts } from './drafts.svelte.js'
 import { createOutbox, type Outgoing } from './outbox.js'
 import { createOutgoing, shownQueue } from './outgoing.svelte.js'
 import {
@@ -25,18 +26,19 @@ export interface WorkspaceComposerDeps {
   live: ReturnType<typeof createLiveWorkspace>
   beforeSend: (agentId: string) => Promise<number | 'stale' | 'unapplied' | 'unsaved'>
   onStale: (agentId: string) => void
+  onFailed: () => void
 }
 
 export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
-  let drafts: Record<string, string> = $state({})
+  const drafts = createDrafts()
   const draft = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
-    return agentId ? (drafts[agentId] ?? '') : ''
+    return agentId ? drafts.of(agentId) : ''
   })
 
   function setDraft(text: string): void {
     const agentId = deps.getCurrentAgentId()
-    if (agentId) drafts[agentId] = text
+    if (agentId) drafts.set(agentId, text)
   }
 
   const files = new SvelteMap<string, DraftFile[]>()
@@ -150,7 +152,11 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
         unknownLabels.get(message.requestId) ??
         deps.live.labelOnAck(message.agentId, messageLabel(message.content, attachments))
       try {
-        const ack = await sendInput({ ...message, ...(attachmentIds.length && { attachmentIds }) })
+        const ack = await sendInput({
+          ...message,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ...(attachmentIds.length && { attachmentIds }),
+        })
         if (ack !== 'stale' && 'unavailable' in ack) {
           outgoing.patch(message.requestId, {
             attachments: attachments.map(({ artifactId, filename, size }) =>
@@ -188,7 +194,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   const renewals = new Map<string, string>()
   const reconciled = new SvelteSet<string>()
 
-  useMount(() => outgoing.load())
+  useMount(() => {
+    outgoing.load()
+    drafts.load()
+  })
 
   watch(
     () => {
@@ -238,7 +247,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     return mine
       .filter((send) => send.phase === 'failed' && !landed.has(send.requestId))
       .map((send) => ({
-        requestId: send.requestId,
+        id: send.requestId,
         text: messageLabel(send.text, send.attachments),
         sending: retrying.includes(send.requestId),
         missing: send.attachments?.find((file) => 'missing' in file)?.filename,
@@ -301,6 +310,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     if (outcome.status === 'failed') {
       outgoing.patch(requestId, { phase: 'failed' })
       caughtUp()
+      deps.onFailed()
       toast('送信に失敗しました', {
         description: formatFailureReason(outcome.error),
         variant: 'destructive',
@@ -312,8 +322,8 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       outgoing.all.find((item) => item.requestId === requestId)?.attachments ?? attachments
     outgoing.remove(requestId)
     caughtUp()
-    if (!(drafts[agentId] ?? '').trim() && !files.get(agentId)?.length) {
-      drafts[agentId] = text
+    if (!drafts.of(agentId).trim() && !files.get(agentId)?.length) {
+      drafts.set(agentId, text)
       if (saved.length) files.set(agentId, saved)
     } else
       unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy, attachments: saved }]
@@ -395,6 +405,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       caughtUp()
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
     } else if (outcome.status === 'failed') {
+      deps.onFailed()
       toast('再送に失敗しました', {
         description: formatFailureReason(outcome.error),
         variant: 'destructive',
@@ -415,7 +426,8 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     try {
       await outbox.stop(agentId, cancelRun)
     } catch (error) {
-      toast('停止できませんでした', {
+      deps.onFailed()
+      toast(isRefused(error) ? '停止できませんでした' : '停止できたか分かりません', {
         description: formatFailureReason(error),
         variant: 'destructive',
       })
@@ -431,7 +443,12 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     })),
   )
 
+  const starting = $derived(transcriptOptimistic.some((echo) => echo.phase === 'sending'))
+
   return {
+    get starting() {
+      return starting
+    },
     get draft() {
       return draft
     },

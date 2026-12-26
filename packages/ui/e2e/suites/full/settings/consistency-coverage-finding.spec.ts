@@ -13,13 +13,6 @@ const RESTORE_TOKEN = 'RESTORE70TOKEN'
 const REVOKE_HEADING = 'OpenAI の認証情報を失効させますか？'
 const AFFECTED_TEXT =
   'OpenAI を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：メモ鳥、Kodama。'
-const CHECK_LABELS = [
-  '再ログインが必要な認証情報',
-  '認証情報のないモデル',
-  '停止した削除処理',
-  '所有者のいない記憶',
-  '未適用の設定',
-]
 const COVERAGE_LABEL = '認証情報のないモデル'
 const FINAL_CHECK_PREFIX = '最終チェック：'
 const CLEAN_TEXT = '不整合は見つかりませんでした。'
@@ -49,12 +42,14 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
     const settingsDialog = page
       .locator('dialog')
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
-    const credentialsRegion = page.getByRole('region', { name: '登録済みの認証情報' })
-    const emptyText = settingsDialog.getByText('まだ登録されていません。', { exact: true })
+    const credentialsRegion = settingsDialog.getByRole('region', { name: '認証情報', exact: true })
+    const emptyText = settingsDialog.getByText('まだ接続されていません', { exact: true })
     const providerInput = settingsDialog.locator('input[name="provider"]')
-    const secretInput = settingsDialog.getByRole('textbox', { name: 'キー', exact: true })
+    const secretInput = settingsDialog.getByLabel('キー', { exact: true })
     const registerButton = settingsDialog.getByRole('button', { name: '登録', exact: true })
-    const openaiRow = credentialsRegion.getByRole('row').filter({ hasText: 'openai' })
+    const openaiRow = credentialsRegion
+      .getByRole('row')
+      .filter({ has: page.getByRole('button', { name: 'OpenAI', exact: true }) })
     const revokeTrigger = openaiRow.getByRole('button', { name: '失効', exact: true }).first()
     const revokeDialog = page.getByRole('alertdialog').filter({ hasText: REVOKE_HEADING })
     const revokeConfirm = revokeDialog.getByRole('button', { name: '失効', exact: true })
@@ -94,7 +89,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       await expect(emptyText).toBeVisible()
       await settingsDialog
         .getByRole('article', { name: 'OpenAI', exact: true })
-        .getByRole('button', { name: '設定' })
+        .getByRole('button', { name: 'OpenAI の設定', exact: true })
         .click()
       await expect(providerInput).toHaveValue('openai')
       await expect(registerButton).toBeDisabled()
@@ -138,39 +133,8 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       await expect(emptyText).toBeVisible()
       await expect(revokeDialog).toBeHidden()
     }
-    const readBadgeCounts = async (): Promise<(number | null)[]> => {
-      const badgeTexts = (await badges.allTextContents().catch(() => [])).map((text) =>
-        text.replace(/\s+/g, ' ').trim(),
-      )
-      const counts: (number | null)[] = []
-      for (let index = 0; index < CHECK_LABELS.length; index += 1) {
-        const label = CHECK_LABELS[index] ?? ''
-        const text = badgeTexts[index] ?? ''
-        if (!text.startsWith(label)) {
-          counts.push(null)
-          continue
-        }
-        const rest = text.slice(label.length).trim()
-        counts.push(rest === '不明' ? null : Number.parseInt(rest, 10))
-      }
-      return counts
-    }
-    const coverageCount = async (): Promise<number | null> => {
-      const counts = await readBadgeCounts()
-      return counts[CHECK_LABELS.indexOf(COVERAGE_LABEL)] ?? null
-    }
-    const expectBadgeTextsInOrder = async (expected: (number | null)[]): Promise<void> => {
-      await expect
-        .poll(async () => badges.count(), { timeout: 30_000, intervals: [250] })
-        .toBe(CHECK_LABELS.length)
-      const badgeTexts = (await badges.allTextContents()).map((text) =>
-        text.replace(/\s+/g, ' ').trim(),
-      )
-      for (let index = 0; index < CHECK_LABELS.length; index += 1) {
-        const label = CHECK_LABELS[index] ?? ''
-        expect(badgeTexts[index] ?? '').toBe(label + ' ' + String(expected[index]))
-      }
-      expect(await readBadgeCounts()).toEqual(expected)
+    const expectBadges = async (expected: string[]): Promise<void> => {
+      await expect(badges).toHaveText(expected, { timeout: 60_000 })
     }
     const runCheckAndPollClean = async (): Promise<void> => {
       await openSection('整合性')
@@ -180,7 +144,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       await expect(settingsDialog.getByText(CLEAN_TEXT, { exact: true })).toBeVisible({
         timeout: 60_000,
       })
-      await expect.poll(async () => coverageCount(), { timeout: 30_000, intervals: [250] }).toBe(0)
+      await expectBadges([])
       await expect(checkButton).toBeEnabled({ timeout: 30_000 })
       await expect(checkToast).toBeVisible({ timeout: 30_000 })
     }
@@ -209,7 +173,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       await expect(checkButton).toBeVisible()
       await expect(checkButton).toBeEnabled({ timeout: 30_000 })
       await checkButton.click()
-      await expect.poll(async () => coverageCount(), { timeout: 60_000, intervals: [250] }).toBe(2)
+      await expectBadges([`${COVERAGE_LABEL} 2`])
       await expect
         .poll(
           async () => ((await settingsDialog.textContent()) ?? '').includes(FINAL_CHECK_PREFIX),
@@ -218,7 +182,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
         .toBe(true)
       await expect(checkButton).toBeEnabled({ timeout: 30_000 })
       await expect(checkToast).toBeVisible({ timeout: 30_000 })
-      await expectBadgeTextsInOrder([0, 2, 0, 0, 0])
+      await expectBadges([`${COVERAGE_LABEL} 2`])
 
       await expect(findingsRegion).toBeVisible()
       const headerCells = (await findingsRegion.getByRole('columnheader').allTextContents()).map(
@@ -241,7 +205,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       expect(new Set(findings.map((cells) => cells[1]))).toEqual(new Set(['Kodama', 'メモ鳥']))
       await registerSeededKey()
       await runCheckAndPollClean()
-      await expectBadgeTextsInOrder([0, 0, 0, 0, 0])
+      await expectBadges([])
       await expect(settingsDialog.getByText(CLEAN_TEXT, { exact: true })).toBeVisible()
       await expect(findingsRegion).toHaveCount(0)
       cleanVerified = true
@@ -274,7 +238,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       try {
         if (restored && !cleanVerified) {
           await runCheckAndPollClean()
-          await expectBadgeTextsInOrder([0, 0, 0, 0, 0])
+          await expectBadges([])
           await expect(findingsRegion).toHaveCount(0)
           cleanVerified = true
         }

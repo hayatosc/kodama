@@ -33,7 +33,17 @@ import * as assignments from './servers.service.ts'
 import * as fleet from './sync.service.ts'
 import { syncSyncedMcpServersToAgent } from './sync.service.ts'
 
-beforeAll(seedOnce)
+let seededAgents: ReadonlySet<string>
+
+const activeAgentIds = async () =>
+  (await agentService().listAgents({ kind: 'working', status: 'active' })).map(
+    (agent) => agent.agentId,
+  )
+
+beforeAll(async () => {
+  await seedOnce()
+  seededAgents = new Set(await activeAgentIds())
+})
 
 const ServerIdSchema = v.object({ serverId: v.string() })
 const CredentialIdSchema = v.object({ credentialId: v.string() })
@@ -51,6 +61,9 @@ const createdServerIds: string[] = []
 afterEach(async () => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  for (const agentId of await activeAgentIds()) {
+    if (!seededAgents.has(agentId)) await agentService().archiveAgent(agentId)
+  }
   while (createdServerIds.length > 0) {
     const serverId = createdServerIds.pop()
     if (!serverId) continue

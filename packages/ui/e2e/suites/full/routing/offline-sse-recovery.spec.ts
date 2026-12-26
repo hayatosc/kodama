@@ -96,4 +96,27 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
       await waitIdle(page).catch(() => {})
     }
   })
+
+  test('Coming back online reconnects without waiting out the backoff', async () => {
+    test.setTimeout(120_000)
+    const cutCallout = page
+      .getByRole('main', { name: 'Kodama との会話' })
+      .getByRole('status')
+      .filter({ hasText: '会話の更新が途切れています' })
+    let attempts = 0
+    await page.route(isEventsStream, async (route) => {
+      attempts += 1
+      await route.abort()
+    })
+    try {
+      await page.goto('/')
+      await expect(cutCallout).toBeVisible({ timeout: 30_000 })
+      await expect.poll(() => attempts, { timeout: 30_000 }).toBeGreaterThanOrEqual(4)
+    } finally {
+      await page.unrouteAll({ behavior: 'wait' })
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect(cutCallout).toHaveCount(0, { timeout: 4_000 })
+    await waitTranscriptLoaded(page)
+  })
 })

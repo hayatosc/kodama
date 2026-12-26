@@ -32,11 +32,12 @@ import type { ScheduledOccurrence, ScheduledTask } from '../local-db/scheduled-t
 import { latestAtOrBefore, nextAfter, normalizeSchedule, ScheduleSchema } from './schedule-spec.ts'
 import { mutationInputs, type MutationResume } from '../approval-resume.ts'
 import { resumeInput } from '../runtime/background-context.ts'
-import { currentRunInputs } from '../runtime/inputs.ts'
+import { currentRunInputs, isSameExecution } from '../runtime/inputs.ts'
 import { setAlarm, setAlarmNoLaterThan } from '../runtime/alarms.ts'
 import { isIdle } from '../runtime/harness.ts'
 import { submissionOf, toSubmissionStatus } from '../runtime/views.ts'
 import type { ScheduleCall } from '../../tools/scheduled-tasks.ts'
+import { localTime } from '../../lib/timezone.ts'
 import { toolPage } from '../../lib/tool-output.ts'
 
 const CreateSchema = v.object({
@@ -90,6 +91,7 @@ export async function mutateSchedule(
   checkAllowed: () => void,
   consumeApproval?: () => void,
   resume?: MutationResume,
+  timezone?: string,
 ): Promise<unknown> {
   invocation.abortSignal?.throwIfAborted()
   if (api.conversationId !== ROOT_CONVERSATION_ID) throw new Error('schedule_owner_required')
@@ -122,18 +124,10 @@ export async function mutateSchedule(
       currentHop = Math.max(currentHop, data.hop)
     }
   }
-  const runId = live.run.taskId
-  const inputIds = JSON.stringify(live.run.inputs)
+  const { run } = live
   return harness.commit(async (tx) => {
     const current = await tx.doc(LiveDoc, ROOT_CONVERSATION_ID)
-    if (
-      current.run?.taskId !== runId ||
-      JSON.stringify(current.run.inputs) !== inputIds ||
-      ![...(current.tools ?? []), ...(current.nestedTools ?? [])].some(
-        (tool) => tool.taskId === api.taskId && tool.status === 'running',
-      )
-    )
-      throw new Error('schedule_execution_changed')
+    if (!isSameExecution(current, run, api.taskId)) throw new Error('schedule_execution_changed')
     invocation.abortSignal?.throwIfAborted()
     checkAllowed()
     if (call.operation === 'cancel') {
@@ -196,7 +190,10 @@ export async function mutateSchedule(
         clearDeferredPresetSchedule(local, input.task_id)
       }
       return result.status === 'updated'
-        ? { ...result, task: scheduleReceipt(result.task) }
+        ? {
+            ...result,
+            task: { ...scheduleReceipt(result.task), ...nextRun(result.task.nextDue, timezone) },
+          }
         : result
     }
     const input = v.parse(CreateSchema, call)
@@ -205,7 +202,7 @@ export async function mutateSchedule(
     }
     const args = JSON.stringify(input)
     const replay = reservationReplay(local, String(api.taskId), args)
-    if (replay) return scheduleReceipt(replay)
+    if (replay) return { ...scheduleReceipt(replay), ...nextRun(replay.nextDue, timezone) }
     const nextHop = ownerOnly ? 0 : currentHop + 1
     if (!ownerOnly && nextHop > MAX_FOLLOWUP_HOPS) {
       throw new Error(
@@ -232,13 +229,22 @@ export async function mutateSchedule(
       now,
       consumeApproval,
     )
-    return scheduleReceipt(task)
+    return { ...scheduleReceipt(task), ...nextRun(task.nextDue, timezone) }
   }, invocation)
 }
 
-export function readSchedules(local: LocalDb, call: Extract<ScheduleCall, { operation: 'list' }>) {
+export function nextRun(nextDue: number | null | undefined, timezone = 'UTC') {
+  return typeof nextDue === 'number' ? { nextRun: localTime(nextDue, timezone) } : {}
+}
+
+export function readSchedules(
+  local: LocalDb,
+  call: Extract<ScheduleCall, { operation: 'list' }>,
+  timezone?: string,
+) {
   const page = listReservations(local, call.filter, call.cursor)
-  const tasks = toolPage(page.tasks, { tasks: [], nextCursor: page.tasks[0]?.taskId })
+  const listed = page.tasks.map((task) => ({ ...task, ...nextRun(task.nextDue, timezone) }))
+  const tasks = toolPage(listed, { tasks: [], nextCursor: page.tasks[0]?.taskId })
   const nextCursor = tasks.length < page.tasks.length ? tasks.at(-1)?.taskId : page.nextCursor
   return { tasks, nextCursor }
 }
@@ -561,12 +567,18 @@ export interface DirectScheduleManageInput {
   sessionMode?: 'new' | 'resume'
 }
 
+export interface DirectScheduleManageResult {
+  status: string
+  taskId?: string
+  nextDue?: number | null | undefined
+}
+
 export async function manageScheduledTaskDirect(
   local: LocalDb,
   storage: DurableObjectStorage,
   input: DirectScheduleManageInput,
   now = Date.now(),
-): Promise<{ status: string; taskId?: string }> {
+): Promise<DirectScheduleManageResult> {
   if (input.operation === 'cancel') {
     if (!input.taskId) throw new TypeError('manage_agent_schedule cancel requires taskId')
     const result = cancelReservation(local, input.taskId, undefined, input.sourceKey)
@@ -588,7 +600,7 @@ export async function manageScheduledTaskDirect(
     if (replay) {
       await armScheduling(storage)
       await rearmScheduling(local, storage)
-      return { status: replay.state, taskId: replay.id }
+      return { status: replay.state, taskId: replay.id, nextDue: replay.nextDue }
     }
     const rule = normalizeSchedule(schedule, now)
     const first = nextAfter(rule, rule.start - 1)
@@ -610,7 +622,7 @@ export async function manageScheduledTaskDirect(
     )
     await armScheduling(storage)
     await rearmScheduling(local, storage)
-    return { status: inserted.state, taskId: inserted.id }
+    return { status: inserted.state, taskId: inserted.id, nextDue: inserted.nextDue }
   }
   if (!input.taskId) throw new TypeError(`manage_agent_schedule ${input.operation} requires taskId`)
   const target = getReservation(local, input.taskId)
@@ -641,5 +653,5 @@ export async function manageScheduledTaskDirect(
   }
   await armScheduling(storage)
   await rearmScheduling(local, storage)
-  return { status: updated.status, taskId: input.taskId }
+  return { status: updated.status, taskId: input.taskId, nextDue: updated.task?.nextDue }
 }

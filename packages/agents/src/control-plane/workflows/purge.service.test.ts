@@ -89,11 +89,9 @@ async function storedNames(agentId: string): Promise<string[]> {
 
 async function populatedAgent() {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
-  const slug = `doomed-${uuidv7().slice(-12)}`
   const created = await agentService().createAgent({
     requestId: uuidv7(),
     displayName: 'Doomed',
-    slug,
     settings: defaultAgentSettings(env),
   })
   const { agentId } = created
@@ -107,7 +105,7 @@ async function populatedAgent() {
     sourceAgentId: agentId,
   })
   for (const prefix of agentR2Prefixes(agentId)) await env.ARCHIVE.put(`${prefix}object`, 'x')
-  return { agentId, slug }
+  return { agentId }
 }
 
 async function r2Keys(agentId: string): Promise<string[]> {
@@ -379,15 +377,15 @@ describe('delete', () => {
 })
 
 describe('purge', () => {
-  it('removes the agent data, keeps shared data and the tombstone, and frees the slug', async () => {
-    const { agentId, slug } = await populatedAgent()
+  it('removes the agent data but keeps shared data and the tombstone', async () => {
+    const { agentId } = await populatedAgent()
     expect(await storedNames(agentId)).not.toEqual([])
     await agentService().deleteAgent(agentId)
     const result = await purgeAgents(call(later()))
     expect(result.purged).toBeGreaterThanOrEqual(1)
 
     const row = await findAgentById(management, agentId)
-    expect(row).toMatchObject({ status: 'deleted', purgeState: 'done', slug: null })
+    expect(row).toMatchObject({ status: 'deleted', purgeState: 'done' })
     expect(
       (await listAllConfigVersions(management)).filter((version) => version.agentId === agentId),
     ).toEqual([])
@@ -409,8 +407,7 @@ describe('purge', () => {
     )
     const again = await agentService().createAgent({
       requestId: uuidv7(),
-      displayName: 'Reuses the slug',
-      slug,
+      displayName: 'Independent agent',
       settings: defaultAgentSettings(env),
     })
     expect(again.agentId).not.toBe(agentId)

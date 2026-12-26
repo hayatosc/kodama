@@ -1,40 +1,55 @@
 import { command, getRequestEvent, query } from '$app/server'
-import { AttachmentFilename, AttachmentIds, MAX_ATTACHMENT_BYTES } from '@kodama/agents/events'
+import {
+  AttachmentFilename,
+  AttachmentIds,
+  decodeAgentEvent,
+  MAX_ATTACHMENT_BYTES,
+} from '@kodama/agents/events'
 import * as v from 'valibot'
 import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
 import { MessageContent } from '#shared/config/message-limit.js'
 import { McpServerSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
+import { attempt, rejectWith } from '#shared/server/attempt.server.js'
 import { readSnapshot } from '#shared/server/events.server.js'
 import { applyEdit } from '../model/connect.js'
 import { openingTranscriptOf } from '../model/opening.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
+import type { AgentEvent, HistoryPage, MemoryView } from '@kodama/agents/protocol'
 
 const service = (): AgentServiceRpc => agentService()
 
 const AgentId = v.pipe(v.string(), v.uuid())
 
-export const workspace = query(async () => ({
-  agents: await service().listAgents(),
-  operator: getRequestEvent().locals.operator,
-}))
+export const workspace = query(async () => {
+  const rpc = service()
+  const [agents, mainAgentId] = await attempt(() =>
+    Promise.all([rpc.listAgents(), rpc.mainAgentId()]),
+  )
+  return { agents, mainAgentId, operator: getRequestEvent().locals.operator }
+})
 
-export const unreadCounts = query(async (): Promise<Record<string, number | null>> => {
+export const unreadCounts = query(async () => {
   const { agents } = await workspace()
   const rpc = service()
-  return Object.fromEntries(
+  const notifications = Object.fromEntries(
     await Promise.all(
       agents
         .filter((agent) => agent.kind === 'working' && isReadable(agent.status))
         .map(async (agent) => {
           try {
-            return [agent.agentId, await rpc.unreadNotificationCount(agent.agentId)] as const
+            return [agent.agentId, await rpc.notificationSummary(agent.agentId)] as const
           } catch {
             return [agent.agentId, null] as const
           }
         }),
     ),
   )
+  const unread = Object.fromEntries(
+    Object.entries(notifications).map(([id, value]) => [id, value?.unread ?? null] as const),
+  )
+  const waiting = Object.keys(notifications).filter((id) => notifications[id]?.awaitingReply)
+  return { unread, waiting }
 })
 
 export const missingSeedProviders = query(async () => {
@@ -57,20 +72,22 @@ export const missingSeedProviders = query(async () => {
 })
 
 export const createFirstAgent = command(async () => {
-  await service().seed()
+  await attempt(() => service().seed())
   void workspace().refresh()
 })
 
-export const catalog = query(async () => service().catalog())
+export const catalog = query(() => attempt(() => service().catalog()))
 
-export const agentVersions = query(AgentId, async (agentId) => {
-  const { desiredVersion, appliedVersion } = await service().getAgent(agentId)
-  return { desiredVersion, appliedVersion }
+export const agentState = query(AgentId, async (agentId) => {
+  const { status, desiredVersion, appliedVersion } = await attempt(() =>
+    service().getAgent(agentId),
+  )
+  return { status, desiredVersion, appliedVersion }
 })
 
 export const agentDetails = query(AgentId, async (agentId) => {
   const rpc = service()
-  const config = await rpc.getConfig(agentId)
+  const config = await attempt(() => rpc.getConfig(agentId))
   const servers = config.settings.mcp?.length
     ? v.parse(v.array(McpServerSchema), await rpc.mcpManage({ operation: 'list' }))
     : []
@@ -78,35 +95,118 @@ export const agentDetails = query(AgentId, async (agentId) => {
 })
 
 export const openingTranscript = query(AgentId, async (agentId) =>
-  openingTranscriptOf(await readSnapshot(await service().subscribe(agentId)), Date.now()),
+  openingTranscriptOf(
+    await attempt(async () => readSnapshot(await service().subscribe(agentId))),
+    Date.now(),
+  ),
 )
 
-export const memoryReports = query(() => service().memoryReports())
+export const memoryReports = query(() => attempt(() => service().memoryReports()))
+
+type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
+
+function entryOf(data: string): EntryRecord[] {
+  const event = decodeAgentEvent(data)
+  return event?.type === 'entry_appended' ? [event.entry] : []
+}
+
+export const agentHistory = query(
+  v.object({
+    agentId: AgentId,
+    before: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    pages: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(40)),
+  }),
+  async ({ agentId, before, pages }) => {
+    const rpc = service()
+    const pagesRead: EntryRecord[][] = []
+    let next: number | undefined = before
+    for (let page = 0; page < pages && next !== undefined; page++) {
+      const cursor: number = next
+      const read: HistoryPage = await attempt(() => rpc.history(agentId, { before: cursor }))
+      pagesRead.unshift(read.events.flatMap(entryOf))
+      next = read.nextBefore
+    }
+    return { entries: pagesRead.flat(), more: next !== undefined }
+  },
+)
+
+const MEMORY_PAGE = 50
+
+export const agentMemories = query(
+  v.object({
+    agentId: AgentId,
+    pages: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(40)),
+  }),
+  async ({ agentId, pages }) => {
+    const rpc = service()
+    const memories: MemoryView[] = []
+    let before: string | undefined
+    for (let page = 0; page < pages; page++) {
+      const next = await attempt(() =>
+        rpc.memories(agentId, { limit: MEMORY_PAGE, ...(before && { before }) }),
+      )
+      memories.push(...next.memories)
+      before = next.nextBefore
+      if (!before) break
+    }
+    return { memories, moreMemories: Boolean(before) }
+  },
+)
+
+export const reviseMemory = command(
+  v.object({
+    agentId: AgentId,
+    memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+    content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2_000)),
+    expected: v.pipe(v.string(), v.maxLength(2_000)),
+  }),
+  ({ agentId, ...request }) => attempt(() => service().reviseMemory(agentId, request)),
+)
+
+export const forgetMemory = command(
+  v.object({ agentId: AgentId, memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)) }),
+  ({ agentId, memoryId }) => attempt(() => service().forgetMemory(agentId, memoryId)),
+)
 
 export const agentOperations = query(AgentId, async (agentId) => {
   const rpc = service()
-  const [reservations, notifications, memories] = await Promise.all([
+  const [reservations, notifications, progress] = await Promise.all([
     rpc.scheduledTasks(agentId, { state: 'open' }),
     rpc.notifications(agentId, { limit: 30 }),
-    rpc.memories(agentId, { limit: 50 }),
+    rpc.taskProgress(agentId),
   ])
   return {
     tasks: reservations.tasks,
+    progress,
     notifications: notifications.notifications,
-    memories: memories.memories,
-    moreMemories: Boolean(memories.nextBefore),
   }
 })
 
+export const manageReservation = command(
+  v.object({
+    agentId: AgentId,
+    taskId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+    operation: v.picklist(['pause', 'resume', 'cancel']),
+  }),
+  async ({ agentId, ...request }) => {
+    try {
+      return await attempt(() => service().manageScheduledTask(agentId, request))
+    } finally {
+      void agentOperations(agentId).refresh()
+    }
+  },
+)
+
 export const readNotifications = command(AgentId, async (agentId) => {
-  await service().markAllNotificationsRead(agentId)
+  await attempt(() => service().markAllNotificationsRead(agentId))
   void unreadCounts().refresh()
   void agentOperations(agentId).refresh()
 })
 
 export const agentApprovals = query(
   v.object({ agentId: AgentId, cursor: v.optional(v.pipe(v.string(), v.uuid())) }),
-  async ({ agentId, cursor }) => service().pendingApprovals(agentId, cursor ? { cursor } : {}),
+  ({ agentId, cursor }) =>
+    attempt(() => service().pendingApprovals(agentId, cursor ? { cursor } : {})),
 )
 
 export const downloadArtifact = command(
@@ -121,6 +221,11 @@ export const downloadArtifact = command(
   },
 )
 
+export const previewOffice = command(
+  v.object({ agentId: AgentId, artifactId: v.pipe(v.string(), v.uuid()) }),
+  ({ agentId, artifactId }) => attempt(() => service().previewOffice(agentId, artifactId)),
+)
+
 export const uploadAttachment = command(
   v.object({
     agentId: AgentId,
@@ -132,7 +237,9 @@ export const uploadAttachment = command(
     ),
   }),
   async ({ agentId, ...file }) => {
-    const { artifactId, filename, size } = await service().uploadArtifact(agentId, file)
+    const { artifactId, filename, size } = await attempt(() =>
+      service().uploadArtifact(agentId, file),
+    )
     return { artifactId, filename, size }
   },
 )
@@ -145,6 +252,7 @@ export const sendInput = command(
       content: v.union([MessageContent, v.literal('')]),
       attachmentIds: v.optional(AttachmentIds),
       whenBusy: v.picklist(['steer', 'followUp']),
+      timezone: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
       expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
     }),
     v.check(({ content, attachmentIds }) => content !== '' || attachmentIds !== undefined),
@@ -164,7 +272,7 @@ export const sendInput = command(
       const unavailable =
         error instanceof Error && /^attachment_unavailable:(.+)$/.exec(error.message)?.[1]
       if (unavailable) return { unavailable: unavailable.split(',') }
-      throw error
+      rejectWith(error)
     }
   },
 )
@@ -182,7 +290,7 @@ export const wasWithdrawn = command(
 )
 
 export const cancelRun = command(AgentId, async (agentId) => {
-  await service().cancel(agentId)
+  await attempt(() => service().cancel(agentId))
 })
 
 export const resolveApproval = command(
@@ -209,7 +317,7 @@ export const resolveApproval = command(
           return { state: 'approved' as const }
         if (error.message === 'approval_not_pending:denied') return { state: 'denied' as const }
       }
-      throw error
+      rejectWith(error)
     }
   },
 )
@@ -254,7 +362,7 @@ export const saveSettings = command(
         return 'invalid-assignment' as const
       if (error instanceof TypeError && (await rpc.getConfig(agentId)).version === expectedVersion)
         return 'rejected' as const
-      throw error
+      rejectWith(error)
     }
   },
 )

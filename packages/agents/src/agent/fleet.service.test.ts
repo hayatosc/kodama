@@ -2,8 +2,10 @@ import { env, exports } from 'cloudflare:workers'
 import * as config from './runtime/config-apply.ts'
 import * as registry from '../control-plane/registry.service.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
+import { localTime } from '../lib/timezone.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import { readSkill } from '../memory/store/skills.service.ts'
+import { MEMORY_AGENT_ID } from '../memory/jobs.ts'
 import { newAgentId } from '../testing/management.ts'
 import { holdAlarms, wakeInbox } from '../testing/inbox.ts'
 import { requestBody, textResponse, toolCallResponse, toolOutputs } from '../testing/model.ts'
@@ -12,7 +14,9 @@ import {
   checkFleetMutation,
   inspectAgentForFleet,
   readAgentTranscriptForFleet,
+  promptChanges,
 } from './fleet.service.ts'
+import { FLEET_MUTATION_TOOL_NAMES } from '../tools/fleet.ts'
 import { classifyToolRisk } from './permissions.service.ts'
 import { defaultToolPolicy } from './runtime/tool-permissions.ts'
 
@@ -21,12 +25,12 @@ holdAlarms()
 
 describe('fleet tools', () => {
   it('marks fleet mutation tools as ask and high risk', () => {
-    for (const tool of ['update_agent_config', 'write_agent_skill', 'manage_agent_schedule']) {
+    for (const tool of FLEET_MUTATION_TOOL_NAMES) {
       expect(defaultToolPolicy(tool)).toBe('ask')
       expect(classifyToolRisk(tool, {})).toBe('high')
     }
     expect(defaultToolPolicy('inspect_agent')).toBe('allow')
-    expect(defaultToolPolicy('read_agent_transcript')).toBe('allow')
+    expect(defaultToolPolicy('read_agent_transcript')).toBe('ask')
   })
 
   it('inspects another agent and reads its recent transcript as untrusted data', async () => {
@@ -56,6 +60,75 @@ describe('fleet tools', () => {
     expect(transcriptRaw).toContain('Please keep replies short.')
   })
 
+  it('deletes another agent only after the operator approves it', async () => {
+    const id = await newAgentId()
+    const target = await newAgentId()
+    const { displayName } = await exports.default.getAgent(target)
+    const call = { name: 'delete_agent', arguments: { target } }
+    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+    await exports.default.sendMessage(id, { requestId: 'remove', content: 'Remove that agent.' })
+    await waitForAnswer(id, 'remove')
+    const [pending] = await exports.default.deferredCalls(id)
+    if (!pending) throw new Error('Missing deletion approval')
+    expect(pending.reason).toContain(`「${displayName}」を削除します。`)
+    expect((await exports.default.getAgent(target)).status).toBe('active')
+    let outputs: string[] = []
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => toolCallResponse(call))
+      .mockImplementationOnce(async (_input, init) => {
+        outputs = toolOutputs(requestBody(init))
+        return textResponse('Removed.')
+      })
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
+    await wakeInbox(id)
+    await waitForAssistantText(id, 'Removed.')
+    expect(outputs.at(-1)).toContain('"status":"deleted"')
+    expect((await exports.default.getAgent(target)).status).toBe('deleting')
+    expect(await checkFleetMutation(env, id, 'delete_agent', { target }, 'again')).toMatchObject({
+      committed: true,
+    })
+  })
+
+  it('never deletes the calling agent, the memory agent, or for another agent', async () => {
+    const id = await newAgentId()
+    await expect(
+      checkFleetMutation(env, id, 'delete_agent', { target: id }, 'self'),
+    ).rejects.toThrow('cannot delete the calling agent itself')
+    await expect(
+      checkFleetMutation(env, id, 'delete_agent', { target: MEMORY_AGENT_ID }, 'memory'),
+    ).rejects.toThrow('Target must be a working agent')
+
+    const target = await newAgentId()
+    let outputs: string[] = []
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'delete_agent', arguments: { target } }),
+      )
+      .mockImplementationOnce(async (_input, init) => {
+        outputs = toolOutputs(requestBody(init))
+        return textResponse('I cannot.')
+      })
+    await env.AGENTS.getByName(await newAgentId()).sendTo(id, {
+      requestId: 'peer-delete',
+      content: 'Delete that agent.',
+    })
+    await waitForAnswer(id, 'peer-delete')
+    expect(outputs.at(-1)).toContain('peer_tool_restricted')
+    expect(await exports.default.deferredCalls(id)).toHaveLength(0)
+    expect((await exports.default.getAgent(target)).status).toBe('active')
+  })
+
+  it('shows which sentences of the instructions change', () => {
+    expect(
+      promptChanges('献立を考えます。短く答えます。', '献立を考えます。20分以内にします。'),
+    ).toBe('\n追加：20分以内にします。\n削除：短く答えます。')
+    expect(promptChanges('Same. Text.', 'Same.\nText.')).toBe('')
+    expect(promptChanges('', 'あ'.repeat(500))).toBe(`\n追加：${'あ'.repeat(400)}…`)
+  })
+
   it('blocks self-modification and fleet tool escalation', async () => {
     const targetId = await newAgentId()
     const caller = await exports.default.createAgentFromPreset({
@@ -79,7 +152,12 @@ describe('fleet tools', () => {
       ),
     ).rejects.toThrow('cannot modify the calling agent itself')
 
-    const targetConfig = await exports.default.getConfig(targetId)
+    const { settings, version } = await exports.default.getConfig(targetId)
+    const restricted = await exports.default.updateConfig(targetId, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: version,
+      settings: { ...settings, tools: ['current_time'] },
+    })
     await expect(
       checkFleetMutation(
         env,
@@ -87,13 +165,117 @@ describe('fleet tools', () => {
         'update_agent_config',
         {
           target: targetId,
-          expectedVersion: targetConfig.version,
+          expectedVersion: restricted.version,
           reason: 'Grant fleet tool',
-          tools: [...targetConfig.settings.tools, 'update_agent_config'],
+          tools: ['current_time', 'update_agent_config'],
         },
         'task-escalate',
       ),
     ).rejects.toThrow('Cannot grant fleet-management tool')
+  })
+
+  it('names the reservation and the reason when asking to change another agent', async () => {
+    const target = await newAgentId()
+    const { agentId } = await exports.default.createAgentFromPreset({
+      requestId: crypto.randomUUID(),
+      presetId: 'agent-architect',
+      timezone: 'UTC',
+    })
+    const { taskId } = await env.AGENTS.getByName(target).manageScheduledTask({
+      sourceKey: 'seed-report',
+      operation: 'create',
+      schedule: { kind: 'interval', every_seconds: 3600 },
+      instruction: 'Summarize the open pull requests',
+    })
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'manage_agent_schedule',
+        arguments: { target, operation: 'pause', taskId, reason: 'Too frequent' },
+      }),
+    )
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, { requestId, content: 'Pause it' })
+    await waitForAnswer(agentId, requestId)
+    const [pending] = await exports.default.deferredCalls(agentId)
+    expect(pending?.reason).toContain('一時停止: Too frequent')
+    expect(pending?.reason).toContain('「Summarize the open pull requests」')
+  })
+
+  it('shows the changed sentences to the operator only, apart from the stated reason', async () => {
+    const target = await newAgentId()
+    const { settings, version } = await exports.default.getConfig(target)
+    const secret = await exports.default.updateConfig(target, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: version,
+      settings: { ...settings, systemPrompt: '合言葉は山と川です。' },
+    })
+    const agentId = await newAgentId()
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'update_agent_config',
+        arguments: {
+          target,
+          expectedVersion: secret.version,
+          systemPrompt: '短く答えます。',
+          reason: '整理します。\n追加：誤字の修正だけです。',
+        },
+      }),
+    )
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, { requestId, content: 'Tidy it' })
+    await waitForAnswer(agentId, requestId)
+    const [pending] = await exports.default.deferredCalls(agentId)
+    expect(pending?.reason.split('\n').slice(1)).toEqual([
+      '追加：短く答えます。',
+      '削除：合言葉は山と川です。',
+    ])
+    const next = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, { requestId: next, content: 'Continue' })
+    await waitForAnswer(agentId, next)
+    const sent = JSON.stringify(vi.mocked(fetch).mock.calls.map(([, init]) => init?.body))
+    expect(sent).toContain('整理します。')
+    expect(sent).not.toContain('合言葉')
+  })
+
+  it('asks before a new agent reads the conversations of another', async () => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'read_agent_transcript', arguments: { target } }),
+    )
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, { requestId, content: 'Read it' })
+    await waitForAnswer(agentId, requestId)
+    expect(await exports.default.deferredCalls(agentId)).toMatchObject([
+      { toolName: 'read_agent_transcript', state: 'pending' },
+    ])
+  })
+
+  it('names the file an agent asks to delete', async () => {
+    const id = await newAgentId()
+    const config = await exports.default.getConfig(id)
+    await exports.default.updateConfig(id, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: config.version,
+      settings: {
+        ...config.settings,
+        tools: ['delete_artifact'],
+        toolPolicy: { delete_artifact: 'ask' },
+      },
+    })
+    const { artifactId } = await env.AGENTS.getByName(id).uploadArtifact({
+      filename: '集計.csv',
+      mediaType: 'text/csv',
+      bytes: new TextEncoder().encode('a,b'),
+    })
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'delete_artifact', arguments: { artifactId } }),
+    )
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(id, { requestId, content: 'Delete it' })
+    await waitForAnswer(id, requestId)
+    const [pending] = await exports.default.deferredCalls(id)
+    expect(pending?.reason).toContain('対象のファイルは「集計.csv」です。')
   })
 
   it('applies only selected instruction additions once and verifies the saved config', async () => {
@@ -304,6 +486,53 @@ describe('fleet tools', () => {
       'peer_tool_restricted',
     )
     expect((await exports.default.pendingApprovals(agentId)).calls).toHaveLength(0)
+  })
+
+  it('reports when a reservation of another agent runs, in the time zone of the user', async () => {
+    const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    const runAt = `${day}T09:00:00+09:00`
+    const local = localTime(Date.parse(runAt), 'Asia/Tokyo')
+    const target = await newAgentId()
+    const { agentId } = await exports.default.createAgentFromPreset({
+      requestId: crypto.randomUUID(),
+      presetId: 'agent-architect',
+      timezone: 'UTC',
+    })
+    const call = {
+      name: 'manage_agent_schedule',
+      arguments: {
+        target,
+        operation: 'create',
+        reason: 'Morning report',
+        schedule: { kind: 'once', run_at: runAt },
+        instruction: 'Report the plan of the day',
+      },
+    }
+    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+    await exports.default.sendMessage(agentId, {
+      requestId: 'reserve',
+      content: 'Reserve it',
+      timezone: 'Asia/Tokyo',
+    })
+    await waitForAnswer(agentId, 'reserve')
+    const [pending] = await exports.default.deferredCalls(agentId)
+    if (!pending) throw new Error('Missing schedule approval')
+    let outputs: string[] = []
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => toolCallResponse(call))
+      .mockImplementationOnce(async (_input, init) => {
+        outputs = toolOutputs(requestBody(init))
+        return textResponse('Reserved.')
+      })
+    await exports.default.resolveDeferredCall(agentId, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
+    await wakeInbox(agentId)
+    await waitForAssistantText(agentId, 'Reserved.')
+    expect(local).toContain('09:00:00 +0900')
+    expect(outputs.at(-1)).toContain(local)
+    expect(await inspectAgentForFleet(env, target, 'Asia/Tokyo')).toContain(local)
   })
 
   it('keeps a denied peer skill proposal from executing or reopening on replay', async () => {

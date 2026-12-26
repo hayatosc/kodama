@@ -41,18 +41,15 @@ function rejection(promise: Promise<unknown>): Promise<string> {
   )
 }
 
-async function create(displayName = 'Researcher', slug?: string) {
+async function create(displayName = 'Researcher') {
   return agentService().createAgent({
     requestId: uuidv7(),
     displayName,
     settings: defaultAgentSettings(env),
-    ...(slug === undefined ? {} : { slug }),
   })
 }
 
-const uniqueSlug = () => `agent-${uuidv7().slice(-12)}`
-
-it('rejects an invalid default before reserving the request ID or slug', async () => {
+it('rejects an invalid default before reserving the request ID', async () => {
   const call = {
     db: management,
     env,
@@ -60,12 +57,12 @@ it('rejects an invalid default before reserving the request ID or slug', async (
     models: createAgentModels(),
     now: Date.now(),
   }
-  const request = { requestId: uuidv7(), displayName: 'Default model', slug: uniqueSlug() }
+  const request = { requestId: uuidv7(), displayName: 'Default model' }
   const invalid = { ...call, models: createModels() }
   await expect(createFromWorkflow(invalid, request)).rejects.toThrow('Unknown model')
   expect(await audit.auditByOpId(management, `agent.create:${request.requestId}`)).toBeUndefined()
   expect(await createFromWorkflow(call, request)).toMatchObject({
-    slug: request.slug,
+    displayName: request.displayName,
     status: 'active',
   })
 })
@@ -272,7 +269,7 @@ it('rejects a provider without a credential before create or version writes', as
 describe('createAgent', () => {
   it('assigns a UUID v7, writes the registry, version 1, and audit without user ownership, and activates it', async () => {
     await caller()
-    const created = await create('Researcher', uniqueSlug())
+    const created = await create('Researcher')
     expect(created.agentId).toMatch(UUID_V7)
     const registry = await findAgentById(management, created.agentId)
     expect(registry).toMatchObject({
@@ -299,22 +296,22 @@ describe('createAgent', () => {
     await waitForAnswer(created.agentId, 'hi')
   })
 
-  it('returns the first agent for a repeated requestId, and refuses a taken slug', async () => {
+  it('returns the first agent for a repeated requestId, and distinguishes new requests with the same name', async () => {
     await caller()
     const request = {
       requestId: uuidv7(),
       displayName: 'Once',
-      slug: uniqueSlug(),
       settings: defaultAgentSettings(env),
     }
     const first = await agentService().createAgent(request)
     const again = await agentService().createAgent(request)
     expect(again.agentId).toBe(first.agentId)
-    const taken = agentService().createAgent({
+    const other = await agentService().createAgent({
       ...request,
       requestId: uuidv7(),
     })
-    expect(await rejection(taken)).toMatch(/slug is taken/)
+    expect(other.agentId).not.toBe(first.agentId)
+    expect(other.displayName).toBe(first.displayName)
   })
 
   it('creates one agent for two concurrent deliveries of the same request', async () => {
@@ -322,7 +319,6 @@ describe('createAgent', () => {
     const request = {
       requestId: uuidv7(),
       displayName: 'Twice',
-      slug: uniqueSlug(),
       settings: defaultAgentSettings(env),
     }
 
@@ -347,7 +343,9 @@ describe('createAgent', () => {
     } finally {
       await stream.cancel()
     }
-    const rows = (await listAllAgents(management)).filter((row) => row.slug === request.slug)
+    const rows = (await listAllAgents(management)).filter(
+      (row) => row.displayName === request.displayName,
+    )
     expect(rows).toHaveLength(1)
   })
 
@@ -356,14 +354,15 @@ describe('createAgent', () => {
     const request = {
       requestId: uuidv7(),
       displayName: 'Obsolete selection',
-      slug: uniqueSlug(),
       settings: defaultAgentSettings(env),
       credentials: { credentialId: uuidv7() },
     }
     expect(await rejection(agentService().createAgent(request))).toMatch(
       /requestId and displayName/,
     )
-    expect((await listAllAgents(management)).some((row) => row.slug === request.slug)).toBe(false)
+    expect(
+      (await listAllAgents(management)).some((row) => row.displayName === request.displayName),
+    ).toBe(false)
     expect(await audit.auditByOpId(management, `agent.create:${request.requestId}`)).toBeUndefined()
   })
 
@@ -380,9 +379,9 @@ describe('createAgent', () => {
 })
 
 describe('renameAgent', () => {
-  it('changes only the display name and slug: the UUID, object, memory, and history stay', async () => {
+  it('changes only the display name: the UUID, object, memory, and history stay', async () => {
     await caller()
-    const created = await create('Before', uniqueSlug())
+    const created = await create('Before')
     const { agentId } = created
     await exports.default.sendMessage(agentId, { requestId: 'before', content: 'Hello' })
     await waitForAnswer(agentId, 'before')
@@ -392,33 +391,30 @@ describe('renameAgent', () => {
       content: 'Likes tea',
       sourceAgentId: agentId,
     })
-    const slug = uniqueSlug()
 
     const renamed = await agentService().renameAgent(agentId, {
       displayName: 'After',
-      slug,
     })
-    expect(renamed).toMatchObject({ agentId, displayName: 'After', slug, desiredVersion: 1 })
-    expect((await agentService().resolveAgent(slug)).agentId).toBe(agentId)
+    expect(renamed).toMatchObject({ agentId, displayName: 'After', desiredVersion: 1 })
+    expect((await agentService().resolveAgent(agentId.slice(0, -1))).agentId).toBe(agentId)
     const history = (await exports.default.snapshot(agentId)).snapshot.messages
     expect(history.filter((message) => message.role === 'user')).toHaveLength(1)
     const memory = await listActiveRecordContents(db, agentScope(agentId))
     expect(memory).toEqual(['Likes tea'])
-    const cleared = await agentService().renameAgent(agentId, { slug: null })
-    expect(cleared.slug).toBeUndefined()
   })
 
-  it('refuses a slug another agent has and keeps the old one', async () => {
+  it('keeps names independent from IDs and rejects obsolete fields', async () => {
     await caller()
-    const taken = uniqueSlug()
-    await create('Holder', taken)
-    const slug = uniqueSlug()
-    const { agentId } = await create('Mover', slug)
+    const holder = await create('Holder')
+    const { agentId } = await create('Mover')
+    const renamed = await agentService().renameAgent(agentId, { displayName: holder.displayName })
+    expect(renamed.agentId).toBe(agentId)
+    expect(renamed.displayName).toBe(holder.displayName)
+    expect((await agentService().getAgent(holder.agentId)).agentId).toBe(holder.agentId)
 
-    const refused = agentService().renameAgent(agentId, { slug: taken })
-
-    expect(await rejection(refused)).toMatch(`slug is taken: ${taken}`)
-    expect((await agentService().getAgent(agentId)).slug).toBe(slug)
+    const obsolete = { displayName: 'Override', slug: 'other' }
+    expect(await rejection(agentService().renameAgent(agentId, obsolete))).toMatch(/slug/)
+    expect((await agentService().getAgent(agentId)).displayName).toBe(holder.displayName)
   })
 })
 

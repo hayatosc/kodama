@@ -1,18 +1,18 @@
 <script lang="ts">
-  import ChevronRight from '@lucide/svelte/icons/chevron-right'
-  import { useInterval } from '#shared/lib/effects/index.js'
+  import { useClampedText } from '#shared/lib/clamped-text.svelte.js'
   import { cn, variants } from '#shared/lib/utils.js'
-  import { Button } from '#shared/ui/button/index.js'
+  import { CopyButton, ExpandButton } from '#shared/ui/button/index.js'
   import { Progress } from '#shared/ui/progress/index.js'
-  import { formatDuration, formatElapsed, jsonTokens } from '../model/format.js'
-  import CopyButton from './CopyButton.svelte'
+  import { useToolTime } from '../model/elapsed.svelte.js'
+  import { jsonTokens } from '../model/format.js'
+  import ToolSummary from './ToolSummary.svelte'
 
   type Props = {
     name: string
     summary?: string
     durationMs: number
     startedAt?: number | undefined
-    args: unknown
+    args: Record<string, unknown>
     open?: boolean
     class?: string
   } & (
@@ -30,8 +30,6 @@
 
   let { open = $bindable(false), ...props }: Props = $props()
 
-  const longAfterPx = 5 * 20 + 16
-
   const id = $props.id()
   const argsId = `${id}-args`
   const resultId = `${id}-result`
@@ -47,6 +45,7 @@
     },
   })
   const tokens = $derived.by(() => {
+    if (Object.keys(props.args).length === 0) return []
     let offset = 0
     return jsonTokens(props.args).map((token) => {
       const start = offset
@@ -55,37 +54,11 @@
     })
   })
 
-  let now = $state(Date.now())
-  const startedAt = $derived(props.startedAt ?? Date.now() - props.durationMs)
-  const elapsedMs = $derived(
-    props.state === 'running' ? Math.max(props.durationMs, now - startedAt) : props.durationMs,
-  )
-  const time = $derived(
-    props.state === 'running' ? formatElapsed(elapsedMs) : formatDuration(elapsedMs),
-  )
+  const time = useToolTime(() => props)
 
-  useInterval(
-    () => {
-      now = Date.now()
-    },
-    () => (props.state === 'running' ? 1000 : null),
-  )
-
-  let showAll = $state(false)
-  let resultHeight = $state(0)
-  const long = $derived(resultHeight > longAfterPx)
-
-  function measure(pre: HTMLPreElement): () => void {
-    const observer = new ResizeObserver(() => {
-      resultHeight = pre.offsetHeight
-    })
-    observer.observe(pre)
-    return () => observer.disconnect()
-  }
-
-  const resultClipped = cn(
-    'relative max-h-28 overflow-hidden',
-    'after:absolute after:inset-x-0 after:bottom-0 after:h-10 after:bg-linear-to-b after:from-transparent after:to-muted',
+  const body = useClampedText()
+  const resultFade = cn(
+    'after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-10 after:bg-linear-to-b after:from-transparent after:to-muted',
   )
 </script>
 
@@ -93,101 +66,68 @@
   bind:open
   data-slot="tool-call"
   data-state={props.state}
-  class={cn('group/tool', props.class)}
+  class={cn('@container/tool', props.class)}
 >
-  <summary
-    class={cn(
-      '-mx-2 flex h-9 items-center gap-2 rounded-lg px-2 contain-inline-size',
-      'text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
-    )}
-  >
-    {#if props.state === 'running'}
-      <span
-        class="mx-1 size-2 shrink-0 rounded-full bg-running motion-safe:animate-running"
-        aria-hidden="true"
-      ></span>
-    {:else}
-      <ChevronRight
-        class={cn(
-          'size-4 shrink-0 group-open/tool:rotate-90',
-          'motion-safe:transition-transform motion-safe:duration-150',
-        )}
-        aria-hidden="true"
-      />
-    {/if}
-    <span
-      class={cn(
-        'min-w-0 truncate font-semibold text-foreground',
-        props.state === 'error' && 'text-destructive',
-      )}
-    >
-      {props.name}
-    </span>
-    {#if props.state === 'running'}
-      <span class="sr-only">実行中</span>
-    {:else if props.state === 'error'}
-      <span class="sr-only">失敗</span>
-    {/if}
-    {#if props.summary}
-      <span class="min-w-0 flex-1 basis-0 truncate">· {props.summary}</span>
-    {/if}
-    <span
-      class={cn(
-        'ms-auto shrink-0 font-mono text-xs tabular-nums',
-        props.state === 'error' && 'text-destructive',
-      )}
-    >
-      {props.state === 'pending' ? '実行待ち' : time}
-    </span>
-  </summary>
+  <ToolSummary
+    name={props.name}
+    summary={props.summary}
+    state={props.state}
+    note={props.state === 'pending' ? '実行待ち' : time.current}
+  />
   <div class="mt-1 overflow-hidden rounded-lg border bg-card">
-    <div class="flex items-center justify-between px-3 pt-1.5 text-xs text-muted-foreground">
-      <span>引数</span>
-      <CopyButton for={argsId} what="引数" />
-    </div>
-    <pre
-      id={argsId}
-      class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap"
-    >{#each tokens as token (token.start)}<span
-          class={tokenVariants({ kind: token.kind }) || undefined}>{token.text}</span
-        >{/each}</pre>
+    {#if tokens.length > 0}
+      <div class="flex items-center justify-between px-3 pt-1.5 text-xs text-muted-foreground">
+        <span>引数</span>
+        <CopyButton compact for={argsId} what="引数" />
+      </div>
+      <pre
+        id={argsId}
+        class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap"
+      >{#each tokens as token (token.start)}<span
+            class={tokenVariants({ kind: token.kind }) || undefined}>{token.text}</span
+          >{/each}</pre>
+    {:else if props.state === 'pending'}
+      <p class="px-3 py-2 text-sm text-muted-foreground">開始を待っています</p>
+    {/if}
     {#if props.state === 'running'}
-      <div class="border-t bg-muted text-muted-foreground">
-        <p class="px-3 pt-1.5 text-xs">返信を待っています · {time}</p>
+      <div class="bg-muted text-muted-foreground not-first:border-t">
+        <p class="px-3 pt-1.5 text-xs">実行中 · {time.current}</p>
         <Progress
           aria-label="返信を待っています"
           class="mt-2.5 block h-0.5 rounded-none bg-border text-muted-foreground"
         />
       </div>
     {:else if props.state === 'error'}
-      <div class="border-t bg-destructive-soft text-destructive">
+      <div class="bg-destructive-soft text-destructive not-first:border-t">
         <p class="px-3 pt-1.5 text-xs">エラー</p>
-        <pre class="mono-sm m-0 truncate px-3 pt-1.5 pb-2.5">{props.error}</pre>
+        <p class="px-3 pt-1.5 pb-2.5 text-sm wrap-anywhere whitespace-pre-wrap">{props.error}</p>
       </div>
     {:else if props.state === 'done'}
-      <div class="border-t bg-muted">
+      <div class="bg-muted not-first:border-t">
         <div class="flex items-center justify-between px-3 pt-1.5 text-xs text-muted-foreground">
           <span>結果{props.resultSize ? ` · ${props.resultSize}` : ''}</span>
-          <CopyButton for={resultId} what="結果" />
+          <CopyButton compact for={resultId} what="結果" />
         </div>
-        <div class={cn(long && !showAll && resultClipped)}>
+        <div
+          class={cn('relative px-3 pt-1.5 pb-2.5', body.clipped && !body.expanded && resultFade)}
+        >
           <pre
             id={resultId}
-            {@attach measure}
-            class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap text-muted-foreground"
+            {@attach body.measure}
+            class={cn(
+              'mono-sm m-0 wrap-anywhere whitespace-pre-wrap text-muted-foreground',
+              !body.expanded && 'max-h-[5lh] overflow-hidden',
+            )}
             >{props.result}</pre>
         </div>
-        {#if long}
+        {#if body.clipped}
           <div class="relative flex justify-center pb-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-expanded={showAll}
-              aria-controls={resultId}
-              onclick={() => (showAll = !showAll)}
-            >
-              {showAll ? '折りたたむ' : 'すべて表示'}
-            </Button>
+            <ExpandButton
+              bind:expanded={body.expanded}
+              expandLabel="すべて表示"
+              collapseLabel="折りたたむ"
+              controls={resultId}
+            />
           </div>
         {/if}
       </div>

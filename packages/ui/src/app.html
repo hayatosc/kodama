@@ -6,6 +6,25 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
+    <script>
+      const dark = matchMedia('(prefers-color-scheme: dark)')
+      const applyTheme = () => {
+        document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'
+      }
+      applyTheme()
+      dark.addEventListener('change', applyTheme)
+
+      document.documentElement.dataset.starting = ''
+      let earlyClick
+      const keepClick = ({ target }) => {
+        earlyClick = target.closest('button:not([popovertarget], [commandfor])')
+      }
+      addEventListener('click', keepClick, true)
+      window.takeEarlyClick = () => {
+        removeEventListener('click', keepClick, true)
+        return earlyClick
+      }
+    </script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

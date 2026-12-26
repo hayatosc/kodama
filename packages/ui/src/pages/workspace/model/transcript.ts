@@ -1,6 +1,8 @@
 import { attachedInput, outputArtifacts, type AttachmentRef } from '@kodama/agents/events'
-import { formatToolDisplayName } from '#shared/lib/mcp.js'
+import { formatToolActivity } from '#shared/lib/mcp.js'
+import { preview } from '#shared/lib/preview.js'
 import { isRecord } from '#shared/lib/record.js'
+import { createdFiles, type ToolFile } from './builtin-result.js'
 import type { AgentIdentity, AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
 import type { DraftFile } from '#features/compose-message/index.js'
@@ -14,15 +16,29 @@ type DraftBlock = { type: 'text' | 'thinking'; text: string } | undefined
 type ToolArgs = Extract<AgentEvent, { type: 'tool_execution_start' }>['args']
 
 export type TurnItem =
-  | { kind: 'user'; key: string; text: string; requestId?: string; attachments?: AttachmentRef[] }
-  | { kind: 'peer'; key: string; senderAgentId: string; text: string }
-  | { kind: 'scheduled'; key: string; nominalAt: number }
+  | {
+      kind: 'user'
+      key: string
+      text: string
+      timestamp: number
+      requestId?: string
+      attachments?: AttachmentRef[]
+    }
+  | { kind: 'peer'; key: string; senderAgentId: string; text: string; timestamp: number }
+  | { kind: 'scheduled'; key: string; taskId: string; nominalAt: number }
   | { kind: 'event'; key: string; source: string; count: number; decisions?: ApprovalDecision[] }
   | { kind: 'thinking'; key: string; text: string }
-  | { kind: 'assistant'; key: string; text: string; plain?: boolean }
+  | { kind: 'assistant'; key: string; text: string; plain?: boolean; files?: ToolFile[] }
   | { kind: 'attempt-error'; key: string; detail: string }
   | { kind: 'failed'; key: string; detail: string }
-  | { kind: 'tool'; key: string; toolCallId: string; name: string; args: ToolArgs }
+  | {
+      kind: 'tool'
+      key: string
+      timestamp: number
+      toolCallId: string
+      name: string
+      args: ToolArgs
+    }
 
 type ToolProgress = {
   state: ToolCallState
@@ -36,18 +52,20 @@ type ToolProgress = {
 
 export type Outcome =
   | { status: 'done' }
-  | { status: 'unanswered'; reason: string; inputEntryId?: number }
+  | { status: 'unanswered'; reason: string; detail?: string; inputEntryId?: number }
 
 type Flash = { look: Omit<AgentLook, keyof AgentIdentity>; until: number }
 
 export type AgentLive = {
   loaded: boolean
   items: (TurnItem & { entryId: number })[]
-  headId?: number
+  since?: number | undefined
   delivered?: number[]
   tools: Record<string, ToolProgress>
   draft: DraftBlock[] | undefined
   running: boolean
+  retrying?: boolean
+  compacting?: number | undefined
   inbox: SnapshotEvent['inbox']
   outcome: Outcome | undefined
   flash: Flash | undefined
@@ -177,7 +195,15 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
       const requestId = dataString(entry, 'requestId')
       const content = message?.['content']
       const input = attachedInput(content) ?? { text: textOf(content) }
-      return [{ kind: 'user', key, ...input, ...(requestId && { requestId }) }]
+      return [
+        {
+          kind: 'user',
+          key,
+          timestamp: entry.model?.[0]?.timestamp ?? 0,
+          ...input,
+          ...(requestId && { requestId }),
+        },
+      ]
     }
     case 'kodama.agent-message':
       return [
@@ -185,11 +211,19 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
           kind: 'peer',
           key,
           senderAgentId: dataString(entry, 'senderAgentId'),
+          timestamp: entry.model?.[0]?.timestamp ?? 0,
           text: stripPeerPrefix(textOf(message?.['content'])),
         },
       ]
     case 'kodama.scheduled-message':
-      return [{ kind: 'scheduled', key, nominalAt: dataNumber(entry, 'nominalAt') }]
+      return [
+        {
+          kind: 'scheduled',
+          key,
+          taskId: dataString(entry, 'taskId'),
+          nominalAt: dataNumber(entry, 'nominalAt'),
+        },
+      ]
     case 'kodama.event-message':
       return [
         {
@@ -235,6 +269,7 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
             {
               kind: 'tool',
               key: blockKey,
+              timestamp: entry.model?.[0]?.timestamp ?? 0,
               toolCallId: block['id'],
               name: block['name'],
               args: argsOf(block['arguments']),
@@ -306,14 +341,12 @@ function append(
   pending = false,
   observed = live.tools,
 ): AgentLive {
-  if (entry.head !== undefined) {
-    if (live.headId === entry.id) return live
-    const head = entry.head
-    const items = live.items.filter((item) => item.entryId !== live.headId && item.entryId >= head)
+  if (entry.kind === 'pi.reset') {
+    const items = live.items.filter((item) => item.entryId > entry.id)
     const calls = new Set(items.flatMap((item) => (item.kind === 'tool' ? [item.key] : [])))
     live = {
       ...live,
-      headId: entry.id,
+      since: undefined,
       items,
       flash: undefined,
       outcome: undefined,
@@ -360,7 +393,7 @@ function append(
   const added = itemsOf(entry).map((item) => ({ ...item, entryId: entry.id }))
   return {
     ...live,
-    items: entry.head === undefined ? [...live.items, ...added] : [...added, ...live.items],
+    items: [...live.items, ...added],
     tools: pending
       ? {
           ...Object.fromEntries(
@@ -376,12 +409,26 @@ function append(
   }
 }
 
+function historyEnd(before: number, entries: readonly EntryRecord[]): number {
+  const called = new Set(
+    entries.flatMap((entry) =>
+      itemsOf(entry).flatMap((item) => (item.kind === 'tool' ? [item.toolCallId] : [])),
+    ),
+  )
+  const orphan = entries.findLast((entry) => {
+    const result = toolResultOf(entry)
+    return result !== undefined && !called.has(result.toolCallId)
+  })
+  return (orphan?.id ?? before) + 1
+}
+
 function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): AgentLive {
   let live: AgentLive = {
     ...emptyLive(),
     loaded: true,
     running: event.run !== undefined,
     inbox: event.inbox,
+    since: event.before === undefined ? undefined : historyEnd(event.before, event.entries),
   }
   for (const entry of event.entries) live = append(live, entry, at, false, previous.tools)
   for (const slot of event.tools) {
@@ -424,9 +471,26 @@ function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): Ag
   )
   if (!live.running && live.items.at(-1)?.kind === 'failed')
     live.outcome = { status: 'unanswered', reason: 'model_error' }
+  if (event.generation?.retry) live.retrying = true
+  live.compacting = event.compactions.find((item) => item.blocking)?.taskId
   const partial = event.generation?.message
   if (partial) live.draft = partial.content.map(draftBlock)
   return live
+}
+
+export function replayed(entries: readonly EntryRecord[]): AgentLive {
+  return entries.reduce((live, entry) => append(live, entry, 0), emptyLive())
+}
+
+export function withEarlier(live: AgentLive, earlier: AgentLive | undefined): AgentLive {
+  if (!earlier) return live
+  const shown = new Set(live.items.map((item) => item.entryId))
+  return {
+    ...live,
+    items: [...earlier.items.filter((item) => !shown.has(item.entryId)), ...live.items],
+    tools: { ...earlier.tools, ...live.tools },
+    delivered: [...(earlier.delivered ?? []), ...(live.delivered ?? [])],
+  }
 }
 
 function draftBlock(block: Block): DraftBlock {
@@ -451,7 +515,8 @@ function updateDraft(before: DraftBlock[], changes: readonly MessageChange[]): D
   return draft
 }
 
-function resultObject(text: string): Record<string, unknown> | undefined {
+export function resultObject(text: string): Record<string, unknown> | undefined {
+  if (!text.trimStart().startsWith('{')) return undefined
   try {
     const value: unknown = JSON.parse(text)
     return isRecord(value) ? value : undefined
@@ -460,13 +525,24 @@ function resultObject(text: string): Record<string, unknown> | undefined {
   }
 }
 
-export function transcriptItems(live: AgentLive): AgentLive['items'] {
+type Report = {
+  entryKey: string
+  summary: string
+  details?: string
+  createdAt: number
+}
+
+export function transcriptView(live: AgentLive): {
+  items: AgentLive['items']
+  reports: Map<number, Report>
+} {
   const delivered = new Set(live.delivered)
-  const replies = new Set<string>()
+  const replies = new Map<string, string>()
+  const reports = new Map<number, Report>()
   const output: AgentLive['items'] = []
   let running = live.running
   for (const item of live.items.toReversed()) {
-    if (item.kind === 'assistant') replies.add(item.text.trim())
+    if (item.kind === 'assistant') replies.set(item.text.trim(), item.key)
     if (
       item.kind === 'scheduled' ||
       item.kind === 'event' ||
@@ -502,10 +578,39 @@ export function transcriptItems(live: AgentLive): AgentLive['items'] {
       typeof details === 'string' && details.trim() && details !== summary
         ? `${summary}\n\n${details}`
         : summary
-    if (replies.has(text.trim())) continue
-    output.push(running ? item : { kind: 'assistant', entryId: item.entryId, key: item.key, text })
+    const reply = replies.get(text.trim())
+    const files = receipt ? createdFiles(item.name, item.args, receipt.result) : []
+    const entryKey = reply ?? (running ? undefined : item.key)
+    if (entryKey && typeof result.seq === 'number')
+      reports.set(result.seq, {
+        entryKey,
+        summary,
+        createdAt: item.timestamp,
+        ...(typeof details === 'string' && { details }),
+      })
+    if (reply) {
+      const index = output.findIndex((row) => row.key === reply)
+      const row = output[index]
+      if (files.length > 0 && row?.kind === 'assistant') output[index] = { ...row, files }
+      continue
+    }
+    output.push(
+      running
+        ? item
+        : {
+            kind: 'assistant',
+            entryId: item.entryId,
+            key: item.key,
+            text,
+            ...(files.length > 0 && { files }),
+          },
+    )
   }
-  return output.reverse()
+  return { items: output.reverse(), reports }
+}
+
+export function approvalEntryKey(call: DeferredCallView): string {
+  return `approval-${call.approvalId}`
 }
 
 export function approvalSlots(
@@ -593,45 +698,6 @@ export function approvalSlots(
   return { slots, reports, hidden, remaining: [...pending.values()] }
 }
 
-export function toolResultText(name: string, text: string): string {
-  const contact = name === 'contact_agent' || name === 'contact_result' || name === 'contact_status'
-  if (!contact && name !== 'remember' && name !== 'create_agent' && !text.includes('"approvalId"'))
-    return text
-  const result = resultObject(text)
-  if (!result) return text
-  if (
-    result.status === 'deferred' &&
-    result.toolName === name &&
-    typeof result.approvalId === 'string'
-  )
-    return '承認を依頼しました'
-  if (contact) {
-    if (result.status === 'answered' && result.expired !== true) {
-      const reply = isRecord(result.result) ? result.result : undefined
-      const answer = reply?.text ?? result.answer
-      if (typeof answer === 'string' && answer.length > 0)
-        return reply?.truncated === true || result.truncated === true
-          ? `${answer}\n\n（返信の一部を省略しました）`
-          : answer
-    }
-    return contactStatusText(result) ?? text
-  }
-  if (name === 'remember' && result.status === 'accepted' && typeof result.jobId === 'string')
-    return '記憶の保存依頼を受け付けました'
-  if (
-    name === 'create_agent' &&
-    result.status === 'active' &&
-    typeof result.displayName === 'string'
-  )
-    return `「${result.displayName}」を作成しました`
-  return text
-}
-
-export function contactRecipient(text: string): string | undefined {
-  const id = resultObject(text)?.agentId
-  return typeof id === 'string' && id.length > 0 ? id : undefined
-}
-
 export function answeringRecipient(entry: EntryRecord): string | undefined {
   const result = toolResultOf(entry)
   if (!result || result.error) return undefined
@@ -640,37 +706,6 @@ export function answeringRecipient(entry: EntryRecord): string | undefined {
   return typeof receipt.agentId === 'string' && receipt.agentId.length > 0
     ? receipt.agentId
     : undefined
-}
-
-export function contactOutcome(text: string): string | undefined {
-  const receipt = resultObject(text)
-  return receipt && contactStatusText(receipt)
-}
-
-function contactStatusText(receipt: Record<string, unknown>): string | undefined {
-  if (receipt.expired === true) return '期限切れ'
-  switch (receipt.status) {
-    case 'deferred':
-      return '承認待ち'
-    case 'approval_requested':
-      return '依頼先のチャットで承認を確認してください'
-    case 'answered':
-      return '返信あり'
-    case 'pending':
-      return '返信待ち'
-    case 'unanswered':
-      return '返信なし'
-    case 'cancelled':
-      return '取り消し'
-    case 'expired':
-      return '期限切れ'
-    case 'not_found':
-      return '依頼が見つかりません'
-    case 'failed':
-      return '連絡失敗'
-    default:
-      return undefined
-  }
 }
 
 export function changesApprovals(event: AgentEvent): boolean {
@@ -705,6 +740,8 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
       return {
         ...live,
         running: false,
+        retrying: false,
+        compacting: undefined,
         draft: undefined,
         tools: Object.fromEntries(
           Object.entries(live.tools).map(([id, progress]) => [
@@ -715,6 +752,14 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
           ]),
         ),
       }
+    case 'auto_retry_start':
+      return { ...live, retrying: true }
+    case 'auto_retry_end':
+      return { ...live, retrying: false }
+    case 'compaction_start':
+      return event.blocking ? { ...live, compacting: event.taskId } : live
+    case 'compaction_end':
+      return event.taskId === live.compacting ? { ...live, compacting: undefined } : live
     case 'message_start':
       return event.message.role === 'assistant'
         ? { ...live, draft: event.message.content.map(draftBlock) }
@@ -788,6 +833,7 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
         const outcome: Outcome = {
           status: 'unanswered',
           reason: record.reason,
+          ...(typeof record.detail === 'string' ? { detail: record.detail } : {}),
           ...(record.entry === undefined ? {} : { inputEntryId: record.entry }),
         }
         const last = live.items.at(-1)
@@ -818,8 +864,32 @@ export function failed(live: AgentLive): boolean {
   return live.outcome?.status === 'unanswered' && FAILURES.has(live.outcome.reason)
 }
 
-export function stoppedInput(live: AgentLive) {
-  if (live.running || live.outcome?.status !== 'unanswered' || live.outcome.reason !== 'aborted')
+/** Why the last run failed, when no entry in the conversation tells it. */
+export function untoldFailure(live: AgentLive): string | undefined {
+  if (live.running || live.outcome?.status !== 'unanswered' || !failed(live)) return undefined
+  if (live.items.at(-1)?.kind === 'failed') return undefined
+  return (live.outcome.detail ?? '').replace(/^(?:(?:Compaction|Summarization) failed: )+/, '')
+}
+
+const REPLIES = new Set<TurnItem['kind']>([
+  'thinking',
+  'assistant',
+  'tool',
+  'attempt-error',
+  'failed',
+])
+
+export function withoutSupersededAttempts<T extends TurnItem>(items: readonly T[]): T[] {
+  return items.filter((item, index) => {
+    const next = items[index + 1]
+    return item.kind !== 'attempt-error' || !next || !REPLIES.has(next.kind)
+  })
+}
+
+const RETRYABLE = new Set(['aborted', 'model_error'])
+
+export function unansweredInput(live: AgentLive) {
+  if (live.running || live.outcome?.status !== 'unanswered' || !RETRYABLE.has(live.outcome.reason))
     return undefined
   const inputEntryId = live.outcome.inputEntryId
   if (inputEntryId === undefined) return undefined
@@ -858,10 +928,31 @@ export function lookOf(
   return { pose: rest }
 }
 
+export function toolSubject(name: string, args: ToolArgs): string {
+  switch (name) {
+    case 'web_fetch':
+      return typeof args.url === 'string' ? (URL.parse(args.url)?.hostname ?? '') : ''
+    case 'web_search':
+    case 'discover_agents':
+    case 'memory_search':
+    case 'history_search':
+      return typeof args.query === 'string' ? preview(args.query) : ''
+    case 'task_write':
+      return typeof args.title === 'string' ? preview(args.title) : ''
+    case 'schedule_task':
+    case 'update_scheduled_task':
+      return typeof args.instruction === 'string' ? preview(args.instruction) : ''
+    default:
+      return ''
+  }
+}
+
+export const COMPACTING_WORDS = 'これまでの会話を整理しています'
+
 export function activityOf(
   live: AgentLive,
-  nameOf: (target: string) => string = (target) => target,
-  toolNameOf: (name: string) => string = formatToolDisplayName,
+  nameOf: (target: string) => string | undefined = (target) => target,
+  toolActivity: (name: string) => string = formatToolActivity,
 ): string | undefined {
   if (!live.running) return failed(live) ? '応答できませんでした' : undefined
   const tool = runningTool(live)
@@ -869,21 +960,29 @@ export function activityOf(
     const call = live.items.find((item) => item.key === tool)
     if (call?.kind !== 'tool') return 'ツールを実行中'
     const target = call.args['target']
-    if (call.name === 'contact_agent' && typeof target === 'string')
-      return `${nameOf(target)} の返信待ち`
-    return `${toolNameOf(call.name)} を実行中`
+    if (call.name === 'contact_agent' && typeof target === 'string') {
+      const recipient = nameOf(target)
+      return recipient ? `${recipient} の返信待ち` : '依頼先からの返信待ち'
+    }
+    const action = toolActivity(call.name)
+    const subject = toolSubject(call.name, call.args)
+    return subject ? `${action} · ${subject}` : action
   }
+  if (live.compacting !== undefined) return COMPACTING_WORDS
+  if (live.retrying) return '自動でやり直しています'
   if (hasReplyText(live)) return '返答を作成しています'
-  const thinking = live.draft
-    ?.findLast((block) => block?.type === 'thinking' && block.text)
-    ?.text.trim()
-    .split('\n')
-    .at(-1)
-  return thinking || '考えています'
+  const request = live.items.findLast(
+    ({ kind }) => kind === 'user' || kind === 'peer' || kind === 'scheduled' || kind === 'event',
+  )
+  if (request?.kind === 'user' || request?.kind === 'peer')
+    return preview(request.text) || '考えています'
+  if (request?.kind === 'scheduled') return '予約したタスクを実行中'
+  return '考えています'
 }
 
 export function workingCue(live: AgentLive, awaitingEcho = false): 'none' | 'pill' | 'typing' {
   if (!live.running) return 'none'
+  if (live.compacting !== undefined) return 'pill'
   if (live.draft?.some((block) => block?.text)) return 'none'
   if (
     Object.values(live.tools).some((tool) => tool.state === 'running' || tool.state === 'pending')

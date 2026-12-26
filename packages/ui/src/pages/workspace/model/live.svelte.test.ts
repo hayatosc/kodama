@@ -1,14 +1,23 @@
 import { describe, expect, test, vi } from 'vite-plus/test'
-import { assistantEntry, block, event, eventEntry, toolResultEntry } from '#testing/events.js'
+import {
+  assistantEntry,
+  block,
+  event,
+  eventEntry,
+  failedEntry,
+  toolResultEntry,
+  userEntry,
+} from '#testing/events.js'
 import { agents, ids } from '#testing/workspace.js'
-import { createLiveWorkspace, resolveTarget } from './live.svelte.js'
+import { resolveTarget } from './agent-reference.js'
+import { createLiveWorkspace } from './live.svelte.js'
 import { FLASH_MS } from './transcript.js'
 
 describe('resolveTarget', () => {
-  test('finds an agent by ID, slug, or a unique ID prefix', () => {
-    expect(resolveTarget(agents, ids.research)?.slug).toBe('research')
-    expect(resolveTarget(agents, 'research')?.agentId).toBe(ids.research)
-    expect(resolveTarget(agents, '7f3a9c21')?.slug).toBe('research')
+  test('finds an agent by ID or a unique ID prefix', () => {
+    expect(resolveTarget(agents, ids.research)?.agentId).toBe(ids.research)
+    expect(resolveTarget(agents, 'research')).toBeUndefined()
+    expect(resolveTarget(agents, '7F3A9C21')?.agentId).toBe(ids.research)
     expect(resolveTarget(agents, '019abf00')).toBeUndefined()
   })
 })
@@ -42,6 +51,60 @@ describe('createLiveWorkspace', () => {
     time += FLASH_MS
     live.dispatch(ids.research, event.inbox())
     expect(live.agents[0]?.avatar.pose).toBe('idle')
+    live.dispose()
+  })
+
+  test('is idle only after a snapshot with no run and nothing queued', () => {
+    const live = createLiveWorkspace(() => agents)
+    const idle = () => live.agents[0]?.idle === true
+    expect(idle()).toBe(false)
+    live.dispatch(ids.kodama, event.inbox())
+    expect(idle()).toBe(false)
+    live.dispatch(ids.kodama, event.snapshot([]))
+    expect(idle()).toBe(true)
+    live.dispatch(ids.kodama, event.snapshot([], { running: true }))
+    expect(idle()).toBe(false)
+    live.dispatch(ids.kodama, event.snapshot([], { inbox: [3] }))
+    expect(idle()).toBe(false)
+    live.dispose()
+  })
+
+  test('applies every delta without replacing the history read by the activity feed', () => {
+    const workspace = createLiveWorkspace(() => agents)
+    workspace.dispatch(ids.kodama, event.runStart(1))
+    const live = workspace.live(ids.kodama)
+    workspace.dispatch(ids.kodama, event.messageStart())
+    workspace.dispatch(ids.kodama, event.thinking('調査中'))
+    workspace.dispatch(ids.kodama, event.text('お待たせ'))
+    workspace.dispatch(ids.kodama, event.text('しました。'))
+    expect(workspace.live(ids.kodama)).toBe(live)
+    expect(live.draft).toMatchObject([
+      { type: 'thinking', text: '調査中' },
+      { type: 'text', text: 'お待たせしました。' },
+    ])
+    workspace.dispose()
+  })
+
+  test('restores a failed reply without making an old conversation look new', () => {
+    let time = 5000
+    const live = createLiveWorkspace(
+      () => agents,
+      () => time,
+    )
+    const id = ids.kodama
+    const snapshot = event.snapshot([
+      userEntry(1, '調査', 123),
+      failedEntry(2, 'provider unavailable'),
+    ])
+    live.dispatch(id, snapshot)
+    const before = live.agents[0]?.latestAt
+    time += 30_000
+    live.dispatch(id, event.unanswered(1, 'model_error', 1))
+    expect(live.agents[0]).toMatchObject({
+      latestAt: before,
+      status: 'error',
+      latest: '応答できませんでした',
+    })
     live.dispose()
   })
 
@@ -87,10 +150,13 @@ describe('createLiveWorkspace', () => {
       () => agents,
       () => 1000,
     )
-    const call = block.toolCall('t1', 'contact_agent', { target: 'research', message: '論文側を' })
+    const call = block.toolCall('t1', 'contact_agent', {
+      target: ids.research,
+      message: '論文側を',
+    })
     live.dispatch(ids.kodama, event.runStart(1))
     live.dispatch(ids.kodama, event.messageEnd(assistantEntry(2, [call])))
-    live.dispatch(ids.kodama, event.toolStart('t1', 'contact_agent', { target: 'research' }))
+    live.dispatch(ids.kodama, event.toolStart('t1', 'contact_agent', { target: ids.research }))
     expect(live.flights).toEqual([{ id: 0, from: ids.kodama, to: ids.research }])
     expect(live.agents[0]?.avatar).toMatchObject({ pose: 'idle', prop: 'letter' })
     expect(live.agents[0]?.latest).toBe('research の返信待ち')
@@ -117,7 +183,7 @@ describe('createLiveWorkspace', () => {
       () => agents,
       () => 1000,
       () => {},
-      () => [...agents, { agentId: 'hidden', slug: '7f3a' }],
+      () => [...agents, { agentId: '7f3a0000-0000-7000-8000-000000000000' }],
     )
     const args = { target }
     live.dispatch(ids.kodama, event.runStart(1))
@@ -127,7 +193,7 @@ describe('createLiveWorkspace', () => {
     )
     live.dispatch(ids.kodama, event.toolStart('t1', 'contact_agent', args))
     expect(live.flights).toEqual([])
-    expect(live.agents[0]?.latest).toBe(`${target} の返信待ち`)
+    expect(live.agents[0]?.latest).toBe('依頼先からの返信待ち')
     live.dispose()
   })
 
@@ -141,7 +207,7 @@ describe('createLiveWorkspace', () => {
       live.dispatch(
         ids.kodama,
         event.messageEnd(
-          assistantEntry(2, [block.toolCall('t1', 'contact_agent', { target: 'research' })]),
+          assistantEntry(2, [block.toolCall('t1', 'contact_agent', { target: ids.research })]),
         ),
       )
       live.dispatch(

@@ -1,8 +1,10 @@
 import * as v from 'valibot'
 import { EXTENSION_RETENTION_MS } from '../../contracts.ts'
+import { presetScheduleTitle } from '../../control-plane/presets/index.ts'
 import { parseEnum, parseJsonValue } from '../../lib/reylo.ts'
+import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import type { ScheduleSpec } from '../scheduling/schedule-spec.ts'
+import { executionLimit, type ScheduleSpec } from '../scheduling/schedule-spec.ts'
 import type { LocalDb } from './local.ts'
 import { insertNotificationRow } from './notifications.repository.ts'
 import { queries } from './queries/index.ts'
@@ -137,7 +139,6 @@ export function getReservation(db: LocalDb, id: string): ScheduledTask | undefin
 }
 
 const MAX_OPEN_RESERVATIONS = 100
-export const MAX_SCHEDULE_EXECUTIONS = 100
 
 export function insertReservation(
   db: LocalDb,
@@ -247,7 +248,7 @@ export function upsertSeededReservation(
     }
     const parsed = parseScheduledTask(existing)
     const isOpen = parsed.state === 'active' || parsed.state === 'paused'
-    const exhausted = existing.executions >= MAX_SCHEDULE_EXECUTIONS
+    const exhausted = existing.executions >= executionLimit(parsed.rule)
     const wasDeferred = Boolean(input.isDeferred?.(parsed.id))
     if (isOpen && !exhausted && parsed.arguments === input.arguments) {
       if (wasDeferred && !input.deferActivation && parsed.state === 'paused') {
@@ -286,7 +287,8 @@ export function upsertSeededReservation(
       isOpen && !exhausted && !wasDeferred ? parsed.state : 'active'
     const deferred = Boolean(input.deferActivation) && targetState === 'active'
     const nextState: ScheduledTask['state'] = deferred ? 'paused' : targetState
-    const nextExecutions = isOpen && !exhausted ? existing.executions : 0
+    const nextExecutions =
+      isOpen && !exhausted && existing.executions < executionLimit(rule) ? existing.executions : 0
     const updated = queries.updateReseedScheduledTask.runSync(db.sql, {
       id: parsed.id,
       arguments: input.arguments,
@@ -358,11 +360,11 @@ export function updateReservation(
     if (row.state !== 'active' && row.state !== 'paused') {
       return { status: row.state, updated: false }
     }
-    if (raw.executions >= MAX_SCHEDULE_EXECUTIONS) throw new Error('schedule_execution_limit')
+    const rule = patch.rule ?? row.rule
+    if (raw.executions >= executionLimit(rule)) throw new Error('schedule_execution_limit')
     let nextState: ScheduledTask['state'] = row.state
     if (patch.action === 'pause') nextState = 'paused'
     if (patch.action === 'resume') nextState = 'active'
-    const rule = patch.rule ?? row.rule
     const category = rule.kind === 'once' ? row.category : 'schedule'
     if (category === 'followup' && row.state === 'paused' && nextState === 'active') {
       const followups = queries.getActiveFollowupTasksCount.runSync(db.sql).value
@@ -415,7 +417,7 @@ export function listReservations(
         schedule,
         ...task,
         executions: row.executions,
-        maxExecutions: MAX_SCHEDULE_EXECUTIONS,
+        maxExecutions: executionLimit(schedule),
         latest: latest.get(taskId),
       }
     }),
@@ -433,6 +435,11 @@ export function scheduledRequestId(taskId: string, nominalAt: number): string {
 
 export function rekeyOccurrence(db: LocalDb, id: string, newId: string): void {
   queries.updateRekeyScheduledOccurrence.runSync(db.sql, { id, newId })
+}
+
+function noticeSubject(task: ScheduledTask): string {
+  const title = presetScheduleTitle(task.instruction) ?? task.instruction.trim().split('\n', 1)[0]
+  return sliceCodePoints(title ?? '', 0, 240)
 }
 
 export function claimOccurrence(
@@ -455,6 +462,8 @@ export function claimOccurrence(
       throw new Error('schedule_claim_changed')
     if (queries.getUnfinishedOccurrenceIdByTask.runSync(db.sql, { taskId: task.id }) !== null)
       throw new Error('schedule_already_running')
+    const limit = executionLimit(current.rule)
+    if (raw.executions >= limit) throw new Error('schedule_execution_limit')
     const result = parseScheduledOccurrence(
       queries.insertScheduledOccurrence.runSync(db.sql, {
         id: scheduledRequestId(task.id, at),
@@ -464,11 +473,27 @@ export function claimOccurrence(
         retryAt: now,
       }),
     )
+    const exhausted = raw.executions + 1 >= limit
     queries.updateAdvanceScheduledTaskCursor.runSync(db.sql, {
       id: task.id,
       cursor: at,
-      nextDue: raw.executions + 1 >= MAX_SCHEDULE_EXECUTIONS ? null : (next ?? null),
+      nextDue: exhausted ? null : (next ?? null),
     })
+    if (exhausted && next !== undefined) {
+      const subject = noticeSubject(current)
+      insertNotificationRow(
+        db,
+        {
+          source: 'schedule',
+          sourceId: `${result.id}:limit`,
+          outcome: 'succeeded',
+          ...(subject && { details: subject }),
+          summary: 'Schedule reached its execution limit.',
+          artifactIds: [],
+        },
+        now,
+      )
+    }
     return result
   })
 }
@@ -551,12 +576,15 @@ export function settleOccurrence(
             ? 'cancelled'
             : 'unanswered'
     if (completion !== 'succeeded') {
+      const task = getReservation(db, settled.taskId)
+      const subject = task && noticeSubject(task)
       insertNotificationRow(
         db,
         {
           source: 'schedule',
           sourceId: occurrence.id,
           outcome: completion,
+          ...(subject && { details: subject }),
           summary:
             completion === 'cancelled'
               ? 'Scheduled execution was cancelled.'

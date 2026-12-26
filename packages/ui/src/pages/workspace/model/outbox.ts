@@ -69,8 +69,13 @@ export function createApplyGate(
       stored.set(agentId, Math.max(stored.get(agentId) ?? 0, version))
       if (applyFailed) failed.set(agentId, Math.max(failed.get(agentId) ?? 0, version))
     },
-    async applied(agentId: string, shown: number): Promise<number | 'stale' | 'unapplied'> {
+    async applied(
+      agentId: string,
+      shown: number,
+      known?: AppliedState,
+    ): Promise<number | 'stale' | 'unapplied'> {
       const target = Math.max(shown, stored.get(agentId) ?? 0)
+      if (known?.appliedVersion === target && known.desiredVersion === target) return target
       for (let attempt = 0; ; attempt++) {
         if (attempt > 0) await wait(intervalMs)
         const state = await readVersions(agentId).catch(() => undefined)

@@ -1,12 +1,13 @@
 import type { AgentSettings } from '../../protocol.ts'
-import { FLEET_MUTATION_TOOL_NAMES } from '../../tools/fleet.ts'
+import { FLEET_MUTATION_TOOL_NAMES, isFleetMutationTool } from '../../tools/fleet.ts'
 
 export type ToolPermissions = Pick<AgentSettings, 'tools' | 'toolPolicy' | 'mcp' | 'memoryPolicy'>
 
-const FLEET_MUTATION_SET = new Set<string>(FLEET_MUTATION_TOOL_NAMES)
-
 export function defaultToolPolicy(name: string): 'ask' | 'allow' {
-  return name === 'create_agent' || name === 'delete_artifact' || FLEET_MUTATION_SET.has(name)
+  return name === 'create_agent' ||
+    name === 'delete_artifact' ||
+    name === 'read_agent_transcript' ||
+    isFleetMutationTool(name)
     ? 'ask'
     : 'allow'
 }

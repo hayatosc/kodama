@@ -42,7 +42,10 @@ it('bootstraps OAuth-only from login registration through explicit seed and send
   const installation: { installId: string } = await identity.json()
   expect(await seeded.json()).toMatchObject(installation)
   const requestId = uuidv7()
-  const sent = await post('send/assistant', { requestId, content: 'Hello from OAuth bootstrap' })
+  const sent = await post(`send/${await exports.default.mainAgentId()}`, {
+    requestId,
+    content: 'Hello from OAuth bootstrap',
+  })
   expect(sent.status).toBe(200)
   const events = await sent.text()
   expect(events).toContain('Hello from Kodama')
@@ -57,22 +60,19 @@ it('creates and lists agents, replaces the provider credential with metadata onl
   })
   const credential: { credentialId: string } = await initial.json()
   expect((await post('seed')).status).toBe(200)
-  const slug = `cli-${uuidv7()}`
   const created = await post('create', {
     requestId: uuidv7(),
-    slug,
     displayName: 'CLI second agent',
   })
   expect(created.status).toBe(200)
   expect(await created.json()).toMatchObject({
-    slug,
     displayName: 'CLI second agent',
     desiredVersion: 1,
   })
   expect(await (await post('list')).json()).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
-        slug,
+        displayName: 'CLI second agent',
         status: 'active',
         agentId: expect.any(String),
         appliedVersion: expect.any(Number),

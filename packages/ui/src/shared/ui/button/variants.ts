@@ -18,10 +18,10 @@ export const buttonVariants = variants({
       destructive: 'bg-destructive-soft text-destructive hover:opacity-90',
     },
     size: {
-      default: 'h-9 px-3',
-      sm: 'h-8 rounded-md px-2 text-sm',
-      icon: 'size-9 p-0',
-      'icon-sm': 'size-8 rounded-md p-0',
+      default: 'h-9 px-3 pointer-coarse:h-11',
+      sm: 'h-8 rounded-md px-2 text-sm pointer-coarse:h-10 pointer-coarse:min-w-10',
+      icon: 'size-9 p-0 pointer-coarse:size-11',
+      'icon-sm': 'size-8 rounded-md p-0 pointer-coarse:size-10',
     },
   },
   defaultVariants: {

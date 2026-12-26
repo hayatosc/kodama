@@ -33,7 +33,7 @@ test.describe.serial('§3 Empty state and §4 Agent list', () => {
     const kodamaRow = nav.getByRole('link', { name: /^メイン Kodama/ })
     const memoryRow = nav.getByRole('link', { name: /メモ鳥/ })
     const main = page.getByRole('main', { name: 'メモ鳥 との会話' })
-    const refusalBox = page.getByRole('textbox', { name: REFUSAL })
+    const refusalBox = page.getByRole('textbox', { name: 'メモ鳥にメッセージ' })
     const preSendGroup = page.getByRole('group', { name: '送信前のメッセージ' })
 
     try {
@@ -44,7 +44,9 @@ test.describe.serial('§3 Empty state and §4 Agent list', () => {
       const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
       await expect(panel.getByRole('button', { name: /^プロバイダー / })).toBeEnabled()
       await expect(panel.getByRole('button', { name: /^モデル / })).toBeEnabled()
+      await expect(panel.getByRole('tablist')).toHaveCount(0)
       await expect(refusalBox).toBeDisabled()
+      await expect(refusalBox).toHaveAccessibleDescription(REFUSAL)
       await expect(preSendGroup.getByRole('status')).toHaveText(REFUSAL)
       await expect(main.getByRole('button', { name: '送信' })).toBeDisabled()
 

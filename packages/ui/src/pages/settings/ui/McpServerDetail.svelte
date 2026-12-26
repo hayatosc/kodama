@@ -1,21 +1,24 @@
 <script lang="ts">
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
+  import { untrack } from 'svelte'
   import {
     formatMcpRejection,
+    mcpConnectionStatus,
+    mcpFailureWords,
     MCP_AUTH_STATE_WORDS,
     MCP_CREDENTIAL_KIND_WORDS,
     type McpServerCredential,
   } from '#shared/lib/mcp.js'
   import { reconciled } from '#shared/lib/reconciled.svelte.js'
+  import { searchKey } from '#shared/lib/search.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
-  import * as Field from '#shared/ui/field/index.js'
-  import { Input } from '#shared/ui/input/index.js'
-  import { Switch } from '#shared/ui/switch/index.js'
+  import { SearchInput } from '#shared/ui/search-input/index.js'
+  import * as SettingsList from '#shared/ui/settings-list/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -26,40 +29,61 @@
     syncMcpServer,
     updateMcpServer,
   } from '../api/settings.remote.js'
-  import { CREDENTIAL_STATUS_WORDS, formatTime } from '../model/admin.js'
+  import { formatTime } from '../model/admin.js'
   import { toastMcpFailure } from '../model/feedback.js'
+  import { refreshServer, toggleServer } from '../model/mcp-actions.js'
   import {
     reconcileServerEdits,
+    sameTools,
     selectableTools,
     type ServerMeta,
     type ToolSelection,
   } from '../model/mcp-server-edits.js'
-  import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
+  import { mcpDetailReads } from '../model/settings-reads.js'
+  import CredentialStatus from './CredentialStatus.svelte'
   import McpConnectDialog from './McpConnectDialog.svelte'
-  import McpServerIcon from './McpServerIcon.svelte'
+  import McpServerFields from './McpServerFields.svelte'
+  import McpServerIdentity from './McpServerIdentity.svelte'
   import ReadFailed from './ReadFailed.svelte'
+  import type { createServerDrafts } from '../model/mcp-server-edits.js'
 
   let {
     serverId,
+    serverDraft,
     onchanged,
     ondeleted,
   }: {
     serverId: string
+    serverDraft: ReturnType<typeof createServerDrafts>
     ondeleted: () => void
     onchanged: () => Promise<void> | void
   } = $props()
+
+  const TOOL_SEARCH_FROM = 10
 
   const detail = $derived(mcpServerDetail(serverId))
   const catalog = mcpCatalog()
 
   const saved = $derived(detail.current)
-  const edits = reconciled(() => saved, reconcileServerEdits)
+  const edits = reconciled(
+    () => saved,
+    reconcileServerEdits,
+    untrack(() => serverDraft(serverId)),
+  )
   const editsKey = $derived(edits.current?.key)
   let connectOpen = $derived.by(() => {
     void editsKey
     return false
   })
   let confirmMove = $derived.by(() => {
+    void editsKey
+    return false
+  })
+  let toolQuery = $derived.by(() => {
+    void editsKey
+    return ''
+  })
+  let toolSyncFailed = $derived.by(() => {
     void editsKey
     return false
   })
@@ -87,37 +111,28 @@
   let syncingSelection = $state(false)
   let disconnectingId: string | undefined = $state()
 
-  async function refreshAll(): Promise<void> {
-    await Promise.all([mcpDetailReads.refresh(serverId), mcpCatalogReads.refresh()])
-  }
+  const canSaveMetadata = $derived.by(() => {
+    const base = edits.current?.meta.base
+    const name = meta.name.trim()
+    const endpoint = meta.endpoint.trim()
+    return Boolean(
+      !savingMeta &&
+      !removing &&
+      base &&
+      name &&
+      endpoint &&
+      (name !== base.name || endpoint !== base.endpoint),
+    )
+  })
+
+  const refreshAll = () => refreshServer(serverId)
 
   async function toggleEnabled(): Promise<void> {
     const server = detail.current?.server
     if (!server || toggling) return
     toggling = true
     try {
-      const updated = await updateMcpServer({
-        serverId,
-        expectedRevision: server.revision,
-        enabled: !server.enabled,
-      })
-      await refreshAll()
-      await onchanged()
-      toast(`「${updated.name}」を${updated.enabled ? '有効にしました' : '無効にしました'}`, {
-        variant: 'success',
-        duration: 4000,
-      })
-    } catch (error) {
-      const outcome = toastMcpFailure(
-        {
-          refused: `「${server.name}」を${server.enabled ? '無効' : '有効'}にできませんでした`,
-          unknown: `「${server.name}」を更新できたか分かりません`,
-        },
-        error,
-      )
-      if (outcome === 'unknown') {
-        await Promise.allSettled([refreshAll(), onchanged()])
-      }
+      await toggleServer(server, onchanged)
     } finally {
       toggling = false
     }
@@ -143,17 +158,18 @@
       removing = false
     }
     await Promise.allSettled([onchanged()])
-    toast('MCP サーバーを削除しました', { variant: 'success', duration: 4000 })
+    toast('MCP サーバーを削除しました', { variant: 'success' })
   }
 
   function submitMetadata(event: SubmitEvent): void {
     event.preventDefault()
+    if (!canSaveMetadata) return
     if (meta.endpoint.trim() !== edits.current?.meta.base.endpoint) confirmMove = true
     else void saveMetadata()
   }
 
   async function saveMetadata(): Promise<void> {
-    if (!saved || savingMeta || removing) return
+    if (!saved || !canSaveMetadata) return
     const targetServerId = serverId
     savingMeta = true
     try {
@@ -169,7 +185,7 @@
       }
       await refreshAll()
       await onchanged()
-      toast('サーバー設定を更新しました', { variant: 'success', duration: 4000 })
+      toast('サーバー設定を更新しました', { variant: 'success' })
     } catch (error) {
       const outcome = toastMcpFailure(
         {
@@ -203,22 +219,20 @@
       } else if (!result.server.enabled) {
         toast(`${result.tools.length} 件のツールを取得しました（サーバーは無効のままです）`, {
           variant: 'success',
-          duration: 4000,
         })
       } else if (!result.server.syncEnabled) {
         toast(`${result.tools.length} 件のツールを取得しました（自動同期は未設定です）`, {
           variant: 'success',
-          duration: 4000,
         })
       } else if (result.pendingAgents > 0) {
         toast(
           `${result.tools.length} 件のツールを取得し、${result.committedAgents} 件のエージェントへ保存しました（${result.pendingAgents} 件は反映待ち）`,
-          { variant: 'success', duration: 4000 },
+          { variant: 'success' },
         )
       } else {
         toast(
           `${result.tools.length} 件のツールを取得し、${result.assignedAgents} 件のエージェントへ同期しました`,
-          { variant: 'success', duration: 4000 },
+          { variant: 'success' },
         )
       }
     } catch (error) {
@@ -240,6 +254,7 @@
     if (syncingSelection || discovering) return
     const targetServerId = serverId
     syncingSelection = true
+    toolSyncFailed = true
     try {
       const result = await syncMcpServer({
         serverId: targetServerId,
@@ -250,6 +265,7 @@
       if (serverId === targetServerId && edits.current) {
         const value = { ids: [...result.enabledToolIds], write: !result.readOnly }
         edits.current = { ...edits.current, tools: { base: value, value } }
+        toolSyncFailed = result.failedAgents > 0
       }
       await refreshAll()
       await onchanged()
@@ -263,17 +279,17 @@
       } else if (!result.server.enabled) {
         toast(
           `${result.enabledToolIds.length} 件のツール設定を保存しました（有効化時にエージェントへ反映されます）`,
-          { variant: 'success', duration: 4000 },
+          { variant: 'success' },
         )
       } else if (result.pendingAgents > 0) {
         toast(
           `${result.enabledToolIds.length} 件のツール設定を保存しました（${result.appliedAgents} 件適用済み / ${result.pendingAgents} 件反映待ち）`,
-          { variant: 'success', duration: 4000 },
+          { variant: 'success' },
         )
       } else {
         toast(
           `${result.enabledToolIds.length} 件のツール設定を ${result.assignedAgents} 件のエージェントへ反映しました`,
-          { variant: 'success', duration: 4000 },
+          { variant: 'success' },
         )
       }
     } catch (error) {
@@ -307,19 +323,16 @@
             ? '手元の保存情報は無効化しましたが、認可サーバー側での失効通知は失敗しました。'
             : undefined,
         variant: 'success',
-        duration: 4000,
       })
     } catch (error) {
-      const outcome = toastMcpFailure(
+      toastMcpFailure(
         {
           refused: '認証情報を切断できませんでした',
           unknown: '認証情報を切断できたか分かりません',
         },
         error,
       )
-      if (outcome === 'unknown') {
-        await Promise.allSettled([refreshAll(), onchanged()])
-      }
+      await Promise.allSettled([refreshAll(), onchanged()])
     } finally {
       disconnectingId = undefined
     }
@@ -328,6 +341,23 @@
   function toggleTool(toolId: string, checked: boolean): void {
     const others = selection.ids.filter((id) => id !== toolId)
     editTools({ ids: checked ? [...others, toolId] : others })
+  }
+
+  const toolsChanged = $derived(
+    edits.current !== undefined && !sameTools(selection, edits.current.tools.base),
+  )
+  const toolNeedle = $derived(searchKey(toolQuery))
+  const shownTools = $derived(
+    (detail.current?.tools ?? []).filter((tool) => searchKey(tool.remoteName).includes(toolNeedle)),
+  )
+  const shownToolIds = $derived(selectableTools(shownTools))
+
+  function selectShown(): void {
+    editTools({ ids: [...new Set([...selection.ids, ...shownToolIds])] })
+  }
+
+  function clearShown(): void {
+    editTools({ ids: selection.ids.filter((id) => !shownToolIds.includes(id)) })
   }
 
   async function handleConnected(): Promise<void> {
@@ -346,37 +376,18 @@
   {:else if detail.current}
     {const data = $derived(detail.current)}
     {const server = $derived(data.server)}
-    {const hasActiveCredential = $derived(data.credentials.some((c) => c.status === 'active'))}
+    {const status = $derived(mcpConnectionStatus(data.credentials))}
+    {const connectionLabel = $derived(status === 'unconnected' ? '接続' : '再接続')}
 
     <header class="flex flex-wrap items-start justify-between gap-4">
-      <div class="flex min-w-0 items-center gap-3.5">
-        <McpServerIcon
-          name={server.name}
-          endpoint={server.endpoint}
-          iconDataUrl={server.iconDataUrl}
-          size="lg"
-          decorative
-        />
-        <div class="flex min-w-0 flex-col gap-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="type-xl font-semibold">{server.name}</h2>
-            <Badge variant={hasActiveCredential ? 'live' : 'neutral'}>
-              {hasActiveCredential ? '接続済み' : '未接続'}
-            </Badge>
-            <Badge variant={server.enabled ? 'live' : 'neutral'}>
-              {server.enabled ? '有効' : '無効'}
-            </Badge>
-            {#if server.stale}
-              <Badge variant="running">再取得が必要</Badge>
-            {/if}
-          </div>
-          <p class="mono-xs break-all text-muted-foreground">{server.endpoint}</p>
-        </div>
-      </div>
-
+      <McpServerIdentity {server} {status} />
       <div class="flex flex-wrap items-center gap-2">
-        <Button type="button" onclick={() => (connectOpen = true)}>
-          {hasActiveCredential ? '再接続' : '接続'}
+        <Button
+          variant={status === 'connected' ? 'secondary' : 'primary'}
+          type="button"
+          onclick={() => (connectOpen = true)}
+        >
+          {connectionLabel}
         </Button>
         <Button
           type="button"
@@ -386,32 +397,6 @@
         >
           {server.enabled ? 'サーバーを無効化' : 'サーバーを有効化'}
         </Button>
-        <AlertDialog.Root>
-          <AlertDialog.Trigger
-            variant="destructive"
-            disabled={removing || savingMeta || toggling || discovering || syncingSelection}
-          >
-            サーバーを削除
-          </AlertDialog.Trigger>
-          <AlertDialog.Content>
-            <AlertDialog.Header>
-              <AlertDialog.Title>「{server.name}」を削除しますか？</AlertDialog.Title>
-              <AlertDialog.Description>
-                {server.endpoint}
-                の登録、保存済みの認証情報、全エージェントへのツール割り当てを削除します。元に戻せません。外部サービス側の認可は別途取り消してください。
-              </AlertDialog.Description>
-            </AlertDialog.Header>
-            <AlertDialog.Footer>
-              <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-              <AlertDialog.Action
-                variant="destructive"
-                onclick={() => void removeServer(server.revision)}
-              >
-                削除する
-              </AlertDialog.Action>
-            </AlertDialog.Footer>
-          </AlertDialog.Content>
-        </AlertDialog.Root>
       </div>
     </header>
 
@@ -420,36 +405,15 @@
         <Card.Title>基本設定</Card.Title>
         <Card.Description>表示名と公開 HTTPS エンドポイントを編集します。</Card.Description>
       </Card.Header>
-      <Card.Content>
-        <form class="flex flex-col gap-4 sm:flex-row sm:items-end" onsubmit={submitMetadata}>
-          <Field.Root class="sm:w-48">
-            <Field.Label>表示名</Field.Label>
-            <Input
-              name="editName"
-              required
-              maxlength={128}
-              bind:value={() => meta.name, (name) => editMeta({ name })}
-              readonly={savingMeta}
-            />
-          </Field.Root>
-          <Field.Root class="flex-1">
-            <Field.Label>エンドポイント URL</Field.Label>
-            <Input
-              name="editEndpoint"
-              type="url"
-              required
-              autocorrect="off"
-              autocapitalize="none"
-              spellcheck="false"
-              bind:value={() => meta.endpoint, (endpoint) => editMeta({ endpoint })}
-              readonly={savingMeta}
-            />
-          </Field.Root>
-          <Button
-            type="submit"
-            variant="secondary"
-            disabled={savingMeta || removing || !meta.name.trim() || !meta.endpoint.trim()}
-          >
+      <Card.Content class="@container">
+        <form class="flex flex-col gap-4 @xl:flex-row @xl:items-end" onsubmit={submitMetadata}>
+          <McpServerFields
+            editing
+            bind:name={() => meta.name, (name) => editMeta({ name })}
+            bind:endpoint={() => meta.endpoint, (endpoint) => editMeta({ endpoint })}
+            readonly={savingMeta}
+          />
+          <Button type="submit" variant="secondary" disabled={!canSaveMetadata}>
             {savingMeta ? '保存中…' : '保存'}
           </Button>
         </form>
@@ -478,9 +442,11 @@
       <Card.Header>
         <Card.Title>認証状態</Card.Title>
         <Card.Description>
-          暗号化して保管されている認証資格情報の状態です。接続または再接続は上の「{hasActiveCredential
-            ? '再接続'
-            : '接続'}」から行えます。
+          {#if status === 'needs_reauth'}
+            「再接続」からログインし直してください。
+          {:else}
+            保存した認証情報と有効期限を確認できます。
+          {/if}
         </Card.Description>
       </Card.Header>
       <Card.Content>
@@ -489,75 +455,76 @@
             登録済みの認証情報はありません。「接続」から接続方法を選んでください。
           </p>
         {:else}
-          <Table.Root label="登録済みの MCP 認証情報" class="@max-sm:block">
-            <Table.Header class="@max-sm:hidden">
-              <Table.Row>
-                <Table.Head>種別</Table.Head>
-                <Table.Head>状態</Table.Head>
-                <Table.Head>有効期限</Table.Head>
-                <Table.Head class="text-end">操作</Table.Head>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-3">
-              {#each data.credentials as credential (credential.credentialId)}
-                <Table.Row class="@max-sm:block @max-sm:rounded-xl @max-sm:border @max-sm:p-4">
-                  <Table.Cell class="font-semibold @max-sm:block @max-sm:border-0 @max-sm:p-0">
-                    {MCP_CREDENTIAL_KIND_WORDS[credential.kind]}
-                  </Table.Cell>
-                  <Table.Cell class="@max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-2">
-                    <span class="hidden text-xs font-normal text-muted-foreground @max-sm:block">
-                      状態
-                    </span>
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <Badge
-                        variant={
-                          credential.status === 'active'
-                            ? 'live'
-                            : credential.status === 'needs_reauth'
-                              ? 'destructive'
-                              : 'neutral'
-                        }
-                      >
-                        {CREDENTIAL_STATUS_WORDS[credential.status]}
-                      </Badge>
-                      {#if credential.authState}
-                        <span class="text-xs text-muted-foreground">
-                          {MCP_AUTH_STATE_WORDS[credential.authState]}
-                        </span>
-                      {/if}
-                    </div>
-                  </Table.Cell>
-                  <Table.Cell
-                    class="text-xs text-muted-foreground @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-2"
-                  >
-                    <span class="hidden text-xs text-muted-foreground @max-sm:block">有効期限</span>
-                    {#if credential.expiresAt !== null}
-                      {formatTime(credential.expiresAt)}
-                    {:else}
-                      {credential.expiryKnown ? '期限設定あり' : '無期限 / 不明'}
+          <Table.Records
+            label="登録済みの MCP 認証情報"
+            columns={[
+              '種別',
+              { label: '状態', class: 'w-[30%]' },
+              { label: '有効期限', class: 'w-40' },
+              { label: '操作', class: 'w-24 text-end' },
+            ]}
+          >
+            {#each data.credentials as credential (credential.credentialId)}
+              <Table.Record>
+                <Table.RecordCell kind="title" class="font-semibold">
+                  {MCP_CREDENTIAL_KIND_WORDS[credential.kind]}
+                </Table.RecordCell>
+                <Table.RecordCell kind="status">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <CredentialStatus status={credential.status} />
+                    {#if credential.authState}
+                      <span class="text-xs text-muted-foreground">
+                        {MCP_AUTH_STATE_WORDS[credential.authState]}
+                      </span>
                     {/if}
-                  </Table.Cell>
-                  <Table.Cell
-                    class="text-end @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-3 @max-sm:text-start"
-                  >
-                    {#if credential.status !== 'revoked'}
-                      <Button
-                        type="button"
+                  </div>
+                </Table.RecordCell>
+                <Table.RecordCell label="有効期限" class="text-xs text-muted-foreground">
+                  {#if credential.expiresAt !== null}
+                    {formatTime(credential.expiresAt)}
+                  {:else}
+                    {credential.expiryKnown ? '期限設定あり' : '無期限 / 不明'}
+                  {/if}
+                </Table.RecordCell>
+                <Table.RecordCell kind="actions">
+                  {#if credential.status !== 'revoked'}
+                    <AlertDialog.Root>
+                      <AlertDialog.Trigger
                         size="sm"
                         variant="ghost"
-                        disabled={disconnectingId === credential.credentialId}
-                        onclick={() => void disconnectCredential(credential)}
+                        disabled={disconnectingId !== undefined}
                       >
                         {disconnectingId === credential.credentialId ? '切断中…' : '切断'}
-                      </Button>
-                    {:else}
-                      <span class="text-xs text-muted-foreground">切断済み</span>
-                    {/if}
-                  </Table.Cell>
-                </Table.Row>
-              {/each}
-            </Table.Body>
-          </Table.Root>
+                      </AlertDialog.Trigger>
+                      <AlertDialog.Content>
+                        <AlertDialog.Header>
+                          <AlertDialog.Title>
+                            「{server.name}」の認証を切断しますか？
+                          </AlertDialog.Title>
+                          <AlertDialog.Description>
+                            この認証情報を使うエージェントは「{
+                              server.name
+                            }」のツールを使えなくなります。もう一度使うには接続し直してください。
+                          </AlertDialog.Description>
+                        </AlertDialog.Header>
+                        <AlertDialog.Footer>
+                          <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
+                          <AlertDialog.Action
+                            variant="destructive"
+                            onclick={() => void disconnectCredential(credential)}
+                          >
+                            切断する
+                          </AlertDialog.Action>
+                        </AlertDialog.Footer>
+                      </AlertDialog.Content>
+                    </AlertDialog.Root>
+                  {:else}
+                    <span class="text-xs text-muted-foreground">切断済み</span>
+                  {/if}
+                </Table.RecordCell>
+              </Table.Record>
+            {/each}
+          </Table.Records>
         {/if}
       </Card.Content>
     </Card.Root>
@@ -585,7 +552,7 @@
         {#if server.inspectionError}
           <Callout.Root variant="destructive">
             <Callout.Title>前回の取得でエラーが発生しました</Callout.Title>
-            <Callout.Description class="mono-xs">{server.inspectionError}</Callout.Description>
+            <Callout.Description>{mcpFailureWords(server.inspectionError)}</Callout.Description>
           </Callout.Root>
         {/if}
 
@@ -594,89 +561,99 @@
             取得済みのツール定義はありません。「ツールとアイコンを再取得」を実行して最新のツールを読み込んでください。
           </p>
         {:else}
-          <label
-            class="flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-sm"
-          >
-            <span class="flex flex-col gap-0.5">
-              <span class="font-semibold">書き込み操作を許可</span>
-              <span class="text-xs text-muted-foreground">
-                オフの場合はすべてのエージェントで読み取り専用モードとして実行されます。
-              </span>
-            </span>
-            <Switch
+          <SettingsList.Root>
+            <SettingsList.SwitchRow
+              label="書き込み操作を許可"
+              hint="オフにすると、すべてのエージェントが読み取り専用になります。"
               bind:checked={() => selection.write, (write) => editTools({ write })}
               disabled={syncingSelection || selectableToolIds.length === 0}
             />
-          </label>
+          </SettingsList.Root>
 
-          <Table.Root label="検閲済みのツール一覧" class="@max-sm:block">
-            <Table.Header class="@max-sm:hidden">
-              <Table.Row>
-                <Table.Head class="w-14">有効</Table.Head>
-                <Table.Head>ツール</Table.Head>
-                <Table.Head class="text-end">状態</Table.Head>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-2">
-              {#each data.tools as tool (tool.toolId)}
-                {const selectable = $derived(!tool.rejection && tool.present)}
-                {const isChecked = $derived(selectable && selection.ids.includes(tool.toolId))}
-                <Table.Row
-                  class="@max-sm:flex @max-sm:items-center @max-sm:gap-3 @max-sm:rounded-xl @max-sm:border @max-sm:p-3"
-                >
-                  <Table.Cell class="@max-sm:block @max-sm:border-0 @max-sm:p-0">
+          {#if data.tools.length >= TOOL_SEARCH_FROM}
+            <SearchInput
+              bind:value={toolQuery}
+              label="ツールを検索"
+              clearLabel="ツールの検索をクリア"
+            />
+          {/if}
+
+          <Table.Records
+            label="ツールの利用設定"
+            columns={['ツール', { label: '状態', class: 'w-44 text-end' }]}
+          >
+            {#if shownTools.length === 0}
+              <Table.Record>
+                <Table.RecordCell kind="full" colspan={2} class="text-center text-muted-foreground">
+                  一致するツールはありません。
+                </Table.RecordCell>
+              </Table.Record>
+            {/if}
+            {#each shownTools as tool (tool.toolId)}
+              {const selectable = $derived(!tool.rejection && tool.present)}
+              {const isChecked = $derived(selectable && selection.ids.includes(tool.toolId))}
+              <Table.Record>
+                <Table.RecordCell kind="title">
+                  <label
+                    class="flex min-h-8 items-center gap-3 rounded-md font-semibold wrap-anywhere has-enabled:cursor-pointer pointer-coarse:min-h-10"
+                  >
                     <Checkbox
                       checked={isChecked}
                       disabled={!selectable || syncingSelection}
                       aria-label={`${tool.remoteName} を有効にする`}
                       onchange={(event) => toggleTool(tool.toolId, event.currentTarget.checked)}
                     />
-                  </Table.Cell>
-                  <Table.Cell
-                    class="@max-sm:block @max-sm:min-w-0 @max-sm:flex-1 @max-sm:border-0 @max-sm:p-0"
-                  >
-                    <span class="font-semibold wrap-anywhere">{tool.remoteName}</span>
-                  </Table.Cell>
-                  <Table.Cell class="text-end @max-sm:block @max-sm:border-0 @max-sm:p-0">
-                    {#if tool.rejection}
-                      <Badge variant="destructive">{formatMcpRejection(tool.rejection)}</Badge>
-                    {:else if !tool.present}
-                      <Badge variant="neutral">前回のみ</Badge>
-                    {:else if isChecked}
-                      <Badge variant="live">有効</Badge>
-                    {:else}
-                      <Badge variant="neutral">無効</Badge>
-                    {/if}
-                  </Table.Cell>
-                </Table.Row>
-              {/each}
-            </Table.Body>
-          </Table.Root>
+                    <span>{tool.remoteName}</span>
+                  </label>
+                </Table.RecordCell>
+                <Table.RecordCell kind="status" class="text-end">
+                  {#if tool.rejection}
+                    <Badge variant="destructive">{formatMcpRejection(tool.rejection)}</Badge>
+                  {:else if !tool.present}
+                    <Badge variant="neutral">前回のみ</Badge>
+                  {:else if isChecked}
+                    <Badge variant="live">有効</Badge>
+                  {:else}
+                    <Badge variant="neutral">無効</Badge>
+                  {/if}
+                </Table.RecordCell>
+              </Table.Record>
+            {/each}
+          </Table.Records>
 
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
-                disabled={selectableToolIds.length === 0 || syncingSelection}
-                onclick={() => editTools({ ids: selectableToolIds })}
+                disabled={shownToolIds.length === 0 || syncingSelection}
+                onclick={selectShown}
               >
-                すべて選択
+                {toolNeedle ? '表示中を選択' : 'すべて選択'}
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
-                disabled={selection.ids.length === 0 || syncingSelection}
-                onclick={() => editTools({ ids: [] })}
+                disabled={
+                  !shownToolIds.some((id) => selection.ids.includes(id)) || syncingSelection
+                }
+                onclick={clearShown}
               >
-                すべて解除
+                {toolNeedle ? '表示中を解除' : 'すべて解除'}
               </Button>
+              <span class="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                {selection.ids.length} / {selectableToolIds.length} 件を選択中
+              </span>
             </div>
             <Button
               type="button"
-              disabled={syncingSelection || discovering}
+              disabled={
+                (!toolsChanged && !toolSyncFailed && server.syncEnabled) ||
+                syncingSelection ||
+                discovering
+              }
               onclick={() => void submitToolSync()}
             >
               {syncingSelection ? '反映中…' : '変更を反映'}
@@ -685,6 +662,38 @@
         {/if}
       </Card.Content>
     </Card.Root>
+
+    <footer class="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+      <p class="min-w-0 flex-1 basis-48 text-sm text-muted-foreground">
+        削除すると、すべてのエージェントがこのサーバーのツールを使えなくなります。
+      </p>
+      <AlertDialog.Root>
+        <AlertDialog.Trigger
+          variant="destructive"
+          disabled={removing || savingMeta || toggling || discovering || syncingSelection}
+        >
+          サーバーを削除
+        </AlertDialog.Trigger>
+        <AlertDialog.Content>
+          <AlertDialog.Header>
+            <AlertDialog.Title>「{server.name}」を削除しますか？</AlertDialog.Title>
+            <AlertDialog.Description>
+              {server.endpoint}
+              の登録、保存済みの認証情報、全エージェントへのツール割り当てを削除します。元に戻せません。外部サービス側の認可は別途取り消してください。
+            </AlertDialog.Description>
+          </AlertDialog.Header>
+          <AlertDialog.Footer>
+            <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
+            <AlertDialog.Action
+              variant="destructive"
+              onclick={() => void removeServer(server.revision)}
+            >
+              削除する
+            </AlertDialog.Action>
+          </AlertDialog.Footer>
+        </AlertDialog.Content>
+      </AlertDialog.Root>
+    </footer>
 
     <McpConnectDialog
       bind:open={connectOpen}

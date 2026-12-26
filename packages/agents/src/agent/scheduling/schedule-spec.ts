@@ -29,7 +29,16 @@ export type ScheduleSpec =
   | { kind: 'interval'; start: number; every: number; end?: number }
   | { kind: 'cron'; start: number; expression: string; timezone: string; end?: number }
 
-const YEAR_MS = 365 * 86_400_000
+const DAY_MS = 86_400_000
+const YEAR_MS = 365 * DAY_MS
+const FIXED_TIME_OF_DAY = /^\d+ \d+ /
+
+export function executionLimit(rule: ScheduleSpec): number {
+  const atMostDaily =
+    (rule.kind === 'interval' && rule.every >= DAY_MS) ||
+    (rule.kind === 'cron' && FIXED_TIME_OF_DAY.test(rule.expression))
+  return atMostDaily ? 365 : 100
+}
 
 export function scheduleDate(value: string): number {
   if (

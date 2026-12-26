@@ -1,7 +1,9 @@
+import type { AttachmentRef } from '@kodama/agents/events'
 import type { AgentEvent } from '@kodama/agents/protocol'
 
 type Entry = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
 type EntryId = Entry['id']
+type CompactionId = Extract<AgentEvent, { type: 'compaction_start' }>['taskId']
 type ConversationId = Entry['conversationId']
 type SubmissionRecord = Extract<AgentEvent, { type: 'submission' }>['record']
 type SubmissionId = SubmissionRecord['id']
@@ -44,12 +46,20 @@ export function assistantMessage(content: Block[]): AssistantMessage {
   }
 }
 
-export function userEntry(entryId: number, text: string): Entry {
+export function userEntry(
+  entryId: number,
+  text: string,
+  timestamp = 0,
+  attachments?: AttachmentRef[],
+): Entry {
+  const content = attachments
+    ? [{ type: 'text' as const, text, kodamaAttachments: attachments }]
+    : text
   return {
     id: id<EntryId>(entryId),
     conversationId,
     kind: 'kodama.operator-message',
-    model: [{ role: 'user', content: text, timestamp: 0 }],
+    model: [{ role: 'user', content, timestamp }],
   }
 }
 
@@ -146,6 +156,7 @@ export const event = {
   snapshot: (
     entries: Entry[],
     options: {
+      before?: number
       running?: boolean
       partial?: AssistantMessage
       inbox?: number[]
@@ -154,6 +165,7 @@ export const event = {
   ): AgentEvent => ({
     type: 'snapshot',
     entries,
+    ...(options.before === undefined ? {} : { before: id<EntryId>(options.before) }),
     ...(options.partial ? { generation: { attempt: 1, message: options.partial } } : {}),
     ...(options.running ? { run: { inputs: [] } } : {}),
     tools: (options.tools ?? []).map(([callId, name, status = 'running']) => ({
@@ -203,6 +215,17 @@ export const event = {
     toolName,
     ...(entry === undefined ? {} : { entry }),
   }),
+  compactionStart: (taskId: number, blocking: boolean): AgentEvent => ({
+    type: 'compaction_start',
+    taskId: id<CompactionId>(taskId),
+    reason: 'threshold',
+    blocking,
+  }),
+  compactionEnd: (taskId: number): AgentEvent => ({
+    type: 'compaction_end',
+    taskId: id<CompactionId>(taskId),
+    reason: 'threshold',
+  }),
   inbox: (...items: number[]): AgentEvent => ({
     type: 'inbox_update',
     items: items.map((value) => ({ id: id<SubmissionId>(value), mode: 'followUp' })),
@@ -222,7 +245,12 @@ export const event = {
       answer: id<EntryId>(answer),
     },
   }),
-  unanswered: (submission: number, reason: string, entry?: number): AgentEvent => ({
+  unanswered: (
+    submission: number,
+    reason: string,
+    entry?: number,
+    detail?: string,
+  ): AgentEvent => ({
     type: 'submission',
     record: {
       id: id<SubmissionId>(submission),
@@ -231,6 +259,7 @@ export const event = {
       status: 'unanswered',
       ...(entry === undefined ? {} : { entry: id<EntryId>(entry) }),
       reason,
+      ...(detail === undefined ? {} : { detail }),
     },
   }),
 }

@@ -1,6 +1,4 @@
 <script lang="ts">
-  import Search from '@lucide/svelte/icons/search'
-  import X from '@lucide/svelte/icons/x'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
@@ -8,7 +6,8 @@
   import { held } from '#shared/lib/held.svelte.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Field from '#shared/ui/field/index.js'
-  import { Input } from '#shared/ui/input/index.js'
+  import { FilterPanel } from '#shared/ui/filter-panel/index.js'
+  import { SearchInput } from '#shared/ui/search-input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { audit, credentials, mcpCatalog, providerCatalog } from '../api/settings.remote.js'
@@ -68,6 +67,7 @@
   )
   const filterKey = $derived(JSON.stringify(filter))
   const hasFilter = $derived(filterKey !== '{}')
+  const appliedCount = $derived([action, source, targetId, from].filter(Boolean).length)
 
   let cursors: (number | undefined)[] = $derived.by(() => {
     void visibleRevision
@@ -146,39 +146,27 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <div class="flex flex-col gap-3 rounded-xl border p-3">
-    <form
-      class="relative"
-      onsubmit={(event) => {
-        event.preventDefault()
-        applySearch(searchInput)
-      }}
-    >
-      <Search
-        class="pointer-events-none absolute inset-s-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-        aria-hidden="true"
-        strokeWidth={1.75}
-      />
-      <Input
-        type="search"
-        class="bg-background px-8"
-        placeholder="操作・対象・内容を検索"
-        aria-label="監査ログを検索"
-        value={searchInput}
-        oninput={(event) => scheduleSearch(event.currentTarget.value)}
-      />
-      {#if searchInput}
-        <button
-          type="button"
-          class="absolute inset-e-1 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:size-10"
-          aria-label="監査ログの検索をクリア"
-          onclick={() => applySearch('')}
-        >
-          <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-        </button>
-      {/if}
-    </form>
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+  <FilterPanel
+    summary={appliedCount ? `${appliedCount}件の条件を適用中` : undefined}
+    onreset={hasFilter ? resetFilters : undefined}
+  >
+    {#snippet primary()}
+      <form
+        onsubmit={(event) => {
+          event.preventDefault()
+          applySearch(searchInput)
+        }}
+      >
+        <SearchInput
+          bind:value={() => searchInput, scheduleSearch}
+          label="監査ログを検索"
+          placeholder="操作・対象・内容を検索"
+          clearLabel="監査ログの検索をクリア"
+          onclear={() => applySearch('')}
+        />
+      </form>
+    {/snippet}
+    <div class="grid gap-3 @sm:grid-cols-2 @3xl:grid-cols-4">
       <Field.Root>
         <Field.Label>操作</Field.Label>
         <Select.Root
@@ -237,65 +225,42 @@
         </Select.Root>
       </Field.Root>
     </div>
-  </div>
+  </FilterPanel>
 
-  <Table.Root label="監査ログ" class="@max-sm:block">
-    <Table.Header class="@max-sm:hidden">
-      <Table.Row>
-        <Table.Head>日時</Table.Head>
-        <Table.Head>操作</Table.Head>
-        <Table.Head>対象</Table.Head>
-        <Table.Head>変更元</Table.Head>
-        <Table.Head>内容</Table.Head>
-      </Table.Row>
-    </Table.Header>
-    <Table.Body class="@max-sm:block">
-      {#each pages as page, index (index)}
-        {#each page.current?.entries ?? [] as entry (entry.seq)}
-          {const actionWord = $derived(auditAction(entry.action))}
-          <Table.Row
-            class="@max-sm:mb-3 @max-sm:flex @max-sm:flex-col @max-sm:gap-1 @max-sm:rounded-xl @max-sm:border @max-sm:p-3 @max-sm:hover:bg-transparent"
+  <Table.Records
+    label="監査ログ"
+    columns={[
+      { label: '日時', class: 'w-40' },
+      { label: '操作', class: 'w-[21%]' },
+      '対象',
+      { label: '変更元', class: 'w-16' },
+      { label: '内容', class: 'w-[30%]' },
+    ]}
+  >
+    {#each pages as page, index (index)}
+      {#each page.current?.entries ?? [] as entry (entry.seq)}
+        {const actionWord = $derived(auditAction(entry.action))}
+        {const detail = $derived(auditDetail(entry.detail, name, providerNames))}
+        <Table.Record>
+          <Table.RecordCell label="日時" class="tabular-nums">
+            {formatTime(entry.at)}
+          </Table.RecordCell>
+          <Table.RecordCell kind="title">{actionWord}</Table.RecordCell>
+          <Table.RecordCell label="対象">{auditTarget(entry, name)}</Table.RecordCell>
+          <Table.RecordCell kind="status" class="text-xs text-muted-foreground">
+            {entry.source === 'operator' ? '手動' : 'システム'}
+          </Table.RecordCell>
+          <Table.RecordCell
+            label="内容"
+            blank={!detail}
+            class="text-xs wrap-break-word text-muted-foreground"
           >
-            <Table.Cell
-              class="whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
-            >
-              <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
-                日時
-              </span><span>{formatTime(entry.at)}</span>
-            </Table.Cell>
-            <Table.Cell
-              class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
-            >
-              <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
-                操作
-              </span><span>{actionWord}</span>
-            </Table.Cell>
-            <Table.Cell
-              class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
-            >
-              <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
-                対象
-              </span><span>{auditTarget(entry, name)}</span>
-            </Table.Cell>
-            <Table.Cell
-              class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
-            >
-              <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
-                変更元
-              </span><span>{entry.source === 'operator' ? '手動' : 'システム'}</span>
-            </Table.Cell>
-            <Table.Cell
-              class="min-w-64 text-xs wrap-break-word text-muted-foreground @max-sm:flex @max-sm:min-w-0 @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
-            >
-              <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
-                内容
-              </span><span>{auditDetail(entry.detail, name, providerNames)}</span>
-            </Table.Cell>
-          </Table.Row>
-        {/each}
+            {detail || '—'}
+          </Table.RecordCell>
+        </Table.Record>
       {/each}
-    </Table.Body>
-  </Table.Root>
+    {/each}
+  </Table.Records>
   {#if failed}
     <ReadFailed
       title="監査ログを読み込めませんでした"
@@ -318,9 +283,6 @@
       <p class="text-sm text-muted-foreground">
         {hasFilter ? '条件に一致する監査ログはありません。' : 'まだ記録はありません。'}
       </p>
-      {#if hasFilter}
-        <Button variant="secondary" size="sm" onclick={resetFilters}>絞り込みを解除</Button>
-      {/if}
     </div>
   {/if}
 </div>

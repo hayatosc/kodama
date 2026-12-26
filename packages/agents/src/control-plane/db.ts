@@ -22,7 +22,6 @@ export interface AgentRow {
   objectName: string
   kind: (typeof AGENT_KINDS)[number]
   displayName: string
-  slug: string | null
   avatar: AvatarChoice | null
   status: (typeof AGENT_STATUSES)[number]
   purgeState: (typeof PURGE_STATES)[number] | null
@@ -48,7 +47,6 @@ export function parseAgentRow(row: {
   objectName: string
   kind: string
   displayName: string
-  slug: string | null
   avatarJson: string | null
   status: string
   purgeState: string | null

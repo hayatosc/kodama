@@ -43,6 +43,7 @@
     activity,
     agents as registryRows,
     ids,
+    integrations,
     mainAgentId,
     memories,
     models,
@@ -65,7 +66,7 @@
   let draft = $state('')
   let provider = $state('anthropic')
   let model = $state('claude-sonnet-5-5')
-  let agentTools = $state(tools.map((tool) => ({ ...tool })))
+  let agentTools = $state([...tools, ...integrations].map((tool) => ({ ...tool })))
   let approvals: Record<string, DeferredCallView[]> = $state({})
 
   let nextEntry = 100
@@ -97,7 +98,7 @@
         assistantEntry(2, [
           block.thinking('research に論文側を頼んでくる。'),
           block.toolCall('c1', 'contact_agent', {
-            target: 'research',
+            target: ids.research,
             message: '論文側の調査をお願い',
           }),
         ]),
@@ -213,7 +214,7 @@
     async contact() {
       ensureRun()
       const callId = `c${nextEntry}`
-      const args = { target: 'research', message: 'アラームの再試行の論文を探して' }
+      const args = { target: ids.research, message: 'アラームの再試行の論文を探して' }
       emit(
         ids.kodama,
         event.messageEnd(
@@ -339,10 +340,17 @@
     agent: current
       ? profileOf(current)
       : {
+          agentId: currentAgentId,
           displayName: '',
           status: 'live' as const,
           avatar: { ...DEDICATED_IDENTITY, pose: 'idle' as const },
         },
+    onrename: async (displayName: string) => {
+      registry = registry.map((agent) =>
+        agent.agentId === currentAgentId ? { ...agent, displayName } : agent,
+      )
+      return true
+    },
     tasks: currentAgentId === mainAgentId ? tasks : [],
     providers,
     models,
@@ -444,6 +452,7 @@
     append(41)
     await canvas.findByText('New message 41')
     await waitFor(() => expect(atBottom()).toBe(true))
+    await canvas.findByText(`${ids.kodama} message 1`)
 
     scroll().scrollTop = 50
     await frame()
@@ -458,6 +467,51 @@
     append(43)
     await canvas.findByText('New message 43')
     await waitFor(() => expect(atBottom()).toBe(true))
+
+    const taller = document.createElement('div')
+    taller.style.height = '300px'
+    scroll().firstElementChild?.append(taller)
+    scroll().scrollTop += 24
+    await frame()
+    await frame()
+    await expect(atBottom()).toBe(true)
+    taller.remove()
+    await frame()
+    await frame()
+    await waitFor(() => expect(atBottom()).toBe(true))
+
+    taller.style.height = '3000px'
+    scroll().firstElementChild?.append(taller)
+    await waitFor(() => expect(atBottom()).toBe(true))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    taller.style.height = '100px'
+    scroll().getBoundingClientRect()
+    taller.style.height = '300px'
+    // WebKit reports the scroll it made itself for the shorter content.
+    scroll().dispatchEvent(new Event('scroll'))
+    await frame()
+    await frame()
+    await expect(atBottom()).toBe(true)
+
+    await new Promise((resolve) => setTimeout(resolve))
+    scroll().dispatchEvent(new WheelEvent('wheel', { deltaY: -200 }))
+    scroll().scrollTop -= 200
+    taller.style.height = '320px'
+    await canvas.findByRole('button', { name: '最新へ' })
+    await expect(atBottom()).toBe(false)
+    taller.remove()
+    scroll().scrollTop = scroll().scrollHeight
+    await waitFor(() => expect(atBottom()).toBe(true))
+    await waitFor(() => expect(canvas.queryByRole('button', { name: '最新へ' })).toBeNull())
+    await frame()
+    await frame()
+
+    scroll().scrollTop = 50
+    await canvas.findByRole('button', { name: '最新へ' })
+    await userEvent.type(canvas.getByLabelText(/にメッセージ/), 'Sent from above{Enter}')
+    await canvas.findByText('Sent from above')
+    await waitFor(() => expect(atBottom()).toBe(true))
+    await expect(canvas.queryByRole('button', { name: '最新へ' })).toBeNull()
 
     scroll().scrollTop = 50
     await frame()

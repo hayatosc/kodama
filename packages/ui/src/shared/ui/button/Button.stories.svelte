@@ -60,7 +60,7 @@
     docs: {
       description: {
         story:
-          '**default** (36px) and **sm** (32px) for text, **icon** and **icon-sm** for a single icon. An icon-only button needs an `aria-label`.',
+          '**default** and **icon** are 36px tall, **sm** and **icon-sm** are 32px tall. With a coarse pointer the heights increase to 44px and 40px. An icon-only button needs an `aria-label`.',
       },
     },
   }}

@@ -27,13 +27,14 @@ describe('hooks.server authentication boundary', () => {
     expect(resolve).toHaveBeenCalledTimes(2)
   })
 
-  it('requires Access JWT for POST /oauth/mcp-client.json and all /auth/mcp/* routes', async () => {
+  it('requires Access JWT for every other route, including file downloads', async () => {
     const resolve = vi.fn(async () => new Response('ok', { status: 200 }))
     for (const [path, method] of [
       ['/oauth/mcp-client.json', 'POST'],
       ['/auth/mcp/callback', 'GET'],
       ['/auth/mcp/connect', 'GET'],
       ['/auth/mcp/result', 'GET'],
+      ['/api/agents/agent/files/file', 'GET'],
     ]) {
       const response = await authenticateHookRequest(
         mockEvent(`https://kodama.example.com${path}`, method),

@@ -5,6 +5,7 @@ import {
   fakeState,
   gotoEmptyState,
   registerCredential,
+  readableAgentId,
   userPillCount,
   waitIdle,
   waitTranscriptLoaded,
@@ -37,6 +38,18 @@ test.describe.serial('installationから最初のメッセージまで', () => {
 
   test.afterAll(async () => {
     await page.close()
+  })
+
+  test('本文用のフォントを読み込む', async () => {
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          [...document.fonts].some(
+            (font) => font.family.includes('Gen Interface JP') && font.status === 'loaded',
+          ),
+        ),
+      )
+      .toBe(true)
   })
 
   test('設定画面から認証情報を登録する', async () => {
@@ -95,7 +108,7 @@ test.describe.serial('installationから最初のメッセージまで', () => {
   })
 
   test('実行記録から本文を含めずに回答の完了を確認できる', async () => {
-    const path = '/api/diagnostics?agent=assistant'
+    const path = `/api/diagnostics?agent=${await readableAgentId(page, 'Kodama')}`
     const response = await page.request.get(path)
     expect(response.ok()).toBe(true)
     expect(response.headers()['cache-control']).toContain('no-store')
@@ -147,7 +160,9 @@ test.describe.serial('installationから最初のメッセージまで', () => {
       const composer = page.getByLabel(/にメッセージ/)
       await composer.fill('キュー前のメッセージ')
       await page.getByRole('button', { name: '送信' }).click()
-      await expect(page.getByText('キュー前のメッセージ')).toBeVisible()
+      await expect(
+        page.locator('[data-slot="transcript"]').getByText('キュー前のメッセージ'),
+      ).toBeVisible()
       await waitForStartedCall('キュー前のメッセージ')
       await composer.fill('キューしたメッセージ')
       await composer.press('Tab')
@@ -187,7 +202,9 @@ test.describe.serial('installationから最初のメッセージまで', () => {
       const composer = page.getByLabel(/にメッセージ/)
       await composer.fill('失敗するメッセージ')
       await page.getByRole('button', { name: '送信' }).click()
-      await expect(page.getByText('失敗するメッセージ')).toBeVisible()
+      await expect(
+        page.locator('[data-slot="transcript"]').getByText('失敗するメッセージ'),
+      ).toBeVisible()
       await waitForStartedCall('失敗するメッセージ')
       await composer.fill('失敗の後ろのメッセージ')
       await composer.press('Tab')
@@ -195,7 +212,10 @@ test.describe.serial('installationから最初のメッセージまで', () => {
       await expect(queueGroup).toContainText('キュー 1')
       await expect(queueGroup).toContainText('失敗の後ろのメッセージ')
       await fakeControl({ hold: false })
-      await expect(page.getByText(/OpenAI API error/)).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByText(/プロバイダーの認証に失敗しました/)).toBeVisible({
+        timeout: 30_000,
+      })
+      await expect(page.getByText(/OpenAI API error|invalid_api_key/)).toHaveCount(0)
       await expect
         .poll(async () => userPillCount(page, '失敗の後ろのメッセージ'), {
           timeout: 15_000,
@@ -222,11 +242,13 @@ test.describe.serial('installationから最初のメッセージまで', () => {
     test.skip(!!REAL_KEY, 'fake provider only')
     await fakeControl({ reset: true, hold: true })
     try {
-      const apiErrorsBefore = await page.getByText(/OpenAI API error/).count()
+      const apiErrorsBefore = await page.getByText(/プロバイダーの認証に失敗しました/).count()
       const composer = page.getByLabel(/にメッセージ/)
       await composer.fill('止めるメッセージ')
       await page.getByRole('button', { name: '送信' }).click()
-      await expect(page.getByText('止めるメッセージ')).toBeVisible()
+      await expect(
+        page.locator('[data-slot="transcript"]').getByText('止めるメッセージ'),
+      ).toBeVisible()
       await waitForStartedCall('止めるメッセージ')
       await page.getByRole('button', { name: '停止' }).click()
       await expect
@@ -241,7 +263,7 @@ test.describe.serial('installationから最初のメッセージまで', () => {
       await fakeControl({ hold: false })
       await waitIdle(page)
       expect(await userPillCount(page, '止めるメッセージ')).toBe(1)
-      expect(await page.getByText(/OpenAI API error/).count()).toBe(apiErrorsBefore)
+      expect(await page.getByText(/プロバイダーの認証に失敗しました/).count()).toBe(apiErrorsBefore)
       const calls = (await fakeState()).calls
       expect(calls.some((c) => c.lastUserText.includes('止めるメッセージ') && c.aborted)).toBe(true)
       expect(

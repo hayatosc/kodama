@@ -39,6 +39,9 @@ for (const [name, viewport] of [
         }).toPass({ timeout: 30_000 })
         await expect(sent).toBeVisible()
         await expect(html.locator('[data-role="assistant"] p').last()).toBeInViewport()
+        await expect(html.getByRole('navigation', { name: 'エージェント' })).toBeVisible({
+          visible: name === 'desktop',
+        })
       }
     } finally {
       await context.close()
@@ -98,4 +101,19 @@ test('an approval requested while another agent is open is there on return', asy
   } finally {
     await context.close()
   }
+})
+
+test('a button pressed before the page starts up takes effect once it does', async ({ page }) => {
+  await ensureWorkspace(page, KEY)
+  const release = Promise.withResolvers<void>()
+  await page.route('**/*', async (route) => {
+    if (route.request().resourceType() === 'script') await release.promise
+    await route.continue()
+  })
+  await page.reload({ waitUntil: 'commit' })
+  await page.getByRole('button', { name: '設定', exact: true }).click()
+  const settings = page.getByRole('navigation', { name: '設定の項目' })
+  await expect(settings).toBeHidden()
+  release.resolve()
+  await expect(settings).toBeVisible({ timeout: 60_000 })
 })

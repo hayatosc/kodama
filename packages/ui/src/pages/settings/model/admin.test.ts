@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { agentRows } from '#testing/settings.js'
+import { HISTORY_PAGE, confirms, movesOf, newestAgent } from '#features/manage-agent/model/agent.js'
+import { changedName } from '#features/manage-agent/model/name.js'
+import { agentRows, history } from '#testing/settings.js'
 import {
   auditAction,
   auditDetail,
   auditQueryOf,
   auditTarget,
-  confirms,
-  changedName,
+  changedSettings,
+  versionNote,
   credentialName,
   credentialNumbers,
   defaultUsageRange,
@@ -18,36 +20,72 @@ import {
   isCallbackAddress,
   loginFailure,
   latestOnly,
-  movesOf,
   namesOf,
-  newestAgent,
+  orderedAgents,
   olderHistoryBefore,
   olderHistoryCursors,
-  HISTORY_PAGE,
   reauthCommand,
   requestIds,
   usageLabel,
   usageRangeDays,
+  usageQueryRange,
 } from './admin.js'
 import type { AgentSummary, ConsistencyFinding, UsageTotals } from '@kodama/agents/protocol'
 
-describe('changedName', () => {
-  it('merges independent name and slug edits from two tabs and preserves explicit removal', () => {
-    const base = { displayName: 'Research', slug: 'research' }
-    const rename = changedName(base, { ...base, displayName: 'Notes' })
-    const reslug = changedName(base, { ...base, slug: 'research-v2' })
-    for (const edits of [
-      [rename, reslug],
-      [reslug, rename],
-    ]) {
-      expect(Object.assign({}, base, ...edits)).toEqual({
-        displayName: 'Notes',
-        slug: 'research-v2',
-      })
-    }
-    expect(changedName(base, { ...base, slug: '' })).toEqual({ slug: '' })
-    expect(changedName(base, base)).toEqual({})
+describe('configuration history', () => {
+  it('describes automatic history entries and keeps free-form notes', () => {
+    const first = history.find((row) => row.version === 1)
+    if (!first) throw new Error('Missing first version')
+    expect(versionNote(first)).toBe('エージェントを作成')
+    expect(versionNote({ ...first, source: 'system', comment: 'seed' })).toBe('初期設定')
+    expect(versionNote({ ...first, version: 3, comment: 'rollback to version 1' })).toBe(
+      'バージョン 1 の内容を復元',
+    )
+    expect(versionNote({ ...first, version: 3, comment: 'create' })).toBe('create')
+    expect(versionNote({ ...first, comment: 'check again' })).toBe('check again')
   })
+
+  it('describes the settings a restore will change and ignores object key order', () => {
+    const current = history[0]?.settings
+    if (!current) throw new Error('Missing settings')
+    expect(
+      changedSettings(current, {
+        ...current,
+        model: { modelId: current.model.modelId, provider: current.model.provider },
+        systemPrompt: 'Update the calendar',
+        mcp: [],
+        disabledMcpServerIds: ['mail'],
+        toolPolicy: {},
+      }),
+    ).toEqual(['エージェントへの指示', '実行時の確認', '外部連携'])
+  })
+})
+
+describe('changedName', () => {
+  it('ignores surrounding whitespace without losing edits across a refresh', () => {
+    expect(changedName(undefined, '')).toBeUndefined()
+    expect(changedName('Research', ' Research ')).toBeUndefined()
+    expect(changedName('Research', ' 調査係 ')).toBe('調査係')
+    expect(changedName('Research', '')).toBe('')
+  })
+})
+
+it('keeps working agents in recency order ahead of system, archived and removed agents', () => {
+  const working = agentRows.find((agent) => agent.kind === 'working')
+  const dedicated = agentRows.find((agent) => agent.kind === 'dedicated')
+  if (!working || !dedicated) throw new Error('Missing agent fixtures')
+  const other = { ...working, agentId: 'other', status: 'paused' } as const
+  const removed = { ...working, agentId: 'removed', status: 'deleted' } as const
+  const deleting = { ...working, agentId: 'deleting', status: 'deleting' } as const
+  const archived = { ...working, agentId: 'archived', status: 'archived' } as const
+  expect(orderedAgents([removed, deleting, dedicated, archived, other, working])).toEqual([
+    other,
+    working,
+    dedicated,
+    archived,
+    deleting,
+    removed,
+  ])
 })
 
 describe('newestAgent', () => {
@@ -109,17 +147,24 @@ describe('credentials', () => {
   })
 
   it('words a failed sign-in without exposing raw internal error codes', () => {
-    expect(loginFailure('credential_login: expired')).toContain('期限が切れました')
-    expect(loginFailure('credential_login: in_progress')).toContain('処理中')
-    expect(loginFailure('credential_login: sign_in_again')).toContain('最初からログインし直して')
-    expect(loginFailure('credential_login: network')).toContain('最初からログインし直して')
-    expect(loginFailure('credential_login: token_rejected_400_invalid_grant')).toBe(
+    expect(loginFailure('credential_login: expired', 'ChatGPT')).toContain('期限が切れました')
+    expect(loginFailure('credential_login: in_progress', 'ChatGPT')).toContain('処理中')
+    expect(loginFailure('credential_login: sign_in_again', 'ChatGPT')).toContain(
+      '最初からログインし直して',
+    )
+    expect(loginFailure('credential_login: network', 'ChatGPT')).toContain(
+      '最初からログインし直して',
+    )
+    expect(loginFailure('credential_login: token_rejected_400_invalid_grant', 'ChatGPT')).toBe(
       'ChatGPT にコードが拒否されました。最初からやり直してください',
     )
-    expect(loginFailure('credential_login: something_new')).toBe(
+    expect(loginFailure('credential_login: network', 'GitHub Copilot')).toBe(
+      'GitHub Copilot から応答がありませんでした。最初からログインし直してください',
+    )
+    expect(loginFailure('credential_login: something_new', 'ChatGPT')).toBe(
       'ログインを完了できませんでした。最初からやり直してください',
     )
-    expect(loginFailure('credential_unavailable: operation failed')).toBe(
+    expect(loginFailure('credential_unavailable: operation failed', 'ChatGPT')).toBe(
       '認証情報を利用できませんでした。',
     )
   })
@@ -158,6 +203,30 @@ describe('olderHistoryCursors', () => {
   })
 })
 
+describe('usage dates', () => {
+  it('includes both selected UTC dates and sends an exclusive end to the service', () => {
+    expect(usageQueryRange('2026-12-31', '2026-12-31')).toEqual({
+      from: '2026-12-31',
+      to: '2027-01-01',
+    })
+    expect(usageQueryRange('2024-01-01', '2024-12-31')?.to).toBe('2025-01-01')
+    expect(usageQueryRange('2024-01-01', '2025-01-01')).toBeUndefined()
+    const weekly = usageRangeDays(new Date('2024-02-29T23:59:59Z'), 7)
+    expect(usageQueryRange(weekly.from, weekly.through)).toEqual({
+      from: '2024-02-23',
+      to: '2024-03-01',
+    })
+  })
+
+  it('does not request usage for incomplete or reversed dates', () => {
+    expect(usageQueryRange('', '2026-01-01')).toBeUndefined()
+    expect(usageQueryRange('2026-01-01', '')).toBeUndefined()
+    expect(usageQueryRange('2026-02-29', '2026-03-03')).toBeUndefined()
+    expect(usageQueryRange('2026-04-02', '2026-04-01')).toBeUndefined()
+    expect(usageQueryRange('9999-12-30', '9999-12-31')).toBeUndefined()
+  })
+})
+
 describe('formatting', () => {
   it('writes times, amounts, ranges, and usage keys', () => {
     expect(formatTime(null)).toBe('—')
@@ -166,11 +235,11 @@ describe('formatting', () => {
     expect(formatUsd(0.0012)).toBe('$0.0012')
     expect(defaultUsageRange(new Date(Date.UTC(2026, 11, 2, 12)))).toEqual({
       from: '2026-11-03',
-      to: '2026-12-03',
+      through: '2026-12-02',
     })
     expect(usageRangeDays(new Date(Date.UTC(2026, 11, 2, 12)), 7)).toEqual({
       from: '2026-11-26',
-      to: '2026-12-03',
+      through: '2026-12-02',
     })
     const names = new Map([['agent-1', 'Kodama']])
     expect(usageLabel({ key: '["agent-1"]' }, names)).toBe('Kodama')
@@ -483,6 +552,9 @@ describe('auditDetail enum translation', () => {
         { displayName: 'active', slug: 'paused', comment: 'revoked', status: 'active' },
         (id) => id,
       ),
-    ).toBe('名前: active / スラッグ: paused / メモ: revoked / 状態: 稼働中')
+    ).toBe('名前: active / メモ: revoked / 状態: 稼働中')
+    expect(auditDetail({ from: 'provisioning', to: 'active' }, (id) => id)).toBe(
+      '変更前: 準備中 / 変更後: 稼働中',
+    )
   })
 })

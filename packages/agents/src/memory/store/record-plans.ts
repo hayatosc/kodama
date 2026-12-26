@@ -6,6 +6,7 @@ import {
   insertMemoryRecordStatement,
   invalidateMemoryRecordStatement,
   supersedeMemoryRecordStatement,
+  updateMemoryRecordContentStatements,
   updateMemoryRecordImportanceStatement,
 } from './records.repository.ts'
 import type { NewRecord, Operation, RecordEvidence } from './records.service.ts'
@@ -218,6 +219,30 @@ export async function planSupersede(
     statements.push(bumpScope(db, context, record.scope))
   }
   return { result, statements, claim: { target: 'record', id: op.oldId } }
+}
+
+export function planRevise(
+  db: MemoryDb,
+  context: OperationContext,
+  old: MemoryRecord,
+  content: string,
+): Plan {
+  const nextRevision = old.revision + 1
+  const result: OperationResult = { status: 'applied', recordId: old.id }
+  const statements: Statements = [
+    insertOp(db, context, 'revise', result),
+    ...updateMemoryRecordContentStatements(db, {
+      id: old.id,
+      revision: old.revision,
+      content,
+      nextRevision,
+      updatedAt: context.now,
+    }),
+    claimRevision(db, context, 'record', old.id, nextRevision),
+    recordLedger(db, context, 'revise', old.id, { from: old.content, to: content }),
+  ]
+  if (affectsAlwaysLoaded(old)) statements.push(bumpScope(db, context, old.scope))
+  return { result, statements, claim: { target: 'record', id: old.id } }
 }
 
 export async function planInvalidate(

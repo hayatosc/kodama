@@ -2,27 +2,21 @@ import { describe, expect, test } from 'vite-plus/test'
 import { editedConfig, reconcileName } from './config-drafts.svelte.js'
 
 describe('reconcileName', () => {
-  const at = (displayName: string, slug = 'slug') => ({ displayName, slug })
-  const typed = (value: string) => ({
-    ...reconcileName(at('old'), undefined),
-    displayName: { base: 'old', value },
-  })
+  const typed = (value: string) => ({ base: 'old', value })
 
-  test('each field follows the saved value until it is changed', () => {
-    expect(reconcileName(at('new'), typed('old')).displayName.value).toBe('new')
-    const next = reconcileName(at('new', 'moved'), typed('mine'))
-    expect(next.displayName).toEqual({ base: 'new', value: 'mine' })
-    expect(next.slug.value).toBe('moved')
+  test('follows the saved name until it is changed', () => {
+    expect(reconcileName('old', undefined)).toEqual(typed('old'))
+    expect(reconcileName('new', typed('old')).value).toBe('new')
+    expect(reconcileName('new', typed('mine'))).toEqual({ base: 'new', value: 'mine' })
   })
 
   test('an edit that was saved elsewhere follows the next saved value', () => {
-    const saved = reconcileName(at('mine'), typed('mine'))
-    expect(reconcileName(at('newer'), saved).displayName.value).toBe('newer')
+    expect(reconcileName('newer', reconcileName('mine', typed('mine'))).value).toBe('newer')
   })
 
   test('surrounding whitespace is kept while typing but does not count as a change', () => {
-    expect(reconcileName(at('old'), typed('old ')).displayName.value).toBe('old ')
-    expect(reconcileName(at('new'), typed('old ')).displayName.value).toBe('new')
+    expect(reconcileName('old', typed('old ')).value).toBe('old ')
+    expect(reconcileName('new', typed('old ')).value).toBe('new')
   })
 })
 

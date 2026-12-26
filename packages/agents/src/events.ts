@@ -111,6 +111,7 @@ const agentEventSchemas = {
   snapshot: v.looseObject({
     type: v.literal('snapshot'),
     entries: v.array(Entry),
+    before: v.optional(Id),
     run: v.optional(v.looseObject({ inputs: Ids })),
     generation: v.optional(
       v.looseObject({

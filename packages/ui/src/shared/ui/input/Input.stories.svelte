@@ -114,11 +114,11 @@
   </Field.Root>
 </Story>
 
-<Story name="Disabled" args={{ disabled: true, value: 'assistant' }}>
+<Story name="Disabled" args={{ disabled: true, value: 'example' }}>
   {#snippet template(args)}
     <Field.Root class="w-72 max-w-full">
-      <Field.Label>識別子</Field.Label>
-      <Input {...args} name="slug" />
+      <Field.Label>アカウント</Field.Label>
+      <Input {...args} name="account" />
       <Field.Description>作成後は変更できません</Field.Description>
     </Field.Root>
   {/snippet}

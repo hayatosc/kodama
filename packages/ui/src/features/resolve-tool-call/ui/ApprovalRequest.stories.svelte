@@ -12,14 +12,19 @@
     toolName: 'create_agent',
     argumentsJson: JSON.stringify({
       displayName: 'research',
-      slug: 'research',
       systemPrompt: 'You research a topic and report what the sources say, with links.',
       model: { provider: 'openai', modelId: 'gpt-6-luna' },
       avatar: { color: 'violet', accessory: 'mortarboard' },
       permissions: 'web',
+      reservations: [
+        {
+          schedule: { kind: 'cron', expression: '0 7 * * 1-5', timezone: 'Asia/Tokyo' },
+          instruction: '気になるニュースを3つにまとめて送る',
+        },
+      ],
     }),
     reason:
-      'Tool create_agent requires operator approval before execution. New agent: model openai/gpt-6-luna, permissions web.',
+      '実行前に毎回確認する設定です。「research」を作成します。モデルは GPT-6 Luna、提案された権限は「ウェブのみ」です。',
   }
 
   const { Story } = defineMeta({
@@ -49,7 +54,7 @@
     onresolve: fn(),
   }}
   play={async ({ canvas, args }) => {
-    await userEvent.click(canvas.getByRole('radio', { name: 'この会話中' }))
+    await userEvent.click(canvas.getByRole('radio', { name: /この会話中/ }))
     await userEvent.click(canvas.getByRole('button', { name: '承認' }))
     await expect(args.onresolve).toHaveBeenCalledWith('approve', { scope: 'session' })
   }}
@@ -95,7 +100,9 @@
 >
   <ApprovalRequest
     call={{ ...pendingApproval, state }}
-    onresolve={(decision) => (state = decision === 'approve' ? 'approved' : 'denied')}
+    onresolve={(decision) => {
+      state = decision === 'approve' ? 'approved' : 'denied'
+    }}
   />
 </Story>
 
@@ -111,6 +118,14 @@
     },
   }}
   play={async ({ canvas, args }) => {
+    await expect(canvas.getByText('エージェントへの指示')).toBeVisible()
+    await expect(canvas.getByText(/You research a topic/, { selector: 'p' })).toBeVisible()
+    const original = canvas.getByText(/"systemPrompt"/)
+    await expect(original).not.toBeVisible()
+    await userEvent.click(canvas.getByText('作成内容の詳細'))
+    await expect(original).toBeVisible()
+    await expect(original).toHaveTextContent('"displayName": "research"')
+    await userEvent.click(canvas.getByText('作成内容の詳細'))
     await expect(canvas.getByRole('radio', { name: /ウェブのみ/ })).toBeChecked()
     await userEvent.click(canvas.getByRole('radio', { name: /標準/ }))
     await userEvent.click(canvas.getByRole('button', { name: '変更' }))
@@ -121,6 +136,114 @@
       agentPermissions: 'standard',
       agentAvatar: { color: 'violet', plumage: 'chick', accessory: 'mortarboard' },
     })
+  }}
+/>
+
+<Story
+  name="Waiting for the decision"
+  args={{ onresolve: fn(() => new Promise<void>(() => {})) }}
+  play={async ({ canvas, args }) => {
+    await userEvent.click(canvas.getByRole('button', { name: '承認' }))
+    await expect(canvas.getByRole('button', { name: '承認中…' })).toBeDisabled()
+    await expect(canvas.getByRole('button', { name: '拒否' })).toBeDisabled()
+    await expect(args.onresolve).toHaveBeenCalledOnce()
+  }}
+/>
+
+<Story
+  name="Long and nested arguments"
+  args={{
+    toolLabel: 'Northwind Industries Holdings 社内ナレッジベース · ドキュメントを一括で更新',
+    call: {
+      ...pendingApproval,
+      toolName: 'mcp_docs_update',
+      grantTarget: 'mcp_docs_update',
+      argumentsJson: JSON.stringify({
+        url: 'https://docs.northwind-industries-holdings.example.com/spaces/engineering/pages/8f14e45fceea167a5a36dedd4bea2543',
+        recipients: ['bartholomew.fitzgerald@northwind-industries-holdings.example.com', 'jo@a.co'],
+        body: Array.from({ length: 24 }, (_, i) => `${i + 1}. 手順の説明`).join('\n'),
+        note: '',
+        dry_run: false,
+      }),
+    },
+  }}
+  play={async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText('dry_run')).toBeInTheDocument()
+    await expect(canvas.getByText('false')).toBeInTheDocument()
+    const card = canvasElement.querySelector('[data-slot="approval-request"]')
+    await expect(card?.scrollWidth).toBe(card?.clientWidth)
+  }}
+/>
+
+<Story
+  name="Change another agent"
+  asChild
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText(/ウェブページの取得: 確認なしで実行/)).toBeVisible()
+    await expect(canvas.getByText(/「未対応のプルリクエストをまとめる」/)).toBeVisible()
+    await expect(canvas.queryByText(/expectedVersion|web_fetch|0192ab34/)).toBeNull()
+  }}
+>
+  <div class="flex flex-col gap-3">
+    <ApprovalRequest
+      call={{
+        ...pendingApproval,
+        approvalId: 'approval-config',
+        toolName: 'update_agent_config',
+        reason:
+          'research の設定を更新（ツール構成・ツール確認ポリシー）: 調査のたびに確認が続いているため',
+        argumentsJson: JSON.stringify({
+          target: '0192ab34',
+          expectedVersion: 4,
+          reason: '調査のたびに確認が続いているため',
+          tools: ['web_search', 'web_fetch', 'execute_code'],
+          toolPolicy: { web_fetch: 'allow', execute_code: 'ask' },
+        }),
+      }}
+      onresolve={noop}
+    />
+    <ApprovalRequest
+      call={{
+        ...pendingApproval,
+        approvalId: 'approval-schedule',
+        toolName: 'manage_agent_schedule',
+        reason:
+          'research の定期実行を変更: 朝に読めるようにするため（対象の予約「未対応のプルリクエストをまとめる」）',
+        argumentsJson: JSON.stringify({
+          target: '0192ab34',
+          operation: 'edit',
+          taskId: '0192ab34-task',
+          reason: '朝に読めるようにするため',
+          schedule: { kind: 'cron', expression: '0 8 * * 1-5', timezone: 'Asia/Tokyo' },
+        }),
+      }}
+      onresolve={noop}
+    />
+  </div>
+</Story>
+
+<Story
+  name="Long instruction change"
+  args={{
+    call: {
+      ...pendingApproval,
+      toolName: 'update_agent_config',
+      reason: `research の設定を更新（指示文）: 手順をそろえるため\n追加：${'出典を添えて答えてください。'.repeat(28)}\n削除：${'要点だけを答えてください。'.repeat(28)}`,
+      argumentsJson: JSON.stringify({
+        systemPrompt: '出典を添えて答えてください。'.repeat(60),
+        reason: '手順をそろえるため',
+      }),
+    },
+    onresolve: fn(),
+  }}
+  play={async ({ canvas }) => {
+    const added = canvas.getByText('追加')
+    const removed = canvas.getByText('削除')
+    await expect(
+      removed.getBoundingClientRect().top - added.getBoundingClientRect().top,
+    ).toBeLessThan(160)
+    await expect(canvas.getByRole('group').getBoundingClientRect().height).toBeLessThan(800)
+    await expect(canvas.queryByText('理由')).toBeNull()
   }}
 />
 
@@ -144,6 +267,7 @@
   name="Expired and noted"
   asChild
   play={async ({ canvas }) => {
+    await expect(canvas.queryAllByText(/には承認が必要です/)).toHaveLength(0)
     await expect(canvas.getByText('期限が切れました')).toBeVisible()
     await expect(canvas.getByText('拒否しました · 本番環境のため不可')).toBeVisible()
   }}
@@ -162,3 +286,24 @@
     />
   </div>
 </Story>
+
+<Story
+  name="Contact"
+  args={{
+    recipientName: '調査担当',
+    call: {
+      ...pendingApproval,
+      grantTarget: undefined,
+      toolName: 'contact_agent',
+      argumentsJson: JSON.stringify({
+        target: '019abf00-0000-7000-8000-000000000001',
+        message: '資料の出典と更新日を確認してください。',
+      }),
+    },
+  }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('調査担当への依頼内容')).toBeVisible()
+    await expect(canvas.getByText('資料の出典と更新日を確認してください。')).toBeVisible()
+    expect(canvas.queryByText(/019abf00/)).toBeNull()
+  }}
+/>

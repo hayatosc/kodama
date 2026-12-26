@@ -32,7 +32,6 @@ export const agents: SidebarAgent[] = [
     agentId: ids.kodama,
     kind: 'working',
     displayName: 'Kodama',
-    slug: 'assistant',
     status: 'running',
     avatar: { ...MAIN_IDENTITY, pose: 'work' },
     latest: 'research と調査中',
@@ -43,7 +42,6 @@ export const agents: SidebarAgent[] = [
     agentId: ids.research,
     kind: 'working',
     displayName: 'research',
-    slug: 'research',
     status: 'live',
     avatar: { color: 'violet', plumage: 'longTailedTit', accessory: 'mortarboard', pose: 'live' },
     latest: '論文3件の要約を返しました',
@@ -54,7 +52,6 @@ export const agents: SidebarAgent[] = [
     agentId: ids.scheduler,
     kind: 'working',
     displayName: 'scheduler',
-    slug: 'scheduler',
     status: 'queued',
     avatar: { color: 'teal', plumage: 'whitehead', accessory: 'none', pose: 'sleep' },
     latest: '次は 03:00 に起きます',
@@ -65,7 +62,6 @@ export const agents: SidebarAgent[] = [
     agentId: ids.mailer,
     kind: 'working',
     displayName: 'mailer',
-    slug: 'mailer',
     status: 'error',
     avatar: { color: 'red', plumage: 'barnOwl', accessory: 'ribbon', pose: 'worried' },
     latest: '認証情報が見つかりません',
@@ -76,7 +72,6 @@ export const agents: SidebarAgent[] = [
     agentId: ids.clipper,
     kind: 'working',
     displayName: 'clipper',
-    slug: 'clipper',
     status: 'live',
     avatar: { color: 'orange', plumage: 'chick', accessory: 'headphones', pose: 'idle' },
     latest: '記事を5件保存しました',
@@ -87,7 +82,6 @@ export const agents: SidebarAgent[] = [
     agentId: ids.writer,
     kind: 'working',
     displayName: 'writer',
-    slug: 'writer',
     status: 'paused',
     avatar: { color: 'pink', plumage: 'capped', accessory: 'beret', pose: 'paused' },
     latest: '一時停止中',
@@ -111,7 +105,7 @@ export const account = { name: 'hayatosc' }
 export function profileOf(agent: SidebarAgent): ProfileAgent {
   return {
     displayName: agent.displayName,
-    ...(agent.slug === undefined ? {} : { slug: agent.slug }),
+    agentId: agent.agentId,
     status: agent.status,
     avatar: agent.avatar,
   }
@@ -148,8 +142,18 @@ function notification(
 }
 
 export const activity: ActivityItem[] = [
-  { id: 'run', at: iso(minutesAgo(30)), source: 'run', summary: 'まとめを作成中', active: true },
-  ...notifications.map((notification) => activityOf(notification)),
+  {
+    id: 'run',
+    entryKey: 'e1',
+    at: iso(minutesAgo(30)),
+    source: 'task',
+    summary: '発表資料の下調べ',
+    detail: '公式の変更履歴と論文の内容を確認中',
+    status: 'in_progress',
+  },
+  ...notifications
+    .filter((notification) => notification.source !== 'approval')
+    .map((notification) => activityOf(notification)),
 ]
 
 export const tasks: ScheduledTaskView[] = [
@@ -236,9 +240,31 @@ export const tools: AgentTool[] = [
   },
 ]
 
-export const providers: ComboboxOption[] = ['anthropic', 'openai', 'google', 'openrouter'].map(
-  (value) => ({ value }),
-)
+export const integrations: AgentTool[] = [
+  { name: 'mcp_registration', description: 'チャットからの登録', enabled: true, policy: 'ask' },
+  {
+    name: 'mcp-server:github',
+    description: 'GitHub',
+    writeConfirmation: 'auto',
+    enabled: true,
+    policy: 'allow',
+    external: true,
+  },
+  {
+    name: 'mcp-server:notion',
+    description: 'Notion',
+    enabled: true,
+    policy: 'allow',
+    external: true,
+  },
+]
+
+export const providers: ComboboxOption[] = [
+  { value: 'anthropic', label: 'Anthropic' },
+  { value: 'openai', label: 'OpenAI' },
+  { value: 'google', label: 'Google' },
+  { value: 'openrouter', label: 'OpenRouter' },
+]
 export const models: ComboboxOption[] = [
   ...['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'].map((value) => ({
     value,
@@ -251,7 +277,7 @@ export const pendingApproval: DeferredCallView = {
   approvalId: 'approval-1',
   toolName: 'execute_code',
   argumentsJson: JSON.stringify({ language: 'python', code: 'print(sum(range(10)))' }),
-  reason: 'execute_code は実行前に確認する方針です',
+  reason: 'コードを実行する前に確認が必要です。',
   state: 'pending',
   createdAt: minutesAgo(2),
   expiresAt: minutesAgo(2) + 86_400_000,

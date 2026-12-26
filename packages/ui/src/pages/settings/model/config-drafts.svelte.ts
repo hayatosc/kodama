@@ -2,27 +2,16 @@ import { requestIds } from './admin.js'
 import type { Kept } from '#shared/lib/reconciled.svelte.js'
 import type { AgentSummary, AvatarChoice, RollbackConfigRequest } from '@kodama/agents/protocol'
 
-type FieldEdit = { base: string; value: string }
-export type NameEdit = { displayName: FieldEdit; slug: FieldEdit }
+export type NameEdit = { base: string; value: string }
 export type ConfigEdit = {
   base: { version: number; json: string }
   json: string
   comment: string
 }
 
-function followField(edit: FieldEdit | undefined, saved: string): FieldEdit {
+export function reconcileName(saved: string, edit: NameEdit | undefined): NameEdit {
   if (edit?.base === saved) return edit
   return { base: saved, value: edit && edit.value.trim() !== edit.base ? edit.value : saved }
-}
-
-export function reconcileName(
-  saved: { displayName: string; slug: string },
-  edit: NameEdit | undefined,
-): NameEdit {
-  return {
-    displayName: followField(edit?.displayName, saved.displayName),
-    slug: followField(edit?.slug, saved.slug),
-  }
 }
 
 export function editedConfig(
@@ -43,11 +32,13 @@ function createDraft() {
   const nameEdit: Kept<NameEdit> = {}
   const draft = $state<{
     edit: ConfigEdit | undefined
+    advanced: boolean
     rollback: (RollbackConfigRequest & { agentId: string }) | undefined
     saving: boolean
     reloading: boolean
   }>({
     edit: undefined,
+    advanced: false,
     rollback: undefined,
     saving: false,
     reloading: false,

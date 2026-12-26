@@ -1,6 +1,6 @@
 import type { EntryRecord, EntryId, Harness } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { ResetEntry, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { isRecord } from '../lib/record.ts'
 import { sliceCodePoints } from '../lib/slice-code-points.ts'
 import { readArchivedText } from './archive/reader.ts'
@@ -8,6 +8,7 @@ import { prunedThrough } from '../agent/local-db/pruning.repository.ts'
 import type { MemoryDb } from './store/db.ts'
 import { nextArchivedSegment } from './store/archive.repository.ts'
 import type { LocalDb } from '../agent/local-db/local.ts'
+import type { AgentEvent, HistoryPage } from '../protocol.ts'
 
 export const TOOL_RESULT_TEXT_LIMIT = 2_000
 
@@ -133,6 +134,27 @@ export async function readEntries(
       page.next === undefined ||
       (request.throughEntry !== undefined &&
         (page.items.at(-1)?.id ?? request.after) >= request.throughEntry),
+  }
+}
+
+function appended(entry: EntryRecord): AgentEvent {
+  return { type: 'entry_appended', entry }
+}
+
+export async function earlierEntries(
+  harness: Harness,
+  request: { before: number; limit: number },
+): Promise<HistoryPage> {
+  const last = request.before - 1
+  if (!isEntryId(last)) throw new TypeError('before must be an entry ID')
+  const conversation = await harness.root(context)
+  const page = await conversation.entries({ maxEntryId: last }, request.limit, undefined, context)
+  const reset = page.items.findIndex((entry) => entry.kind === ResetEntry.kind)
+  const items = reset === -1 ? page.items : page.items.slice(0, reset)
+  const oldest = items.at(-1)
+  return {
+    events: items.toReversed().map((entry) => JSON.stringify(appended(entry))),
+    ...(reset === -1 && page.next && oldest ? { nextBefore: oldest.id } : {}),
   }
 }
 

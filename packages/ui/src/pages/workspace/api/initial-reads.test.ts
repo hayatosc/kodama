@@ -12,6 +12,7 @@ const remote = vi.hoisted(() => ({
   missingSeedProviders: vi.fn(),
 }))
 vi.mock('./workspace.remote.js', () => remote)
+vi.mock('$app/env', () => ({ browser: false, dev: false }))
 
 const { readInitial, warmAgent } = await import('./initial-reads.js')
 

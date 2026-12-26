@@ -26,14 +26,8 @@ import {
   listAllSystemSettings,
   listPiEntryRecords,
 } from '../../testing/test-db.repository.ts'
-import { findAgentById, findAgentBySlug } from '../registry.repository.ts'
-import {
-  FIRST_AGENT_PROMPT,
-  FIRST_AGENT_SLUG,
-  reconcileMemoryPreset,
-  seed,
-  seedProviders,
-} from './seed.service.ts'
+import { findAgentById } from '../registry.repository.ts'
+import { FIRST_AGENT_PROMPT, reconcileMemoryPreset, seed, seedProviders } from './seed.service.ts'
 
 beforeAll(seedOnce)
 
@@ -41,7 +35,8 @@ useMockModel()
 afterEach(() => vi.restoreAllMocks())
 
 async function firstAgent() {
-  const row = await findAgentBySlug(management, FIRST_AGENT_SLUG)
+  const id = await exports.default.mainAgentId()
+  const row = id ? await findAgentById(management, id) : undefined
   if (row === undefined) throw new Error('The seed created no first agent')
   return row
 }
@@ -158,7 +153,7 @@ describe('seed', () => {
     const first = await firstAgent()
     expect(first).toMatchObject({
       kind: 'working',
-      slug: FIRST_AGENT_SLUG,
+      displayName: 'Kodama',
       status: 'active',
       currentVersion: 1,
       appliedVersion: 1,
@@ -167,11 +162,9 @@ describe('seed', () => {
     expect(first).not.toHaveProperty('ownerId')
     const settings = await listAllSystemSettings(management)
     expect(Object.fromEntries(settings.map((row) => [row.key, JSON.parse(row.valueJson)]))).toEqual(
-      { install_id: seeded.installId },
+      { install_id: seeded.installId, main_agent_id: first.agentId },
     )
-    expect(
-      (await listAllAgents(management)).filter((row) => row.slug === FIRST_AGENT_SLUG).length,
-    ).toBe(1)
+    expect((await listAllAgents(management)).filter((row) => row.kind === 'working').length).toBe(1)
 
     const { settings: v1 } = await agentService().getConfig(first.agentId)
     expect(v1.systemPrompt).toBe(FIRST_AGENT_PROMPT)
@@ -191,9 +184,26 @@ describe('seed', () => {
     })
     await agentService().renameAgent(agentId, { displayName: 'Renamed' })
     await agentService().seed()
+    expect(await exports.default.mainAgentId()).toBe(agentId)
     const after = await agentService().getAgent(agentId)
     expect(after).toMatchObject({ displayName: 'Renamed', desiredVersion: desired + 1 })
     expect((await agentService().getConfig(agentId)).settings.systemPrompt).toBe('Changed later')
+  })
+
+  it('retains the next working agent after deleting the main agent and seeding again', async () => {
+    await agentService().seed()
+    const previous = await firstAgent()
+    const other = await agentService().createAgent({ requestId: uuidv7(), displayName: 'Next' })
+    expect((await firstAgent()).agentId).toBe(previous.agentId)
+    await agentService().deleteAgent(previous.agentId)
+    expect((await firstAgent()).agentId).toBe(other.agentId)
+    await Promise.all([agentService().seed(), agentService().seed()])
+    expect((await firstAgent()).agentId).toBe(other.agentId)
+    expect(
+      (await listAllAgents(management))
+        .filter((row) => row.kind === 'working' && row.status === 'active')
+        .map((row) => row.agentId),
+    ).toEqual([other.agentId])
   })
 
   it('lets the memory agent take its model from its versions', async () => {

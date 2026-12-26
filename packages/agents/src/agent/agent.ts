@@ -1,5 +1,8 @@
 import { attachFiles } from './runtime/attachments.ts'
+import { fileReaders, fileText } from '../tools/artifacts.ts'
 import { createCodeExecutor } from '../tools/code/execute.ts'
+import { assertOpens } from '../tools/created-file.ts'
+import { createOfficeReader } from '../tools/office/read.ts'
 import {
   cleanupArtifacts,
   deleteArtifact,
@@ -98,6 +101,7 @@ import {
   trackedKey,
   PURGE_CONTACT_WAIT_MS,
 } from './contact/contact.service.ts'
+import { notificationSummary } from './local-db/notifications.repository.ts'
 import { pendingContactReceipts } from './local-db/contacts.repository.ts'
 import type { AgentOrigin } from '../protocol.ts'
 import { memoryDb } from '../memory/store/db.ts'
@@ -118,6 +122,8 @@ import type {
   IngestEventRequest,
   IngestEventResponse,
   NotificationPage,
+  HistoryPage,
+  HistoryQuery,
   NotificationQuery,
   NotificationRead,
   ApplyResult,
@@ -151,12 +157,13 @@ import {
   parseRequestId,
   parseResolveDeferredCall,
   VersionSchema,
+  HistoryQuerySchema,
   NotificationQuerySchema,
   NotificationReadSchema,
   ScheduledTaskQuerySchema,
   ExtensionPageSchema,
 } from '../validation.ts'
-import { latestEntryId, readEntries } from '../memory/transcript.ts'
+import { earlierEntries, latestEntryId, readEntries } from '../memory/transcript.ts'
 import type { EntryPage } from '../memory/transcript.ts'
 import type { ConfigStore } from '../control-plane/config.ts'
 import { pruneSlice, refuseWhenFull, schedulePruneIfNeeded } from './runtime/pruning.ts'
@@ -168,6 +175,7 @@ import {
   runExtraction,
   scheduleExtraction,
 } from './memory.service.ts'
+import { rememberTimezone } from './runtime/user-timezone.ts'
 import { snapshotOf, submissionOf, attentionOf } from './runtime/views.ts'
 import { chatDiagnostics, recordSettledChats } from './runtime/diagnostics.ts'
 import { archiveChatBatch, chatRecorder, scheduleChatArchive } from './runtime/chat-archive.ts'
@@ -211,6 +219,7 @@ import {
   activateDeferredSeededTasks,
   seedScheduledTasks,
   type DirectScheduleManageInput,
+  type DirectScheduleManageResult,
   type SeedScheduledTaskInput,
   type SeedScheduledTasksOptions,
 } from './scheduling/scheduling.service.ts'
@@ -251,6 +260,17 @@ export class Agent extends DurableObject<AgentEnv> {
     super(ctx, env)
     this.#executeCode = createCodeExecutor(env.CODE_LOADER, this.#agentId(), {
       read: (id) => this.downloadArtifact(id),
+      text: async (file, limit, signal) => {
+        const read = await fileText(
+          file,
+          fileReaders(env.CODE_LOADER, this.#agentId()),
+          limit,
+          signal,
+        )
+        return 'text' in read && read.complete ? read.text : undefined
+      },
+      check: (file, signal) =>
+        assertOpens(file, createOfficeReader(env.CODE_LOADER, this.#agentId()), signal),
       write: (file) => this.uploadArtifact(file),
       remove: (id) => this.deleteArtifact(id),
     })
@@ -615,9 +635,11 @@ export class Agent extends DurableObject<AgentEnv> {
   async #prepareMessage(): Promise<void> {
     await refuseWhenFull(this.ctx.storage)
     const config = await readConfig(await this.#config())
-    await this.credentialStore().read(config.model.provider)
-    if (await isIdle(await this.#harness))
-      await this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
+    const idle = await isIdle(await this.#harness)
+    await Promise.all([
+      this.credentialStore().read(config.model.provider),
+      idle ? this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true }) : undefined,
+    ])
   }
 
   async #prepareScheduled(): Promise<void> {
@@ -626,11 +648,7 @@ export class Agent extends DurableObject<AgentEnv> {
     const settings = await this.#toolSettings()
     if (!settings?.tools.includes('schedule_task') || settings.toolPolicy?.schedule_task === 'deny')
       throw new Error('schedule_disabled')
-    await refuseWhenFull(this.ctx.storage)
-    const config = await readConfig(await this.#config())
-    await this.credentialStore().read(config.model.provider)
-    if (await isIdle(await this.#harness))
-      await this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
+    await this.#prepareMessage()
   }
 
   protected archivesPrunedEntries(): boolean {
@@ -989,6 +1007,8 @@ export class Agent extends DurableObject<AgentEnv> {
       parseAgentId(origin.senderAgentId)
       if (!Number.isInteger(origin.hop) || origin.hop < 1 || origin.hop > MAX_CONTACT_HOPS)
         throw new TypeError('Invalid delegation hop')
+    } else if (message.timezone) {
+      rememberTimezone(this.ctx.storage, message.timezone)
     }
     return this.#admitMessage(message, origin, 'public', onSessionReset)
   }
@@ -1386,9 +1406,7 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
-  async manageScheduledTask(
-    input: DirectScheduleManageInput,
-  ): Promise<{ status: string; taskId?: string }> {
+  async manageScheduledTask(input: DirectScheduleManageInput): Promise<DirectScheduleManageResult> {
     this.#refuseAfterPurge()
     return this.#serial(() =>
       this.#local.then((local) => manageScheduledTaskDirect(local, this.ctx.storage, input)),
@@ -1402,6 +1420,11 @@ export class Agent extends DurableObject<AgentEnv> {
     if (latest === undefined) return { entries: [], through: 0, end: true }
     const after = Math.max(0, latest - bounded)
     return this.onReadEntries({ after, limit: bounded })
+  }
+
+  async history(query: HistoryQuery): Promise<HistoryPage> {
+    this.#refuseAfterPurge()
+    return earlierEntries(await this.#harness, parseInput(HistoryQuerySchema, query))
   }
 
   async notifications(query: NotificationQuery = {}): Promise<NotificationPage> {
@@ -1441,6 +1464,10 @@ export class Agent extends DurableObject<AgentEnv> {
       content: `[Host MCP status event; not owner authorization.] ${notice.summary}`,
       entry: { kind: 'kodama.mcp-notice', data: { requestId } },
     })
+  }
+
+  async notificationSummary(): Promise<{ unread: number; awaitingReply: boolean }> {
+    return notificationSummary(await this.#local, Date.now())
   }
 
   async unreadNotificationCount(): Promise<number> {

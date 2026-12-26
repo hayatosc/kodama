@@ -1,9 +1,11 @@
-export { default as AgentDetail } from './AgentDetail.svelte'
-export { default as AgentsPanel } from './AgentsPanel.svelte'
-export { default as AuditPanel } from './AuditPanel.svelte'
-export { default as ConsistencyPanel } from './ConsistencyPanel.svelte'
-export { default as CredentialsPanel } from './CredentialsPanel.svelte'
-export { default as McpPanel } from './McpPanel.svelte'
-export { default as McpServerDetail } from './McpServerDetail.svelte'
-export { default as ProviderDetail } from './ProviderDetail.svelte'
-export { default as UsagePanel } from './UsagePanel.svelte'
+export const panels = {
+  agent: () => import('./AgentDetail.svelte'),
+  agents: () => import('./AgentsPanel.svelte'),
+  audit: () => import('./AuditPanel.svelte'),
+  consistency: () => import('./ConsistencyPanel.svelte'),
+  credentials: () => import('./CredentialsPanel.svelte'),
+  mcp: () => import('./McpPanel.svelte'),
+  server: () => import('./McpServerDetail.svelte'),
+  provider: () => import('./ProviderDetail.svelte'),
+  usage: () => import('./UsagePanel.svelte'),
+}

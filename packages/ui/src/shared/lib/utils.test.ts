@@ -9,9 +9,7 @@ describe('cn', () => {
     expect(cn('w-sidebar', 'w-full')).toBe('w-full')
     expect(cn('inset-shadow-selected', 'inset-shadow-none')).toBe('inset-shadow-none')
     expect(cn('animate-running', 'animate-none')).toBe('animate-none')
-    expect(cn('anchored:position-area-below-start', 'anchored:position-area-above')).toBe(
-      'anchored:position-area-above',
-    )
+    expect(cn('position-area-below-start', 'position-area-above')).toBe('position-area-above')
     expect(cn('try-flip', 'try-flip-block')).toBe('try-flip-block')
     expect(cn('pb-safe', 'pb-4')).toBe('pb-4')
   })

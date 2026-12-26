@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { fn } from 'storybook/test'
+  import { expect, fn, screen, userEvent, waitFor } from 'storybook/test'
+  import { tick } from 'svelte'
   import { Button } from '../button/index.js'
   import * as Dialog from '../dialog/index.js'
   import { Toaster, toast } from './index.js'
@@ -13,13 +14,26 @@
       docs: {
         description: {
           component:
-            'A notification about the result of an action or an event, for information the user can afford to miss. `toast(title, options)` adds one, and the one `Toaster` on the page shows it in a region named 通知, in a manual popover that nothing closes but its own buttons. A toast stays until it is closed unless given a `duration`, which pauses while it has focus or the pointer. It is announced with `ariaNotify` (only its text, with a note when it has an action) and never takes focus; closing a focused toast moves focus to the next toast, or back to where it was. A toast raised while a modal dialog is open appears in the Toaster inside that dialog when it has one, and otherwise waits until the dialog closes. Anything urgent belongs in a Callout or a Dialog, and an action in a toast must also be available elsewhere.',
+            'A notification about the result of an action or an event, for information the user can afford to miss. `toast(title, options)` adds one, and the one `Toaster` on the page shows it in a region named 通知, in a manual popover that nothing closes but its own buttons. A success toast closes after 4 seconds. Any other stays until it is closed unless given a `duration`, which pauses while it has focus or the pointer. It is announced with `ariaNotify` (only its text, with a note when it has an action) and never takes focus; closing a focused toast moves focus to the next toast, or back to where it was. A toast raised while a modal dialog is open appears in the Toaster inside that dialog when it has one, and otherwise waits until the dialog closes. Anything urgent belongs in a Callout or a Dialog, and an action in a toast must also be available elsewhere.',
         },
       },
     },
   })
 
   const undo = fn()
+</script>
+
+<script lang="ts">
+  let confirming = $state(true)
+  let confirmOpen = $state(false)
+
+  async function confirm(): Promise<void> {
+    confirmOpen = false
+    await tick()
+    toast('失効させました', { variant: 'success' })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    confirming = false
+  }
 </script>
 
 <Story name="Default" asChild>
@@ -133,6 +147,44 @@
         </Dialog.Footer>
       </Dialog.Content>
     </Dialog.Root>
+    <Toaster />
+  </div>
+</Story>
+
+<Story
+  name="Raised while a confirmation closes"
+  asChild
+  parameters={{
+    docs: {
+      description: {
+        story:
+          'The confirmation is still closing, and is then removed, when its result arrives. The toast appears at once.',
+      },
+    },
+  }}
+  play={async ({ canvas }) => {
+    confirming = true
+    await userEvent.click(canvas.getByRole('button', { name: '失効' }))
+    const action = await screen.findByRole('button', { name: '失効する' })
+    action.closest('dialog')?.animate({ opacity: [1, 1] }, 1000)
+    await userEvent.click(action)
+    const region = await canvas.findByRole('region', { name: '通知' })
+    await waitFor(() => expect(region).toHaveTextContent('失効させました'))
+    await userEvent.click(canvas.getByRole('button', { name: '通知を閉じる' }))
+  }}
+>
+  <div>
+    <Button variant="secondary" onclick={() => (confirmOpen = true)}>失効</Button>
+    {#if confirming}
+      <Dialog.Root bind:open={confirmOpen}>
+        <Dialog.Content>
+          <Dialog.Header><Dialog.Title>失効させますか？</Dialog.Title></Dialog.Header>
+          <Dialog.Footer>
+            <Button onclick={() => void confirm()}>失効する</Button>
+          </Dialog.Footer>
+        </Dialog.Content>
+      </Dialog.Root>
+    {/if}
     <Toaster />
   </div>
 </Story>

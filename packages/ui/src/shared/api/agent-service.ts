@@ -30,12 +30,18 @@ import type {
   MemoryPage,
   MemoryReport,
   MemoryQuery,
+  ReviseMemoryRequest,
   NotificationPage,
+  HistoryPage,
+  HistoryQuery,
   NotificationQuery,
+  OfficePreview,
   ResolveDeferredCallRequest,
   ResolveDeferredCallResponse,
   ScheduledTaskPage,
   ScheduledTaskQuery,
+  TaskProgressView,
+  ManageScheduledTaskRequest,
   SeedResult,
   SendMessageRequest,
   SendMessageResponse,
@@ -44,6 +50,7 @@ import type {
 } from '@kodama/agents/protocol'
 
 export interface AgentServiceRpc {
+  mainAgentId(): Promise<string | undefined>
   listAgents(filter?: {
     kind?: 'working' | 'dedicated'
     status?: AgentStatus
@@ -59,6 +66,7 @@ export interface AgentServiceRpc {
     agentId: string,
     artifactId: string,
   ): Promise<ArtifactMetadata & { bytes: Uint8Array }>
+  previewOffice(agentId: string, artifactId: string): Promise<OfficePreview | null>
   sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse>
   sendAttachedMessage(
     agentId: string,
@@ -66,12 +74,20 @@ export interface AgentServiceRpc {
   ): Promise<SendMessageResponse>
   submission(agentId: string, requestId: string): Promise<SubmissionResponse | undefined>
   cancel(agentId: string): Promise<void>
+  history(agentId: string, query: HistoryQuery): Promise<HistoryPage>
   notifications(agentId: string, query?: NotificationQuery): Promise<NotificationPage>
-  unreadNotificationCount(agentId: string): Promise<number>
+  notificationSummary(agentId: string): Promise<{ unread: number; awaitingReply: boolean }>
   markAllNotificationsRead(agentId: string): Promise<void>
   scheduledTasks(agentId: string, query?: ScheduledTaskQuery): Promise<ScheduledTaskPage>
+  manageScheduledTask(
+    agentId: string,
+    request: ManageScheduledTaskRequest,
+  ): Promise<{ status: string }>
+  taskProgress(agentId: string): Promise<TaskProgressView[]>
   memoryReports(): Promise<MemoryReport[]>
   memories(agentId: string, query?: MemoryQuery): Promise<MemoryPage>
+  forgetMemory(agentId: string, memoryId: string): Promise<boolean>
+  reviseMemory(agentId: string, request: ReviseMemoryRequest): Promise<boolean>
   pendingApprovals(
     agentId: string,
     page?: { cursor?: string; limit?: number },

@@ -46,11 +46,11 @@ const suites = {
     fakePort: 4018,
     testMatch: 'shared-origin/**/*.spec.ts',
   },
-  'slug-rename': {
+  'agent-rename': {
     uiPort: 5179,
     agentsPort: 5192,
     fakePort: 4015,
-    testMatch: 'slug-rename/**/*.spec.ts',
+    testMatch: 'agent-rename/**/*.spec.ts',
   },
 } satisfies Record<string, StackPorts>
 

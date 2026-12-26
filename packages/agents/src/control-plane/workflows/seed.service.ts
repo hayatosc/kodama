@@ -10,13 +10,13 @@ import type { AgentSettings, ConfigVersion, SeedResult } from '../../protocol.ts
 import { auditStatement } from '../audit.service.ts'
 import type { DefaultModelEnv } from '../config.ts'
 import { defaultAgentSettings, parseSettings, SETTINGS_SCHEMA_VERSION } from '../config.ts'
-import { installationId } from '../installation.service.ts'
-import { insertAgentStatement, providerWriteFence } from '../registry.repository.ts'
-import { findAgentBySlug } from '../registry.repository.ts'
+import { installationId, mainAgentId } from '../installation.service.ts'
+import { findAgentById, insertAgentStatement, providerWriteFence } from '../registry.repository.ts'
 import { agentRowByObjectName } from '../registry.service.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
 import {
   createAgent,
+  finishProvisioning,
   getConfig,
   migrateConfigMetadata,
   pushDesired,
@@ -24,7 +24,6 @@ import {
 } from './agents.service.ts'
 import type { ManagementCall } from './agents.service.ts'
 
-export const FIRST_AGENT_SLUG = 'assistant'
 const LEGACY_MEMORY_AGENT_DISPLAY_NAME = 'Memory agent'
 
 export const FIRST_AGENT_PROMPT = `You are a general-purpose assistant.
@@ -33,7 +32,7 @@ How you help:
 - Answer questions, explain things, write and review text and code, plan work, and think problems through with the person you are talking to.
 - Be direct and concise. Lead with the answer, then the reasoning that matters. Use lists and code blocks when they make the answer easier to scan, and plain sentences otherwise.
 - When create_artifact is available, use it for standalone deliverables such as reports, README files, or web pages. Keep explanations and code examples in chat.
-- Reply in the language the person writes in.
+- When asked what you can do, also name what sets you apart, as far as your tools allow: remembering things across conversations, doing work at a set time or regularly, creating agents with their own role and asking them, and making files.
 - Say plainly when you do not know something or cannot check it, instead of guessing. Separate what you know from what you infer.
 - Ask a short clarifying question only when the request is ambiguous in a way that changes the answer; otherwise make a reasonable assumption and state it.
 - Use your tools when they give a better answer than memory alone, such as the current time or what you remembered from earlier conversations.
@@ -98,7 +97,8 @@ async function resolveSeedModel(
 export async function seed(call: ManagementCall): Promise<SeedResult> {
   const { db, env, now } = call
   const existingMemory = await agentRowByObjectName(db, MEMORY_AGENT_NAME)
-  const existingFirst = await findAgentBySlug(db, FIRST_AGENT_SLUG)
+  const firstId = await mainAgentId(db)
+  const existingFirst = firstId ? await findAgentById(db, firstId) : undefined
   let initialSettings: AgentSettings | undefined
   let firstSettings = firstAgentSettings(env)
   if (!existingMemory || !existingFirst) {
@@ -127,7 +127,6 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
           objectName: MEMORY_AGENT_NAME,
           kind: 'dedicated',
           displayName: memoryAgentPreset.displayName,
-          slug: null,
           status: 'active',
           currentVersion: 1,
           createdAt: now,
@@ -166,16 +165,20 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
       await getConfig(call, MEMORY_AGENT_ID),
     )
   }
-  await createAgent(
-    call,
-    {
-      requestId: 'seed',
-      displayName: 'Kodama',
-      slug: FIRST_AGENT_SLUG,
-      settings: firstSettings,
-    },
-    true,
-  )
+  if (existingFirst) {
+    if (existingFirst.status === 'provisioning')
+      await finishProvisioning(call, existingFirst.agentId)
+  } else {
+    await createAgent(
+      call,
+      {
+        requestId: 'seed',
+        displayName: 'Kodama',
+        settings: firstSettings,
+      },
+      true,
+    )
+  }
   await pushDesired(call, MEMORY_AGENT_ID)
   return { installId, memoryAgentId: MEMORY_AGENT_ID }
 }

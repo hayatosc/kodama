@@ -4,19 +4,21 @@ import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { resolveAgentRef } from '../control-plane/registry.service.ts'
 import { getConfig, updateConfig } from '../control-plane/workflows/agents.service.ts'
+import { deleteAgent } from '../control-plane/workflows/lifecycle.service.ts'
 import type { ManagementCall, ManagementEnv } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
 
 type FleetEnv = ManagementEnv & Pick<AgentEnv, 'MEMORY_DB' | 'ARCHIVE'>
+import { nextRun } from './scheduling/scheduling.service.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
+import { shortTitle } from '../lib/tool-output.ts'
 import { searchHistory } from '../memory/archive/history.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import { readSkill, visibleSkills, writeSkill } from '../memory/store/skills.service.ts'
 import { appliedResult } from '../memory/store/statements.repository.ts'
 import type { AgentSettings } from '../protocol.ts'
 import {
-  FLEET_MUTATION_TOOL_NAMES,
   FLEET_TOOL_NAMES,
   type FleetCall,
   type ReadAgentTranscriptInput,
@@ -28,7 +30,6 @@ import { ChoicesSchema } from './choices.ts'
 import { ScheduleSchema } from './scheduling/schedule-spec.ts'
 
 const FLEET_TOOL_SET = new Set<string>(FLEET_TOOL_NAMES)
-const FLEET_MUTATION_SET = new Set<string>(FLEET_MUTATION_TOOL_NAMES)
 
 const DEFAULT_RECENT_LIMIT = 30
 const MAX_RECENT_LIMIT = 50
@@ -75,6 +76,10 @@ const ManageScheduleToolSchema = v.strictObject({
   sessionMode: v.optional(v.picklist(['new', 'resume'])),
 })
 
+const DeleteAgentToolSchema = v.strictObject({
+  target: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+})
+
 function managementCall(env: FleetEnv): ManagementCall {
   return {
     env,
@@ -83,10 +88,6 @@ function managementCall(env: FleetEnv): ManagementCall {
     source: 'system',
     now: Date.now(),
   }
-}
-
-export function isFleetMutationTool(name: string): boolean {
-  return FLEET_MUTATION_SET.has(name)
 }
 
 async function resolveWorkingTarget(env: FleetEnv, ref: string) {
@@ -98,7 +99,11 @@ async function resolveWorkingTarget(env: FleetEnv, ref: string) {
   return row
 }
 
-export async function inspectAgentForFleet(env: FleetEnv, ref: string): Promise<string> {
+export async function inspectAgentForFleet(
+  env: FleetEnv,
+  ref: string,
+  timezone?: string,
+): Promise<string> {
   const row = await resolveWorkingTarget(env, ref)
   const call = managementCall(env)
   const [config, skills, schedules] = await Promise.all([
@@ -119,7 +124,6 @@ export async function inspectAgentForFleet(env: FleetEnv, ref: string): Promise<
   return JSON.stringify({
     agentId: row.agentId,
     displayName: row.displayName,
-    ...(row.slug === null ? {} : { slug: row.slug }),
     status: row.status,
     version: config.version,
     preset: config.settings.preset ?? null,
@@ -130,7 +134,10 @@ export async function inspectAgentForFleet(env: FleetEnv, ref: string): Promise<
     tools: config.settings.tools,
     toolPolicy: config.settings.toolPolicy ?? {},
     skills: detailedSkills,
-    scheduledTasks: schedules.tasks,
+    scheduledTasks: schedules.tasks.map((task) => ({
+      ...task,
+      ...nextRun(task.nextDue, timezone),
+    })),
   })
 }
 
@@ -297,8 +304,40 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     reason: input.reason,
     choices: input.choices,
     binding,
-    detail: `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,
+    detail: singleLine(
+      `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,
+    ),
+    operatorDetail:
+      input.systemPrompt === undefined
+        ? undefined
+        : promptChanges(current.settings.systemPrompt, input.systemPrompt),
   }
+}
+
+function singleLine(text: string): string {
+  return text.replace(/[\s\p{Cc}]+/gu, ' ').trim()
+}
+
+const CHANGE_PREVIEW_CHARACTERS = 400
+
+export function promptChanges(before: string, after: string): string {
+  const sentences = (text: string) =>
+    text
+      .split(/(?<=[。！？])|\n|(?<=[.!?])\s/u)
+      .map(singleLine)
+      .filter(Boolean)
+  const missingFrom = (other: string[]) => {
+    const known = new Set(other)
+    return (sentence: string) => !known.has(sentence)
+  }
+  const [old, next] = [sentences(before), sentences(after)]
+  const line = (label: string, changed: string[]) => {
+    const text = changed.join(' ')
+    if (!text) return ''
+    const shown = Array.from(text).slice(0, CHANGE_PREVIEW_CHARACTERS).join('')
+    return `\n${label}：${shown}${shown.length < text.length ? '…' : ''}`
+  }
+  return `${line('追加', next.filter(missingFrom(old)))}${line('削除', old.filter(missingFrom(next)))}`
 }
 
 async function planWriteSkill(env: FleetEnv, callerId: string, value: unknown, taskId: string) {
@@ -347,7 +386,9 @@ async function planWriteSkill(env: FleetEnv, callerId: string, value: unknown, t
     input,
     opId,
     binding,
-    detail: `${row.displayName} にスキル「${input.name}」を${verb}: ${input.description}`,
+    detail: singleLine(
+      `${row.displayName} にスキル「${input.name}」を${verb}: ${input.description}`,
+    ),
   }
 }
 
@@ -388,7 +429,30 @@ async function planManageSchedule(env: FleetEnv, callerId: string, value: unknow
     input,
     sourceKey,
     binding,
-    detail: `${row.displayName} の定期実行を${opWord}: ${input.reason}`,
+    detail: singleLine(`${row.displayName} の定期実行を${opWord}: ${input.reason}`),
+  }
+}
+
+async function planDeleteAgent(env: FleetEnv, callerId: string, value: unknown) {
+  const { target } = parseInput(DeleteAgentToolSchema, value)
+  const row = await resolveAgentRef(managementDb(env.MANAGEMENT_DB), target)
+  if (row.kind !== 'working') throw new TypeError('Target must be a working agent')
+  if (row.agentId === callerId) {
+    throw new TypeError('delete_agent cannot delete the calling agent itself')
+  }
+  return {
+    row,
+    committed: row.status === 'deleting' || row.status === 'deleted',
+    binding: await sha256Hex(
+      stableArgsJson({
+        op: 'delete_agent',
+        targetId: row.agentId,
+        displayName: row.displayName,
+      }),
+    ),
+    detail: singleLine(
+      `「${row.displayName}」を削除します。実行中の処理と予約をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。元に戻すことはできません。`,
+    ),
   }
 }
 
@@ -400,6 +464,7 @@ export async function checkFleetMutation(
   taskId: string,
 ): Promise<{
   detail: string
+  operatorDetail?: string
   binding: string
   committed: boolean
   elevation?: boolean
@@ -412,6 +477,7 @@ export async function checkFleetMutation(
     }
     return {
       detail: plan.detail,
+      ...(plan.operatorDetail && { operatorDetail: plan.operatorDetail }),
       binding: plan.binding,
       targetId: plan.row.agentId,
       committed: false,
@@ -433,7 +499,21 @@ export async function checkFleetMutation(
   }
   if (toolName === 'manage_agent_schedule') {
     const plan = await planManageSchedule(env, callerId, args, taskId)
+    const managedId = plan.input.taskId
+    if (managedId !== undefined) {
+      const { tasks } = await env.AGENTS.getByName(plan.row.objectName).scheduledTasks({
+        state: 'open',
+      })
+      const task = tasks.find((item) => item.taskId === managedId)
+      plan.detail += task
+        ? `（対象の予約「${shortTitle(task.instruction)}」）`
+        : `（対象の予約 ${managedId} は見つかりません）`
+    }
     return { detail: plan.detail, binding: plan.binding, committed: false, elevation: true }
+  }
+  if (toolName === 'delete_agent') {
+    const { detail, binding, committed } = await planDeleteAgent(env, callerId, args)
+    return { detail, binding, committed, elevation: true }
   }
   throw new TypeError(`Unknown fleet mutation tool: ${toolName}`)
 }
@@ -446,9 +526,10 @@ export async function executeFleetTool(
   approved: string | undefined,
   beforeMutate?: () => void,
   selection?: { approvalId: string; indices: number[] },
+  timezone?: string,
 ): Promise<string> {
   if (call.tool === 'inspect_agent') {
-    return inspectAgentForFleet(env, approved ?? call.input.target)
+    return inspectAgentForFleet(env, approved ?? call.input.target, timezone)
   }
   if (call.tool === 'read_agent_transcript') {
     return readAgentTranscriptForFleet(env, call.input)
@@ -546,6 +627,21 @@ export async function executeFleetTool(
     })
   }
 
+  if (call.tool === 'delete_agent') {
+    const { row, committed, binding } = await planDeleteAgent(env, callerId, call.input)
+    if (!committed) {
+      if (approved === undefined) throw new Error('approval_required')
+      if (approved !== binding) {
+        throw new TypeError(
+          'fleet_mutation_changed: target agent changed after approval; propose the deletion again',
+        )
+      }
+      beforeMutate?.()
+      await deleteAgent(managementCall(env), row.agentId)
+    }
+    return JSON.stringify({ agentId: row.agentId, displayName: row.displayName, status: 'deleted' })
+  }
+
   if (approved === undefined) throw new Error('approval_required')
   const plan = await planManageSchedule(env, callerId, call.input, taskId)
   if (approved !== plan.binding) {
@@ -554,7 +650,11 @@ export async function executeFleetTool(
     )
   }
   beforeMutate?.()
-  const managed = await env.AGENTS.getByName(plan.row.objectName).manageScheduledTask({
+  const {
+    status,
+    taskId: reservationId,
+    nextDue,
+  } = await env.AGENTS.getByName(plan.row.objectName).manageScheduledTask({
     sourceKey: plan.sourceKey,
     operation: plan.input.operation,
     ...(plan.input.taskId === undefined ? {} : { taskId: plan.input.taskId }),
@@ -565,6 +665,6 @@ export async function executeFleetTool(
   return JSON.stringify({
     agentId: plan.row.agentId,
     displayName: plan.row.displayName,
-    result: managed,
+    result: { status, taskId: reservationId, ...nextRun(nextDue, timezone) },
   })
 }

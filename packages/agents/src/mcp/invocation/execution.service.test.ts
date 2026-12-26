@@ -98,7 +98,12 @@ async function fixture(
   failure = false,
   requests = failure ? 2 : 1,
   callResult: unknown = { content: [{ type: 'text', text: 'External fixture data' }] },
-  schemas: { inputSchema?: object; outputSchema?: object; annotations?: object } = {},
+  schemas: {
+    name?: string
+    inputSchema?: object
+    outputSchema?: object
+    annotations?: object
+  } = {},
   github = false,
   paths: string[] = [],
 ) {
@@ -255,6 +260,69 @@ it('executes routine GitHub writes automatically but honors explicit ask on ever
   expect((await exports.default.deferredCalls(id))[0]).toMatchObject({
     state: 'pending',
   })
+})
+
+it('reuses a session approval for one external write without extending it to a new conversation', async () => {
+  const test = await fixture(
+    false,
+    0,
+    undefined,
+    { name: 'merge_pull_request', annotations: { readOnlyHint: false } },
+    true,
+  )
+  const id = test.agentId
+  const merge = (pullNumber: number) =>
+    vi
+      .mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: test.tool.modelName, arguments: { pullNumber } }),
+      )
+  const send = async (pullNumber: number, sessionMode: 'new' | 'resume' = 'resume') => {
+    merge(pullNumber)
+    const requestId = `merge-${pullNumber}`
+    using _receipt = await exports.default.sendMessage(id, {
+      requestId,
+      content: `Merge #${pullNumber}`,
+      sessionMode,
+    })
+    await waitForAnswer(id, requestId)
+  }
+  await send(1)
+  expect(test.remoteCalls()).toBe(0)
+  const [pending] = await exports.default.deferredCalls(id)
+  if (!pending) throw new Error('Missing merge approval')
+  expect(pending.grantTarget).toBe(test.tool.modelName)
+  merge(1)
+  await exports.default.resolveDeferredCall(id, {
+    approvalId: pending.approvalId,
+    decision: 'approve',
+    scope: 'session',
+  })
+  await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
+    await setAlarm(state.storage, 'inbox', Date.now() - 1)
+    await instance.alarm()
+  })
+  await expect.poll(test.remoteCalls).toBe(1)
+  await waitForAssistantText(id, 'Finished')
+  await send(2)
+  expect(test.remoteCalls()).toBe(2)
+  await send(3, 'new')
+  expect(test.remoteCalls()).toBe(2)
+})
+
+it('offers no reusable approval for a write its server declares destructive', async () => {
+  const test = await fixture(
+    false,
+    1,
+    undefined,
+    { name: 'merge_pull_request', annotations: { readOnlyHint: false, destructiveHint: true } },
+    true,
+  )
+  await exports.default.sendMessage(test.agentId, { requestId: 'merge', content: 'Merge it' })
+  await waitForAnswer(test.agentId, 'merge')
+  const [pending] = await exports.default.deferredCalls(test.agentId)
+  expect(pending).toMatchObject({ state: 'pending' })
+  expect(pending?.grantTarget).toBeUndefined()
 })
 
 it('loads only assigned pinned definitions after eviction and envelopes external output', async () => {

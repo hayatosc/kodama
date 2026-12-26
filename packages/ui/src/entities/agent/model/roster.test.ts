@@ -17,8 +17,8 @@ function summary(agentId: string, change: Partial<AgentSummary> = {}): AgentSumm
   }
 }
 
-it('takes the seed assistant as the main agent, or the first working agent', () => {
-  expect(mainAgentOf([summary('a'), summary('b', { slug: 'assistant' })])).toBe('b')
+it('uses the designated main agent or falls back to a listed working agent', () => {
+  expect(mainAgentOf([summary('a'), summary('b')], 'b')).toBe('b')
   expect(mainAgentOf([summary('x'), summary('y')])).toBe('x')
   expect(mainAgentOf([summary('x', { status: 'deleting' }), summary('y')])).toBe('y')
   expect(mainAgentOf([summary('m', { kind: 'dedicated' })])).toBeUndefined()

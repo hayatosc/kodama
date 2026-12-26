@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { mainAgentOf } from '#entities/agent/index.js'
 import {
   applyEdit,
   editOf,
@@ -64,13 +65,24 @@ const catalog: AgentCatalog = {
 
 describe('registry rows', () => {
   const agents = [
-    summary('a', { slug: 'helper' }),
-    summary('b', { slug: 'assistant' }),
+    summary('a'),
+    summary('b'),
     summary('c', { status: 'paused' }),
     summary('d', { status: 'deleting' }),
     summary('m', { kind: 'dedicated' }),
   ]
 
+  it('keeps the main agent selected after renames and falls back to the oldest active agent', () => {
+    expect(mainAgentOf(agents, 'b')).toBe('b')
+    expect(mainAgentOf(agents, 'd')).toBe('a')
+    expect(mainAgentOf([summary('x'), summary('y')])).toBe('x')
+    expect(mainAgentOf([summary('x', { displayName: 'Renamed' }), summary('y')], 'y')).toBe('y')
+    expect(
+      mainAgentOf([summary('new', { createdAt: 5 }), summary('first', { createdAt: 1 })]),
+    ).toBe('first')
+    expect(mainAgentOf([summary('paused', { status: 'paused' }), summary('active')])).toBe('active')
+    expect(mainAgentOf([summary('m', { kind: 'dedicated' })])).toBeUndefined()
+  })
   it('shows each agent in its chosen avatar', () => {
     const rows = sidebarRows(
       [
@@ -87,7 +99,8 @@ describe('registry rows', () => {
   })
 
   it('lists everything but deleted agents, resting in their registry state', () => {
-    const rows = sidebarRows(agents, { a: 3 }, 'b')
+    const rows = sidebarRows(agents, { a: 3 }, 'b', ['b'])
+    expect(rows.filter((row) => row.awaitingReply).map((row) => row.agentId)).toEqual(['b'])
     expect(rows.map((row) => row.agentId)).toEqual(['a', 'b', 'c', 'm'])
     expect(rows.find((row) => row.agentId === 'a')).toMatchObject({ unread: 3, status: 'live' })
     expect(rows.find((row) => row.agentId === 'b')?.avatar.color).toBe('ink')
@@ -96,20 +109,19 @@ describe('registry rows', () => {
       avatar: { pose: 'paused' },
       latest: '一時停止中',
     })
-    expect(rows.find((row) => row.agentId === 'm')?.avatar.color).toBe('system')
+    expect(rows.find((row) => row.agentId === 'm')).toMatchObject({
+      avatar: { color: 'system' },
+      latest: '記憶をまとめる係です',
+    })
   })
 })
 
 describe('selectedAgentOf', () => {
   it('drops a chosen agent the registry no longer lists for the main agent', () => {
-    const rows = sidebarRows([summary('a'), summary('b', { slug: 'assistant' })], {}, 'b')
+    const rows = sidebarRows([summary('a'), summary('b')], {}, 'b')
     expect(selectedAgentOf(rows, 'a', 'b')).toBe('a')
     expect(selectedAgentOf(rows, undefined, 'b')).toBe('b')
-    const afterDelete = sidebarRows(
-      [summary('a', { status: 'deleting' }), summary('b', { slug: 'assistant' })],
-      {},
-      'b',
-    )
+    const afterDelete = sidebarRows([summary('a', { status: 'deleting' }), summary('b')], {}, 'b')
     expect(selectedAgentOf(afterDelete, 'a', 'b')).toBe('b')
   })
 })
@@ -167,6 +179,10 @@ describe('settings', () => {
   })
 
   it('offers each provider once and shows a retired model as a disabled option', () => {
+    expect(providerOptions({ ...catalog, providerNames: { openai: 'OpenAI' } })[0]).toEqual({
+      value: 'openai',
+      label: 'OpenAI',
+    })
     expect(providerOptions(catalog)).toEqual([{ value: 'openai' }, { value: 'xai' }])
     expect(providerOptions(catalog, 'anthropic')[0]).toEqual({ value: 'anthropic', disabled: true })
     expect(modelOptions(catalog, 'openai')).toEqual([

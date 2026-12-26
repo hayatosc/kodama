@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, fn, userEvent } from 'storybook/test'
+  import { expect, fn, userEvent, waitFor } from 'storybook/test'
   import {
     assistantEntry,
     assistantMessage,
@@ -13,7 +13,7 @@
     userEntry,
   } from '#testing/events.js'
   import { agents, ids, pendingApproval } from '#testing/workspace.js'
-  import { applyEvent, emptyLive } from '../model/transcript.js'
+  import { applyEvent, emptyLive, replayed } from '../model/transcript.js'
   import Transcript from './Transcript.svelte'
 
   const live = [
@@ -23,9 +23,25 @@
         block.thinking('論文データベースを当たる'),
         block.toolCall('t1', 'web_search', { query: 'durable objects alarm retry', limit: 5 }),
       ]),
-      toolResultEntry(3, 't1', 'web_search', '5 件\n1. Alarms · Cloudflare docs', {
-        durationMs: 2600,
-      }),
+      toolResultEntry(
+        3,
+        't1',
+        'web_search',
+        JSON.stringify({
+          type: 'untrusted_external_data',
+          version: 1,
+          data: {
+            answer: 'アラームは失敗すると指数バックオフで再試行されます。',
+            sources: [
+              {
+                title: 'Alarms · Cloudflare docs',
+                url: 'https://developers.cloudflare.com/alarms/',
+              },
+            ],
+          },
+        }),
+        { durationMs: 2600 },
+      ),
       assistantEntry(4, [block.text('関連する論文を3件見つけました。\n\n要約を添えて返します。')]),
       scheduledEntry(5, 'task-morning', new Date(2026, 10, 25, 9, 0).getTime()),
       userEntry(6, '出典の URL も添えて'),
@@ -65,7 +81,14 @@
         3,
         'report',
         'send_outbox',
-        JSON.stringify({ seq: 1, deliveryState: 'dispatched', deliverAfter: 5000 }),
+        JSON.stringify({
+          seq: 1,
+          deliveryState: 'dispatched',
+          deliverAfter: 5000,
+          files: [
+            { artifactId: '0198c0de-0000-7000-8000-000000000001', filename: '明日の予定.csv' },
+          ],
+        }),
       ),
       assistantEntry(4, []),
     ]),
@@ -108,7 +131,42 @@
     0,
   )
 
-  const failed = applyEvent(attempt, event.unanswered(1, 'model_error'), 1)
+  const loadMore = fn()
+  const beforeSummary = replayed([
+    userEntry(1, '旅行の計画を立てたい'),
+    assistantEntry(2, [block.text('どこへ行きますか？')]),
+  ])
+  const afterSummary = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      userEntry(3, '宿も探して'),
+      assistantEntry(4, [block.text('3件見つけました。')]),
+    ]),
+    0,
+  )
+
+  const summaryFailed = [
+    event.snapshot([userEntry(1, 'さっきの資料の続きをお願い')]),
+    event.runStart(2),
+    event.unanswered(2, 'model_error', 1, 'Compaction failed: Summarization failed: 429 slow down'),
+    event.runEnd(2),
+  ].reduce((live, item) => applyEvent(live, item, 0), emptyLive())
+
+  const failed = applyEvent(attempt, event.unanswered(1, 'model_error', 1), 1)
+
+  const retrying = [
+    event.snapshot([userEntry(1, 'こんにちは')]),
+    event.runStart(2),
+    event.messageEnd(failedEntry(2, '529 {"error":{"type":"overloaded_error"}}')),
+    event.messageEnd(failedEntry(3, '529 {"error":{"type":"overloaded_error"}}')),
+    { type: 'auto_retry_start' as const, attempt: 2, at: 0, errorMessage: 'overloaded' },
+  ].reduce((live, next) => applyEvent(live, next, 0), emptyLive())
+
+  const compacting = [
+    event.snapshot([userEntry(1, 'さっきの資料の続きをお願い')]),
+    event.runStart(2),
+    event.compactionStart(7, true),
+  ].reduce((live, next) => applyEvent(live, next, 0), emptyLive())
 
   const stopped = [
     event.snapshot([userEntry(1, 'やっぱりやめて')]),
@@ -142,12 +200,60 @@
     },
   }
 
+  const start = fn()
+  const open = fn()
+  const additions = ['one', 'two'].map((approvalId) => ({
+    ...proposal,
+    approvalId,
+    prompt: { ...proposal.prompt, choices: proposal.prompt.choices.slice(0, 1) },
+  }))
+  const several = ['one', 'two', 'three'].map((approvalId) => ({ ...pendingApproval, approvalId }))
+  const creation = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      assistantEntry(1, [block.toolCall('made', 'create_agent', { displayName: 'research' })]),
+      toolResultEntry(
+        2,
+        'made',
+        'create_agent',
+        JSON.stringify({ agentId: ids.research, displayName: 'research', status: 'active' }),
+      ),
+    ]),
+    0,
+  )
+
+  const reportFile = '0197a2a0-0000-7000-8000-0000000000f1'
+  const noteFile = '0197a2a0-0000-7000-8000-0000000000f2'
+  const filed = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      userEntry(1, 'この一覧を月ごとに集計して', undefined, [
+        { artifactId: noteFile, filename: '売上一覧.csv', size: 2048 },
+      ]),
+      assistantEntry(2, [
+        block.toolCall('sum', 'execute_code', { code: 'export default run', files: [] }),
+      ]),
+      toolResultEntry(
+        3,
+        'sum',
+        'execute_code',
+        JSON.stringify({
+          result: { rows: 12 },
+          files: [{ artifactId: reportFile, filename: '月別集計_2026年度_全店舗_確定版.csv' }],
+        }),
+      ),
+      assistantEntry(4, [block.text('月ごとに集計しました。')]),
+    ]),
+    0,
+  )
+
   const { Story } = defineMeta({
     title: 'Screens/Transcript',
     component: Transcript,
     tags: ['autodocs'],
     args: { live, agents },
     parameters: {
+      layout: 'padded',
       docs: {
         description: {
           component:
@@ -158,14 +264,37 @@
   })
 </script>
 
+<script lang="ts">
+  import { tick } from 'svelte'
+
+  const TURNS = 80
+  const longHistory = () =>
+    applyEvent(
+      emptyLive(),
+      event.snapshot(
+        Array.from({ length: TURNS }, (_, index) => [
+          userEntry(index * 2 + 1, `質問 ${index + 1}`),
+          assistantEntry(index * 2 + 2, [block.text(`回答です。\n\n- 項目 ${index + 1}`)]),
+        ]).flat(),
+      ),
+      Date.now(),
+    )
+  let longLive = $state.raw(emptyLive())
+  let transcript = $state<Transcript>()
+</script>
+
 <Story name="Default" />
 
 <Story
   name="Scheduled report without a final reply"
-  args={{ live: report }}
+  args={{ live: report, agentId: '0198c0de-0000-7000-8000-0000000000aa' }}
   play={async ({ canvas }) => {
-    await expect(canvas.getByText(/予約の確認が終わりました。/)).toBeVisible()
+    await expect(canvas.getByText(/予約で起動/)).toHaveAttribute('data-entry-key', 'e1')
+    const report = canvas.getByText(/予約の確認が終わりました。/)
+    await expect(report).toBeVisible()
+    await expect(report.closest('[data-slot="message"]')).toHaveAttribute('data-entry-key', 'e2.0')
     await expect(canvas.getByText(/明日の予定が2件あります。/)).toBeVisible()
+    await expect(canvas.getByRole('link', { name: /明日の予定\.csv/ })).toBeVisible()
     await expect(canvas.queryByText(/send_outbox|dispatched/)).not.toBeInTheDocument()
   }}
 />
@@ -192,6 +321,35 @@
 />
 
 <Story
+  name="Single instructions"
+  args={{
+    live: applyEvent(emptyLive(), event.snapshot([]), 0),
+    approvals: additions,
+    onresolve: choose,
+  }}
+  play={async ({ canvas }) => {
+    choose.mockClear()
+    await expect(canvas.queryByRole('checkbox')).not.toBeInTheDocument()
+    const [add] = canvas.getAllByRole('button', { name: '追加する' })
+    if (!add) throw new Error('Missing the add button')
+    await userEvent.click(add)
+    await expect(choose).toHaveBeenCalledExactlyOnceWith({
+      approvalId: 'one',
+      decision: 'approve',
+      selected: [0],
+    })
+    choose.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: 'すべて承認' }))
+    await waitFor(() => expect(choose).toHaveBeenCalledTimes(2))
+    await expect(choose).toHaveBeenLastCalledWith({
+      approvalId: 'two',
+      decision: 'approve',
+      selected: [0],
+    })
+  }}
+/>
+
+<Story
   name="Waiting for approval"
   args={{ approvals: [pendingApproval] }}
   parameters={{
@@ -202,15 +360,174 @@
 />
 
 <Story
+  name="Several approvals"
+  args={{ approvals: [...several, proposal], onresolve: choose }}
+  play={async ({ canvas }) => {
+    choose.mockClear()
+    await expect(canvas.getByText('承認待ちが3件あります')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'すべて承認' }))
+    await waitFor(() =>
+      expect(choose.mock.calls).toEqual(
+        several.map(({ approvalId }) => [{ approvalId, decision: 'approve' }]),
+      ),
+    )
+  }}
+/>
+
+<Story
+  name="Fresh conversation"
+  args={{
+    live: {
+      ...emptyLive(),
+      loaded: true,
+      items: [
+        {
+          kind: 'assistant',
+          key: 'greeting',
+          entryId: 1,
+          plain: true,
+          text: 'はじめまして、Kodamaです。\nまずは何から始めましょうか？',
+        },
+      ],
+    },
+    starters: ['できることを教えて', '最近の気になるニュースを調べて、要点を3つにまとめて'],
+    onstart: start,
+  }}
+  play={async ({ canvas }) => {
+    start.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: 'できることを教えて' }))
+    await expect(start).toHaveBeenCalledExactlyOnceWith('できることを教えて')
+  }}
+/>
+
+<Story
+  name="Files can be downloaded"
+  args={{ live: filed, agentId: ids.kodama }}
+  play={async ({ canvas }) => {
+    const made = canvas.getByRole('link', { name: /月別集計.*をダウンロード/ })
+    await expect(made).toHaveAttribute('href', `/api/agents/${ids.kodama}/files/${reportFile}`)
+    await expect(made).toHaveAttribute('download', '月別集計_2026年度_全店舗_確定版.csv')
+    await expect(canvas.getByRole('link', { name: /売上一覧/ })).toHaveAttribute(
+      'href',
+      `/api/agents/${ids.kodama}/files/${noteFile}`,
+    )
+  }}
+/>
+<Story
+  name="Created agent can be opened"
+  args={{ live: creation, onopenagent: open }}
+  play={async ({ canvas }) => {
+    open.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: /research.*と話す/ }))
+    await expect(open).toHaveBeenCalledExactlyOnceWith(ids.research)
+  }}
+/>
+
+<Story
+  name="Automatic retry in progress"
+  args={{ live: retrying }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getAllByText('自動でやり直しています')).toHaveLength(1)
+    await expect(canvas.getByText('プロバイダーが応答できませんでした。')).toBeVisible()
+    await expect(canvas.queryByText(/モデルの呼び出しでエラー/)).toBeNull()
+  }}
+/>
+
+<Story
+  name="Summarizing a long conversation"
+  args={{ live: compacting }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByRole('status')).toHaveTextContent('これまでの会話を整理しています')
+    await expect(canvas.queryByText('考えています')).toBeNull()
+  }}
+/>
+
+<Story
+  name="Long pasted message"
+  args={{
+    live: applyEvent(
+      emptyLive(),
+      event.snapshot([
+        userEntry(
+          1,
+          Array.from({ length: 200 }, (_, row) => `${row + 1}行目の記録です。`).join('\n'),
+        ),
+        assistantEntry(2, [block.text('受け取りました。')]),
+      ]),
+      0,
+    ),
+  }}
+  play={async ({ canvas }) => {
+    const bubble = canvas.getByText(/200行目の記録です。/)
+    const expand = await canvas.findByRole('button', { name: '全文を表示' })
+    expect(bubble.offsetHeight).toBeLessThan(400)
+    await userEvent.click(expand)
+    expect(bubble.offsetHeight).toBeGreaterThan(2000)
+    await userEvent.click(canvas.getByRole('button', { name: '本文を折りたたむ' }))
+    expect(bubble.offsetHeight).toBeLessThan(400)
+  }}
+/>
+
+<Story
+  name="Before a summary"
+  args={{
+    live: afterSummary,
+    earlier: { live: beforeSummary, loading: false, onretry: fn(), onmore: loadMore },
+  }}
+  play={async ({ canvas }) => {
+    loadMore.mockClear()
+    await expect(canvas.getByText('旅行の計画を立てたい')).toBeVisible()
+    await expect(canvas.getByText('宿も探して')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'さらに以前の会話を表示' }))
+    expect(loadMore).toHaveBeenCalledOnce()
+  }}
+/>
+
+<Story
+  name="Earlier messages failed to load"
+  args={{
+    live: afterSummary,
+    earlier: {
+      live: emptyLive(),
+      loading: false,
+      error: new Error('Failed to fetch'),
+      onretry: loadMore,
+    },
+  }}
+  play={async ({ canvas }) => {
+    loadMore.mockClear()
+    await expect(canvas.getByRole('alert')).toHaveTextContent('以前の会話を読み込めませんでした')
+    await userEvent.click(canvas.getByRole('button', { name: '再読み込み' }))
+    expect(loadMore).toHaveBeenCalledOnce()
+  }}
+/>
+
+<Story
   name="Failed reply"
-  args={{ live: failed }}
+  args={{ live: failed, onretry: retry }}
+  play={async ({ canvas }) => {
+    retry.mockClear()
+    await expect(canvas.queryByText('応答を停止しました')).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: '再試行' }))
+    expect(retry).toHaveBeenCalledWith('こんにちは。自己紹介して', undefined)
+  }}
   parameters={{
     docs: {
       description: {
         story:
-          'A reply the model failed to give: 応答できませんでした with the provider’s error, confirmed by the terminal submission receipt. A cold snapshot shows the provider attempt without asserting a final outcome.',
+          'A reply the model failed to give: 応答できませんでした with the provider’s error, confirmed by the terminal submission receipt. If the event stream has no final receipt, the transcript shows the provider attempt without asserting a final outcome.',
       },
     },
+  }}
+/>
+
+<Story
+  name="Run failed before any reply"
+  args={{ live: summaryFailed, onretry: retry }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('応答できませんでした')).toBeVisible()
+    await expect(canvas.getByText(/^プロバイダーの利用上限に達しました/)).toBeVisible()
+    await expect(canvas.getByRole('button', { name: '再試行' })).toBeVisible()
   }}
 />
 
@@ -245,9 +562,11 @@
     ),
   }}
   play={async ({ canvas }) => {
-    await expect(canvas.getByText('· mailer · 承認待ち')).toBeVisible()
-    await expect(canvas.getByText('· assistant · 承認待ち')).toBeVisible()
-    await expect(canvas.queryByText('· Kodama · 承認待ち')).not.toBeInTheDocument()
+    const target = canvas.getByText('mailer · 承認待ち')
+    await expect(target).toBeVisible()
+    await expect(target.clientWidth).toBeGreaterThan(0)
+    await expect(canvas.getByText('不明なエージェント · 承認待ち')).toBeVisible()
+    await expect(canvas.queryByText('Kodama · 承認待ち')).not.toBeInTheDocument()
   }}
 />
 
@@ -255,6 +574,7 @@
   name="Elapsed time includes reconnect"
   args={{ live: applyEvent(completed, event.snapshot([...history, nextResult]), now + 5000) }}
   play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByText('作業 2件'))
     await expect(canvas.getByText('32s')).toBeVisible()
     await expect(canvas.getByText('4.0s')).toBeVisible()
     await expect(canvas.getByText('First page').closest('details')).toContainElement(
@@ -302,11 +622,44 @@
       'data-state',
       'done',
     )
-    await expect(canvas.getByText('実行中').closest('details')).toHaveAttribute(
-      'data-state',
-      'running',
-    )
+    const [run, call] = canvas.getAllByText('実行中')
+    await expect(run?.closest('details')).toHaveAttribute('data-slot', 'tool-run')
+    await expect(call?.closest('details')).toHaveAttribute('data-state', 'running')
+    await userEvent.click(canvas.getAllByText('ウェブページの取得')[0]!)
     await expect(canvas.getByText('32s')).toBeVisible()
+  }}
+/>
+
+<Story
+  name="Consecutive work folds into one row"
+  args={{
+    live: applyEvent(
+      emptyLive(),
+      event.snapshot([
+        userEntry(1, '週末の東京の予定を考えて'),
+        assistantEntry(2, [
+          block.toolCall('s1', 'web_search', { query: '東京 天気 週末' }),
+          block.toolCall('s2', 'web_search', { query: '東京 イベント 週末' }),
+        ]),
+        toolResultEntry(3, 's1', 'web_search', '晴れ', { durationMs: 1200 }),
+        toolResultEntry(4, 's2', 'web_search', '花火', { durationMs: 1500 }),
+        assistantEntry(5, [
+          block.thinking('会場のページも見る'),
+          block.toolCall('s3', 'web_fetch', { url: 'https://example.com/hanabi' }),
+        ]),
+        toolResultEntry(6, 's3', 'web_fetch', '開場は18時', { durationMs: 900 }),
+        assistantEntry(7, [block.text('土曜は花火がおすすめです。')]),
+      ]),
+      0,
+    ),
+  }}
+  play={async ({ canvas }) => {
+    const call = canvas.getByText('東京 イベント 週末')
+    await expect(call).not.toBeVisible()
+    await expect(canvas.getByText('ウェブ検索 2件、ウェブページの取得 1件')).toBeVisible()
+    await userEvent.click(canvas.getByText('作業 3件'))
+    await expect(call).toBeVisible()
+    await expect(canvas.getByText('会場のページも見る')).toBeVisible()
   }}
 />
 
@@ -333,3 +686,67 @@
     await expect(canvas.getByText('Ending')).toBeVisible()
   }}
 />
+
+<Story
+  name="Long history fills in above the reader"
+  asChild
+  beforeEach={() => {
+    longLive = emptyLive()
+  }}
+  play={async ({ canvas, canvasElement }) => {
+    const region = canvas.getByRole('region', { name: '会話履歴' })
+    const count = () => canvasElement.querySelectorAll('[data-role="user"]').length
+    const open = canvas.getByRole('button', { name: '会話を開く' })
+    open.click()
+    await tick()
+    expect(count()).toBeLessThan(TURNS)
+    await expect(canvas.getByText(`質問 ${TURNS}`)).toBeInTheDocument()
+    region.scrollTop = 0
+    const reading = canvasElement.querySelector('[data-role="user"]')
+    if (!reading) throw new Error('No message is rendered')
+    const top = reading.getBoundingClientRect().top
+    longLive = applyEvent(longLive, event.entry(userEntry(TURNS * 2 + 1, '途中の質問')), Date.now())
+    await tick()
+    expect(reading.isConnected).toBe(true)
+    await waitFor(() => expect(count()).toBe(TURNS + 1), { timeout: 10_000 })
+    expect(Math.abs(reading.getBoundingClientRect().top - top)).toBeLessThan(2)
+    const texts = [...canvasElement.querySelectorAll('[data-role="user"]')].map((row) =>
+      row.textContent?.trim().replace(/^あなた:\s*/, ''),
+    )
+    expect(texts).toEqual([
+      ...Array.from({ length: TURNS }, (_, index) => `質問 ${index + 1}`),
+      '途中の質問',
+    ])
+
+    longLive = emptyLive()
+    await tick()
+  }}
+>
+  <button type="button" onclick={() => (longLive = longHistory())}>会話を開く</button>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
+  <div role="region" aria-label="会話履歴" tabindex="0" class="h-96 w-160 overflow-y-auto">
+    <Transcript live={longLive} {agents} agentId={ids.kodama} />
+  </div>
+</Story>
+
+<Story
+  name="Seeking an old message renders the whole history"
+  asChild
+  beforeEach={() => {
+    longLive = emptyLive()
+  }}
+  play={async ({ canvas }) => {
+    canvas.getByRole('button', { name: '会話を開く' }).click()
+    await tick()
+    expect(canvas.queryByText('質問 1', { exact: true })).toBeNull()
+    canvas.getByRole('button', { name: 'すべて描画' }).click()
+    expect(canvas.getByText('質問 1', { exact: true })).toBeInTheDocument()
+  }}
+>
+  <button type="button" onclick={() => (longLive = longHistory())}>会話を開く</button>
+  <button type="button" onclick={() => transcript?.renderAll()}>すべて描画</button>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
+  <div role="region" aria-label="会話履歴" tabindex="0" class="h-96 w-160 overflow-y-auto">
+    <Transcript bind:this={transcript} live={longLive} {agents} agentId={ids.kodama} />
+  </div>
+</Story>

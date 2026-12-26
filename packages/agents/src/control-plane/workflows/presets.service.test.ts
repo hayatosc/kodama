@@ -45,7 +45,7 @@ describe('agent presets', () => {
     expect(syncedConfig.settings.model).toEqual(memoryConfig.settings.model)
   })
 
-  it('creates an agent from preset with fleet tools, skills, schedules, and slug deduplication', async () => {
+  it('creates an agent from preset with fleet tools, skills, schedules, and independent identities', async () => {
     await newAgentId()
     const first = await exports.default.createAgentFromPreset({
       requestId: crypto.randomUUID(),
@@ -53,7 +53,7 @@ describe('agent presets', () => {
       timezone: 'Asia/Tokyo',
     })
     expect(first.status).toBe('active')
-    expect(first.slug).toBe('tamago')
+    expect(first.displayName).toBeTruthy()
     expect(first.avatar).toEqual({ color: 'yellow', plumage: 'capped', accessory: 'mortarboard' })
 
     const config = await exports.default.getConfig(first.agentId)
@@ -80,6 +80,10 @@ describe('agent presets', () => {
 
     const schedules = await exports.default.scheduledTasks(first.agentId, { state: 'open' })
     expect(schedules.tasks).toHaveLength(2)
+    expect(schedules.tasks.map((task) => task.title)).toEqual(
+      expect.arrayContaining(['会話を見直して改善点を探す', '予約の実行状況と残り回数を確認する']),
+    )
+    expect(config.settings.description).toContain('エージェントの作成')
     expect(
       schedules.tasks.every(
         (task) => task.rule.kind === 'cron' && task.rule.timezone === 'Asia/Tokyo',
@@ -91,7 +95,8 @@ describe('agent presets', () => {
       presetId: 'agent-architect',
       timezone: 'Invalid/Zone',
     })
-    expect(second.slug).toBe('tamago-2')
+    expect(second.agentId).not.toBe(first.agentId)
+    expect(second.displayName).toBe(first.displayName)
     const secondSchedules = await exports.default.scheduledTasks(second.agentId, { state: 'open' })
     expect(
       secondSchedules.tasks.every(
@@ -224,7 +229,6 @@ describe('agent presets', () => {
     const created = await exports.default.createAgent({
       requestId: 'create-no-schedule',
       displayName: 'No Schedule Agent',
-      slug: 'no-schedule',
       settings: {
         schemaVersion: 1,
         model: { provider: 'openai', modelId: 'gpt-6-luna' },

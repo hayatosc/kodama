@@ -1,18 +1,15 @@
 <script lang="ts">
   import { issueOf } from '#shared/lib/validation.js'
-  import { Badge } from '#shared/ui/badge/index.js'
-  import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import { credentials, providerCatalog } from '../api/settings.remote.js'
-  import { CREDENTIAL_STATUS_WORDS, reauthCommand } from '../model/admin.js'
-  import { LoginOption, Provider, Secret } from '../model/inputs.js'
-  import { submitCredentialRegistration } from '../model/register-credential.js'
+  import { reauthCommand } from '../model/admin.js'
+  import { LoginOption } from '../model/inputs.js'
   import { credentialReads } from '../model/settings-reads.js'
-  import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
-  import ProviderIcon from './ProviderIcon.svelte'
+  import ApiKeyForm from './ApiKeyForm.svelte'
+  import ProviderSummary from './ProviderSummary.svelte'
   import ReadFailed from './ReadFailed.svelte'
   import SearchModelField from './SearchModelField.svelte'
   import SubscriptionLogin from './SubscriptionLogin.svelte'
@@ -34,11 +31,9 @@
   const list = credentials()
   const catalog = providerCatalog()
 
-  let secret = $state('')
   let clientId = $state('')
   let clientSecret = $state('')
   let gateway = $state('')
-  let registering = $state(false)
 
   const current = $derived(
     (list.current ?? []).filter((credential) => credential.status !== 'revoked'),
@@ -47,14 +42,6 @@
   const entry = $derived(catalog.current?.providers.find((item) => item.id === provider))
   const providerCredential = $derived(
     current.find((credential) => credential.provider === provider),
-  )
-  const secretError = $derived(secret === '' ? undefined : issueOf(Secret, secret))
-  const registerDisabled = $derived(
-    !readable ||
-      registering ||
-      secret === '' ||
-      secretError !== undefined ||
-      issueOf(Provider, provider) !== undefined,
   )
 
   // Only the fields shown for this provider are checked and sent, so a value typed
@@ -73,51 +60,16 @@
       clientSecretError !== undefined ||
       gatewayError !== undefined,
   )
-
-  async function register(expectedCredentialId: string | null): Promise<void> {
-    registering = true
-    try {
-      await submitCredentialRegistration({
-        provider,
-        secret,
-        expectedCredentialId,
-        registrationId,
-        onRegistered: () => {
-          secret = ''
-        },
-        onSettled: onsettled,
-      })
-    } finally {
-      registering = false
-    }
-  }
 </script>
 
-<div class="flex w-full max-w-full min-w-0 flex-col gap-6">
-  <div class="flex min-w-0 flex-wrap items-start gap-3">
-    <ProviderIcon {provider} />
-    <div class="min-w-0 flex-1">
-      <h2 class="type-lg leading-snug font-semibold text-pretty">{entry?.name ?? provider}</h2>
-    </div>
-    <div class="flex flex-wrap items-center gap-1.5">
-      {#if providerCredential}
-        <Badge variant={providerCredential.status === 'active' ? 'live' : 'destructive'}>
-          {CREDENTIAL_STATUS_WORDS[providerCredential.status]}
-        </Badge>
-      {:else}
-        <Badge>未接続</Badge>
-      {/if}
-      {#if entry?.oauth}
-        <Badge variant="outline">{entry.oauth.subscription ? 'サブスクリプション' : 'OAuth'}</Badge>
-      {/if}
-      {#if entry?.apiKey}
-        <Badge variant="outline">API キー</Badge>
-      {/if}
-      {#if catalog.current?.defaultProvider === provider}
-        <Badge variant="running">初期モデル</Badge>
-      {/if}
-    </div>
-  </div>
+<div class="@container flex w-full max-w-full min-w-0 flex-col gap-4">
+  <ProviderSummary
+    {provider}
+    {entry}
+    {readable}
+    credential={providerCredential}
+    isDefault={catalog.current?.defaultProvider === provider}
+  />
 
   {#if providerCredential?.status === 'needs_reauth'}
     <Callout.Root variant="destructive">
@@ -149,41 +101,27 @@
     />
   {/if}
 
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>API キー</Card.Title>
-    </Card.Header>
-    <Card.Content>
-      <CredentialRegistrationForm
-        class="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end"
-        current={providerCredential}
-        providerLabel={entry?.name ?? provider}
-        disabled={registerDisabled}
-        onregister={register}
-      >
-        <input type="hidden" name="provider" value={provider} />
-        <Field.Root invalid={secretError !== undefined}>
-          <Field.Label>キー</Field.Label>
-          <Input
-            name="secret"
-            type="password"
-            autocomplete="off"
-            bind:value={secret}
-            required
-            readonly={registering}
-          />
-          <Field.Error message={secretError} />
-        </Field.Root>
-        <Button type="submit" disabled={registerDisabled}>
-          {providerCredential ? 'API キーで置き換える' : '登録'}
-        </Button>
-      </CredentialRegistrationForm>
-    </Card.Content>
-  </Card.Root>
+  {#if entry?.apiKey || (catalog.current && !entry)}
+    <Card.Root>
+      <Card.Header>
+        <Card.Title>API キー</Card.Title>
+      </Card.Header>
+      <Card.Content>
+        <ApiKeyForm
+          {provider}
+          providerLabel={(id) => entry?.name ?? id}
+          credentials={current}
+          {readable}
+          {registrationId}
+          {onsettled}
+        />
+      </Card.Content>
+    </Card.Root>
+  {/if}
 
   {#if entry?.oauth}
     {#if usesClient}
-      <div class="grid gap-4 sm:grid-cols-2">
+      <div class="grid gap-4 @lg:grid-cols-2">
         <Field.Root invalid={clientIdError !== undefined}>
           <Field.Label>Google クライアント ID</Field.Label>
           <Input bind:value={clientId} autocomplete="off" />

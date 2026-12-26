@@ -8,6 +8,7 @@ import type { AgentEnv } from '../env.ts'
 import { MCP_TOOL_LIMIT } from '../protocol.ts'
 import type { AgentConfig, AgentPermissions, AgentSettings, MemoryPolicy } from '../protocol.ts'
 import { UUID_PATTERN } from '../lib/uuid.ts'
+import { FLEET_TOOL_NAMES } from '../tools/fleet.ts'
 import { agentTools, isRegisteredTool, resolveTools } from '../tools/index.ts'
 import { parseInput } from '../validation.ts'
 
@@ -44,6 +45,7 @@ const DEFAULT_CAPABILITY_TOOLS = [
   'update_scheduled_task',
   'cancel_scheduled_task',
   'create_agent',
+  ...FLEET_TOOL_NAMES,
 ]
 
 const STANDARD_OVERRIDES: Record<string, 'auto'> = {

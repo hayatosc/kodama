@@ -1,7 +1,16 @@
 import * as v from 'valibot'
+import { ACTIVITY_STATUS_WORDS } from '#entities/activity/index.js'
 import { AvatarChoiceSchema } from '#entities/agent/index.js'
+import { formatToolDisplayName, isBuiltinTool, type McpToolDisplayMap } from '#shared/lib/mcp.js'
 import { isRecord } from '#shared/lib/record.js'
-import type { AgentPermissions, AvatarChoice, DeferredCallView } from '@kodama/agents/protocol'
+import { formatRule } from '#shared/lib/schedule.js'
+import type {
+  AgentPermissions,
+  AvatarChoice,
+  ChoicePrompt,
+  DeferredCallView,
+  ResolveDeferredCallRequest,
+} from '@kodama/agents/protocol'
 
 export const PERMISSIONS = [
   { value: 'standard', label: '標準', detail: '全機能を許可し、重要な操作のみ確認します。' },
@@ -9,13 +18,48 @@ export const PERMISSIONS = [
   { value: 'ask', label: '毎回確認', detail: '基本機能を除き、各機能の実行前に確認します。' },
 ] as const satisfies readonly { value: AgentPermissions; label: string; detail: string }[]
 
-export function proposedPermissions(argumentsJson: string): AgentPermissions {
+const CreationPreview = v.strictObject({
+  displayName: v.pipe(v.string(), v.nonEmpty()),
+  systemPrompt: v.optional(v.string()),
+  avatar: v.optional(AvatarChoiceSchema),
+  model: v.optional(v.strictObject({ provider: v.string(), modelId: v.string() })),
+  permissions: v.optional(v.picklist(['standard', 'web', 'ask'])),
+  reservations: v.optional(
+    v.array(
+      v.strictObject({
+        schedule: v.unknown(),
+        instruction: v.string(),
+        sessionMode: v.optional(v.picklist(['new', 'resume'])),
+      }),
+    ),
+  ),
+})
+
+export function creationProposal(argumentsJson: string): {
+  permissions: AgentPermissions
+  preview?: v.InferOutput<typeof CreationPreview>
+} {
+  let input: unknown
   try {
-    const input: unknown = JSON.parse(argumentsJson)
-    if (isRecord(input))
-      return PERMISSIONS.find(({ value }) => value === input.permissions)?.value ?? 'standard'
-  } catch {}
-  return 'standard'
+    input = JSON.parse(argumentsJson)
+  } catch {
+    return { permissions: 'standard' }
+  }
+  const parsed = v.safeParse(CreationPreview, input)
+  if (parsed.success)
+    return { permissions: parsed.output.permissions ?? 'standard', preview: parsed.output }
+  const proposed = isRecord(input) ? input.permissions : undefined
+  return { permissions: PERMISSIONS.find(({ value }) => value === proposed)?.value ?? 'standard' }
+}
+
+export function contactMessage(call: DeferredCallView): string | undefined {
+  if (call.toolName !== 'contact_agent') return undefined
+  try {
+    const input: unknown = JSON.parse(call.argumentsJson)
+    return isRecord(input) && typeof input.message === 'string' ? input.message : undefined
+  } catch {
+    return undefined
+  }
 }
 
 const ProposedAvatar = v.pipe(v.string(), v.parseJson(), v.object({ avatar: AvatarChoiceSchema }))
@@ -39,6 +83,273 @@ export function formatArguments(argumentsJson: string): string {
   } catch {
     return argumentsJson
   }
+}
+
+const REFERENCES = new Set([
+  'agentId',
+  'artifactId',
+  'contact_id',
+  'proposalId',
+  'serverId',
+  'target',
+  'taskId',
+  'task_id',
+])
+const INTERNAL = new Set([
+  'before',
+  'cursor',
+  'expectedRevision',
+  'expectedVersion',
+  'offset',
+  'page',
+  'revision',
+])
+
+const FIELD_LABELS: Record<string, string> = {
+  action: '操作',
+  artifactIds: '添付するファイル',
+  body: '内容',
+  code: 'コード',
+  content: '内容',
+  dependencies: '使用するパッケージ',
+  description: '説明',
+  details: '詳細',
+  displayName: '新しい名前',
+  endpoint: '接続先',
+  evidence: '根拠',
+  filename: 'ファイル名',
+  files: '使うファイル',
+  filter: '状態',
+  input: '入力',
+  instruction: '依頼内容',
+  label: 'ラベル',
+  labels: 'ラベル',
+  limit: '読み取る件数',
+  max_chars: '読み取る文字数の上限',
+  mediaType: 'ファイルの種類',
+  message: '依頼内容',
+  mode: '読み方',
+  name: '名前',
+  operation: '操作',
+  query: '検索する言葉',
+  reason: '理由',
+  schedule: '日時',
+  sessionMode: '会話',
+  session_mode: '会話',
+  slug: '作業の識別名',
+  status: '状態',
+  summary: '要約',
+  systemPrompt: '指示文',
+  timezone: 'タイムゾーン',
+  title: 'タイトル',
+  toolIds: '使うツール',
+  toolPolicy: 'ツールごとの確認',
+  tools: '使えるツール',
+  urgency: '急ぎ度',
+  url: 'URL',
+  virtualModules: '追加のコード',
+}
+
+const CONVERSATION_WORDS = { new: '毎回新しい会話で実行', resume: '前回の会話を続けて実行' }
+const OPERATION_WORDS = {
+  create: '追加',
+  pause: '一時停止',
+  resume: '再開',
+  edit: '変更',
+  cancel: '取り消し',
+  register: '登録',
+  connect: '接続',
+  discover: 'ツールの確認',
+  assign: '割り当て',
+  status: '状況の確認',
+}
+const VALUE_WORDS: Record<string, Record<string, string>> = {
+  action: OPERATION_WORDS,
+  filter: {
+    active: '予約済み',
+    paused: '停止中',
+    completed: '実行済み',
+    cancelled: '取り消し済み',
+    failed: '実行に失敗しました',
+  },
+  operation: OPERATION_WORDS,
+  sessionMode: CONVERSATION_WORDS,
+  session_mode: CONVERSATION_WORDS,
+  mode: { recent: '最近の会話', search: '検索' },
+  status: ACTIVITY_STATUS_WORDS,
+  urgency: { normal: '通常', immediate: 'すぐに通知' },
+}
+const POLICY_WORDS: Record<string, string> = {
+  allow: '確認なしで実行',
+  auto: '重要な操作のみ確認',
+  ask: '毎回確認',
+  deny: '使わない',
+}
+
+const Bounds = { start_at: v.optional(v.string()), end_at: v.optional(v.string()) }
+const ProposedSchedule = v.variant('kind', [
+  v.strictObject({
+    kind: v.literal('once'),
+    run_at: v.optional(v.string()),
+    delay_seconds: v.optional(v.number()),
+  }),
+  v.strictObject({ kind: v.literal('interval'), every_seconds: v.number(), ...Bounds }),
+  v.strictObject({
+    kind: v.literal('cron'),
+    expression: v.string(),
+    timezone: v.string(),
+    ...Bounds,
+  }),
+])
+
+export function scheduleText(value: unknown): string | undefined {
+  const parsed = v.safeParse(ProposedSchedule, value)
+  if (!parsed.success) return undefined
+  const plan = parsed.output
+  if (plan.kind === 'once') {
+    if (plan.run_at !== undefined) {
+      const start = Date.parse(plan.run_at)
+      return Number.isNaN(start) ? undefined : formatRule({ kind: 'once', start })
+    }
+    if (plan.delay_seconds === undefined) return undefined
+    const interval = formatRule({ kind: 'interval', start: 0, every: plan.delay_seconds * 1000 })
+    return `${interval.replace(/ごと$/u, '後')}に1回`
+  }
+  const rule =
+    plan.kind === 'interval'
+      ? formatRule({ kind: 'interval', start: 0, every: plan.every_seconds * 1000 })
+      : formatRule({
+          kind: 'cron',
+          start: 0,
+          expression: plan.expression,
+          timezone: plan.timezone,
+        })
+  const bounds = [
+    plan.start_at && `開始 ${formatMoment(plan.start_at)}`,
+    plan.end_at && `終了 ${formatMoment(plan.end_at)}`,
+  ].filter(Boolean)
+  return [rule, ...bounds].join('\n')
+}
+
+function formatMoment(value: string): string {
+  const at = new Date(value)
+  return Number.isNaN(at.getTime()) ? value : `${at.getFullYear()}/${formatDeadline(at.getTime())}`
+}
+
+function distinctToolName(name: string, mcpTools?: McpToolDisplayMap): string {
+  const label = formatToolDisplayName(name, mcpTools)
+  if (label === name || isBuiltinTool(name)) return label
+  const unique =
+    mcpTools?.[name] !== undefined &&
+    Object.keys(mcpTools).every(
+      (other) => other === name || formatToolDisplayName(other, mcpTools) !== label,
+    )
+  return unique ? label : `${label}（${name}）`
+}
+
+function builtinText(name: string, value: unknown, mcpTools?: McpToolDisplayMap): string {
+  if (name === 'schedule') return scheduleText(value) ?? argumentText(value)
+  if (name === 'tools' && Array.isArray(value) && value.every((item) => typeof item === 'string'))
+    return value.map((item) => distinctToolName(item, mcpTools)).join('\n')
+  if (name === 'toolPolicy' && isRecord(value))
+    return Object.entries(value)
+      .map(
+        ([tool, policy]) =>
+          `${distinctToolName(tool, mcpTools)}: ${POLICY_WORDS[String(policy)] ?? String(policy)}`,
+      )
+      .join('\n')
+  if ((name === 'artifactIds' || name === 'files' || name === 'toolIds') && Array.isArray(value))
+    return `${value.length}件`
+  const word = typeof value === 'string' ? VALUE_WORDS[name]?.[value] : undefined
+  return word ?? argumentText(value)
+}
+
+export function approvalFields(
+  call: Pick<DeferredCallView, 'toolName' | 'argumentsJson' | 'reason'>,
+  mcpTools?: McpToolDisplayMap,
+): {
+  fields: { name: string; value: string }[]
+  refers: boolean
+} {
+  let input: unknown
+  try {
+    input = JSON.parse(call.argumentsJson)
+  } catch {
+    return { fields: [], refers: false }
+  }
+  if (!isRecord(input)) return { fields: [], refers: false }
+  const entries = Object.entries(input)
+  if (!isBuiltinTool(call.toolName))
+    return {
+      fields: entries.map(([name, value]) => ({ name, value: argumentText(value) })),
+      refers: false,
+    }
+  return {
+    fields: entries
+      .filter(
+        ([name, value]) =>
+          !REFERENCES.has(name) &&
+          !INTERNAL.has(name) &&
+          !(name === 'reason' && typeof value === 'string' && call.reason.includes(value)),
+      )
+      .map(([name, value]) => ({
+        name: FIELD_LABELS[name] ?? name,
+        value: builtinText(name, value, mcpTools),
+      })),
+    refers: entries.some(([name]) => REFERENCES.has(name) || INTERNAL.has(name)),
+  }
+}
+
+export function reasonParts({ toolName, reason }: Pick<DeferredCallView, 'toolName' | 'reason'>): {
+  statement: string
+  changes: { label: string; text: string }[]
+} {
+  if (toolName !== 'update_agent_config') return { statement: reason, changes: [] }
+  const [statement = '', ...lines] = reason.split('\n')
+  const changes = lines.flatMap((line) => {
+    const [, label, text] = /^(追加|削除)：(.+)$/u.exec(line) ?? []
+    return label && text ? [{ label, text }] : []
+  })
+  return changes.length === lines.length
+    ? { statement, changes }
+    : { statement: reason, changes: [] }
+}
+
+function argumentText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((item) => typeof item === 'string' && item !== '' && !item.includes('\n'))
+  )
+    return value.join('\n')
+  return JSON.stringify(value, null, 2)
+}
+
+export function isSingleInstruction(prompt: ChoicePrompt | undefined): boolean {
+  return prompt?.kind === 'instructions' && prompt.choices.length === 1
+}
+
+export function bulkDecision(
+  { approvalId, prompt }: DeferredCallView,
+  decision: ResolveDeferredCallRequest['decision'],
+): ResolveDeferredCallRequest {
+  return {
+    approvalId,
+    decision,
+    ...(decision === 'approve' && isSingleInstruction(prompt) && { selected: [0] }),
+  }
+}
+
+export function bulkApprovable(calls: readonly DeferredCallView[]): DeferredCallView[] {
+  const plain = calls.filter(
+    (call) =>
+      call.state === 'pending' &&
+      (!call.prompt || isSingleInstruction(call.prompt)) &&
+      call.toolName !== 'create_agent' &&
+      call.toolName !== 'delete_agent',
+  )
+  return plain.length > 1 ? plain : []
 }
 
 export function formatDeadline(at: number): string {

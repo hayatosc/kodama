@@ -5,45 +5,39 @@
   import * as DropdownMenu from '#shared/ui/dropdown-menu/index.js'
   import AgentCreateDialog from './AgentCreateDialog.svelte'
   import AgentPresetDialog from './AgentPresetDialog.svelte'
-  import type { AgentSummary } from '@kodama/agents/protocol'
+  import type { AgentCreated } from '../model/creation.svelte.js'
 
   let {
     variant = 'icon',
     oncreated,
   }: {
     variant?: 'icon' | 'ghost-icon' | 'button'
-    oncreated?: (agent: AgentSummary) => void | Promise<void>
+    oncreated?: AgentCreated
   } = $props()
+
+  const trigger = {
+    'ghost-icon': {
+      variant: 'ghost',
+      size: 'icon-sm',
+      class:
+        'shrink-0 rounded-full text-muted-foreground hover:text-foreground pointer-coarse:size-11',
+    },
+    icon: { variant: 'secondary', size: 'icon', class: 'shrink-0 rounded-lg' },
+    button: { variant: 'secondary' },
+  } as const
 
   let presetOpen = $state(false)
   let manualOpen = $state(false)
 </script>
 
 <DropdownMenu.Root>
-  {#if variant === 'ghost-icon'}
-    <DropdownMenu.Trigger
-      variant="ghost"
-      size="icon-sm"
-      class="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
-      aria-label="新しいエージェントを作成"
-    >
-      <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
-    </DropdownMenu.Trigger>
-  {:else if variant === 'icon'}
-    <DropdownMenu.Trigger
-      variant="secondary"
-      size="icon"
-      class="shrink-0 rounded-lg"
-      aria-label="新しいエージェントを作成"
-    >
-      <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
-    </DropdownMenu.Trigger>
-  {:else}
-    <DropdownMenu.Trigger variant="secondary">
-      <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
-      新しいエージェント
-    </DropdownMenu.Trigger>
-  {/if}
+  <DropdownMenu.Trigger
+    {...trigger[variant]}
+    aria-label={variant === 'button' ? undefined : '新しいエージェントを作成'}
+  >
+    <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
+    {#if variant === 'button'}新しいエージェント{/if}
+  </DropdownMenu.Trigger>
   <DropdownMenu.Content>
     <DropdownMenu.Item onclick={() => (presetOpen = true)}>
       <Sparkles class="size-4" aria-hidden="true" strokeWidth={1.75} />
@@ -51,7 +45,7 @@
     </DropdownMenu.Item>
     <DropdownMenu.Item onclick={() => (manualOpen = true)}>
       <Pencil class="size-4" aria-hidden="true" strokeWidth={1.75} />
-      マニュアルで作成
+      名前を付けて作成
     </DropdownMenu.Item>
   </DropdownMenu.Content>
 </DropdownMenu.Root>

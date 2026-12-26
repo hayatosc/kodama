@@ -64,24 +64,15 @@ export async function renderAlwaysLoaded(
   const scopes = readableScopes(agentId, sharedSpaces)
   const revisions = await memoryRevisions(db, scopes)
   const shared = scopes.filter((scope) => scope !== own)
-  const agentInstructions = await promptRecords(
-    db,
-    agentId,
-    [own],
-    scopes,
-    maxLines(AGENT_INSTRUCTION_BUDGET),
-    ['instruction'],
-  )
-  const agentFacts = await promptRecords(db, agentId, [own], scopes, maxLines(AGENT_FACT_BUDGET), [
-    'fact',
-  ])
-  const sharedRecords =
+  const [agentInstructions, agentFacts, sharedRecords, skills, tasks] = await Promise.all([
+    promptRecords(db, agentId, [own], scopes, maxLines(AGENT_INSTRUCTION_BUDGET), ['instruction']),
+    promptRecords(db, agentId, [own], scopes, maxLines(AGENT_FACT_BUDGET), ['fact']),
     shared.length === 0
       ? []
-      : await promptRecords(db, agentId, shared, scopes, maxLines(SHARED_MEMORY_BUDGET))
-
-  const skills = await visibleSkills(db, agentId)
-  const tasks = await visibleTasks(db, agentId)
+      : promptRecords(db, agentId, shared, scopes, maxLines(SHARED_MEMORY_BUDGET)),
+    visibleSkills(db, agentId),
+    visibleTasks(db, agentId),
+  ])
   const blocks = [
     blockText('INSTRUCTIONS', fit(agentInstructions, AGENT_INSTRUCTION_BUDGET)),
     blockText('NOTES', fit(agentFacts, AGENT_FACT_BUDGET)),

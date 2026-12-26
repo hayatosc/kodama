@@ -64,6 +64,7 @@ import updateArchiveTaskProgress from './update_archive_task_progress.sql'
 import updateExtractionCheckpoint from './update_extraction_checkpoint.sql'
 import updateIncrementMemoryRecordUse from './update_increment_memory_record_use.sql'
 import updateIncrementSkillUse from './update_increment_skill_use.sql'
+import updateMemoryRecordContent from './update_memory_record_content.sql'
 import updateMemoryRecordImportance from './update_memory_record_importance.sql'
 import updateMemoryRecordInvalid from './update_memory_record_invalid.sql'
 import updateMemoryRecordSuperseded from './update_memory_record_superseded.sql'
@@ -140,6 +141,7 @@ export const queries = {
   updateExtractionCheckpoint,
   updateIncrementMemoryRecordUse,
   updateIncrementSkillUse,
+  updateMemoryRecordContent,
   updateMemoryRecordImportance,
   updateMemoryRecordInvalid,
   updateMemoryRecordSuperseded,

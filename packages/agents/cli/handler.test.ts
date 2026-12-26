@@ -34,7 +34,6 @@ it('uses ordinary sends for replies without a UI delivery ledger', async () => {
   const agent = await (
     await post('create', {
       requestId: 'round-trip-create',
-      slug: 'round-trip',
       displayName: 'Round trip',
     })
   ).json<{ agentId: string }>()
@@ -51,8 +50,8 @@ it('uses ordinary sends for replies without a UI delivery ledger', async () => {
     expect(last).toMatchObject({ type: 'submission', data: { record: { status: 'done' } } })
     return last?.data
   }
-  const first = await post('send/round-trip', input)
-  const replay = await post('send/round-trip', input)
+  const first = await post(`send/${agent.agentId}`, input)
+  const replay = await post(`send/${agent.agentId}`, input)
   const [original, repeated] = await Promise.all([
     receipt(first, input.requestId),
     receipt(replay, input.requestId),
@@ -60,19 +59,19 @@ it('uses ordinary sends for replies without a UI delivery ledger', async () => {
   expect(repeated).toEqual(original)
   await waitForAnswer(agent.agentId, input.requestId)
   for (const removed of ['owner-reply', 'deliveries', 'delivery-report'])
-    expect((await post(`${removed}/round-trip`, input)).status).toBe(404)
+    expect((await post(`${removed}/${agent.agentId}`, input)).status).toBe(404)
   const second = {
     requestId: 'round-trip-2',
     whenBusy: 'steer',
     content: 'Thanks',
   }
-  await receipt(await post('send/round-trip', second), second.requestId)
+  await receipt(await post(`send/${agent.agentId}`, second), second.requestId)
   await waitForAnswer(agent.agentId, second.requestId)
-  expect((await post('attention/round-trip')).status).toBe(200)
+  expect((await post(`attention/${agent.agentId}`)).status).toBe(200)
   expect(
     (
       await handleCli(
-        new Request('http://localhost/cli/send/round-trip', {
+        new Request(`http://localhost/cli/send/${agent.agentId}`, {
           method: 'POST',
           headers: { authorization: 'Bearer impostor' },
           body: JSON.stringify(second),
@@ -85,7 +84,7 @@ it('uses ordinary sends for replies without a UI delivery ledger', async () => {
   ).toBe(401)
 })
 
-it('creates and addresses an agent by slug before seed', async () => {
+it('creates and addresses an agent by ID before seed', async () => {
   const post = (path: string, body?: unknown) =>
     handleCli(
       new Request(`http://localhost/cli/${path}`, {
@@ -97,9 +96,7 @@ it('creates and addresses an agent by slug before seed', async () => {
       exports.default,
       exports.default,
     )
-  expect(await (await post('list')).json()).not.toContainEqual(
-    expect.objectContaining({ slug: 'assistant' }),
-  )
+  expect(await exports.default.mainAgentId()).toBeUndefined()
   const added = await post('credentials/add', {
     requestId: 'create-first-key',
     provider: 'openai',
@@ -108,15 +105,15 @@ it('creates and addresses an agent by slug before seed', async () => {
   expect(added.status).toBe(200)
   const created = await post('create', {
     requestId: 'create-first',
-    slug: 'before-seed',
     displayName: 'Before seed',
   })
   expect(created.status).toBe(200)
-  expect((await post('snapshot/before-seed')).status).toBe(200)
-  const sent = await post('send/before-seed', { requestId: 'before-seed-send', content: 'Hello' })
+  const { agentId } = await created.json<{ agentId: string }>()
+  expect((await post(`snapshot/${agentId}`)).status).toBe(200)
+  const sent = await post(`send/${agentId}`, { requestId: 'before-seed-send', content: 'Hello' })
   expect(sent.status).toBe(200)
   expect(await sent.text()).toContain('Hello from Kodama')
-  expect((await post('cancel/before-seed')).status).toBe(200)
+  expect((await post(`cancel/${agentId}`)).status).toBe(200)
 })
 
 it('uploads arbitrary binary data and downloads it only as a non-executable attachment', async () => {
@@ -285,10 +282,10 @@ it('enables and disables optional tools through versioned configuration without 
   }
 })
 
-it('keeps a retryable tools edit on its original agent when its slug is reassigned', async () => {
+it('keeps a retryable tools edit on its original agent when its name is reused', async () => {
   const first = await newAgentId()
   const second = await newAgentId()
-  const slug = 'movable-tools-target'
+  const displayName = 'movable-tools-target'
   const post = (ref: string, expectedVersion?: number) =>
     handleCli(
       new Request(`http://localhost/cli/tools/${ref}`, {
@@ -300,15 +297,15 @@ it('keeps a retryable tools edit on its original agent when its slug is reassign
       exports.default,
       exports.default,
     )
-  await exports.default.renameAgent(first, { slug })
-  for (const ref of [slug, first.slice(0, -1)]) expect((await post(ref, 1)).status).toBe(400)
+  await exports.default.renameAgent(first, { displayName })
+  for (const ref of [displayName, first.slice(0, -1)]) expect((await post(ref, 1)).status).toBe(400)
   expect(await (await post(first, 1)).json()).toMatchObject({ version: 2 })
-  await exports.default.renameAgent(first, { slug: null })
-  await exports.default.renameAgent(second, { slug })
+  await exports.default.renameAgent(first, { displayName: 'Another name' })
+  await exports.default.renameAgent(second, { displayName })
   expect(await (await post(first, 1)).json()).toMatchObject({ version: 2 })
-  expect((await post(slug, 1)).status).toBe(400)
+  expect((await post(displayName, 1)).status).toBe(400)
   expect((await exports.default.getConfig(second)).version).toBe(1)
-  expect(await (await post(slug)).json()).toMatchObject({ version: 2 })
+  expect(await (await post(second.slice(0, -1))).json()).toMatchObject({ version: 2 })
   expect((await exports.default.getConfig(second)).settings.tools).toEqual(['current_time'])
 })
 
@@ -421,7 +418,7 @@ it('rejects malformed CLI input before RPC admission', async () => {
   expect(response.status).toBe(400)
 })
 
-it('reuses the single installation through authenticated CLI access and resolves its slug', async () => {
+it('reuses the single installation through authenticated CLI access and resolves the main agent by ID', async () => {
   const initial = await seedOnce()
   const post = (path: string, body?: unknown) =>
     handleCli(
@@ -436,10 +433,13 @@ it('reuses the single installation through authenticated CLI access and resolves
     )
   const seeded = await (await post('seed')).json()
   expect(seeded).toEqual(initial)
-  const sent = await post('send/assistant', { requestId: 'by-slug', content: 'Hello' })
+  const sent = await post(`send/${await exports.default.mainAgentId()}`, {
+    requestId: 'by-id',
+    content: 'Hello',
+  })
   expect(sent.status).toBe(200)
   expect(JSON.stringify(decodeEvents(await sent.text()))).toContain('Hello from Kodama')
-  const unknown = await post('snapshot/no-such-agent')
+  const unknown = await post('snapshot/ffffffff-ffff-7fff-8fff-ffffffffffff')
   expect(unknown.status).toBe(400)
 })
 

@@ -22,6 +22,7 @@ export function createAgentEventStream(
     let retry: ReturnType<typeof setTimeout> | undefined
     let wait = 0
     const open = () => {
+      retry = undefined
       const opened = new EventSource('/api/events')
       const openDuration = streamOpenDuration(opened)
       source = opened
@@ -49,9 +50,18 @@ export function createAgentEventStream(
       disconnected = true
       open()
     }
+    const reconnectNow = () => {
+      if (retry === undefined || document.visibilityState === 'hidden') return
+      clearTimeout(retry)
+      open()
+    }
+    const stopOnline = on(window, 'online', reconnectNow)
+    const stopVisible = on(document, 'visibilitychange', reconnectNow)
     open()
     return () => {
       recoverStream = undefined
+      stopOnline()
+      stopVisible()
       clearTimeout(retry)
       source?.close()
       source = undefined

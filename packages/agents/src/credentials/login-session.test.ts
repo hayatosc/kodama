@@ -38,12 +38,14 @@ it('signs in to Anthropic in Settings by pasting the code, without a method choi
   expect(new URL(start.authorizationUrl).origin).toBe('https://claude.ai')
   const state = new URL(start.authorizationUrl).searchParams.get('state') ?? ''
   const original = globalThis.fetch
-  globalThis.fetch = async () =>
-    Response.json({
+  globalThis.fetch = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    return Response.json({
       access_token: 'anthropic-access-token',
       refresh_token: 'anthropic-refresh-token',
       expires_in: 3600,
     })
+  }
   try {
     const registered = await finishSubscriptionLogin(call(), env, {
       login: start.login,
@@ -157,6 +159,72 @@ it('keeps an xAI device login pending in the browser until Pi receives tokens', 
 })
 
 it.each([
+  ['access_denied', 'authorization_rejected'],
+  ['expired_token', 'expired'],
+])('says why GitHub ended the sign-in (%s)', async (reason, category) => {
+  await clear('github-copilot')
+  const original = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    return Response.json(
+      url.endsWith('/device/code')
+        ? {
+            device_code: 'github-device-code',
+            user_code: 'GHUB-1234',
+            verification_uri: 'https://github.com/login/device',
+            expires_in: 60,
+            interval: 1,
+          }
+        : { error: reason },
+    )
+  }
+  try {
+    const { login } = await startSubscriptionLogin(call(), env, 'github-copilot')
+    await finishSubscriptionLogin(call(), env, { login, callbackUrl: '' })
+    await expect
+      .poll(
+        () =>
+          finishSubscriptionLogin(call(), env, { login, callbackUrl: 'device' }).catch(
+            (error: unknown) => (error instanceof Error ? error.message : error),
+          ),
+        { timeout: 20_000 },
+      )
+      .toBe(`credential_login: ${category}`)
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+it('names a malformed GitHub Enterprise domain', async () => {
+  await clear('github-copilot')
+  const { login } = await startSubscriptionLogin(call(), env, 'github-copilot')
+  await expect(
+    finishSubscriptionLogin(call(), env, { login, callbackUrl: 'not a domain' }),
+  ).rejects.toThrow('credential_login: invalid_domain')
+})
+
+it('signs in to OpenRouter from the pasted redirect', async () => {
+  await clear('openrouter')
+  const start = await startSubscriptionLogin(call(), env, 'openrouter')
+  expect(start).toMatchObject({ mode: 'redirect', prompt: { type: 'manual_code' } })
+  const redirect = new URL(new URL(start.authorizationUrl).searchParams.get('callback_url') ?? '')
+  expect(redirect.hostname).toBe('127.0.0.1')
+  redirect.searchParams.set('code', 'openrouter-code')
+  const original = globalThis.fetch
+  globalThis.fetch = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    return Response.json({ key: 'openrouter-api-key' })
+  }
+  try {
+    await expect(
+      finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: redirect.href }),
+    ).resolves.toMatchObject({ provider: 'openrouter', kind: 'oauth_subscription' })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+it.each([
   ['', 'github.com'],
   ['company.ghe.com', 'company.ghe.com'],
 ])('signs in to GitHub Copilot after the domain answer "%s"', async (answer, domain) => {
@@ -165,7 +233,8 @@ it.each([
   const original = globalThis.fetch
   globalThis.fetch = async (input) => {
     const url = new URL(input instanceof Request ? input.url : input)
-    if (url.href === `https://${domain}/login/device/code`)
+    if (url.href === `https://${domain}/login/device/code`) {
+      await new Promise((resolve) => setTimeout(resolve, 200))
       return Response.json({
         device_code: 'copilot-device',
         user_code: 'COPI-1234',
@@ -173,6 +242,7 @@ it.each([
         expires_in: 60,
         interval: 1,
       })
+    }
     if (url.href === `https://${domain}/login/oauth/access_token`)
       return Response.json(
         authorized ? { access_token: 'github-token' } : { error: 'authorization_pending' },

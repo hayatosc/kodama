@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { formatFailureReason, isRefused, isServiceRefusal, reasonOf } from './failure.js'
+import {
+  formatFailureCause,
+  formatFailureReason,
+  isRefused,
+  isServiceRefusal,
+  reasonOf,
+} from './failure.js'
 
 describe('isServiceRefusal', () => {
   it('treats validation and coded refusals as decided', () => {
-    expect(isServiceRefusal(new TypeError('slug is taken: helper'))).toBe(true)
+    expect(isServiceRefusal(new TypeError('displayName cannot be blank'))).toBe(true)
     expect(isServiceRefusal(new Error('version_conflict: agent a is no longer at version 3'))).toBe(
       true,
     )
@@ -47,10 +53,44 @@ describe('reasonOf', () => {
 })
 
 describe('formatFailureReason', () => {
+  it('turns provider failures into guidance without showing the response body', () => {
+    expect(formatFailureReason('OpenAI API error (401): {"code":"invalid_api_key"}')).toBe(
+      'プロバイダーの認証に失敗しました。設定の「認証情報」を確認してください。',
+    )
+    expect(formatFailureReason('API error (403): forbidden')).toContain('権限')
+    expect(formatFailureReason('API error (429): backoff')).toContain('利用上限')
+    expect(formatFailureReason('API error (502): gateway')).toContain('応答できませんでした')
+  })
+
+  it('explains a refusal that waiting cannot resolve', () => {
+    const agentId = '019abf00-0000-7000-8000-000000000001'
+    expect(
+      formatFailureReason(
+        new Error(`lifecycle_conflict: cannot delete ${agentId}: it is the last working agent`),
+      ),
+    ).toContain('最後のエージェントは削除できません')
+    for (const reason of [
+      `lifecycle_conflict: cannot pause ${agentId} while it is archived`,
+      `agent_unavailable: ${agentId} is paused`,
+      'approval_not_found',
+      'approval_not_pending:expired',
+      'credential_conflict',
+      'search_model_unknown',
+      'tool_disabled',
+      'schedule_owner_required: autonomous updates only allow kind once',
+      'schedule_empty: no occurrence within bounds',
+      'artifact_unavailable',
+      "tool execute_code is denied by the agent's tool policy",
+      "remember is disabled by the agent's memory policy",
+    ]) {
+      expect(formatFailureReason(new Error(reason))).not.toContain('時間をおいて')
+    }
+  })
+
   it('translates known internal error codes and hides unknown raw codes', () => {
     expect(formatFailureReason(new Error('agent_not_found'))).toBe('エージェントが見つかりません。')
-    expect(formatFailureReason({ status: 400, body: { message: 'invalid_slug' } })).toBe(
-      'スラッグの形式が正しくありません。',
+    expect(formatFailureReason({ status: 400, body: { message: 'invalid_request' } })).toBe(
+      '入力内容を確認してやり直してください。',
     )
     expect(formatFailureReason(new Error('credential_unavailable: operation failed'))).toBe(
       '認証情報を利用できませんでした。',
@@ -61,8 +101,8 @@ describe('formatFailureReason', () => {
     expect(formatFailureReason(new Error('The agents Worker is not reachable'))).toBe(
       'サービスに接続できませんでした。時間をおいてやり直してください。',
     )
-    expect(formatFailureReason(new Error('slug is taken: writer'))).toBe(
-      'このスラッグはすでに使われています',
+    expect(formatFailureReason(new Error('Unknown server: writer'))).toBe(
+      'MCP サーバーが見つかりません。',
     )
     expect(
       formatFailureReason(new Error('Unknown agent: 019abf00-0000-7000-8000-000000000001')),
@@ -75,4 +115,35 @@ describe('formatFailureReason', () => {
     ).toBe('時間をおいてもう一度お試しください。')
     expect(formatFailureReason(new Error('すでに登録されています'))).toBe('すでに登録されています')
   })
+})
+
+it.each([
+  ['401 {"type":"error","error":{"type":"authentication_error"}}', '認証に失敗しました'],
+  ['400: {"message":"API key not valid. Please pass a valid API key."}', '認証に失敗しました'],
+  ['xai API error (403): {"error":"permission"}', '権限がありません'],
+  ['404: {"error":{"code":"model_not_found"}}', '別のモデルを選んで'],
+  ['402: {"error":{"message":"Insufficient Balance"}}', '残高か利用枠が足りません'],
+  ['OpenAI API error (429): {"code":"insufficient_quota"}', '残高か利用枠が足りません'],
+  [
+    'You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.',
+    '残高か利用枠が足りません',
+  ],
+  [
+    'Rate limit reached for gpt-6-luna in organization org-1 on tokens per min',
+    '利用上限に達しました',
+  ],
+  ['Our servers are currently overloaded. Please try again later.', '応答できませんでした'],
+  ['429 {"error":{"type":"rate_limit_error"}}', '時間をおいて'],
+  ['429: {"type":"usage_limit_reached"}', 'プランの利用上限'],
+  ['400 {"error":{"message":"prompt is too long: 213462 tokens"}}', '内容が長すぎて'],
+  ['{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}', '時間をおいて'],
+  ['529 {"error":{"type":"overloaded_error"}}', '応答できませんでした'],
+  ['{"type":"error","error":{"type":"overloaded_error"}}', '応答できませんでした'],
+])('explains the provider failure %s', (raw, words) => {
+  expect(formatFailureReason(new Error(raw))).toContain(words)
+})
+
+it('gives only the cause while a failure is being retried', () => {
+  expect(formatFailureCause('529 overloaded')).toBe('プロバイダーが応答できませんでした。')
+  expect(formatFailureCause('Connection error.')).toBeUndefined()
 })

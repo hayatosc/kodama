@@ -101,7 +101,7 @@
   }
 
   const toastItem = cn(
-    'flex items-start gap-3 rounded-xl border bg-popover p-4 shadow-lg',
+    'flex items-start gap-3 popover-surface p-4',
     'transition-opacity duration-150 starting:opacity-0',
     'motion-safe:transition-[opacity,translate] motion-safe:starting:translate-y-2',
   )
@@ -113,7 +113,7 @@
   aria-label={label}
   data-slot="toaster"
   class={cn(
-    'inset-auto end-0 bottom-0 m-0 max-h-dvh w-full overflow-y-auto border-0 bg-transparent p-4',
+    'inset-auto right-(--safe-right) bottom-[calc(var(--safe-bottom)+4.5rem)] m-0 max-h-[calc(var(--safe-height)-4.5rem)] w-full max-w-(--safe-width) overflow-y-auto border-0 bg-transparent p-4',
     'sm:w-96',
     className,
   )}

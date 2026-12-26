@@ -3,6 +3,7 @@ import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import * as bundler from '@cloudflare/worker-bundler'
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vite-plus/test'
 import { createCodeExecutor, createCodeTool } from './execute.ts'
+import { createPdfReader } from '../pdf/read.ts'
 import type { ArtifactUpload } from '../../contracts.ts'
 import { MAX_ARTIFACT_BYTES } from '../../contracts.ts'
 
@@ -15,6 +16,10 @@ function fileStore(inputs: ArtifactUpload[] = []) {
       if (!file) throw new Error('artifact_unavailable')
       return file
     }),
+    text: vi.fn(async (file: ArtifactUpload) =>
+      file.mediaType === 'text/csv' ? new TextDecoder().decode(file.bytes) : undefined,
+    ),
+    check: vi.fn(async (_file: ArtifactUpload) => undefined),
     write: vi.fn(async (file: ArtifactUpload) => {
       outputs.push(file)
       return {
@@ -865,3 +870,133 @@ it.skipIf(!inject('codeNpmSmoke'))(
   },
   180_000,
 )
+
+it.skipIf(!inject('codeNpmSmoke'))(
+  'makes a PDF whose Japanese text can be read back',
+  async () => {
+    const store = fileStore()
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const code = `import { createPdf } from 'pdf-document'
+      export default async () => {
+        const bytes = await createPdf({
+          content: [
+            { text: '売上報告書 2026年', bold: true, fontSize: 20 },
+            { table: { widths: ['*', 'auto'], body: [['店舗', '売上'], ['駅前店', '168万円']] } },
+            '髙橋様、合計は123,456円です。',
+            { svg: '<svg viewBox="0 0 90 30"><text x="0" y="20" font-size="12">港店の図</text></svg>' },
+          ],
+        })
+        return { files: [{ filename: 'a.pdf', mediaType: 'application/pdf', bytes }] }
+      }`
+    await execute({ code }, allow)
+    const bytes = store.outputs[0]?.bytes ?? new Uint8Array()
+    expect(bytes.byteLength).toBeLessThan(100_000)
+    const { text } = await createPdfReader(env.CODE_LOADER, crypto.randomUUID())(bytes, 10_000)
+    for (const words of [
+      '売上報告書 2026年',
+      '168万円',
+      '髙橋様、合計は123,456円です。',
+      '港店の図',
+    ])
+      expect(text).toContain(words)
+  },
+  180_000,
+)
+
+it('stops before running when a file for making PDFs is not the expected one', async () => {
+  vi.spyOn(bundler, 'createWorker').mockResolvedValue({
+    mainModule: 'index.js',
+    modules: { 'index.js': 'export default { fetch() { return Response.json(1) } }' },
+  })
+  const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('x'))
+  const loader = trackedLoader()
+  const execute = collectingExecutor(loader, crypto.randomUUID())
+  const code = `import { createPdf } from 'pdf-document'; export default () => 1`
+  await expect(execute({ code }, allow)).rejects.toThrow('pdf_document_unavailable')
+  expect(loader.get).not.toHaveBeenCalled()
+  fetched.mockClear()
+  expect(await execute({ code: 'export default () => 1' }, allow)).toBe('1')
+  expect(fetched).not.toHaveBeenCalled()
+})
+
+describe('results of runs with files', () => {
+  const csv = {
+    filename: 'sales.csv',
+    mediaType: 'text/csv',
+    bytes: new TextEncoder().encode('a,1\nb,2'),
+  }
+
+  it.each([
+    ['a plain object', '({ total: files[0].text.length })', { total: 7 }],
+    ['values beside a result', '({ result: 1, difference: 2 })', { result: 1, difference: 2 }],
+    ['a number', 'files.length', 1],
+    ['nothing', 'undefined', null],
+    ['a wrapped value', '({ result: files[0].filename })', 'sales.csv'],
+  ])('keeps %s', async (_, expression, result) => {
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), fileStore([csv]))
+    const output = await execute(
+      { code: `export default (input, files) => ${expression}`, files: ['input0'] },
+      allow,
+    )
+    expect(JSON.parse(output)).toEqual({ result, files: [] })
+  })
+})
+
+it('shows the source around a syntax error in a one-line program', async () => {
+  const code = `export default () => { const rows = [f({ cells: [g('備考') }), 2]; return rows }`
+  await expect(executeCode({ code }, allow)).rejects.toThrow(
+    /code_build_failed\n.*\n {2}line 1: .*g\('備考'\).*<<<HERE>>>/,
+  )
+})
+
+it('leaves out text that does not fit the budget shared by all input files', async () => {
+  const files = ['a.csv', 'b.csv'].map((filename) => ({
+    filename,
+    mediaType: 'text/csv',
+    bytes: new Uint8Array(1),
+  }))
+  const store = fileStore(files)
+  store.text.mockImplementation(async () => 'x'.repeat(MAX_ARTIFACT_BYTES * 0.6))
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const output = await execute(
+    {
+      code: 'export default (input, files) => files.map((file) => typeof file.text)',
+      files: ['input0', 'input1'],
+    },
+    allow,
+  )
+  expect(JSON.parse(output)).toMatchObject({ result: ['string', 'undefined'] })
+})
+
+it('saves none of the files when one of them would not open', async () => {
+  const store = fileStore()
+  store.check.mockImplementation(async (file) => {
+    if (file.filename === 'b.docx') throw new TypeError('file_does_not_open')
+  })
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const file = (filename: string) =>
+    `{ filename: '${filename}', mediaType: 'text/plain', bytes: new Uint8Array(1) }`
+  await expect(
+    execute(
+      {
+        code: `export default () => ({ files: [${file('a.txt')}, ${file('b.docx')}] })`,
+        files: [],
+      },
+      allow,
+    ),
+  ).rejects.toThrow('file_does_not_open')
+  expect(store.write).not.toHaveBeenCalled()
+})
+
+it('saves returned files even when the call names no input files', async () => {
+  const store = fileStore()
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const code = `export default () => ({ result: 'made', files: [{ filename: 'a.txt', mediaType: 'text/plain', bytes: new Uint8Array([65]) }] })`
+  expect(JSON.parse(await execute({ code }, allow))).toMatchObject({
+    result: 'made',
+    files: [{ filename: 'a.txt' }],
+  })
+  expect(store.outputs).toHaveLength(1)
+  const listing = `export default () => ({ files: ['a.txt'] })`
+  expect(JSON.parse(await execute({ code: listing }, allow))).toEqual({ files: ['a.txt'] })
+})

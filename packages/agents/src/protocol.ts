@@ -73,6 +73,7 @@ export interface ResolveDeferredCallResponse {
 }
 
 export interface DeferredCallView {
+  targetAgentId?: string
   prompt?: ChoicePrompt
   approvalId: string
   grantTarget?: string
@@ -89,6 +90,7 @@ export interface DeferredCallView {
 export type {
   AgentNotification,
   ArtifactMetadata,
+  OfficePreview,
   ArtifactUpload,
   CompletionNotice,
   CompletionOutcome,
@@ -145,6 +147,7 @@ export type AgentCompactionFailure = {
 export type SnapshotEvent = {
   type: 'snapshot'
   entries: readonly EntryRecord[]
+  before?: EntryRecord['id']
   run?: { inputs: readonly SubmissionId[] }
   generation?: {
     attempt: number
@@ -296,7 +299,6 @@ export interface AgentSummary {
   agentId: string
   kind: 'working' | 'dedicated'
   displayName: string
-  slug?: string
   avatar?: AvatarChoice
   status: AgentStatus
   desiredVersion: number
@@ -310,7 +312,6 @@ export interface AgentSummary {
 export interface CreateAgentRequest {
   requestId: string
   displayName: string
-  slug?: string
   avatar?: AvatarChoice
   settings?: AgentSettings
 }
@@ -320,7 +321,6 @@ export interface AgentPresetSummary {
   version: number
   kind: 'working' | 'dedicated'
   displayName: string
-  defaultSlug?: string
   avatar?: AvatarChoice
   tagline: string
   summary: string
@@ -332,7 +332,6 @@ export interface CreateAgentFromPresetRequest {
   requestId: string
   presetId: string
   displayName?: string
-  slug?: string
   timezone?: string
 }
 
@@ -350,8 +349,7 @@ export interface ApplyAgentPresetResult {
 }
 
 export interface RenameAgentRequest {
-  displayName?: string
-  slug?: string | null
+  displayName: string
 }
 
 export interface UpdateConfigRequest {
@@ -398,6 +396,7 @@ export interface SendMessageRequest {
   expectedVersion?: number
   sessionMode?: SessionMode
   whenBusy?: 'followUp' | 'steer' | 'interrupt'
+  timezone?: string
 }
 
 export interface AgentOrigin {
@@ -558,6 +557,7 @@ export interface ScheduledRunView {
 
 export interface ScheduledTaskView {
   taskId: string
+  title?: string
   rule: ScheduleRule
   instruction: string
   category: 'schedule' | 'followup'
@@ -567,6 +567,19 @@ export interface ScheduledTaskView {
   executions?: number
   maxExecutions?: number
   latest?: ScheduledRunView
+}
+
+export interface ManageScheduledTaskRequest {
+  taskId: string
+  operation: 'pause' | 'resume' | 'cancel'
+}
+
+export interface TaskProgressView {
+  slug: string
+  title: string
+  status: 'in_progress' | 'blocked' | 'completed'
+  summary: string
+  updatedAt: number
 }
 
 export interface ScheduledTaskQuery {
@@ -591,6 +604,22 @@ export interface MemoryView {
   importance: number
   observedAt: number
   createdAt: number
+}
+
+export interface ReviseMemoryRequest {
+  memoryId: string
+  content: string
+  expected: string
+}
+
+export interface HistoryQuery {
+  before: number
+  limit?: number
+}
+
+export interface HistoryPage {
+  events: string[]
+  nextBefore?: number
 }
 
 export interface MemoryQuery {
@@ -660,6 +689,7 @@ export interface AgentCatalog {
     standardPolicy?: 'allow' | 'ask' | 'auto'
   }[]
   models: { provider: string; modelId: string; name: string }[]
+  providerNames?: Record<string, string>
   mcpTools?: Record<string, { serverName: string; remoteName: string }>
 }
 

@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { AgentSettings, CreateAgentOverrides } from '../protocol.ts'
+import { isFleetMutationTool } from '../tools/fleet.ts'
 import { defaultToolPolicy, highRiskTools } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
 import type { Context } from '@earendil-works/chord/context'
@@ -26,6 +27,7 @@ import { sha256Hex } from '../lib/hash.ts'
 import {
   approvedCall,
   consumeApprovalById,
+  contactTargetId,
   getDeferredCall,
   createDeferredCall,
 } from './local-db/deferred.repository.ts'
@@ -52,6 +54,7 @@ export interface PermissionDeps {
   configVersion?: () => number
   toolDigest?: string
   automaticMcpWrite?: (args: unknown) => Promise<boolean>
+  reusableMcpApproval?: boolean
   precheck?: (
     toolName: string,
     args: unknown,
@@ -59,6 +62,7 @@ export interface PermissionDeps {
   ) => Promise<
     | {
         detail: string
+        operatorDetail?: string
         binding: string
         committed?: boolean
         elevation?: boolean
@@ -209,7 +213,7 @@ export function assertExecutionPermission(
 
 function approvalReason(base: string, detail: string | undefined, detailOnly: boolean) {
   if (!detail) return base
-  return detailOnly ? detail : `${base}. ${detail}`
+  return detailOnly ? detail : `${base}${detail}`
 }
 
 function peerAccess(entries: readonly EntryRecord[], tool: string): 'normal' | 'proposal' {
@@ -342,10 +346,7 @@ export function wrapToolWithPermissions(
         !prompt &&
         resumed?.toolName !== tool.name &&
         !needsApproval(applied, tool.name, automaticMcpWrite)
-      const fleetMutation =
-        tool.name === 'update_agent_config' ||
-        tool.name === 'write_agent_skill' ||
-        tool.name === 'manage_agent_schedule'
+      const fleetMutation = isFleetMutationTool(tool.name)
       const mandatoryApproval = tool.name === 'create_agent' || fleetMutation
       if (automatic && !mandatoryApproval) return run(false)
       const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
@@ -371,21 +372,35 @@ export function wrapToolWithPermissions(
         const receipt = await deps.taskWriteReceipt?.(slug, String(api.taskId))
         if (receipt !== undefined) return { output: [{ type: 'text', text: receipt }] }
       }
-      const check = await deps.precheck?.(tool.name, args, api)
+      const argumentsJson = stableArgsJson(args)
+      const approvedContact =
+        tool.name === 'contact_agent'
+          ? decisions.find(
+              (row) =>
+                row?.toolName === tool.name &&
+                row.state === 'approved' &&
+                row.argumentsJson === argumentsJson,
+            )
+          : undefined
+      const boundTarget = approvedContact && contactTargetId(approvedContact)
+      const check = await deps.precheck?.(
+        tool.name,
+        boundTarget ? { target: boundTarget } : args,
+        api,
+      )
       signal?.throwIfAborted()
       if (check?.committed === true) return run(true)
       if (automatic && !check?.elevation) return run(false)
       const base = check?.elevation
-        ? 'Creating this agent would expand permissions and requires operator approval'
+        ? '作成すると利用できる機能や外部連携が増えるため、承認が必要です。'
         : policy === 'ask'
-          ? `Tool ${tool.name} requires operator approval before execution`
-          : `Auto-mode policy deferred high-risk call to ${tool.name} for operator approval`
+          ? '実行前に毎回確認する設定です。'
+          : '影響の大きい操作のため、自動実行の設定でも承認が必要です。'
       if (peerFleet && !check?.binding) throw new Error('peer_tool_restricted')
       const reason =
         check && peerFleet
           ? `エージェントからの依頼：${check.detail}${tool.name === 'inspect_agent' && policy === 'allow' ? '（同じ依頼での再確認を含む）' : ''}`
           : approvalReason(base, check?.detail, !!prompt || fleetMutation)
-      const argumentsJson = stableArgsJson(args)
       const digest =
         peerFleet && check
           ? peerDigest(tool.name, check, resumed, localDb, deps.now?.() ?? Date.now())
@@ -394,12 +409,11 @@ export function wrapToolWithPermissions(
       const owner =
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
       const continuation = resumed?.state === 'consumed' ? resumed.approvalId : undefined
+      const reusable = deps.toolDigest
+        ? policy !== 'ask' && deps.reusableMcpApproval === true
+        : LOW_RISK_TOOLS.has(tool.name)
       const target =
-        !prompt &&
-        (owner || continuation) &&
-        !deps.toolDigest &&
-        LOW_RISK_TOOLS.has(tool.name) &&
-        !scoped
+        !prompt && !peerFleet && (owner || continuation) && reusable && !scoped
           ? tool.name
           : undefined
       const grantKey =
@@ -546,7 +560,7 @@ export function wrapToolWithPermissions(
             toolDigest: digest,
             ...(inputEntries ? { inputEntries } : {}),
             argumentsJson,
-            reason,
+            reason: `${reason}${check?.operatorDetail ?? ''}`,
             sourceTask,
           },
           now,

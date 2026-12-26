@@ -38,7 +38,6 @@ export async function newAgentId(
     objectName: agentId,
     kind: 'working',
     displayName: `test ${agentId.slice(0, 8)}`,
-    slug: null,
     status: 'active',
     currentVersion: version ? 1 : 0,
     createdAt: now,

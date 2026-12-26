@@ -8,7 +8,7 @@ const headers = { 'cache-control': 'private, no-store' }
 
 const SubmissionId = v.pipe(v.string(), v.regex(/^[1-9]\d*$/u), v.toNumber(), v.safeInteger())
 
-/** Discover readable agent IDs or inspect a single agent by ID or slug. */
+/** Discover readable agent IDs or inspect a single agent by ID. */
 export const GET: RequestHandler = async ({ url }) => {
   const ref = url.searchParams.get('agent')
   const id = url.searchParams.get('submission')
@@ -22,10 +22,10 @@ export const GET: RequestHandler = async ({ url }) => {
   )
   if (ref === null)
     return Response.json(
-      agents.map(({ agentId, slug }) => ({ agentId, slug })),
+      agents.map(({ agentId, displayName }) => ({ agentId, displayName })),
       { headers },
     )
-  const agent = agents.find((row) => row.agentId === ref || row.slug === ref)
+  const agent = agents.find((row) => row.agentId === ref)
   if (!agent) return Response.json({ error: 'agent_not_found' }, { status: 404, headers })
   const report = await service.diagnostics(
     agent.agentId,

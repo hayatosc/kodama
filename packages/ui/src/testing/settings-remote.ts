@@ -62,7 +62,6 @@ const MOCK_PRESETS: AgentPresetSummary[] = [
     version: 1,
     kind: 'working',
     displayName: 'たまご博士',
-    defaultSlug: 'tamago',
     avatar: { color: 'yellow', plumage: 'capped', accessory: 'mortarboard' },
     tagline: '巣箱のドクター',
     summary: '新しい小鳥を一緒に生み出して、巣箱のみんなを毎朝見守るエージェント博士。',
@@ -95,7 +94,12 @@ export const agentConfig = fn((agentId: string) =>
     const agent = agentOf(agentId)
     const removed = agent.status === 'deleting' || agent.status === 'deleted'
     const [config] = history
-    return { agent, config: removed ? undefined : config, history: removed ? [] : history }
+    return {
+      agent,
+      mainAgentId: scenario.agents[0]?.agentId,
+      config: removed ? undefined : config,
+      history: removed ? [] : history,
+    }
   }),
 )
 
@@ -105,11 +109,10 @@ export const configHistoryPage = (request: { agentId: string; before: number }) 
 export const createAgent = fn(
   ({
     displayName,
-    slug,
     avatar,
   }: {
+    requestId: string
     displayName: string
-    slug?: string
     avatar?: AvatarChoice
   }): Promise<AgentSummary> => {
     const template = scenario.agents[0]
@@ -118,7 +121,6 @@ export const createAgent = fn(
       ...template,
       agentId: crypto.randomUUID(),
       displayName,
-      ...(slug === undefined ? {} : { slug }),
       ...(avatar === undefined ? {} : { avatar }),
       status: 'active',
       desiredVersion: 1,
@@ -136,11 +138,9 @@ export const createAgentFromPreset = fn(
   ({
     presetId,
     displayName,
-    slug,
   }: {
     presetId: string
     displayName?: string
-    slug?: string
     timezone?: string
   }): Promise<AgentSummary> => {
     const preset = MOCK_PRESETS.find((item) => item.id === presetId) ?? MOCK_PRESETS[0]
@@ -150,7 +150,6 @@ export const createAgentFromPreset = fn(
       ...template,
       agentId: crypto.randomUUID(),
       displayName: displayName ?? preset.displayName,
-      slug: slug ?? preset.defaultSlug,
       status: 'active',
       desiredVersion: 1,
       appliedVersion: 1,
@@ -185,9 +184,8 @@ export const applyAgentPreset = fn(
   },
 )
 
-export const renameAgent = fn(
-  ({ agentId, ...changes }: { agentId: string; displayName?: string; slug?: string }) =>
-    answer({ ...agentOf(agentId), ...changes }),
+export const renameAgent = fn(({ agentId, ...changes }: { agentId: string; displayName: string }) =>
+  answer({ ...agentOf(agentId), ...changes }),
 )
 
 export const setAgentAvatar = fn(
@@ -252,19 +250,19 @@ const providerCatalogValue: ProviderCatalog = {
         flow: 'redirect',
       },
     },
+    { id: 'google', name: 'Google', modelCount: 2, apiKey: true },
     {
       id: 'github-copilot',
       name: 'GitHub Copilot',
       modelCount: 2,
-      apiKey: true,
+      apiKey: false,
       oauth: {
         name: 'GitHub Copilot',
         subscription: true,
-        label: 'GitHub Copilot',
+        label: 'Sign in with GitHub',
         flow: 'device',
       },
     },
-    { id: 'google', name: 'Google', modelCount: 2, apiKey: true },
     {
       id: 'openai',
       name: 'OpenAI',

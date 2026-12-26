@@ -22,10 +22,12 @@
     cancelMcpOAuth,
     consistency,
     credentials,
+    disconnectMcpCredential,
     finishSubscriptionLogin,
     mcpCatalog,
     mcpServerDetail,
     moveAgent,
+    providerCatalog,
     readCredentials,
     readUsagePage,
     registerCredential,
@@ -521,7 +523,7 @@
   beforeEach={loadingRegistry}
   parameters={at({ section: 'agents' })}
   play={async ({ canvas }) => {
-    await expect(await canvas.findByText('読み込み中…')).toBeVisible()
+    await expect(await canvas.findByText('エージェントを読み込んでいます…')).toBeVisible()
     await expect(canvas.queryByText('エージェントはまだいません。')).toBeNull()
   }}
 >
@@ -537,9 +539,42 @@
     docs: {
       description: {
         story:
-          'One agent: its name and slug, lifecycle actions, the settings as JSON, and its versions, any of which it can roll back to.',
+          'One agent: its name, lifecycle actions, the settings as JSON, and its versions, any of which it can roll back to.',
       },
     },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Edit instructions without changing other settings"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const input = () => canvas.findByRole('textbox', { name: 'エージェントへの指示' })
+    const advanced = () => canvas.getByRole('button', { name: 'JSONで編集' })
+    const simple = () => canvas.getByRole('button', { name: '指示の編集に戻る' })
+    const json = () => canvas.getByRole('textbox', { name: '設定（JSON）' })
+    await expect(await input()).toBeVisible()
+    await expect(canvas.queryByRole('textbox', { name: '設定（JSON）' })).toBeNull()
+    await userEvent.click(advanced())
+    const original = json()
+    if (!(original instanceof HTMLTextAreaElement)) throw new Error('Missing settings')
+    const initial = JSON.parse(original.value)
+    await userEvent.click(simple())
+    const prompt = '調査結果に必ず出典を添えてください。'
+    await userEvent.clear(await input())
+    await userEvent.type(await input(), prompt)
+    await userEvent.click(advanced())
+    await expect(json()).toHaveValue(JSON.stringify({ ...initial, systemPrompt: prompt }, null, 2))
+    await userEvent.clear(json())
+    await expect(simple()).toBeDisabled()
+    await expect(canvas.getByRole('button', { name: '新しいバージョンとして保存' })).toBeDisabled()
+    await fireEvent.input(json(), { target: { value: JSON.stringify(initial) } })
+    await userEvent.click(simple())
+    await expect(await input()).toHaveValue(initial.systemPrompt)
   }}
 >
   {@render screen()}
@@ -552,12 +587,11 @@
   parameters={at({ section: 'agents', agentId: ids.kodama })}
   play={async ({ canvas }) => {
     const editor = () => canvas.findByRole('textbox', { name: '設定（JSON）' })
+    await userEvent.click(await canvas.findByRole('button', { name: 'JSONで編集' }))
     const name = () => canvas.findByRole('textbox', { name: '名前' })
-    const slug = () => canvas.getByRole('textbox', { name: 'スラッグ' })
+    expect(canvas.queryByRole('textbox', { name: 'スラッグ' })).toBeNull()
     await userEvent.clear(await name())
     await userEvent.type(await name(), 'Unfinished rename')
-    await userEvent.clear(slug())
-    await userEvent.type(slug(), 'unfinished-slug')
     await userEvent.clear(await editor())
     await userEvent.type(await editor(), 'unfinished')
     await userEvent.type(canvas.getByRole('textbox', { name: 'メモ' }), 'operator memo')
@@ -565,13 +599,12 @@
     await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
     await userEvent.click(await canvas.findByRole('link', { name: 'writer' }))
     await expect(await name()).toHaveValue('writer')
-    await expect(slug()).toHaveValue('writer')
+    await userEvent.click(await canvas.findByRole('button', { name: 'JSONで編集' }))
     await expect(await editor()).not.toHaveValue('unfinished')
     await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('')
     await userEvent.click(canvas.getByRole('button', { name: 'エージェントの一覧へ戻る' }))
     await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
     await expect(await name()).toHaveValue('Unfinished rename')
-    await expect(slug()).toHaveValue('unfinished-slug')
     await expect(await editor()).toHaveValue('unfinished')
     await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('operator memo')
   }}
@@ -592,7 +625,9 @@
     await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
     await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
     await canvas.findByText('設定（バージョン 4）')
-    await expect(canvas.getByDisplayValue(/Updated prompt/)).toHaveAccessibleName('設定（JSON）')
+    await expect(canvas.getByDisplayValue(/Updated prompt/)).toHaveAccessibleName(
+      'エージェントへの指示',
+    )
     await expect(canvas.getByRole('row', { name: /^4 .*Workspace save/ })).toBeVisible()
   }}
 >
@@ -613,6 +648,7 @@
     const name = await canvas.findByRole('textbox', { name: '名前' })
     await userEvent.clear(name)
     await userEvent.type(name, 'Rename draft')
+    await userEvent.click(await canvas.findByRole('button', { name: 'JSONで編集' }))
     const editor = canvas.getByRole('textbox', { name: '設定（JSON）' })
     await userEvent.clear(editor)
     await userEvent.type(editor, 'Config draft')
@@ -652,6 +688,7 @@
   }}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
   play={async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'JSONで編集' }))
     const editor = await canvas.findByRole('textbox', { name: '設定（JSON）' })
     const memo = canvas.getByRole('textbox', { name: 'メモ' })
     await userEvent.clear(editor)
@@ -666,7 +703,7 @@
     } finally {
       desired.release()
     }
-    await canvas.findByText('適用済み 4 / 最新 4')
+    await canvas.findByText('バージョン 4 で動作中')
     await canvas.findByText('設定がバージョン 4 に更新されています')
     await canvas.findByRole('row', { name: /^4 .*Workspace save/ })
     await expect(editor).toHaveValue('unsaved')
@@ -684,6 +721,7 @@
   parameters={at({ section: 'agents', agentId: ids.kodama })}
   play={async ({ canvas, canvasElement }) => {
     const detail = new URL(page.url.href)
+    await userEvent.click(await canvas.findByRole('button', { name: 'JSONで編集' }))
     const editor = await canvas.findByRole('textbox', { name: '設定（JSON）' })
     await userEvent.clear(editor)
     await userEvent.type(editor, 'unsaved')
@@ -769,7 +807,7 @@
   }}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
   play={async ({ canvas }) => {
-    await canvas.findByLabelText('設定（JSON）')
+    await canvas.findByLabelText('エージェントへの指示')
     for (const status of ['deleting', 'deleted'] as const) {
       const url = await leaveSettings(canvas.getByRole('dialog'))
       scenario.agents = agentRows.map((row) =>
@@ -778,6 +816,7 @@
       page.url = url
       await canvas.findByText(status === 'deleting' ? '削除予定です' : '削除済み')
       await expect(canvas.queryByLabelText('名前')).toBeNull()
+      await expect(canvas.queryByLabelText('エージェントへの指示')).toBeNull()
       await expect(canvas.queryByLabelText('設定（JSON）')).toBeNull()
       await expect(canvas.queryByRole('button', { name: 'この内容に戻す' })).toBeNull()
     }
@@ -821,6 +860,31 @@
 </Story>
 
 <Story
+  name="Login without API keys"
+  asChild
+  beforeEach={() => {
+    useSettings()
+    const catalog = providerCatalog()
+    providerCatalog.mockReturnValue({
+      ...catalog,
+      current: {
+        ...catalog.current,
+        providers: catalog.current.providers.map((entry) => ({ ...entry, apiKey: false })),
+      },
+    })
+    return () => providerCatalog.mockReset()
+  }}
+  parameters={at({ section: 'credentials', provider: 'openai' })}
+  play={async ({ canvas }) => {
+    await expect(await canvas.findByText('ChatGPT でログイン')).toBeVisible()
+    await expect(canvas.queryByLabelText('キー')).toBeNull()
+    await expect(canvas.queryByText('API キー')).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Credential list catches up after overlapping changes"
   asChild
   beforeEach={changingCredentials}
@@ -837,14 +901,15 @@
     try {
       await userEvent.click(confirm)
       await waitFor(() => expect(old.waiting).toHaveBeenCalledOnce())
+      await waitFor(() => expect(canvas.queryByRole('alertdialog')).toBeNull())
       await userEvent.click(canvas.getByText('カタログにない提供元'))
       const provider = await canvas.findByRole('textbox', { name: '提供元' })
       await userEvent.clear(provider)
       await userEvent.type(provider, 'another')
       await userEvent.type(canvas.getByLabelText('キー'), 'storybook-only')
       await userEvent.click(canvas.getByRole('button', { name: '登録' }))
-      await expect(registerCredential.mock.lastCall?.[0].expectedCredentialId).toBeNull()
       await waitFor(() => expect(credentialChanged).toHaveBeenCalledTimes(2))
+      await expect(registerCredential.mock.lastCall?.[0].expectedCredentialId).toBeNull()
     } finally {
       old.release()
     }
@@ -952,7 +1017,7 @@
     await userEvent.click(canvas.getByRole('button', { name: '認証情報' }))
     await userEvent.click(
       within(await canvas.findByRole('article', { name: 'OpenAI' })).getByRole('button', {
-        name: '設定',
+        name: 'OpenAI の設定',
       }),
     )
     await expect(await key()).toHaveValue('')
@@ -1027,47 +1092,10 @@
   }}
   play={async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
-    await canvas.findByRole('button', { name: 'ChatGPT を開く' })
-  }}
->
-  {@render screen()}
-</Story>
-
-<Story
-  name="Device code after the domain question"
-  asChild
-  beforeEach={() => {
-    useSettings({ credentials: [] })
-    finishSubscriptionLogin.mockClear()
-    return () => finishSubscriptionLogin.mockReset()
-  }}
-  parameters={{
-    ...at({ section: 'credentials', provider: 'github-copilot' }),
-    docs: {
-      description: {
-        story:
-          'GitHub Copilot asks for an Enterprise domain first. Leaving it empty means github.com, and the device code follows.',
-      },
-    },
-  }}
-  play={async ({ canvas }) => {
-    finishSubscriptionLogin.mockResolvedValueOnce({
-      provider: 'github-copilot',
-      mode: 'device',
-      authorizationUrl: 'https://github.com/login/device',
-      userCode: 'COPI-1234',
-      login: 'sealed-login',
-      expiresAt: Date.now() + 60_000,
-    })
-    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
-    await canvas.findByRole('textbox', { name: 'Enterprise ドメイン' })
-    await userEvent.click(canvas.getByRole('button', { name: 'ログインを完了' }))
-    await canvas.findByText('COPI-1234')
-    await expect(finishSubscriptionLogin.mock.lastCall?.[0].callbackUrl).toBe('')
-    await expect(canvas.queryByRole('textbox', { name: 'Enterprise ドメイン' })).toBeNull()
-    await userEvent.click(canvas.getByRole('button', { name: 'ログインを確認' }))
-    await canvas.findByText(/にログインしました/)
-    await expect(finishSubscriptionLogin.mock.lastCall?.[0].callbackUrl).toBe('device')
+    await expect(await canvas.findByRole('link', { name: 'ChatGPT を開く' })).toHaveAttribute(
+      'target',
+      '_blank',
+    )
   }}
 >
   {@render screen()}
@@ -1236,6 +1264,35 @@
 </Story>
 
 <Story
+  name="Usage on a single day"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'usage' })}
+  play={async ({ canvas }) => {
+    const start = await canvas.findByLabelText('開始日（UTC）')
+    const end = canvas.getByLabelText('終了日（UTC）')
+    await fireEvent.input(start, { target: { value: '' } })
+    await canvas.findByText('期間が正しくありません')
+    usage.mockClear()
+    await fireEvent.input(end, { target: { value: '2024-02-29' } })
+    await fireEvent.input(start, { target: { value: '2024-03-01' } })
+    await expect(canvas.getByText('期間が正しくありません')).toBeVisible()
+    await expect(usage).not.toHaveBeenCalled()
+    await fireEvent.input(start, { target: { value: '2024-02-29' } })
+    await waitFor(() =>
+      expect(usage).toHaveBeenCalledWith({
+        from: '2024-02-29',
+        to: '2024-03-01',
+        groupBy: 'day',
+      }),
+    )
+    await expect(canvas.queryByText('期間が正しくありません')).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Restore paged usage after ingestion"
   asChild
   beforeEach={pagedUsage}
@@ -1244,8 +1301,8 @@
     await fireEvent.input(await canvas.findByLabelText('開始日（UTC）'), {
       target: { value: '2026-11-01' },
     })
-    await fireEvent.input(canvas.getByLabelText('終了日（UTC、この日を含まない）'), {
-      target: { value: '2026-12-01' },
+    await fireEvent.input(canvas.getByLabelText('終了日（UTC）'), {
+      target: { value: '2026-11-30' },
     })
     await userEvent.selectOptions(canvas.getByRole('combobox'), 'model')
     const more = () => canvas.getByRole('button', { name: 'さらに読み込む' })
@@ -1265,7 +1322,7 @@
       forward.release()
     }
     await canvas.findByText('2026-11-01/model/current')
-    await expect(canvas.getByLabelText('終了日（UTC、この日を含まない）')).toHaveValue('2026-12-01')
+    await expect(canvas.getByLabelText('終了日（UTC）')).toHaveValue('2026-11-30')
     await expect(canvas.queryByText('集計が完了していません')).toBeNull()
     const continuation = holdNextRead()
     try {
@@ -1380,11 +1437,18 @@
     const search = canvas.getByLabelText('エージェント一覧を検索')
     await userEvent.type(search, 'research')
     await waitFor(() => expect(canvas.queryByText('Kodama')).toBeNull())
-    await expect(canvas.queryAllByText('research').length).toBeGreaterThan(0)
+    await userEvent.click(canvas.getByRole('link', { name: /^research$/ }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'エージェントの一覧へ戻る' }))
+    const result = await canvas.findByRole('link', { name: /^research$/ })
+    await expect(result).toHaveFocus()
+    await expect(canvas.getByLabelText('エージェント一覧を検索')).toHaveValue('research')
+    await expect(canvas.queryByText('Kodama')).toBeNull()
     await userEvent.click(canvas.getByRole('button', { name: 'エージェント検索をクリア' }))
     await canvas.findByText('Kodama')
     await userEvent.click(canvas.getByRole('button', { name: '新しいエージェント' }))
-    await userEvent.click(await canvas.findByRole('button', { name: 'マニュアルで作成' }))
+    await userEvent.click(
+      await canvas.findByText('名前を付けて作成', { selector: '[data-slot="dropdown-menu-item"]' }),
+    )
     const dialog = await canvas.findByRole('dialog', { name: '新しいエージェントを作成' })
     await expect(within(dialog).getByRole('button', { name: '作成' })).toBeDisabled()
     await userEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
@@ -1562,13 +1626,13 @@
     await canvas.findByText('失敗したチェックがあります')
     await waitFor(() => expect(canvas.getByText('所有者のいない記憶 不明')).toBeVisible())
     await expect(canvas.queryByText('所有者のいない記憶 0')).toBeNull()
-    await expect(canvas.getByText('未適用の設定 0')).toBeVisible()
+    await expect(canvas.queryByText('未適用の設定 0')).toBeNull()
     await expect(canvas.queryByText('不整合は見つかりませんでした。')).toBeNull()
     await leaveSettings(canvas.getByRole('dialog'))
     scenario.consistency = clean
     page.url = url
     await waitFor(() => expect(canvas.getByText('不整合は見つかりませんでした。')).toBeVisible())
-    await expect(canvas.getByText('所有者のいない記憶 0')).toBeVisible()
+    await expect(canvas.queryByText(/所有者のいない記憶/)).toBeNull()
   }}
 >
   {@render screen()}
@@ -1607,7 +1671,7 @@
     await expect(within(row).getByText('適用済み')).toBeVisible()
     await userEvent.click(within(row).getByRole('link', { name: 'research' }))
     // The detail query still has 1/2 at the identical timestamp and desired version.
-    await canvas.findByText('適用済み 2 / 最新 2')
+    await canvas.findByText('バージョン 2 で動作中')
   }}
 >
   {@render screen()}
@@ -1628,7 +1692,7 @@
     const row = await canvas.findByRole('row', { name: /research/ })
     await expect(within(row).getByText('適用済み')).toBeVisible()
     await userEvent.click(within(row).getByRole('link', { name: 'research' }))
-    await canvas.findByText('適用済み 2 / 最新 2')
+    await canvas.findByText('バージョン 2 で動作中')
     await expect(runConsistency).toHaveBeenCalledOnce()
   }}
 >
@@ -1713,6 +1777,7 @@
     const pending = Promise.withResolvers<never>()
     writeConfig.mockReturnValueOnce(pending.promise)
     const editor = () => canvas.findByRole('textbox', { name: '設定（JSON）' })
+    await userEvent.click(await canvas.findByRole('button', { name: 'JSONで編集' }))
     // Trailing whitespace keeps the JSON valid while making the operator's edit observable.
     const original = await editor()
     if (!(original instanceof HTMLTextAreaElement)) throw new Error('Missing JSON editor')
@@ -1767,6 +1832,9 @@
     await userEvent.type(await canvas.findByRole('textbox', { name: 'メモ' }), 'unfinished memo')
     const row = canvas.getByRole('row', { name: /^2 / })
     await userEvent.click(within(row).getByRole('button', { name: 'この内容に戻す' }))
+    await expect(await canvas.findByRole('alertdialog')).toHaveTextContent('実行時の確認')
+    expect(rollbackConfig).not.toHaveBeenCalled()
+    await userEvent.click(canvas.getByRole('button', { name: '設定を戻す' }))
     await waitFor(() => expect(rollbackConfig).toHaveBeenCalledOnce())
     await userEvent.click(canvas.getByRole('button', { name: '監査' }))
     configCommitted = true
@@ -1807,6 +1875,9 @@
     )
     const row = await canvas.findByRole('row', { name: /^2 / })
     await userEvent.click(within(row).getByRole('button', { name: 'この内容に戻す' }))
+    await expect(await canvas.findByRole('alertdialog')).toHaveTextContent('実行時の確認')
+    expect(rollbackConfig).not.toHaveBeenCalled()
+    await userEvent.click(canvas.getByRole('button', { name: '設定を戻す' }))
     await canvas.findByText('設定を保存できませんでした')
     await expect(canvas.queryByRole('button', { name: 'もう一度実行' })).toBeNull()
     await expect(
@@ -1973,30 +2044,25 @@
   beforeEach={() => {
     useSettings({})
     registryChanged.mockClear()
-    renameAgent.mockRejectedValueOnce(refusal('slug is taken: writer'))
+    renameAgent.mockRejectedValueOnce(refusal('Unknown agent'))
     return () => renameAgent.mockReset()
   }}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
   play={async ({ canvas }) => {
     const name = await canvas.findByRole('textbox', { name: '名前' })
-    const slug = canvas.getByRole('textbox', { name: 'スラッグ' })
     const submit = canvas.getByRole('button', { name: '変更' })
     await userEvent.clear(name)
     await userEvent.type(name, 'New name')
-    await userEvent.clear(slug)
-    await userEvent.type(slug, 'writer')
     await userEvent.click(submit)
-    await canvas.findByText('名前とスラッグを変更できませんでした')
+    await canvas.findByText('名前を変更できませんでした')
     await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
     await expect(name).toHaveValue('New name')
-    await expect(slug).toHaveValue('writer')
     await expect(submit).toBeEnabled()
-    await userEvent.type(slug, '-two')
+    await userEvent.type(name, ' 2')
     await userEvent.click(submit)
     await expect(renameAgent).toHaveBeenLastCalledWith({
       agentId: ids.kodama,
-      displayName: 'New name',
-      slug: 'writer-two',
+      displayName: 'New name 2',
     })
     await waitFor(() => expect(registryChanged).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
@@ -2012,7 +2078,6 @@
   parameters={at({ section: 'agents', agentId: ids.kodama })}
   play={async ({ canvas }) => {
     const name = await canvas.findByRole('textbox', { name: '名前' })
-    const slug = canvas.getByRole('textbox', { name: 'スラッグ' })
     const submit = canvas.getByRole('button', { name: '変更' })
     await userEvent.type(name, ' ')
     await expect(submit).toBeDisabled()
@@ -2023,10 +2088,10 @@
     )
     workspaceSaves++
     await waitFor(() => expect(name).toHaveValue('Notes'))
-    await userEvent.type(slug, '-notes')
+    await userEvent.type(name, ' 2')
     await userEvent.click(submit)
     await waitFor(() =>
-      expect(renameAgent.mock.calls).toEqual([[{ agentId: ids.kodama, slug: 'assistant-notes' }]]),
+      expect(renameAgent.mock.calls).toEqual([[{ agentId: ids.kodama, displayName: 'Notes 2' }]]),
     )
     await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
   }}
@@ -2049,7 +2114,7 @@
     await userEvent.click(submit)
     await waitFor(() => expect(renameAgent).toHaveBeenCalledOnce())
     lost.reject(new Error('Lost rename receipt'))
-    await canvas.findByText('名前とスラッグを変更できたか分かりません')
+    await canvas.findByText('名前を変更できたか分かりません')
     await waitFor(() => expect(registryChanged).toHaveBeenCalledOnce())
     await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
     await expect(name).toHaveValue('Confirmed')
@@ -2067,6 +2132,109 @@
     await waitFor(() => expect(name).toHaveValue('More recent'))
     await expect(submit).toBeDisabled()
     await expect(renameAgent).toHaveBeenCalledTimes(2)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="GitHub Copilot sign-in shows its code after a blank domain"
+  asChild
+  beforeEach={() => {
+    useSettings({ credentials: [] })
+    finishSubscriptionLogin.mockClear()
+    return () => finishSubscriptionLogin.mockReset()
+  }}
+  parameters={at({ section: 'credentials', provider: 'github-copilot' })}
+  play={async ({ canvas }) => {
+    finishSubscriptionLogin
+      .mockResolvedValueOnce({
+        provider: 'github-copilot',
+        mode: 'device',
+        authorizationUrl: 'https://github.com/login/device',
+        userCode: 'GHUB-1234',
+        login: 'sealed-device-login',
+        expiresAt: Date.now() + 15 * 60_000,
+      })
+      .mockRejectedValue(refusal('credential_login: pending'))
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await canvas.findByRole('textbox', { name: 'Enterprise ドメイン' })
+    await userEvent.click(canvas.getByRole('button', { name: '次へ' }))
+    await expect(canvas.findByText('GHUB-1234')).resolves.toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'サインイン画面を開く' })).toHaveAttribute(
+      'href',
+      'https://github.com/login/device',
+    )
+    await waitFor(
+      () =>
+        expect(finishSubscriptionLogin.mock.calls.map(([request]) => request.callbackUrl)).toEqual([
+          '',
+          'device',
+        ]),
+      { timeout: 5000 },
+    )
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="A refused sign-in can be started again at once"
+  asChild
+  beforeEach={() => {
+    useSettings({ credentials: [] })
+    finishSubscriptionLogin.mockClear()
+    return () => finishSubscriptionLogin.mockReset()
+  }}
+  parameters={at({ section: 'credentials', provider: 'github-copilot' })}
+  play={async ({ canvas }) => {
+    finishSubscriptionLogin.mockRejectedValueOnce(refusal('credential_login: invalid_domain'))
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await userEvent.type(
+      await canvas.findByRole('textbox', { name: 'Enterprise ドメイン' }),
+      'not a domain',
+    )
+    await userEvent.click(canvas.getByRole('button', { name: '次へ' }))
+    await expect(
+      canvas.findByText(/Enterprise ドメインの形式が正しくありません/),
+    ).resolves.toBeVisible()
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await expect(await canvas.findByRole('textbox', { name: 'Enterprise ドメイン' })).toHaveValue(
+      '',
+    )
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Device sign-in stops checking once it expires"
+  asChild
+  beforeEach={() => {
+    useSettings({ credentials: [] })
+    credentialChanged.mockClear()
+    finishSubscriptionLogin.mockClear()
+    return () => finishSubscriptionLogin.mockReset()
+  }}
+  parameters={at({ section: 'credentials', provider: 'xai' })}
+  play={async ({ canvas }) => {
+    const check = Promise.withResolvers<never>()
+    finishSubscriptionLogin
+      .mockReturnValueOnce(check.promise)
+      .mockRejectedValue(refusal('credential_login: expired'))
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await canvas.findByText('ABCD-EFGH')
+    await waitFor(() => expect(finishSubscriptionLogin).toHaveBeenCalledOnce(), { timeout: 5000 })
+    await expect(canvas.getByRole('button', { name: 'キャンセル' })).toBeEnabled()
+    check.reject(refusal('credential_login: pending'))
+    await expect(
+      canvas.findByText(/有効期限が切れました/, {}, { timeout: 5000 }),
+    ).resolves.toBeVisible()
+    await expect(canvas.queryByText('ABCD-EFGH')).toBeNull()
+    await expect(canvas.getByRole('button', { name: 'ログイン' })).toBeEnabled()
+    await expect(credentialChanged).toHaveBeenCalledOnce()
+    await new Promise((resolve) => setTimeout(resolve, 3500))
+    await expect(finishSubscriptionLogin).toHaveBeenCalledTimes(2)
   }}
 >
   {@render screen()}
@@ -2099,7 +2267,7 @@
     await userEvent.click(canvas.getByRole('button', { name: '認証情報' }))
     await userEvent.click(
       within(await canvas.findByRole('article', { name: 'OpenAI' })).getByRole('button', {
-        name: '設定',
+        name: 'OpenAI の設定',
       }),
     )
     await expect(await callback()).toHaveValue('')
@@ -2259,7 +2427,7 @@
     const modal = within(await canvas.findByRole('dialog', { name: 'MCP サーバーを接続' }))
     await expect(modal.getByRole('textbox', { name: '表示名' })).toBeVisible()
     await expect(modal.getByRole('textbox', { name: 'エンドポイント URL' })).toBeVisible()
-    await expect(modal.getByRole('button', { name: '次へ（接続方法を確認）' })).toBeVisible()
+    await expect(modal.getByRole('button', { name: '次へ' })).toBeVisible()
   }}
 >
   {@render screen()}
@@ -2300,6 +2468,84 @@
           'MCP server detail with server icon, OAuth reconnect modal button, active credentials, and agent-free vetted tool sync toggles.',
       },
     },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP server needs reauthentication"
+  asChild
+  beforeEach={() => {
+    const detail = mcpServerDetails[mcpIds.linearServer]
+    if (!detail) throw new Error('Missing Linear server fixture')
+    useSettings({
+      mcpDetails: {
+        [mcpIds.linearServer]: {
+          ...detail,
+          server: { ...detail.server, inspectionError: 'mcp_catalog_invalid' },
+          credentials: detail.credentials.map((item) => ({
+            ...item,
+            status: 'needs_reauth' as const,
+          })),
+        },
+      },
+    })
+  }}
+  parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
+  play={async ({ canvas }) => {
+    await expect(await canvas.findByText('要再認証')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: '再接続' })).toBeVisible()
+    await expect(
+      canvas.getByText('MCP サーバーから返されたツール一覧の形式が不正です。'),
+    ).toBeVisible()
+    await expect(canvas.queryByText('mcp_catalog_invalid')).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Keep selected tools after leaving an MCP server"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
+  play={async ({ canvas }) => {
+    const tool = () => canvas.findByRole('checkbox', { name: 'search_issues を有効にする' })
+    const saved = (await tool()).matches(':checked')
+    await userEvent.click(await tool())
+    await userEvent.click(canvas.getByRole('button', { name: 'MCP サーバーの一覧へ戻る' }))
+    await waitFor(() => expect(canvas.queryByRole('checkbox')).toBeNull())
+    await userEvent.click(await canvas.findByRole('button', { name: /Linear/ }))
+    await expect((await tool()).matches(':checked')).toBe(!saved)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP server edit confirmation"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
+  play={async ({ canvas }) => {
+    const name = await canvas.findByRole('textbox', { name: '表示名' })
+    const endpoint = canvas.getByRole('textbox', { name: 'エンドポイント URL' })
+    const save = canvas.getByRole('button', { name: '保存' })
+    await expect(save).toBeDisabled()
+    await fireEvent.input(name, { target: { value: ' Linear  ' } })
+    await expect(save).toBeDisabled()
+    await fireEvent.input(name, { target: { value: 'チームの Linear' } })
+    await expect(save).toBeEnabled()
+    await fireEvent.input(endpoint, { target: { value: 'https://example.com/mcp' } })
+    await userEvent.click(save)
+    const dialog = await canvas.findByRole('alertdialog', { name: '接続先を変更しますか？' })
+    await expect(dialog).toHaveTextContent('以前の認証情報とツールの割り当てが削除されます')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+    await waitFor(() => expect(canvas.queryByRole('alertdialog')).toBeNull())
+    await expect(name).toHaveValue('チームの Linear')
+    await expect(endpoint).toHaveValue('https://example.com/mcp')
+    await expect(save).toBeEnabled()
   }}
 >
   {@render screen()}
@@ -2398,7 +2644,51 @@
     await userEvent.click(modal.getByRole('button', { name: 'キャンセル' }))
     await waitFor(() => expect(cancelMcpOAuth).toHaveBeenCalledOnce())
     await canvas.findByText('OAuth 認可をキャンセルしました')
-    await expect(canvas.queryByRole('dialog', { name: 'Linear に接続' })).toBeNull()
+    await waitFor(() => expect(canvas.queryByRole('dialog', { name: 'Linear に接続' })).toBeNull())
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP server with many tools"
+  asChild
+  beforeEach={() => {
+    const detail = mcpServerDetails[mcpIds.linearServer]
+    const [tool] = detail?.tools ?? []
+    if (!detail || !tool) throw new Error('Missing Linear server fixture')
+    useSettings({
+      mcpDetails: {
+        [mcpIds.linearServer]: {
+          ...detail,
+          tools: Array.from({ length: 90 }, (_, index) => ({
+            ...tool,
+            toolId: `019abf00-0000-7000-9000-${String(index).padStart(12, '0')}`,
+            remoteName:
+              index === 7
+                ? 'create_pull_request_review_comment_on_multiline_range_with_suggestions'
+                : `${index % 2 ? 'list' : 'create'}_resource_${index}`,
+          })),
+          enabledToolIds: [],
+        },
+      },
+    })
+    disconnectMcpCredential.mockClear()
+  }}
+  parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
+  play={async ({ canvas }) => {
+    const search = await canvas.findByRole('searchbox', { name: 'ツールを検索' })
+    await userEvent.type(search, 'PULL_request')
+    await expect(canvas.getAllByRole('checkbox')).toHaveLength(1)
+    await userEvent.click(canvas.getByRole('button', { name: '表示中を選択' }))
+    await expect(canvas.getByText('1 / 90 件を選択中')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'ツールの検索をクリア' }))
+    await expect(canvas.getAllByRole('checkbox')).toHaveLength(90)
+    await expect(canvas.getByText('1 / 90 件を選択中')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: '切断' }))
+    await expect(disconnectMcpCredential).not.toHaveBeenCalled()
+    await userEvent.click(await canvas.findByRole('button', { name: '切断する' }))
+    await waitFor(() => expect(disconnectMcpCredential).toHaveBeenCalledOnce())
   }}
 >
   {@render screen()}
@@ -2481,16 +2771,21 @@
   }}
   parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
   play={async ({ canvas }) => {
-    const table = within(await canvas.findByRole('region', { name: '検閲済みのツール一覧' }))
+    const table = within(await canvas.findByRole('region', { name: 'ツールの利用設定' }))
     await expect(canvas.queryByText(/Search Linear issues/)).toBeNull()
     await expect(table.queryByText(/^mcp_/)).toBeNull()
+    const apply = canvas.getByRole('button', { name: '変更を反映' })
+    await expect(apply).toBeDisabled()
     const write = canvas.getByRole('switch', { name: /書き込み操作を許可/ })
     await expect(write).toBeChecked()
     await userEvent.click(write)
     await expect(canvas.queryByRole('combobox')).toBeNull()
     await expect(table.getByRole('checkbox', { name: 'raw_webhook を有効にする' })).toBeDisabled()
-    await userEvent.click(table.getByRole('checkbox', { name: 'get_issue を有効にする' }))
-    await userEvent.click(canvas.getByRole('button', { name: '変更を反映' }))
+    const issue = table.getByRole('checkbox', { name: 'get_issue を有効にする' })
+    await expect(issue).not.toBeChecked()
+    await userEvent.click(table.getByText('get_issue'))
+    await expect(issue).toBeChecked()
+    await userEvent.click(apply)
     await waitFor(() => expect(syncMcpServer).toHaveBeenCalledOnce())
     await expect(syncMcpServer.mock.calls[0]?.[0]).toEqual({
       serverId: mcpIds.linearServer,
@@ -2545,7 +2840,14 @@
     await userEvent.click(canvas.getByRole('button', { name: 'エージェントの一覧へ戻る' }))
     await userEvent.click(await canvas.findByRole('link', { name: 'research' }))
     await expect(await canvas.findByText('更新あり')).toBeVisible()
-    await userEvent.click(canvas.getByRole('button', { name: '最新に更新' }))
+    const update = canvas.getByRole('button', { name: '最新に更新' })
+    await userEvent.click(update)
+    const review = await canvas.findByRole('alertdialog')
+    await expect(review).toHaveAccessibleDescription(/設定履歴からは戻せません/)
+    await userEvent.click(within(review).getByRole('button', { name: 'キャンセル' }))
+    await expect(applyAgentPreset).not.toHaveBeenCalled()
+    await userEvent.click(update)
+    await userEvent.click(await canvas.findByRole('button', { name: '更新する' }))
     await waitFor(() => expect(applyAgentPreset).toHaveBeenCalledOnce())
     expect(applyAgentPreset.mock.calls[0]?.[0]).toMatchObject({
       agentId: ids.research,
@@ -2588,9 +2890,11 @@
   }}
   parameters={at({ section: 'agents', agentId: ids.memory })}
   play={async ({ canvas }) => {
-    await canvas.findByRole('heading', { name: 'メモ鳥' })
+    await canvas.findByRole('heading', { name: 'メモ鳥', level: 4 })
+    await expect(await canvas.findByRole('article', { name: 'メモ鳥' })).toBeVisible()
     await expect(await canvas.findByText('最新')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: '再同期' }))
+    await userEvent.click(await canvas.findByRole('button', { name: '再同期する' }))
     await waitFor(() => expect(applyAgentPreset).toHaveBeenCalledOnce())
     expect(applyAgentPreset.mock.calls[0]?.[0]).toMatchObject({
       agentId: ids.memory,

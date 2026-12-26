@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
+  readableAgentId,
   expectCreateAgentDecision,
   fakeControl,
   userPillCount,
@@ -10,15 +11,12 @@ import {
 import { setConfirmation } from '../../../support/confirmation.ts'
 
 const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
-const SLUG = 'proberev110'
 const DISPLAY_NAME = 'ProbeRev110'
-const MESSAGE = '[e2e:create] ProbeRev110 | proberev110'
-const HEADING = 'create_agent の実行に承認が必要です'
+const MESSAGE = `[e2e:create] ${DISPLAY_NAME}`
+const HEADING = 'エージェントの作成には承認が必要です'
 const TOKEN = 'REVERSETOKEN'
-const CONTACT_MESSAGE = '[e2e:contact] assistant | Please reply REVERSETOKEN'
-const PROBE_ECHO_PREFIX = 'fake-answer[[e2e:contact] assistant | Please reply REVERSETOKEN]'
 const PEER_ECHO_PREFIX = 'fake-answer[[Message from agent'
-const CONTACT_SUMMARY_PREFIX = 'contact_agent · Kodama · 返信あり'
+const CONTACT_SUMMARY_PREFIX = 'エージェントへの依頼 · Kodama · 返信あり'
 const DELETE_BODY = '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
 
 test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', () => {
@@ -55,7 +53,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
     const detailsTab = tabs.getByRole('tab', { name: '詳細' })
     const toolsPanel = panel.getByRole('tabpanel', { name: 'できること' })
     const contactSwitch = toolsPanel.getByRole('switch', { name: '他のエージェントとの連携' })
-    const standard = toolsPanel.getByRole('radio', { name: '重要な操作のみ確認する' })
+    const confirmation = toolsPanel.getByRole('combobox', { name: '実行時の確認' })
     const activityFeed = panel.locator('[data-slot="activity-feed"]')
     const transcript = page.locator('[data-slot="transcript"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
@@ -65,10 +63,12 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       .filter({ hasNotText: 'メイン' })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
     const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'メモ鳥' })
-    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
+    const contactMessage = `[e2e:contact] ${await readableAgentId(page, 'Kodama')} | Please reply REVERSETOKEN`
+    const probeEchoPrefix = `fake-answer[${contactMessage}]`
+    const card = page.locator('[data-slot="approval-request"]').filter({ hasText: DISPLAY_NAME })
     const contactCard = page
       .locator('[data-slot="approval-request"]')
-      .filter({ hasText: 'contact_agent' })
+      .filter({ hasText: 'エージェントへの依頼' })
     const approveButton = card.getByRole('button', { name: '承認', exact: true })
     const denyButton = card.getByRole('button', { name: '拒否', exact: true })
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
@@ -78,8 +78,8 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    const probeRow = agentsTable.getByRole('row').filter({ hasText: SLUG })
-    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'assistant' })
+    const probeRow = agentsTable.getByRole('row').filter({ hasText: DISPLAY_NAME })
+    const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'Kodama' })
     const deleteDialog = page
       .getByRole('alertdialog')
       .filter({ hasText: '7日後に設定・記憶・履歴・ファイルを削除します' })
@@ -115,7 +115,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
     const activityTexts = async (): Promise<string[]> =>
       (
         await activityFeed
-          .locator('li')
+          .locator('li[data-source="contact"]')
           .allTextContents()
           .catch(() => [])
       ).map((text) => text.replace(/\s+/g, ' ').trim())
@@ -170,7 +170,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       await openConversation(kodamaSidebarButton)
       await openToolsTab()
       await expect(contactSwitch).toBeChecked()
-      await expect(standard).toBeChecked()
+      await expect(confirmation).toHaveValue('standard')
       kodamaSwitchVerified = true
     }
     const deleteProbe110 = async (): Promise<void> => {
@@ -218,12 +218,12 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       await openToolsTab()
       await expect(contactSwitch).toBeEnabled()
       await expect(contactSwitch).toBeChecked()
-      await expect(standard).toBeChecked()
-      const slugPillsBefore = await userPillCount(page, SLUG)
+      await expect(confirmation).toHaveValue('standard')
+      const namePillsBefore = await userPillCount(page, DISPLAY_NAME)
       await kodamaComposer.fill(MESSAGE)
       await kodamaComposer.press('Enter')
       await expect
-        .poll(async () => (await userPillCount(page, SLUG)) - slugPillsBefore, {
+        .poll(async () => (await userPillCount(page, DISPLAY_NAME)) - namePillsBefore, {
           timeout: 30_000,
           intervals: [250],
         })
@@ -232,7 +232,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       await expect(card).toBeVisible({ timeout: 30_000 })
       await expect(card.getByRole('heading', { name: HEADING })).toBeVisible()
       await expect(card.locator('pre')).toContainText('"displayName": "ProbeRev110"')
-      await expect(card.locator('pre')).toContainText('"slug": "proberev110"')
+      await expect(card.locator('pre')).not.toContainText('"slug"')
       await expect(approveButton).toBeEnabled()
       await expect(denyButton).toBeEnabled()
       await approveButton.click()
@@ -265,13 +265,13 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       await openToolsTab()
       await expect(contactSwitch).toBeEnabled()
       await expect(contactSwitch).toBeChecked()
-      await expect(standard).toBeChecked()
+      await expect(confirmation).toHaveValue('standard')
       await setConfirmation(toolsPanel, 'allow')
 
       const tokenPillsBefore = await userPillCount(page, TOKEN)
-      const probeEchoBubblesBefore = await assistantBubbleCountContaining(PROBE_ECHO_PREFIX)
+      const probeEchoBubblesBefore = await assistantBubbleCountContaining(probeEchoPrefix)
       const contactSummaryBefore = await contactSummaryCount()
-      await probeComposer.fill(CONTACT_MESSAGE)
+      await probeComposer.fill(contactMessage)
       await probeComposer.press('Enter')
       await expect
         .poll(async () => (await contactSummaryCount()) - contactSummaryBefore, {
@@ -293,7 +293,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       await expect
         .poll(
           async () =>
-            (await assistantBubbleCountContaining(PROBE_ECHO_PREFIX)) - probeEchoBubblesBefore,
+            (await assistantBubbleCountContaining(probeEchoPrefix)) - probeEchoBubblesBefore,
           { timeout: 60_000, intervals: [250] },
         )
         .toBe(1)
@@ -314,6 +314,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
         .toBe(1)
       expect(probeContactRow).toContain('依頼:')
       expect(probeContactRow).toContain('Kodama から返信が届きました')
+      expect(probeContactRow).toContain('Please reply REVERSETOKEN')
       expect(probeContactRow).not.toMatch(/[0-9a-f]{8}-[0-9a-f-]{27}/u)
       test.info().annotations.push({
         type: 'sender-contact-activity-row-110',

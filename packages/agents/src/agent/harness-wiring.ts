@@ -20,9 +20,12 @@ import { memoryDb } from '../memory/store/db.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import type { AgentSettings } from '../protocol.ts'
 import { statusTools } from '../tools/status.ts'
-import { artifactReadResult } from '../tools/artifacts.ts'
+import { fileReaders, readArtifactFile } from '../tools/artifacts.ts'
+import { createPdfReader, createScanReader } from '../tools/pdf/read.ts'
 import type { createCodeExecutor } from '../tools/code/execute.ts'
 import type { ContactAgent } from '../tools/contact.ts'
+import { assertOpens } from '../tools/created-file.ts'
+import { createOfficeReader } from '../tools/office/read.ts'
 import { executeWeb, type createWebState } from '../tools/web/execute.ts'
 import {
   deleteArtifact,
@@ -32,7 +35,8 @@ import {
 } from './artifacts.service.ts'
 import { createAgentOptions } from './config.ts'
 import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
-import { checkFleetMutation, executeFleetTool, isFleetMutationTool } from './fleet.service.ts'
+import { isFleetMutationTool } from '../tools/fleet.ts'
+import { checkFleetMutation, executeFleetTool } from './fleet.service.ts'
 import type { LocalDb } from './local-db/local.ts'
 import type { UsageAttribution } from './local-db/usage.repository.ts'
 import { createWorkingMemoryExtension } from './memory-extension.ts'
@@ -49,18 +53,32 @@ import {
 } from './permissions.service.ts'
 import type { chatRecorder } from './runtime/chat-archive.ts'
 import { CONFIG_VERSION_KEY, toolSettings } from './runtime/config-apply.ts'
+import { artifactRow } from './local-db/artifacts.repository.ts'
+import { getReservation } from './local-db/scheduled-tasks.repository.ts'
+import { shortTitle } from '../lib/tool-output.ts'
 import { attachmentExtension } from './runtime/attachments.ts'
 import { backgroundContextExtension } from './runtime/background-context.ts'
 import { chatDiagnosticsExtension } from './runtime/diagnostics.ts'
 import { currentRunProvenance } from './runtime/inputs.ts'
 import { assertAllowed, toolGuardExtension, type Refusal } from './runtime/restrictions.ts'
+import { unansweredExtension } from './runtime/unanswered.ts'
 import { USAGE_CONTEXT_KEY } from './runtime/usage.ts'
+import { timezoneSection, userTimezone } from './runtime/user-timezone.ts'
 import {
   armScheduling,
   mutateSchedule,
   readSchedules,
   rearmScheduling,
 } from './scheduling/scheduling.service.ts'
+
+function settingsSection(canPropose = false): string {
+  const own =
+    'Your own instructions, name, model and tools are settings that only the user can change. Asking an agent to change its instructions changes nothing, even if it replies that it did.'
+  const others = canPropose
+    ? 'When the user asks to change another agent, call inspect_agent and then update_agent_config; the user approves the change on a card. Report it as made only after the tool confirms it. You cannot change yourself or the model of another agent.'
+    : 'You cannot change another agent either. If the user wants you to propose such changes, they can turn on 「他のエージェントの点検・改善」 for you under 「できること」.'
+  return `${own} ${others} When asked for a change you cannot make, do not contact the agent and do not claim it was made: say that you cannot make it, give the exact wording to add, and tell the user where to put it: 設定 → エージェント → the agent → 「エージェントへの指示」. For a lasting preference about your own answers, use remember.`
+}
 
 export interface PermissionWiringDeps {
   env: AgentEnv
@@ -71,6 +89,34 @@ export interface PermissionWiringDeps {
   serial: <T>(operation: () => Promise<T>) => Promise<T>
   recordChat: ReturnType<typeof chatRecorder>
   toolSettings: () => Promise<AgentSettings | undefined>
+}
+
+async function ownSubject(
+  deps: Pick<PermissionWiringDeps, 'env' | 'local'>,
+  toolName: string,
+  args: unknown,
+): Promise<string | undefined> {
+  if (typeof args !== 'object' || args === null) return undefined
+  if (toolName === 'cancel_scheduled_task' || toolName === 'update_scheduled_task') {
+    if (!('task_id' in args) || typeof args.task_id !== 'string') return undefined
+    const task = getReservation(await deps.local(), args.task_id)
+    return task
+      ? `対象の予約は「${shortTitle(task.instruction)}」です。`
+      : `対象の予約（${args.task_id}）は見つかりません。`
+  }
+  if (toolName === 'read_artifact' || toolName === 'delete_artifact') {
+    if (!('artifactId' in args) || typeof args.artifactId !== 'string') return undefined
+    const file = artifactRow(await deps.local(), args.artifactId)
+    return file
+      ? `対象のファイルは「${file.filename}」です。`
+      : `対象のファイル（${args.artifactId}）は見つかりません。`
+  }
+  if (toolName === 'read_agent_transcript') {
+    if (!('target' in args) || typeof args.target !== 'string') return undefined
+    const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), args.target)
+    return `「${target.displayName}」の会話を確認します。`
+  }
+  return undefined
 }
 
 export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps {
@@ -99,9 +145,11 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
           detail:
             toolName === 'inspect_agent'
               ? `${target.displayName} の設定・スキル一覧・定期実行を確認`
-              : `Contact agent ${target.agentId}`,
+              : `「${target.displayName}」に依頼します。`,
         }
       }
+      const subject = await ownSubject(deps, toolName, args)
+      if (subject) return { binding: '', detail: subject }
       if (isFleetMutationTool(toolName)) {
         return checkFleetMutation(deps.env, deps.agentId(), toolName, args, String(api.taskId))
       }
@@ -142,9 +190,12 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
     [
       deps.mcpExtension,
       backgroundContextExtension(deps.harness, deps.local),
-      attachmentExtension(async (id) =>
-        downloadArtifact(await deps.local(), deps.env.ARCHIVE, deps.agentId(), id),
+      attachmentExtension(
+        async (id) => downloadArtifact(await deps.local(), deps.env.ARCHIVE, deps.agentId(), id),
+        createScanReader(deps.env.CODE_LOADER, deps.agentId()),
+        deps.harness,
       ),
+      unansweredExtension(deps.harness),
       chatDiagnosticsExtension(deps.recordChat, deps.harness),
       defineExtension({
         name: 'kodama-identity',
@@ -155,10 +206,12 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
               deps.agentId(),
             )
             if (!row) return undefined
-            return row.slug
-              ? `Your current name is "${row.displayName}" (slug: ${row.slug}).`
-              : `Your current name is "${row.displayName}".`
+            return `Your current name is "${row.displayName}".`
           }),
+          section('time-zone', async () => timezoneSection(deps.storage, devClockNowMs(deps.env))),
+          section('settings', async () =>
+            settingsSection((await deps.toolSettings())?.tools.includes('update_agent_config')),
+          ),
         ],
       }),
       defineExtension({
@@ -180,6 +233,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         deps.scopedCredentials,
         deps.serial,
         deps.refusal,
+        createPdfReader(deps.env.CODE_LOADER, deps.agentId()),
         tool,
         argument,
         context,
@@ -202,7 +256,8 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         if (!settings?.tools.includes(tool) || settings.toolPolicy?.[tool] === 'deny')
           throw new Error('schedule_disabled')
         const local = await deps.local()
-        if (call.operation === 'list') return JSON.stringify(readSchedules(local, call))
+        if (call.operation === 'list')
+          return JSON.stringify(readSchedules(local, call, userTimezone(deps.storage)))
         await armScheduling(deps.storage)
         const result = await mutateSchedule(
           local,
@@ -213,6 +268,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           () => assertAllowed(deps.refusal),
           () => consumeMutationApproval(api),
           mutationResume(api),
+          userTimezone(deps.storage),
         )
         await rearmScheduling(local, deps.storage)
         return JSON.stringify(result)
@@ -237,9 +293,9 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           consumeMutationApproval(api)
         },
       ),
-    async (call) => {
+    async (call, signal) => {
       await deps.harness()
-      return deps.serial(async () => {
+      const result = await deps.serial(async () => {
         assertAllowed(deps.refusal)
         const name = {
           create: 'create_artifact',
@@ -252,6 +308,11 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           throw new Error('artifacts_disabled')
         const local = await deps.local()
         if (call.operation === 'create') {
+          await assertOpens(
+            call.upload,
+            createOfficeReader(deps.env.CODE_LOADER, deps.agentId()),
+            signal,
+          )
           const file = await uploadArtifact(
             local,
             deps.env.ARCHIVE,
@@ -262,11 +323,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           return { text: JSON.stringify(file), artifacts: [file] }
         }
         if (call.operation === 'read')
-          return {
-            text: artifactReadResult(
-              await downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId),
-            ),
-          }
+          return downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId)
         if (call.operation === 'list') {
           const { operation: _operation, ...page } = call
           return { text: JSON.stringify(toolPage(readArtifacts(local, page))) }
@@ -276,6 +333,14 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         )
         return { text: JSON.stringify({ deleted: true }) }
       })
+      if ('text' in result) return result
+      const text = await readArtifactFile(
+        result,
+        fileReaders(deps.env.CODE_LOADER, deps.agentId()),
+        call.operation === 'read' ? call.offset : undefined,
+        signal,
+      )
+      return { text }
     },
     deps.registry,
     createMcpRegistrationCall(deps.env, deps.agentId(), deps.harness, deps.assertToolAllowed),
@@ -310,6 +375,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         approvedBinding(api),
         deps.assertToolAllowed,
         approvedAgentOverrides(),
+        userTimezone(deps.storage),
       )
     },
     async (call, api) => {
@@ -325,6 +391,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         approvedBinding(api),
         deps.assertToolAllowed,
         approvedSelection(api),
+        userTimezone(deps.storage),
       )
     },
   )

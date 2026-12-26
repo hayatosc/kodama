@@ -17,12 +17,25 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
-  import { displayImage } from './image.js'
-  import type { LoadArtifact } from './index.js'
+  import { displayImage, svgAsPng } from './image.js'
+  import OfficeDocument from './OfficeDocument.svelte'
+  import PreviewTable from './PreviewTable.svelte'
+  import { decodeText } from './text.js'
+  import type { LoadArtifact, PreviewOffice } from './index.js'
   import type { ArtifactMetadata } from '@kodama/agents/protocol'
 
-  let { file, agentId, load }: { file: ArtifactMetadata; agentId: string; load: LoadArtifact } =
-    $props()
+  let {
+    file,
+    agentId,
+    load,
+    previewOffice,
+  }: {
+    file: ArtifactMetadata
+    agentId: string
+    load: LoadArtifact
+    previewOffice?: PreviewOffice
+  } = $props()
+  const NOTICE_DAYS = 7
   let open = $state(false)
   let expanded = $state(false)
   let code = $state(false)
@@ -31,8 +44,13 @@
   let error = $state('')
   let unavailable = $state(false)
   let request = $state.raw<Promise<Uint8Array | null>>()
+  let officeRequest = $state.raw<ReturnType<PreviewOffice>>()
   const format = $derived(artifactFormat(file))
-  const limit = $derived(previewLimit(format))
+  const office = $derived(
+    previewOffice !== undefined && /\.(?:docx|xlsx|pptx)$/i.test(file.filename),
+  )
+  const previewable = $derived(format !== undefined || office)
+  const limit = $derived(office ? previewLimit('PDF') : previewLimit(format))
   const oversized = $derived(file.size > limit)
   let thumbnail = $state<string>()
   let imageRequest: Promise<Uint8Array | null> | undefined
@@ -93,6 +111,7 @@
   }
   let checkedAt = $state(Date.now())
   const expired = $derived(file.expiresAt <= checkedAt)
+  const daysLeft = $derived(Math.ceil((file.expiresAt - checkedAt) / 86_400_000))
   const maxTimerDelay = 2_147_483_647
   useTimeout(
     () => (checkedAt = Date.now()),
@@ -103,7 +122,12 @@
       ? '保存期限が切れています'
       : unavailable
         ? 'ファイルを利用できません'
-        : error || (oversized && format ? 'プレビューの上限を超えています' : ''),
+        : error ||
+          (oversized && previewable
+            ? 'プレビューの上限を超えています'
+            : daysLeft <= NOTICE_DAYS
+              ? `あと${daysLeft}日で削除されます`
+              : ''),
   )
 
   async function read() {
@@ -119,16 +143,20 @@
     error = ''
     zoom = 1
     request = imageRequest ?? read()
+    if (office) {
+      officeRequest = previewOffice?.({ agentId, artifactId: file.artifactId })
+      officeRequest?.catch(() => undefined)
+    }
     open = true
   }
 
-  function save(bytes: Uint8Array) {
+  function save(bytes: Uint8Array, filename = file.filename) {
     const url = URL.createObjectURL(
       new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' }),
     )
     const link = document.createElement('a')
     link.href = url
-    link.download = file.filename
+    link.download = filename
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -143,6 +171,15 @@
       error = 'ダウンロードできませんでした'
     } finally {
       downloading = false
+    }
+  }
+
+  async function saveAsPng(bytes: Uint8Array) {
+    error = ''
+    try {
+      save(await svgAsPng(bytes), `${file.filename.replace(/\.svg$/i, '')}.png`)
+    } catch {
+      error = 'PNGに変換できませんでした'
     }
   }
 
@@ -163,7 +200,7 @@
     {format}
     {notice}
     {downloading}
-    onpreview={format && !expired && !unavailable && !oversized ? preview : undefined}
+    onpreview={previewable && !expired && !unavailable && !oversized ? preview : undefined}
     ondownload={expired || unavailable ? undefined : download}
   />
 </div>
@@ -187,8 +224,8 @@
         <Skeleton class="m-6 flex-1" />
       {:then bytes}
         {const text = $derived(
-          bytes && bytes.length <= limit && !isImage(format) && format !== 'PDF'
-            ? new TextDecoder().decode(bytes)
+          bytes && bytes.length <= limit && !isImage(format) && format !== 'PDF' && !office
+            ? decodeText(bytes)
             : undefined,
         )}
         {@render header(bytes, text)}
@@ -198,6 +235,21 @@
           <p role="status" class="m-auto">
             {bytes.length === 0 ? 'ファイルの内容がありません' : 'プレビューの上限を超えています'}
           </p>
+        {:else if office}
+          {#await officeRequest}
+            <Skeleton class="m-6 flex-1" />
+          {:then content}
+            {#if content}
+              <OfficeDocument {content} />
+            {:else}
+              <p role="status" class="m-auto">このファイルの中身は表示できません</p>
+            {/if}
+          {:catch}
+            <div class="m-auto text-center">
+              <p role="alert" class="mb-3">プレビューを読み込めませんでした</p>
+              <Button variant="secondary" onclick={preview}>再試行</Button>
+            </div>
+          {/await}
         {:else if format === 'PDF'}
           {#await import('./PdfPreview.svelte')}
             <Skeleton class="m-6 flex-1" />
@@ -221,8 +273,14 @@
           {#if error}<p role="alert" class="p-3 text-center">{error}</p>{/if}
         {:else if !text}
           <p role="status" class="m-auto">ファイルの内容がありません</p>
-        {:else if code}
-          <pre {@attach focusableWhileScrolling} class="mono-sm m-0 flex-1 overflow-auto p-5"><code
+        {:else if code || format === 'テキスト'}
+          <pre
+            {@attach focusableWhileScrolling}
+            class={cn(
+              'mono-sm m-0 flex-1 overflow-auto p-5',
+              format === 'テキスト' && 'wrap-anywhere whitespace-pre-wrap',
+            )}
+          ><code
               >{text}</code
             ></pre>
         {:else if format === 'CSV'}
@@ -231,24 +289,7 @@
               {#if data.truncated}
                 <p class="p-3 text-sm">先頭の{data.rows.length}行・最大50列を表示しています</p>
               {/if}
-              <table
-                class="w-full border-collapse text-start text-sm tabular-nums"
-                aria-label={file.filename}
-              >
-                <tbody>
-                  {#each data.rows as row, i (i)}
-                    <tr class="even:bg-muted/40">
-                      {#each row as cell, j (j)}
-                        <td
-                          class="max-w-96 min-w-24 border px-3 py-2 wrap-anywhere whitespace-pre-wrap"
-                        >
-                          {cell}
-                        </td>
-                      {/each}
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
+              <PreviewTable rows={data.rows} label={file.filename} />
             </div>
           {:catch}
             <p role="alert" class="m-auto">CSVを表示できませんでした</p>
@@ -319,22 +360,34 @@
       </Button>
     {/if}
     {#if text}
-      <div class="order-last flex rounded-lg bg-muted p-0.5 max-md:w-full md:order-0">
-        {#each [false, true] as source (source)}
-          <Button
-            size="sm"
-            class="flex-1"
-            variant={code === source ? 'secondary' : 'ghost'}
-            aria-pressed={code === source}
-            onclick={() => (code = source)}
-          >
-            {source ? 'コード' : 'プレビュー'}
-          </Button>
-        {/each}
-      </div>
+      {#if format !== 'テキスト'}
+        <div class="order-last flex rounded-lg bg-muted p-0.5 max-md:w-full md:order-0">
+          {#each [false, true] as source (source)}
+            <Button
+              size="sm"
+              class="flex-1"
+              variant={code === source ? 'secondary' : 'ghost'}
+              aria-pressed={code === source}
+              onclick={() => (code = source)}
+            >
+              {source ? 'コード' : 'プレビュー'}
+            </Button>
+          {/each}
+        </div>
+      {/if}
       <span role="status" class="text-xs text-muted-foreground">{feedback}</span>
       <Button size="icon-sm" variant="ghost" aria-label="コピー" onclick={() => copy(text)}>
         <Copy aria-hidden="true" />
+      </Button>
+    {/if}
+    {#if bytes && format === 'SVG'}
+      <Button
+        size="sm"
+        variant="secondary"
+        class="order-last max-md:w-full md:order-0"
+        onclick={() => saveAsPng(bytes)}
+      >
+        PNGで保存
       </Button>
     {/if}
     {#if bytes}

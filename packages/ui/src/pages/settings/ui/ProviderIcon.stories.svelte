@@ -73,9 +73,9 @@
   <ul class="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-4">
     {#each mcpServers as server (server.name)}
       <li class="flex items-center gap-3 rounded-xl border p-3">
-        <McpServerIcon name={server.name} endpoint={server.endpoint} size="sm" />
-        <McpServerIcon name={server.name} endpoint={server.endpoint} size="md" />
-        <McpServerIcon name={server.name} endpoint={server.endpoint} size="lg" />
+        {#each ['sm', 'md', 'lg'] as const as size (size)}
+          <McpServerIcon name={server.name} endpoint={server.endpoint} {size} decorative />
+        {/each}
         <span class="text-sm font-semibold">{server.name}</span>
       </li>
     {/each}

@@ -58,8 +58,7 @@
   {variant}
   aria-haspopup="menu"
   aria-expanded={menu.open}
-  commandfor={menu.id}
-  command="toggle-popover"
+  popovertarget={menu.id}
   class={cn('aria-expanded:bg-accent', className)}
   onpointerdown={pointerdown}
   onclick={click}

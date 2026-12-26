@@ -1,10 +1,14 @@
 import '../src/app/styles/fonts.css'
 import '../src/app/styles/index.css'
+import '../src/app/styles/fonts.css'
 import { page } from '$app/state'
 import { withThemeByDataAttribute } from '@storybook/addon-themes'
 import { goto } from '@storybook/sveltekit/navigation.mock'
+import { configure } from 'storybook/test'
 import { clearToasts } from '#shared/ui/toast/index.js'
 import type { Preview } from '@storybook/sveltekit'
+
+configure({ asyncUtilTimeout: 5_000 })
 
 const preview: Preview = {
   beforeEach({ parameters }) {
