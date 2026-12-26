@@ -340,6 +340,28 @@ describe('independent work runtime', () => {
     expect(work.error).toBe('work_agent_unavailable')
     const listed = await exports.default.listWorks(workspace.workspaceId)
     expect(listed.find((item) => item.workId === work.workId)?.status).toBe('failed')
+    const current = (await findAgentById(management, research))?.currentVersion ?? 1
+    await updateAgentVersions(management, {
+      agentId: research,
+      currentVersion: current,
+      appliedVersion: current,
+    })
+    const bodies: string[] = []
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse('完了しました')
+    })
+    try {
+      await exports.default.retryWork(workspace.workspaceId, work.workId, {
+        requestId: 'retry-unapplied-config',
+      })
+      await expect.poll(() => bodies.length, { timeout: 15_000 }).toBeGreaterThan(0)
+      expect(bodies[0]).toContain('Work: 未適用')
+      expect(bodies[0]).toContain('開始しないでください')
+      expect(bodies[0]).toContain('Context (selected by operator):')
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 
   it('tracks independent usage cursors for two work rooms and the agent DM', async () => {

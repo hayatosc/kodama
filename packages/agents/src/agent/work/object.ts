@@ -713,6 +713,19 @@ export class WorkObject extends Agent {
     }
   }
 
+  #workPromptContent(work: WorkRecord, retry: boolean): string {
+    return [
+      ...(retry
+        ? [
+            '[Retry the failed work. Continue from the persisted conversation; do not repeat completed side effects.]',
+          ]
+        : []),
+      `Work: ${work.title}`,
+      `Source message (operator request):\n${work.sourceContent}`,
+      `Context (selected by operator):\n${work.context}`,
+    ].join('\n\n')
+  }
+
   async #retryWorkInner(
     workId: string,
     request: WorkControlRequest,
@@ -723,8 +736,7 @@ export class WorkObject extends Agent {
       throw new Error('work_not_failed')
     const requestId = `retry-${request.requestId}`
     const input = {
-      content:
-        '[Retry the failed work. Continue from the persisted conversation; do not repeat completed side effects.]',
+      content: this.#workPromptContent(work, true),
       mode: 'followUp' as const,
       data: { workId: work.workId, workspaceId: work.workspaceId, operation: 'retry' },
     }
@@ -1209,19 +1221,21 @@ export class WorkObject extends Agent {
     }
     if (work.status !== 'running') return
     const requestId = this.ctx.storage.kv.get<string>('work:lastRequestId')
-    if (requestId === undefined) return
-    const matchingOp = pendingOps.find((op) => {
-      const stable =
-        op.action === 'resume'
-          ? `resume-${op.requestId}`
-          : op.action === 'retry'
-            ? `retry-${op.requestId}`
-            : op.action === 'followup'
-              ? op.requestId
-              : ''
-      return stable === requestId
-    })
-    if (matchingOp !== undefined) {
+    const matchingOp =
+      requestId === undefined
+        ? undefined
+        : pendingOps.find((op) => {
+            const stable =
+              op.action === 'resume'
+                ? `resume-${op.requestId}`
+                : op.action === 'retry'
+                  ? `retry-${op.requestId}`
+                  : op.action === 'followup'
+                    ? op.requestId
+                    : ''
+            return stable === requestId
+          })
+    if (requestId !== undefined && matchingOp !== undefined) {
       if (this.ctx.storage.kv.get<boolean>(`work:submitted:${requestId}`) === true) {
         await finishWorkOperation(
           this.#call().db,
@@ -1299,6 +1313,7 @@ export class WorkObject extends Agent {
       }
       return
     }
+    if (requestId === undefined) return
     if (!(await isIdle(harness ?? (await this.harness())))) return
     work = await getWork(this.#call().db, workId)
     if (work === undefined || work.status !== 'running') return
@@ -1398,11 +1413,7 @@ export class WorkObject extends Agent {
       work = current
     }
     try {
-      const content = [
-        `Work: ${work.title}`,
-        `Source message (operator request):\n${work.sourceContent}`,
-        `Context (selected by operator):\n${work.context}`,
-      ].join('\n\n')
+      const content = this.#workPromptContent(work, false)
       this.#nextCancelEpoch()
       this.ctx.storage.kv.put('work:lastRequestId', `work-${work.workId}`)
       const submission = await this.submitWorkInput(`work-${work.workId}`, content, {
