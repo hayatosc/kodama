@@ -1,3 +1,4 @@
+import { isWorkspaceExtract } from '../jobs.ts'
 import type { MemoryJob } from '../jobs.ts'
 import type { RecordKind, Scope } from '../store/db.ts'
 import type { NewRecord, RecordEvidence } from '../store/records.service.ts'
@@ -5,17 +6,27 @@ import type { NewRecord, RecordEvidence } from '../store/records.service.ts'
 export function jobScope(job: MemoryJob): Scope {
   switch (job.kind) {
     case 'remember':
-    case 'extract':
       return `agent:${job.sourceAgentId}`
+    case 'extract':
+      return isWorkspaceExtract(job)
+        ? `workspace:${job.sourceWorkspaceId}`
+        : `agent:${job.sourceAgentId}`
     case 'consolidate':
       return job.scope
   }
 }
 
 function sourceAgentOf(job: MemoryJob, scope: Scope): string {
+  if (isWorkspaceExtract(job)) return job.sourceWorkspaceId
   if ('sourceAgentId' in job) return job.sourceAgentId
-  if (scope.startsWith('workspace:')) return 'memory'
+  if (scope.startsWith('workspace:')) return scope.slice('workspace:'.length)
   return scope.slice(scope.indexOf(':') + 1)
+}
+
+function sourceKindOf(job: MemoryJob): 'agent' | 'workspace' | 'memory' {
+  if (isWorkspaceExtract(job)) return 'workspace'
+  if (job.kind === 'extract' || job.kind === 'remember') return 'agent'
+  return 'memory'
 }
 
 interface RecordArgs {
@@ -32,7 +43,11 @@ export function recordEvidence(
   args: Pick<RecordArgs, 'sourceEntryFrom' | 'sourceEntryTo'>,
 ): RecordEvidence {
   const scope = jobScope(job)
-  const base = { scope, sourceAgentId: sourceAgentOf(job, scope) }
+  const base = {
+    scope,
+    sourceKind: sourceKindOf(job),
+    sourceAgentId: sourceAgentOf(job, scope),
+  }
   switch (job.kind) {
     case 'remember':
       return { ...base, origin: 'remember', sourceEntries: job.sourceEntries }

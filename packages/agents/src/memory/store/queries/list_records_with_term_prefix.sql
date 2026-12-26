@@ -56,6 +56,8 @@ SELECT
   mr.status,
   mr.superseded_by AS supersededBy,
   mr.origin,
+  mr.source_kind AS sourceKind,
+  mr.source_meta_json AS sourceMetaJson,
   mr.source_agent_id AS sourceAgentId,
   mr.source_entry_from AS sourceEntryFrom,
   mr.source_entry_to AS sourceEntryTo,

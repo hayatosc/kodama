@@ -20,6 +20,7 @@ import type {
   UpdateWorkspaceInput,
   WorkspaceHistoryInput,
   WorkspaceHistoryState,
+  WorkspaceExtractionPage,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -366,6 +367,14 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   workspaceState(): Promise<WorkspaceState> {
     return this.#requireWorkspace().workspaceState()
+  }
+
+  workspaceReadEntries(request: {
+    after: number
+    limit: number
+    throughEntry?: number
+  }): Promise<WorkspaceExtractionPage> {
+    return this.#requireWorkspace().workspaceReadEntries(request)
   }
 
   updateWorkspace(input: UpdateWorkspaceInput): Promise<WorkspaceState> {

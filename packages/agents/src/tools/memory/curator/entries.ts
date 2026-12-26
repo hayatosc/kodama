@@ -32,10 +32,16 @@ export function extractionTools(deps: MemoryJobDeps): ToolRegistration[] {
     parameters: obj({ lastEntryId: int({ minimum: 0 }) }, { open: true }),
     operation: (args, job) => {
       if (job.kind !== 'extract') throw new Error('finish_extraction needs an extract job')
+      const workspace = job.kind === 'extract' && 'sourceKind' in job
       return {
         type: 'checkpoint',
-        agentId: job.sourceAgentId,
+        agentId: workspace
+          ? job.sourceWorkspaceId
+          : job.kind === 'extract'
+            ? job.sourceAgentId
+            : '',
         lastEntryId: Math.max(args.lastEntryId, job.afterEntry),
+        ...(workspace ? { sourceKind: 'workspace' as const } : {}),
       }
     },
   })

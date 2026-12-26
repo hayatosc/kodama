@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { newAgentId, seedOnce } from '../../testing/management.ts'
+import { workspaceExtractionJobs } from '../../memory/jobs.ts'
 import { openLocalDb } from './local.ts'
 import {
   activeWorkspaceTurns,
@@ -25,6 +26,11 @@ import {
   workspacePromptMessages,
   workspaceSnapshot,
   workspaceTurn,
+  readWorkspaceExtractionEntries,
+  markWorkspaceExtractionPending,
+  setWorkspaceExtractionEnqueued,
+  extendWorkspaceExtractionPending,
+  workspaceExtractionState,
 } from './workspace.repository.ts'
 
 beforeAll(seedOnce)
@@ -601,6 +607,112 @@ describe('workspace membership generations', () => {
         })
         expect(completed).toBeDefined()
         expect(workspacePrimaryMessageId(local, ordinary.messageId)).toBe('repo-retry-answer')
+      },
+    )
+  })
+})
+
+describe('workspace extraction entries', () => {
+  it('exposes bounded entries with actor, mention and reply metadata', async () => {
+    const agentId = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-extract-create',
+      name: 'Extraction Room',
+      memberIds: [agentId],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        sendWorkspaceMessage(local, {
+          requestId: 'repo-extract-send',
+          messageId: uuidv7(),
+          payloadHash: 'extract',
+          content: 'Write reports in Japanese from now on.',
+          mentions: [agentId],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [agentId],
+          createdAt: Date.now(),
+        })
+        const page = readWorkspaceExtractionEntries(local, { after: 0, limit: 10 })
+        expect(page.end).toBe(true)
+        expect(page.through).toBe(1)
+        expect(page.entries[0]).toMatchObject({
+          id: 1,
+          role: 'user',
+          source: {
+            actorKind: 'operator',
+            mentions: [agentId],
+            everyone: false,
+            replyToMessageId: null,
+          },
+        })
+        expect(page.entries[0]?.text).toContain(`[operator mentions=${agentId}]`)
+        expect(page.entries[0]?.text).toContain('Write reports in Japanese from now on.')
+        expect(readWorkspaceExtractionEntries(local, { after: 1, limit: 10 }).entries).toEqual([])
+      },
+    )
+  })
+})
+
+describe('workspace extraction highwater', () => {
+  it('tracks pending messages and enqueues disjoint post and reply ranges', async () => {
+    const agentId = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'repo-extract-highwater-create',
+      name: 'Highwater Room',
+      memberIds: [agentId],
+    })
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId)),
+      async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const sent = sendWorkspaceMessage(local, {
+          requestId: 'repo-extract-highwater-send',
+          messageId: uuidv7(),
+          payloadHash: 'extract-highwater',
+          content: 'First message',
+          mentions: [agentId],
+          everyone: false,
+          replyToMessageId: null,
+          targetAgentIds: [agentId],
+          createdAt: Date.now(),
+        })
+        expect(workspaceExtractionState(local, workspace.workspaceId)).toMatchObject({
+          pendingThrough: 1,
+          enqueuedThrough: 0,
+        })
+        const turnId = sent.turns[0]?.turnId
+        if (turnId === undefined) throw new Error('Missing turn')
+        startWorkspaceTurn(local, turnId, Date.now())
+        completeWorkspaceTurn(local, {
+          turnId,
+          messageId: uuidv7(),
+          requestId: 'turn:highwater',
+          payloadHash: 'turn:highwater',
+          actorAgentId: agentId,
+          actorDisplayName: 'Research',
+          actorAvatarJson: null,
+          content: 'Reply',
+          replyToMessageId: sent.message.messageId,
+          createdAt: Date.now(),
+        })
+        expect(workspaceExtractionState(local, workspace.workspaceId)).toMatchObject({
+          pendingThrough: 2,
+          enqueuedThrough: 0,
+        })
+        expect(workspaceExtractionJobs(workspace.workspaceId, 0, 2)).toMatchObject([
+          { afterEntry: 0, throughEntry: 2 },
+        ])
+        setWorkspaceExtractionEnqueued(local, workspace.workspaceId, 2)
+        extendWorkspaceExtractionPending(local, workspace.workspaceId, 3)
+        expect(workspaceExtractionState(local, workspace.workspaceId)).toMatchObject({
+          pendingThrough: 2,
+          enqueuedThrough: 2,
+        })
+        markWorkspaceExtractionPending(local, workspace.workspaceId, 3, Date.now() + 5000)
+        expect(workspaceExtractionState(local, workspace.workspaceId).pendingThrough).toBe(3)
       },
     )
   })

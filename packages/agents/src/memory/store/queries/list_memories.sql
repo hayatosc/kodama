@@ -8,6 +8,8 @@ SELECT
   m.kind,
   m.content,
   m.origin,
+  m.source_kind AS sourceKind,
+  m.source_meta_json AS sourceMetaJson,
   m.source_agent_id AS sourceAgentId,
   m.pinned,
   m.importance,

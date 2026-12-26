@@ -23,15 +23,18 @@ export async function memoryRevisions(
 
 export function pageMemories(
   db: MemoryDb,
-  agentId: string,
+  scopes: readonly Scope[],
+  sourceKind: 'agent' | 'workspace' | 'memory',
+  sourceId: string,
   readable: readonly Scope[],
   afterEntry: number,
   throughEntry: number,
   limit: number,
 ) {
   return queries.listPageMemories.run(db, {
-    scope: agentScope(agentId),
-    agentId,
+    scopesJson: JSON.stringify(scopes),
+    sourceKind,
+    sourceId,
     readableJson: JSON.stringify(readable),
     afterEntry,
     throughEntry,
@@ -104,7 +107,9 @@ export function insertMemoryRecordStatement(
     content: string
     searchVersion: number
     origin: string
+    sourceKind?: string
     sourceAgentId: string
+    sourceMetaJson?: string | null
     sourceEntryFrom: number | null
     sourceEntryTo: number | null
     runId: string
@@ -116,7 +121,11 @@ export function insertMemoryRecordStatement(
     updatedAt: number
   },
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.insertMemoryRecord, params)
+  return prepareQuery(db, queries.insertMemoryRecord, {
+    ...params,
+    sourceKind: params.sourceKind ?? 'agent',
+    sourceMetaJson: params.sourceMetaJson ?? null,
+  })
 }
 
 export function updateMemoryRecordImportanceStatement(

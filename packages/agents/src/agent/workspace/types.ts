@@ -203,3 +203,24 @@ export interface WorkspaceRouteResponse {
   stopReason: string
   errorMessage?: string
 }
+
+export interface WorkspaceExtractionEntrySource {
+  actorKind: 'operator' | 'agent'
+  actorAgentId: string | null
+  mentions: string[]
+  everyone: boolean
+  replyToMessageId: string | null
+}
+
+export interface WorkspaceExtractionEntry {
+  id: number
+  role: 'user' | 'peer'
+  text: string
+  source: WorkspaceExtractionEntrySource
+}
+
+export interface WorkspaceExtractionPage {
+  entries: WorkspaceExtractionEntry[]
+  through: number
+  end: boolean
+}
