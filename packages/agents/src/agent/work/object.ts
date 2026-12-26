@@ -1,3 +1,4 @@
+import type { Harness } from '@earendil-works/pi-durable'
 import { Agent } from '../agent.ts'
 import { managementDb } from '../../control-plane/db.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
@@ -1223,7 +1224,11 @@ export class WorkObject extends Agent {
     }
   }
 
-  async #completeWithReport(work: WorkRecord, answerEntryId?: number): Promise<void> {
+  async #completeWithReport(
+    work: WorkRecord,
+    answerEntryId?: number,
+    harness?: Harness,
+  ): Promise<void> {
     const db = this.#call().db
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 1000)
     let current = work
@@ -1233,7 +1238,7 @@ export class WorkObject extends Agent {
         await this.#transition(current, 'failed', undefined, 'work_report_missing')
         return
       }
-      text = (await this.assistantEntryText(answerEntryId))?.trim() || undefined
+      text = (await this.assistantEntryText(answerEntryId, harness))?.trim() || undefined
       if (text === undefined) {
         await this.#transition(current, 'failed', undefined, 'work_report_missing')
         return
@@ -1289,7 +1294,7 @@ export class WorkObject extends Agent {
     if (final !== undefined) await this.#link(final)
   }
 
-  protected override async onIdle(): Promise<void> {
+  protected override async onIdle(harness?: Harness): Promise<void> {
     const name = this.ctx.id.name
     if (name === undefined) return
     const workId = workObjectWorkId(name)
@@ -1316,7 +1321,7 @@ export class WorkObject extends Agent {
       }
       const resumeId = this.ctx.storage.kv.get<string>('work:lastRequestId')
       const submission =
-        resumeId === undefined ? undefined : await this.internalSubmission(resumeId)
+        resumeId === undefined ? undefined : await this.internalSubmission(resumeId, harness)
       if (submission?.status === 'unanswered') {
         this.ctx.storage.kv.delete('work:resuming')
         await this.#transition(work, 'failed', undefined, submission.reason)
@@ -1384,40 +1389,6 @@ export class WorkObject extends Agent {
       return
     }
     if (work.status !== 'running') return
-    const pending = (await this.deferredCalls()).filter((call) => call.state === 'pending')
-    if (pending.length > 0) {
-      const local = await this.local()
-      if (
-        pendingInboxEvents(local, Date.now()).length > 0 ||
-        !(await isIdle(await this.harness()))
-      ) {
-        await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
-        return
-      }
-      const status = pending.some((call) => call.prompt?.kind === 'question')
-        ? 'waiting_input'
-        : 'waiting_approval'
-      const next = await this.#transition(work, status)
-      if (next !== undefined) {
-        const expiry = pending.reduce((min, call) => Math.min(min, call.expiresAt), Infinity)
-        if (Number.isFinite(expiry)) {
-          await setAlarmNoLaterThan(this.ctx.storage, 'recovery', expiry)
-        }
-      }
-      return
-    }
-    if (
-      work.reportText !== undefined &&
-      (work.reportState === 'pending' || work.reportState === 'retryable')
-    ) {
-      const nextAt = this.ctx.storage.kv.get<number>('work:reportNextAt')
-      if (work.reportState === 'retryable' && nextAt !== undefined && Date.now() < nextAt) {
-        await setAlarmNoLaterThan(this.ctx.storage, 'recovery', nextAt)
-        return
-      }
-      await this.#completeWithReport(work)
-      return
-    }
     const requestId = this.ctx.storage.kv.get<string>('work:lastRequestId')
     if (requestId === undefined) return
     const matchingOp = pendingOps.find((op) => {
@@ -1487,10 +1458,44 @@ export class WorkObject extends Agent {
       await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
       return
     }
-    if (!(await isIdle(await this.harness()))) return
+    const pending = (await this.deferredCalls()).filter((call) => call.state === 'pending')
+    if (pending.length > 0) {
+      const local = await this.local()
+      if (
+        pendingInboxEvents(local, Date.now()).length > 0 ||
+        !(await isIdle(harness ?? (await this.harness())))
+      ) {
+        await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+        return
+      }
+      const status = pending.some((call) => call.prompt?.kind === 'question')
+        ? 'waiting_input'
+        : 'waiting_approval'
+      const next = await this.#transition(work, status)
+      if (next !== undefined) {
+        const expiry = pending.reduce((min, call) => Math.min(min, call.expiresAt), Infinity)
+        if (Number.isFinite(expiry)) {
+          await setAlarmNoLaterThan(this.ctx.storage, 'recovery', expiry)
+        }
+      }
+      return
+    }
+    if (
+      work.reportText !== undefined &&
+      (work.reportState === 'pending' || work.reportState === 'retryable')
+    ) {
+      const nextAt = this.ctx.storage.kv.get<number>('work:reportNextAt')
+      if (work.reportState === 'retryable' && nextAt !== undefined && Date.now() < nextAt) {
+        await setAlarmNoLaterThan(this.ctx.storage, 'recovery', nextAt)
+        return
+      }
+      await this.#completeWithReport(work, undefined, harness)
+      return
+    }
+    if (!(await isIdle(harness ?? (await this.harness())))) return
     work = await getWork(this.#call().db, workId)
     if (work === undefined || work.status !== 'running') return
-    const submission = await this.internalSubmission(requestId)
+    const submission = await this.internalSubmission(requestId, harness)
     if (submission === undefined) {
       await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
       return
@@ -1502,7 +1507,7 @@ export class WorkObject extends Agent {
     if (submission.status !== 'done') return
     work = await getWork(this.#call().db, workId)
     if (work === undefined || work.status !== 'running') return
-    await this.#completeWithReport(work, submission.answerEntryId)
+    await this.#completeWithReport(work, submission.answerEntryId, harness)
   }
 
   async readWork(workspaceId: string, workId: string): Promise<WorkView> {
