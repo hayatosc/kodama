@@ -150,14 +150,19 @@ html {
 @utility position-area-above {
   position-area: block-start;
 }
+/* WebKit holds back the first paint while a script loads if any element sets position-try-fallbacks. */
 @utility try-flip {
-  position-try-fallbacks:
-    flip-block,
-    flip-inline,
-    flip-block flip-inline;
+  :root:not([data-starting]) & {
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
 }
 @utility try-flip-block {
-  position-try-fallbacks: flip-block;
+  :root:not([data-starting]) & {
+    position-try-fallbacks: flip-block;
+  }
 }
 @utility allow-keywords {
   interpolate-size: allow-keywords;

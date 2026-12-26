@@ -14,6 +14,7 @@
       applyTheme()
       dark.addEventListener('change', applyTheme)
 
+      document.documentElement.dataset.starting = ''
       let earlyClick
       const keepClick = ({ target }) => {
         earlyClick = target.closest('button:not([popovertarget], [commandfor])')

@@ -7,7 +7,10 @@
   let { children }: LayoutProps = $props()
   let fontsLoaded = $state(false)
 
-  useMount(() => window.takeEarlyClick()?.click())
+  useMount(() => {
+    delete document.documentElement.dataset.starting
+    window.takeEarlyClick()?.click()
+  })
 </script>
 
 <svelte:head>
