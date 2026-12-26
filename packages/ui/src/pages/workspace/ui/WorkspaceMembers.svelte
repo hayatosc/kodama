@@ -46,6 +46,7 @@
     onparticipation: (agentId: string, participation: Participation) => void
   } = $props()
 
+  const panelId = $props.id()
   const archived = $derived(workspace.status === 'archived')
   const replace = $derived(singleMemberReplacementNeeded(workspace.members, agents))
   const candidates = $derived(
@@ -90,12 +91,13 @@
           </button>
         {/if}
       </Item.Title>
-      {#if 'participation' in member && member.status === 'active' && !archived}
+      {#if joined && 'participation' in member && member.status === 'active' && !archived}
+        {const hint = $derived(styles.find((style) => style.value === member.participation)?.hint)}
         <Select.Root
           size="sm"
-          class="-ms-2 self-start text-muted-foreground [&>select]:h-7 [&>select]:border-transparent [&>select]:bg-transparent [&>select]:text-xs [&>select:hover]:bg-accent"
+          class="-ms-2 self-start text-muted-foreground [&>select]:h-7 [&>select]:border-transparent [&>select]:bg-transparent [&>select]:text-xs [&>select]:picker:w-[min(18rem,90vw)] [&>select:hover]:bg-accent"
           aria-label={`${member.displayName} の参加スタイル`}
-          title={styles.find((style) => style.value === member.participation)?.hint}
+          aria-describedby={`${panelId}-${member.agentId}`}
           value={member.participation}
           disabled={saving}
           onchange={(event) => {
@@ -104,9 +106,19 @@
           }}
         >
           {#each styles as style (style.value)}
-            <Select.Item value={style.value} title={style.hint}>{style.label}</Select.Item>
+            <Select.Item
+              value={style.value}
+              data-hint={style.hint}
+              aria-label={`${style.label}：${style.hint}`}
+              class="flex-wrap gap-y-0.5 after:order-1 after:w-full after:text-xs/5 after:font-normal after:whitespace-normal after:text-muted-foreground after:content-[attr(data-hint)] checkmark:order-none"
+            >
+              {style.label}
+            </Select.Item>
           {/each}
         </Select.Root>
+        <Item.Description id={`${panelId}-${member.agentId}`} class="base-select:sr-only">
+          {hint}
+        </Item.Description>
       {:else if joined && member.status !== 'active'}
         <Item.Description>
           {member.status === 'paused' ? '一時停止中' : '利用不可'}

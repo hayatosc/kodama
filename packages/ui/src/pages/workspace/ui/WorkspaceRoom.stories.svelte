@@ -487,19 +487,29 @@
 
 <Story
   name="Choose recipients without sending"
+  parameters={{ layout: 'fullscreen' }}
   asChild
   play={async ({ canvas }) => {
     const trigger = await canvas.findByRole('button', { name: '宛先を選択' })
     sendWorkspaceMessage.mockClear()
     await expect(canvas.queryByRole('button', { name: 'research' })).toBeNull()
     await expect(canvas.queryByRole('button', { name: '全員' })).toBeNull()
+    const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
+    await userEvent.type(composer, '比較{Shift>}{Enter}{/Shift}確認')
     await userEvent.click(trigger)
+    const picker = await canvas.findByRole('group', { name: '宛先' })
+    await waitFor(() => {
+      expect(picker.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        composer.getBoundingClientRect().top,
+      )
+    })
     await userEvent.click(await canvas.findByRole('button', { name: 'research' }))
     await expect(trigger).toHaveTextContent('@research')
     await userEvent.click(canvas.getByRole('button', { name: 'reviewer' }))
     await expect(trigger).toHaveTextContent('@2人')
     await userEvent.click(canvas.getByRole('button', { name: '完了' }))
-    await expect(canvas.getByRole('textbox', { name: 'メッセージ' })).toHaveFocus()
+    await expect(composer).toHaveFocus()
+    await expect(composer).toHaveValue('比較\n確認')
     await userEvent.click(trigger)
     await userEvent.click(await canvas.findByRole('button', { name: '全員' }))
     await expect(trigger).toHaveTextContent('@全員')
@@ -511,7 +521,7 @@
     await expect(sendWorkspaceMessage).not.toHaveBeenCalled()
   }}
 >
-  <div class="h-dvh">
+  <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} />
   </div>
 </Story>
@@ -529,6 +539,7 @@
     await userEvent.selectOptions(select, 'proactive')
     await userEvent.selectOptions(select, 'quiet')
     await waitFor(() => expect(select).toHaveValue('quiet'))
+    await expect(select).toHaveAccessibleDescription('専門に近い話題を中心に参加します')
     await expect(setWorkspaceMemberParticipation).toHaveBeenLastCalledWith(
       expect.objectContaining({ agentId: researchId, participation: 'quiet' }),
     )

@@ -1044,7 +1044,7 @@
                     size={recipient ? 'default' : 'icon'}
                     aria-label={recipient ? `宛先を変更: ${recipient}` : '宛先を選択'}
                     class={cn(
-                      'rounded-full',
+                      'self-start rounded-full',
                       recipient ? 'max-w-1/3 bg-muted px-2.5 text-sm' : 'text-muted-foreground',
                     )}
                   >
