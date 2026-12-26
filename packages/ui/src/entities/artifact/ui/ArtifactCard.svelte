@@ -4,7 +4,7 @@
   import FileCode from '@lucide/svelte/icons/file-code'
   import FileText from '@lucide/svelte/icons/file-text'
   import { Button } from '#shared/ui/button/index.js'
-  import type { ArtifactFormat } from '../index.js'
+  import { officeFormat, type ArtifactFormat } from '../index.js'
   import type { ArtifactMetadata } from '@kodama/agents/protocol'
 
   let {
@@ -64,7 +64,9 @@
         <bdi class="block truncate text-sm font-semibold" title={file.filename}>
           {file.filename}
         </bdi>
-        <span class="text-xs text-muted-foreground">{format ?? 'ファイル'} · {size}</span>
+        <span class="text-xs text-muted-foreground">
+          {format ?? officeFormat(file) ?? 'ファイル'} · {size}
+        </span>
         {#if notice}
           <span role="status" class="block text-xs text-muted-foreground">
             {notice}

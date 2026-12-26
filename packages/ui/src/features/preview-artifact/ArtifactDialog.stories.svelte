@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent, waitFor, within } from 'storybook/test'
+  import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test'
   import ArtifactDialog from './ArtifactDialog.svelte'
 
   const { Story } = defineMeta({ title: 'Features/Artifact preview', component: ArtifactDialog })
@@ -54,6 +54,21 @@
     const dialog = within(await canvas.findByRole('dialog'))
     const image = await dialog.findByRole('img')
     await waitFor(() => expect(image).toHaveProperty('naturalWidth', 80))
+    const { promise: saved, resolve } = Promise.withResolvers<{ name: string; blob: Blob }>()
+    const createUrl = spyOn(URL, 'createObjectURL')
+    const click = spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      const blob = createUrl.mock.lastCall?.[0]
+      if (blob instanceof Blob) resolve({ name: this.download, blob })
+    })
+    await userEvent.click(dialog.getByRole('button', { name: 'PNGで保存' }))
+    const { name, blob } = await saved
+    click.mockRestore()
+    createUrl.mockRestore()
+    await expect(name).toBe('売上.png')
+    const png = await createImageBitmap(blob)
+    await expect([png.width, png.height]).toEqual([2048, 1536])
   }}
 />
 <Story name="Unavailable" args={{ agentId, file, load: async () => null }} />

@@ -239,6 +239,11 @@ describe('built-in results', () => {
       { result: 'ok', files: [{ artifactId: 'id', filename: 'a.csv' }] },
       'ok\n\n作成したファイル\na.csv',
     ],
+    [
+      'execute_code',
+      { result: null, files: [{ artifactId: 'id', filename: 'a.csv' }] },
+      '作成したファイル\na.csv',
+    ],
     ['create_artifact', { artifactId: 'id', filename: 'メモ.txt' }, '「メモ.txt」を保存しました'],
     [
       'read_artifact',

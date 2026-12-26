@@ -17,7 +17,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
-  import { displayImage } from './image.js'
+  import { displayImage, svgAsPng } from './image.js'
   import { decodeText } from './text.js'
   import type { LoadArtifact } from './index.js'
   import type { ArtifactMetadata } from '@kodama/agents/protocol'
@@ -130,13 +130,13 @@
     open = true
   }
 
-  function save(bytes: Uint8Array) {
+  function save(bytes: Uint8Array, filename = file.filename) {
     const url = URL.createObjectURL(
       new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' }),
     )
     const link = document.createElement('a')
     link.href = url
-    link.download = file.filename
+    link.download = filename
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -151,6 +151,15 @@
       error = 'ダウンロードできませんでした'
     } finally {
       downloading = false
+    }
+  }
+
+  async function saveAsPng(bytes: Uint8Array) {
+    error = ''
+    try {
+      save(await svgAsPng(bytes), `${file.filename.replace(/\.svg$/i, '')}.png`)
+    } catch {
+      error = 'PNGに変換できませんでした'
     }
   }
 
@@ -354,6 +363,16 @@
       <span role="status" class="text-xs text-muted-foreground">{feedback}</span>
       <Button size="icon-sm" variant="ghost" aria-label="コピー" onclick={() => copy(text)}>
         <Copy aria-hidden="true" />
+      </Button>
+    {/if}
+    {#if bytes && format === 'SVG'}
+      <Button
+        size="sm"
+        variant="secondary"
+        class="order-last max-md:w-full md:order-0"
+        onclick={() => saveAsPng(bytes)}
+      >
+        PNGで保存
       </Button>
     {/if}
     {#if bytes}

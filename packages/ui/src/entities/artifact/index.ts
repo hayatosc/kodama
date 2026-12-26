@@ -44,6 +44,16 @@ export function artifactFormat(file: ArtifactMetadata): ArtifactFormat | undefin
     : undefined
 }
 
+const officeFormats = [
+  ['Word', /\.docx?$/i],
+  ['Excel', /\.xlsx?$/i],
+  ['PowerPoint', /\.pptx?$/i],
+] as const
+
+export function officeFormat({ filename }: ArtifactMetadata) {
+  return officeFormats.find(([, extension]) => extension.test(filename))?.[0]
+}
+
 export function previewLimit(format: ArtifactFormat | undefined) {
   return format === 'PDF' || isImage(format) ? 10 * 1024 * 1024 : 512 * 1024
 }

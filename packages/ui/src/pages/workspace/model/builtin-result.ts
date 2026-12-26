@@ -135,7 +135,8 @@ function codeText(result: Fields): string {
   const value = 'resultPreview' in result ? result.resultPreview : result.result
   const files = fileNames(result.files)
   return paragraphs([
-    typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2),
+    (value != null || !files) &&
+      (typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2)),
     result.truncated === true && '（結果の一部を省略しました）',
     files && `作成したファイル\n${files}`,
   ])
