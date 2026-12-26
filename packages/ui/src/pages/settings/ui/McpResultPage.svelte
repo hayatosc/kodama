@@ -27,7 +27,7 @@
     (current) => {
       // Require a verified callback transaction ID so arbitrary visits to /auth/mcp/result never
       // trigger broadcasts or advance an unrelated open connect dialog.
-      if (typeof BroadcastChannel === 'undefined' || !current.transactionId) return
+      if (!current.transactionId) return
       const payload: McpOAuthBroadcast = {
         type: 'kodama:mcp-oauth-result',
         transactionId: current.transactionId,

@@ -1,7 +1,5 @@
 <script lang="ts">
   import { on } from 'svelte/events'
-  import { anchoredBase } from '#shared/lib/styles.js'
-  import { placeWithoutAnchor } from '#shared/lib/top-layer.js'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { getDropdownMenuState } from './context.js'
   import { focusFirstItem, menuKeys } from './menu.js'
@@ -52,7 +50,6 @@
   function ontoggle(event: ToggleEvent & { currentTarget: HTMLDivElement }): void {
     menu.open = event.newState === 'open'
     if (menu.open) {
-      placeWithoutAnchor(event.currentTarget, menu.trigger, 'below-start')
       if (menu.enterOnOpen) focusFirstItem(menu)
       else menu.trigger?.focus({ focusVisible: false })
       menu.enterOnOpen = false
@@ -62,8 +59,7 @@
 
   const surface = cn(
     'min-w-48 popover-surface p-1',
-    anchoredBase,
-    'anchored:my-1 anchored:position-area-below-start anchored:try-flip',
+    'inset-auto my-1 position-area-below-start try-flip',
   )
 
   const motion = cn(

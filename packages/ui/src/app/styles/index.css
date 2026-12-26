@@ -11,9 +11,6 @@ html {
 }
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
-/* WebKit 26.0 leaves an anchored popover transparent after its opening fade; it also lacks scrollbar-color. */
-@custom-variant anchored (@supports (position-area: block-end) and (scrollbar-color: auto));
-@custom-variant unanchored (@supports not ((position-area: block-end) and (scrollbar-color: auto)));
 @custom-variant base-select (@supports (appearance: base-select));
 @custom-variant icon (& > .lucide);
 @custom-variant has-icon (&:has(> .lucide));

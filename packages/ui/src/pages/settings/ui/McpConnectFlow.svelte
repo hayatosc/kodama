@@ -166,7 +166,7 @@
   watch(
     () => open,
     (isOpen) => {
-      if (!isOpen || typeof BroadcastChannel === 'undefined') return
+      if (!isOpen) return
       const channel = new BroadcastChannel(MCP_OAUTH_BROADCAST_CHANNEL)
       const stop = on(channel, 'message', (event) => {
         if (!(event instanceof MessageEvent)) return

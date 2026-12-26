@@ -2,13 +2,7 @@
   import XIcon from '@lucide/svelte/icons/x'
   import { on } from 'svelte/events'
   import { topLayerFadeScale } from '#shared/lib/styles.js'
-  import {
-    closeDialog,
-    closeOnBackdrop,
-    containTab,
-    leavesTextField,
-    supportsTopLayerExit,
-  } from '#shared/lib/top-layer.js'
+  import { closeDialog, containTab, supportsTopLayerExit } from '#shared/lib/top-layer.js'
   import { cn, variants, type WithElementRef } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { getDialogState } from './context.js'
@@ -100,22 +94,14 @@
       }
       requestClose(event)
     }
-    const onKeydown = (event: KeyboardEvent): void => {
-      containTab(element, event)
-      if (closedby === 'none' || event.keyCode === 229 || !leavesTextField(event)) return
-      if (element.querySelector(':popover-open')) return
-      event.preventDefault()
-      requestClose(event)
-    }
+    const onKeydown = (event: KeyboardEvent): void => containTab(element, event)
     const stopCommand = on(element, 'command', onCommand)
     const stopCancel = on(element, 'cancel', onCancel)
     const stopKeydown = on(element, 'keydown', onKeydown)
-    const stopBackdrop = closedby === 'any' ? closeOnBackdrop(element, close) : undefined
     return () => {
       stopCommand()
       stopCancel()
       stopKeydown()
-      stopBackdrop?.()
     }
   }
 </script>

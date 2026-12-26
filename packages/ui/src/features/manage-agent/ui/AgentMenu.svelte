@@ -91,7 +91,7 @@
         return
       }
       if (!element.matches(':popover-open')) element.showPopover()
-      const align = () => placeByTrigger(element, menu.trigger, 'below-start')
+      const align = () => placeByTrigger(element, menu.trigger)
       if (shown !== menu) {
         if (menu.point) placePopoverAt(element, menu.point.x, menu.point.y)
         else align()
