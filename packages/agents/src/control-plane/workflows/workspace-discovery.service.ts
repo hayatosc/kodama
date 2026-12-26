@@ -123,6 +123,30 @@ function matchesQuery(name: string, instructions: string, query: string): boolea
   return name.toLowerCase().includes(needle) || instructions.toLowerCase().includes(needle)
 }
 
+function matchesFilters(state: WorkspaceState, query: WorkspaceDiscoveryQuery): boolean {
+  if (query.status !== undefined && state.status !== query.status) return false
+  if (
+    query.waiting === true &&
+    (state.status !== 'active' ||
+      (state.activeTurnCount === 0 && state.lastMessageSeq <= state.readPosition))
+  )
+    return false
+  return query.query === undefined || matchesQuery(state.name, state.instructions, query.query)
+}
+
+// SQLite only folds ASCII case. Narrow by the longest run it can compare, then
+// let matchesQuery check the full text; undefined leaves every row to that check.
+function directoryNeedle(query: string): string | undefined {
+  let longest = ''
+  let run = ''
+  for (const char of query) {
+    const foldedOutsideAscii = char.toLowerCase() !== char.toUpperCase() && !/^[a-z]$/i.test(char)
+    run = foldedOutsideAscii ? '' : run + char
+    if (run.length > longest.length) longest = run
+  }
+  return longest === '' ? undefined : longest
+}
+
 function excerpt(text: string): string {
   return text.length > MAX_EXCERPT ? `${text.slice(0, MAX_EXCERPT)}…` : text
 }
@@ -134,11 +158,12 @@ export async function discoverWorkspaces(
 ): Promise<WorkspaceDiscoveryPage> {
   const limit = query.limit ?? 10
   const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor)
+  const needle = query.query === undefined ? undefined : directoryNeedle(query.query)
   const rows = await listWorkspaceDirectoryPage(
     db,
     {
       ...(query.status === undefined ? {} : { status: query.status }),
-      ...(query.query === undefined ? {} : { query: query.query }),
+      ...(needle === undefined ? {} : { query: needle }),
       ...(query.waiting === undefined ? {} : { waiting: query.waiting }),
     },
     cursor,
@@ -202,10 +227,7 @@ export async function discoverWorkspaces(
           }
         }
         const repair = rowFreshness(row, state) === 'stale' ? state : undefined
-        if (
-          query.query !== undefined &&
-          !matchesQuery(state.name, state.instructions, query.query)
-        ) {
+        if (!matchesFilters(state, query)) {
           if (repair !== undefined)
             await projectWorkspaceDirectory(db, repair).catch(() => undefined)
           return undefined

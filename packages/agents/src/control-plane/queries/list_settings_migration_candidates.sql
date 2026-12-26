@@ -44,6 +44,11 @@ WHERE a.agent_id > :cursor AND a.status IN ('active', 'paused')
       AND json_type(c.settings_json, '$.toolPolicy.workspace_overview') IS NULL
       AND json_type(c.settings_json, '$.toolPolicy.workspace_status') IS NULL
       AND NOT EXISTS (
+        SELECT 1 FROM agent_config_versions earlier, json_each(earlier.settings_json, '$.tools') t
+        WHERE earlier.agent_id = a.agent_id
+          AND t.value IN ('discover_workspaces', 'workspace_overview', 'workspace_status')
+      )
+      AND NOT EXISTS (
         SELECT 1 FROM audit_log discovery_done
         WHERE discovery_done.op_id = 'agent.config:' || a.agent_id || ':migrate:workspace-discovery-tools:v1'
       )
@@ -74,6 +79,11 @@ WHERE a.agent_id > :cursor AND a.status IN ('active', 'paused')
       AND json_type(c.settings_json, '$.toolPolicy.propose_handoff') IS NULL
       AND json_type(c.settings_json, '$.toolPolicy.confirm_handoff') IS NULL
       AND json_type(c.settings_json, '$.toolPolicy.list_handoffs') IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM agent_config_versions earlier, json_each(earlier.settings_json, '$.tools') t
+        WHERE earlier.agent_id = a.agent_id
+          AND t.value IN ('propose_handoff', 'confirm_handoff', 'list_handoffs')
+      )
       AND NOT EXISTS (
         SELECT 1 FROM audit_log handoff_done
         WHERE handoff_done.op_id = 'agent.config:' || a.agent_id || ':migrate:handoff-tools:v1'

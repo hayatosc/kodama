@@ -1,5 +1,6 @@
 import * as v from 'valibot'
 import { parseEnum, prepareQuery } from '../lib/reylo.ts'
+import { auditIgnoreStatement, findAuditByOpId, type AuditEntry } from './audit.repository.ts'
 import type { ManagementDb } from './db.ts'
 import type { HandoffNewWorkspace, HandoffView } from '../protocol.ts'
 import { queries } from './queries/index.ts'
@@ -158,11 +159,33 @@ export async function updateHandoff(
   return result.meta.changes === 1
 }
 
-export async function countOtherWorkspacesByName(
+export async function otherActiveWorkspaceNames(
   db: ManagementDb,
-  name: string,
   excludeId: string,
-): Promise<number> {
-  const row = await queries.countWorkspacesByName.run(db, { name, excludeId })
-  return row.count
+): Promise<string[]> {
+  const rows = await queries.listOtherActiveWorkspaceNames.run(db, { excludeId })
+  return rows.map((row) => row.name)
+}
+
+/** Bind one operator directive to one handoff. False means another handoff already used it. */
+export async function claimDirective(
+  db: ManagementDb,
+  directive: { sourceAgentId: string; sourceRequestId: string; handoffKey: string },
+  source: AuditEntry['source'],
+  now: number,
+): Promise<boolean> {
+  const opId = `handoff.confirm:${directive.sourceAgentId}:${directive.sourceRequestId}`
+  await auditIgnoreStatement(db, {
+    opId,
+    at: now,
+    source,
+    action: 'handoff.confirm',
+    targetKind: 'agent',
+    targetId: directive.sourceAgentId,
+    detail: { handoffKey: directive.handoffKey },
+  }).run()
+  const claim = await findAuditByOpId(db, opId)
+  return (
+    claim !== undefined && claim.detailJson === JSON.stringify({ handoffKey: directive.handoffKey })
+  )
 }

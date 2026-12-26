@@ -546,6 +546,131 @@ describe('workspace handoff service', () => {
     ).rejects.toThrow('handoff_confirmation_required')
   })
 
+  async function room(name: string) {
+    const created = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name,
+      instructions: '',
+      memberIds: [other],
+    })
+    return created.workspaceId
+  }
+
+  async function proposeSend(workspaceId: string, requestText: string) {
+    return propose(uuidv7(), {
+      action: 'send',
+      requestText,
+      workspaceIds: [workspaceId],
+      selectedWorkspaceId: workspaceId,
+    })
+  }
+
+  function confirmDirective(
+    proposal: { handoffKey: string; revision: number },
+    sourceInputContent: string,
+    sourceRequestId = uuidv7(),
+  ) {
+    return confirmService(
+      { ...credentialCall(), source: 'system' as const, now: Date.now() },
+      proposal.handoffKey,
+      {
+        expectedRevision: proposal.revision,
+        explicitInput: true,
+        authority: { sourceAgentId: main, sourceRequestId, sourceInputContent },
+      },
+    )
+  }
+
+  async function contents(workspaceId: string) {
+    const timeline = await exports.default.workspaceTimeline(workspaceId, {})
+    return timeline.messages.map((message) => message.content)
+  }
+
+  it('requires confirmation when a directive also names another active workspace', async () => {
+    const short = await room('Project')
+    const long = await room('Project: Rollout')
+    const directive = 'send to Project: Rollout: hello'
+    const misread = await proposeSend(short, 'Rollout: hello')
+    await expect(confirmDirective(misread, directive)).rejects.toThrow(
+      'handoff_confirmation_required',
+    )
+    const intended = await proposeSend(long, 'hello')
+    await expect(confirmDirective(intended, directive)).rejects.toThrow(
+      'handoff_confirmation_required',
+    )
+    expect(await contents(short)).toEqual([])
+    expect(await contents(long)).toEqual([])
+  })
+
+  it('accepts a directive when only an archived workspace shares the name', async () => {
+    const archived = await room('Archived namesake')
+    await exports.default.archiveWorkspace(archived, { requestId: uuidv7() })
+    const active = await room('Archived namesake')
+    const proposal = await proposeSend(active, 'hello')
+    const sent = await confirmDirective(proposal, 'send to Archived namesake: hello')
+    expect(sent).toMatchObject({ state: 'sent', resultWorkspaceId: active })
+  })
+
+  it('lets one directive confirm one handoff', async () => {
+    const target = await room('Single use')
+    const first = await proposeSend(target, 'once')
+    const second = await proposeSend(target, 'once')
+    const directive = 'send to Single use: once'
+    const requestId = uuidv7()
+    const outcomes = await Promise.allSettled([
+      confirmDirective(first, directive, requestId),
+      confirmDirective(second, directive, requestId),
+    ])
+    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1)
+    expect(await contents(target)).toEqual(['once'])
+    const repeated = await proposeSend(target, 'once')
+    expect((await confirmDirective(repeated, directive)).state).toBe('sent')
+  })
+
+  it('sends an acknowledgement to a workspace where members need a mention', async () => {
+    const target = await room('Mention only')
+    await exports.default.setWorkspaceMemberParticipation(target, {
+      requestId: uuidv7(),
+      agentId: other,
+      participation: 'mentioned',
+    })
+    const proposal = await proposeSend(target, 'ありがとう')
+    const sent = await exports.default.confirmHandoff(proposal.handoffKey, {
+      expectedRevision: proposal.revision,
+    })
+    expect(sent.state).toBe('sent')
+    expect(await contents(target)).toEqual(['ありがとう'])
+  })
+
+  it('recovers the receipt of a committed send after the workspace is archived', async () => {
+    const target = await room('Archived after send')
+    const proposal = await proposeSend(target, 'committed')
+    const original = handoffRepository.updateHandoff
+    const spy = vi
+      .spyOn(handoffRepository, 'updateHandoff')
+      .mockImplementation(async (db, record, revision) => {
+        if (record.state === 'sent') throw new Error('receipt save failed')
+        return original(db, record, revision)
+      })
+    try {
+      const failed = await exports.default.confirmHandoff(proposal.handoffKey, {
+        expectedRevision: proposal.revision,
+      })
+      expect(failed.state).toBe('failed')
+    } finally {
+      spy.mockRestore()
+    }
+    const unsent = await proposeSend(target, 'never committed')
+    await management
+      .prepare("UPDATE handoffs SET state = 'failed', error = 'x' WHERE handoff_key = ?")
+      .bind(unsent.handoffKey)
+      .run()
+    await exports.default.archiveWorkspace(target, { requestId: uuidv7() })
+    expect((await exports.default.retryHandoff(proposal.handoffKey)).state).toBe('sent')
+    expect((await exports.default.retryHandoff(unsent.handoffKey)).state).toBe('failed')
+    expect(await contents(target)).toEqual(['committed'])
+  })
+
   it('validates handoff schemas with workspace bounds and removes empty summaries', async () => {
     expect(() =>
       parseInput(HandoffProposalInputSchema, {
