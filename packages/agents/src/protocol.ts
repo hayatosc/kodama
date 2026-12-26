@@ -458,6 +458,11 @@ export interface UpdateWorkspaceRequest {
 export interface ChangeWorkspaceMembersRequest {
   requestId: string
   memberIds: string[]
+  /**
+   * Members the caller based its edit on. When given, the edit is refused if the membership has
+   * changed since, so a stale list cannot undo another edit.
+   */
+  expectedMemberIds?: string[]
 }
 
 export interface SetWorkspaceMemberParticipationRequest {
@@ -585,7 +590,12 @@ export type WorkspaceStreamEvent =
       works?: WorkspaceWorkSummary[]
       projectRevision?: number
     }
-  | { type: 'summary'; workspaceId: string; workspace: WorkspaceSummary }
+  | {
+      type: 'summary'
+      workspaceId: string
+      /** Instructions are sent to detail subscribers only. */
+      workspace: WorkspaceSummary & { instructions?: string }
+    }
   | { type: 'message'; workspaceId: string; message: WorkspaceMessageView }
   | { type: 'turn'; workspaceId: string; turn: WorkspaceTurnView }
   | { type: 'turn_delta'; workspaceId: string; turnId: string; delta: string }

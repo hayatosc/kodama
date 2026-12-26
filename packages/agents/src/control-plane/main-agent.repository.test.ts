@@ -74,6 +74,8 @@ describe('main agent identity', () => {
     )
     expect(firstSet).toMatchObject({ status: 'applied', agentId: first.agentId })
     const afterFirst = firstSet.generation
+    const audited = await auditByOpId(management, `agent.main:${first.agentId}:${afterFirst}`)
+    expect(audited).toMatchObject({ action: 'agent.main', targetId: first.agentId })
     expect(
       await setMainAgent(
         management,
@@ -96,6 +98,9 @@ describe('main agent identity', () => {
     expect([left.status, right.status].toSorted()).toEqual(['applied', 'conflict'])
     const winner = left.status === 'applied' ? second.agentId : main
     const winnerGeneration = Math.max(left.generation, right.generation)
+    const loser = winner === main ? second.agentId : main
+    expect(await auditByOpId(management, `agent.main:${winner}:${winnerGeneration}`)).toBeDefined()
+    expect(await auditByOpId(management, `agent.main:${loser}:${winnerGeneration}`)).toBeUndefined()
     expect(
       await setMainAgent(management, { agentId: first.agentId, expectedGeneration: afterFirst }, 5),
     ).toMatchObject({ status: 'conflict' })

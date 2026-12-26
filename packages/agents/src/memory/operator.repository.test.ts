@@ -1,5 +1,8 @@
 import { env, exports } from 'cloudflare:workers'
+import { runInDurableObject } from 'cloudflare:test'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { openLocalDb } from '../agent/local-db/local.ts'
+import { storedMemoryCopy } from '../agent/local-db/memory.repository.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId, seedOnce, updateSettings } from '../testing/management.ts'
 import { updateAgentStatus } from '../testing/test-db.repository.ts'
@@ -734,6 +737,114 @@ it('revokes a shared quote when either room loses shared permission', async () =
   await updateSettings(other, { sharedSpaces: ['global'] })
   await expect.poll(async () => (await open()).available, { timeout: 15_000 }).toBe(true)
   expect(await openWithMidQuoteRevocation(research)).toEqual({ available: false })
+})
+
+it('keeps the editor on consolidated records and shared memories visible without extraction', async () => {
+  const member = await newAgentId()
+  const paused = await newAgentId()
+  await updateSettings(paused, { memoryPolicy: { remember: true, extract: false } })
+  const workspace = await exports.default.createWorkspace({
+    requestId: 'operator-consolidated-create',
+    name: 'Consolidated Room',
+    memberIds: [member, paused],
+  })
+  const db = memoryDb(env.MEMORY_DB)
+  const seed = async (scope: string, origin: 'consolidation' | 'shared') => {
+    const result = await applyOperation(
+      db,
+      { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope(scope),
+          kind: 'fact',
+          content: `Original ${uuidv7()}`,
+          origin,
+          sourceKind: 'memory',
+          sourceAgentId: 'memory',
+          sourceMeta: JSON.stringify({ actorKind: 'operator' }),
+          observedAt: Date.now(),
+        },
+      },
+    )
+    if (result.status !== 'applied') throw new Error('seed failed')
+    return result.recordId
+  }
+  const consolidated = await seed(`agent:${member}`, 'consolidation')
+  const shared = await seed('shared:global', 'shared')
+  const page = await exports.default.workspaceMemories(workspace.workspaceId)
+  expect(page.memories.map((memory) => memory.memoryId)).toEqual(
+    expect.arrayContaining([consolidated, shared]),
+  )
+  const corrected = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+    requestId: 'operator-consolidated-correct',
+    action: 'correct',
+    memoryId: consolidated,
+    revision: 1,
+    content: 'Corrected by the operator',
+  })
+  expect(corrected.status).toBe('applied')
+  const active = await db
+    .prepare('SELECT source_meta_json AS meta FROM memory_records WHERE content = ?')
+    .bind('Corrected by the operator')
+    .first<{ meta: string }>()
+  expect(JSON.parse(active?.meta ?? '{}')).toMatchObject({
+    actorKind: 'operator',
+    editedBy: 'operator',
+    previousRecordId: consolidated,
+  })
+})
+
+it('keeps personal overrides and refreshes subscribers outside the room after a shared correction', async () => {
+  const member = await newAgentId()
+  const outside = await newAgentId()
+  const workspace = await exports.default.createWorkspace({
+    requestId: 'operator-shared-correct-create',
+    name: 'Shared Correction Room',
+    memberIds: [member],
+  })
+  const db = memoryDb(env.MEMORY_DB)
+  const seed = async (scope: string, content: string, overrides?: string) => {
+    const result = await applyOperation(
+      db,
+      { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope(scope),
+          kind: 'instruction',
+          content,
+          origin: overrides === undefined ? 'shared' : 'extraction',
+          sourceAgentId: member,
+          observedAt: Date.now(),
+          ...(overrides === undefined ? {} : { overrides }),
+        },
+      },
+    )
+    if (result.status !== 'applied') throw new Error('seed failed')
+    return result.recordId
+  }
+  const shared = await seed('shared:global', 'Shared default before the correction.')
+  await seed(`agent:${member}`, 'My own rule instead of the shared default.', shared)
+  const prompt = (agentId: string) =>
+    runInDurableObject(env.AGENTS.getByName(agentId), async (_instance, state) =>
+      storedMemoryCopy(await openLocalDb(state.storage)),
+    )
+  for (const agentId of [member, outside]) await env.AGENTS.getByName(agentId).memoryChanged()
+  expect((await prompt(member))?.text).not.toContain('Shared default')
+  expect((await prompt(outside))?.text).toContain('Shared default before the correction.')
+  const corrected = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+    requestId: 'operator-shared-correct',
+    action: 'correct',
+    memoryId: shared,
+    revision: 1,
+    content: 'Shared default after the correction.',
+  })
+  expect(corrected.status).toBe('applied')
+  expect((await prompt(member))?.text).toContain('My own rule instead of the shared default.')
+  expect((await prompt(member))?.text).not.toContain('Shared default')
+  expect((await prompt(outside))?.text).toContain('Shared default after the correction.')
+  expect((await prompt(outside))?.text).not.toContain('before the correction')
 })
 
 it('replays a concurrent operator receipt race deterministically', async () => {
