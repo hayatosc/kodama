@@ -69,7 +69,11 @@ describe('AgentService', () => {
       () => service.listWorkspaceWorkFiles('invalid-workspace', 'work'),
     ]
     for (const call of calls) {
-      await expect(Promise.resolve().then(call)).rejects.toThrow()
+      await expect(
+        (async () => {
+          await call()
+        })(),
+      ).rejects.toThrow()
     }
   })
 
