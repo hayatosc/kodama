@@ -172,16 +172,13 @@
     {#if proposal.preview.reservations?.length}
       <div class="rounded-lg bg-muted px-3 py-2 text-sm">
         <h4 class="mb-1 font-semibold">エージェントの予約</h4>
-        <ul
-          {@attach focusableWhileScrolling}
-          class="m-0 flex max-h-44 scrollbar-thin list-none flex-col gap-2 overflow-y-auto overscroll-contain p-0"
-        >
+        <ul class="m-0 flex list-none flex-col gap-2 p-0">
           {#each proposal.preview.reservations as reservation, i (i)}
             <li class="wrap-anywhere">
-              <span class="block font-semibold">
+              <span class="block font-semibold whitespace-pre-line">
                 {scheduleText(reservation.schedule) ?? JSON.stringify(reservation.schedule)}
               </span>
-              <span class="whitespace-pre-wrap">{reservation.instruction}</span>
+              <span class="line-clamp-3 whitespace-pre-wrap">{reservation.instruction}</span>
             </li>
           {/each}
         </ul>

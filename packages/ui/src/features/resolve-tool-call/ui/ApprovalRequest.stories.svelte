@@ -21,6 +21,15 @@
           schedule: { kind: 'cron', expression: '0 7 * * 1-5', timezone: 'Asia/Tokyo' },
           instruction: '気になるニュースを3つにまとめて送る',
         },
+        {
+          schedule: {
+            kind: 'cron',
+            expression: '0 17 * * 5',
+            timezone: 'Asia/Tokyo',
+            end_at: '2027-03-31T12:00:00+09:00',
+          },
+          instruction: '今週のニュースを業界ごとに振り返り、来週の見どころをまとめる。'.repeat(6),
+        },
       ],
     }),
     reason:
