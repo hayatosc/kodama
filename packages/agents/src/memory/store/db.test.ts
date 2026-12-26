@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import { runBatch } from '../../lib/reylo.ts'
 import { listMemoryOpsByIds } from '../../testing/test-db.repository.ts'
-import { memoryDb } from './db.ts'
+import { isScope, memoryDb, readableScopes, workspaceScope } from './db.ts'
 import { insertOp } from './statements.repository.ts'
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
@@ -39,4 +39,15 @@ it('applies every memory table and column declared in the SQL migrations', async
       db.prepare(`SELECT ${columnList} FROM "${escapedTable}" LIMIT 1`).all(),
     ).resolves.toBeDefined()
   }
+})
+
+it('adds the current workspace scope only when a room context is supplied', () => {
+  expect(isScope('workspace:room-1')).toBe(true)
+  expect(workspaceScope('room-1')).toBe('workspace:room-1')
+  expect(readableScopes('agent-1', ['team'], 'room-1')).toEqual([
+    'agent:agent-1',
+    'shared:team',
+    'workspace:room-1',
+  ])
+  expect(readableScopes('agent-1', ['team'])).toEqual(['agent:agent-1', 'shared:team'])
 })

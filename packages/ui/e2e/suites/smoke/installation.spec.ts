@@ -14,6 +14,12 @@ const FAKE_KEY = 'sk-fake-e2e-key-0123456789'
 const REAL_KEY = process.env.KODAMA_E2E_OPENAI_KEY
 const MESSAGE = 'こんにちは、ブラウザE2Eテストです'
 
+async function waitForQueueHint(page: Page): Promise<void> {
+  await expect(
+    page.locator('[aria-label="送信前のメッセージ"]').getByText(/でキューに追加/),
+  ).toBeVisible()
+}
+
 async function waitForStartedCall(message: string): Promise<void> {
   await expect
     .poll(
@@ -150,6 +156,7 @@ test.describe.serial('installationから最初のメッセージまで', () => {
       await expect(page.getByText('キュー前のメッセージ')).toBeVisible()
       await waitForStartedCall('キュー前のメッセージ')
       await composer.fill('キューしたメッセージ')
+      await waitForQueueHint(page)
       await composer.press('Tab')
       const queueGroup = page.locator('[aria-label="送信前のメッセージ"]')
       await expect(queueGroup).toContainText('キュー 1')
@@ -190,6 +197,7 @@ test.describe.serial('installationから最初のメッセージまで', () => {
       await expect(page.getByText('失敗するメッセージ')).toBeVisible()
       await waitForStartedCall('失敗するメッセージ')
       await composer.fill('失敗の後ろのメッセージ')
+      await waitForQueueHint(page)
       await composer.press('Tab')
       const queueGroup = page.locator('[aria-label="送信前のメッセージ"]')
       await expect(queueGroup).toContainText('キュー 1')

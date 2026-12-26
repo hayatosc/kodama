@@ -16,6 +16,7 @@ import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
 import { openaiBaseUrl, type AgentEnv } from '../../env.ts'
 import { errorText } from '../../lib/errors.ts'
+import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { memoryDb, readableScopes } from '../../memory/store/db.ts'
 import { searchMemory } from '../../memory/store/search.service.ts'
@@ -75,7 +76,7 @@ function memorySearchToolDefinition(): Tool {
   return {
     name: 'memory_search',
     description:
-      'Search your long-term memory and the shared memory for facts, instructions, and events saved earlier.',
+      'Search your long-term memory, the shared memory, and this Workspace memory for facts, instructions, and events saved earlier.',
     parameters: {
       type: 'object',
       properties: { query: { type: 'string', minLength: 1, maxLength: 500 } },
@@ -246,15 +247,22 @@ async function executeShortReplyTool(
   deps: WorkspaceReplyDeps,
   settings: AgentSettings,
   agentId: string,
+  workspaceId: string,
+  turnId: string,
   call: ToolCall,
 ): Promise<string> {
+  const workspace = deps.env.AGENTS.getByName(workspaceObjectName(workspaceId))
+  if (!(await workspace.workspaceTurnEligible(turnId, agentId))) {
+    throw new Error('workspace_turn_inactive')
+  }
+  const current = toolSettings(deps.storage) ?? settings
   if (call.name === 'memory_search') {
-    if (!shortReplyToolAllowed(settings, 'memory_search')) throw new Error('tool_disabled')
+    if (!shortReplyToolAllowed(current, 'memory_search')) throw new Error('tool_disabled')
     const query = stringArgument(call.arguments, 'query')
     const records = (
       await searchMemory(memoryDb(deps.env.MEMORY_DB), {
         query,
-        scopes: readableScopes(agentId, settings.sharedSpaces),
+        scopes: readableScopes(agentId, current.sharedSpaces, workspaceId),
         forAgent: agentId,
         now: Date.now(),
         limit: 20,
@@ -262,6 +270,9 @@ async function executeShortReplyTool(
     )
       .filter((record) => record.kind !== 'task')
       .slice(0, 10)
+    if (!(await workspace.workspaceTurnEligible(turnId, agentId))) {
+      throw new Error('workspace_turn_inactive')
+    }
     return boundedToolResult(
       records.length === 0
         ? 'No matching memory.'
@@ -269,7 +280,7 @@ async function executeShortReplyTool(
     )
   }
   if (call.name === 'skill_read') {
-    if (!shortReplyToolAllowed(settings, 'skill_read')) throw new Error('tool_disabled')
+    if (!shortReplyToolAllowed(current, 'skill_read')) throw new Error('tool_disabled')
     const name = stringArgument(call.arguments, 'name')
     const offsetValue = call.arguments['offset']
     const offset =
@@ -280,6 +291,9 @@ async function executeShortReplyTool(
       ? await useSkill(memoryDb(deps.env.MEMORY_DB), agentId, name, Date.now())
       : undefined
     if (body === undefined) throw new Error(`No skill named ${name}`)
+    if (!(await workspace.workspaceTurnEligible(turnId, agentId))) {
+      throw new Error('workspace_turn_inactive')
+    }
     return boundedToolResult(skillText(body, offset))
   }
   throw new Error(`tool_not_available: ${call.name}`)
@@ -348,16 +362,22 @@ export async function runWorkspaceReply(
   const applied = await appliedSettings(deps.storage)
   if (applied === undefined) throw new Error('agent_settings_unavailable')
   const settings = toolSettings(deps.storage) ?? applied
+  const initialSharedSpaces = [...settings.sharedSpaces]
   const local = await deps.local()
   const models = replyModels(deps, local, agentId, request.actorKind)
   const model = models.getModel(settings.model.provider, settings.model.modelId)
   if (model === undefined) {
     throw new TypeError(`Unknown model: ${settings.model.provider}/${settings.model.modelId}`)
   }
+  const workspace = deps.env.AGENTS.getByName(workspaceObjectName(request.workspaceId))
+  if (!(await workspace.workspaceTurnEligible(request.turnId, agentId))) {
+    return { text: '', stopReason: 'aborted' }
+  }
   const memory = await renderAlwaysLoaded(
     memoryDb(deps.env.MEMORY_DB),
     agentId,
     settings.sharedSpaces,
+    request.workspaceId,
   )
   const memorySearchAllowed = shortReplyToolAllowed(settings, 'memory_search')
   const skillReadAllowed = shortReplyToolAllowed(settings, 'skill_read')
@@ -381,6 +401,13 @@ export async function runWorkspaceReply(
   for (let step = 0; step < MAX_TOOL_STEPS; step++) {
     if (signal.aborted) return { text: '', stopReason: 'aborted' }
     assertAllowed(deps.refusal)
+    if (!(await workspace.workspaceTurnEligible(request.turnId, agentId))) {
+      return { text: '', stopReason: 'aborted' }
+    }
+    const latestSettings = toolSettings(deps.storage) ?? settings
+    if (initialSharedSpaces.some((space) => !latestSettings.sharedSpaces.includes(space))) {
+      return { text: '', stopReason: 'aborted' }
+    }
     const response = await completeReply(models, model, context, signal, onDelta)
     if (response.stopReason === 'error' || response.stopReason === 'aborted') {
       return {
@@ -402,12 +429,24 @@ export async function runWorkspaceReply(
     context.messages.push(response)
     const allowed = toolCalls.slice(0, MAX_TOOL_CALLS_PER_STEP)
     const overflow = toolCalls.slice(MAX_TOOL_CALLS_PER_STEP)
+    let turnInactive = false
     for (const call of allowed) {
       let output: string
       let isError = false
       try {
-        output = await executeShortReplyTool(deps, settings, agentId, call)
+        output = await executeShortReplyTool(
+          deps,
+          settings,
+          agentId,
+          request.workspaceId,
+          request.turnId,
+          call,
+        )
       } catch (error) {
+        if (error instanceof Error && error.message === 'workspace_turn_inactive') {
+          turnInactive = true
+          break
+        }
         output = errorText(error)
         isError = true
       }
@@ -421,6 +460,7 @@ export async function runWorkspaceReply(
       }
       context.messages.push(result)
     }
+    if (turnInactive) return { text: '', stopReason: 'aborted' }
     for (const call of overflow) {
       const result: ToolResultMessage = {
         role: 'toolResult',

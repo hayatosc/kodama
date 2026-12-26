@@ -7,8 +7,8 @@ import {
   storedMemoryCopy,
 } from '../../agent/local-db/memory.repository.ts'
 import type { VisibleSkill } from '../skills.ts'
-import { agentScope, memoryDb, readableScopes } from '../store/db.ts'
-import type { MemoryRecord } from '../store/db.ts'
+import { agentScope, memoryDb, readableScopes, workspaceScope } from '../store/db.ts'
+import type { MemoryRecord, Scope } from '../store/db.ts'
 import { memoryRevisions, promptRecords } from '../store/records.repository.ts'
 import { visibleSkills } from '../store/skills.service.ts'
 import { visibleTasks } from '../store/tasks.service.ts'
@@ -18,6 +18,7 @@ import type { WorkingMemoryDeps } from './deps.ts'
 export const AGENT_INSTRUCTION_BUDGET = 1_200
 export const AGENT_FACT_BUDGET = 1_500
 export const SHARED_MEMORY_BUDGET = 1_000
+export const WORKSPACE_MEMORY_BUDGET = 1_000
 export const REVISION_CHECK_INTERVAL_MS = 60_000
 
 type Revisions = Record<string, number>
@@ -54,6 +55,7 @@ export async function renderAlwaysLoaded(
   db: ReturnType<typeof memoryDb>,
   agentId: string,
   sharedSpaces: readonly string[],
+  workspaceId?: string,
 ): Promise<{
   text: string
   revisions: Revisions
@@ -61,9 +63,10 @@ export async function renderAlwaysLoaded(
   tasks: VisibleTask[]
 }> {
   const own = agentScope(agentId)
-  const scopes = readableScopes(agentId, sharedSpaces)
+  const room = workspaceId === undefined ? undefined : workspaceScope(workspaceId)
+  const scopes = readableScopes(agentId, sharedSpaces, workspaceId)
   const revisions = await memoryRevisions(db, scopes)
-  const shared = scopes.filter((scope) => scope !== own)
+  const shared = sharedSpaces.map((space): Scope => `shared:${space}`)
   const agentInstructions = await promptRecords(
     db,
     agentId,
@@ -79,13 +82,18 @@ export async function renderAlwaysLoaded(
     shared.length === 0
       ? []
       : await promptRecords(db, agentId, shared, scopes, maxLines(SHARED_MEMORY_BUDGET))
+  const workspaceRecords =
+    room === undefined
+      ? []
+      : await promptRecords(db, agentId, [room], scopes, maxLines(WORKSPACE_MEMORY_BUDGET))
 
   const skills = await visibleSkills(db, agentId)
-  const tasks = await visibleTasks(db, agentId)
+  const tasks = workspaceId === undefined ? await visibleTasks(db, agentId) : []
   const blocks = [
     blockText('INSTRUCTIONS', fit(agentInstructions, AGENT_INSTRUCTION_BUDGET)),
     blockText('NOTES', fit(agentFacts, AGENT_FACT_BUDGET)),
     blockText('SHARED', fit(sharedRecords, SHARED_MEMORY_BUDGET)),
+    blockText('WORKSPACE', fit(workspaceRecords, WORKSPACE_MEMORY_BUDGET)),
   ].filter((block): block is string => block !== undefined)
   if (blocks.length === 0) return { text: '', revisions, skills, tasks }
   const text = [

@@ -14,6 +14,7 @@ export function jobScope(job: MemoryJob): Scope {
 
 function sourceAgentOf(job: MemoryJob, scope: Scope): string {
   if ('sourceAgentId' in job) return job.sourceAgentId
+  if (scope.startsWith('workspace:')) return 'memory'
   return scope.slice(scope.indexOf(':') + 1)
 }
 
