@@ -510,4 +510,87 @@ describe('workspace work schedules', () => {
       fetchSpy.mockRestore()
     }
   }, 120_000)
+
+  it('keeps a wake when the management store fails and waits for a pending agent update', async () => {
+    const research = await newAgentId()
+    await updateAgentVersions(management, {
+      agentId: research,
+      currentVersion: 1,
+      appliedVersion: 1,
+    })
+    const room = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '定期復旧室',
+      instructions: '',
+      memberIds: [research],
+    })
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (_input, init) =>
+        textResponse(isMemoryAgentRequest(requestBody(init)) ? '' : '定期確認の結果です'),
+      )
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId: uuidv7(),
+        content: '定期復旧をお願いします',
+      })
+      const created = await exports.default.createWorkSchedule({
+        requestId: 'schedule-outage',
+        workspaceId: room.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: research,
+        title: '定期復旧作業',
+        context: '',
+        everySeconds: 3600,
+        startAt: Date.now() + 60_000,
+        maxExecutions: 2,
+      })
+      const stub = env.AGENTS.getByName(workspaceObjectName(room.workspaceId))
+      const runDue = () =>
+        runInDurableObject(stub, async (instance, state) => {
+          state.storage.sql.exec(
+            'UPDATE workspace_work_schedules SET next_due = ? WHERE schedule_id = ?',
+            Date.now() - 1,
+            created.scheduleId,
+          )
+          state.storage.sql.exec(
+            'UPDATE kodama_workspace_extraction SET enqueued_through = pending_through',
+          )
+          await state.storage.deleteAlarm()
+          await instance.alarm()
+          return state.storage.getAlarm()
+        })
+      await management.prepare('ALTER TABLE agents RENAME TO agents_unavailable').run()
+      try {
+        expect(await runDue()).toBeGreaterThan(Date.now())
+      } finally {
+        await management.prepare('ALTER TABLE agents_unavailable RENAME TO agents').run()
+      }
+      await updateAgentVersions(management, {
+        agentId: research,
+        currentVersion: 2,
+        appliedVersion: 1,
+      })
+      expect(await runDue()).toBeGreaterThan(Date.now())
+      expect((await exports.default.listWorkSchedules(room.workspaceId))[0]).toMatchObject({
+        state: 'active',
+        executions: 0,
+      })
+      await updateAgentVersions(management, {
+        agentId: research,
+        currentVersion: 1,
+        appliedVersion: 1,
+      })
+      await runDue()
+      const ran = (await exports.default.listWorkSchedules(room.workspaceId))[0]
+      expect(ran).toMatchObject({ state: 'active', executions: 1 })
+      await expect
+        .poll(async () => (await getWork(management, ran?.latestWorkId ?? ''))?.status, {
+          timeout: 20_000,
+        })
+        .toBe('completed')
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  }, 60_000)
 })
