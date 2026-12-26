@@ -139,7 +139,13 @@
     operatorMessages.some((message) => message.messageId === startSourceId),
   )
   const startMemberValid = $derived(isWorkAssigneeAvailable(startMemberId, activeMembers))
-  const startValid = $derived(startSourceValid && startMemberValid && startTitle.trim() !== '')
+  const startValid = $derived(
+    startSourceValid &&
+      startMemberValid &&
+      startTitle.trim() !== '' &&
+      startTitle.trim().length <= START_TITLE_MAX &&
+      startContext.trim().length <= TEXT_MAX,
+  )
   const schedulesQuery = $derived(workSchedules({ workspaceId }))
   const schedules = $derived(schedulesQuery.current ?? [])
   const scheduleStates: Record<WorkScheduleView['state'], string> = {
@@ -169,13 +175,6 @@
           minute: '2-digit',
         })
   }
-  const startValid = $derived(
-    startSourceId !== '' &&
-      startMemberId !== '' &&
-      startTitle.trim() !== '' &&
-      startTitle.trim().length <= START_TITLE_MAX &&
-      startContext.trim().length <= TEXT_MAX,
-  )
 
   const allowedTools = [
     ['current_time', '現在時刻'],
@@ -306,6 +305,9 @@
         error = '初回の予定時刻が過ぎました。もう一度確認してください'
         confirmStart = false
         startScheduledAt = undefined
+      } else if (reasonOf(failure).includes('workspace_file_unavailable')) {
+        error =
+          '選択したファイルは削除または期限切れのため利用できません。ファイルを選び直してください'
       } else {
         error = formatFailureReason(failure)
       }
