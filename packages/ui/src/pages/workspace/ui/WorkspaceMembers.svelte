@@ -1,0 +1,170 @@
+<script lang="ts">
+  import Archive from '@lucide/svelte/icons/archive'
+  import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
+  import Pencil from '@lucide/svelte/icons/pencil'
+  import Plus from '@lucide/svelte/icons/plus'
+  import X from '@lucide/svelte/icons/x'
+  import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
+  import { cn } from '#shared/lib/utils.js'
+  import { Button, buttonVariants } from '#shared/ui/button/index.js'
+  import * as Drawer from '#shared/ui/drawer/index.js'
+  import * as Item from '#shared/ui/item/index.js'
+  import { singleMemberReplacementNeeded } from '../model/member-selection.js'
+  import type { AgentSummary, WorkspaceMemberView, WorkspaceView } from '@kodama/agents/protocol'
+  import type { Snippet } from 'svelte'
+
+  let {
+    workspace,
+    agents,
+    mainAgentId,
+    saving,
+    close,
+    onedit,
+    onarchive,
+    onadd,
+    onremove,
+  }: {
+    workspace: WorkspaceView
+    agents: readonly AgentSummary[]
+    mainAgentId?: string
+    saving: boolean
+    close?: Snippet
+    onedit: () => void
+    onarchive: () => void
+    onadd: (agentId: string) => void
+    onremove: (agentId: string) => void
+  } = $props()
+
+  const archived = $derived(workspace.status === 'archived')
+  const replace = $derived(singleMemberReplacementNeeded(workspace.members, agents))
+  const candidates = $derived(
+    agents.filter(
+      (agent) =>
+        agent.kind === 'working' &&
+        agent.status === 'active' &&
+        isListed(agent) &&
+        !workspace.members.some((member) => member.agentId === agent.agentId),
+    ),
+  )
+  const action = 'rounded-full text-muted-foreground hover:text-foreground'
+  const heading = 'flex-1 text-xs font-normal text-muted-foreground'
+</script>
+
+{#snippet memberRow(member: WorkspaceMemberView, joined: boolean)}
+  {const look = $derived(
+    agentIdentity(
+      member.agentId,
+      { kind: 'working', main: member.agentId === mainAgentId },
+      member.avatar,
+    ),
+  )}
+  <Item.Root size="sm" class="gap-3 py-2 ps-3 pe-1">
+    <AgentAvatar {...look} size={36} badge={false} />
+    <Item.Content>
+      <Item.Title class="text-base">
+        {#if joined}
+          <span class="truncate">{member.displayName}</span>
+        {:else}
+          <button
+            type="button"
+            class="truncate text-start"
+            disabled={saving}
+            aria-label={
+              replace ? `${member.displayName} に置き換える` : `${member.displayName} を追加`
+            }
+            onclick={() => onadd(member.agentId)}
+          >
+            {member.displayName}
+          </button>
+        {/if}
+      </Item.Title>
+      {#if joined && member.status !== 'active'}
+        <Item.Description>
+          {member.status === 'paused' ? '一時停止中' : '利用不可'}
+        </Item.Description>
+      {/if}
+    </Item.Content>
+    {#if !joined}
+      <span class={buttonVariants({ variant: 'ghost', size: 'icon-sm', class: action })}>
+        <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
+      </span>
+    {:else if !archived && workspace.members.length > 1}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class={action}
+        aria-label={`${member.displayName} を外す`}
+        disabled={saving}
+        onclick={() => onremove(member.agentId)}
+      >
+        <X class="size-4" aria-hidden="true" strokeWidth={1.75} />
+      </Button>
+    {/if}
+  </Item.Root>
+{/snippet}
+
+<aside
+  aria-label="メンバーと詳細"
+  class={cn(
+    'flex min-h-0 flex-col gap-5 bg-background p-3',
+    !close && 'hidden w-panel shrink-0 overflow-y-auto border-s xl:flex',
+  )}
+>
+  <Drawer.Header class="gap-2 p-0">
+    <div class="flex items-center gap-0.5 ps-3 pe-1">
+      <h2 class={heading}>ワークスペース</h2>
+      {#if !archived}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class={action}
+          aria-label="ワークスペースを編集"
+          onclick={onedit}
+        >
+          <Pencil class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+        </Button>
+      {/if}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class={action}
+        aria-label={archived ? 'ワークスペースを復元' : 'ワークスペースをアーカイブ'}
+        disabled={saving}
+        onclick={onarchive}
+      >
+        {#if archived}
+          <ArchiveRestore class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+        {:else}
+          <Archive class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+        {/if}
+      </Button>
+      {@render close?.()}
+    </div>
+    {#if workspace.instructions.trim()}
+      <p class="px-3 text-sm/6 wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+        {workspace.instructions}
+      </p>
+    {/if}
+    {#if archived}
+      <p class="px-3 text-sm text-muted-foreground">アーカイブ済みです。履歴は読めます。</p>
+    {/if}
+  </Drawer.Header>
+  <section class="flex flex-col gap-1">
+    <h2 class={cn(heading, 'px-3')}>メンバー</h2>
+    <Item.Group>
+      {#each workspace.members as member (member.agentId)}
+        {@render memberRow(member, true)}
+      {/each}
+    </Item.Group>
+  </section>
+  {#if !archived && candidates.length > 0}
+    <section class="flex flex-col gap-1">
+      <h2 class={cn(heading, 'px-3')}>{replace ? '置き換え' : '追加'}</h2>
+      <Item.Group>
+        {#each candidates as agent (agent.agentId)}
+          {@render memberRow(agent, false)}
+        {/each}
+      </Item.Group>
+    </section>
+  {/if}
+</aside>
