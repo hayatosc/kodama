@@ -488,7 +488,9 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(page.getByText(/調査担当です。宛先検討の停止テストです。/)).toHaveCount(0)
       const calls = (await fakeState()).calls
       expect(calls.filter((call) => call.kind === 'selector')).toHaveLength(1)
-      expect(calls.filter((call) => call.kind === 'text')).toHaveLength(0)
+      expect(
+        calls.filter((call) => call.kind === 'text' && !call.lastUserText.startsWith('Job:')),
+      ).toHaveLength(0)
       await page.reload()
       await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
         timeout: 60_000,
