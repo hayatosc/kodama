@@ -236,6 +236,8 @@ export interface WorkspaceExtractionMember {
 export interface WorkspaceExtractionContext {
   workspaceId: string
   status: WorkspaceState['status']
+  /** Whether an active member allows automatic extraction, so that anything could be saved. */
+  extracts: boolean
   name: string
   instructions: string
   sharedSpaces: string[]

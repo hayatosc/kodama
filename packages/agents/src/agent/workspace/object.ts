@@ -286,6 +286,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       return
     }
     try {
+      // Nothing could be saved, so the entries stay unread until a member allows extraction.
+      if (!(await this.workspaceExtractionContext()).extracts) return
       const checkpoint = await sourceExtractionCheckpoint(
         memoryDb(this.env.MEMORY_DB),
         'workspace',
@@ -921,6 +923,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     return {
       workspaceId: state.workspaceId,
       status: state.status,
+      extracts: state.memberIds.some(
+        (agentId) =>
+          agents.get(agentId)?.status === 'active' && settings.get(agentId)?.extract === true,
+      ),
       name: state.name,
       instructions: state.instructions,
       sharedSpaces,

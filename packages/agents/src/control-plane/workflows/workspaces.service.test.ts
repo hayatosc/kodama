@@ -3561,6 +3561,54 @@ describe('workspace memory curation', () => {
     }
   })
 
+  it('keeps room messages from the curator until a member allows extraction', async () => {
+    const member = await newAgentId()
+    await updateSettings(member, { memoryPolicy: { remember: true, extract: false } })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'curation-off-create',
+      name: 'No Extraction Room',
+      memberIds: [member],
+    })
+    const extraction = `Job: extract, from workspace ${workspace.workspaceId}`
+    let starts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
+      if (body.includes(extraction)) starts += 1
+      return textResponse('Extracted.')
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'curation-off-send',
+        content: 'Always answer in Japanese.',
+        mentions: [member],
+      })
+      await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+      await flushExtraction(workspace.workspaceId)
+      const queued = await env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: workspace.workspaceId,
+        afterEntry: 0,
+        throughEntry: sent.message.seq,
+      })
+      await flushExtraction(workspace.workspaceId)
+      await expect
+        .poll(
+          async () =>
+            (await env.AGENTS.getByName(MEMORY_AGENT_NAME).jobStatus(queued.jobId))?.status,
+          { timeout: 10_000 },
+        )
+        .toBe('settled')
+      expect(starts).toBe(0)
+      await updateSettings(member, { memoryPolicy: { remember: true, extract: true } })
+      await flushExtraction(workspace.workspaceId)
+      await expect.poll(() => starts, { timeout: 10_000 }).toBeGreaterThan(0)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
   it('leaves the entries of an archived room for after it is restored', async () => {
     const member = await newAgentId()
     const workspace = await exports.default.createWorkspace({

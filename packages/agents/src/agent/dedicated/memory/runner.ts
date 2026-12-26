@@ -233,7 +233,8 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   } satisfies FailedJobAudit)
 }
 
-// An archived room keeps its checkpoint, so its entries are read after it is restored. A job that
+// An archived room, or one where no member allows extraction, keeps its checkpoint, so its entries
+// are read once that changes. A job that
 // starts behind the checkpoint overlaps an earlier job; only its remaining range is continued.
 async function skipsWorkspaceExtract(
   ctx: MemoryAgentContext,
@@ -241,7 +242,7 @@ async function skipsWorkspaceExtract(
   workspace: WorkspaceExtractionContext | undefined,
 ): Promise<boolean> {
   if (!isWorkspaceExtract(job) || workspace === undefined) return false
-  if (workspace.status !== 'active') return true
+  if (workspace.status !== 'active' || !workspace.extracts) return true
   return (await sourceExtractionCheckpointForContinuation(ctx, job)) > job.afterEntry
 }
 
