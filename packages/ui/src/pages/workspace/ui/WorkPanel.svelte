@@ -46,6 +46,10 @@
     ondetailback?: () => void
     startRequest?: string | undefined
   } = $props()
+  const fieldId = $props.id()
+  const followHintId = `${fieldId}-follow-hint`
+  const titleHintId = `${fieldId}-title-hint`
+  const contextHintId = `${fieldId}-context-hint`
 
   const statusLabels: Record<WorkStatus, string> = {
     queued: '待機中',
@@ -573,13 +577,15 @@
             aria-label="追加の指示"
             placeholder="追加の指示や方針変更"
             aria-invalid={followTooLong}
+            aria-describedby={followHintId}
           />
-          <p class="text-xs text-muted-foreground">4000文字まで</p>
-          {#if followTooLong}
-            <p class="text-xs text-destructive" role="alert">
-              追加の指示は4000文字以内で入力してください
-            </p>
-          {/if}
+          <p
+            id={followHintId}
+            class={followTooLong ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
+            role={followTooLong ? 'alert' : undefined}
+          >
+            {followTooLong ? '追加の指示は4000文字以内で入力してください' : '4000文字まで'}
+          </p>
           <div class="flex gap-2">
             <Button
               size="sm"
@@ -772,13 +778,15 @@
             bind:value={startTitle}
             aria-label="作業タイトル"
             aria-invalid={titleTooLong}
+            aria-describedby={titleHintId}
           />
-          <span class="text-xs text-muted-foreground">200文字まで</span>
-          {#if titleTooLong}
-            <span class="text-xs text-destructive" role="alert">
-              タイトルは200文字以内で入力してください
-            </span>
-          {/if}
+          <span
+            id={titleHintId}
+            class={titleTooLong ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
+            role={titleTooLong ? 'alert' : undefined}
+          >
+            {titleTooLong ? 'タイトルは200文字以内で入力してください' : '200文字まで'}
+          </span>
         </label>
         <label class="flex flex-col gap-1 text-xs">
           文脈（任意）<Textarea
@@ -786,13 +794,15 @@
             rows={3}
             aria-label="作業の文脈"
             aria-invalid={contextTooLong}
+            aria-describedby={contextHintId}
           />
-          <span class="text-xs text-muted-foreground">4000文字まで</span>
-          {#if contextTooLong}
-            <span class="text-xs text-destructive" role="alert">
-              文脈は4000文字以内で入力してください
-            </span>
-          {/if}
+          <span
+            id={contextHintId}
+            class={contextTooLong ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
+            role={contextTooLong ? 'alert' : undefined}
+          >
+            {contextTooLong ? '文脈は4000文字以内で入力してください' : '4000文字まで'}
+          </span>
         </label>
         <label class="flex items-center gap-2 text-xs">
           <input type="checkbox" bind:checked={startFilterTools} />
