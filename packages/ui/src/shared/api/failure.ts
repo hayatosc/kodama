@@ -15,6 +15,8 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   internal_error: 'サーバー側でエラーが発生しました。時間をおいてやり直してください。',
   attachment_unavailable: '添付ファイルの保存期限が切れたか、削除されています。',
   not_found: '対象が見つかりません。',
+  workspace_members_changed:
+    '別の画面でメンバーが変更されました。最新のメンバーを確認してやり直してください。',
   conflict: '別の更新と競合しました。確認してやり直してください。',
   offline: 'ネットワークに接続できませんでした。接続を確認してやり直してください。',
   workspace_no_available_members:
@@ -22,6 +24,8 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   workspace_member_selection_required: '返信するメンバーを選んでください。',
   workspace_member_unavailable:
     'このメンバーは Workspace に参加していないため送信できません。宛先を確認してください。',
+  workspace_member_mentioned_only:
+    'このメンバーは「指名時のみ」に設定されています。メッセージで指名して送り直してください。',
   agent_unavailable:
     'このエージェントは現在返信できない状態です。メンバーの状態を確認してください。',
 }
