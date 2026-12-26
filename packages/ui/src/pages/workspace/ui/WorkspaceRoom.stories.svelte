@@ -547,7 +547,8 @@
     await expect(screen.getByText('このルーム')).toBeVisible()
     await expect(screen.getByText('共有: global')).toBeVisible()
     await expect(screen.getByText('この比較では企業向け専用製品を除外する。')).toBeVisible()
-    expect(screen.getAllByText(/発言 #1/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/オペレーターの発言/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/#\d/)).toBeNull()
     await expect(screen.getByText('出典・research とのDM')).toBeVisible()
     const dmCard = screen.getByText('レポートは箇条書きで簡潔に書く。').parentElement
     if (dmCard === null) throw new Error('Missing DM memory card')

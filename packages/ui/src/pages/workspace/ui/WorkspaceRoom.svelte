@@ -169,9 +169,6 @@
       const owner = memberMap.get(memory.source.id)?.displayName ?? '元メンバー'
       return `出典・${owner} とのDM`
     }
-    const entries = memory.source.entries
-      ? `・発言 #${memory.source.entries.from}${memory.source.entries.to === memory.source.entries.from ? '' : `–#${memory.source.entries.to}`}`
-      : ''
     const actor =
       memory.source.actorKind === 'operator'
         ? 'オペレーター'
@@ -183,7 +180,7 @@
       memory.source.mentions && memory.source.mentions.length > 0
         ? `・宛先 ${memory.source.mentions.map((id) => memberMap.get(id)?.displayName ?? '元メンバー').join(', ')}`
         : ''
-    return `出典${via}${entries}${mentions}`
+    return `出典${via}${mentions}`
   }
 
   function moveTargetPreview(memory: WorkspaceMemoryView): string {
@@ -1615,6 +1612,7 @@
           {#if editingMemory === memory.memoryId}
             <Textarea
               aria-label="メモリの内容"
+              maxlength={2000}
               value={editMemoryContent}
               oninput={(event) => (editMemoryContent = event.currentTarget.value)}
             />

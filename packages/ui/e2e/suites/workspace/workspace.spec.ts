@@ -683,7 +683,7 @@ test.describe.serial('Workspace acceptance', () => {
       .toBe(true)
     const dialog = page.getByRole('dialog', { name: 'Workspace のメモリ' })
     await expect(dialog).toBeVisible()
-    await expect(dialog.getByText(/発言 #/)).toBeVisible()
+    await expect(dialog.getByText(/オペレーターの発言/)).toBeVisible()
     await dialog.getByRole('button', { name: '出典を開く' }).click()
     await expect(dialog.getByText(/「この比較では企業向け専用製品/)).toBeVisible({
       timeout: 30_000,
