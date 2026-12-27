@@ -280,6 +280,7 @@
       Date.now(),
     )
   let longLive = $state.raw(emptyLive())
+  let longAgent = $state<string>(ids.kodama)
   let transcript = $state<Transcript>()
 </script>
 
@@ -726,6 +727,37 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
   <div role="region" aria-label="会話履歴" tabindex="0" class="h-96 w-160 overflow-y-auto">
     <Transcript live={longLive} {agents} agentId={ids.kodama} />
+  </div>
+</Story>
+
+<Story
+  name="Another long history starts from its latest messages"
+  asChild
+  beforeEach={() => {
+    longLive = emptyLive()
+    longAgent = ids.kodama
+  }}
+  play={async ({ canvas, canvasElement }) => {
+    const count = () => canvasElement.querySelectorAll('[data-role="user"]').length
+    const whole = longHistory()
+    longLive = { ...whole, items: whole.items.slice(-40) }
+    await tick()
+    const opening = count()
+    longLive = whole
+    await tick()
+    expect(count()).toBe(opening)
+    canvas.getByRole('button', { name: 'すべて描画' }).click()
+    expect(count()).toBe(TURNS)
+    longAgent = ids.research
+    longLive = longHistory()
+    await tick()
+    expect(count()).toBe(opening)
+  }}
+>
+  <button type="button" onclick={() => transcript?.renderAll()}>すべて描画</button>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
+  <div role="region" aria-label="会話履歴" tabindex="0" class="h-96 w-160 overflow-y-auto">
+    <Transcript bind:this={transcript} live={longLive} {agents} agentId={longAgent} />
   </div>
 </Story>
 

@@ -217,16 +217,14 @@
     withoutSupersededAttempts(items.filter((item) => !approvalRows.hidden.has(item.key))),
   )
   const excess = $derived(Math.max(0, shown.length - FIRST_ITEMS))
-  const prepended = $derived(earlier?.live.items.length ?? 0)
+  const backlogOf = (count: number) => ({ count, agentId, first: shown[count]?.key })
   const backlog = reconciled(
-    () => (live.loaded ? { excess, prepended } : undefined),
-    (next, kept: { count: number; prepended: number } | undefined) => ({
-      count: Math.min(
-        kept ? kept.count + Math.max(0, next.prepended - kept.prepended) : Infinity,
-        next.excess,
-      ),
-      prepended: next.prepended,
-    }),
+    () => (live.loaded ? { shown, excess } : undefined),
+    (next, kept: ReturnType<typeof backlogOf> | undefined) => {
+      const start =
+        kept?.agentId === agentId ? next.shown.findIndex((item) => item.key === kept.first) : -1
+      return backlogOf(start < 0 ? next.excess : Math.min(start, next.excess))
+    },
   )
   const older = $derived(Math.min(backlog.current?.count ?? Infinity, excess))
   const entries = $derived(foldToolRuns(shown.slice(older), isQuiet))
@@ -264,7 +262,7 @@
 
   function renderOlder(count: number): void {
     holdPosition(() => {
-      backlog.current = { count: Math.max(0, older - count), prepended }
+      backlog.current = backlogOf(Math.max(0, older - count))
     })
   }
 
