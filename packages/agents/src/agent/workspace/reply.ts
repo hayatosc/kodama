@@ -15,6 +15,7 @@ import { createAgentModels } from '../../control-plane/models.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
 import { openaiBaseUrl, type AgentEnv } from '../../env.ts'
+import { deadline } from '../../lib/deadline.ts'
 import { errorText } from '../../lib/errors.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
@@ -283,7 +284,11 @@ async function executeShortReplyTool(
     const records = (
       await searchMemory(memoryDb(deps.env.MEMORY_DB), {
         query,
-        scopes: readableScopes(agentId, current.sharedSpaces, workspaceId),
+        scopes: readableScopes(
+          agentId,
+          settings.sharedSpaces.filter((space) => current.sharedSpaces.includes(space)),
+          workspaceId,
+        ),
         forAgent: agentId,
         now: Date.now(),
         limit: 20,
@@ -344,10 +349,6 @@ function replyModels(
   )
 }
 
-function modelSignal(signal: AbortSignal): AbortSignal {
-  return AbortSignal.any([signal, AbortSignal.timeout(MODEL_TIMEOUT_MS)])
-}
-
 async function completeReply(
   models: Models,
   model: Model<Api>,
@@ -356,7 +357,8 @@ async function completeReply(
   storageFailed: Promise<never>,
   onDelta?: (delta: string) => Promise<void> | void,
 ): Promise<AssistantMessage> {
-  const stream = models.streamSimple(model, context, { signal: modelSignal(signal) })
+  using budget = deadline(MODEL_TIMEOUT_MS, signal)
+  const stream = models.streamSimple(model, context, { signal: budget.signal })
   const consume = async (): Promise<AssistantMessage> => {
     for await (const event of stream) {
       if (event.type === 'error') break
@@ -366,7 +368,7 @@ async function completeReply(
     }
     return stream.result()
   }
-  return Promise.race([consume(), storageFailed])
+  return await Promise.race([consume(), storageFailed])
 }
 
 export async function runWorkspaceReply(

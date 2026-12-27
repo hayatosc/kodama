@@ -484,6 +484,59 @@ describe('workspace short replies', () => {
     expect(bodies[0]).toContain('SHARED_SECRET: keep citations brief.')
   })
 
+  it('only uses newly granted shared memory from the next turn', async () => {
+    const member = await newAgentId()
+    await updateSettings(member, { sharedSpaces: [] })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'grant-create',
+      name: 'Grant Room',
+      memberIds: [member],
+    })
+    const now = Date.now()
+    await applyOperation(
+      memory,
+      { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope('shared:global'),
+          kind: 'fact',
+          content: 'Larchwood uses compact headings.',
+          origin: 'remember',
+          sourceAgentId: member,
+          sourceEntries: { from: 1, to: 1 },
+          observedAt: now,
+        },
+      },
+    )
+    const outputs: string[] = []
+    let granted = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      const results = toolOutputs(body)
+      if (results.length > 0) {
+        outputs.push(results.join('\n'))
+        return textResponse('Finished looking up the style.')
+      }
+      if (!granted) {
+        await updateSettings(member, { sharedSpaces: ['global'] })
+        granted = true
+      }
+      return toolCallResponse({ name: 'memory_search', arguments: { query: 'Larchwood' } })
+    })
+    for (const requestId of ['grant-first', 'grant-second']) {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId,
+        content: 'Check the project style.',
+        mentions: [member],
+      })
+      await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+    }
+    expect(outputs[0]).toBe('No matching memory.')
+    expect(outputs[1]).toContain('Larchwood uses compact headings.')
+  })
+
   it('allows only memory_search and skill_read lookups and deduplicates replayed sends', async () => {
     const member = await newAgentId()
     await seedInstruction(member, 'The launch codename is heron.')
@@ -689,6 +742,7 @@ describe('workspace short replies', () => {
     const agentId = await newAgentId()
     const entered = Promise.withResolvers<AbortSignal>()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (isMemoryAgentRequest(requestBody(init))) return textResponse('')
       const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
       if (!signal) throw new Error('Missing provider signal')
       entered.resolve(signal)
@@ -931,7 +985,8 @@ describe('workspace short replies', () => {
     expect(bodies[1]).toContain('Second question')
   })
 
-  it('keeps the trigger message in an optional reply after a very long primary answer', async () => {
+  const triggers = ['Trigger question that must stay visible.', `Yes${'!'.repeat(30)}`]
+  it.each(triggers)('keeps the primary excerpt for a routed %s', async (question) => {
     const first = await newAgentId()
     const second = await newAgentId()
     const bodies: string[] = []
@@ -946,7 +1001,7 @@ describe('workspace short replies', () => {
       return textResponse('Optional answer')
     })
     const workspace = await exports.default.createWorkspace({
-      requestId: 'trigger-retain-create',
+      requestId: uuidv7(),
       name: 'Trigger Retain Room',
       memberIds: [first, second],
     })
@@ -970,20 +1025,20 @@ describe('workspace short replies', () => {
     )
     const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: 'trigger-retain-send',
-      content: 'Trigger question that must stay visible.',
+      content: question,
     })
     expect(sent.routing).toBe(true)
     await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
     const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
     expect(timeline.turns.every((turn) => turn.state === 'completed')).toBe(true)
-    expect(bodies[2]).toContain('Trigger question that must stay visible.')
+    expect(bodies[2]).toContain(question)
     expect(bodies[2]).toContain('Primary answer excerpt')
     expect(bodies[2]).toContain('PRIMARY_ANSWER_START')
     expect(bodies[2]).not.toContain('x'.repeat(5_000))
     expect(bodies[2]).not.toContain('OLDER_MESSAGE_SHOULD_NOT_APPEAR')
   })
 
-  it('keeps a bounded primary excerpt for an optional reply to a long ordinary question', async () => {
+  it('shows both ends of a long question to the selector and a bounded primary excerpt to the contributor', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
     await updateSettings(second, { systemPrompt: 'OPTIONAL_AGENT_MARKER' })
@@ -1032,6 +1087,9 @@ describe('workspace short replies', () => {
     expect(bodies).toHaveLength(3)
     expect(bodies[1]).toContain('LONG_QUESTION_START')
     expect(bodies[2]).toContain('OPTIONAL_AGENT_MARKER')
+    expect(bodies[0]).toContain('LONG_QUESTION_START')
+    expect(bodies[0]).toContain('LONG_QUESTION_END')
+    expect(bodies[0]).not.toContain('q'.repeat(4_000))
     expect(bodies[2]).toContain('LONG_QUESTION_START')
     expect(bodies[2]).toContain('LONG_QUESTION_END')
     expect(bodies[2]).toContain('Primary answer excerpt')
