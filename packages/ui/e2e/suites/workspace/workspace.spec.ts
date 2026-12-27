@@ -510,7 +510,11 @@ test.describe.serial('Workspace acceptance', () => {
           async () => (await fakeState()).calls.filter((call) => call.kind === 'selector').length,
         )
         .toBe(1)
+      const stopped = page.waitForResponse((response) =>
+        new URL(response.url()).pathname.endsWith('/stopWorkspace'),
+      )
       await page.getByRole('button', { name: '返信を停止', exact: true }).click()
+      expect((await stopped).ok()).toBe(true)
       await expect(page.getByText('宛先を検討中…')).toHaveCount(0, { timeout: 60_000 })
       await fakeControl({ hold: false })
       await waitIdle(page)
