@@ -218,6 +218,19 @@ export function webFailure(error: unknown, signal?: AbortSignal): string {
   return error instanceof Error && errors.has(error.message) ? error.message : 'web_failed'
 }
 
+export interface WebConversation {
+  root: string
+  model: (context: Context) => Promise<{ provider: string; modelId: string } | undefined>
+}
+
+export function directConversation(harness: Harness): WebConversation {
+  return {
+    root: String(ROOT_CONVERSATION_ID),
+    model: async (context) =>
+      (await harness.snapshot(AgentDoc, ROOT_CONVERSATION_ID, context))?.model,
+  }
+}
+
 async function subscriptionBlocksSearch(
   credentials: CredentialStore,
   provider: string,
@@ -232,7 +245,7 @@ async function subscriptionBlocksSearch(
 export async function executeWeb(
   local: LocalDb,
   webState: WebState,
-  harness: Harness,
+  conversation: WebConversation,
   settings: () => Promise<AgentSettings | undefined>,
   scoped: (observe: ObserveCredential) => CredentialStore,
   serial: <T>(operation: () => Promise<T>) => Promise<T>,
@@ -268,7 +281,7 @@ export async function executeWeb(
       throw new Error('invalid_max_chars')
     const applied = await settings()
     requireWebEnabled(applied, tool, refusal())
-    const state = await harness.snapshot(AgentDoc, ROOT_CONVERSATION_ID, context)
+    const selected = await conversation.model(context)
     const credentials = scoped((selection) => {
       if (route) {
         credentialKind = selection.kind
@@ -281,9 +294,7 @@ export async function executeWeb(
       }
     })
     const models = createAgentModels(credentials)
-    let model = state?.model
-      ? models.getModel(state.model.provider, state.model.modelId)
-      : undefined
+    let model = selected && models.getModel(selected.provider, selected.modelId)
     if (!model) throw new Error('web_failed')
     const searchMode =
       tool === 'web_search' &&
@@ -339,7 +350,6 @@ export async function executeWeb(
         attemptSignal?.throwIfAborted()
         if (attemptSignal) checkSearchAttemptRate(webState, Date.now())
         if (!admitted) {
-          const root = String(ROOT_CONVERSATION_ID)
           const currentSettings = await settings()
           signal.throwIfAborted()
           attemptSignal?.throwIfAborted()
@@ -348,7 +358,7 @@ export async function executeWeb(
             throw new Error('query_contains_url')
           const now = Date.now()
           checkAdmissionRate(webState, tool, now)
-          admitWeb(local, { root, tool, argument: normalized })
+          admitWeb(local, { root: conversation.root, tool, argument: normalized })
           recordAdmission(webState, tool, now)
           admitted = true
         }
@@ -363,7 +373,7 @@ export async function executeWeb(
         await admit()
       })
       const output = externalEnvelope(tool, normalized, result)
-      grantUrls(local, String(ROOT_CONVERSATION_ID), 'page', result.links)
+      grantUrls(local, conversation.root, 'page', result.links)
       return output
     }
     const auth = route ? await models.getAuth(model, { signal }) : undefined
@@ -409,7 +419,7 @@ export async function executeWeb(
       api: result.api,
       fetchedAt: result.fetchedAt,
     })
-    grantUrls(local, String(ROOT_CONVERSATION_ID), 'search', [
+    grantUrls(local, conversation.root, 'search', [
       ...result.result.sources.map((source) => source.url),
       ...homepages,
     ])

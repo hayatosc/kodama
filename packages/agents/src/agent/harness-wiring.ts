@@ -26,7 +26,7 @@ import type { createCodeExecutor } from '../tools/code/execute.ts'
 import type { ContactAgent } from '../tools/contact.ts'
 import { assertOpens } from '../tools/created-file.ts'
 import { createOfficeReader } from '../tools/office/read.ts'
-import { executeWeb, type createWebState } from '../tools/web/execute.ts'
+import { directConversation, executeWeb, type createWebState } from '../tools/web/execute.ts'
 import {
   deleteArtifact,
   downloadArtifact,
@@ -231,7 +231,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       executeWeb(
         await deps.local(),
         deps.web,
-        await deps.harness(),
+        directConversation(await deps.harness()),
         deps.toolSettings,
         deps.scopedCredentials,
         deps.serial,

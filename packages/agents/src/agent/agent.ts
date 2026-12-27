@@ -12,7 +12,8 @@ import {
   uploadArtifact,
 } from './artifacts.service.ts'
 import type { ArtifactUpload } from '../contracts.ts'
-import { createWebState } from '../tools/web/execute.ts'
+import { createPdfReader } from '../tools/pdf/read.ts'
+import { createWebState, executeWeb } from '../tools/web/execute.ts'
 import { reconcileOwnerUrls, submitOwnerInput } from './owner-urls.service.ts'
 import type { MemoryJob } from '../memory/jobs.ts'
 import { applyOperation } from '../memory/store/records.service.ts'
@@ -25,7 +26,7 @@ import { settledWithin } from '../lib/deadline.ts'
 import { DurableObject } from 'cloudflare:workers'
 import { LOGIN_OBJECT_PREFIX, LoginHost } from '../credentials/login-session.ts'
 import type { StartInput } from '../credentials/login-session.ts'
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/context'
 import { createRegistry, defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import {
   createMcpCall,
@@ -58,6 +59,7 @@ import {
   readConfig,
 } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
+import { findProviderSearchModel } from '../control-plane/search-model.repository.ts'
 import type { AgentRow } from '../control-plane/db.ts'
 import { CALLING_STATUSES } from '../control-plane/lifecycle-rules.ts'
 import type { HeldStatus } from '../control-plane/lifecycle-rules.ts'
@@ -1479,6 +1481,23 @@ export class Agent extends DurableObject<AgentEnv> {
           local: () => this.#local,
           credentials: this.#credentials,
           refusal: this.#refusal,
+          searchWeb: async ({ query, conversation, settings, signal }) =>
+            executeWeb(
+              await this.#local,
+              this.#web,
+              conversation,
+              async () => toolSettings(this.ctx.storage) ?? settings,
+              this.#credentials.scoped,
+              (operation) => this.#serial(operation),
+              this.#refusal,
+              createPdfReader(this.env.CODE_LOADER, this.#agentId()),
+              'web_search',
+              query,
+              withAbortSignal(signal, BACKGROUND_CONTEXT),
+              undefined,
+              { agentId: this.#agentId(), recordChat: this.#recordChat },
+              (provider) => findProviderSearchModel(managementDb(this.env.MANAGEMENT_DB), provider),
+            ),
         },
         request,
         controller.signal,

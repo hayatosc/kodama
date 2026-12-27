@@ -36,6 +36,7 @@ import { searchRoute } from './search.ts'
 import {
   checkAdmissionRate,
   createWebState,
+  directConversation,
   executeWeb,
   finishSearchAttempt,
   recordAdmission,
@@ -119,7 +120,7 @@ it.each([
       const operation = executeWeb(
         local,
         webState,
-        harness,
+        directConversation(harness),
         settings,
         () => credentials,
         serialQueue(),
@@ -711,7 +712,7 @@ it('preserves admission capacity when keyless attempts are rate limited or a que
       executeWeb(
         local,
         webState,
-        harness,
+        directConversation(harness),
         async () => ({ ...defaultAgentSettings(env), webSearchRoute: 'keyless' }),
         () => credentials,
         serial,
@@ -799,7 +800,7 @@ it('runs three fetches and a search in one batch with at most three concurrent r
       executeWeb(
         local,
         web,
-        harness,
+        directConversation(harness),
         async () => ({ ...defaultAgentSettings(env), webSearchRoute: 'keyless' }),
         () => credentials,
         serial,
@@ -910,7 +911,7 @@ it('includes scoped auth in cancellation and makes no request after deadline', a
     const result = await executeWeb(
       local,
       webState,
-      harness,
+      directConversation(harness),
       async () => settings,
       (observe) => ({
         ...store,
@@ -1056,7 +1057,7 @@ it('searches without the provider when its sign-in cannot search, and offers no 
       await executeWeb(
         local,
         createWebState(),
-        harness,
+        directConversation(harness),
         async () => settings,
         scoped,
         serialQueue(),
@@ -1114,7 +1115,7 @@ it('searches the web and X through Grok when signed in with a subscription', asy
       await executeWeb(
         local,
         createWebState(),
-        harness,
+        directConversation(harness),
         async () => defaultAgentSettings(env),
         scoped,
         serialQueue(),

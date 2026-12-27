@@ -299,7 +299,7 @@ describe('workspace short replies', () => {
     })
   })
 
-  it('allows only memory_search and skill_read lookups and deduplicates replayed sends', async () => {
+  it('offers only lookups and deduplicates replayed sends', async () => {
     const member = await newAgentId()
     await seedInstruction(member, 'The launch codename is heron.')
     await seedSkill(member)
@@ -346,6 +346,89 @@ describe('workspace short replies', () => {
     )
     expect(usage).toHaveLength(3)
   })
+
+  it('searches the web and answers from what it found once its lookups run out', async () => {
+    const member = await newAgentId()
+    const source = 'https://source.example.org/launch'
+    const bodies: string[] = []
+    let searches = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (body.includes('"type":"web_search"')) {
+        searches += 1
+        const event = {
+          type: 'response.completed',
+          response: {
+            status: 'completed',
+            output: [
+              {
+                type: 'web_search_call',
+                status: 'completed',
+                action: { type: 'search', sources: [{ url: source }] },
+              },
+              {
+                type: 'message',
+                content: [{ type: 'output_text', text: 'It launches on Friday.' }],
+              },
+            ],
+          },
+        }
+        return new Response(`data: ${JSON.stringify(event)}\n\n`, {
+          headers: { 'content-type': 'text/event-stream' },
+        })
+      }
+      bodies.push(body)
+      if (bodies.length < 5)
+        return toolCallResponse({ name: 'web_search', arguments: { query: 'launch date' } })
+      return textResponse('Friday')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'search-create',
+      name: 'Search Room',
+      memberIds: [member],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'search-send',
+      content: 'When does it launch?',
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect(searches).toBe(4)
+    expect(bodies).toHaveLength(5)
+    expect(bodies[0]).not.toContain('cannot search the web')
+    expect(bodies[0]).not.toContain('"name":"web_fetch"')
+    expect(toolOutputs(bodies[1] ?? '').join('\n')).toContain(source)
+    expect(bodies[3]).not.toContain('No more tool calls are available')
+    expect(bodies[4]).toContain('No more tool calls are available')
+  })
+
+  it.each(['deny', 'ask'] as const)(
+    'does not offer a web search whose policy is %s',
+    async (policy) => {
+      const member = await newAgentId()
+      await updateSettings(member, { toolPolicy: { web_search: policy } })
+      const bodies: string[] = []
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+        bodies.push(requestBody(init))
+        return textResponse('Ask me in the direct chat')
+      })
+      const workspace = await exports.default.createWorkspace({
+        requestId: `no-search-${policy}`,
+        name: 'Quiet Room',
+        memberIds: [member],
+      })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: `no-search-send-${policy}`,
+        content: 'When does it launch?',
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+      expect(bodies[0]).not.toContain('"name":"web_search"')
+      expect(bodies[0]).toContain('cannot search the web')
+    },
+  )
 
   it('isolates DM and other room transcripts and honors denied lookup tools', async () => {
     const member = await newAgentId()
