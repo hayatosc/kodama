@@ -2,7 +2,12 @@ import { extractionProgress } from '../../agent/local-db/memory.repository.ts'
 import { jobOperationContext, requireMemoryJob } from './context.ts'
 import type { MemoryJobDeps, RunningJob } from './context.ts'
 import type { MemoryJob } from '../jobs.ts'
-import { memoryDb } from '../store/db.ts'
+import type { workspaceEvidenceMeta } from '../../agent/local-db/workspace.repository.ts'
+import { memoryDb, parseScope } from '../store/db.ts'
+import type { MemoryRecord } from '../store/db.ts'
+import { isWorkspaceExtract, sourceWorkspaceId } from '../jobs.ts'
+import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
+import { findMemoryRecordById } from '../store/records.repository.ts'
 import { applyOperation } from '../store/records.service.ts'
 import type { Operation } from '../store/records.service.ts'
 import { writeShared } from '../shared.service.ts'
@@ -20,7 +25,9 @@ export async function extractionReadThrough(
 
 export async function executeSharedWrite(deps: MemoryJobDeps, callId: string, input: SharedWrite) {
   const running = await deps.runningJob()
-  if (running?.job.kind !== 'consolidate') throw new Error('shared_write needs a consolidate job')
+  if (running?.job.kind !== 'consolidate' || running.job.scope.startsWith('workspace:')) {
+    throw new Error('shared_write needs a consolidate job')
+  }
   return writeShared(
     memoryDb(deps.env.MEMORY_DB),
     await jobOperationContext(running, callId, deps.now?.() ?? Date.now()),
@@ -37,6 +44,38 @@ export async function skillJobContext(deps: MemoryJobDeps, callId = '') {
   return {
     agentId: running.job.scope.slice('agent:'.length),
     context: await jobOperationContext(running, callId, deps.now?.() ?? Date.now()),
+  }
+}
+
+// A member lesson learned in one room applies everywhere, so any room may correct it.
+// Records from the member's own conversations stay out of reach of room curation.
+function revisableFromWorkspace(old: MemoryRecord, workspaceId: string): boolean {
+  return (
+    old.sourceKind === 'workspace' &&
+    (old.sourceAgentId === workspaceId || old.scope.startsWith('agent:'))
+  )
+}
+
+function citeWorkspaceMessage(
+  op: Extract<Operation, { type: 'write' | 'supersede' | 'invalidate' }>,
+  message: NonNullable<ReturnType<typeof workspaceEvidenceMeta>>,
+): void {
+  const sourceMeta = JSON.stringify({
+    actorKind: message.actorKind,
+    actorAgentId: message.actorAgentId,
+    mentions: message.mentions,
+    everyone: message.everyone,
+    replyToMessageId: message.replyToMessageId,
+    seq: message.seq,
+    messageId: message.messageId,
+  })
+  if (op.type === 'invalidate') {
+    op.evidence.sourceMeta = sourceMeta
+    op.evidence.evidenceAt = message.createdAt
+  } else {
+    op.record.sourceMeta = sourceMeta
+    op.record.observedAt = message.createdAt
+    op.record.evidenceAt = message.createdAt
   }
 }
 
@@ -72,6 +111,82 @@ export async function executeJobOperation(
     )
   }
   const context = await jobOperationContext(running, callId, now)
+  if (isWorkspaceExtract(job)) {
+    if (op.type === 'write' || op.type === 'supersede' || op.type === 'invalidate') {
+      const db = memoryDb(deps.env.MEMORY_DB)
+      let scope: string
+      if (op.type === 'write') {
+        scope = op.record.scope
+      } else if (op.type === 'supersede') {
+        const old = await findMemoryRecordById(db, op.oldId)
+        if (old === undefined) throw new Error('Workspace curation supersede target is missing')
+        if (!revisableFromWorkspace(old, job.sourceWorkspaceId)) {
+          throw new Error(
+            'workspace_memory_scope_denied: supersede target belongs to another source',
+          )
+        }
+        scope = old.scope
+        op.record.scope = parseScope(old.scope)
+        op.record.sourceKind = 'workspace'
+        op.record.sourceAgentId = job.sourceWorkspaceId
+      } else {
+        const old = await findMemoryRecordById(db, op.id)
+        if (old === undefined) throw new Error('Workspace curation invalidate target is missing')
+        if (!revisableFromWorkspace(old, job.sourceWorkspaceId)) {
+          throw new Error(
+            'workspace_memory_scope_denied: invalidate target belongs to another source',
+          )
+        }
+        scope = old.scope
+        op.evidence.scope = parseScope(old.scope)
+        op.evidence.sourceKind = 'workspace'
+        op.evidence.sourceAgentId = job.sourceWorkspaceId
+      }
+      const range = op.type === 'invalidate' ? op.evidence.sourceEntries : op.record.sourceEntries
+      if (range === undefined) throw new Error('Workspace curation needs cited entries')
+      const through = await extractionReadThrough(deps, running)
+      if (range.from <= job.afterEntry || range.to > through || range.to < range.from) {
+        throw new Error('Workspace curation evidence is outside the read range')
+      }
+      const workspace = deps.env.AGENTS.getByName(workspaceObjectName(job.sourceWorkspaceId))
+      const evidence = await workspace.workspaceEvidenceMeta({
+        from: range.from,
+        to: range.to,
+      })
+      if (evidence === undefined) {
+        throw new Error(
+          `Cite exactly one operator message as sourceEntryFrom, not entries ${range.from}..${range.to}`,
+        )
+      }
+      const allowed = await workspace.workspaceCurationAllowed({
+        scope,
+        from: range.from,
+        to: range.to,
+      })
+      if (!allowed) throw new Error(`workspace_memory_scope_denied: ${scope}`)
+      citeWorkspaceMessage(op, evidence)
+    }
+    if (op.type === 'checkpoint') {
+      const { status } = await deps.env.AGENTS.getByName(
+        workspaceObjectName(job.sourceWorkspaceId),
+      ).workspaceExtractionContext()
+      if (status !== 'active')
+        throw new Error('The workspace is archived; leave its entries unread')
+    }
+    return applyOperation(memoryDb(deps.env.MEMORY_DB), context, op)
+  }
+  const askedIn = sourceWorkspaceId(job)
+  if (
+    job.kind === 'remember' &&
+    askedIn !== undefined &&
+    (op.type === 'write' || op.type === 'supersede' || op.type === 'invalidate')
+  ) {
+    const evidence = await deps.env.AGENTS.getByName(
+      workspaceObjectName(askedIn),
+    ).workspaceEvidenceMeta(job.sourceEntries)
+    if (evidence === undefined) throw new Error('The message that asked for this is gone')
+    citeWorkspaceMessage(op, evidence)
+  }
   if (job.kind === 'extract' || job.kind === 'remember')
     return deps.env.AGENTS.getByName(job.sourceAgentId).applyExtractionOperation(context, op, job)
   return applyOperation(memoryDb(deps.env.MEMORY_DB), context, op)

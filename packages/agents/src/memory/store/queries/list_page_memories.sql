@@ -1,6 +1,9 @@
 SELECT id, revision, kind, content, source_entry_from AS firstEntry, source_entry_to AS lastEntry
 FROM memory_records AS mr
-WHERE scope = :scope AND source_agent_id = :agentId AND status = 'active'
+WHERE scope IN (SELECT CAST(value AS TEXT) FROM json_each(:scopesJson))
+  AND source_agent_id = :sourceId
+  AND source_kind = :sourceKind
+  AND status = 'active'
   AND source_entry_from <= :throughEntry AND source_entry_to > :afterEntry
   AND NOT EXISTS (
     SELECT 1 FROM memory_records AS required_target

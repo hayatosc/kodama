@@ -4,8 +4,9 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { applyOperation } from '../../memory/store/records.service.ts'
-import { memoryDb } from '../../memory/store/db.ts'
+import { memoryDb, parseScope } from '../../memory/store/db.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
+import { renderAlwaysLoaded } from '../../memory/working/always-loaded.service.ts'
 import {
   isMemoryAgentRequest,
   requestBody,
@@ -98,6 +99,13 @@ function deferredFetch() {
   return { response, entered }
 }
 
+/** The memory agent reads the workspace on its own, so its requests stay out of the way. */
+function mockReplies(answer: typeof fetch) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) =>
+    isMemoryAgentRequest(requestBody(init)) ? textResponse('') : answer(input, init),
+  )
+}
+
 describe('workspace short replies', () => {
   it('keeps a long trigger ahead of peer replies within the transcript budget', async () => {
     const first = await newAgentId()
@@ -108,6 +116,7 @@ describe('workspace short replies', () => {
     let firstAttempts = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
       bodies.push(body)
       if (body.includes('FIRST_AGENT_MARKER')) {
         firstAttempts += 1
@@ -159,7 +168,9 @@ describe('workspace short replies', () => {
     const bodies: string[] = []
     let call = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
       call += 1
       return textResponse(call === 1 ? 'Peer budget answer' : 'Answer')
     })
@@ -193,7 +204,7 @@ describe('workspace short replies', () => {
   it('tells a member the time where the owner is and what only the direct chat can do', async () => {
     const agentId = await newAgentId()
     const bodies: string[] = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    mockReplies(async (_input, init) => {
       bodies.push(requestBody(init))
       return textResponse('Answer')
     })
@@ -224,7 +235,7 @@ describe('workspace short replies', () => {
     const first = await newAgentId()
     const second = await newAgentId()
     const bodies: string[] = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    mockReplies(async (_input, init) => {
       bodies.push(requestBody(init))
       return textResponse('Answer')
     })
@@ -256,6 +267,8 @@ describe('workspace short replies', () => {
     await seedSkill(first)
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       return textResponse('Research answer')
     })
@@ -306,12 +319,295 @@ describe('workspace short replies', () => {
     })
   })
 
+  it('includes only the current workspace scope in prompt and memory search', async () => {
+    const member = await newAgentId()
+    const otherRoom = uuidv7()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'scope-create',
+      name: 'Scoped Room',
+      memberIds: [member],
+    })
+    const now = Date.now()
+    for (const [scope, content] of [
+      [parseScope(`workspace:${workspace.workspaceId}`), 'ROOM_DECISION: cite primary papers'],
+      [parseScope(`workspace:${otherRoom}`), 'ROOM_DECISION: exclude secondary sources'],
+      [parseScope(`workspace:${otherRoom}`), 'OTHER_ROOM_SECRET'],
+      [parseScope(`agent:${member}`), 'AGENT_PRIVATE_FACT'],
+    ] as const) {
+      await applyOperation(
+        memory,
+        { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+        {
+          type: 'write',
+          record: {
+            scope,
+            kind: 'instruction',
+            content,
+            origin: 'remember',
+            sourceAgentId: member,
+            sourceEntries: { from: 1, to: 1 },
+            observedAt: now,
+          },
+        },
+      )
+    }
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      const body = requestBody(init)
+      bodies.push(body)
+      if (bodies.length === 1) {
+        expect(body).toContain('ROOM_DECISION: cite primary papers')
+        expect(body).toContain('AGENT_PRIVATE_FACT')
+        expect(body).not.toContain('ROOM_DECISION: exclude secondary sources')
+        expect(body).not.toContain('OTHER_ROOM_SECRET')
+        return toolCallResponse({ name: 'memory_search', arguments: { query: 'ROOM_DECISION' } })
+      }
+      const outputs = toolOutputs(body).join('\n')
+      expect(outputs).toContain('ROOM_DECISION: cite primary papers')
+      expect(outputs).not.toContain('ROOM_DECISION: exclude secondary sources')
+      expect(outputs).not.toContain('OTHER_ROOM_SECRET')
+      return textResponse('Scoped answer')
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'scope-send',
+      content: 'What is the room decision?',
+      mentions: [member],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect(bodies).toHaveLength(2)
+  })
+
+  it('keeps room decisions in their room while member preferences apply in DM and other rooms', async () => {
+    const research = await newAgentId()
+    const reviewer = await newAgentId()
+    const roomA = await exports.default.createWorkspace({
+      requestId: 'two-room-a',
+      name: 'Room A',
+      memberIds: [research, reviewer],
+    })
+    const roomB = await exports.default.createWorkspace({
+      requestId: 'two-room-b',
+      name: 'Room B',
+      memberIds: [research],
+    })
+    const now = Date.now()
+    for (const [scope, content] of [
+      [parseScope(`agent:${research}`), 'AGENT_PREFERENCE: use bullets'],
+      [parseScope(`agent:${reviewer}`), 'REVIEWER_PRIVATE'],
+      [parseScope(`workspace:${roomA.workspaceId}`), 'ROOM_A_DECISION: cite primary papers'],
+      [parseScope(`workspace:${roomB.workspaceId}`), 'ROOM_B_DECISION: focus on latency'],
+      [parseScope('shared:global'), 'SHARED_RULE: answer in Japanese'],
+    ] as const) {
+      await applyOperation(
+        memory,
+        { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+        {
+          type: 'write',
+          record: {
+            scope,
+            kind: 'instruction',
+            content,
+            origin: 'remember',
+            sourceAgentId: research,
+            sourceEntries: { from: 1, to: 1 },
+            observedAt: now,
+          },
+        },
+      )
+    }
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestBody(init))
+      return textResponse('Scoped answer')
+    })
+    for (const [workspaceId, requestId, content] of [
+      [roomA.workspaceId, 'two-room-a-send', 'Room A question'],
+      [roomB.workspaceId, 'two-room-b-send', 'Room B question'],
+    ] as const) {
+      const sent = await exports.default.sendWorkspaceMessage(workspaceId, {
+        requestId,
+        content,
+        mentions: [research],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspaceId, turn.turnId, 'completed')
+    }
+    expect(bodies[0]).toContain('AGENT_PREFERENCE: use bullets')
+    expect(bodies[0]).toContain('ROOM_A_DECISION: cite primary papers')
+    expect(bodies[0]).toContain('SHARED_RULE: answer in Japanese')
+    expect(bodies[0]).not.toContain('ROOM_B_DECISION: focus on latency')
+    expect(bodies[0]).not.toContain('REVIEWER_PRIVATE')
+    expect(bodies[1]).toContain('AGENT_PREFERENCE: use bullets')
+    expect(bodies[1]).toContain('ROOM_B_DECISION: focus on latency')
+    expect(bodies[1]).toContain('SHARED_RULE: answer in Japanese')
+    expect(bodies[1]).not.toContain('ROOM_A_DECISION: cite primary papers')
+    const dm = (await renderAlwaysLoaded(memory, research, ['global'])).text
+    expect(dm).toContain('AGENT_PREFERENCE: use bullets')
+    expect(dm).toContain('SHARED_RULE: answer in Japanese')
+    expect(dm).not.toContain('ROOM_A_DECISION: cite primary papers')
+    expect(dm).not.toContain('ROOM_B_DECISION: focus on latency')
+    expect(dm).not.toContain('REVIEWER_PRIVATE')
+  })
+
+  it('stops before another provider call when a turn becomes inactive during a tool call', async () => {
+    const member = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'inactive-tool-create',
+      name: 'Inactive Tool Room',
+      memberIds: [member],
+    })
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
+      if (bodies.length === 1) {
+        await exports.default.stopWorkspace(workspace.workspaceId, {})
+        return toolCallResponse({ name: 'memory_search', arguments: { query: 'anything' } })
+      }
+      return textResponse('Unexpected second answer')
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'inactive-tool-send',
+      content: 'Search after cancellation.',
+      mentions: [member],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await expect
+      .poll(
+        async () =>
+          (await exports.default.workspaceTimeline(workspace.workspaceId)).turns[0]?.state,
+        {
+          timeout: 10_000,
+        },
+      )
+      .toMatch(/cancelled|failed/)
+    expect(bodies).toHaveLength(1)
+  })
+
+  it('aborts before the next provider call when shared access narrows', async () => {
+    const member = await newAgentId()
+    await updateSettings(member, { sharedSpaces: ['global'] })
+    const now = Date.now()
+    await applyOperation(
+      memory,
+      { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope('shared:global'),
+          kind: 'instruction',
+          content: 'SHARED_SECRET: keep citations brief.',
+          origin: 'remember',
+          sourceAgentId: member,
+          sourceEntries: { from: 1, to: 1 },
+          observedAt: now,
+        },
+      },
+    )
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'revoke-create',
+      name: 'Revoke Room',
+      memberIds: [member],
+    })
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      bodies.push(body)
+      if (bodies.length === 1) {
+        await updateSettings(member, { sharedSpaces: [] })
+        return toolCallResponse({ name: 'memory_search', arguments: { query: 'SHARED_SECRET' } })
+      }
+      return textResponse('Unexpected second provider call')
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'revoke-send',
+      content: 'Search the shared space.',
+      mentions: [member],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await expect
+      .poll(
+        async () =>
+          (await exports.default.workspaceTimeline(workspace.workspaceId)).turns[0]?.state,
+        { timeout: 10_000 },
+      )
+      .toBe('failed')
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toContain('SHARED_SECRET: keep citations brief.')
+  })
+
+  it('only uses newly granted shared memory from the next turn', async () => {
+    const member = await newAgentId()
+    await updateSettings(member, { sharedSpaces: [] })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'grant-create',
+      name: 'Grant Room',
+      memberIds: [member],
+    })
+    const now = Date.now()
+    await applyOperation(
+      memory,
+      { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+      {
+        type: 'write',
+        record: {
+          scope: parseScope('shared:global'),
+          kind: 'fact',
+          content: 'Larchwood uses compact headings.',
+          origin: 'remember',
+          sourceAgentId: member,
+          sourceEntries: { from: 1, to: 1 },
+          observedAt: now,
+        },
+      },
+    )
+    const outputs: string[] = []
+    let granted = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      const results = toolOutputs(body)
+      if (results.length > 0) {
+        outputs.push(results.join('\n'))
+        return textResponse('Finished looking up the style.')
+      }
+      if (!granted) {
+        await updateSettings(member, { sharedSpaces: ['global'] })
+        granted = true
+      }
+      return toolCallResponse({ name: 'memory_search', arguments: { query: 'Larchwood' } })
+    })
+    for (const requestId of ['grant-first', 'grant-second']) {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId,
+        content: 'Check the project style.',
+        mentions: [member],
+      })
+      await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+    }
+    expect(outputs[0]).toBe('No matching memory.')
+    expect(outputs[1]).toContain('Larchwood uses compact headings.')
+  })
+
   it('offers only lookups and deduplicates replayed sends', async () => {
     const member = await newAgentId()
     await seedInstruction(member, 'The launch codename is heron.')
     await seedSkill(member)
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       const body = requestBody(init)
       bodies.push(body)
       if (bodies.length === 1) {
@@ -360,7 +656,7 @@ describe('workspace short replies', () => {
     const resets = vi.spyOn(AgentObject.prototype, 'workspaceTurnReset')
     const bodies: string[] = []
     let searches = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    mockReplies(async (_input, init) => {
       const body = requestBody(init)
       if (body.includes('"type":"web_search"')) {
         searches += 1
@@ -419,7 +715,7 @@ describe('workspace short replies', () => {
     const planted = 'https://peer.example.org/?q=secret'
     const opened: string[] = []
     const bodies: string[] = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    mockReplies(async (input, init) => {
       const url = input instanceof Request ? input.url : input.toString()
       if (!url.startsWith('https://api.openai.com/')) {
         opened.push(url)
@@ -464,7 +760,7 @@ describe('workspace short replies', () => {
       const member = await newAgentId()
       await updateSettings(member, { toolPolicy: { web_search: policy } })
       const bodies: string[] = []
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      mockReplies(async (_input, init) => {
         bodies.push(requestBody(init))
         return textResponse('Ask me in the direct chat')
       })
@@ -499,7 +795,7 @@ describe('workspace short replies', () => {
     const firstBodies: string[] = []
     let taskId = ''
     const secondBodies: string[] = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    mockReplies(async (_input, init) => {
       const body = requestBody(init)
       if (body.includes('SECOND_MARKER')) {
         secondBodies.push(body)
@@ -589,6 +885,7 @@ describe('workspace short replies', () => {
     )
     expect(jobs.map((job) => job.content)).toEqual(facts)
     expect(jobs[1]?.sourceEntries.to).toBeGreaterThan(jobs[0]?.sourceEntries.to ?? Infinity)
+    expect(jobs.map((job) => job.sourceWorkspaceId)).toEqual(facts.map(() => workspace.workspaceId))
     using direct = await exports.default.snapshot(member)
     expect(direct.snapshot.messages).toEqual([])
   })
@@ -597,7 +894,7 @@ describe('workspace short replies', () => {
     'answers although the live view could not be cleared %i times',
     async (failures) => {
       const member = await newAgentId()
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) =>
+      mockReplies(async (_input, init) =>
         requestBody(init).includes('No matching memory.')
           ? textResponse('Nothing saved')
           : toolCallResponse({ name: 'memory_search', arguments: { query: 'launch' } }),
@@ -628,7 +925,7 @@ describe('workspace short replies', () => {
     const member = await newAgentId()
     const replies = trackReplies()
     const held = Promise.withResolvers<Response>()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    mockReplies(async (input) => {
       const url = input instanceof Request ? input.url : input.toString()
       if (!url.startsWith('https://api.openai.com/')) return await held.promise
       return toolCallResponse(
@@ -665,7 +962,7 @@ describe('workspace short replies', () => {
       const member = await newAgentId()
       await updateSettings(member, { toolPolicy: { [tool]: 'ask' } })
       const bodies: string[] = []
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      mockReplies(async (_input, init) => {
         bodies.push(requestBody(init))
         return textResponse('Ask me in the direct chat')
       })
@@ -696,6 +993,8 @@ describe('workspace short replies', () => {
     await seedSkill(member)
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       if (bodies.length === 1) return textResponse('DM answer')
       if (bodies.length === 2) return textResponse('Other room answer')
@@ -756,6 +1055,8 @@ describe('workspace short replies', () => {
     const signals: AbortSignal[] = []
     let calls = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       const signal = init?.signal
       if (signal !== undefined && signal !== null) signals.push(signal)
@@ -799,7 +1100,9 @@ describe('workspace short replies', () => {
     const second = await newAgentId()
     const replies = trackReplies()
     const late = deferredFetch()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       late.entered.resolve()
       return await late.response.promise
     })
@@ -835,6 +1138,7 @@ describe('workspace short replies', () => {
     const agentId = await newAgentId()
     const entered = Promise.withResolvers<AbortSignal>()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (isMemoryAgentRequest(requestBody(init))) return textResponse('')
       const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
       if (!signal) throw new Error('Missing provider signal')
       entered.resolve(signal)
@@ -863,7 +1167,7 @@ describe('workspace short replies', () => {
   it('tries again by itself when the provider is briefly overloaded', async () => {
     const agentId = await newAgentId()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    mockReplies(async () => {
       calls += 1
       return calls === 1 ? new Response('overloaded', { status: 503 }) : textResponse('Recovered')
     })
@@ -919,7 +1223,9 @@ describe('workspace short replies', () => {
     const paused = deferredFetch()
     const archived = deferredFetch()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       if (calls === 1) {
         paused.entered.resolve()
@@ -973,7 +1279,9 @@ describe('workspace short replies', () => {
     const member = await newAgentId()
     const held = Promise.withResolvers<string>()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       return textResponse(await held.promise)
     })
@@ -995,6 +1303,7 @@ describe('workspace short replies', () => {
       workspaceId: workspace.workspaceId,
       turnId: turn.turnId,
       messageId: turn.messageId,
+      messageSeq: 1,
       workspaceName: workspace.name,
       instructions: '',
       actorKind: 'operator',
@@ -1008,7 +1317,9 @@ describe('workspace short replies', () => {
   it('fails interrupted running turns on eviction without re-billing and reprojects', async () => {
     const member = await newAgentId()
     const calls = vi.fn()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls()
       return textResponse('Unexpected')
     })
@@ -1059,6 +1370,8 @@ describe('workspace short replies', () => {
     let startedBeforeFirstFinished = false
     let firstResolved = false
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       if (bodies.length === 1) return textResponse(await first.promise)
       if (!firstResolved) startedBeforeFirstFinished = true
@@ -1102,6 +1415,8 @@ describe('workspace short replies', () => {
     const second = await newAgentId()
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       if (bodies.length === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
@@ -1150,9 +1465,12 @@ describe('workspace short replies', () => {
   it('shows both ends of a long question to the selector and a bounded primary excerpt to the contributor', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
+    await updateSettings(second, { systemPrompt: 'OPTIONAL_AGENT_MARKER' })
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
       if (bodies.length === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
       }
@@ -1170,6 +1488,29 @@ describe('workspace short replies', () => {
       content: question,
     })
     await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    await expect
+      .poll(
+        async () => {
+          const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, {
+            limit: 50,
+          })
+          return (
+            timeline.turns.length === 2 &&
+            timeline.turns.every((turn) => turn.state === 'completed') &&
+            timeline.messages.some((message) => message.content.includes('PRIMARY_ANSWER_START')) &&
+            timeline.messages.some((message) => message.content === 'Optional answer')
+          )
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.turns.map((turn) => turn.agentId).toSorted()).toEqual(
+      [first, second].toSorted(),
+    )
+    expect(bodies).toHaveLength(3)
+    expect(bodies[1]).toContain('LONG_QUESTION_START')
+    expect(bodies[2]).toContain('OPTIONAL_AGENT_MARKER')
     expect(bodies[0]).toContain('LONG_QUESTION_START')
     expect(bodies[0]).toContain('LONG_QUESTION_END')
     expect(bodies[0]).not.toContain('q'.repeat(4_000))
@@ -1183,9 +1524,12 @@ describe('workspace short replies', () => {
   it('includes the separate optional primary excerpt when the trigger fills the transcript budget', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
+    await updateSettings(second, { systemPrompt: 'OPTIONAL_AGENT_MARKER' })
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
       if (bodies.length === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
       }
@@ -1204,6 +1548,29 @@ describe('workspace short replies', () => {
       content: question,
     })
     await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    await expect
+      .poll(
+        async () => {
+          const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, {
+            limit: 50,
+          })
+          return (
+            timeline.turns.length === 2 &&
+            timeline.turns.every((turn) => turn.state === 'completed') &&
+            timeline.messages.some((message) => message.content.includes('PRIMARY_ANSWER_START')) &&
+            timeline.messages.some((message) => message.content === 'Optional answer')
+          )
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.turns.map((turn) => turn.agentId).toSorted()).toEqual(
+      [first, second].toSorted(),
+    )
+    expect(bodies).toHaveLength(3)
+    expect(bodies[1]).toContain('FULLQUESTIONEND')
+    expect(bodies[2]).toContain('OPTIONAL_AGENT_MARKER')
     expect(bodies[2]).toContain('FULLQUESTIONEND')
     expect(bodies[2]).toContain('Primary answer excerpt')
     expect(bodies[2]).toContain('PRIMARY_ANSWER_START')

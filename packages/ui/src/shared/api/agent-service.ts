@@ -29,6 +29,12 @@ import type {
   DeferredCallView,
   MemoryPage,
   MemoryReport,
+  WorkspaceMemoryMutation,
+  WorkspaceMemoryMutationResult,
+  WorkspaceMemoryPage,
+  WorkspaceMemoryQuery,
+  WorkspaceMemorySourceOpen,
+  WorkspaceMemorySourceOpenResult,
   MemoryQuery,
   ReviseMemoryRequest,
   NotificationPage,
@@ -143,6 +149,15 @@ export interface AgentServiceRpc {
   memories(agentId: string, query?: MemoryQuery): Promise<MemoryPage>
   forgetMemory(agentId: string, memoryId: string): Promise<boolean>
   reviseMemory(agentId: string, request: ReviseMemoryRequest): Promise<boolean>
+  workspaceMemories(workspaceId: string, query?: WorkspaceMemoryQuery): Promise<WorkspaceMemoryPage>
+  mutateWorkspaceMemory(
+    workspaceId: string,
+    request: WorkspaceMemoryMutation,
+  ): Promise<WorkspaceMemoryMutationResult>
+  openWorkspaceMemorySource(
+    workspaceId: string,
+    request: WorkspaceMemorySourceOpen,
+  ): Promise<WorkspaceMemorySourceOpenResult>
   pendingApprovals(
     agentId: string,
     page?: { cursor?: string; limit?: number },

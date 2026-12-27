@@ -20,6 +20,9 @@ import type {
   UpdateWorkspaceInput,
   WorkspaceHistoryInput,
   WorkspaceHistoryState,
+  WorkspaceExtractionContext,
+  WorkspaceExtractionPage,
+  WorkspaceEvidenceSource,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -378,6 +381,52 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceState()
   }
 
+  workspaceReadEntries(request: {
+    after: number
+    limit: number
+    throughEntry?: number
+  }): Promise<WorkspaceExtractionPage> {
+    return this.#requireWorkspace().workspaceReadEntries(request)
+  }
+
+  deferWorkspaceExtraction(): Promise<void> {
+    return this.#requireAgent().deferWorkspaceExtraction()
+  }
+
+  resumeWorkspaceExtraction(agentId: string): Promise<void> {
+    return this.#requireWorkspace().resumeWorkspaceExtraction(agentId)
+  }
+
+  workspaceExtractionContext(): Promise<WorkspaceExtractionContext> {
+    return this.#requireWorkspace().workspaceExtractionContext()
+  }
+
+  workspaceMemoryChangedFor(scopes: string[]): Promise<void> {
+    return this.#requireWorkspace().workspaceMemoryChangedFor(scopes)
+  }
+
+  workspaceCurationAllowed(request: { scope: string; from: number; to: number }): Promise<boolean> {
+    return this.#requireWorkspace().workspaceCurationAllowed(request)
+  }
+
+  workspaceEvidenceMeta(request: {
+    from: number
+    to: number
+  }): Promise<WorkspaceEvidenceSource | undefined> {
+    return this.#requireWorkspace().workspaceEvidenceMeta(request)
+  }
+
+  workspaceMemorySourceQuote(request: {
+    scope: string
+    from: number
+    to: number
+    messageId?: string
+  }): Promise<
+    { quote: string; conversationName: string; seq: number; messageId: string } | undefined
+  > {
+    return this.#requireWorkspace().workspaceMemorySourceQuote(request)
+  }
+
   updateWorkspace(input: UpdateWorkspaceInput): Promise<WorkspaceState> {
     return this.#requireWorkspace().updateWorkspace(input)
   }
@@ -434,6 +483,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
     ...args: Parameters<WorkspaceObject['workspaceTurnActive']>
   ): ReturnType<WorkspaceObject['workspaceTurnActive']> {
     return this.#requireWorkspace().workspaceTurnActive(...args)
+  }
+
+  workspaceTurnEligible(
+    ...args: Parameters<WorkspaceObject['workspaceTurnEligible']>
+  ): ReturnType<WorkspaceObject['workspaceTurnEligible']> {
+    return this.#requireWorkspace().workspaceTurnEligible(...args)
   }
 
   workspaceTurnDelta(

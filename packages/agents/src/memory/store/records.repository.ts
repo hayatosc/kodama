@@ -25,15 +25,18 @@ export async function memoryRevisions(
 
 export function pageMemories(
   db: MemoryDb,
-  agentId: string,
+  scopes: readonly Scope[],
+  sourceKind: 'agent' | 'workspace' | 'memory',
+  sourceId: string,
   readable: readonly Scope[],
   afterEntry: number,
   throughEntry: number,
   limit: number,
 ) {
   return queries.listPageMemories.run(db, {
-    scope: agentScope(agentId),
-    agentId,
+    scopesJson: JSON.stringify(scopes),
+    sourceKind,
+    sourceId,
     readableJson: JSON.stringify(readable),
     afterEntry,
     throughEntry,
@@ -106,11 +109,14 @@ export function insertMemoryRecordStatement(
     content: string
     searchVersion: number
     origin: string
+    sourceKind?: string
     sourceAgentId: string
+    sourceMetaJson?: string | null
     sourceEntryFrom: number | null
     sourceEntryTo: number | null
     runId: string
     importance: number
+    pinned?: boolean
     required: boolean
     overrides: string | null
     observedAt: number
@@ -118,7 +124,12 @@ export function insertMemoryRecordStatement(
     updatedAt: number
   },
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.insertMemoryRecord, params)
+  return prepareQuery(db, queries.insertMemoryRecord, {
+    ...params,
+    sourceKind: params.sourceKind ?? 'agent',
+    sourceMetaJson: params.sourceMetaJson ?? null,
+    pinned: params.pinned ?? false,
+  })
 }
 
 export function updateMemoryRecordContentStatements(
@@ -152,6 +163,28 @@ export function updateMemoryRecordImportanceStatement(
   },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updateMemoryRecordImportance, params)
+}
+
+export function updateMemoryRecordOperatorStatement(
+  db: MemoryDb,
+  params: {
+    id: string
+    revision: number
+    importance: number
+    sourceMetaJson: string | null
+    observedAt: number
+    nextRevision: number
+    updatedAt: number
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateMemoryRecordOperator, params)
+}
+
+export function updateMemoryOverrideTargetStatement(
+  db: MemoryDb,
+  params: { oldId: string; newId: string; updatedAt: number },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateMemoryOverrideTarget, params)
 }
 
 export function supersedeMemoryRecordStatement(
@@ -213,4 +246,47 @@ export async function listScopeMemories(
   page: { kind?: RecordKind; before?: string; limit: number },
 ) {
   return listMemories(db, [scope], page)
+}
+
+export async function recordScopesByRun(db: MemoryDb, runId: string): Promise<string[]> {
+  const rows = await queries.listMemoryRecordScopesByRun.run(db, { runId })
+  return rows.map((row) => row.scope)
+}
+
+export function insertWorkspaceMemoryRequestStatement(
+  db: MemoryDb,
+  params: {
+    workspaceId: string
+    requestId: string
+    payloadHash: string
+    resultJson: string
+    createdAt: number
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.insertWorkspaceMemoryRequest, params)
+}
+
+export async function findWorkspaceMemoryRequest(
+  db: MemoryDb,
+  workspaceId: string,
+  requestId: string,
+): Promise<{ payloadHash: string; resultJson: string } | undefined> {
+  const row = await queries.getWorkspaceMemoryRequest.run(db, { workspaceId, requestId })
+  return row === null ? undefined : { payloadHash: row.payloadHash, resultJson: row.resultJson }
+}
+
+export async function findActiveDuplicateMemoryRecord(
+  db: MemoryDb,
+  record: {
+    scope: string
+    kind: string
+    content: string
+    sourceKind: string
+    sourceAgentId: string
+    sourceEntryFrom: number | null
+    sourceEntryTo: number | null
+  },
+): Promise<string | undefined> {
+  const row = await queries.findActiveDuplicateMemoryRecord.run(db, record)
+  return row?.id
 }

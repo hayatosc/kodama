@@ -1,4 +1,7 @@
+import findActiveDuplicateMemoryRecord from './find_active_duplicate_memory_record.sql'
 import deleteMemoryTermsByRecord from './delete_memory_terms_by_record.sql'
+import getWorkspaceMemoryRequest from './get_workspace_memory_request.sql'
+import insertWorkspaceMemoryRequest from './insert_workspace_memory_request.sql'
 import deleteOldMemoryLedger from './delete_old_memory_ledger.sql'
 import deleteOldRevisionClaims from './delete_old_revision_claims.sql'
 import deletePurgeArchiveSegments from './delete_purge_archive_segments.sql'
@@ -13,7 +16,9 @@ import deletePurgeTaskProgress from './delete_purge_task_progress.sql'
 import getActiveRecordRevision from './get_active_record_revision.sql'
 import getArchiveSegmentById from './get_archive_segment_by_id.sql'
 import getExtractionCheckpoint from './get_extraction_checkpoint.sql'
+import getWorkspaceExtractionCheckpoint from './get_workspace_extraction_checkpoint.sql'
 import getExtractionCheckpointRow from './get_extraction_checkpoint_row.sql'
+import getWorkspaceExtractionCheckpointRow from './get_workspace_extraction_checkpoint_row.sql'
 import getJobOutcome from './get_job_outcome.sql'
 import getMemoryLedger from './get_memory_ledger.sql'
 import getMemoryOp from './get_memory_op.sql'
@@ -24,6 +29,7 @@ import getTaskProgress from './get_task_progress.sql'
 import insertArchiveSegment from './insert_archive_segment.sql'
 import insertConsolidationCutoff from './insert_consolidation_cutoff.sql'
 import insertExtractionCheckpoint from './insert_extraction_checkpoint.sql'
+import insertWorkspaceExtractionCheckpoint from './insert_workspace_extraction_checkpoint.sql'
 import insertJobFailure from './insert_job_failure.sql'
 import insertMemoryConflict from './insert_memory_conflict.sql'
 import insertMemoryLedger from './insert_memory_ledger.sql'
@@ -46,6 +52,8 @@ import listConsolidationRecords from './list_consolidation_records.sql'
 import listCountActiveRecordsByScope from './list_count_active_records_by_scope.sql'
 import listHistorySegments from './list_history_segments.sql'
 import listMemories from './list_memories.sql'
+import listWorkspaceMemoryRecords from './list_workspace_memory_records.sql'
+import listMemoryRecordScopesByRun from './list_memory_record_scopes_by_run.sql'
 import listMemoryAgentIds from './list_memory_agent_ids.sql'
 import listMemoryReports from './list_memory_reports.sql'
 import listOverridesOfRequired from './list_overrides_of_required.sql'
@@ -62,10 +70,13 @@ import listVisibleSkills from './list_visible_skills.sql'
 import listVisibleTasks from './list_visible_tasks.sql'
 import updateArchiveTaskProgress from './update_archive_task_progress.sql'
 import updateExtractionCheckpoint from './update_extraction_checkpoint.sql'
+import updateWorkspaceExtractionCheckpoint from './update_workspace_extraction_checkpoint.sql'
 import updateIncrementMemoryRecordUse from './update_increment_memory_record_use.sql'
 import updateIncrementSkillUse from './update_increment_skill_use.sql'
 import updateMemoryRecordContent from './update_memory_record_content.sql'
 import updateMemoryRecordImportance from './update_memory_record_importance.sql'
+import updateMemoryRecordOperator from './update_memory_record_operator.sql'
+import updateMemoryOverrideTarget from './update_memory_override_target.sql'
 import updateMemoryRecordInvalid from './update_memory_record_invalid.sql'
 import updateMemoryRecordSuperseded from './update_memory_record_superseded.sql'
 import updateRecordSearchVersion from './update_record_search_version.sql'
@@ -76,6 +87,9 @@ import updateTaskProgress from './update_task_progress.sql'
 
 export const queries = {
   deleteMemoryTermsByRecord,
+  findActiveDuplicateMemoryRecord,
+  getWorkspaceMemoryRequest,
+  insertWorkspaceMemoryRequest,
   deleteOldMemoryLedger,
   deleteOldRevisionClaims,
   deletePurgeArchiveSegments,
@@ -90,7 +104,9 @@ export const queries = {
   getActiveRecordRevision,
   getArchiveSegmentById,
   getExtractionCheckpoint,
+  getWorkspaceExtractionCheckpoint,
   getExtractionCheckpointRow,
+  getWorkspaceExtractionCheckpointRow,
   getJobOutcome,
   getMemoryLedger,
   getMemoryOp,
@@ -101,6 +117,7 @@ export const queries = {
   insertArchiveSegment,
   insertConsolidationCutoff,
   insertExtractionCheckpoint,
+  insertWorkspaceExtractionCheckpoint,
   insertJobFailure,
   insertMemoryConflict,
   insertMemoryLedger,
@@ -123,6 +140,8 @@ export const queries = {
   listCountActiveRecordsByScope,
   listHistorySegments,
   listMemories,
+  listWorkspaceMemoryRecords,
+  listMemoryRecordScopesByRun,
   listMemoryAgentIds,
   listMemoryReports,
   listOverridesOfRequired,
@@ -139,10 +158,13 @@ export const queries = {
   listVisibleTasks,
   updateArchiveTaskProgress,
   updateExtractionCheckpoint,
+  updateWorkspaceExtractionCheckpoint,
   updateIncrementMemoryRecordUse,
   updateIncrementSkillUse,
   updateMemoryRecordContent,
   updateMemoryRecordImportance,
+  updateMemoryRecordOperator,
+  updateMemoryOverrideTarget,
   updateMemoryRecordInvalid,
   updateMemoryRecordSuperseded,
   updateRecordSearchVersion,

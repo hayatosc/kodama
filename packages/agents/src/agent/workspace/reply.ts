@@ -16,8 +16,10 @@ import { createAgentModels } from '../../control-plane/models.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
 import { devClockNowMs, openaiBaseUrl, type AgentEnv } from '../../env.ts'
+import { deadline } from '../../lib/deadline.ts'
 import { errorText } from '../../lib/errors.ts'
 import { comingDates, localTime } from '../../lib/timezone.ts'
+import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { memoryDb, readableScopes } from '../../memory/store/db.ts'
 import { searchMemory } from '../../memory/store/search.service.ts'
@@ -108,7 +110,7 @@ function memorySearchToolDefinition(): Tool {
   return {
     name: 'memory_search',
     description:
-      'Search your long-term memory and the shared memory for facts, instructions, and events saved earlier.',
+      'Search your long-term memory, the shared memory, and this Workspace memory for facts, instructions, and events saved earlier.',
     parameters: {
       type: 'object',
       properties: { query: { type: 'string', minLength: 1, maxLength: 500 } },
@@ -259,7 +261,7 @@ function limitsSection(toolNames: readonly string[]): string {
     ? 'You can make, list, change and cancel your own reservations and reminders here. Never say one was made, changed or cancelled unless the tool succeeded. A reminder arrives in your direct chat; say so when you make one. The list also holds reservations made elsewhere: mention only what the owner asks about. '
     : ''
   const unavailable = `${canSearch ? '' : 'search the web, '}${toolNames.includes('web_fetch') ? '' : 'open links, '}`
-  return `${search}${reservations}In this workspace you cannot ${unavailable}read or create files, run code, ${reserves ? '' : 'make reservations or reminders, '}${remembers ? '' : 'save new memories, '}or change agents. When asked for one of these, do not claim or imply that it was or will be done, and do not answer facts that need a search from memory as if they were current. Say what you cannot do here and tell the owner to ask you for it in your direct chat, which opens from your name above this reply (in Japanese: この返信の自分の名前から開く個別の会話). Things said here are known only while they remain in this conversation${remembers ? ', unless you save them with remember. Never promise to remember something without saving it' : ''}.`
+  return `${search}${reservations}In this workspace you cannot ${unavailable}read or create files, run code, ${reserves ? '' : 'make reservations or reminders, '}${remembers ? '' : 'save new memories, '}or change agents. When asked for one of these, do not claim or imply that it was or will be done, and do not answer facts that need a search from memory as if they were current. Say what you cannot do here and tell the owner to ask you for it in your direct chat, which opens from your name above this reply (in Japanese: この返信の自分の名前から開く個別の会話).${remembers ? ' When the owner asks you to remember something, save it with remember; never promise to remember it without saving it.' : ''}`
 }
 
 function reservationsSection(local: LocalDb, timezone: string | undefined): string {
@@ -438,8 +440,13 @@ async function executeShortReplyTool(
   call: ToolCall,
   signal: AbortSignal,
 ): Promise<string> {
+  const workspace = deps.env.AGENTS.getByName(workspaceObjectName(request.workspaceId))
+  if (!(await workspace.workspaceTurnEligible(request.turnId, agentId))) {
+    throw new Error('workspace_turn_inactive')
+  }
+  const current = toolSettings(deps.storage) ?? settings
   if (call.name === 'web_search' || call.name === 'web_fetch') {
-    if (!shortReplyToolAllowed(settings, call.name)) throw new Error('tool_disabled')
+    if (!shortReplyToolAllowed(current, call.name)) throw new Error('tool_disabled')
     return deps.web({
       tool: call.name,
       argument: stringArgument(call.arguments, call.name === 'web_search' ? 'query' : 'url'),
@@ -458,12 +465,16 @@ async function executeShortReplyTool(
   }
   if (SCHEDULE_OPERATIONS.has(call.name)) return scheduleTool(deps, settings, request, call, signal)
   if (call.name === 'memory_search') {
-    if (!shortReplyToolAllowed(settings, 'memory_search')) throw new Error('tool_disabled')
+    if (!shortReplyToolAllowed(current, 'memory_search')) throw new Error('tool_disabled')
     const query = stringArgument(call.arguments, 'query')
     const records = (
       await searchMemory(memoryDb(deps.env.MEMORY_DB), {
         query,
-        scopes: readableScopes(agentId, settings.sharedSpaces),
+        scopes: readableScopes(
+          agentId,
+          settings.sharedSpaces.filter((space) => current.sharedSpaces.includes(space)),
+          request.workspaceId,
+        ),
         forAgent: agentId,
         now: Date.now(),
         limit: 20,
@@ -471,6 +482,9 @@ async function executeShortReplyTool(
     )
       .filter((record) => record.kind !== 'task')
       .slice(0, 10)
+    if (!(await workspace.workspaceTurnEligible(request.turnId, agentId))) {
+      throw new Error('workspace_turn_inactive')
+    }
     return boundedToolResult(
       records.length === 0
         ? 'No matching memory.'
@@ -478,7 +492,7 @@ async function executeShortReplyTool(
     )
   }
   if (call.name === 'skill_read') {
-    if (!shortReplyToolAllowed(settings, 'skill_read')) throw new Error('tool_disabled')
+    if (!shortReplyToolAllowed(current, 'skill_read')) throw new Error('tool_disabled')
     const name = stringArgument(call.arguments, 'name')
     const offsetValue = call.arguments['offset']
     const offset =
@@ -489,6 +503,9 @@ async function executeShortReplyTool(
       ? await useSkill(memoryDb(deps.env.MEMORY_DB), agentId, name, Date.now())
       : undefined
     if (body === undefined) throw new Error(`No skill named ${name}`)
+    if (!(await workspace.workspaceTurnEligible(request.turnId, agentId))) {
+      throw new Error('workspace_turn_inactive')
+    }
     return boundedToolResult(skillText(body, offset))
   }
   throw new Error(`tool_not_available: ${call.name}`)
@@ -518,10 +535,6 @@ function replyModels(
   )
 }
 
-function modelSignal(signal: AbortSignal): AbortSignal {
-  return AbortSignal.any([signal, AbortSignal.timeout(MODEL_TIMEOUT_MS)])
-}
-
 async function completeReply(
   models: Models,
   model: Model<Api>,
@@ -530,7 +543,8 @@ async function completeReply(
   storageFailed: Promise<never>,
   onDelta?: (delta: string) => Promise<void> | void,
 ): Promise<AssistantMessage> {
-  const stream = models.streamSimple(model, context, { signal: modelSignal(signal) })
+  using budget = deadline(MODEL_TIMEOUT_MS, signal)
+  const stream = models.streamSimple(model, context, { signal: budget.signal })
   const consume = async (): Promise<AssistantMessage> => {
     for await (const event of stream) {
       if (event.type === 'error') break
@@ -540,7 +554,7 @@ async function completeReply(
     }
     return stream.result()
   }
-  return Promise.race([consume(), storageFailed])
+  return await Promise.race([consume(), storageFailed])
 }
 
 export async function runWorkspaceReply(
@@ -559,6 +573,7 @@ export async function runWorkspaceReply(
   const applied = await appliedSettings(deps.storage)
   if (applied === undefined) throw new Error('agent_settings_unavailable')
   const settings = toolSettings(deps.storage) ?? applied
+  const initialSharedSpaces = [...settings.sharedSpaces]
   const local = await deps.local()
   // A usage write failure leaves the model stream open, so it has to end the reply itself.
   const storage = new AbortController()
@@ -574,10 +589,15 @@ export async function runWorkspaceReply(
   if (model === undefined) {
     throw new TypeError(`Unknown model: ${settings.model.provider}/${settings.model.modelId}`)
   }
+  const workspace = deps.env.AGENTS.getByName(workspaceObjectName(request.workspaceId))
+  if (!(await workspace.workspaceTurnEligible(request.turnId, agentId))) {
+    return { text: '', stopReason: 'aborted' }
+  }
   const memory = await renderAlwaysLoaded(
     memoryDb(deps.env.MEMORY_DB),
     agentId,
     settings.sharedSpaces,
+    request.workspaceId,
   )
   const memorySearchAllowed = shortReplyToolAllowed(settings, 'memory_search')
   const skillReadAllowed = shortReplyToolAllowed(settings, 'skill_read')
@@ -612,6 +632,13 @@ export async function runWorkspaceReply(
   for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
     if (signal.aborted) return { text: '', stopReason: 'aborted' }
     assertAllowed(deps.refusal)
+    if (!(await workspace.workspaceTurnEligible(request.turnId, agentId))) {
+      return { text: '', stopReason: 'aborted' }
+    }
+    const latestSettings = toolSettings(deps.storage) ?? settings
+    if (initialSharedSpaces.some((space) => !latestSettings.sharedSpaces.includes(space))) {
+      return { text: '', stopReason: 'aborted' }
+    }
     const response = await retryAssistantCall(
       () => completeReply(models, model, context, replySignal, storageFailed.promise, onDelta),
       BOUNDED_RETRY_POLICY,
