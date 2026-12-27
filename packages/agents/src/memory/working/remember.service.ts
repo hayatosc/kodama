@@ -4,6 +4,7 @@ import { MEMORY_AGENT_NAME, parseMemoryJob } from '../jobs.ts'
 import type { WorkingMemoryDeps } from './deps.ts'
 
 export const REMEMBER_LIMIT_PER_TURN = 3
+export const WORKSPACE_FACTS_PER_TURN = 5
 export const REMEMBER_LIMIT_REACHED = `Not saved: at most ${REMEMBER_LIMIT_PER_TURN} memories per turn`
 
 export async function requestRemember(

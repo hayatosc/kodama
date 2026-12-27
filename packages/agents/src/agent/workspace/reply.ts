@@ -31,6 +31,7 @@ import type { WebConversation } from '../../tools/web/execute.ts'
 import { listReservations } from '../local-db/scheduled-tasks.repository.ts'
 import { nextRun } from '../scheduling/scheduling.service.ts'
 import { createScheduleTools } from '../../tools/scheduled-tasks.ts'
+import { WORKSPACE_FACTS_PER_TURN } from '../../memory/working/remember.service.ts'
 import { REMEMBER_DESCRIPTION } from '../../tools/memory/working.ts'
 import { WEB_FETCH_DESCRIPTION } from '../../tools/web/fetch.ts'
 import { WEB_SEARCH_DESCRIPTION } from '../../tools/web/search.ts'
@@ -177,7 +178,7 @@ function rememberToolDefinitions(settings: AgentSettings, request: WorkspaceRepl
             type: 'array',
             items: { type: 'string', minLength: 1, maxLength: 2_000 },
             minItems: 1,
-            maxItems: 5,
+            maxItems: WORKSPACE_FACTS_PER_TURN,
             description:
               "What the owner's current message asks you to keep, each fact on its own so that it can be corrected on its own.",
           },

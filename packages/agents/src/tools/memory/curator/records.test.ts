@@ -711,7 +711,7 @@ describe('remembering on request in a workspace', () => {
     const { message } = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: uuidv7(),
       content: 'The meeting is on Thursday. Remember that.',
-      mentions: [asked],
+      mentions: [asked, other],
     })
     const content = 'The meeting is on Thursday.'
     await runScriptedJob(
@@ -743,6 +743,7 @@ describe('remembering on request in a workspace', () => {
       [
         { name: 'read_entries', arguments: { afterEntry: 0 } },
         repeat(`agent:${asked}`),
+        repeat(`agent:${other}`),
         repeat(`workspace:${workspace.workspaceId}`),
       ],
     )
@@ -750,6 +751,8 @@ describe('remembering on request in a workspace', () => {
     const kept = await listMemoryRecordsByContent(db, {
       content: 'Meetings are held on Thursdays.',
     })
-    expect(kept.map((row) => row.scope)).toEqual([`workspace:${workspace.workspaceId}`])
+    expect(kept.map((row) => row.scope).toSorted()).toEqual(
+      [`agent:${other}`, `workspace:${workspace.workspaceId}`].toSorted(),
+    )
   })
 })

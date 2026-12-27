@@ -903,6 +903,40 @@ describe('workspace short replies', () => {
     expect(direct.snapshot.messages).toEqual([])
   })
 
+  it('saves at most five facts in one reply, however they are asked for', async () => {
+    const member = await newAgentId()
+    const calls = [[], ['a', 'b', 'c', 'd', 'e', 'f'], ['a', 'b', 'c'], ['d', 'e', 'f']]
+    let step = 0
+    mockReplies(async () => {
+      const facts = calls[step++]
+      return facts === undefined
+        ? textResponse('Saved some')
+        : toolCallResponse({ name: 'remember', arguments: { facts } })
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'remember-cap-create',
+      name: 'Cap Room',
+      memberIds: [member],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'remember-cap-send',
+      content: 'Remember all of this.',
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    const saved = await runInDurableObject(
+      env.AGENTS.getByName(MEMORY_AGENT_NAME),
+      async (_instance, state) =>
+        listAllMemoryJobs((await openLocalDb(state.storage)).sql)
+          .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
+          .flatMap((job) =>
+            job.kind === 'remember' && job.sourceAgentId === member ? [job.content] : [],
+          ),
+    )
+    expect(saved.toSorted()).toEqual(['a', 'b', 'c'])
+  })
+
   it.each([1, 3])(
     'answers although the live view could not be cleared %i times',
     async (failures) => {

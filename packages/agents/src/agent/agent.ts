@@ -189,8 +189,7 @@ import {
   scheduleExtraction,
 } from './memory.service.ts'
 import {
-  REMEMBER_LIMIT_PER_TURN,
-  REMEMBER_LIMIT_REACHED,
+  WORKSPACE_FACTS_PER_TURN,
   rememberFromWorkspace,
 } from '../memory/working/remember.service.ts'
 import { rememberReceipt } from '../tools/memory/working.ts'
@@ -1528,7 +1527,12 @@ export class Agent extends DurableObject<AgentEnv> {
               )
             }),
           remember: async (facts, checkAllowed) => {
-            if (++remembered > REMEMBER_LIMIT_PER_TURN) throw new Error(REMEMBER_LIMIT_REACHED)
+            if (facts.length === 0) throw new Error('Not saved: list at least one fact')
+            if (remembered + facts.length > WORKSPACE_FACTS_PER_TURN)
+              throw new Error(
+                `Not saved: at most ${WORKSPACE_FACTS_PER_TURN} facts per reply, ${remembered} saved so far`,
+              )
+            remembered += facts.length
             const jobs = await rememberFromWorkspace(
               {
                 ...this.#workingMemory(),
