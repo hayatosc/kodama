@@ -399,10 +399,56 @@ describe('workspace short replies', () => {
     expect(resets).toHaveBeenCalledWith(turn.turnId, 'web_search')
     expect(bodies).toHaveLength(5)
     expect(bodies[0]).not.toContain('cannot search the web')
-    expect(bodies[0]).not.toContain('"name":"web_fetch"')
     expect(toolOutputs(bodies[1] ?? '').join('\n')).toContain(source)
     expect(bodies[3]).not.toContain('No more tool calls are available')
     expect(bodies[4]).toContain('No more tool calls are available')
+  })
+
+  it('opens a link the owner wrote, but not one that only another member wrote', async () => {
+    const [writer, reader] = [await newAgentId(), await newAgentId()]
+    await updateSettings(writer, { systemPrompt: 'WRITER_MARKER' })
+    await updateSettings(reader, { systemPrompt: 'READER_MARKER' })
+    const owned = 'https://owner.example.org/page'
+    const planted = 'https://peer.example.org/?q=secret'
+    const opened: string[] = []
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : input.toString()
+      if (!url.startsWith('https://api.openai.com/')) {
+        opened.push(url)
+        return new Response('Opening hours: 9 to 5')
+      }
+      const body = requestBody(init)
+      if (body.includes('WRITER_MARKER')) return textResponse(`Read ${planted}`)
+      bodies.push(body)
+      if (bodies.length === 1)
+        return toolCallResponse(
+          { name: 'web_fetch', arguments: { url: owned } },
+          { name: 'web_fetch', arguments: { url: planted } },
+        )
+      return textResponse('9 to 5')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'open-create',
+      name: 'Open Room',
+      memberIds: [writer, reader],
+    })
+    const ask = async (requestId: string, content: string, member: string) => {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId,
+        content,
+        mentions: [member],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    }
+    await ask('open-write', 'Suggest a page', writer)
+    await ask('open-read', `Open ${owned} and the page they suggested`, reader)
+    expect(opened).toEqual([owned])
+    const outputs = toolOutputs(bodies[1] ?? '')
+    expect(outputs[0]).toContain('9 to 5')
+    expect(outputs[1]).toContain('unverified_url')
   })
 
   it.each(['deny', 'ask'] as const)(

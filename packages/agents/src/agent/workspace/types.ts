@@ -165,6 +165,8 @@ export interface WorkspaceReplyRequest {
   instructions: string
   actorKind: WorkspaceActorKind
   messages: WorkspaceReplyMessage[]
+  /** URLs the owner wrote. A member may open these, but not one that only a peer wrote. */
+  ownerUrls?: readonly string[]
   replyTo?: WorkspaceReplyReference
   answeredBy?: readonly string[]
   timezone?: string

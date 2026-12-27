@@ -1481,7 +1481,7 @@ export class Agent extends DurableObject<AgentEnv> {
           local: () => this.#local,
           credentials: this.#credentials,
           refusal: this.#refusal,
-          searchWeb: async ({ query, conversation, settings, signal }) =>
+          web: async ({ tool, argument, conversation, settings, signal }) =>
             executeWeb(
               await this.#local,
               this.#web,
@@ -1491,8 +1491,8 @@ export class Agent extends DurableObject<AgentEnv> {
               (operation) => this.#serial(operation),
               this.#refusal,
               createPdfReader(this.env.CODE_LOADER, this.#agentId()),
-              'web_search',
-              query,
+              tool,
+              argument,
               withAbortSignal(signal, BACKGROUND_CONTEXT),
               undefined,
               { agentId: this.#agentId(), recordChat: this.#recordChat },

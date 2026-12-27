@@ -19,6 +19,7 @@ import { errorText } from '../../lib/errors.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
+import { urlsInText } from '../../tools/web/url.ts'
 import { openLocalDb } from '../local-db/local.ts'
 import type { LocalDb } from '../local-db/local.ts'
 import {
@@ -387,6 +388,12 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           ...triggerFlag,
         }
       })
+      const ownerUrls = [
+        state.instructions,
+        ...[...ordered, ...(replyTarget === undefined ? [] : [replyTarget])]
+          .filter((message) => message.actorKind === 'operator')
+          .map((message) => message.content),
+      ].flatMap((text) => urlsInText(text))
       const answeredBy = history.flatMap((message) =>
         message.actorKind === 'agent' &&
         message.actorAgentId !== agentId &&
@@ -402,6 +409,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         instructions: state.instructions,
         actorKind: trigger.actorKind,
         messages: transcript,
+        ownerUrls,
         ...(timezone === undefined ? {} : { timezone }),
         ...(answeredBy.length === 0 ? {} : { answeredBy }),
         ...(started.optional ? { optional: true } : {}),
