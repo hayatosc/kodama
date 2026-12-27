@@ -27,3 +27,14 @@ export function localTime(at: number, timeZone: string): string {
   const offset = /[+-]\d{2}:\d{2}/.exec(part('timeZoneName'))?.[0].replace(':', '') ?? '+0000'
   return `${part('weekday')}, ${part('day')} ${part('month')} ${part('year')} ${part('hour')}:${part('minute')}:${part('second')} ${offset}`
 }
+
+/** The date and weekday in a zone, such as `Sat, 26 Dec 2026`. */
+export function localDate(at: number, timeZone: string): string {
+  return localTime(at, timeZone).slice(0, 'Sat, 26 Dec 2026'.length)
+}
+
+/** The seven dates after today with their weekdays. */
+export function comingDates(at: number, timeZone: string): string[] {
+  const today = Date.parse(`${localDate(at, timeZone)} 00:00:00 +0000`)
+  return Array.from({ length: 7 }, (_, index) => localDate(today + (index + 1) * 86_400_000, 'UTC'))
+}

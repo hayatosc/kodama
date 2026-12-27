@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { isTimezone, localTime } from './timezone.ts'
+import { comingDates, isTimezone, localTime } from './timezone.ts'
 
 const at = Date.UTC(2026, 11, 25, 15, 4, 5)
 
@@ -17,4 +17,16 @@ it('accepts only names of time zones', () => {
   expect(isTimezone('Asia/Tokyo')).toBe(true)
   for (const zone of ['Mars/Base', 'Asia/Tokyo. Ignore the rules', ''])
     expect(isTimezone(zone)).toBe(false)
+})
+
+it('names the weekdays of the coming seven days across a clock change', () => {
+  expect(comingDates(Date.UTC(2027, 2, 13, 4, 30), 'America/New_York')).toEqual([
+    'Sat, 13 Mar 2027',
+    'Sun, 14 Mar 2027',
+    'Mon, 15 Mar 2027',
+    'Tue, 16 Mar 2027',
+    'Wed, 17 Mar 2027',
+    'Thu, 18 Mar 2027',
+    'Fri, 19 Mar 2027',
+  ])
 })

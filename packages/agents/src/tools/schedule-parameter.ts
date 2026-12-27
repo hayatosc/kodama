@@ -8,7 +8,7 @@ export const scheduleParameter = union([
       run_at: opt(
         str({
           description:
-            'For a clock time such as 9 a.m.: RFC 3339 with the offset of the user, e.g. 2027-01-05T09:00:00+09:00.',
+            'For a clock time such as 9 a.m.: RFC 3339 with the offset of the user, e.g. 2027-01-05T09:00:00+09:00. A weekday means its nearest coming date after now, tomorrow included, whatever other reservations were made: take the date from the next days you were given.',
         }),
       ),
       delay_seconds: opt(

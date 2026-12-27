@@ -96,7 +96,9 @@ export function normalizeSchedule(input: Schedule, now: number): ScheduleSpec {
     }
   }
   if (spec.start <= now || spec.start > now + YEAR_MS)
-    throw new TypeError('schedule_start: must be future and within 365 days')
+    throw new TypeError(
+      `schedule_start: ${new Date(spec.start).toISOString()} must be after the current time, ${new Date(now).toISOString()}, and within 365 days of it`,
+    )
   if (nextAfter(spec, spec.start - 1) === undefined)
     throw new TypeError('schedule_empty: no occurrence within bounds')
   return spec
