@@ -474,6 +474,41 @@ describe('workspace handoff service', () => {
     expect(winner?.resultWorkspaceId).toBe(actualDestination)
   })
 
+  it('lets the operator edit and send to an active room after another candidate is archived', async () => {
+    const archived = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '元の候補',
+      memberIds: [other],
+    })
+    const proposal = await propose(uuidv7(), {
+      action: 'send',
+      requestText: '比較をお願いします',
+      workspaceIds: [archived.workspaceId, destinationId],
+      selectedWorkspaceId: archived.workspaceId,
+    })
+    await exports.default.archiveWorkspace(archived.workspaceId, { requestId: uuidv7() })
+    const requestText = '編集後の比較依頼です'
+    const updated = await exports.default.updateHandoff(proposal.handoffKey, {
+      expectedRevision: proposal.revision,
+      selectedWorkspaceId: destinationId,
+      requestText,
+    })
+    await expect(
+      Promise.resolve(
+        exports.default.confirmHandoff(proposal.handoffKey, {
+          expectedRevision: updated.revision,
+          selectedWorkspaceId: archived.workspaceId,
+        }),
+      ),
+    ).rejects.toThrow('handoff_destination_unavailable')
+    const sent = await exports.default.confirmHandoff(proposal.handoffKey, {
+      expectedRevision: updated.revision,
+    })
+    expect(sent).toMatchObject({ state: 'sent', resultWorkspaceId: destinationId })
+    const timeline = await exports.default.workspaceTimeline(destinationId, {})
+    expect(timeline.messages.filter((message) => message.content === requestText)).toHaveLength(1)
+  })
+
   it('rejects archived destinations and duplicate-name or negated tool confirmation', async () => {
     const archived = await exports.default.createWorkspace({
       requestId: uuidv7(),

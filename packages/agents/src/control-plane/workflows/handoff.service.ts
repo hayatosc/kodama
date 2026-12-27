@@ -315,7 +315,7 @@ export async function updateHandoffProposal(
   const requestText = request.requestText ?? existing.requestText
   const summary =
     request.summary === undefined ? existing.summary : request.summary.trim() || undefined
-  const candidateIds = request.workspaceIds ?? existing.candidateWorkspaceIds
+  const candidateIds = [...new Set(request.workspaceIds ?? existing.candidateWorkspaceIds)]
   const selectedWorkspaceId =
     request.selectedWorkspaceId === undefined
       ? existing.selectedWorkspaceId
@@ -340,13 +340,19 @@ export async function updateHandoffProposal(
   if (selectedWorkspaceId !== undefined && !candidateIds.includes(selectedWorkspaceId)) {
     throw new TypeError('handoff_destination_required')
   }
+  await validatedCandidates(
+    call,
+    candidateIds.filter(
+      (id) => id === selectedWorkspaceId || !existing.candidateWorkspaceIds.includes(id),
+    ),
+  )
   const next: HandoffRecord = {
     ...existing,
     state: 'proposed',
     action,
     requestText,
     ...(summary === undefined ? {} : { summary }),
-    candidateWorkspaceIds: await validatedCandidates(call, candidateIds),
+    candidateWorkspaceIds: candidateIds,
     ...(selectedWorkspaceId === undefined ? {} : { selectedWorkspaceId }),
     ...(newWorkspace === undefined
       ? {}
