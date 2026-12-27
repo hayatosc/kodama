@@ -405,6 +405,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       const response = await this.env.AGENTS.getByName(started.agentId).workspaceReply({
         workspaceId: state.workspaceId,
         turnId,
+        messageId: trigger.messageId,
         workspaceName: state.name,
         instructions: state.instructions,
         actorKind: trigger.actorKind,

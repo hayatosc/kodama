@@ -226,6 +226,7 @@ import { type PermissionDeps, assertExecutionPermission } from './permissions.se
 import {
   dispatchSchedules,
   rearmScheduling,
+  scheduleFromWorkspace,
   reconcileSchedules,
   manageScheduledTaskDirect,
   activateDeferredSeededTasks,
@@ -1481,6 +1482,19 @@ export class Agent extends DurableObject<AgentEnv> {
           local: () => this.#local,
           credentials: this.#credentials,
           refusal: this.#refusal,
+          schedule: (messageId, call, timezone) =>
+            this.#serial(async () => {
+              assertAllowed(this.#refusal)
+              return JSON.stringify(
+                await scheduleFromWorkspace(
+                  await this.#local,
+                  this.ctx.storage,
+                  messageId,
+                  call,
+                  timezone,
+                ),
+              )
+            }),
           web: async ({ tool, argument, conversation, settings, signal }) =>
             executeWeb(
               await this.#local,

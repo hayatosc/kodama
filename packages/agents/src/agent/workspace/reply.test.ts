@@ -478,6 +478,96 @@ describe('workspace short replies', () => {
     },
   )
 
+  it('reserves work the owner asks for, once, through the first member to answer', async () => {
+    const [first, second] = [await newAgentId(), await newAgentId()]
+    await updateSettings(first, { systemPrompt: 'FIRST_MARKER' })
+    await updateSettings(second, { systemPrompt: 'SECOND_MARKER' })
+    const call = {
+      name: 'schedule_task',
+      arguments: {
+        instruction: 'Remind the owner to submit the form',
+        schedule: { kind: 'once', delay_seconds: 3600 },
+      },
+    }
+    const firstBodies: string[] = []
+    let taskId = ''
+    const secondBodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (body.includes('SECOND_MARKER')) {
+        secondBodies.push(body)
+        return textResponse('Nothing to add')
+      }
+      firstBodies.push(body)
+      if (firstBodies.length === 1) return toolCallResponse(call, call)
+      if (firstBodies.length === 3)
+        return toolCallResponse({ name: 'cancel_scheduled_task', arguments: { task_id: taskId } })
+      return textResponse('Done')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'reserve-create',
+      name: 'Reserve Room',
+      memberIds: [first, second],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'reserve-send',
+      content: 'Remind me about the form in an hour',
+      mentions: [first, second],
+    })
+    for (const turn of sent.turns)
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect(toolOutputs(firstBodies[1] ?? '')[0]).toContain('nextRun')
+    const { tasks } = await exports.default.scheduledTasks(first)
+    expect(tasks).toMatchObject([
+      { instruction: 'Remind the owner to submit the form', category: 'schedule', state: 'active' },
+    ])
+    expect(secondBodies[0]).not.toContain('"name":"schedule_task"')
+    expect((await exports.default.scheduledTasks(second)).tasks).toEqual([])
+    const alarm = await runInDurableObject(
+      env.AGENTS.getByName(first),
+      async (_instance, state) => await state.storage.getAlarm(),
+    )
+    expect(alarm).not.toBeNull()
+
+    taskId = tasks[0]?.taskId ?? ''
+    const cancel = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'reserve-cancel',
+      content: 'Never mind, drop that reminder',
+      mentions: [first],
+    })
+    const turn = cancel.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect((await exports.default.scheduledTasks(first)).tasks).toMatchObject([
+      { taskId, state: 'cancelled' },
+    ])
+    expect(firstBodies[2]).toContain(taskId)
+  })
+
+  it('does not offer reservations when the policy asks first', async () => {
+    const member = await newAgentId()
+    await updateSettings(member, { toolPolicy: { schedule_task: 'ask' } })
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse('Ask me in the direct chat')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'no-reserve-create',
+      name: 'Careful Room',
+      memberIds: [member],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'no-reserve-send',
+      content: 'Remind me tomorrow',
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect(bodies[0]).not.toContain('"name":"schedule_task"')
+    expect(bodies[0]).toContain('make reservations or reminders')
+  })
+
   it('isolates DM and other room transcripts and honors denied lookup tools', async () => {
     const member = await newAgentId()
     await updateSettings(member, {
@@ -786,6 +876,7 @@ describe('workspace short replies', () => {
     const response = await env.AGENTS.getByName(member).workspaceReply({
       workspaceId: workspace.workspaceId,
       turnId: turn.turnId,
+      messageId: turn.messageId,
       workspaceName: workspace.name,
       instructions: '',
       actorKind: 'operator',

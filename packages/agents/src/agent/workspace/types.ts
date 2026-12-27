@@ -161,6 +161,7 @@ export interface WorkspaceReplyReference {
 export interface WorkspaceReplyRequest {
   workspaceId: string
   turnId: string
+  messageId: string
   workspaceName: string
   instructions: string
   actorKind: WorkspaceActorKind
