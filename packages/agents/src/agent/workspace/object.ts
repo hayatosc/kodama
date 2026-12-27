@@ -137,10 +137,16 @@ function descriptionFromSettings(json: string): string {
   return ''
 }
 
+interface RouteSelection {
+  primaryAgentId: string
+  optionalAgentId?: string
+  everyone?: true
+}
+
 function parseRouteSelection(
   text: string,
   candidates: readonly string[],
-): { primaryAgentId: string; optionalAgentId?: string } | undefined {
+): RouteSelection | undefined {
   const match = text.match(/\{[\s\S]*\}/u)
   if (match === null) return undefined
   let parsed: unknown
@@ -154,6 +160,9 @@ function parseRouteSelection(
   }
   if (typeof parsed.primaryAgentId !== 'string' || !candidates.includes(parsed.primaryAgentId)) {
     return undefined
+  }
+  if ('everyone' in parsed && parsed.everyone === true) {
+    return { primaryAgentId: parsed.primaryAgentId, everyone: true }
   }
   const optionalValue = 'optionalAgentId' in parsed ? parsed.optionalAgentId : null
   if (optionalValue !== null && optionalValue !== undefined) {
@@ -558,7 +567,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         this.#publishRoute(state.workspaceId, messageId, false)
         return
       }
-      let selection: { primaryAgentId: string; optionalAgentId?: string } = {
+      let selection: RouteSelection = {
         primaryAgentId: firstCandidate,
       }
       try {
@@ -667,6 +676,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         messageId,
         primaryAgentId: primary,
         ...(optional === undefined ? {} : { optionalAgentId: optional }),
+        ...(selection.everyone === true
+          ? { alongsideAgentIds: eligibleCandidates.filter((agentId) => agentId !== primary) }
+          : {}),
         createdAt: Date.now(),
       })
       for (const turn of turns) this.#publishTurn(latest.workspaceId, turn)

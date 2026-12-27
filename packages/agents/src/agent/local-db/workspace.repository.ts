@@ -1194,6 +1194,8 @@ export function planWorkspaceRoute(
     messageId: string
     primaryAgentId: string
     optionalAgentId?: string
+    /** Members who each have to answer as well, unlike an optional contributor. */
+    alongsideAgentIds?: readonly string[]
     createdAt: number
   },
 ): WorkspaceTurnRecord[] {
@@ -1207,6 +1209,11 @@ export function planWorkspaceRoute(
     if (message === undefined) return []
     const planned = [
       { agentId: input.primaryAgentId, optional: 0, slot: 0 },
+      ...(input.alongsideAgentIds ?? []).map((agentId, index) => ({
+        agentId,
+        optional: 0,
+        slot: index + 1,
+      })),
       ...(input.optionalAgentId !== undefined && input.optionalAgentId !== input.primaryAgentId
         ? [{ agentId: input.optionalAgentId, optional: 1, slot: 1 }]
         : []),
@@ -1250,6 +1257,9 @@ export function planWorkspaceRoute(
       selectedJson: JSON.stringify({
         primaryAgentId: input.primaryAgentId,
         ...(input.optionalAgentId === undefined ? {} : { optionalAgentId: input.optionalAgentId }),
+        ...(input.alongsideAgentIds === undefined
+          ? {}
+          : { alongsideAgentIds: input.alongsideAgentIds }),
       }),
       now: input.createdAt,
     })

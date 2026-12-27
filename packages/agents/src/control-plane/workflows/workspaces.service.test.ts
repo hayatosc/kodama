@@ -2197,6 +2197,48 @@ describe('workspace messages and turns RPC', () => {
     }
   })
 
+  it('has every member answer when the selector finds that the owner asked all of them', async () => {
+    const [first, second, third] = [await newAgentId(), await newAgentId(), await newAgentId()]
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      return textResponse(
+        calls === 1
+          ? JSON.stringify({ primaryAgentId: second, optionalAgentId: null, everyone: true })
+          : 'Noted',
+      )
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'all-create',
+      name: 'All Room',
+      memberIds: [first, second, third],
+    })
+    try {
+      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'all-send',
+        content: 'The fee is 500 yen. Everyone, remember it.',
+      })
+      await expect
+        .poll(
+          async () =>
+            (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.map((turn) => [
+              turn.slot,
+              turn.agentId,
+              turn.state,
+            ]),
+          { timeout: 10_000 },
+        )
+        .toEqual([
+          [0, second, 'completed'],
+          [1, first, 'completed'],
+          [2, third, 'completed'],
+        ])
+      expect(calls).toBe(4)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
   it('reserves a selector route before calling the model so replayed sends do not double bill', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
