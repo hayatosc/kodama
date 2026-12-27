@@ -593,6 +593,37 @@ describe('workspace short replies', () => {
     expect(direct.snapshot.messages).toEqual([])
   })
 
+  it.each([1, 3])(
+    'answers although the live view could not be cleared %i times',
+    async (failures) => {
+      const member = await newAgentId()
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) =>
+        requestBody(init).includes('No matching memory.')
+          ? textResponse('Nothing saved')
+          : toolCallResponse({ name: 'memory_search', arguments: { query: 'launch' } }),
+      )
+      const resets = vi.spyOn(AgentObject.prototype, 'workspaceTurnReset')
+      for (let count = 0; count < failures; count++) {
+        resets.mockRejectedValueOnce(new Error('Network connection lost.'))
+      }
+      const workspace = await exports.default.createWorkspace({
+        requestId: `reset-create-${failures}`,
+        name: 'Reset Room',
+        memberIds: [member],
+      })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: `reset-send-${failures}`,
+        content: 'What do you know about the launch?',
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+      expect(resets).toHaveBeenCalledTimes(Math.min(failures + 1, 3))
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.messages.at(-1)?.content).toBe('Nothing saved')
+    },
+  )
+
   it('makes no reservation once the owner stopped the reply', async () => {
     const member = await newAgentId()
     const replies = trackReplies()

@@ -1414,6 +1414,17 @@ export class Agent extends DurableObject<AgentEnv> {
     let flushing: Promise<void> = Promise.resolve()
     let generation = 0
     let closed = false
+    const updateLiveView = async (update: () => Promise<void>): Promise<boolean> => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await update()
+          return true
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+      }
+      return false
+    }
     const scheduleFlush = (): void => {
       if (closed || timer !== undefined) return
       timer = setTimeout(() => {
@@ -1433,18 +1444,12 @@ export class Agent extends DurableObject<AgentEnv> {
         const offset = sentText.length
         const nextText = sentText + chunk
         pending = ''
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            await workspace.workspaceTurnDelta(request.turnId, {
-              delta: chunk,
-              offset,
-              text: nextText,
-            })
-            if (flushGeneration === generation) sentText = nextText
-            return
-          } catch {
-            await new Promise((resolve) => setTimeout(resolve, 20))
-          }
+        const delivered = await updateLiveView(() =>
+          workspace.workspaceTurnDelta(request.turnId, { delta: chunk, offset, text: nextText }),
+        )
+        if (delivered) {
+          if (flushGeneration === generation) sentText = nextText
+          return
         }
         if (closed || flushGeneration !== generation) return
         pending = chunk + pending
@@ -1470,7 +1475,7 @@ export class Agent extends DurableObject<AgentEnv> {
       pending = ''
       await flushing
       sentText = ''
-      await workspace.workspaceTurnReset(request.turnId, tool)
+      await updateLiveView(() => workspace.workspaceTurnReset(request.turnId, tool))
     }
     try {
       if (controller.signal.aborted || !(await workspace.workspaceTurnActive(request.turnId))) {
