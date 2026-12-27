@@ -102,6 +102,11 @@ describe('workspace room state', () => {
         createdAt: 1,
       },
     })
+    room.applyEvent({ type: 'turn_reset', workspaceId, turnId: 't1', tool: 'web_search' })
+    expect(room.turns[0]?.partialText).toBeUndefined()
+    expect(room.toolInUse('t1')).toBe('web_search')
+    room.applyEvent({ type: 'turn_delta', workspaceId, turnId: 't1', delta: 'Hel' })
+    expect(room.toolInUse('t1')).toBeUndefined()
     expect(room.turns[0]).toMatchObject({ state: 'running', partialText: 'Hel' })
     room.applyEvent({
       type: 'turn',

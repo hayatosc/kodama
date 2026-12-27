@@ -951,6 +951,13 @@
   play={async ({ canvas }) => {
     await expect(await canvas.findByText('research が返信中…')).toBeVisible()
     await expect(canvas.queryByText('reviewer が返信中…')).toBeNull()
+    queuedRoom.applyEvent({
+      type: 'turn_reset',
+      workspaceId,
+      turnId: 'queued-0',
+      tool: 'web_search',
+    })
+    await expect(await canvas.findByText('research がウェブ検索中…')).toBeVisible()
   }}
 >
   <div class="flex h-dvh">

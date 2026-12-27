@@ -21,6 +21,7 @@
   import { MESSAGE_CONTENT_MAX_LENGTH, MessageContent } from '#shared/config/message-limit.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { createFollowLatest } from '#shared/lib/follow-latest.svelte.js'
+  import { formatToolActivity } from '#shared/lib/mcp.js'
   import { isSendKey } from '#shared/lib/send-key.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -924,10 +925,11 @@
                               {@render prose(turn.partialText, true)}
                             </Message>
                           {:else}
+                            {const tool = $derived(room.toolInUse(turn.turnId))}
                             <Message role="thinking" typing>
                               {turn.optional
                                 ? `${info.member.displayName} が補足を検討中…`
-                                : `${info.member.displayName} が返信中…`}
+                                : `${info.member.displayName} が${tool ? formatToolActivity(tool) : '返信中'}…`}
                             </Message>
                           {/if}
                           {#if turn.state === 'running'}

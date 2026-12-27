@@ -1144,14 +1144,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     )
   }
 
-  async workspaceTurnReset(turnId: string): Promise<void> {
+  async workspaceTurnReset(turnId: string, tool: string): Promise<void> {
     const db = await this.#local
     const turn = workspaceTurn(db, turnId)
     if (turn?.optional === true) return
     if (!resetWorkspaceTurnPartial(db, turnId)) return
     const state = workspaceSnapshot(db)
     this.#publish(
-      { type: 'turn_reset', workspaceId: state.workspaceId, turnId },
+      { type: 'turn_reset', workspaceId: state.workspaceId, turnId, tool },
       { audience: 'detail' },
     )
   }

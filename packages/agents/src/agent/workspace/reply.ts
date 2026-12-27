@@ -418,7 +418,7 @@ export async function runWorkspaceReply(
   request: WorkspaceReplyRequest,
   signal: AbortSignal,
   onDelta?: (delta: string) => Promise<void> | void,
-  onReset?: () => Promise<void> | void,
+  onReset?: (tool: string) => Promise<void> | void,
 ): Promise<WorkspaceReplyResponse> {
   const db = managementDb(deps.env.MANAGEMENT_DB)
   const agentId = deps.agentId()
@@ -489,7 +489,8 @@ export async function runWorkspaceReply(
       }
     }
     const toolCalls = response.content.filter((part): part is ToolCall => part.type === 'toolCall')
-    if (toolCalls.length === 0) {
+    const [firstCall] = toolCalls
+    if (firstCall === undefined) {
       const text = response.content
         .filter((part) => part.type === 'text')
         .map((part) => part.text)
@@ -498,7 +499,8 @@ export async function runWorkspaceReply(
       return { text, stopReason: response.stopReason }
     }
     if (step === MAX_TOOL_STEPS) break
-    await onReset?.()
+    const slowest = toolCalls.find((call) => call.name === 'web_search') ?? firstCall
+    await onReset?.(slowest.name)
     context.messages.push(response)
     const lastStep = step === MAX_TOOL_STEPS - 1
     const results = toolCalls.map(async (call, index): Promise<ToolResultMessage> => {

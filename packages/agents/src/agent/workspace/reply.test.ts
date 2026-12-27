@@ -350,6 +350,7 @@ describe('workspace short replies', () => {
   it('searches the web and answers from what it found once its lookups run out', async () => {
     const member = await newAgentId()
     const source = 'https://source.example.org/launch'
+    const resets = vi.spyOn(AgentObject.prototype, 'workspaceTurnReset')
     const bodies: string[] = []
     let searches = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
@@ -395,6 +396,7 @@ describe('workspace short replies', () => {
     if (turn === undefined) throw new Error('Missing turn')
     await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
     expect(searches).toBe(4)
+    expect(resets).toHaveBeenCalledWith(turn.turnId, 'web_search')
     expect(bodies).toHaveLength(5)
     expect(bodies[0]).not.toContain('cannot search the web')
     expect(bodies[0]).not.toContain('"name":"web_fetch"')

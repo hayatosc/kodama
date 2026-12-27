@@ -505,7 +505,13 @@ export type WorkspaceStreamEvent =
   | { type: 'message'; workspaceId: string; message: WorkspaceMessageView }
   | { type: 'turn'; workspaceId: string; turn: WorkspaceTurnView }
   | { type: 'turn_delta'; workspaceId: string; turnId: string; delta: string }
-  | { type: 'turn_reset'; workspaceId: string; turnId: string }
+  | {
+      type: 'turn_reset'
+      workspaceId: string
+      turnId: string
+      /** The tool the member started using. */
+      tool?: string
+    }
   | { type: 'route'; workspaceId: string; messageId: string; active: boolean }
   | { type: 'read'; workspaceId: string; readPosition: number }
 

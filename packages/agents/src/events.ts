@@ -324,6 +324,7 @@ const WorkspaceStreamEventSchema = v.variant('type', [
     type: v.literal('turn_reset'),
     workspaceId: v.string(),
     turnId: v.string(),
+    tool: v.optional(v.string()),
   }),
   v.looseObject({
     type: v.literal('route'),

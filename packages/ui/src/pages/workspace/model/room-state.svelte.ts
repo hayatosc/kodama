@@ -99,6 +99,7 @@ export function createWorkspaceRoomState(
   const drafts = createDrafts('kodama.workspace.drafts')
   // Kept here because the room view is recreated whenever another room is opened.
   const participationSaves = new Map<string, Map<string, Promise<void>>>()
+  let turnTools = $state<Record<string, string | undefined>>({})
   let mentionMap = $state<Record<string, string[]>>({})
   // What the operator last chose; members that became unavailable are removed from mentionMap only.
   let chosenMap = $state<Record<string, string[]>>({})
@@ -251,6 +252,7 @@ export function createWorkspaceRoomState(
       return
     }
     if (event.type === 'turn') {
+      delete turnTools[event.turn.turnId]
       turns = upsertTurn(turns, event.turn)
       return
     }
@@ -266,6 +268,7 @@ export function createWorkspaceRoomState(
       return
     }
     if (event.type === 'turn_delta') {
+      delete turnTools[event.turnId]
       turns = turns.map((turn) =>
         turn.turnId === event.turnId && turn.state === 'running'
           ? { ...turn, partialText: `${turn.partialText ?? ''}${event.delta}` }
@@ -274,6 +277,7 @@ export function createWorkspaceRoomState(
       return
     }
     if (event.type === 'turn_reset') {
+      turnTools[event.turnId] = event.tool
       turns = turns.map((turn) =>
         turn.turnId === event.turnId ? { ...turn, partialText: undefined } : turn,
       )
@@ -422,6 +426,9 @@ export function createWorkspaceRoomState(
     },
     get membershipEpoch() {
       return membershipEpoch
+    },
+    toolInUse(turnId: string): string | undefined {
+      return turnTools[turnId]
     },
     participationSaves(id: string): Promise<void>[] {
       return [...(participationSaves.get(id)?.values() ?? [])]
