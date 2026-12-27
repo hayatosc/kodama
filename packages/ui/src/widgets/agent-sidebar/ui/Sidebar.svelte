@@ -11,6 +11,7 @@
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
   import { AgentCreateMenu, AgentMenu } from '#features/manage-agent/index.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
+  import { useMount } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -150,9 +151,18 @@
     needle !== '' && !shownMain && shownOther.length === 0 && shownWorkspaces.length === 0,
   )
 
+  let pendingSelection: string | undefined
+
+  function cancelSelection(): void {
+    pendingSelection = undefined
+  }
+
+  useMount(() => cancelSelection)
+
   async function created(agent: AgentSummary): Promise<void> {
+    pendingSelection = agent.agentId
     await onchanged?.(agent.agentId)
-    onselect?.(agent.agentId)
+    if (pendingSelection === agent.agentId) selectAgent(agent.agentId)
   }
 
   const rowLink = cn(
@@ -160,12 +170,14 @@
     'transition-colors hover:bg-accent aria-current:bg-muted',
   )
 
-  function selectFromLink(event: MouseEvent, agentId: string): void {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-      return
-    }
-    event.preventDefault()
+  function selectAgent(agentId: string): void {
+    cancelSelection()
     onselect?.(agentId)
+  }
+
+  function selectWorkspace(workspaceId: string): void {
+    cancelSelection()
+    onselectworkspace?.(workspaceId)
   }
 
   function workspaceMembersLabel(workspace: SidebarWorkspace): string {
@@ -175,17 +187,17 @@
     return `${names.slice(0, 2).join('、')} 他${names.length - 2}名`
   }
 
-  function selectWorkspaceFromLink(event: MouseEvent, workspaceId: string): void {
+  function followLink(event: MouseEvent, select: () => void): void {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return
     }
     event.preventDefault()
-    onselectworkspace?.(workspaceId)
+    select()
   }
 </script>
 
 <nav
-  aria-label="エージェントとWorkspace"
+  aria-label="エージェントとワークスペース"
   data-slot="sidebar"
   data-mobile={mobile || undefined}
   class={cn(
@@ -261,7 +273,7 @@
           aria-current={main.agentId === currentAgentId ? 'true' : undefined}
           data-agent-id={main.agentId}
           class={cn(rowLink, manageable && 'pe-10')}
-          onclick={(event) => selectFromLink(event, main.agentId)}
+          onclick={(event) => followLink(event, () => selectAgent(main.agentId))}
           oncontextmenu={(event) => openContext(event, main.agentId)}
         >
           {@render mainBody()}
@@ -272,7 +284,7 @@
           aria-current={main.agentId === currentAgentId ? 'true' : undefined}
           data-agent-id={main.agentId}
           class={cn(rowLink, manageable && 'pe-10')}
-          onclick={() => onselect?.(main.agentId)}
+          onclick={() => selectAgent(main.agentId)}
           oncontextmenu={(event) => openContext(event, main.agentId)}
         >
           {@render mainBody()}
@@ -341,7 +353,7 @@
               aria-current={agent.agentId === currentAgentId ? 'true' : undefined}
               data-agent-id={agent.agentId}
               class={cn(rowLink, manageable && 'pe-10')}
-              onclick={(event) => selectFromLink(event, agent.agentId)}
+              onclick={(event) => followLink(event, () => selectAgent(agent.agentId))}
             >
               {@render agentBody()}
             </a>
@@ -351,7 +363,7 @@
               aria-current={agent.agentId === currentAgentId ? 'true' : undefined}
               data-agent-id={agent.agentId}
               class={cn(rowLink, manageable && 'pe-10')}
-              onclick={() => onselect?.(agent.agentId)}
+              onclick={() => selectAgent(agent.agentId)}
             >
               {@render agentBody()}
             </button>
@@ -424,7 +436,7 @@
 
   {#if noMatches}
     <p role="status" class="px-3 py-4 text-center text-sm text-muted-foreground">
-      一致するエージェントや Workspace はありません。
+      一致するエージェントやワークスペースはありません。
     </p>
   {/if}
   {#if shownOther.length > 0}
@@ -432,13 +444,16 @@
   {/if}
 
   <div class="flex items-center gap-0.5 ps-3 pe-1 pt-3 pb-1">
-    <h2 class="flex-1 text-xs font-normal text-muted-foreground">Workspace</h2>
+    <h2 class="flex-1 text-xs font-normal text-muted-foreground">ワークスペース</h2>
     <Button
       variant="ghost"
       size="icon-sm"
       class="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
-      aria-label="Workspace を作成"
-      onclick={() => oncreateworkspace?.()}
+      aria-label="ワークスペースを作成"
+      onclick={() => {
+        cancelSelection()
+        oncreateworkspace?.()
+      }}
     >
       <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
     </Button>
@@ -490,7 +505,7 @@
               aria-current={workspace.workspaceId === currentWorkspaceId ? 'true' : undefined}
               data-workspace-id={workspace.workspaceId}
               class={cn(rowLink, 'min-w-0 flex-1')}
-              onclick={(event) => selectWorkspaceFromLink(event, workspace.workspaceId)}
+              onclick={(event) => followLink(event, () => selectWorkspace(workspace.workspaceId))}
             >
               {@render workspaceBody()}
             </a>
@@ -500,7 +515,7 @@
               aria-current={workspace.workspaceId === currentWorkspaceId ? 'true' : undefined}
               data-workspace-id={workspace.workspaceId}
               class={cn(rowLink, 'min-w-0 flex-1')}
-              onclick={() => onselectworkspace?.(workspace.workspaceId)}
+              onclick={() => selectWorkspace(workspace.workspaceId)}
             >
               {@render workspaceBody()}
             </button>
@@ -510,7 +525,9 @@
               variant="ghost"
               size="icon-sm"
               class="shrink-0 rounded-full text-muted-foreground"
-              aria-label={workspace.pinned ? 'Workspace のピン留めを解除' : 'Workspace をピン留め'}
+              aria-label={
+                workspace.pinned ? 'ワークスペースのピン留めを解除' : 'ワークスペースをピン留め'
+              }
               aria-pressed={Boolean(workspace.pinned)}
               onclick={() => ontoggleworkspacepin(workspace.workspaceId)}
             >

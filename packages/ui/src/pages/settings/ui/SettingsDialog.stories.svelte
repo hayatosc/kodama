@@ -23,6 +23,7 @@
     consistency,
     credentials,
     finishSubscriptionLogin,
+    mainAgentState,
     mcpCatalog,
     mcpServerDetail,
     moveAgent,
@@ -242,6 +243,25 @@
       adminAgents.mockReset()
       agentConfig.mockReset()
     }
+  }
+
+  function failedMainRead() {
+    useSettings({})
+    const initial = mainAgentState()
+    let failed = $state(true)
+    mainAgentState.mockReturnValue({
+      ...initial,
+      get current() {
+        return failed ? undefined : initial.current
+      },
+      get error() {
+        return failed ? { message: '503' } : undefined
+      },
+      refresh: async () => {
+        failed = false
+      },
+    })
+    return () => mainAgentState.mockReset()
   }
 
   function loadingRegistry() {
@@ -540,6 +560,23 @@
           'One agent: its name and slug, lifecycle actions, the settings as JSON, and its versions, any of which it can roll back to.',
       },
     },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Retry main agent lookup"
+  asChild
+  beforeEach={failedMainRead}
+  parameters={at({ section: 'agents', agentId: ids.research })}
+  play={async ({ canvas }) => {
+    const error = 'メインの設定を読み込めませんでした'
+    await expect(await canvas.findByText(error)).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'メインに設定' })).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: '再読み込み' }))
+    await expect(await canvas.findByRole('button', { name: 'メインに設定' })).toBeEnabled()
+    await expect(canvas.queryByText(error)).toBeNull()
   }}
 >
   {@render screen()}

@@ -27,7 +27,7 @@ import type {
   WorkspaceMemoryView,
 } from '../protocol.ts'
 
-function workspaceStub(env: AgentEnv, workspaceId: string) {
+function workspaceStub(env: Pick<AgentEnv, 'AGENTS'>, workspaceId: string) {
   return env.AGENTS.getByName(workspaceObjectName(workspaceId))
 }
 
@@ -64,23 +64,7 @@ export async function listWorkspaceMemoryViews(
   })
   const records = rows.slice(0, query.limit ?? 50).map(parseMemoryRecord)
   const memories = await Promise.all(
-    records.map(async (record) => {
-      const view = workspaceMemoryViewOf(record, state.memberIds, state.status)
-      if (view.source.kind === 'workspace' && view.source.entries !== undefined) {
-        const meta = parseSourceMeta(record.sourceMeta)
-        const sourceStub = workspaceStub(env, record.sourceAgentId)
-        const evidence = await sourceStub
-          .workspaceEvidenceMeta(view.source.entries)
-          .catch(() => undefined)
-        if (
-          evidence === undefined ||
-          (meta.messageId !== undefined && evidence.messageId !== meta.messageId)
-        ) {
-          view.source.available = false
-        }
-      }
-      return view
-    }),
+    records.map((record) => workspaceMemoryViewOf(env, record, state.memberIds, state.status)),
   )
   return {
     memories,
@@ -89,11 +73,18 @@ export async function listWorkspaceMemoryViews(
   }
 }
 
-export function workspaceMemoryViewOf(
+function ownsDirectSource(record: MemoryRecord, memberIds: readonly string[]): boolean {
+  return (
+    record.scope === `agent:${record.sourceAgentId}` && memberIds.includes(record.sourceAgentId)
+  )
+}
+
+export async function workspaceMemoryViewOf(
+  env: Pick<AgentEnv, 'AGENTS'>,
   record: MemoryRecord,
   memberIds: readonly string[],
   workspaceStatus: string,
-): WorkspaceMemoryView {
+): Promise<WorkspaceMemoryView> {
   const scope = parseScope(record.scope)
   const scopeKind = scope.startsWith('workspace:')
     ? 'workspace'
@@ -102,11 +93,25 @@ export function workspaceMemoryViewOf(
       : 'shared'
   const sourceKind = record.sourceKind ?? 'agent'
   const meta = parseSourceMeta(record.sourceMeta)
-  const available =
-    workspaceStatus === 'active' &&
-    (sourceKind === 'workspace' ||
-      sourceKind === 'memory' ||
-      (sourceKind === 'agent' && memberIds.includes(record.sourceAgentId)))
+  const entries =
+    record.sourceEntryFrom === null || record.sourceEntryTo === null
+      ? undefined
+      : { from: record.sourceEntryFrom, to: record.sourceEntryTo }
+  let available = false
+  if (workspaceStatus === 'active' && entries !== undefined) {
+    if (sourceKind === 'agent') available = ownsDirectSource(record, memberIds)
+    if (
+      sourceKind === 'workspace' &&
+      (scopeKind !== 'workspace' || scope === `workspace:${record.sourceAgentId}`)
+    ) {
+      const evidence = await workspaceStub(env, record.sourceAgentId)
+        .workspaceEvidenceMeta(entries)
+        .catch(() => undefined)
+      available =
+        evidence !== undefined &&
+        (meta.messageId === undefined || evidence.messageId === meta.messageId)
+    }
+  }
   return {
     memoryId: record.id,
     scope,
@@ -124,10 +129,7 @@ export function workspaceMemoryViewOf(
     source: {
       kind: sourceKind,
       id: record.sourceAgentId,
-      entries:
-        record.sourceEntryFrom === null || record.sourceEntryTo === null
-          ? undefined
-          : { from: record.sourceEntryFrom, to: record.sourceEntryTo },
+      entries,
       actorKind: meta.actorKind,
       actorAgentId: meta.actorAgentId,
       mentions: meta.mentions,
@@ -437,8 +439,7 @@ export async function openWorkspaceMemorySource(
   if (!context.scopes.includes(parseScope(record.scope))) return unavailable
   if (record.sourceEntryFrom === null || record.sourceEntryTo === null) return unavailable
   if ((record.sourceKind ?? 'agent') === 'agent') {
-    if (record.scope !== `agent:${record.sourceAgentId}`) return unavailable
-    if (!context.memberIds.includes(record.sourceAgentId)) return unavailable
+    if (!ownsDirectSource(record, context.memberIds)) return unavailable
     const agent = await findAgentById(managementDb(env.MANAGEMENT_DB), record.sourceAgentId)
     if (
       agent === undefined ||

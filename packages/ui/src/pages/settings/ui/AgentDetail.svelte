@@ -84,13 +84,7 @@
     ),
   )
 
-  const canMakeMain = $derived(
-    !isMain &&
-      agent?.kind === 'working' &&
-      agent.status === 'active' &&
-      mainState.current !== undefined &&
-      mainState.error === undefined,
-  )
+  const canMakeMain = $derived(!isMain && agent?.kind === 'working' && agent.status === 'active')
 
   const config = $derived(loaded.error ? undefined : loaded.current?.config)
   let opened: Record<string, number> = $state({})
@@ -322,7 +316,13 @@
     {/if}
 
     <div class="flex flex-wrap gap-2">
-      {#if canMakeMain}
+      {#if canMakeMain && mainState.error}
+        <ReadFailed
+          title="メインの設定を読み込めませんでした"
+          error={mainState.error}
+          onretry={() => readAgain(mainState)}
+        />
+      {:else if canMakeMain && mainState.current}
         <Button size="sm" variant="secondary" disabled={mainSaving} onclick={() => void makeMain()}>
           メインに設定
         </Button>
