@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId } from '../../testing/management.ts'
 import { memoryDb } from '../../memory/store/db.ts'
-import { applyOperation } from '../../memory/store/records.service.ts'
+import { applyOperation, type NewRecord } from '../../memory/store/records.service.ts'
 import { workspaceScope } from '../../memory/store/db.ts'
 import {
   discoverWorkspaces,
@@ -138,43 +138,89 @@ describe('workspace discovery service', () => {
     expect((await discoverWorkspaces(env, management, { query: 'àquipe' })).workspaces).toEqual([])
   })
 
+  it('matches live Unicode names and waiting state even when all projected fields disagree', async () => {
+    const room = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'İstanbul',
+      instructions: 'Kelvin',
+      memberIds: [first],
+    })
+    await exports.default.sendWorkspaceMessage(room.workspaceId, {
+      requestId: uuidv7(),
+      content: '了解',
+    })
+    await management
+      .prepare(
+        "UPDATE workspaces SET name = 'old', instructions = 'old', status = 'archived', last_message_seq = 0, projection_revision = 0 WHERE workspace_id = ?",
+      )
+      .bind(room.workspaceId)
+      .run()
+    for (const query of ['stanbul', 'kelvin', 'i']) {
+      const page = await discoverWorkspaces(env, management, {
+        query,
+        waiting: true,
+        status: 'active',
+      })
+      expect(page.workspaces.map((item) => item.workspaceId)).toContain(room.workspaceId)
+    }
+  })
+
+  it('keeps live overview and status when the directory cannot be repaired', async () => {
+    await management
+      .prepare("UPDATE workspaces SET name = 'old', projection_revision = 0 WHERE workspace_id = ?")
+      .bind(activeId)
+      .run()
+    {
+      using repair = vi
+        .spyOn(workspaceRepository, 'projectWorkspaceDirectory')
+        .mockRejectedValue(new Error('projection unavailable'))
+      for (const read of [workspaceOverview, workspaceStatus]) {
+        expect(await read(env, management, activeId)).toMatchObject({
+          available: true,
+          name: '研究メンバー',
+          freshness: 'stale',
+        })
+      }
+      expect(repair).toHaveBeenCalledTimes(2)
+    }
+    await workspaceStatus(env, management, activeId)
+  })
+
   it('reads only room-scope decisions in overview and reports freshness', async () => {
     const now = Date.now()
-    const context = { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now }
-    await applyOperation(memoryDb(env.MEMORY_DB), context, {
-      type: 'write',
-      record: {
-        scope: workspaceScope(activeId),
-        kind: 'fact',
-        content: 'ROOM_DECISION: exclude secondary sources.',
-        origin: 'extraction',
-        sourceKind: 'workspace',
-        sourceAgentId: activeId,
-        observedAt: now,
-      },
+    const write = async (record: NewRecord) => {
+      const result = await applyOperation(
+        memoryDb(env.MEMORY_DB),
+        { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+        { type: 'write', record },
+      )
+      expect(result).toMatchObject({ status: 'applied', replayed: false })
+    }
+    await write({
+      scope: workspaceScope(activeId),
+      kind: 'fact',
+      content: 'ROOM_DECISION: exclude secondary sources.',
+      origin: 'extraction',
+      sourceKind: 'workspace',
+      sourceAgentId: activeId,
+      observedAt: now,
     })
-    await applyOperation(memoryDb(env.MEMORY_DB), context, {
-      type: 'write',
-      record: {
-        scope: `agent:${first}`,
-        kind: 'instruction',
-        content: 'PRIVATE_AGENT_SECRET',
-        origin: 'extraction',
-        sourceKind: 'workspace',
-        sourceAgentId: activeId,
-        observedAt: now,
-      },
+    await write({
+      scope: `agent:${first}`,
+      kind: 'instruction',
+      content: 'PRIVATE_AGENT_SECRET',
+      origin: 'extraction',
+      sourceKind: 'workspace',
+      sourceAgentId: activeId,
+      observedAt: now,
     })
-    await applyOperation(memoryDb(env.MEMORY_DB), context, {
-      type: 'write',
-      record: {
-        scope: 'shared:global',
-        kind: 'instruction',
-        content: 'SHARED_SECRET',
-        origin: 'shared',
-        sourceAgentId: 'memory',
-        observedAt: now,
-      },
+    await write({
+      scope: 'shared:global',
+      kind: 'instruction',
+      content: 'SHARED_SECRET',
+      origin: 'shared',
+      sourceAgentId: 'memory',
+      observedAt: now,
     })
     const overview = await workspaceOverview(env, management, activeId)
     expect(overview.available).toBe(true)
@@ -317,7 +363,7 @@ describe('workspace discovery service', () => {
       .bind('', legacy.workspaceId)
       .run()
     const first = await discoverWorkspaces(env, management, { query: '該当', limit: 1 })
-    expect(first.workspaces).toEqual([])
+    expect(first.workspaces.map((item) => item.workspaceId)).toEqual([match.workspaceId])
     expect((await findWorkspaceById(management, legacy.workspaceId))?.instructions).toBe('別目標')
     const second = await discoverWorkspaces(env, management, { query: '該当', limit: 1 })
     expect(second.workspaces.map((item) => item.workspaceId)).toEqual([match.workspaceId])
