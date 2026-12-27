@@ -162,7 +162,7 @@ describe('workspace short replies', () => {
     expect(triggerBody).not.toContain('Peer budget answer')
   })
 
-  it('includes peer replies when a short trigger leaves transcript budget', async () => {
+  it('includes peer replies and whom earlier messages were for when the budget allows', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
     const bodies: string[] = []
@@ -199,6 +199,10 @@ describe('workspace short replies', () => {
     expect(bodies).toHaveLength(2)
     expect(bodies[1]).toContain('SHORTTRIGGER')
     expect(bodies[1]).toContain('Peer budget answer')
+    const forOthers = 'Operator message (owner), addressed to another member and not to you:'
+    expect(bodies[0]).not.toContain(forOthers)
+    expect(bodies[1]).toContain(`${forOthers}\\nShare a short note.`)
+    expect(bodies[1]).toContain('Operator message (owner):\\nSHORTTRIGGER')
   })
 
   it('tells a member the time where the owner is and what only the direct chat can do', async () => {
@@ -254,6 +258,7 @@ describe('workspace short replies', () => {
     }
     const notice = 'has already read the answers to the current message'
     expect(bodies.map((body) => body.includes(notice))).toEqual([false, true])
+    expect(bodies[1]).toContain('nobody can save a memory for you')
   })
 
   it('replies with the member own config, memory, skills and workspace transcript only', async () => {
@@ -847,29 +852,32 @@ describe('workspace short replies', () => {
     expect(firstBodies[2]).toContain(taskId)
   })
 
-  it('saves what the owner asks to remember, each later message as newer evidence', async () => {
+  it('saves each fact the owner asks to remember, a later message as newer evidence', async () => {
     const member = await newAgentId()
-    const facts = ['The meeting is on Wednesday', 'The meeting is on Thursday']
+    const messages = [
+      ['The meeting is on Wednesday'],
+      ['The meeting is on Thursday', 'The fee is 500 yen'],
+    ]
     let asked = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       const body = requestBody(init)
       if (isMemoryAgentRequest(body)) return textResponse('Done')
-      const content = facts[asked]
-      if (content === undefined || body.includes('Asynchronous request only')) {
+      const facts = messages[asked]
+      if (facts === undefined || body.includes('Asynchronous request only')) {
         return textResponse('I will remember')
       }
       asked += 1
-      return toolCallResponse({ name: 'remember', arguments: { content } })
+      return toolCallResponse({ name: 'remember', arguments: { facts } })
     })
     const workspace = await exports.default.createWorkspace({
       requestId: 'remember-create',
       name: 'Memory Room',
       memberIds: [member],
     })
-    for (const [index, fact] of facts.entries()) {
+    for (const [index, facts] of messages.entries()) {
       const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: `remember-send-${index}`,
-        content: `Remember: ${fact}`,
+        content: `Remember: ${facts.join(', ')}`,
       })
       const turn = sent.turns[0]
       if (turn === undefined) throw new Error('Missing turn')
@@ -883,9 +891,14 @@ describe('workspace short replies', () => {
           .flatMap((job) => (job.kind === 'remember' && job.sourceAgentId === member ? [job] : []))
           .toSorted((left, right) => left.sourceEntries.to - right.sourceEntries.to),
     )
-    expect(jobs.map((job) => job.content)).toEqual(facts)
-    expect(jobs[1]?.sourceEntries.to).toBeGreaterThan(jobs[0]?.sourceEntries.to ?? Infinity)
-    expect(jobs.map((job) => job.sourceWorkspaceId)).toEqual(facts.map(() => workspace.workspaceId))
+    const [first, ...later] = jobs
+    expect(first?.content).toBe(messages[0]?.[0])
+    expect(later.map((job) => job.content).toSorted()).toEqual(messages[1]?.toSorted())
+    for (const job of later)
+      expect(job.sourceEntries.to).toBeGreaterThan(first?.sourceEntries.to ?? Infinity)
+    expect(new Set(jobs.map((job) => job.sourceWorkspaceId))).toEqual(
+      new Set([workspace.workspaceId]),
+    )
     using direct = await exports.default.snapshot(member)
     expect(direct.snapshot.messages).toEqual([])
   })

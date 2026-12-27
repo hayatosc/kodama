@@ -78,7 +78,7 @@ export interface WorkspaceReplyDeps {
   }
   refusal: Refusal
   web: (call: WorkspaceWebCall) => Promise<string>
-  remember: (content: string, checkAllowed: () => void) => Promise<string>
+  remember: (facts: string[], checkAllowed: () => void) => Promise<string>
   schedule: (
     messageId: string,
     call: unknown,
@@ -172,8 +172,17 @@ function rememberToolDefinitions(settings: AgentSettings, request: WorkspaceRepl
       description: `${REMEMBER_DESCRIPTION} Use it only when the owner's current message asks you to remember something.`,
       parameters: {
         type: 'object',
-        properties: { content: { type: 'string', minLength: 1, maxLength: 2_000 } },
-        required: ['content'],
+        properties: {
+          facts: {
+            type: 'array',
+            items: { type: 'string', minLength: 1, maxLength: 2_000 },
+            minItems: 1,
+            maxItems: 5,
+            description:
+              "What the owner's current message asks you to keep, each fact on its own so that it can be corrected on its own.",
+          },
+        },
+        required: ['facts'],
         additionalProperties: false,
       },
     },
@@ -326,7 +335,7 @@ function systemPromptFor(
     )
   } else if (request.answeredBy !== undefined && request.answeredBy.length > 0) {
     sections.push(
-      `The owner asked several members, and has already read the answers to the current message from ${JSON.stringify(request.answeredBy)}. Repeating a reason they gave is useless to the owner. Give only what is new: a reason, risk, condition or next step they did not mention, or a different choice and why. If you agree, say whom you agree with in a few words and then add the new point; do not restate their choice's reasons.`,
+      `The owner asked several members, and has already read the answers to the current message from ${JSON.stringify(request.answeredBy)}. Repeating a reason they gave is useless to the owner. Give only what is new: a reason, risk, condition or next step they did not mention, or a different choice and why. If you agree, say whom you agree with in a few words and then add the new point; do not restate their choice's reasons.${toolNames.includes('remember') ? ' Remembering is different: nobody can save a memory for you. If the current message asks you to remember something, save exactly what it states, with nothing from earlier messages, and confirm it in one short sentence.' : ''}`,
     )
   }
   if (memoryText.length > 0) sections.push(memoryText)
@@ -427,6 +436,13 @@ function stringArgument(args: Record<string, unknown>, key: string): string {
   return value
 }
 
+function stringsArgument(args: Record<string, unknown>, key: string): string[] {
+  const values = args[key]
+  if (!Array.isArray(values) || !values.every((value) => typeof value === 'string'))
+    throw new TypeError(`${key} must be a list of strings`)
+  return values
+}
+
 function boundedToolResult(text: string): string {
   if (text.length <= MAX_TOOL_RESULT_CHARS) return text
   return `${sliceCodePoints(text, 0, MAX_TOOL_RESULT_CHARS)}\n… (truncated)`
@@ -461,7 +477,7 @@ async function executeShortReplyTool(
       if (rememberToolDefinitions(toolSettings(deps.storage) ?? settings, request).length === 0)
         throw new Error('tool_disabled')
     }
-    return deps.remember(stringArgument(call.arguments, 'content'), checkAllowed)
+    return deps.remember(stringsArgument(call.arguments, 'facts'), checkAllowed)
   }
   if (SCHEDULE_OPERATIONS.has(call.name)) return scheduleTool(deps, settings, request, call, signal)
   if (call.name === 'memory_search') {

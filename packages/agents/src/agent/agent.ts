@@ -1527,9 +1527,9 @@ export class Agent extends DurableObject<AgentEnv> {
                 ),
               )
             }),
-          remember: async (content, checkAllowed) => {
+          remember: async (facts, checkAllowed) => {
             if (++remembered > REMEMBER_LIMIT_PER_TURN) throw new Error(REMEMBER_LIMIT_REACHED)
-            const status = await rememberFromWorkspace(
+            const jobs = await rememberFromWorkspace(
               {
                 ...this.#workingMemory(),
                 checkToolCall: () => {
@@ -1538,9 +1538,9 @@ export class Agent extends DurableObject<AgentEnv> {
                 },
               },
               { workspaceId: request.workspaceId, seq: request.messageSeq },
-              content,
+              facts,
             )
-            return rememberReceipt(status.jobId)
+            return jobs.map((job) => rememberReceipt(job.jobId)).join('\n')
           },
           web: async ({ tool, argument, conversation, settings, signal }) =>
             executeWeb(

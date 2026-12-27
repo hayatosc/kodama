@@ -37,18 +37,21 @@ export async function requestRemember(
 export async function rememberFromWorkspace(
   deps: WorkingMemoryDeps,
   source: { workspaceId: string; seq: number },
-  content: string,
-): Promise<JobStatus> {
+  facts: string[],
+): Promise<JobStatus[]> {
   const enqueue = async () => {
     deps.checkToolCall?.()
-    const job = parseMemoryJob({
-      kind: 'remember',
-      sourceAgentId: deps.agentId(),
-      sourceWorkspaceId: source.workspaceId,
-      content: content.trim(),
-      sourceEntries: { from: source.seq, to: source.seq },
-    })
-    return deps.env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue(job)
+    const jobs = facts.map((fact) =>
+      parseMemoryJob({
+        kind: 'remember',
+        sourceAgentId: deps.agentId(),
+        sourceWorkspaceId: source.workspaceId,
+        content: fact.trim(),
+        sourceEntries: { from: source.seq, to: source.seq },
+      }),
+    )
+    const memoryAgent = deps.env.AGENTS.getByName(MEMORY_AGENT_NAME)
+    return Promise.all(jobs.map((job) => memoryAgent.enqueue(job)))
   }
   return deps.serialize ? deps.serialize(enqueue) : enqueue()
 }

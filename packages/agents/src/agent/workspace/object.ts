@@ -68,6 +68,7 @@ import {
   workspaceSendReplay,
   workspaceSnapshot,
   workspaceMessageAddresses,
+  workspaceMessageIsForOthers,
   workspacePrimaryMessageId,
   workspaceTurn,
   readWorkspaceExtractionEntries,
@@ -461,7 +462,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         }
         return {
           role: 'user' as const,
-          content: `Operator message (owner):\n${message.content}`,
+          content: `Operator message (owner)${workspaceMessageIsForOthers(db, message, agentId) ? ', addressed to another member and not to you' : ''}:\n${message.content}`,
           ...triggerFlag,
         }
       })

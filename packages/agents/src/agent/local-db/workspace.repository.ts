@@ -740,6 +740,17 @@ export function workspaceMessageAddresses(
   return target?.actorKind === 'agent' && target.actorAgentId === agentId
 }
 
+export function workspaceMessageIsForOthers(
+  db: LocalDb,
+  message: WorkspaceMessageRecord,
+  agentId: string,
+): boolean {
+  if (workspaceMessageAddresses(db, message, agentId)) return false
+  if (message.mentions.length > 0) return true
+  if (message.replyToMessageId === null) return false
+  return workspaceMessageById(db, message.replyToMessageId)?.actorKind === 'agent'
+}
+
 export function retryableWorkspaceTurn(
   db: LocalDb,
   turnId: string,
