@@ -2398,6 +2398,34 @@ describe('workspace messages and turns RPC', () => {
     expect(retried.turns.map((turn) => turn.agentId)).toEqual([first])
   })
 
+  it('waits for a slow choice of who answers', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls > 1) return textResponse('Chosen answer')
+      await new Promise((resolve) => setTimeout(resolve, 2_500))
+      return textResponse(JSON.stringify({ primaryAgentId: second, optionalAgentId: null }))
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'slow-choice-create',
+      name: 'Slow Choice Room',
+      memberIds: [first, second],
+    })
+    await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'slow-choice-send',
+      content: 'Who should take this?',
+    })
+    await expect
+      .poll(
+        async () =>
+          (await exports.default.workspaceTimeline(workspace.workspaceId)).messages.at(-1)?.actor,
+        { timeout: 10_000 },
+      )
+      .toMatchObject({ kind: 'agent', agentId: second })
+  })
+
   it('suppresses the optional contributor when the primary fails', async () => {
     const first = await newAgentId()
     const second = await newAgentId()

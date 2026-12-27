@@ -12,7 +12,7 @@ import type { Refusal } from '../runtime/restrictions.ts'
 import { usageModels } from '../runtime/usage.ts'
 import type { WorkspaceRouteRequest, WorkspaceRouteResponse } from './types.ts'
 
-const ROUTE_TIMEOUT_MS = 2_000
+const ROUTE_TIMEOUT_MS = 8_000
 const ROUTE_MESSAGE_LIMIT = 4_000
 
 export interface WorkspaceRouteDeps {
