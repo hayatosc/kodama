@@ -610,6 +610,7 @@
     }
     await expect(await canvas.findByText('New reply')).toBeVisible()
     await expect(announced).toHaveBeenCalledOnce()
+    await expect(canvas.getByRole('button', { name: '返信をコピー' })).toBeVisible()
   }}
 >
   <Transcript {...handoff} {agents} agentId={ids.kodama} />

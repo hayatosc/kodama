@@ -47,7 +47,7 @@
   import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
   import { reconciled } from '#shared/lib/reconciled.svelte.js'
   import { cn } from '#shared/lib/utils.js'
-  import { Button, buttonVariants } from '#shared/ui/button/index.js'
+  import { Button, buttonVariants, CopyButton } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
   import { resolveTarget } from '../model/agent-reference.js'
@@ -361,6 +361,12 @@
     },
   )
 
+  function endsReply(index: number): boolean {
+    const next = entries[index + 1]
+    if (next === undefined) return !live.running
+    return next.kind === 'user' || next.kind === 'peer' || next.kind === 'scheduled'
+  }
+
   function lastLine(text: string): string {
     return (
       text
@@ -610,13 +616,16 @@
       さらに以前の会話を表示
     </Button>
   {/if}
-  {#each entries as item (item.key)}
+  {#each entries as item, index (item.key)}
     {#if item.kind === 'run'}
       <ToolRun class="w-full max-w-message" {...runView(item.items)}>
         {#each item.items as step (step.key)}{@render entry(step)}{/each}
       </ToolRun>
     {:else}
       {@render entry(item)}
+      {#if item.kind === 'assistant' && endsReply(index)}
+        <CopyButton compact text={item.text} what="返信" class="-mt-2 self-start" />
+      {/if}
     {/if}
   {/each}
   {#if fresh}

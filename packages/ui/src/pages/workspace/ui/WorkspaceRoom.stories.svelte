@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import { error } from '@sveltejs/kit'
-  import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
+  import { expect, fireEvent, fn, spyOn, userEvent, waitFor, within } from 'storybook/test'
   import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/config/message-limit.js'
   import {
     changeWorkspaceMembers,
@@ -15,6 +15,8 @@
   } from '#testing/workspace-remote.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
+
+  const announced = fn()
 
   const { Story } = defineMeta({
     title: 'Kodama/WorkspaceRoom',
@@ -131,6 +133,7 @@
     return room
   }
 
+  const announcedRoom = roomFor('active')
   const longInstructionsRoom = roomFor('active', '数字には出典を付けて、短く答える。\n'.repeat(20))
   const limitAgents = Array.from({ length: 11 }, (_, index) => ({
     agentId: `019abf00-0000-7000-8000-0000000001${String(index + 20)}`,
@@ -1065,6 +1068,50 @@
 >
   <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={queuedRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="New replies are announced and can be copied"
+  asChild
+  beforeEach={() => {
+    const original = document.ariaNotify
+    document.ariaNotify = announced
+    announced.mockClear()
+    return () => {
+      document.ariaNotify = original
+    }
+  }}
+  play={async ({ canvas }) => {
+    await expect(await canvas.findByRole('region', { name: '会話履歴' })).toBeVisible()
+    await expect(announced).not.toHaveBeenCalled()
+    announcedRoom.applyEvent({
+      type: 'message',
+      workspaceId,
+      message: {
+        seq: 3,
+        messageId: 'm3',
+        requestId: 'r3',
+        actor: { kind: 'agent', agentId: reviewerId, displayName: 'reviewer' },
+        content: '**期限**を先に決めます。',
+        mentions: [],
+        replyToMessageId: 'm1',
+        createdAt: 3,
+      },
+    })
+    await waitFor(() =>
+      expect(announced).toHaveBeenCalledExactlyOnceWith(
+        'reviewerの応答が届きました。**期限**を先に決めます。',
+      ),
+    )
+    const writeText = spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    await userEvent.click(canvas.getByRole('button', { name: 'reviewerの返信をコピー' }))
+    await expect(writeText).toHaveBeenCalledWith('**期限**を先に決めます。')
+    writeText.mockRestore()
+  }}
+>
+  <div class="flex h-dvh">
+    <WorkspaceRoom {workspaceId} room={announcedRoom} agents={storyAgents} />
   </div>
 </Story>
 

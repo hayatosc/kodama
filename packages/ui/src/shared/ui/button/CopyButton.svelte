@@ -11,11 +11,11 @@
 
   let {
     for: target,
+    text,
     what,
     compact = false,
     class: className,
-  }: {
-    for: string
+  }: ({ for: string; text?: never } | { for?: never; text: string }) & {
     what: string
     compact?: boolean
     class?: string
@@ -48,9 +48,9 @@
     }
   }
 
-  async function copy(text: string): Promise<void> {
+  async function copy(content: string): Promise<void> {
     try {
-      await navigator.clipboard.writeText(text)
+      await navigator.clipboard.writeText(content)
       report('copied')
     } catch {
       report('failed')
@@ -79,8 +79,11 @@
   <Button
     size="sm"
     variant="ghost"
-    command="--copy"
+    command={target === undefined ? undefined : '--copy'}
     commandfor={target}
+    onclick={() => {
+      if (text !== undefined) void copy(text)
+    }}
     aria-label={`${what}を${label}`}
     data-state={status}
     class={cn(

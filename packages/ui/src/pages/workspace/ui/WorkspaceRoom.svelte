@@ -20,12 +20,13 @@
   import { loadStreamdown, Message } from '#entities/message/index.js'
   import { formatFailureCause, formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { MESSAGE_CONTENT_MAX_LENGTH, MessageContent } from '#shared/config/message-limit.js'
+  import { announce } from '#shared/lib/announce.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { createFollowLatest } from '#shared/lib/follow-latest.svelte.js'
   import { formatToolActivity } from '#shared/lib/mcp.js'
   import { isSendKey } from '#shared/lib/send-key.js'
   import { cn } from '#shared/lib/utils.js'
-  import { Button } from '#shared/ui/button/index.js'
+  import { Button, CopyButton } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -51,6 +52,7 @@
     singleMemberReplacementNeeded,
     type PendingSend,
   } from '../model/member-selection.js'
+  import { replyAnnouncement } from '../model/transcript.js'
   import WorkspaceMembers from './WorkspaceMembers.svelte'
   import WorkspaceMemories from './WorkspaceMemories.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
@@ -121,6 +123,20 @@
   let editName = $state('')
   let editInstructions = $state('')
   let saving = $state(false)
+  let announcedSeq: number | undefined
+
+  watch(
+    () => (room.loaded ? messages : undefined),
+    (current) => {
+      if (current === undefined) return
+      const seen = announcedSeq
+      announcedSeq = Math.max(seen ?? 0, current.at(-1)?.seq ?? 0)
+      if (seen === undefined) return
+      for (const { seq, actor, content } of current)
+        if (seq > seen && actor.kind === 'agent')
+          announce(`${actor.displayName}の${replyAnnouncement(content)}`)
+    },
+  )
   let composerBox: HTMLTextAreaElement | null = $state(null)
   const latest = createFollowLatest()
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
@@ -866,7 +882,13 @@
   <div class="flex min-h-0 flex-1">
     <div class="flex min-w-0 flex-1 flex-col">
       <div class="relative flex min-h-0 flex-1 flex-col">
-        <div class="relative min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
+        <div
+          role="region"
+          aria-label="会話履歴"
+          tabindex="0"
+          class="relative min-h-0 flex-1 scrollbar-thin overflow-y-auto overscroll-contain px-4 py-5 sm:px-6"
+        >
           <div
             {@attach latest.follow}
             class="mx-auto flex min-h-full w-full max-w-conversation flex-col gap-4"
@@ -923,7 +945,7 @@
                         </div>
                       {:else if message.actor.kind === 'agent'}
                         {const info = $derived(agentLook(message.actor.agentId))}
-                        <div class="flex max-w-full items-end gap-1">
+                        <div class="flex max-w-full flex-col gap-0.5">
                           <Message
                             role="peer"
                             from={{ ...info.look, name: message.actor.displayName, pose: 'idle' }}
@@ -931,9 +953,14 @@
                           >
                             {@render prose(message.content)}
                           </Message>
-                          <div class="flex shrink-0 flex-col-reverse sm:flex-row">
+                          <div class="ms-10 flex items-center">
                             {@render replyButton(message)}
                             {@render directButton(message, chatWith(info.member))}
+                            <CopyButton
+                              compact
+                              text={message.content}
+                              what={`${message.actor.displayName}の返信`}
+                            />
                           </div>
                         </div>
                       {:else}
