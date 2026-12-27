@@ -151,24 +151,26 @@ export async function discoverWorkspaces(
   const limit = query.limit ?? 10
   const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor)
   const filtered = query.query !== undefined || query.status !== undefined || query.waiting === true
-  const scanLimit = filtered ? Math.max(32, limit) : limit
+  const scanLimit = filtered ? 32 : limit
   const rows = await listWorkspaceDirectoryPage(db, cursor, scanLimit + 1)
-  const pageRows = rows.slice(0, scanLimit)
   const states: (WorkspaceState | undefined)[] = []
-  let nextStateIndex = 0
-  const stateWorker = async () => {
-    while (nextStateIndex < pageRows.length) {
-      const index = nextStateIndex++
-      const row = pageRows[index]
-      if (row === undefined) continue
-      try {
-        states[index] = await env.AGENTS.getByName(row.objectName).workspaceDiscoveryState()
-      } catch {
-        states[index] = undefined
-      }
-    }
+  let matches = 0
+  while (states.length < Math.min(scanLimit, rows.length) && matches <= limit) {
+    const size = Math.min(8, limit + 1 - matches, scanLimit - states.length)
+    const batch = rows.slice(states.length, states.length + size)
+    const snapshots = await Promise.all(
+      batch.map(async (row) => {
+        try {
+          return await env.AGENTS.getByName(row.objectName).workspaceDiscoveryState()
+        } catch {
+          return undefined
+        }
+      }),
+    )
+    matches += batch.filter((row, index) => matchesFilters(snapshots[index] ?? row, query)).length
+    states.push(...snapshots)
   }
-  await Promise.all(Array.from({ length: Math.min(8, pageRows.length) }, () => stateWorker()))
+  const pageRows = rows.slice(0, states.length)
   const memberIds = [
     ...new Set(
       pageRows.flatMap((row, index) => {
@@ -235,7 +237,7 @@ export async function discoverWorkspaces(
       },
     ),
   )
-  const hasMoreRows = rows.length > scanLimit
+  const hasMoreRows = rows.length > pageRows.length
   const included: WorkspaceDiscoveryItem[] = []
   let lastIncludedRow: WorkspaceDirectoryRow | undefined
   let stoppedEarly = false
@@ -265,18 +267,6 @@ export async function discoverWorkspaces(
     }
     included.push(entry.item)
     lastIncludedRow = row
-  }
-  if (included.length === 0) {
-    if (pageRows.length > 0 && hasMoreRows) {
-      const last = pageRows[pageRows.length - 1]
-      if (last !== undefined) {
-        return {
-          workspaces: [],
-          nextCursor: encodeCursor(last.updatedAt, last.workspaceId),
-        }
-      }
-    }
-    return { workspaces: [] }
   }
   const resumeAfter = stoppedEarly ? lastIncludedRow : hasMoreRows ? pageRows.at(-1) : undefined
   return {
