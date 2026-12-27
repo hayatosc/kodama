@@ -1,4 +1,6 @@
+import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
+import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId } from '../../testing/management.ts'
@@ -60,6 +62,13 @@ describe('workspace discovery service', () => {
         (w) => w.workspaceId,
       ),
     ).toEqual([archivedId])
+  })
+
+  it('leaves an idle room asleep after reading a filtered snapshot', async () => {
+    const stub = env.AGENTS.getByName(workspaceObjectName(archivedId))
+    await runInDurableObject(stub, async (_, state) => state.storage.deleteAlarm())
+    await discoverWorkspaces(env, management, { query: 'no match' })
+    expect(await runInDurableObject(stub, async (_, state) => state.storage.getAlarm())).toBeNull()
   })
 
   it('lists waiting workspaces from directory projections without room history', async () => {
@@ -274,6 +283,13 @@ describe('workspace discovery service', () => {
         memberIds: members,
       })
       created.push(workspace.workspaceId)
+    }
+    {
+      using snapshots = vi.spyOn(WorkspaceObject.prototype, 'workspaceDiscoveryState')
+      const broad = await discoverWorkspaces(env, management, { status: 'active', limit: 3 })
+      expect(broad.workspaces).toHaveLength(3)
+      expect(broad.nextCursor).toBeDefined()
+      expect(snapshots).toHaveBeenCalledTimes(4)
     }
     const firstPage = await discoverWorkspaces(env, management, { limit: 20 })
     expect(firstPage.workspaces.length).toBeLessThan(20)
