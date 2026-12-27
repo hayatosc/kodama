@@ -914,7 +914,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   }
 
   async workspaceDiscoveryState(): Promise<WorkspaceState> {
-    await this.#beforeMutation()
     return workspaceSnapshot(await this.#local)
   }
 
