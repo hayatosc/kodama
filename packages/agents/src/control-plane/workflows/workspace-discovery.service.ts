@@ -80,17 +80,19 @@ async function roomDecisions(
   workspaceStatus: string,
 ): Promise<WorkspaceOverviewDecision[]> {
   const records = await listWorkspaceRoomRecords(memoryDb(env.MEMORY_DB), workspaceId, 5)
-  return records.map((record) => {
-    const view = workspaceMemoryViewOf(record, memberIds, workspaceStatus)
-    return {
-      memoryId: view.memoryId,
-      kind: view.kind,
-      content: excerpt(view.content),
-      observedAt: view.observedAt,
-      createdAt: view.createdAt,
-      sourceAvailable: view.source.available,
-    }
-  })
+  return Promise.all(
+    records.map(async (record) => {
+      const view = await workspaceMemoryViewOf(env, record, memberIds, workspaceStatus)
+      return {
+        memoryId: view.memoryId,
+        kind: view.kind,
+        content: excerpt(view.content),
+        observedAt: view.observedAt,
+        createdAt: view.createdAt,
+        sourceAvailable: view.source.available,
+      }
+    }),
+  )
 }
 
 function rowFreshness(
