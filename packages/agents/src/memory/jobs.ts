@@ -4,7 +4,10 @@ import { isScope } from './store/db.ts'
 import type { Scope } from './store/db.ts'
 import { sha256Hex } from '../lib/hash.ts'
 
-const ScopeSchema = v.custom<Scope>(isScope, 'scope must be agent:<id> or shared:<space>')
+const ScopeSchema = v.custom<Scope>(
+  isScope,
+  'scope must be agent:<id>, shared:<space>, or workspace:<id>',
+)
 const EntryIdSchema = v.pipe(v.number(), v.integer(), v.minValue(0))
 
 const MemoryJobSchema = v.variant('kind', [

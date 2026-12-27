@@ -30,6 +30,52 @@ beforeAll(seedOnce)
 afterEach(() => vi.restoreAllMocks())
 
 describe('always-loaded cache revisions', () => {
+  it('keeps workspace scope separate from a shared scope with the same id', async () => {
+    const agentId = uuidv7()
+    const room = uuidv7()
+    await write({
+      scope: `workspace:${room}`,
+      kind: 'instruction',
+      content: 'Workspace decision',
+      sourceAgentId: agentId,
+    })
+    await write({
+      scope: `shared:${room}`,
+      kind: 'instruction',
+      content: 'Shared same-suffix decision',
+      sourceAgentId: agentId,
+    })
+    const roomPrompt = await renderAlwaysLoaded(db, agentId, [], room)
+    expect(roomPrompt.text).toContain('Workspace decision')
+    expect(roomPrompt.text).not.toContain('Shared same-suffix decision')
+    const sharedPrompt = await renderAlwaysLoaded(db, agentId, [room])
+    expect(sharedPrompt.text).toContain('Shared same-suffix decision')
+    expect(sharedPrompt.text).not.toContain('Workspace decision')
+  })
+
+  it('materializes only the current workspace scope for a room prompt', async () => {
+    const agentId = uuidv7()
+    const room = uuidv7()
+    const otherRoom = uuidv7()
+    await write({
+      scope: `workspace:${room}`,
+      kind: 'instruction',
+      content: 'Room decision: cite primary papers',
+      sourceAgentId: agentId,
+    })
+    await write({
+      scope: `workspace:${otherRoom}`,
+      kind: 'instruction',
+      content: 'Other room secret',
+      sourceAgentId: agentId,
+    })
+    const rendered = await renderAlwaysLoaded(db, agentId, [], room)
+    expect(rendered.text).toContain('Room decision: cite primary papers')
+    expect(rendered.text).not.toContain('Other room secret')
+    expect(rendered.revisions[`workspace:${room}`]).toBeDefined()
+    expect(rendered.revisions[`workspace:${otherRoom}`]).toBeUndefined()
+  })
+
   it('marks an empty fallback row stale on updateLocalTasks so onlyIfChanged renders memory immediately', async () => {
     const agentId = uuidv7()
     await write({

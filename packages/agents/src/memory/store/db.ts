@@ -1,6 +1,6 @@
 import { parseEnum } from '../../lib/reylo.ts'
 
-export type Scope = `agent:${string}` | `shared:${string}`
+export type Scope = `agent:${string}` | `shared:${string}` | `workspace:${string}`
 
 export const RECORD_KINDS = ['fact', 'event', 'instruction', 'task'] as const
 const RECORD_STATUSES = ['active', 'superseded', 'invalid', 'archived'] as const
@@ -37,7 +37,7 @@ export interface MemoryRecord {
   revision: number
 }
 
-const SCOPE_PATTERN = /^(?:agent|shared):[a-zA-Z0-9_-]{1,64}$/
+const SCOPE_PATTERN = /^(?:agent|shared|workspace):[a-zA-Z0-9_-]{1,64}$/
 
 export function isScope(value: unknown): value is Scope {
   return typeof value === 'string' && SCOPE_PATTERN.test(value)
@@ -89,6 +89,16 @@ export function agentScope(agentId: string): Scope {
   return `agent:${agentId}`
 }
 
-export function readableScopes(agentId: string, sharedSpaces: readonly string[]): Scope[] {
-  return [agentScope(agentId), ...sharedSpaces.map((space): Scope => `shared:${space}`)]
+export function workspaceScope(workspaceId: string): Scope {
+  return `workspace:${workspaceId}`
+}
+
+export function readableScopes(
+  agentId: string,
+  sharedSpaces: readonly string[],
+  workspaceId?: string,
+): Scope[] {
+  const scopes = [agentScope(agentId), ...sharedSpaces.map((space): Scope => `shared:${space}`)]
+  if (workspaceId !== undefined) scopes.push(workspaceScope(workspaceId))
+  return scopes
 }

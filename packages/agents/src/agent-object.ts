@@ -426,6 +426,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceTurnActive(...args)
   }
 
+  workspaceTurnEligible(
+    ...args: Parameters<WorkspaceObject['workspaceTurnEligible']>
+  ): ReturnType<WorkspaceObject['workspaceTurnEligible']> {
+    return this.#requireWorkspace().workspaceTurnEligible(...args)
+  }
+
   workspaceTurnDelta(
     ...args: Parameters<WorkspaceObject['workspaceTurnDelta']>
   ): ReturnType<WorkspaceObject['workspaceTurnDelta']> {
