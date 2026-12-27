@@ -6,7 +6,14 @@ import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb, parseScope } from '../../memory/store/db.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
-import { requestBody, textResponse, toolCallResponse, toolOutputs } from '../../testing/model.ts'
+import { renderAlwaysLoaded } from '../../memory/working/always-loaded.service.ts'
+import {
+  isMemoryAgentRequest,
+  requestBody,
+  textResponse,
+  toolCallResponse,
+  toolOutputs,
+} from '../../testing/model.ts'
 import { newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { waitForAnswer } from '../../testing/rpc.ts'
 import { listAllUsage } from '../../testing/test-db.repository.ts'
@@ -101,6 +108,7 @@ describe('workspace short replies', () => {
     let firstAttempts = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
       bodies.push(body)
       if (body.includes('FIRST_AGENT_MARKER')) {
         firstAttempts += 1
@@ -152,7 +160,9 @@ describe('workspace short replies', () => {
     const bodies: string[] = []
     let call = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
       call += 1
       return textResponse(call === 1 ? 'Peer budget answer' : 'Answer')
     })
@@ -194,6 +204,8 @@ describe('workspace short replies', () => {
     await seedSkill(first)
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       return textResponse('Research answer')
     })
@@ -278,6 +290,8 @@ describe('workspace short replies', () => {
     }
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       const body = requestBody(init)
       bodies.push(body)
       if (bodies.length === 1) {
@@ -304,6 +318,81 @@ describe('workspace short replies', () => {
     expect(bodies).toHaveLength(2)
   })
 
+  it('keeps room decisions in their room while member preferences apply in DM and other rooms', async () => {
+    const research = await newAgentId()
+    const reviewer = await newAgentId()
+    const roomA = await exports.default.createWorkspace({
+      requestId: 'two-room-a',
+      name: 'Room A',
+      memberIds: [research, reviewer],
+    })
+    const roomB = await exports.default.createWorkspace({
+      requestId: 'two-room-b',
+      name: 'Room B',
+      memberIds: [research],
+    })
+    const now = Date.now()
+    for (const [scope, content] of [
+      [parseScope(`agent:${research}`), 'AGENT_PREFERENCE: use bullets'],
+      [parseScope(`agent:${reviewer}`), 'REVIEWER_PRIVATE'],
+      [parseScope(`workspace:${roomA.workspaceId}`), 'ROOM_A_DECISION: cite primary papers'],
+      [parseScope(`workspace:${roomB.workspaceId}`), 'ROOM_B_DECISION: focus on latency'],
+      [parseScope('shared:global'), 'SHARED_RULE: answer in Japanese'],
+    ] as const) {
+      await applyOperation(
+        memory,
+        { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+        {
+          type: 'write',
+          record: {
+            scope,
+            kind: 'instruction',
+            content,
+            origin: 'remember',
+            sourceAgentId: research,
+            sourceEntries: { from: 1, to: 1 },
+            observedAt: now,
+          },
+        },
+      )
+    }
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestBody(init))
+      return textResponse('Scoped answer')
+    })
+    for (const [workspaceId, requestId, content] of [
+      [roomA.workspaceId, 'two-room-a-send', 'Room A question'],
+      [roomB.workspaceId, 'two-room-b-send', 'Room B question'],
+    ] as const) {
+      const sent = await exports.default.sendWorkspaceMessage(workspaceId, {
+        requestId,
+        content,
+        mentions: [research],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspaceId, turn.turnId, 'completed')
+    }
+    expect(bodies[0]).toContain('AGENT_PREFERENCE: use bullets')
+    expect(bodies[0]).toContain('ROOM_A_DECISION: cite primary papers')
+    expect(bodies[0]).toContain('SHARED_RULE: answer in Japanese')
+    expect(bodies[0]).not.toContain('ROOM_B_DECISION: focus on latency')
+    expect(bodies[0]).not.toContain('REVIEWER_PRIVATE')
+    expect(bodies[1]).toContain('AGENT_PREFERENCE: use bullets')
+    expect(bodies[1]).toContain('ROOM_B_DECISION: focus on latency')
+    expect(bodies[1]).toContain('SHARED_RULE: answer in Japanese')
+    expect(bodies[1]).not.toContain('ROOM_A_DECISION: cite primary papers')
+    const dm = (await renderAlwaysLoaded(memory, research, ['global'])).text
+    expect(dm).toContain('AGENT_PREFERENCE: use bullets')
+    expect(dm).toContain('SHARED_RULE: answer in Japanese')
+    expect(dm).not.toContain('ROOM_A_DECISION: cite primary papers')
+    expect(dm).not.toContain('ROOM_B_DECISION: focus on latency')
+    expect(dm).not.toContain('REVIEWER_PRIVATE')
+  })
+
   it('stops before another provider call when a turn becomes inactive during a tool call', async () => {
     const member = await newAgentId()
     const workspace = await exports.default.createWorkspace({
@@ -313,7 +402,9 @@ describe('workspace short replies', () => {
     })
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
       if (bodies.length === 1) {
         await exports.default.stopWorkspace(workspace.workspaceId, {})
         return toolCallResponse({ name: 'memory_search', arguments: { query: 'anything' } })
@@ -367,6 +458,7 @@ describe('workspace short replies', () => {
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
       bodies.push(body)
       if (bodies.length === 1) {
         await updateSettings(member, { sharedSpaces: [] })
@@ -420,7 +512,9 @@ describe('workspace short replies', () => {
     const outputs: string[] = []
     let granted = false
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      const results = toolOutputs(requestBody(init))
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      const results = toolOutputs(body)
       if (results.length > 0) {
         outputs.push(results.join('\n'))
         return textResponse('Finished looking up the style.')
@@ -449,6 +543,8 @@ describe('workspace short replies', () => {
     await seedSkill(member)
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       const body = requestBody(init)
       bodies.push(body)
       if (bodies.length === 1) {
@@ -501,6 +597,8 @@ describe('workspace short replies', () => {
     await seedSkill(member)
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       if (bodies.length === 1) return textResponse('DM answer')
       if (bodies.length === 2) return textResponse('Other room answer')
@@ -561,6 +659,8 @@ describe('workspace short replies', () => {
     const signals: AbortSignal[] = []
     let calls = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       const signal = init?.signal
       if (signal !== undefined && signal !== null) signals.push(signal)
@@ -604,7 +704,9 @@ describe('workspace short replies', () => {
     const second = await newAgentId()
     const replies = trackReplies()
     const late = deferredFetch()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       late.entered.resolve()
       return await late.response.promise
     })
@@ -640,6 +742,7 @@ describe('workspace short replies', () => {
     const agentId = await newAgentId()
     const entered = Promise.withResolvers<AbortSignal>()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (isMemoryAgentRequest(requestBody(init))) return textResponse('')
       const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
       if (!signal) throw new Error('Missing provider signal')
       entered.resolve(signal)
@@ -698,7 +801,9 @@ describe('workspace short replies', () => {
     const paused = deferredFetch()
     const archived = deferredFetch()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       if (calls === 1) {
         paused.entered.resolve()
@@ -752,7 +857,9 @@ describe('workspace short replies', () => {
     const member = await newAgentId()
     const held = Promise.withResolvers<string>()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls += 1
       return textResponse(await held.promise)
     })
@@ -786,7 +893,9 @@ describe('workspace short replies', () => {
   it('fails interrupted running turns on eviction without re-billing and reprojects', async () => {
     const member = await newAgentId()
     const calls = vi.fn()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       calls()
       return textResponse('Unexpected')
     })
@@ -837,6 +946,8 @@ describe('workspace short replies', () => {
     let startedBeforeFirstFinished = false
     let firstResolved = false
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       if (bodies.length === 1) return textResponse(await first.promise)
       if (!firstResolved) startedBeforeFirstFinished = true
@@ -880,6 +991,8 @@ describe('workspace short replies', () => {
     const second = await newAgentId()
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
       bodies.push(requestBody(init))
       if (bodies.length === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
@@ -928,9 +1041,12 @@ describe('workspace short replies', () => {
   it('shows both ends of a long question to the selector and a bounded primary excerpt to the contributor', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
+    await updateSettings(second, { systemPrompt: 'OPTIONAL_AGENT_MARKER' })
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
       if (bodies.length === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
       }
@@ -948,6 +1064,29 @@ describe('workspace short replies', () => {
       content: question,
     })
     await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    await expect
+      .poll(
+        async () => {
+          const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, {
+            limit: 50,
+          })
+          return (
+            timeline.turns.length === 2 &&
+            timeline.turns.every((turn) => turn.state === 'completed') &&
+            timeline.messages.some((message) => message.content.includes('PRIMARY_ANSWER_START')) &&
+            timeline.messages.some((message) => message.content === 'Optional answer')
+          )
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.turns.map((turn) => turn.agentId).toSorted()).toEqual(
+      [first, second].toSorted(),
+    )
+    expect(bodies).toHaveLength(3)
+    expect(bodies[1]).toContain('LONG_QUESTION_START')
+    expect(bodies[2]).toContain('OPTIONAL_AGENT_MARKER')
     expect(bodies[0]).toContain('LONG_QUESTION_START')
     expect(bodies[0]).toContain('LONG_QUESTION_END')
     expect(bodies[0]).not.toContain('q'.repeat(4_000))
@@ -961,9 +1100,12 @@ describe('workspace short replies', () => {
   it('includes the separate optional primary excerpt when the trigger fills the transcript budget', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
+    await updateSettings(second, { systemPrompt: 'OPTIONAL_AGENT_MARKER' })
     const bodies: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
+      const requestText = requestBody(init)
+      if (isMemoryAgentRequest(requestText)) return textResponse('')
+      bodies.push(requestText)
       if (bodies.length === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
       }
@@ -982,6 +1124,29 @@ describe('workspace short replies', () => {
       content: question,
     })
     await expect.poll(() => bodies.length, { timeout: 15_000 }).toBe(3)
+    await expect
+      .poll(
+        async () => {
+          const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, {
+            limit: 50,
+          })
+          return (
+            timeline.turns.length === 2 &&
+            timeline.turns.every((turn) => turn.state === 'completed') &&
+            timeline.messages.some((message) => message.content.includes('PRIMARY_ANSWER_START')) &&
+            timeline.messages.some((message) => message.content === 'Optional answer')
+          )
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(timeline.turns.map((turn) => turn.agentId).toSorted()).toEqual(
+      [first, second].toSorted(),
+    )
+    expect(bodies).toHaveLength(3)
+    expect(bodies[1]).toContain('FULLQUESTIONEND')
+    expect(bodies[2]).toContain('OPTIONAL_AGENT_MARKER')
     expect(bodies[2]).toContain('FULLQUESTIONEND')
     expect(bodies[2]).toContain('Primary answer excerpt')
     expect(bodies[2]).toContain('PRIMARY_ANSWER_START')

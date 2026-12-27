@@ -84,14 +84,26 @@ export async function readExtractionEntries(
   }
   const end = page.end && complete === page.through && !partial
   using config = !workspaceSource && complete > start ? await source.getConfig() : undefined
+  const workspaceContext = workspaceSource
+    ? await deps.env.AGENTS.getByName(workspaceObjectName(sourceId)).workspaceExtractionContext()
+    : undefined
+  const comparisonScopes =
+    workspaceContext === undefined
+      ? []
+      : [
+          workspaceScope(sourceId),
+          ...workspaceContext.members
+            .filter((member) => member.status === 'active')
+            .map((member) => `agent:${member.agentId}` as const),
+        ]
   const memories = workspaceSource
     ? complete > start
       ? await pageMemories(
           memoryDb(deps.env.MEMORY_DB),
-          [workspaceScope(sourceId)],
+          comparisonScopes,
           'workspace',
           sourceId,
-          [workspaceScope(sourceId)],
+          comparisonScopes,
           start,
           complete,
           COMPARISON_LIMIT + 1,

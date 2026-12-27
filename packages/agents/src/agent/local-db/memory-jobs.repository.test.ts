@@ -2,7 +2,7 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
-import type { MemoryJob } from '../../memory/jobs.ts'
+import { jobId, type MemoryJob } from '../../memory/jobs.ts'
 import {
   updateMemoryJobCreatedAt,
   updateMemoryJobNotBefore,
@@ -84,6 +84,170 @@ describe('nextJob', () => {
       startJob(local, running)
       expect(nextJob(local, now + 60_000)?.jobId).toBe(later.jobId)
     })
+  })
+})
+
+it('orders independent extract sources by their oldest queued job, not entry offsets', async () => {
+  await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+    const local = await openLocalDb(state.storage)
+    const oldRoom = uuidv7()
+    const newRoom = uuidv7()
+    const thirdRoom = uuidv7()
+    const oldHigh = await storeJob(
+      local,
+      { kind: 'extract', sourceKind: 'workspace', sourceWorkspaceId: oldRoom, afterEntry: 500 },
+      undefined,
+    )
+    const newLow = await storeJob(
+      local,
+      { kind: 'extract', sourceKind: 'workspace', sourceWorkspaceId: newRoom, afterEntry: 0 },
+      undefined,
+    )
+    const thirdLow = await storeJob(
+      local,
+      { kind: 'extract', sourceAgentId: thirdRoom, afterEntry: 1 },
+      undefined,
+    )
+    updateMemoryJobCreatedAt(local.sql, { jobId: oldHigh.jobId, createdAt: 1_000 })
+    updateMemoryJobCreatedAt(local.sql, { jobId: newLow.jobId, createdAt: 2_000 })
+    updateMemoryJobCreatedAt(local.sql, { jobId: thirdLow.jobId, createdAt: 3_000 })
+    const now = Date.now()
+    const first = nextJob(local, now)
+    expect(first?.jobId).toBe(oldHigh.jobId)
+    updateMemoryJobSettled(local.sql, { jobId: oldHigh.jobId, outcome: 'persisted' })
+    const second = nextJob(local, now)
+    expect(second?.jobId).toBe(newLow.jobId)
+  })
+})
+
+it('keeps entry order within one source even when a later job was created first', async () => {
+  await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+    const local = await openLocalDb(state.storage)
+    const roomId = uuidv7()
+    const laterEntry = await storeJob(
+      local,
+      { kind: 'extract', sourceKind: 'workspace', sourceWorkspaceId: roomId, afterEntry: 20 },
+      undefined,
+    )
+    const earlierEntry = await storeJob(
+      local,
+      { kind: 'extract', sourceKind: 'workspace', sourceWorkspaceId: roomId, afterEntry: 10 },
+      undefined,
+    )
+    updateMemoryJobCreatedAt(local.sql, { jobId: laterEntry.jobId, createdAt: 1_000 })
+    updateMemoryJobCreatedAt(local.sql, { jobId: earlierEntry.jobId, createdAt: 2_000 })
+    expect(nextJob(local, Date.now())?.jobId).toBe(earlierEntry.jobId)
+  })
+})
+
+it('keeps DM and workspace extraction sources distinct when they share an ID', async () => {
+  await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+    const local = await openLocalDb(state.storage)
+    const sharedId = uuidv7()
+    const room = await storeJob(
+      local,
+      { kind: 'extract', sourceKind: 'workspace', sourceWorkspaceId: sharedId, afterEntry: 50 },
+      undefined,
+    )
+    const dm = await storeJob(
+      local,
+      { kind: 'extract', sourceAgentId: sharedId, afterEntry: 0 },
+      undefined,
+    )
+    updateMemoryJobCreatedAt(local.sql, { jobId: room.jobId, createdAt: 1_000 })
+    updateMemoryJobCreatedAt(local.sql, { jobId: dm.jobId, createdAt: 2_000 })
+    const now = Date.now()
+    expect(nextJob(local, now)?.jobId).toBe(room.jobId)
+    updateMemoryJobSettled(local.sql, { jobId: room.jobId, outcome: 'persisted' })
+    expect(nextJob(local, now)?.jobId).toBe(dm.jobId)
+  })
+})
+
+it('ignores a future waiting head when ranking a source by its due head', async () => {
+  await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+    const local = await openLocalDb(state.storage)
+    const waitingSource = uuidv7()
+    const dueSource = uuidv7()
+    const waiting = await storeJob(
+      local,
+      {
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: waitingSource,
+        afterEntry: 0,
+      },
+      undefined,
+    )
+    const dueFromWaitingSource = await storeJob(
+      local,
+      {
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: waitingSource,
+        afterEntry: 50,
+      },
+      undefined,
+    )
+    const dueOther = await storeJob(
+      local,
+      { kind: 'extract', sourceKind: 'workspace', sourceWorkspaceId: dueSource, afterEntry: 0 },
+      undefined,
+    )
+    updateMemoryJobCreatedAt(local.sql, { jobId: waiting.jobId, createdAt: 500 })
+    updateMemoryJobCreatedAt(local.sql, { jobId: dueFromWaitingSource.jobId, createdAt: 2_000 })
+    updateMemoryJobCreatedAt(local.sql, { jobId: dueOther.jobId, createdAt: 1_500 })
+    updateMemoryJobNotBefore(local.sql, { jobId: waiting.jobId, notBefore: Date.now() + 60_000 })
+    expect(nextJob(local, Date.now())?.jobId).toBe(dueOther.jobId)
+  })
+})
+
+it('breaks same-timestamp source ties by job id, not by entry offsets', async () => {
+  await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+    const local = await openLocalDb(state.storage)
+    let highSource = uuidv7()
+    let lowSource = uuidv7()
+    let highId = await jobId({
+      kind: 'extract',
+      sourceKind: 'workspace',
+      sourceWorkspaceId: highSource,
+      afterEntry: 100,
+    })
+    let lowId = await jobId({
+      kind: 'extract',
+      sourceKind: 'workspace',
+      sourceWorkspaceId: lowSource,
+      afterEntry: 0,
+    })
+    for (let attempt = 0; attempt < 20 && highId > lowId; attempt++) {
+      highSource = uuidv7()
+      lowSource = uuidv7()
+      highId = await jobId({
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: highSource,
+        afterEntry: 100,
+      })
+      lowId = await jobId({
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: lowSource,
+        afterEntry: 0,
+      })
+    }
+    expect(highId < lowId).toBe(true)
+    const high = await storeJob(
+      local,
+      { kind: 'extract', sourceKind: 'workspace', sourceWorkspaceId: highSource, afterEntry: 100 },
+      undefined,
+    )
+    const low = await storeJob(
+      local,
+      { kind: 'extract', sourceKind: 'workspace', sourceWorkspaceId: lowSource, afterEntry: 0 },
+      undefined,
+    )
+    updateMemoryJobCreatedAt(local.sql, { jobId: high.jobId, createdAt: 1_000 })
+    updateMemoryJobCreatedAt(local.sql, { jobId: low.jobId, createdAt: 1_000 })
+    expect(nextJob(local, Date.now())?.jobId).toBe(high.jobId)
   })
 })
 

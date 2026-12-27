@@ -131,6 +131,7 @@ import type {
 } from '../protocol.ts'
 import { workspaceObjectName } from '../lib/workspace-object-name.ts'
 import { openLocalDb } from './local-db/local.ts'
+import { resumeMemberWorkspaceExtraction } from './workspace/directory.ts'
 import { runWorkspaceReply } from './workspace/reply.ts'
 import { runWorkspaceRoute } from './workspace/route.ts'
 import type {
@@ -165,7 +166,7 @@ import {
   ScheduledTaskQuerySchema,
   ExtensionPageSchema,
 } from '../validation.ts'
-import { latestEntryId, readEntries } from '../memory/transcript.ts'
+import { entryTime, latestEntryId, readEntries } from '../memory/transcript.ts'
 import type { EntryPage } from '../memory/transcript.ts'
 import type { ConfigStore } from '../control-plane/config.ts'
 import { pruneSlice, refuseWhenFull, schedulePruneIfNeeded } from './runtime/pruning.ts'
@@ -583,6 +584,9 @@ export class Agent extends DurableObject<AgentEnv> {
           () => this.#refusal() !== undefined,
         )
       })
+    }
+    if (purpose === 'workspace-extract' && this.#refusal() === undefined) {
+      await resumeMemberWorkspaceExtraction(this.env, this.#agentId())
     }
     if (purpose === 'prune') await this.prune()
     if (
@@ -1237,6 +1241,10 @@ export class Agent extends DurableObject<AgentEnv> {
     return subscribeEvents(await this.#harness)
   }
 
+  deferWorkspaceExtraction(): Promise<void> {
+    return setAlarmNoLaterThan(this.ctx.storage, 'workspace-extract', Date.now() + 60_000)
+  }
+
   async applyConfig(pushed: PushedConfig): Promise<ApplyResult> {
     const settings = parseSettings(createAgentModels(), pushed.settings)
     const agentId = parseAgentId(pushed.agentId)
@@ -1344,6 +1352,15 @@ export class Agent extends DurableObject<AgentEnv> {
     return this.#serial(async () => {
       if (job && 'sourceAgentId' in job && job.sourceAgentId !== this.#agentId())
         throw new Error('Invalid extraction source')
+      const evidence =
+        operation.type === 'supersede'
+          ? operation.record
+          : operation.type === 'invalidate'
+            ? operation.evidence
+            : undefined
+      if (evidence?.sourceEntries !== undefined) {
+        evidence.evidenceAt = await entryTime(this.#entrySources(), evidence.sourceEntries.to)
+      }
       return applyOperation(memoryDb(this.env.MEMORY_DB), context, operation)
     })
   }
@@ -1633,16 +1650,17 @@ export class Agent extends DurableObject<AgentEnv> {
     limit: number
     throughEntry?: number
   }): Promise<EntryPage> {
-    return readEntries(
-      {
-        agentId: this.#agentId(),
-        harness: () => this.#harness,
-        local: () => this.#local,
-        db: memoryDb(this.env.MEMORY_DB),
-        archive: this.env.ARCHIVE,
-      },
-      request,
-    )
+    return readEntries(this.#entrySources(), request)
+  }
+
+  #entrySources() {
+    return {
+      agentId: this.#agentId(),
+      harness: () => this.#harness,
+      local: () => this.#local,
+      db: memoryDb(this.env.MEMORY_DB),
+      archive: this.env.ARCHIVE,
+    }
   }
 
   memoryChanged(): Promise<void> {

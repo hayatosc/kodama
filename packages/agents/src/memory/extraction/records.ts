@@ -1,4 +1,5 @@
 import { isWorkspaceExtract } from '../jobs.ts'
+import { isScope } from '../store/db.ts'
 import type { MemoryJob } from '../jobs.ts'
 import type { RecordKind, Scope } from '../store/db.ts'
 import type { NewRecord, RecordEvidence } from '../store/records.service.ts'
@@ -36,13 +37,20 @@ interface RecordArgs {
   sourceEntryFrom?: number
   sourceEntryTo?: number
   overrides?: string
+  scope?: string
 }
 
 export function recordEvidence(
   job: MemoryJob,
-  args: Pick<RecordArgs, 'sourceEntryFrom' | 'sourceEntryTo'>,
+  args: Pick<RecordArgs, 'sourceEntryFrom' | 'sourceEntryTo'> & { scope?: string },
 ): RecordEvidence {
-  const scope = jobScope(job)
+  if (args.scope !== undefined && !isWorkspaceExtract(job)) {
+    throw new Error('Only workspace extraction can choose a target scope')
+  }
+  if (args.scope !== undefined && !isScope(args.scope)) {
+    throw new Error(`Unexpected memory scope: ${args.scope}`)
+  }
+  const scope = args.scope ?? jobScope(job)
   const base = {
     scope,
     sourceKind: sourceKindOf(job),

@@ -1,6 +1,7 @@
 import type { Models } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
+import { resumeMemberWorkspaceExtraction } from '../../agent/workspace/directory.ts'
 import { requireProviderCredential } from '../../credentials/validation.ts'
 import type { AgentEnv } from '../../env.ts'
 import { errorText, isConstraintError, safeFailure } from '../../lib/errors.ts'
@@ -80,11 +81,13 @@ async function readVersionSettings(
   return JSON.parse(row.settingsJson)
 }
 
-const StoredProviderSchema = v.object({ model: v.object({ provider: v.string() }) })
+const PreviousConfigSchema = v.object({
+  model: v.object({ provider: v.string() }),
+  memoryPolicy: v.optional(v.object({ extract: v.boolean() })),
+})
 
-async function storedProvider(call: ManagementCall, agentId: string, version: number) {
-  return v.parse(StoredProviderSchema, await readVersionSettings(call.db, agentId, version)).model
-    .provider
+async function previousConfig(call: ManagementCall, agentId: string, version: number) {
+  return v.parse(PreviousConfigSchema, await readVersionSettings(call.db, agentId, version))
 }
 
 async function pushVersion(
@@ -375,6 +378,7 @@ async function writeVersion(
   const applyIfDesired = async (
     version: number,
     settings: AgentSettings,
+    previous: v.InferOutput<typeof PreviousConfigSchema>,
   ): Promise<ConfigWriteResult> => {
     const row = await agentRow(call.db, agentId)
     if (isRemoved(row))
@@ -386,7 +390,28 @@ async function writeVersion(
       !call.models.getModel(settings.model.provider, settings.model.modelId)
     )
       return { version, apply: { state: 'failed', appliedVersion: row.appliedVersion } }
-    return { version, apply: await pushVersion(call.env, call.db, row, version, settings) }
+    const apply = await pushVersion(call.env, call.db, row, version, settings)
+    if (
+      row.status === 'active' &&
+      previous.memoryPolicy?.extract === false &&
+      settings.memoryPolicy.extract
+    ) {
+      try {
+        await resumeMemberWorkspaceExtraction(call.env, agentId)
+      } catch (error) {
+        console.warn('Workspace extraction wake failed', agentId, safeFailure(error))
+        try {
+          await call.env.AGENTS.getByName(row.objectName).deferWorkspaceExtraction()
+        } catch (retryError) {
+          console.error(
+            'Scheduling workspace extraction retry failed',
+            agentId,
+            safeFailure(retryError),
+          )
+        }
+      }
+    }
+    return { version, apply }
   }
   const replayed = async (): Promise<ConfigWriteResult | undefined> => {
     const audit = await auditByOpId(call.db, write.opId)
@@ -410,7 +435,7 @@ async function writeVersion(
       stableArgsJson(settings) !== stableArgsJson(parseStoredSettings(write.settings))
     )
       throw new TypeError('Request ID already used for a different configuration edit')
-    return applyIfDesired(version, settings)
+    return applyIfDesired(version, settings, await previousConfig(call, agentId, write.expected))
   }
   assertNotRemoved(await agentRow(call.db, agentId))
   const earlier = await replayed()
@@ -431,8 +456,8 @@ async function writeVersion(
   ) {
     throw new TypeError('Dedicated agent tool policies must be allow or deny')
   }
-  const changesProvider =
-    (await storedProvider(call, agentId, row.currentVersion)) !== settings.model.provider
+  const previous = await previousConfig(call, agentId, row.currentVersion)
+  const changesProvider = previous.model.provider !== settings.model.provider
   const mcpFences = (settings.mcp ?? []).map((selected) => {
     if (row.kind !== 'working') throw new Error('mcp_agent_unavailable')
     return commitMcpFenceAgentAssignmentStatement(call.db, {
@@ -485,7 +510,7 @@ async function writeVersion(
     if (changesProvider) await requireProviderCredential(call.db, settings.model.provider)
     throw versionConflict(agentId, write.expected)
   }
-  return applyIfDesired(write.expected + 1, settings)
+  return applyIfDesired(write.expected + 1, settings, previous)
 }
 
 export function updateConfig(

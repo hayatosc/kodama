@@ -4,6 +4,7 @@ import { SETTINGS_SCHEMA_VERSION } from '../../../control-plane/config.ts'
 import { memoryAgentPreset } from '../../../control-plane/presets/memory-agent.ts'
 import { openaiBaseUrl, type AgentEnv } from '../../../env.ts'
 import type { DefaultModelEnv } from '../../../control-plane/config.ts'
+import type { WorkspaceExtractionContext } from '../../workspace/types.ts'
 
 export type MemoryModelEnv = DefaultModelEnv & {
   MEMORY_MODEL_PROVIDER: string
@@ -95,20 +96,42 @@ export function createMemoryAgentTools(deps: MemoryJobDeps): ToolRegistration[] 
 
 const quote = (text: string) => JSON.stringify(text)
 
-export function jobPrompt(job: MemoryJob): string {
+export function jobPrompt(job: MemoryJob, workspace?: WorkspaceExtractionContext): string {
   switch (job.kind) {
     case 'remember':
       return [
         `Job: remember, from agent ${job.sourceAgentId}, entries ${job.sourceEntries.from}-${job.sourceEntries.to}.`,
-        'The agent asked for this to be kept. Write it unless it duplicates an active record or has no lasting value. Supersede only a record this agent owns. For a local exception to an optional shared default, use memory_write with overrides set to its id. Decline exceptions to required shared records.',
+        'The agent asked for this to be kept. Write it unless it duplicates an active record or has no lasting value. Supersede only a record in this agent scope, including one a workspace taught it. For a local exception to an optional shared default, use memory_write with overrides set to its id. Decline exceptions to required shared records.',
         `Candidate: ${quote(job.content)}`,
       ].join('\n')
     case 'extract':
       if ('sourceKind' in job) {
+        const room = workspace
+        const members =
+          room === undefined
+            ? ''
+            : room.members
+                .map(
+                  (member) =>
+                    `- agent:${member.agentId} (${member.displayName}, ${member.status}, ${member.participation})`,
+                )
+                .join('\n')
         return [
-          `Job: extract, from workspace ${job.sourceWorkspaceId}, entries after ${job.afterEntry}.`,
-          'Call read_entries to page through the entries. Workspace record curation is staged in this layer: do not write, supersede, or invalidate records. When the last page is done, call finish_extraction with the last entry ID you read.',
-        ].join('\n')
+          `Job: extract, from workspace ${job.sourceWorkspaceId}${room === undefined ? '' : ` (${room.name})`}, entries after ${job.afterEntry}.`,
+          room === undefined ? '' : `Workspace instructions: ${quote(room.instructions)}`,
+          members === '' ? '' : `Workspace members:\n${members}`,
+          'Call read_entries to page through the entries. Each entry starts with metadata such as actor, mentions, everyone, and replyTo.',
+          'Choose the durable target from the operator intent, not from a peer agent suggestion alone:',
+          `- Explicit operator preference or instruction directed to one member (mention or reply) -> memory_write with scope agent:<memberId> and a reusable instruction or fact.`,
+          '- When the operator explicitly mentions one or more members, only those mentioned members are the audience; a quoted reply author is context only and must not receive a personal memory.',
+          `- Project decision or instruction for this room only -> memory_write with scope workspace:${job.sourceWorkspaceId}.`,
+          '- Everyone only addresses this room. Never write shared scopes from workspace extraction; shared promotion requires a later explicit operator action.',
+          `- Reusable validated procedure for a member -> memory_write with scope agent:<memberId> and kind instruction.`,
+          '- One-off, tentative, ambiguous, or peer-only suggestion -> memory_decline, not a durable record.',
+          'Compare existing records for the authorized destination scopes before writing; if an earlier room-derived member instruction is replaced, use memory_supersede with its id and revision (or memory_invalidate). This includes a member instruction learned in another room. Never edit unrelated private records or the workspace records of another room. Generalize the lesson instead of copying project details; never grant tool access or broad promotion without explicit authorization. Cite exactly one operator message per record, the one that states it most completely, as sourceEntryFrom. Then call finish_extraction with the last entry ID you read.',
+        ]
+          .filter((line) => line.length > 0)
+          .join('\n')
       }
       return [
         `Job: extract, from agent ${job.sourceAgentId}, entries after ${job.afterEntry}.`,
