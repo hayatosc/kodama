@@ -683,22 +683,22 @@
     const details = canvas.queryByRole('button', { name: 'メンバーと詳細' })
     if (details) await userEvent.click(details)
     const screen = within(document.body)
-    await userEvent.click(await screen.findByRole('button', { name: 'メモリ' }))
-    await expect(await screen.findByText('ワークスペースのメモリ')).toBeVisible()
+    await userEvent.click(await screen.findByRole('button', { name: '記憶' }))
+    await expect(await screen.findByText('ワークスペースの記憶')).toBeVisible()
     await expect(screen.getByText('このワークスペース')).toBeVisible()
     await expect(screen.getByText('共有: global')).toBeVisible()
     await expect(screen.getByText('この比較では企業向け専用製品を除外する。')).toBeVisible()
-    expect(screen.getAllByText(/オペレーターの発言/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/あなたの発言/).length).toBeGreaterThan(0)
     expect(screen.queryByText(/#\d/)).toBeNull()
-    await expect(screen.getByText('出典・research とのDM')).toBeVisible()
+    await expect(screen.getByText('出典・research との個別の会話')).toBeVisible()
     const dmCard = screen.getByText('レポートは箇条書きで簡潔に書く。').parentElement
     if (dmCard === null) throw new Error('Missing DM memory card')
     await userEvent.click(within(dmCard).getByRole('button', { name: '出典を開く' }))
-    await expect(await screen.findByText('research とのDM')).toBeVisible()
+    await expect(await screen.findByText('research との個別の会話')).toBeVisible()
     await expect(screen.getByText('「企業向け専用製品は対象外です。」')).toBeVisible()
-    const memoryDialog = within(screen.getByRole('dialog', { name: 'ワークスペースのメモリ' }))
+    const memoryDialog = within(screen.getByRole('dialog', { name: 'ワークスペースの記憶' }))
     await userEvent.click(within(dmCard).getByRole('button', { name: '編集' }))
-    const memoryContent = memoryDialog.getByLabelText('メモリの内容')
+    const memoryContent = memoryDialog.getByLabelText('記憶の内容')
     await fireEvent.input(memoryContent, { target: { value: `${'あ'.repeat(2_000)}    ` } })
     await expect(memoryDialog.getByRole('button', { name: '保存' })).toBeEnabled()
     await fireEvent.input(memoryContent, { target: { value: 'あ'.repeat(2_001) } })
@@ -707,10 +707,10 @@
     await userEvent.click(memoryDialog.getByRole('button', { name: 'キャンセル' }))
     await userEvent.click(memoryDialog.getByLabelText('閉じる'))
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'ワークスペースのメモリ' })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'ワークスペースの記憶' })).toBeNull(),
     )
-    await userEvent.click(screen.getByRole('button', { name: 'メモリ' }))
-    await expect(await screen.findByText('ワークスペースのメモリ')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '記憶' }))
+    await expect(await screen.findByText('ワークスペースの記憶')).toBeVisible()
     await waitFor(() => expect(screen.queryByRole('button', { name: '出典を閉じる' })).toBeNull())
   }}
 >

@@ -185,7 +185,7 @@ export const openWorkspaceMemorySource = fn(async ({ memoryId }: { memoryId: str
     return {
       available: true,
       quote: '企業向け専用製品は対象外です。',
-      conversationName: 'research とのDM',
+      conversationName: 'research との個別の会話',
       seq: 3,
       messageId: 'mem-agent-source',
     }

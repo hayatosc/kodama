@@ -535,7 +535,7 @@ describe('workspace operator memories', () => {
     })
     expect(opened.available).toBe(true)
     expect(opened.quote).toContain('DM source message')
-    expect(opened.conversationName).toContain('とのDM')
+    expect(opened.conversationName).toContain('との個別の会話')
     await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
       requestId: 'operator-dm-source-remove',
       memberIds: [reviewer],
@@ -1012,7 +1012,7 @@ it('keeps historical workspace and DM excerpts available while the owner is paus
   ).resolves.toMatchObject({
     available: true,
     quote: 'DM の historical preference excerpt です。',
-    conversationName: expect.stringContaining('とのDM'),
+    conversationName: expect.stringContaining('との個別の会話'),
   })
   await exports.default.archiveWorkspace(roomA.workspaceId, { requestId: uuidv7() })
   await expect(

@@ -180,7 +180,7 @@
           onclick={onmemory}
         >
           <Brain class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-          メモリ
+          記憶
         </Button>
         <Button
           variant="ghost"

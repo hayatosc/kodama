@@ -181,11 +181,11 @@
     if (!memory.source.available) return '出典は現在利用できません'
     if (memory.source.kind === 'agent') {
       const owner = memberMap.get(memory.source.id)?.displayName ?? '元メンバー'
-      return `出典・${owner} とのDM`
+      return `出典・${owner} との個別の会話`
     }
     const actor =
       memory.source.actorKind === 'operator'
-        ? 'オペレーター'
+        ? 'あなた'
         : memory.source.actorAgentId === undefined || memory.source.actorAgentId === null
           ? ''
           : (memberMap.get(memory.source.actorAgentId)?.displayName ?? 'メンバー')
@@ -205,7 +205,7 @@
       return `共有スペース「${editMemoryScope.slice('shared:'.length)}」のメンバーが利用できます。`
     const member = memberMap.get(editMemoryScope.slice('agent:'.length))
     if (member === undefined) return '利用できるメンバーを確認できません。'
-    return `${member.displayName} が他のワークスペースやDMでも使えるようになります。`
+    return `${member.displayName} が他のワークスペースや個別の会話でも使えるようになります。`
   }
 
   async function openMemoryPanel(): Promise<void> {
@@ -309,7 +309,7 @@
         ...(action === 'move' ? { scope: editMemoryScope } : {}),
       })
       if (result.status !== 'applied') {
-        toast('メモリを更新できませんでした', {
+        toast('記憶を更新できませんでした', {
           description:
             result.reason === 'source_unavailable'
               ? '出典が現在利用できないため更新できませんでした。'
@@ -319,11 +319,11 @@
         await refreshMemoryList()
         return
       }
-      toast('メモリを更新しました')
+      toast('記憶を更新しました')
       editingMemory = undefined
       await refreshMemoryList()
     } catch (error) {
-      toast('メモリを更新できませんでした', {
+      toast('記憶を更新できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',
       })
@@ -349,17 +349,17 @@
         revision: memory.revision,
       })
       if (result.status !== 'applied') {
-        toast('メモリを削除できませんでした', {
+        toast('記憶を削除できませんでした', {
           description: '別の更新と競合しました。最新の内容を確認してください。',
           variant: 'destructive',
         })
         await refreshMemoryList()
         return
       }
-      toast('メモリを削除しました')
+      toast('記憶を削除しました')
       await refreshMemoryList()
     } catch (error) {
-      toast('メモリを削除できませんでした', {
+      toast('記憶を削除できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',
       })
@@ -1495,19 +1495,19 @@
   <Dialog.Root bind:open={memoryOpen}>
     <Dialog.Content>
       <Dialog.Header>
-        <Dialog.Title>ワークスペースのメモリ</Dialog.Title>
+        <Dialog.Title>ワークスペースの記憶</Dialog.Title>
       </Dialog.Header>
       <div
         class="flex max-h-[60dvh] min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain wrap-anywhere"
       >
         {#if memoryError !== undefined}
           <div class="flex items-center justify-between gap-2 rounded-lg border p-3 text-xs">
-            <span>メモリを読み込めませんでした: {memoryError}</span>
+            <span>記憶を読み込めませんでした: {memoryError}</span>
             <Button size="sm" variant="ghost" onclick={() => void openMemoryPanel()}>再試行</Button>
           </div>
         {/if}
         {#if memoriesQuery.current === undefined && memoryError === undefined}
-          <p class="text-sm text-muted-foreground">メモリを読み込み中…</p>
+          <p class="text-sm text-muted-foreground">記憶を読み込み中…</p>
         {/if}
         {#each memoryDisplay as memory (memory.memoryId)}
           <div class="flex flex-col gap-2 rounded-lg border p-3">
@@ -1517,7 +1517,7 @@
             </div>
             {#if editingMemory === memory.memoryId}
               <Textarea
-                aria-label="メモリの内容"
+                aria-label="記憶の内容"
                 aria-invalid={memoryTooLong}
                 aria-describedby={memoryTooLong ? 'memory-too-long' : undefined}
                 value={editMemoryContent}
@@ -1599,7 +1599,7 @@
                 <div
                   class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 p-2 text-xs"
                 >
-                  <span>このメモリを削除しますか？</span>
+                  <span>この記憶を削除しますか？</span>
                   <div class="flex gap-1">
                     <Button
                       variant="ghost"
@@ -1632,7 +1632,7 @@
                     variant="ghost"
                     size="icon-sm"
                     class="rounded-full text-muted-foreground"
-                    aria-label="メモリを削除"
+                    aria-label="記憶を削除"
                     disabled={memorySaving || archived}
                     onclick={() => void deleteMemory(memory)}
                   >
@@ -1644,7 +1644,7 @@
           </div>
         {:else}
           {#if memoriesQuery.current !== undefined}
-            <p class="text-sm text-muted-foreground">まだメモリはありません。</p>
+            <p class="text-sm text-muted-foreground">まだ記憶はありません。</p>
           {/if}
         {/each}
         {#if memoryNext !== undefined}
