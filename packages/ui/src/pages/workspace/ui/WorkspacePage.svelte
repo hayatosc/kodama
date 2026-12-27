@@ -789,6 +789,14 @@
     starterPicks += 1
   }
 
+  let askedDirectly = $state<string>()
+
+  function askDirectly(agentId: string, request: string): void {
+    composerState.addToDraft(agentId, request)
+    askedDirectly = agentId
+    choose(agentId)
+  }
+
   const attentionCount = $derived(
     rows.filter((row) => row.awaitingReply || (row.unread ?? 0) > 0).length,
   )
@@ -996,6 +1004,7 @@
     starting={composerState.starting}
     queue={composerState.queue}
     {mobile}
+    focusFirst={askedDirectly !== undefined && askedDirectly === currentAgentId}
     focusToken={currentAgentId ? `${currentAgentId}:${starterPicks}` : ''}
     unavailable={refusal}
     failed={composerState.failed}
@@ -1084,6 +1093,7 @@
             {mainAgentId}
             onback={() => (workspacePane = 'list')}
             onupdated={() => void refreshRegistry()}
+            ondirect={askDirectly}
           />
         {/key}
       {/if}

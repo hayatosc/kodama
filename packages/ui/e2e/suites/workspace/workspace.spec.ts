@@ -912,6 +912,28 @@ test.describe.serial('Workspace acceptance', () => {
     await dialog.getByRole('button', { name: '閉じる', exact: true }).click()
   })
 
+  test('carries a request from the workspace into the direct chat', async () => {
+    test.setTimeout(300_000)
+    const reply = page
+      .getByRole('listitem')
+      .filter({ hasText: /調査担当です。[\s\S]*スマホからの確認です/ })
+      .last()
+    await reply.getByRole('button', { name: '個別の会話で頼む' }).click()
+    await expect(page).toHaveURL(/\/agents\//)
+    const composer = page.getByRole('textbox').first()
+    await expect(composer).toHaveValue('スマホからの確認です。', { timeout: 60_000 })
+    await expect(composer).toBeFocused()
+    await page.screenshot({ path: test.info().outputPath('direct-request.png') })
+    await composer.fill('')
+    await page
+      .getByRole('link', { name: new RegExp(workspaceName) })
+      .first()
+      .click()
+    await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+      timeout: 60_000,
+    })
+  })
+
   test('shows a DM-origin memory source with natural Japanese conversation', async () => {
     test.setTimeout(300_000)
     await page

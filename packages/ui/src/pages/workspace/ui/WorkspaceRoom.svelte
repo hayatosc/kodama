@@ -3,6 +3,7 @@
   import AtSign from '@lucide/svelte/icons/at-sign'
   import Check from '@lucide/svelte/icons/check'
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
+  import Forward from '@lucide/svelte/icons/forward'
   import Info from '@lucide/svelte/icons/info'
   import Reply from '@lucide/svelte/icons/reply'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
@@ -42,6 +43,7 @@
     stopWorkspace,
     updateWorkspace,
   } from '../api/workspace.remote.js'
+  import { requestBehind } from '../model/direct-request.js'
   import {
     memberActive,
     recipientProblem,
@@ -66,6 +68,7 @@
     mainAgentId,
     onback,
     onupdated,
+    ondirect,
   }: {
     workspaceId: string
     refreshAgents?: () => Promise<AgentSummary[]>
@@ -74,6 +77,7 @@
     mainAgentId?: string
     onback?: () => void
     onupdated?: () => void
+    ondirect?: (agentId: string, request: string) => void
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
@@ -801,6 +805,22 @@
   </Button>
 {/snippet}
 
+{#snippet directButton(message: (typeof messages)[number], agentId: string | undefined)}
+  {const request = $derived(requestBehind(messages, message))}
+  {#if ondirect && agentId !== undefined && request !== undefined}
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100 focus-visible:opacity-100"
+      aria-label="個別の会話で頼む"
+      title="個別の会話で頼む"
+      onclick={() => ondirect(agentId, request)}
+    >
+      <Forward class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+    </Button>
+  {/if}
+{/snippet}
+
 {#snippet retryButton(turnId: string)}
   <Button variant="secondary" size="sm" class="rounded-full" onclick={() => void retry(turnId)}>
     <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
@@ -911,7 +931,10 @@
                           >
                             {@render prose(message.content)}
                           </Message>
-                          {@render replyButton(message)}
+                          <div class="flex shrink-0 flex-col-reverse sm:flex-row">
+                            {@render replyButton(message)}
+                            {@render directButton(message, chatWith(info.member))}
+                          </div>
                         </div>
                       {:else}
                         <p class="rounded-2xl bg-muted px-3.5 py-2 text-sm text-muted-foreground">

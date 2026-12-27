@@ -7,6 +7,7 @@ import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
 import { toast } from '#shared/ui/toast/index.js'
 import { cancelRun, sendInput, uploadAttachment, wasWithdrawn } from '../api/workspace.remote.js'
+import { draftWithRequest } from './direct-request.js'
 import { createDrafts } from './drafts.svelte.js'
 import { createOutbox, type Outgoing } from './outbox.js'
 import { createOutgoing, shownQueue } from './outgoing.svelte.js'
@@ -39,6 +40,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   function setDraft(text: string): void {
     const agentId = deps.getCurrentAgentId()
     if (agentId) drafts.set(agentId, text)
+  }
+
+  function addToDraft(agentId: string, request: string): void {
+    drafts.set(agentId, draftWithRequest(drafts.of(agentId), request))
   }
 
   const files = new SvelteMap<string, DraftFile[]>()
@@ -453,6 +458,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       return draft
     },
     setDraft,
+    addToDraft,
     get attachments() {
       return attachments
     },

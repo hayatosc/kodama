@@ -40,6 +40,7 @@
     onrestoreunsent,
     ondropunsent,
     focusToken = '',
+    focusFirst = false,
     class: className,
   }: {
     value?: string
@@ -67,6 +68,7 @@
     onrestoreunsent?: (id: string) => void
     ondropunsent?: (id: string) => void
     focusToken?: string
+    focusFirst?: boolean
     class?: string
   } = $props()
 
@@ -80,8 +82,8 @@
   function focusAgent(token: string, blocked: string | undefined): Attachment<HTMLTextAreaElement> {
     return (node) => {
       field = node
-      if (token && blocked === undefined && focusedToken !== '' && focusedToken !== token)
-        node.focus({ preventScroll: true })
+      const moved = focusedToken === '' ? focusFirst : focusedToken !== token
+      if (token && blocked === undefined && moved) node.focus({ preventScroll: true })
       if (token) focusedToken = token
       return () => {
         if (field === node) field = undefined

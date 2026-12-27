@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import { error } from '@sveltejs/kit'
-  import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
+  import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
   import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/config/message-limit.js'
   import {
     changeWorkspaceMembers,
@@ -25,6 +25,7 @@
 </script>
 
 <script lang="ts">
+  const ondirect = fn()
   const workspaceId = '019abf00-0000-7000-8000-000000000010'
   const researchId = '019abf00-0000-7000-8000-000000000011'
   const reviewerId = '019abf00-0000-7000-8000-000000000012'
@@ -532,10 +533,15 @@
         expect.stringContaining('/agents/'),
       )
     })
+    ondirect.mockClear()
+    const [ask] = within(canvasElement).getAllByRole('button', { name: '個別の会話で頼む' })
+    if (!ask) throw new Error('No hand-over button')
+    await userEvent.click(ask)
+    await expect(ondirect).toHaveBeenCalledWith(researchId, 'この計画の弱点を挙げてください。')
   }}
 >
   <div class="flex h-dvh">
-    <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} />
+    <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} {ondirect} />
   </div>
 </Story>
 
