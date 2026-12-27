@@ -117,7 +117,7 @@ test.describe.serial('Workspace acceptance', () => {
   test('creates workspace members and a Japanese multi-member conversation', async () => {
     test.setTimeout(300_000)
     await page.screenshot({ path: test.info().outputPath('initial-desktop.png') })
-    await phone.getByRole('button', { name: '戻る' }).click()
+    await phone.getByRole('button', { name: '一覧に戻る' }).click()
     await expect(phone.getByRole('link', { name: /メモ鳥/ }).first()).toBeVisible()
     await phone.screenshot({ path: test.info().outputPath('initial-phone.png') })
     await createAgent(page, 'research')
@@ -749,7 +749,7 @@ test.describe.serial('Workspace acceptance', () => {
     await phone.goto('/')
     await waitTranscriptLoaded(phone)
     await expect(phone.getByRole('textbox').first()).toBeVisible({ timeout: 120_000 })
-    await phone.getByRole('button', { name: '戻る' }).click()
+    await phone.getByRole('button', { name: '一覧に戻る' }).click()
     await expect(phone.getByRole('link', { name: /メモ鳥/ }).first()).toBeVisible({
       timeout: 120_000,
     })

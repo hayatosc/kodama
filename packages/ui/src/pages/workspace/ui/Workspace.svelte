@@ -242,7 +242,7 @@
           class="lg:hidden"
           variant="ghost"
           size="icon"
-          aria-label="戻る"
+          aria-label="一覧に戻る"
           onclick={() => (pane = 'list')}
         >
           <ChevronLeft aria-hidden="true" strokeWidth={1.75} />

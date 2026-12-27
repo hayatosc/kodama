@@ -32,7 +32,7 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
       await expect
         .poll(async () => namedComposerVisible(page), { timeout: 60_000, intervals: [250] })
         .toBe(true)
-      const backButton = page.getByRole('button', { name: '戻る', exact: true })
+      const backButton = page.getByRole('button', { name: '一覧に戻る', exact: true })
       const agentNav = page.getByRole('navigation', { name: 'エージェント' })
       const conversation = page.getByRole('main', { name: 'Kodama との会話' })
       const header = conversation.locator('header')
@@ -65,7 +65,7 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
       await expect(
         page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true }),
       ).toBeVisible()
-      await expect(page.getByRole('button', { name: '戻る', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: '一覧に戻る', exact: true })).toBeVisible()
 
       await page.setViewportSize({ width: 1280, height: 800 })
       await page.goto('/')
@@ -131,7 +131,7 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
       await device.send('Emulation.setSafeAreaInsetsOverride', { insets })
       await phone.goto('/')
       await waitTranscriptLoaded(phone)
-      const back = phone.getByRole('button', { name: '戻る', exact: true })
+      const back = phone.getByRole('button', { name: '一覧に戻る', exact: true })
       const details = phone.getByRole('button', { name: '詳細', exact: true })
       await expectSafe(back)
       await expectSafe(details)
@@ -221,7 +221,7 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
       await expect(sidebar).toBeVisible({ visible: width >= 1024 })
       await expect(details).toBeVisible({ visible: width >= 1280 })
       await expect(header).toBeVisible({ visible: width < 1280 })
-      await expect(header.getByRole('button', { name: '戻る', exact: true })).toBeVisible({
+      await expect(header.getByRole('button', { name: '一覧に戻る', exact: true })).toBeVisible({
         visible: width < 1024,
       })
       await expect(conversation.getByRole('heading', { name: 'Kodama', exact: true })).toHaveCount(
@@ -382,14 +382,14 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
     await composer.focus()
     await expect(composer).toBeFocused()
     await page.setViewportSize({ width: 768, height: 650 })
-    await expect(page.getByRole('button', { name: '戻る', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '一覧に戻る', exact: true })).toBeVisible()
     await expect(drawer).toBeHidden()
     await expect(composer).toBeFocused()
   })
 
   test('settings actions and the create form fit a tablet with navigation', async () => {
     await page.setViewportSize({ width: 768, height: 650 })
-    await page.getByRole('button', { name: '戻る', exact: true }).click()
+    await page.getByRole('button', { name: '一覧に戻る', exact: true }).click()
     await page.getByRole('button', { name: '設定', exact: true }).click()
     const nav = page.getByRole('navigation', { name: '設定の項目' })
     await nav.getByRole('button', { name: 'エージェント', exact: true }).click()
