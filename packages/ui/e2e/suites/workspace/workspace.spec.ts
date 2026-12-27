@@ -1029,6 +1029,9 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(posted).toBeVisible()
     await expect(page.getByText(editedSummary).first()).toBeVisible()
     await expect(page.getByText(/^Summary:/)).toHaveCount(0)
+    const roomHeading = page.getByRole('heading', { name: workspaceName, level: 1 })
+    await expect(posted).toBeInViewport()
+    await expect(roomHeading).toBeInViewport({ ratio: 1 })
     await page.screenshot({ path: shot('destination-desktop.png') })
     await page.goto('/')
     await waitTranscriptLoaded(page)
@@ -1057,7 +1060,11 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 60_000,
     })
     await expect(posted).toBeInViewport({ timeout: 60_000 })
+    await expect(roomHeading).toBeInViewport({ ratio: 1 })
     await expect(page.getByRole('button', { name: '最新へ' })).toHaveCount(0)
+    await page.reload()
+    await expect(posted).toBeInViewport({ timeout: 60_000 })
+    await expect(roomHeading).toBeInViewport({ ratio: 1 })
     await page.goto('/')
     await waitTranscriptLoaded(page)
     await sendDm('この比較の続きを新しい部屋で進めたい')
@@ -1118,7 +1125,10 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(phone).toHaveURL(new RegExp(`/workspaces/${workspaceId}\\?message=`), {
       timeout: 60_000,
     })
-    await expect(phone.getByText(editedText).first()).toBeVisible({ timeout: 60_000 })
+    await expect(phone.getByText(editedText).first()).toBeInViewport({ timeout: 60_000 })
+    await expect(phone.getByRole('heading', { name: workspaceName, level: 1 })).toBeInViewport({
+      ratio: 1,
+    })
     await phone.screenshot({ path: shot('destination-phone.png') })
     await phone.goBack()
     await expect(

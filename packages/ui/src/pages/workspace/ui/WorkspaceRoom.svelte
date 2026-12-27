@@ -89,20 +89,16 @@
   async function centerMessage(target: string, generation: number): Promise<void> {
     await tick()
     if (generation !== followGeneration || targetMessageId !== target || disposed) return
-    const element = scroller?.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
+    const viewport = scroller
+    if (!viewport) return
+    const element = viewport.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
     if (!element) return
     scrolledTarget = target
-    element.scrollIntoView({ block: 'center' })
-    await tick()
-    if (
-      generation === followGeneration &&
-      targetMessageId === target &&
-      scroller !== undefined &&
-      scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1
-    ) {
-      followingLatest = true
-      scroller.scrollTop = scroller.scrollHeight
-    }
+    const message = element.getBoundingClientRect()
+    const top = viewport.getBoundingClientRect().top + viewport.clientTop
+    const inset = Math.max(0, (viewport.clientHeight - message.height) / 2)
+    viewport.scrollTop += message.top - top - inset
+    followingLatest = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
   }
   const workspace = $derived(room.workspace)
   const messages = $derived(room.messages)
