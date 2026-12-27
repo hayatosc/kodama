@@ -65,7 +65,10 @@ export type MemoryDrafts = Readonly<
   Record<string, { content: string; expected: string; saving: boolean }>
 >
 
-export function filterMemories(memories: readonly MemoryView[], query: string): MemoryView[] {
+export function filterMemories<T extends Pick<MemoryView, 'content' | 'kind'>>(
+  memories: readonly T[],
+  query: string,
+): T[] {
   const needle = searchKey(query)
   if (!needle) return [...memories]
   return memories.filter(

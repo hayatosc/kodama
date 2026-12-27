@@ -5,7 +5,10 @@
   import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/config/message-limit.js'
   import {
     changeWorkspaceMembers,
+    mutateWorkspaceMemory,
+    resetWorkspaceMemories,
     retryWorkspaceTurn,
+    reviseWorkspaceMemory,
     sendWorkspaceMessage,
     setWorkspaceMemberParticipation,
     updateWorkspace,
@@ -680,31 +683,43 @@
   name="MemoryPanel"
   asChild
   play={async ({ canvas }) => {
+    resetWorkspaceMemories()
     const details = canvas.queryByRole('button', { name: 'メンバーと詳細' })
     if (details) await userEvent.click(details)
     const screen = within(document.body)
     await userEvent.click(await screen.findByRole('button', { name: '記憶' }))
     await expect(await screen.findByText('ワークスペースの記憶')).toBeVisible()
+    await expect(screen.getByRole('searchbox', { name: '記憶を検索' })).not.toHaveFocus()
     await expect(screen.getByText('このワークスペース')).toBeVisible()
     await expect(screen.getByText('共有: global')).toBeVisible()
     await expect(screen.getByText('この比較では企業向け専用製品を除外する。')).toBeVisible()
     expect(screen.getAllByText(/あなたの発言/).length).toBeGreaterThan(0)
     expect(screen.queryByText(/#\d/)).toBeNull()
     await expect(screen.getByText('出典・research との個別の会話')).toBeVisible()
-    const dmCard = screen.getByText('レポートは箇条書きで簡潔に書く。').parentElement
+    const dmCard = screen.getByText('レポートは箇条書きで簡潔に書く。').closest('li')
     if (dmCard === null) throw new Error('Missing DM memory card')
     await userEvent.click(within(dmCard).getByRole('button', { name: '出典を開く' }))
     await expect(await screen.findByText('research との個別の会話')).toBeVisible()
     await expect(screen.getByText('「企業向け専用製品は対象外です。」')).toBeVisible()
     const memoryDialog = within(screen.getByRole('dialog', { name: 'ワークスペースの記憶' }))
-    await userEvent.click(within(dmCard).getByRole('button', { name: '編集' }))
+    await userEvent.type(memoryDialog.getByRole('searchbox', { name: '記憶を検索' }), '箇条書き')
+    await expect(memoryDialog.getAllByRole('listitem')).toHaveLength(1)
+    await userEvent.clear(memoryDialog.getByRole('searchbox', { name: '記憶を検索' }))
+    await userEvent.click(within(dmCard).getByRole('button', { name: 'この記憶を編集' }))
     const memoryContent = memoryDialog.getByLabelText('記憶の内容')
+    await expect(memoryContent).toHaveFocus()
     await fireEvent.input(memoryContent, { target: { value: `${'あ'.repeat(2_000)}    ` } })
     await expect(memoryDialog.getByRole('button', { name: '保存' })).toBeEnabled()
     await fireEvent.input(memoryContent, { target: { value: 'あ'.repeat(2_001) } })
     await expect(memoryDialog.getByText(/2,000文字以内/)).toBeVisible()
     await expect(memoryDialog.getByRole('button', { name: '保存' })).toBeDisabled()
-    await userEvent.click(memoryDialog.getByRole('button', { name: 'キャンセル' }))
+    await userEvent.keyboard('{Escape}')
+    await expect(memoryDialog.queryByLabelText('記憶の内容')).toBeNull()
+    await expect(within(dmCard).getByRole('button', { name: 'この記憶を編集' })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await fireEvent.input(memoryDialog.getByLabelText('記憶の内容'), {
+      target: { value: '書きかけの内容' },
+    })
     await userEvent.click(memoryDialog.getByLabelText('閉じる'))
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'ワークスペースの記憶' })).toBeNull(),
@@ -712,6 +727,28 @@
     await userEvent.click(screen.getByRole('button', { name: '記憶' }))
     await expect(await screen.findByText('ワークスペースの記憶')).toBeVisible()
     await waitFor(() => expect(screen.queryByRole('button', { name: '出典を閉じる' })).toBeNull())
+    await expect(memoryDialog.getByLabelText('記憶の内容')).toHaveValue('書きかけの内容')
+    reviseWorkspaceMemory('mem-agent-1', '別の場所で変わった内容')
+    await expect(await memoryDialog.findByText('別の場所で変わった内容')).toBeVisible()
+    await expect(memoryDialog.getByRole('button', { name: '上書き保存' })).toBeEnabled()
+    mutateWorkspaceMemory.mockClear()
+    await userEvent.type(memoryDialog.getByLabelText('記憶の内容'), '{Control>}{Enter}{/Control}')
+    await waitFor(() =>
+      expect(mutateWorkspaceMemory).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'correct', content: '書きかけの内容' }),
+      ),
+    )
+    await waitFor(() => expect(memoryDialog.queryByLabelText('記憶の内容')).toBeNull())
+    mutateWorkspaceMemory.mockClear()
+    await userEvent.click(within(dmCard).getByRole('button', { name: 'この記憶を削除' }))
+    const confirm = within(await screen.findByRole('alertdialog'))
+    await expect(mutateWorkspaceMemory).not.toHaveBeenCalled()
+    await userEvent.click(confirm.getByRole('button', { name: '削除' }))
+    await waitFor(() =>
+      expect(mutateWorkspaceMemory).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'delete', memoryId: 'mem-agent-1' }),
+      ),
+    )
   }}
 >
   <div class="h-dvh">

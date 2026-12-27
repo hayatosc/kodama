@@ -1,4 +1,5 @@
 import { fn } from 'storybook/test'
+import { SvelteMap } from 'svelte/reactivity'
 import type {
   WorkspaceMemoryPage,
   WorkspaceMessageView,
@@ -174,8 +175,20 @@ const memoryPage: WorkspaceMemoryPage = {
     },
   ],
 }
+const memoryPages = new SvelteMap([[workspaceId, memoryPage]])
+export function reviseWorkspaceMemory(memoryId: string, content: string): void {
+  const memories = memoryPage.memories.map((memory) =>
+    memory.memoryId === memoryId ? { ...memory, content } : memory,
+  )
+  memoryPages.set(workspaceId, { ...memoryPage, memories })
+}
+export function resetWorkspaceMemories(): void {
+  memoryPages.set(workspaceId, memoryPage)
+}
 export const workspaceMemories = fn(() => ({
-  current: memoryPage,
+  get current() {
+    return memoryPages.get(workspaceId)
+  },
   refresh: fn(async () => undefined),
 }))
 export const mutateWorkspaceMemory = fn(async () => ({ status: 'applied' as const }))

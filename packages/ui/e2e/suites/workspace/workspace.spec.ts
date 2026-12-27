@@ -792,7 +792,7 @@ test.describe.serial('Workspace acceptance', () => {
     })
     await page.screenshot({ path: test.info().outputPath('memory-source.png') })
     await dialog.getByRole('button', { name: '出典を閉じる' }).click()
-    await dialog.getByRole('button', { name: '編集' }).click()
+    await dialog.getByRole('button', { name: 'この記憶を編集' }).click()
     await dialog.getByLabel('記憶の内容').fill('比較では企業向け専用製品を除外する。')
     await dialog.getByLabel('移動先').selectOption({ label: 'メンバー: reviewer' })
     await expect(
@@ -870,7 +870,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(memoryDialog).toBeHidden()
     await expect(drawer).toBeVisible()
     await drawer.getByRole('button', { name: '記憶', exact: true }).click()
-    await memoryDialog.getByRole('button', { name: '編集', exact: true }).click()
+    await memoryDialog.getByRole('button', { name: 'この記憶を編集' }).click()
     await memoryDialog.getByRole('button', { name: 'キャンセル' }).click()
     await phone.keyboard.press('Escape')
     await expect(memoryDialog).toBeHidden()
@@ -902,11 +902,12 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(dialog.getByText('比較では企業向け専用製品を除外する。')).toBeVisible({
       timeout: 30_000,
     })
-    await dialog.getByRole('button', { name: '記憶を削除' }).click()
-    await expect(dialog.getByText('この記憶を削除しますか？')).toBeVisible()
+    await dialog.getByRole('button', { name: 'この記憶を削除' }).click()
+    const confirm = page.getByRole('alertdialog', { name: 'この記憶を削除しますか？' })
+    await expect(confirm).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('memory-delete-confirm.png') })
-    await dialog.getByRole('button', { name: '削除する' }).click()
-    await expect(dialog.getByText('まだ記憶はありません。')).toBeVisible({ timeout: 30_000 })
+    await confirm.getByRole('button', { name: '削除', exact: true }).click()
+    await expect(dialog.getByText('まだ何も覚えていません')).toBeVisible({ timeout: 30_000 })
     await page.screenshot({ path: test.info().outputPath('memory-deleted.png') })
     await dialog.getByRole('button', { name: '閉じる', exact: true }).click()
   })
@@ -943,7 +944,9 @@ test.describe.serial('Workspace acceptance', () => {
       await page.getByRole('button', { name: '記憶' }).click()
       await expect(dialog.getByText('出典・research との個別の会話')).toBeVisible({ timeout: 5000 })
     }).toPass({ timeout: 120_000, intervals: [2000] })
-    const dmCard = dialog.getByText('レポートは箇条書きで書くこと。', { exact: true }).locator('..')
+    const dmCard = dialog
+      .getByRole('listitem')
+      .filter({ hasText: 'レポートは箇条書きで書くこと。' })
     await dmCard.getByRole('button', { name: '出典を開く' }).click()
     await expect(dialog.getByText('research との個別の会話', { exact: true })).toBeVisible()
     await expect(
