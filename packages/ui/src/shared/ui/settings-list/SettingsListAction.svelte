@@ -30,7 +30,7 @@
     data-slot="settings-row"
     class={cn(
       settingsRow,
-      'h-auto w-full rounded-none border-x-0 border-b-0 font-normal text-destructive hover:bg-destructive-soft',
+      'w-full rounded-none border-x-0 border-b-0 font-normal text-destructive hover:bg-destructive-soft',
       className,
     )}
   >

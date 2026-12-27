@@ -629,7 +629,7 @@
       {#each starters as text (text)}
         <Button
           variant="secondary"
-          class="h-auto min-h-9 max-w-full rounded-2xl py-2 text-start font-normal whitespace-normal pointer-coarse:h-auto pointer-coarse:min-h-11"
+          class="rounded-2xl py-2 text-start font-normal"
           onclick={() => onstart?.(text)}
         >
           {text}

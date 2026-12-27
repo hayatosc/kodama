@@ -74,7 +74,7 @@
 >
   <div
     class={cn(
-      'grid gap-4 @xl:gap-y-1.5',
+      'grid grid-cols-1 gap-4 @xl:gap-y-1.5',
       provider === undefined ? 'pb-3 @xl:grid-cols-[1fr_1fr_auto]' : '@xl:grid-cols-[1fr_auto]',
     )}
   >

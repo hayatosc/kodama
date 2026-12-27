@@ -302,7 +302,7 @@
               <Button
                 variant="secondary"
                 size="sm"
-                class={cn('h-7 rounded-full px-3 shadow-none', queue.length > 0 && 'ms-auto')}
+                class={cn('min-h-7 rounded-full px-3 shadow-none', queue.length > 0 && 'ms-auto')}
                 onclick={() => send(true)}
               >
                 キューに追加

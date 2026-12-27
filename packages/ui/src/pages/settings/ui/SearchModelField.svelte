@@ -45,7 +45,7 @@
   }
 </script>
 
-<Field.Root class="w-fit">
+<Field.Root class="w-fit max-w-full">
   <Field.Label>検索用モデル</Field.Label>
   <Combobox
     label="検索用モデル"

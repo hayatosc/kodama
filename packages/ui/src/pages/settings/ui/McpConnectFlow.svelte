@@ -756,7 +756,7 @@
         <Button
           type="button"
           variant="secondary"
-          class="h-auto break-all whitespace-normal"
+          class="break-all"
           disabled={savingBearer}
           onclick={() => {
             issuerInput = issuer

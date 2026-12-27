@@ -5,7 +5,7 @@
   import SearchIcon from '@lucide/svelte/icons/search'
   import SettingsIcon from '@lucide/svelte/icons/settings'
   import { defineMeta } from '@storybook/sveltekit'
-  import { fn } from 'storybook/test'
+  import { expect, fn } from 'storybook/test'
   import { Button } from './index.js'
 
   const { Story } = defineMeta({
@@ -138,3 +138,26 @@
 </Story>
 
 <Story name="Disabled" args={{ disabled: true }}>送信</Story>
+
+<Story
+  name="Narrow container"
+  asChild
+  parameters={{
+    docs: {
+      description: {
+        story: 'A label wider than its container wraps instead of running past the edge.',
+      },
+    },
+  }}
+  play={async ({ canvas }) => {
+    for (const button of canvas.getAllByRole('button')) {
+      await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth)
+      await expect(button.getBoundingClientRect().width).toBeLessThanOrEqual(128)
+    }
+  }}
+>
+  <div class="flex w-32 flex-col items-start gap-3">
+    <Button>MCP サーバーを接続</Button>
+    <Button variant="secondary">新しいバージョンとして保存</Button>
+  </div>
+</Story>

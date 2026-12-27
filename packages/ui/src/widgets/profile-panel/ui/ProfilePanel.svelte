@@ -128,7 +128,7 @@
   const contentClass =
     'relative min-h-0 scrollbar-thin overflow-y-auto overscroll-contain px-4 pb-4'
   const tabClass =
-    'min-w-0 flex-1 justify-center px-1 pointer-coarse:h-10 data-[state=active]:bg-background data-[state=active]:shadow-sm data-[state=active]:after:border-0'
+    'min-w-fit flex-1 justify-center px-1 pointer-coarse:h-10 data-[state=active]:bg-background data-[state=active]:shadow-sm data-[state=active]:after:border-0'
 
   watch(
     () => [agentId, tab],

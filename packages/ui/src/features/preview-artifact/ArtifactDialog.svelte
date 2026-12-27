@@ -365,7 +365,7 @@
           {#each [false, true] as source (source)}
             <Button
               size="sm"
-              class="flex-1"
+              class="flex-auto"
               variant={code === source ? 'secondary' : 'ghost'}
               aria-pressed={code === source}
               onclick={() => (code = source)}

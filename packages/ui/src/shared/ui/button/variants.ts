@@ -3,8 +3,8 @@ import type { HTMLButtonAttributes } from 'svelte/elements'
 
 export const buttonVariants = variants({
   base: [
-    'inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-transparent',
-    'font-semibold whitespace-nowrap select-none',
+    'inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-transparent',
+    'text-center font-semibold wrap-anywhere break-keep select-none',
     'transition-[color,background-color,border-color,opacity,scale]',
     'motion-safe:active:scale-97 motion-reduce:active:opacity-80',
     'disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none',
@@ -18,8 +18,8 @@ export const buttonVariants = variants({
       destructive: 'bg-destructive-soft text-destructive hover:opacity-90',
     },
     size: {
-      default: 'h-9 px-3 pointer-coarse:h-11',
-      sm: 'h-8 rounded-md px-2 text-sm pointer-coarse:h-10 pointer-coarse:min-w-10',
+      default: 'min-h-9 px-3 py-1 pointer-coarse:min-h-11',
+      sm: 'min-h-8 rounded-md px-2 py-0.5 text-sm pointer-coarse:min-h-10 pointer-coarse:min-w-10',
       icon: 'size-9 p-0 pointer-coarse:size-11',
       'icon-sm': 'size-8 rounded-md p-0 pointer-coarse:size-10',
     },

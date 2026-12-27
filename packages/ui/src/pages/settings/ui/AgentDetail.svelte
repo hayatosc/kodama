@@ -425,7 +425,6 @@
           </Field.Root>
           <div class="flex flex-wrap gap-2">
             <Button
-              class="max-sm:whitespace-normal"
               disabled={
                 !dirty ||
                 jsonError !== undefined ||
