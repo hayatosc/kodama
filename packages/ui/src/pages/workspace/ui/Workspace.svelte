@@ -3,7 +3,6 @@
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
   import Info from '@lucide/svelte/icons/info'
   import Mail from '@lucide/svelte/icons/mail'
-  import X from '@lucide/svelte/icons/x'
   import { on } from 'svelte/events'
   import { createSubscriber, MediaQuery } from 'svelte/reactivity'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
@@ -81,7 +80,6 @@
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
-  const wide = new MediaQuery('(width >= 80rem)', true)
 
   const subscribeMinute = createSubscriber((update) => {
     const minute = 60_000
@@ -294,51 +292,21 @@
     </main>
   {/if}
 
-  {#if wide.current && !phone.current}
-    <ProfilePanel
-      {...profile}
-      bind:provider
-      bind:model
-      bind:tools
-      bind:tab
-      {now}
-      class="hidden shrink-0 xl:flex"
-    />
-  {:else}
-    <Drawer.Root bind:open={detailsOpen}>
-      <Drawer.Content
-        side={phone.current ? 'bottom' : 'right'}
-        aria-label={`${profile.agent.displayName} の詳細`}
-        showCloseButton={false}
-        class={cn(phone.current ? 'rounded-t-3xl px-4 pt-2 open:gap-2' : 'w-panel p-0')}
-      >
-        {#if phone.current}
-          <div class="mx-auto h-1 w-9 shrink-0 rounded-full bg-input" aria-hidden="true"></div>
-        {/if}
-        <ProfilePanel
-          {...profile}
-          bind:provider
-          bind:model
-          bind:tools
-          bind:tab
-          {now}
-          sheet={phone.current}
-          class={phone.current ? undefined : 'w-full border-s-0'}
-        >
-          {#snippet close()}
-            <Drawer.Close
-              variant={phone.current ? 'ghost' : 'secondary'}
-              size={phone.current ? 'icon' : 'icon-sm'}
-              class={phone.current ? undefined : 'rounded-full'}
-              aria-label="閉じる"
-            >
-              <X aria-hidden="true" strokeWidth={1.75} />
-            </Drawer.Close>
-          {/snippet}
-        </ProfilePanel>
-      </Drawer.Content>
-    </Drawer.Root>
-  {/if}
+  <Drawer.Panel bind:open={detailsOpen} label={`${profile.agent.displayName} の詳細`}>
+    {#snippet children(sheet, close)}
+      <ProfilePanel
+        {...profile}
+        bind:provider
+        bind:model
+        bind:tools
+        bind:tab
+        {now}
+        {sheet}
+        {close}
+        class={sheet ? 'px-4 pt-2' : close ? 'w-full border-s-0' : 'hidden shrink-0 xl:flex'}
+      />
+    {/snippet}
+  </Drawer.Panel>
   {#each flights as item (item.id)}
     <span
       aria-hidden="true"

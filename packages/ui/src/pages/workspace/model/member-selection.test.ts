@@ -88,6 +88,14 @@ describe('repeating a send with an unknown outcome', () => {
     expect(repeatsPendingSend({ ...pending, selection: ['agent-1'] }, attempt)).toBe(false)
   })
 
+  it('recognizes a prompted recipient selected explicitly on retry without dropping others', () => {
+    const explicit = { ...attempt, selection: ['agent-1'] }
+    expect(repeatsPendingSend(pending, explicit)).toBe(true)
+    expect(repeatsPendingSend({ ...pending, mentions: ['agent-1', 'agent-2'] }, explicit)).toBe(
+      false,
+    )
+  })
+
   it('starts a new request when the message or the chosen recipient differs', () => {
     expect(repeatsPendingSend(pending, { ...attempt, content: 'Bye' })).toBe(false)
     expect(repeatsPendingSend(pending, { ...attempt, everyone: true })).toBe(false)
