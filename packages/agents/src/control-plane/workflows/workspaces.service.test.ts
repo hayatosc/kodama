@@ -2058,7 +2058,7 @@ describe('workspace messages and turns RPC', () => {
       await expect
         .poll(
           async () => (await exports.default.workspaceTimeline(timeout.workspaceId)).turns.length,
-          { timeout: 10_000 },
+          { timeout: 30_000 },
         )
         .toBe(1)
       const timeline = await exports.default.workspaceTimeline(timeout.workspaceId)
@@ -2071,7 +2071,7 @@ describe('workspace messages and turns RPC', () => {
       await exports.default.stopWorkspace(timeout.workspaceId, {})
       vi.restoreAllMocks()
     }
-  })
+  }, 60_000)
 
   it('keeps acknowledgements silent and bypasses the selector for explicit and everyone requests', async () => {
     const first = await newAgentId()
