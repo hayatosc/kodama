@@ -10,6 +10,7 @@ import type {
   ToolCall,
   ToolResultMessage,
 } from '@earendil-works/pi-ai'
+import { retryAssistantCall } from '@earendil-works/pi-ai/utils/retry'
 import { managementDb } from '../../control-plane/db.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
@@ -34,6 +35,7 @@ import type { Refusal } from '../runtime/restrictions.ts'
 import { usageModels } from '../runtime/usage.ts'
 import { userTimezone } from '../runtime/user-timezone.ts'
 import { grantUrls } from '../local-db/external-data.repository.ts'
+import { BOUNDED_RETRY_POLICY } from '../runtime/harness.ts'
 import type { LocalDb } from '../local-db/local.ts'
 import type {
   WorkspaceActorKind,
@@ -442,7 +444,7 @@ export async function runWorkspaceReply(
   request: WorkspaceReplyRequest,
   signal: AbortSignal,
   onDelta?: (delta: string) => Promise<void> | void,
-  onReset?: (tool: string) => Promise<void> | void,
+  onReset?: (tool?: string) => Promise<void> | void,
 ): Promise<WorkspaceReplyResponse> {
   const db = managementDb(deps.env.MANAGEMENT_DB)
   const agentId = deps.agentId()
@@ -501,19 +503,19 @@ export async function runWorkspaceReply(
   for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
     if (signal.aborted) return { text: '', stopReason: 'aborted' }
     assertAllowed(deps.refusal)
-    const response = await completeReply(
-      models,
-      model,
-      context,
+    const response = await retryAssistantCall(
+      () => completeReply(models, model, context, replySignal, storageFailed.promise, onDelta),
+      BOUNDED_RETRY_POLICY,
       replySignal,
-      storageFailed.promise,
-      onDelta,
+      { onRetryScheduled: () => onReset?.() },
     )
     if (response.stopReason === 'error' || response.stopReason === 'aborted') {
+      const timedOut = response.stopReason === 'aborted' && !replySignal.aborted
+      const errorMessage = timedOut ? 'timeout' : response.errorMessage
       return {
         text: '',
         stopReason: response.stopReason,
-        ...(response.errorMessage === undefined ? {} : { errorMessage: response.errorMessage }),
+        ...(errorMessage === undefined ? {} : { errorMessage }),
       }
     }
     const toolCalls = response.content.filter((part): part is ToolCall => part.type === 'toolCall')

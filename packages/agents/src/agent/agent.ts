@@ -1458,7 +1458,7 @@ export class Agent extends DurableObject<AgentEnv> {
       }
       scheduleFlush()
     }
-    const onReset = async (tool: string): Promise<void> => {
+    const onReset = async (tool?: string): Promise<void> => {
       generation += 1
       if (timer !== undefined) {
         clearTimeout(timer)

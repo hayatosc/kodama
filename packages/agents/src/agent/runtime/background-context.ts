@@ -22,7 +22,7 @@ import type {
 } from '@earendil-works/pi-durable'
 import { attachedInput } from '../../attachments.ts'
 import { attachmentListing } from './attachments.ts'
-import { RETRY_POLICY } from './harness.ts'
+import { BOUNDED_RETRY_POLICY } from './harness.ts'
 import { currentRunInputs } from './inputs.ts'
 import type { LocalDb } from '../local-db/local.ts'
 import { continuationSources } from '../local-db/continuations.repository.ts'
@@ -344,7 +344,7 @@ async function summarizeWithoutBackground(
           ...(thinkingLevel === 'off' ? {} : { reasoning: thinkingLevel }),
         },
       ),
-    { ...RETRY_POLICY, maxRetries: Math.min(3, RETRY_POLICY.maxRetries) },
+    BOUNDED_RETRY_POLICY,
     context.abortSignal,
   )
   const text = message.content

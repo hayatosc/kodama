@@ -164,3 +164,8 @@ it('gives only the cause while a failure is being retried', () => {
   expect(formatFailureCause('529 overloaded')).toBe('プロバイダーが応答できませんでした。')
   expect(formatFailureCause('Connection error.')).toBeUndefined()
 })
+
+it('says why a workspace reply failed', () => {
+  expect(formatFailureCause('workspace_turn_interrupted')).toContain('中断されました')
+  expect(formatFailureCause('timeout')).toContain('タイムアウト')
+})

@@ -20,6 +20,8 @@ export const RETRY_POLICY = {
   maxAgentDelayMs: 30_000,
 }
 
+export const BOUNDED_RETRY_POLICY = { ...RETRY_POLICY, maxRetries: 3 }
+
 export function harnessSettings(extensions: readonly Extension[]): HarnessOptions['settings'] {
   return {
     extensions: [...extensions],

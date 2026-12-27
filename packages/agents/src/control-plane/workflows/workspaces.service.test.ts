@@ -1690,7 +1690,7 @@ describe('workspace messages and turns RPC', () => {
       calls = 0
       vi.mocked(fetch).mockImplementation(async () => {
         calls += 1
-        if (calls === 1) return new Response('fail', { status: 500 })
+        if (calls === 1) return new Response('fail', { status: 400 })
         return textResponse('Recovered')
       })
       const failedRound = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
@@ -2408,7 +2408,7 @@ describe('workspace messages and turns RPC', () => {
       if (calls === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
       }
-      if (calls === 2) return new Response('fail', { status: 500 })
+      if (calls === 2) return new Response('fail', { status: 400 })
       return textResponse('Optional should not run')
     })
     const workspace = await exports.default.createWorkspace({

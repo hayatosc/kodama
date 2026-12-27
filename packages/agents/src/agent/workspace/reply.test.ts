@@ -104,7 +104,7 @@ describe('workspace short replies', () => {
       bodies.push(body)
       if (body.includes('FIRST_AGENT_MARKER')) {
         firstAttempts += 1
-        if (firstAttempts === 1) throw new Error('first attempt fails')
+        if (firstAttempts === 1) return new Response('refused', { status: 400 })
         return textResponse('Answer')
       }
       return textResponse('Peer budget answer')
@@ -650,6 +650,32 @@ describe('workspace short replies', () => {
     await exports.default.pauseAgent(agentId)
     expect(signal.aborted).toBe(true)
     await waitForTurn(workspace.workspaceId, turn.turnId, 'failed')
+  })
+
+  it('tries again by itself when the provider is briefly overloaded', async () => {
+    const agentId = await newAgentId()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      return calls === 1 ? new Response('overloaded', { status: 503 }) : textResponse('Recovered')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'overloaded-create',
+      name: 'Overloaded Room',
+      memberIds: [agentId],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'overloaded-send',
+      content: 'Work now',
+      mentions: [agentId],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages.at(-1)).toMatchObject({ content: 'Recovered' })
+    expect(timeline.turns).toHaveLength(1)
+    expect(calls).toBe(2)
   })
 
   it('fails the turn when usage cannot be stored', async () => {

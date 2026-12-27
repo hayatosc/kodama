@@ -46,6 +46,9 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   code_input_byte_limit: 'コードに渡すファイルの合計サイズが上限を超えています。',
   code_output_byte_limit: 'コードが作成したファイルの合計サイズが上限を超えています。',
   code_output_file_limit: 'コードが作成したファイルの数が上限を超えています。',
+  workspace_turn_interrupted: 'サーバーの再起動で返信が中断されました。',
+  workspace_reply_empty: 'モデルの返答が空でした。',
+  workspace_tool_loop_exceeded: '調べものが終わらず、返答がまとまりませんでした。',
   workspace_members_changed:
     '別の画面でメンバーが変更されました。最新のメンバーを確認してやり直してください。',
   conflict: '別の更新と競合しました。確認してやり直してください。',
