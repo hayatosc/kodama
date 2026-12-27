@@ -1101,7 +1101,7 @@
     })
     await waitFor(() =>
       expect(announced).toHaveBeenCalledExactlyOnceWith(
-        'reviewerの応答が届きました。**期限**を先に決めます。',
+        'reviewerの応答が届きました。期限を先に決めます。',
       ),
     )
     const writeText = spyOn(navigator.clipboard, 'writeText').mockResolvedValue()

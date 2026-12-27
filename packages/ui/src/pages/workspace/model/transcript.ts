@@ -1085,12 +1085,8 @@ export function assistantReplyKeys(items: readonly { kind: string; key: string }
 }
 
 export function replyAnnouncement(text: string): string {
-  const line =
-    text
-      .trim()
-      .split('\n')
-      .find((row) => row.trim()) ?? ''
-  return line ? `応答が届きました。${Array.from(line).slice(0, 80).join('')}` : '応答が届きました'
+  const line = preview(text, 80)
+  return line ? `応答が届きました。${line}` : '応答が届きました'
 }
 
 export function settleSends(

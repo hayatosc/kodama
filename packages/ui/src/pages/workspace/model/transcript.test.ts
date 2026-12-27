@@ -1118,6 +1118,7 @@ describe('assistant replies', () => {
       ]),
     ).toBe('e2.0\n')
     expect(replyAnnouncement('一行目\n続き')).toBe('応答が届きました。一行目')
+    expect(replyAnnouncement('## **期限**の確認')).toBe('応答が届きました。期限の確認')
   })
 })
 

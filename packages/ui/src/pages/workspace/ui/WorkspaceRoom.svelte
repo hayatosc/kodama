@@ -24,6 +24,7 @@
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { createFollowLatest } from '#shared/lib/follow-latest.svelte.js'
   import { formatToolActivity } from '#shared/lib/mcp.js'
+  import { preview } from '#shared/lib/preview.js'
   import { isSendKey } from '#shared/lib/send-key.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button, CopyButton } from '#shared/ui/button/index.js'
@@ -268,10 +269,6 @@
     if (target.actor.kind === 'operator') return 'あなた'
     if (target.actor.kind === 'agent') return target.actor.displayName
     return 'システム'
-  }
-
-  function snippet(text: string): string {
-    return text.length > 48 ? `${text.slice(0, 48)}…` : text
   }
 
   function mentionNames(agentIds: readonly string[]): string {
@@ -934,7 +931,7 @@
                         (message.actor.kind === 'operator' || target.seq < message.seq - 1)
                       }
                         <p class="max-w-3/4 truncate text-xs text-muted-foreground">
-                          返信先: {authorName(target.messageId)} — {snippet(target.content)}
+                          返信先: {authorName(target.messageId)} — {preview(target.content, 48)}
                         </p>
                       {/if}
                       {#if message.actor.kind === 'operator'}
@@ -1089,7 +1086,7 @@
                 strokeWidth={1.75}
               />
               <span class="min-w-0 flex-1 truncate">
-                {authorName(replyTarget.messageId)}: {snippet(replyTarget.content)}
+                {authorName(replyTarget.messageId)}: {preview(replyTarget.content, 48)}
               </span>
               <Button
                 variant="ghost"
