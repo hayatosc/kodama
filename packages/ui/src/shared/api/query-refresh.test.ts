@@ -20,8 +20,8 @@ test('coalesces revisions of one key into a trailing read, without blocking anot
     catch: initial.catch.bind(initial),
   }))
   const done = reads.refresh('one')
-  expect(reads.refresh('one')).toBe(done)
-  expect(reads.refresh('one')).toBe(done)
+  const joined = reads.refresh('one')
+  expect(reads.refresh('one')).toBe(joined)
   await reads.refresh('two')
   expect(refresh).toHaveBeenCalledTimes(2)
   expect(reads.pending('one')).toBe(true)
@@ -29,8 +29,9 @@ test('coalesces revisions of one key into a trailing read, without blocking anot
   forward.resolve()
   await started.promise
   expect(reads.pending('one')).toBe(true)
-  committed.resolve()
   await done
+  committed.resolve()
+  await joined
   expect(reads.pending('one')).toBe(false)
   expect(refresh).toHaveBeenCalledTimes(3)
 })
@@ -49,5 +50,29 @@ test('waits for an initial render read, even if it fails, then reads once after 
   initial.reject(new Error('unavailable'))
   await done
   expect(refresh).toHaveBeenCalledOnce()
+  expect(reads.pending()).toBe(false)
+})
+
+test('a caller waits only for the read that follows its call, however many come later', async () => {
+  const gates = Array.from({ length: 3 }, () => Promise.withResolvers<void>())
+  let started = 0
+  const initial = Promise.resolve()
+  const reads = createQueryRefresh(() => ({
+    loading: false,
+    refresh: () => gates[started++]?.promise ?? Promise.resolve(),
+    catch: initial.catch.bind(initial),
+  }))
+  const first = reads.refresh()
+  const sender = reads.refresh()
+  gates[0]?.resolve()
+  await first
+  expect(started).toBe(2)
+  const later = reads.refresh()
+  gates[1]?.resolve()
+  await sender
+  expect(started).toBe(3)
+  expect(reads.pending()).toBe(true)
+  gates[2]?.resolve()
+  await later
   expect(reads.pending()).toBe(false)
 })
