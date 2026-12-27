@@ -1,9 +1,9 @@
 import { untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
 
-export function useClampedText() {
+export function useClampedText(expected = false) {
   let expanded = $state(false)
-  let clipped = $state(false)
+  let clipped = $state(expected)
 
   const measure: Attachment<HTMLElement> = (node) => {
     let frame = 0

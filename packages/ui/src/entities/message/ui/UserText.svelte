@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { useClampedText } from '#shared/lib/clamped-text.svelte.js'
   import { cn } from '#shared/lib/utils.js'
   import { ExpandButton } from '#shared/ui/button/index.js'
 
   let { text }: { text: string } = $props()
   const id = $props.id()
-  const body = useClampedText()
+  const CLAMPED_LINES = 12
+  const body = useClampedText(untrack(() => text.trimEnd().split('\n').length > CLAMPED_LINES))
   let content: HTMLElement | undefined
 
   async function resize(expanded: boolean): Promise<void> {

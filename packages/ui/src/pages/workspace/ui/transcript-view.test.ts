@@ -152,3 +152,13 @@ test('an optimistic send is not a committed user pill', () => {
   expect(html).toContain('送信中')
   expect(html).not.toContain('data-role="user"')
 })
+
+test('offers to expand a long pasted message before scripts run', () => {
+  const show = (lines: number) => {
+    const text = Array.from({ length: lines }, (_, row) => `${row + 1}行目`).join('\n')
+    const live = applyEvent(emptyLive(), event.snapshot([userEntry(1, text)]), 1000)
+    return render(Transcript, { props: { live, agents: [] } }).body
+  }
+  expect(show(13)).toContain('全文を表示')
+  expect(show(12)).not.toContain('全文を表示')
+})
