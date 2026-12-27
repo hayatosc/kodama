@@ -69,10 +69,10 @@
   })
 
   function workspaceInfo(id: string | undefined): WorkspaceView | WorkspaceSummary | undefined {
-    return (
-      destinations.find((workspace) => workspace.workspaceId === id) ??
-      workspaces.find((workspace) => workspace.workspaceId === id)
-    )
+    const details = destinations.find((workspace) => workspace.workspaceId === id)
+    const live = workspaces.find((workspace) => workspace.workspaceId === id)
+    if (details === undefined || (live && live.revision > details.revision)) return live
+    return details
   }
 
   function workspaceName(id: string | undefined): string {

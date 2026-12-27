@@ -6,11 +6,13 @@
     dismissHandoff,
     retryHandoff,
     updateHandoff,
+    workspace,
   } from '#testing/workspace-remote.js'
   import HandoffCards from './HandoffCards.svelte'
 
   const reload = fn(async () => {})
   let refreshed = $state(false)
+  let rosterChanged = $state(false)
 
   const { Story } = defineMeta({
     title: 'Kodama/HandoffCards',
@@ -71,6 +73,31 @@
       },
     },
   ]
+  const rooms = workspace().current.workspaces
+  const renamedRooms = rooms.map((room) => ({
+    ...room,
+    name: '調査の続き',
+    members: [
+      {
+        agentId,
+        displayName: 'メイン',
+        status: 'active' as const,
+        participation: 'normal' as const,
+      },
+    ],
+    revision: room.revision + 1,
+    updatedAt: room.updatedAt + 86_400_000,
+  }))
+  const choices = [
+    {
+      ...base,
+      state: 'proposed' as const,
+      candidateWorkspaceIds: [
+        ...rooms.map((room) => room.workspaceId),
+        '019abf00-0000-7000-8000-000000000030',
+      ],
+    },
+  ]
   const editedElsewhere = newProposal.map((item) => ({
     ...item,
     requestText: '別の画面で直した依頼',
@@ -97,6 +124,32 @@
 <Story name="New workspace proposal">
   <div class="p-4">
     <HandoffCards {agentId} {requestId} {agents} workspaces={[]} items={newProposal} />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Open proposal follows live membership"
+  play={async ({ canvasElement }) => {
+    rosterChanged = false
+    const canvas = within(canvasElement)
+    const choice = await canvas.findByRole('radio', {
+      name: /研究メンバー.*根拠を添えて簡潔に返す。.*research/,
+    })
+    await userEvent.click(choice)
+    rosterChanged = true
+    await expect(await canvas.findByRole('radio', { name: /調査の続き.*メイン/ })).toBeChecked()
+    await expect(canvas.queryByText(/research/)).toBeNull()
+  }}
+>
+  <div class="p-4">
+    <HandoffCards
+      {agentId}
+      {requestId}
+      {agents}
+      workspaces={rosterChanged ? renamedRooms : rooms}
+      items={choices}
+    />
   </div>
 </Story>
 
