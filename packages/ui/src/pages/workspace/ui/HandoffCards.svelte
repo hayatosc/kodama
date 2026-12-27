@@ -376,13 +376,9 @@
                   />
                   <span>
                     <span class="font-semibold">{workspaceName(id)}</span>
-                    <span class="block text-muted-foreground">
-                      {'instructions' in (workspace ?? {}) &&
-                      workspace &&
-                      'instructions' in workspace
-                        ? workspace.instructions || '目的未設定'
-                        : '目的未設定'}
-                    </span>
+                    {#if workspace && 'instructions' in workspace && workspace.instructions}
+                      <span class="block text-muted-foreground">{workspace.instructions}</span>
+                    {/if}
                     <span class="block text-muted-foreground">
                       {workspace
                         ? memberNames(workspace.members.map((member) => member.agentId))

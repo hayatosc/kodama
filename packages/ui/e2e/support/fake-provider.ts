@@ -592,6 +592,7 @@ function naturalHandoffEmission(
 }
 
 function naturalHandoffReply(text: string): string | undefined {
+  if (text.includes('候補の部屋に比較依頼を送って')) return '投稿先と依頼内容を確認してください。'
   if (text.includes('前回の論文比較の続きはどこで話せる？'))
     return '前回の比較は「論文の比較」で続けられます。内容を確認して、必要なら編集してから投稿してください。'
   if (text.includes('比較できる部屋をいくつか見せて'))

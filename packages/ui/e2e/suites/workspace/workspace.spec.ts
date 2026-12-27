@@ -1070,6 +1070,10 @@ test.describe.serial('Workspace acceptance', () => {
     const multiCard = page.getByRole('region', { name: 'ワークスペースを開く提案' }).last()
     await expect(multiCard).toBeVisible({ timeout: 60_000 })
     await expect(multiCard.getByRole('button', { name: '開く' })).toBeDisabled()
+    await expect(
+      multiCard.getByRole('radio', { name: /論文の比較.*短く、根拠を添えて返す。/ }),
+    ).toBeVisible()
+    await expect(multiCard.getByText('目的未設定')).toHaveCount(0)
     await scrollShot(page, multiCard, shot('multiple-desktop.png'))
     await multiCard.getByRole('radio').nth(1).check()
     await expect(multiCard.getByRole('button', { name: '開く' })).toBeEnabled()
@@ -1127,6 +1131,9 @@ test.describe.serial('Workspace acceptance', () => {
     await page.goto('/')
     await waitTranscriptLoaded(page)
     await sendDm('候補の部屋に比較依頼を送って')
+    await expect(
+      page.getByRole('main').getByText('投稿先と依頼内容を確認してください。'),
+    ).toBeVisible({ timeout: 60_000 })
     const candidateCard = page.getByRole('region', { name: 'ワークスペースへの投稿提案' }).last()
     await expect(candidateCard).toBeVisible({ timeout: 60_000 })
     await expect(candidateCard.getByRole('radio').first()).toBeChecked()
