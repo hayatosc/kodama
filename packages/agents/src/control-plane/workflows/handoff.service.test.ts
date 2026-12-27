@@ -10,6 +10,7 @@ import {
   proposeHandoff,
 } from './handoff.service.ts'
 import { mainAgentState, setMainAgent } from '../main-agent.repository.ts'
+import * as consistency from '../consistency.repository.ts'
 import * as handoffRepository from '../handoff.repository.ts'
 import { getHandoff } from '../handoff.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
@@ -699,6 +700,25 @@ describe('workspace handoff service', () => {
     expect((await confirmDirective(repeated, directive)).state).toBe('sent')
   })
 
+  it('does not claim a directive when the UI has already started sending', async () => {
+    const target = await room('UI race')
+    const first = await proposeSend(target, 'race')
+    const second = await proposeSend(target, 'race')
+    const requestId = uuidv7()
+    const directive = 'send to UI race: race'
+    const original = handoffRepository.startDirectedHandoff
+    using start = vi
+      .spyOn(handoffRepository, 'startDirectedHandoff')
+      .mockImplementationOnce(async (db, record, revision, authority, source) => {
+        expect(await handoffRepository.updateHandoff(db, record, revision)).toBe(true)
+        return original(db, record, revision, authority, source)
+      })
+    expect((await confirmDirective(first, directive, requestId)).state).toBe('sending')
+    expect(start).toHaveBeenCalledOnce()
+    expect((await confirmDirective(second, directive, requestId)).state).toBe('sent')
+    expect(await contents(target)).toEqual(['race'])
+  })
+
   it('keeps a directive usable when an edit wins the revision race', async () => {
     const target = await room('Race target')
     const edited = await proposeSend(target, 'race')
@@ -724,6 +744,36 @@ describe('workspace handoff service', () => {
     }
     expect((await confirmDirective(other, directive, requestId)).state).toBe('sent')
     expect(await contents(target)).toEqual(['race'])
+  })
+
+  it('keeps a posted receipt and recipient recovery when membership changes during delivery', async () => {
+    const target = await room('Member race')
+    const proposal = await proposeSend(target, 'Check for replies')
+    const original = consistency.listAgentStatuses
+    using statuses = vi
+      .spyOn(consistency, 'listAgentStatuses')
+      .mockImplementationOnce(async (...args) => {
+        await exports.default.changeWorkspaceMembers(target, {
+          requestId: uuidv7(),
+          memberIds: [other, main],
+        })
+        return original(...args)
+      })
+    const receipt = await exports.default.confirmHandoff(proposal.handoffKey, {
+      expectedRevision: proposal.revision,
+    })
+    expect(statuses).toHaveBeenCalled()
+    expect(receipt).toMatchObject({
+      state: 'sent',
+      needsMemberSelection: true,
+      resultWorkspaceId: target,
+    })
+    const history = await exports.default.workspaceTimeline(target, {})
+    expect(history.messages).toHaveLength(1)
+    expect(history.turns).toEqual([])
+    expect(receipt.resultMessageId).toBe(history.messages[0]?.messageId)
+    expect(await exports.default.retryHandoff(proposal.handoffKey)).toEqual(receipt)
+    expect(await contents(target)).toEqual(['Check for replies'])
   })
 
   it('sends an acknowledgement to a workspace where members need a mention', async () => {

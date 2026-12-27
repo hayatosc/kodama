@@ -1206,6 +1206,7 @@ export interface HandoffView {
   resultWorkspaceId?: string
   resultMessageId?: string
   destinationLink?: string
+  needsMemberSelection?: boolean
   error?: string
   revision: number
   createdAt: number

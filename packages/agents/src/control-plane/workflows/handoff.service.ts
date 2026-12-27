@@ -59,7 +59,11 @@ function viewOf(record: HandoffRecord): HandoffView {
       : { resultWorkspaceId: record.resultWorkspaceId }),
     ...(record.resultMessageId === undefined ? {} : { resultMessageId: record.resultMessageId }),
     ...(record.destinationLink === undefined ? {} : { destinationLink: record.destinationLink }),
-    ...(record.error === undefined ? {} : { error: record.error }),
+    ...(record.state === 'sent' && record.error === 'workspace_member_selection_required'
+      ? { needsMemberSelection: true }
+      : record.error === undefined
+        ? {}
+        : { error: record.error }),
     revision: record.revision,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -630,7 +634,8 @@ async function executeHandoff(
       updatedAt: call.now,
     }
     if (final.selectedWorkspaceId === undefined) delete final.selectedWorkspaceId
-    delete final.error
+    if (sent.needsMemberSelection) final.error = 'workspace_member_selection_required'
+    else delete final.error
     if (!(await updateHandoff(call.db, final, record.revision))) {
       const current = await getHandoff(call.db, record.handoffKey)
       if (current !== undefined) return viewOf(current)
