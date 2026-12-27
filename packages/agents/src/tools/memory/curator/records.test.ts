@@ -699,4 +699,57 @@ describe('remembering on request in a workspace', () => {
       observedAt: message.createdAt,
     })
   })
+
+  it('keeps the workspace extraction from saving the same message for that member again', async () => {
+    const [asked, other] = [await newAgentId(), await newAgentId()]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('OK'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'Meeting Room',
+      memberIds: [asked, other],
+    })
+    const { message } = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'The meeting is on Thursday. Remember that.',
+      mentions: [asked],
+    })
+    const content = 'The meeting is on Thursday.'
+    await runScriptedJob(
+      {
+        kind: 'remember',
+        sourceAgentId: asked,
+        sourceWorkspaceId: workspace.workspaceId,
+        content,
+        sourceEntries: { from: message.seq, to: message.seq },
+      },
+      [{ name: 'memory_write', arguments: { kind: 'fact', content } }],
+    )
+    const repeat = (scope: string) => ({
+      name: 'memory_write',
+      arguments: {
+        scope,
+        kind: 'fact',
+        content: 'Meetings are held on Thursdays.',
+        sourceEntryFrom: message.seq,
+      },
+    })
+    await runScriptedJob(
+      {
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: workspace.workspaceId,
+        afterEntry: 0,
+      },
+      [
+        { name: 'read_entries', arguments: { afterEntry: 0 } },
+        repeat(`agent:${asked}`),
+        repeat(`workspace:${workspace.workspaceId}`),
+      ],
+    )
+    expect(await activeContents(asked)).toEqual([content])
+    const kept = await listMemoryRecordsByContent(db, {
+      content: 'Meetings are held on Thursdays.',
+    })
+    expect(kept.map((row) => row.scope)).toEqual([`workspace:${workspace.workspaceId}`])
+  })
 })

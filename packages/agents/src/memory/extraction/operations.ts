@@ -1,3 +1,5 @@
+import { openLocalDb } from '../../agent/local-db/local.ts'
+import { askedToRemember } from '../../agent/local-db/memory-jobs.repository.ts'
 import { extractionProgress } from '../../agent/local-db/memory.repository.ts'
 import { jobOperationContext, requireMemoryJob } from './context.ts'
 import type { MemoryJobDeps, RunningJob } from './context.ts'
@@ -164,6 +166,19 @@ export async function executeJobOperation(
         to: range.to,
       })
       if (!allowed) throw new Error(`workspace_memory_scope_denied: ${scope}`)
+      if (
+        op.type !== 'invalidate' &&
+        scope.startsWith('agent:') &&
+        askedToRemember(await openLocalDb(deps.storage), {
+          workspaceId: job.sourceWorkspaceId,
+          agentId: scope.slice('agent:'.length),
+          seq: evidence.seq,
+        })
+      ) {
+        throw new Error(
+          `Entry ${evidence.seq} asked this member to remember it, and the member did. Skip it; invalidate a record it contradicts.`,
+        )
+      }
       citeWorkspaceMessage(op, evidence)
     }
     if (op.type === 'checkpoint') {
