@@ -44,6 +44,23 @@ export function pageMemories(
   })
 }
 
+export function pageCorrections(
+  db: MemoryDb,
+  scopes: readonly Scope[],
+  workspaceId: string,
+  afterEntry: number,
+  throughEntry: number,
+  limit: number,
+) {
+  return queries.listPageCorrections.run(db, {
+    scopesJson: JSON.stringify(scopes),
+    sourceId: workspaceId,
+    afterEntry,
+    throughEntry,
+    limit,
+  })
+}
+
 export async function promptRecords(
   db: MemoryDb,
   agentId: string,

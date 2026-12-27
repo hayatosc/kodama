@@ -170,7 +170,7 @@ function rememberToolDefinitions(settings: AgentSettings, request: WorkspaceRepl
   return [
     {
       name: 'remember',
-      description: `${REMEMBER_DESCRIPTION} Use it only when the owner's current message asks you to remember something.`,
+      description: `${REMEMBER_DESCRIPTION} Use it only when the owner's current message asks you to remember something, not for facts it only mentions.`,
       parameters: {
         type: 'object',
         properties: {

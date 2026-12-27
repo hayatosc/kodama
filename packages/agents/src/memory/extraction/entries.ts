@@ -7,11 +7,14 @@ import type { EntryText } from '../transcript.ts'
 import { memoryDb, readableScopes, workspaceScope } from '../store/db.ts'
 import { isWorkspaceExtract } from '../jobs.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
-import { pageMemories } from '../store/records.repository.ts'
+import { pageCorrections, pageMemories } from '../store/records.repository.ts'
 import type { MemoryJobDeps } from './context.ts'
 
 const COMPARISON_LIMIT = 10
+const CORRECTION_COMPARISON_LIMIT = 50
 const COMPARISON_HEADER = 'Active memories citing this page (for comparison, not new evidence):'
+const CORRECTION_HEADER =
+  'Corrected by the operator on this page. Before finishing, invalidate every active fact that still states an old claim, whichever member holds it, and keep those that state the current one:'
 const MORE_MEMORIES =
   'More active memories cite this page. Use memory_search to compare omitted claims before writing.'
 
@@ -61,6 +64,7 @@ export async function readExtractionEntries(
     `(continue with after=${id} offset=${position})`
   const output = toolLines([
     COMPARISON_HEADER,
+    CORRECTION_HEADER,
     MORE_MEMORIES,
     continuation(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
   ])
@@ -96,6 +100,20 @@ export async function readExtractionEntries(
             .filter((member) => member.status === 'active')
             .map((member) => `agent:${member.agentId}` as const),
         ]
+  const corrections =
+    workspaceSource && complete > start
+      ? await pageCorrections(
+          memoryDb(deps.env.MEMORY_DB),
+          comparisonScopes,
+          sourceId,
+          start,
+          complete,
+          COMPARISON_LIMIT,
+        )
+      : []
+  // A correction may concern a claim from any earlier page.
+  const compareAfter = corrections.length > 0 ? 0 : start
+  const compareLimit = corrections.length > 0 ? CORRECTION_COMPARISON_LIMIT : COMPARISON_LIMIT
   const memories = workspaceSource
     ? complete > start
       ? await pageMemories(
@@ -104,9 +122,9 @@ export async function readExtractionEntries(
           'workspace',
           sourceId,
           comparisonScopes,
-          start,
+          compareAfter,
           complete,
-          COMPARISON_LIMIT + 1,
+          compareLimit + 1,
         )
       : []
     : config
@@ -124,11 +142,17 @@ export async function readExtractionEntries(
   if (memories.length) {
     output.lines.push(COMPARISON_HEADER)
     for (const [index, memory] of memories.entries()) {
-      const line = `- id=${memory.id} revision=${memory.revision} kind=${memory.kind} entries=${memory.firstEntry}-${memory.lastEntry}: ${memory.content}`
-      if (index === COMPARISON_LIMIT || !output.append(line)) {
+      const line = `- id=${memory.id}${workspaceSource ? ` scope=${memory.scope}` : ''} revision=${memory.revision} kind=${memory.kind} entries=${memory.firstEntry}-${memory.lastEntry}: ${memory.content}`
+      if (index === compareLimit || !output.append(line)) {
         output.lines.push(MORE_MEMORIES)
         break
       }
+    }
+  }
+  if (corrections.length) {
+    output.lines.push(CORRECTION_HEADER)
+    for (const { oldContent, newContent } of corrections) {
+      if (!output.append(`- old: ${oldContent} | now: ${newContent}`)) break
     }
   }
   output.lines.push(

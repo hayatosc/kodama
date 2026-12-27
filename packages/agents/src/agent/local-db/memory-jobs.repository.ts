@@ -162,10 +162,3 @@ export function declineJobsOf(local: LocalDb, agentId: string): number {
     settledAt: Date.now(),
   }).length
 }
-
-export function askedToRemember(
-  local: LocalDb,
-  asked: { workspaceId: string; agentId: string; seq: number },
-): boolean {
-  return queries.findWorkspaceRememberJob.runSync(local.sql, asked) !== null
-}

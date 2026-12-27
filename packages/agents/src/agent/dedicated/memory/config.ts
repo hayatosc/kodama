@@ -103,7 +103,7 @@ export function jobPrompt(job: MemoryJob, workspace?: WorkspaceExtractionContext
         job.sourceWorkspaceId === undefined
           ? `Job: remember, from agent ${job.sourceAgentId}, entries ${job.sourceEntries.from}-${job.sourceEntries.to}.`
           : `Job: remember, from agent ${job.sourceAgentId}, message ${job.sourceEntries.to} of workspace ${job.sourceWorkspaceId}.`,
-        'The agent asked for this to be kept. Write it unless it duplicates an active record or has no lasting value. Supersede only a record in this agent scope, including one a workspace taught it. For a local exception to an optional shared default, use memory_write with overrides set to its id. Decline exceptions to required shared records.',
+        'The agent asked for this to be kept. Write it unless it duplicates an active record or has no lasting value. Supersede only a record in this agent scope, including one a workspace taught it. When the candidate corrects a claim, leave no active record of this agent scope with the old one: supersede one and invalidate the other copies. For a local exception to an optional shared default, use memory_write with overrides set to its id. Decline exceptions to required shared records.',
         `Candidate: ${quote(job.content)}`,
       ].join('\n')
     case 'extract':
@@ -130,7 +130,8 @@ export function jobPrompt(job: MemoryJob, workspace?: WorkspaceExtractionContext
           '- Everyone only addresses this room. Never write shared scopes from workspace extraction; shared promotion requires a later explicit operator action.',
           `- Reusable validated procedure for a member -> memory_write with scope agent:<memberId> and kind instruction.`,
           '- One-off, tentative, ambiguous, or peer-only suggestion -> memory_decline, not a durable record.',
-          'Members may have saved what the operator asked them to remember already. Skip a lesson that an active record of the room or of its audience holds.',
+          'Members save what the operator asks them to remember themselves; read_entries lists those records with their scope. Do not write a claim again for a scope that already holds it, but do write a lesson from the same message that is still missing.',
+          'When the operator corrects a fact, no active record may keep the old one. Search for it, and use memory_invalidate, citing the correction, on every copy this room taught, including the facts of members the message did not address. Their instructions and preferences are their own: leave those alone.',
           'Compare existing records for the authorized destination scopes before writing; if an earlier room-derived member instruction is replaced, use memory_supersede with its id and revision (or memory_invalidate). This includes a member instruction learned in another room. Never edit unrelated private records or the workspace records of another room. Generalize the lesson instead of copying project details; never grant tool access or broad promotion without explicit authorization. Cite exactly one operator message per record, the one that states it most completely, as sourceEntryFrom. Then call finish_extraction with the last entry ID you read.',
         ]
           .filter((line) => line.length > 0)

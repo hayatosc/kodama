@@ -405,7 +405,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceMemoryChangedFor(scopes)
   }
 
-  workspaceCurationAllowed(request: { scope: string; from: number; to: number }): Promise<boolean> {
+  workspaceCurationAllowed(request: {
+    scope: string
+    from: number
+    to: number
+    retiresRoomFact?: boolean
+  }): Promise<boolean> {
     return this.#requireWorkspace().workspaceCurationAllowed(request)
   }
 

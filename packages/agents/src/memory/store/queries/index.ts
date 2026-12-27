@@ -57,6 +57,7 @@ import listMemoryRecordScopesByRun from './list_memory_record_scopes_by_run.sql'
 import listMemoryAgentIds from './list_memory_agent_ids.sql'
 import listMemoryReports from './list_memory_reports.sql'
 import listOverridesOfRequired from './list_overrides_of_required.sql'
+import listPageCorrections from './list_page_corrections.sql'
 import listPageMemories from './list_page_memories.sql'
 import listPromptRecords from './list_prompt_records.sql'
 import listRecordsWithTermExact from './list_records_with_term_exact.sql'
@@ -145,6 +146,7 @@ export const queries = {
   listMemoryAgentIds,
   listMemoryReports,
   listOverridesOfRequired,
+  listPageCorrections,
   listPageMemories,
   listPromptRecords,
   listRecordsWithTermExact,

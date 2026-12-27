@@ -1,5 +1,3 @@
-import { openLocalDb } from '../../agent/local-db/local.ts'
-import { askedToRemember } from '../../agent/local-db/memory-jobs.repository.ts'
 import { extractionProgress } from '../../agent/local-db/memory.repository.ts'
 import { jobOperationContext, requireMemoryJob } from './context.ts'
 import type { MemoryJobDeps, RunningJob } from './context.ts'
@@ -117,6 +115,7 @@ export async function executeJobOperation(
     if (op.type === 'write' || op.type === 'supersede' || op.type === 'invalidate') {
       const db = memoryDb(deps.env.MEMORY_DB)
       let scope: string
+      let retiresRoomFact = false
       if (op.type === 'write') {
         scope = op.record.scope
       } else if (op.type === 'supersede') {
@@ -140,6 +139,7 @@ export async function executeJobOperation(
           )
         }
         scope = old.scope
+        retiresRoomFact = old.kind === 'fact' && old.sourceAgentId === job.sourceWorkspaceId
         op.evidence.scope = parseScope(old.scope)
         op.evidence.sourceKind = 'workspace'
         op.evidence.sourceAgentId = job.sourceWorkspaceId
@@ -164,21 +164,9 @@ export async function executeJobOperation(
         scope,
         from: range.from,
         to: range.to,
+        retiresRoomFact,
       })
       if (!allowed) throw new Error(`workspace_memory_scope_denied: ${scope}`)
-      if (
-        op.type !== 'invalidate' &&
-        scope.startsWith('agent:') &&
-        askedToRemember(await openLocalDb(deps.storage), {
-          workspaceId: job.sourceWorkspaceId,
-          agentId: scope.slice('agent:'.length),
-          seq: evidence.seq,
-        })
-      ) {
-        throw new Error(
-          `Entry ${evidence.seq} asked this member to remember it, and the member did. Skip it; invalidate a record it contradicts.`,
-        )
-      }
       citeWorkspaceMessage(op, evidence)
     }
     if (op.type === 'checkpoint') {

@@ -1087,6 +1087,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     scope: string
     from: number
     to: number
+    retiresRoomFact?: boolean
   }): Promise<boolean> {
     const db = await this.#local
     const state = workspaceState(db)
@@ -1114,7 +1115,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (scope.startsWith('shared:')) return false
     if (agentId !== undefined) {
       if (!eligible.includes(agentId)) return false
-      if (!evidence.mentions.includes(agentId)) {
+      if (!evidence.mentions.includes(agentId) && request.retiresRoomFact !== true) {
         if (evidence.mentions.length > 0 || evidence.everyone) return false
         const replyId = evidence.replyToMessageId
         if (replyId === null) return false
