@@ -912,8 +912,10 @@ test.describe.serial('Workspace acceptance', () => {
       .getByRole('link', { name: /research/ })
       .first()
       .click()
-    const dmComposer = page.getByRole('textbox').first()
+    const dmComposer = page.getByRole('textbox', { name: 'researchにメッセージ', exact: true })
     await expect(dmComposer).toBeVisible({ timeout: 60_000 })
+    await waitTranscriptLoaded(page)
+    await waitIdle(page)
     await dmComposer.fill('DM の好みを覚えて: レポートは箇条書きで書くこと。')
     await dmComposer.press('Enter')
     await expect(
@@ -977,7 +979,7 @@ test.describe.serial('Workspace acceptance', () => {
       handoffNewName: newName,
     })
     const sendDm = async (content: string) => {
-      const composer = page.getByRole('textbox').first()
+      const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
       await composer.fill(content)
       await composer.press('Enter')
       await waitIdle(page)
@@ -1016,15 +1018,11 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}\\?message=`), {
       timeout: 60_000,
     })
-    const postedText = editedText
-    const posted = page.getByText(postedText).first()
-    await expect(posted).toBeVisible({ timeout: 60_000 })
-    await expect(
-      page
-        .locator('li[data-message-id]')
-        .filter({ hasText: postedText })
-        .filter({ has: page.locator('.items-end') }),
-    ).toHaveCount(1)
+    const posted = page
+      .locator('li[data-message-id] [data-slot="message"][data-role="user"]')
+      .filter({ hasText: editedText })
+    await expect(posted).toHaveCount(1, { timeout: 60_000 })
+    await expect(posted).toBeVisible()
     await expect(page.getByText(editedSummary).first()).toBeVisible()
     await expect(page.getByText(/^Summary:/)).toHaveCount(0)
     await page.screenshot({ path: shot('destination-desktop.png') })
@@ -1054,7 +1052,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}\\?message=`), {
       timeout: 60_000,
     })
-    await expect(page.getByText(editedText).first()).toBeInViewport({ timeout: 60_000 })
+    await expect(posted).toBeInViewport({ timeout: 60_000 })
     await expect(page.getByRole('button', { name: '最新へ' })).toHaveCount(0)
     await page.goto('/')
     await waitTranscriptLoaded(page)
@@ -1132,6 +1130,7 @@ test.describe.serial('Workspace acceptance', () => {
     const candidateCard = page.getByRole('region', { name: 'ワークスペースへの投稿提案' }).last()
     await expect(candidateCard).toBeVisible({ timeout: 60_000 })
     await expect(candidateCard.getByRole('radio').first()).toBeChecked()
+    await scrollShot(page, candidateCard, shot('candidate-initial-desktop.png'))
     await candidateCard.getByRole('radio').nth(1).check()
     await expect(candidateCard.getByRole('radio').nth(1)).toBeChecked()
     await candidateCard.getByRole('button', { name: '編集' }).click()
