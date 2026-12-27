@@ -3,8 +3,9 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { readAgain } from '#shared/api/read-again.js'
   import { decodeAgentId } from '#shared/lib/agent-id-url.js'
-  import { useMount } from '#shared/lib/effects/index.js'
+  import { useMount, watch } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
@@ -68,11 +69,32 @@
     active = false
   })
 
+  const staleCandidates = $derived.by(() => {
+    const revisions: string[] = []
+    for (const item of displayItems) {
+      if (item.state !== 'proposed') continue
+      for (const id of item.candidateWorkspaceIds) {
+        const details = destinations.find((room) => room.workspaceId === id)
+        const live = workspaces.find((room) => room.workspaceId === id)
+        if (details && live && live.revision > details.revision)
+          revisions.push(`${id}:${live.revision}`)
+      }
+    }
+    return revisions.join(',')
+  })
+  watch(
+    () => staleCandidates,
+    (stale) => {
+      if (stale && destinationResult) void readAgain(destinationResult)
+    },
+  )
+
   function workspaceInfo(id: string | undefined): WorkspaceView | WorkspaceSummary | undefined {
     const details = destinations.find((workspace) => workspace.workspaceId === id)
     const live = workspaces.find((workspace) => workspace.workspaceId === id)
-    if (details === undefined || (live && live.revision > details.revision)) return live
-    return details
+    if (!details) return live
+    if (!live || live.revision <= details.revision) return details
+    return { ...live, instructions: details.instructions }
   }
 
   function workspaceName(id: string | undefined): string {

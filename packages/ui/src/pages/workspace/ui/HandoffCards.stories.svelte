@@ -4,6 +4,7 @@
   import {
     confirmHandoff,
     dismissHandoff,
+    handoffDestinations,
     retryHandoff,
     updateHandoff,
     workspace,
@@ -138,8 +139,13 @@
     })
     await userEvent.click(choice)
     rosterChanged = true
-    await expect(await canvas.findByRole('radio', { name: /調査の続き.*メイン/ })).toBeChecked()
+    await expect(
+      await canvas.findByRole('radio', { name: /調査の続き.*根拠を添えて簡潔に返す。.*メイン/ }),
+    ).toBeChecked()
     await expect(canvas.queryByText(/research/)).toBeNull()
+    const query = handoffDestinations.mock.results.at(-1)
+    if (query?.type !== 'return') throw new Error('Expected a room lookup')
+    await expect(query.value.refresh).toHaveBeenCalledTimes(1)
   }}
 >
   <div class="p-4">
