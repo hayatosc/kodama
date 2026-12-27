@@ -1023,14 +1023,15 @@
               <span class="min-w-0 flex-1 truncate">
                 {authorName(replyTarget.messageId)}: {snippet(replyTarget.content)}
               </span>
-              <button
-                type="button"
-                class="rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="-my-1.5 -me-2 rounded-full text-muted-foreground hover:text-foreground"
                 aria-label="返信先を解除"
                 onclick={() => room.setReplyTarget(workspaceId, undefined)}
               >
                 <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-              </button>
+              </Button>
             </div>
           {/if}
           <div class="mx-auto w-full max-w-composer">

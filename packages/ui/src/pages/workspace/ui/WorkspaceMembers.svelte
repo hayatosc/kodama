@@ -7,8 +7,9 @@
   import X from '@lucide/svelte/icons/x'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
+  import { useClampedText } from '#shared/lib/clamped-text.svelte.js'
   import { cn } from '#shared/lib/utils.js'
-  import { Button, buttonVariants } from '#shared/ui/button/index.js'
+  import { Button, buttonVariants, ExpandButton } from '#shared/ui/button/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
   import * as Item from '#shared/ui/item/index.js'
   import * as Select from '#shared/ui/select/index.js'
@@ -49,6 +50,7 @@
   } = $props()
 
   const panelId = $props.id()
+  const instructions = useClampedText()
   const archived = $derived(workspace.status === 'archived')
   const replace = $derived(singleMemberReplacementNeeded(workspace.members, agents))
   const candidates = $derived(
@@ -79,7 +81,7 @@
         {#if joined && member.status !== 'deleted'}
           <a
             href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(member.agentId) })}
-            class="truncate hover:underline"
+            class="min-w-6 truncate hover:underline"
             aria-label={`${member.displayName} と直接話す`}
             title={`${member.displayName} と直接話す`}
           >
@@ -90,7 +92,7 @@
         {:else}
           <button
             type="button"
-            class="truncate p-0 text-start"
+            class="min-w-6 truncate p-0 text-start"
             disabled={saving}
             aria-label={
               replace ? `${member.displayName} に置き換える` : `${member.displayName} を追加`
@@ -194,9 +196,26 @@
       {@render close?.()}
     </div>
     {#if workspace.instructions.trim()}
-      <p class="px-3 text-sm/6 wrap-anywhere whitespace-pre-wrap text-muted-foreground">
-        {workspace.instructions}
-      </p>
+      <div class="flex flex-col items-start text-muted-foreground">
+        <p
+          id={`${panelId}-instructions`}
+          class={cn(
+            'px-3 text-sm/6 wrap-anywhere whitespace-pre-wrap',
+            !instructions.expanded && 'line-clamp-4',
+          )}
+          {@attach instructions.measure}
+        >
+          {workspace.instructions}
+        </p>
+        {#if instructions.clipped}
+          <ExpandButton
+            bind:expanded={instructions.expanded}
+            controls={`${panelId}-instructions`}
+            expandLabel="指示をすべて表示"
+            collapseLabel="指示を折りたたむ"
+          />
+        {/if}
+      </div>
     {/if}
     {#if archived}
       <p class="px-3 text-sm text-muted-foreground">アーカイブ済みです。履歴は読めます。</p>
