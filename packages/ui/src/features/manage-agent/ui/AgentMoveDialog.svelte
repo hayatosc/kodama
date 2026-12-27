@@ -5,17 +5,18 @@
   import type { AgentSummary } from '@kodama/agents/protocol'
 
   let {
+    open = $bindable(),
     agent,
     action,
     onchanged,
     onclose,
   }: {
+    open: boolean
     agent: AgentSummary
     action: keyof typeof MOVE_CONFIRMATION
     onchanged: (agentId: string) => Promise<void>
-    onclose: () => void
+    onclose?: () => void
   } = $props()
-  let open = $state(true)
 </script>
 
 <AlertDialog.Root bind:open>

@@ -67,21 +67,27 @@
   }
 
   let requested = false
+  let closing = false
 
   function requestClose(event: Event): void {
     if (!supportsTopLayerExit()) event.preventDefault()
     requested = true
     close()
+    closing = !dialog.open
   }
 
   const followOpen: Attachment<HTMLDialogElement> = (element) => {
     if (dialog.open) {
       requested = false
+      closing = false
       element.removeAttribute('data-closing')
       if (!element.open) element.showModal()
       return
     }
-    if (element.open) closeDialog(element).catch(() => element.close())
+    if (!element.open) return
+    requested = true
+    closing = true
+    closeDialog(element).catch(() => element.close())
   }
 
   const followBrowser: Attachment<HTMLDialogElement> = (element) => {
@@ -124,8 +130,8 @@
   data-closable={showCloseButton || undefined}
   class={dialogVariants({ presentation, class: className })}
   onclose={(event) => {
-    // A native close event can arrive after the same dialog has reopened.
-    if (event.currentTarget.open) return
+    // A native close event can arrive after the same dialog was asked to reopen.
+    if (event.currentTarget.open || (closing && dialog.open)) return
     if (!requested) close()
     requested = false
     onclose?.(event)

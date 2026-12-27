@@ -56,8 +56,8 @@
   }
 
   let panel: HTMLDivElement | undefined = $state()
-  let confirming: { agent: AgentSummary; action: keyof typeof MOVE_CONFIRMATION } | undefined =
-    $state()
+  let asked: { agent: AgentSummary; action: keyof typeof MOVE_CONFIRMATION } | undefined = $state()
+  let confirming = $state(false)
   let renaming: AgentSummary | undefined = $state()
   let renameOpen = $state(false)
   let draftName = $state('')
@@ -141,7 +141,8 @@
     if (confirms(action) && (action === 'delete' || !losesNothing(agent.agentId))) {
       returnTo = menu?.trigger
       closeMenu()
-      confirming = { agent, action }
+      asked = { agent, action }
+      confirming = true
       return
     }
     closeMenu(true)
@@ -244,15 +245,8 @@
   {/if}
 </div>
 
-{#if confirming}
-  <AgentMoveDialog
-    {...confirming}
-    {onchanged}
-    onclose={() => {
-      confirming = undefined
-      focusRemembered()
-    }}
-  />
+{#if asked}
+  <AgentMoveDialog bind:open={confirming} {...asked} {onchanged} onclose={focusRemembered} />
 {/if}
 
 <Dialog.Root

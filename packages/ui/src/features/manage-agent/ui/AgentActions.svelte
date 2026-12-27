@@ -17,7 +17,8 @@
     size?: 'sm' | 'default'
   } = $props()
 
-  let confirming = $state<keyof typeof MOVE_CONFIRMATION>()
+  let asked = $state<keyof typeof MOVE_CONFIRMATION>()
+  let confirming = $state(false)
 </script>
 
 {#each movesOf(agent, agents) as action (action)}
@@ -26,19 +27,18 @@
     variant={action === 'delete' ? 'destructive' : 'secondary'}
     aria-haspopup={confirms(action) ? 'dialog' : undefined}
     onclick={() => {
-      if (confirms(action)) confirming = action
-      else void reportMove(agent, action, onchanged)
+      if (!confirms(action)) {
+        void reportMove(agent, action, onchanged)
+        return
+      }
+      asked = action
+      confirming = true
     }}
   >
     {MOVE_WORDS[action]}
   </Button>
 {/each}
 
-{#if confirming}
-  <AgentMoveDialog
-    {agent}
-    action={confirming}
-    {onchanged}
-    onclose={() => (confirming = undefined)}
-  />
+{#if asked}
+  <AgentMoveDialog bind:open={confirming} {agent} action={asked} {onchanged} />
 {/if}

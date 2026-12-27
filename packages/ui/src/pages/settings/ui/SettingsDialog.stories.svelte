@@ -105,9 +105,12 @@
     await expect(await dialog()).toHaveAccessibleDescription(
       /実行中の処理を止め、待機中の入力を取り下げます。再開しても/,
     )
-    await userEvent.click(within(await dialog()).getByRole('button', { name: 'キャンセル' }))
+    within(await dialog())
+      .getByRole('button', { name: 'キャンセル' })
+      .click()
+    trigger.click()
+    await new Promise((resolve) => setTimeout(resolve, 200))
     await expect(moveAgent).not.toHaveBeenCalled()
-    await userEvent.click(trigger)
     await userEvent.click(within(await dialog()).getByRole('button', { name: '一時停止' }))
     await waitFor(() =>
       expect(moveAgent.mock.calls).toEqual([[{ agentId: ids.kodama, action: 'pause' }]]),
