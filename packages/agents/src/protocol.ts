@@ -829,6 +829,8 @@ export interface WorkspaceMemoryView {
   origin: MemoryView['origin']
   importance: number
   pinned: boolean
+  required: boolean
+  overrides: boolean
   observedAt: number
   createdAt: number
   revision: number
@@ -844,6 +846,7 @@ export interface WorkspaceMemoryQuery {
 export interface WorkspaceMemoryPage {
   memories: WorkspaceMemoryView[]
   nextBefore?: string
+  sharedScopes?: string[]
 }
 
 export interface WorkspaceMemoryMutation {
@@ -861,6 +864,18 @@ export interface WorkspaceMemoryMutationResult {
   status: 'applied' | 'conflict' | 'stale' | 'declined'
   memoryId?: string
   reason?: string
+}
+
+export interface WorkspaceMemorySourceOpen {
+  memoryId: string
+}
+
+export interface WorkspaceMemorySourceOpenResult {
+  available: boolean
+  quote?: string
+  conversationName?: string
+  seq?: number
+  messageId?: string
 }
 
 export type ConsistencyCheck =

@@ -11,8 +11,14 @@
   }: DrawerPrimitive.ContentProps = $props()
 
   function nestedDismissal(element: HTMLElement) {
-    return on(element, 'keydown', (event) => {
+    const body = element.ownerDocument.body
+    return on(body, 'keydown', (event) => {
       if (event.key !== 'Escape') return
+      if (event.target === body) {
+        if (element.querySelector('dialog:modal')) event.stopPropagation()
+        return
+      }
+      if (!event.composedPath().includes(element)) return
       if (
         event.defaultPrevented ||
         element.querySelector(':is(dialog:modal, :popover-open, select:open)')

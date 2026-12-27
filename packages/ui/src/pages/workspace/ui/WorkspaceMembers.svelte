@@ -1,6 +1,7 @@
 <script lang="ts">
   import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
+  import Brain from '@lucide/svelte/icons/brain'
   import Pencil from '@lucide/svelte/icons/pencil'
   import Plus from '@lucide/svelte/icons/plus'
   import X from '@lucide/svelte/icons/x'
@@ -29,6 +30,7 @@
     saving,
     close,
     onedit,
+    onmemory,
     onarchive,
     onadd,
     onremove,
@@ -40,6 +42,7 @@
     saving: boolean
     close?: Snippet
     onedit: () => void
+    onmemory: () => void
     onarchive: () => void
     onadd: (agentId: string) => void
     onremove: (agentId: string) => void
@@ -154,6 +157,16 @@
     <div class="flex items-center gap-0.5 ps-3 pe-1">
       <h2 class={heading}>ワークスペース</h2>
       {#if !archived}
+        <Button
+          variant="ghost"
+          size="sm"
+          class={cn(action, 'gap-1.5 px-2 text-xs')}
+          aria-haspopup="dialog"
+          onclick={onmemory}
+        >
+          <Brain class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+          メモリ
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"

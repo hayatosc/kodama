@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import { error } from '@sveltejs/kit'
-  import { expect, userEvent, waitFor, within } from 'storybook/test'
+  import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
   import {
     changeWorkspaceMembers,
     sendWorkspaceMessage,
@@ -562,6 +562,7 @@
     <WorkspaceRoom {workspaceId} room={declined} agents={storyAgents} />
   </div>
 </Story>
+
 <Story
   name="MentionLimit"
   parameters={{ layout: 'fullscreen' }}
@@ -594,6 +595,49 @@
 >
   <div class="h-dvh">
     <WorkspaceRoom {workspaceId} room={limit} agents={limitAgents} />
+  </div>
+</Story>
+
+<Story
+  name="MemoryPanel"
+  asChild
+  play={async ({ canvas }) => {
+    const details = canvas.queryByRole('button', { name: 'メンバーと詳細' })
+    if (details) await userEvent.click(details)
+    const screen = within(document.body)
+    await userEvent.click(await screen.findByRole('button', { name: 'メモリ' }))
+    await expect(await screen.findByText('ワークスペースのメモリ')).toBeVisible()
+    await expect(screen.getByText('このワークスペース')).toBeVisible()
+    await expect(screen.getByText('共有: global')).toBeVisible()
+    await expect(screen.getByText('この比較では企業向け専用製品を除外する。')).toBeVisible()
+    expect(screen.getAllByText(/オペレーターの発言/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/#\d/)).toBeNull()
+    await expect(screen.getByText('出典・research とのDM')).toBeVisible()
+    const dmCard = screen.getByText('レポートは箇条書きで簡潔に書く。').parentElement
+    if (dmCard === null) throw new Error('Missing DM memory card')
+    await userEvent.click(within(dmCard).getByRole('button', { name: '出典を開く' }))
+    await expect(await screen.findByText('research とのDM')).toBeVisible()
+    await expect(screen.getByText('「企業向け専用製品は対象外です。」')).toBeVisible()
+    const memoryDialog = within(screen.getByRole('dialog', { name: 'ワークスペースのメモリ' }))
+    await userEvent.click(within(dmCard).getByRole('button', { name: '編集' }))
+    const memoryContent = memoryDialog.getByLabelText('メモリの内容')
+    await fireEvent.input(memoryContent, { target: { value: `${'あ'.repeat(2_000)}    ` } })
+    await expect(memoryDialog.getByRole('button', { name: '保存' })).toBeEnabled()
+    await fireEvent.input(memoryContent, { target: { value: 'あ'.repeat(2_001) } })
+    await expect(memoryDialog.getByText(/2,000文字以内/)).toBeVisible()
+    await expect(memoryDialog.getByRole('button', { name: '保存' })).toBeDisabled()
+    await userEvent.click(memoryDialog.getByRole('button', { name: 'キャンセル' }))
+    await userEvent.click(memoryDialog.getByLabelText('閉じる'))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'ワークスペースのメモリ' })).toBeNull(),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'メモリ' }))
+    await expect(await screen.findByText('ワークスペースのメモリ')).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole('button', { name: '出典を閉じる' })).toBeNull())
+  }}
+>
+  <div class="h-dvh">
+    <WorkspaceRoom {workspaceId} room={activeRoom} agents={[]} />
   </div>
 </Story>
 
