@@ -517,7 +517,20 @@
   }
 </script>
 
-<Story name="Default" asChild>
+<Story
+  name="Default"
+  asChild
+  play={async ({ canvasElement }) => {
+    await waitFor(() => {
+      const reply = canvasElement.querySelector<HTMLElement>('[data-role="peer"]')
+      if (!reply) throw new Error('No reply yet')
+      expect(within(reply).getByRole('link', { name: /と直接話す$/ })).toHaveAttribute(
+        'href',
+        expect.stringContaining('/agents/'),
+      )
+    })
+  }}
+>
   <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} />
   </div>
@@ -531,8 +544,11 @@
     await expect(canvas.queryByRole('button', { name: 'ワークスペースを編集' })).toBeNull()
     const details = canvas.queryByRole('button', { name: 'メンバーと詳細' })
     if (details) await userEvent.click(details)
+    const members = await within(document.body).findByRole('complementary', {
+      name: 'メンバーと詳細',
+    })
     await expect(
-      await within(document.body).findByRole('link', { name: 'research と直接話す' }),
+      within(members).getByRole('link', { name: 'research と直接話す' }),
     ).toHaveAttribute('href', expect.stringContaining('/agents/'))
   }}
 >

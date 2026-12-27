@@ -223,6 +223,10 @@
     }
   }
 
+  function chatWith(member: Pick<WorkspaceMemberView, 'agentId' | 'status'>): string | undefined {
+    return member.status === 'deleted' || member.status === 'deleting' ? undefined : member.agentId
+  }
+
   function messageById(messageId: string | undefined) {
     if (messageId === undefined) return undefined
     return messages.find((message) => message.messageId === messageId)
@@ -893,6 +897,7 @@
                           <Message
                             role="peer"
                             from={{ ...info.look, name: message.actor.displayName, pose: 'idle' }}
+                            chatWith={chatWith(info.member)}
                           >
                             {@render prose(message.content)}
                           </Message>
@@ -920,6 +925,7 @@
                             <Message
                               role="peer"
                               from={{ ...info.look, name: info.member.displayName, pose: 'idle' }}
+                              chatWith={chatWith(info.member)}
                               streaming
                             >
                               {@render prose(turn.partialText, true)}

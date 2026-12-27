@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
+  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { AgentAvatar } from '#entities/agent/@x/message.js'
+  import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { cn } from '#shared/lib/utils.js'
   import Prose from './Prose.svelte'
   import type { PeerSender } from '../model/message.js'
@@ -27,12 +30,25 @@
         role: 'peer'
         entryKey?: string
         from: PeerSender
+        /** The agent whose direct chat the name opens. */
+        chatWith?: string
         streaming?: boolean
       }
   )
 
   const props: Props = $props()
 </script>
+
+{#snippet avatar(from: PeerSender)}
+  <AgentAvatar
+    color={from.color}
+    plumage={from.plumage}
+    accessory={from.accessory}
+    pose={from.pose}
+    size={32}
+    badge={false}
+  />
+{/snippet}
 
 {#if props.role === 'user'}
   <div
@@ -83,18 +99,40 @@
     class={cn('flex w-fit max-w-full min-w-0 items-start gap-2', props.class)}
   >
     {#if props.role === 'peer'}
-      <AgentAvatar
-        color={props.from.color}
-        plumage={props.from.plumage}
-        accessory={props.from.accessory}
-        pose={props.from.pose}
-        size={32}
-        badge={false}
-      />
+      {#if props.chatWith}
+        <a
+          href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(props.chatWith) })}
+          class="shrink-0 rounded-full"
+          tabindex="-1"
+          aria-hidden="true"
+        >
+          {@render avatar(props.from)}
+        </a>
+      {:else}
+        {@render avatar(props.from)}
+      {/if}
     {/if}
     <div class="max-w-message min-w-0">
       {#if props.role === 'peer'}
-        <p class="mb-1 truncate ps-1 text-sm font-semibold">{props.from.name}</p>
+        <p class="mb-1 truncate ps-1 text-sm font-semibold">
+          {#if props.chatWith}
+            <a
+              href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(props.chatWith) })}
+              class="inline-flex max-w-full items-center gap-0.5 align-bottom hover:underline"
+              aria-label={`${props.from.name} と直接話す`}
+              title={`${props.from.name} と直接話す`}
+            >
+              <span class="truncate">{props.from.name}</span>
+              <ChevronRight
+                class="size-3.5 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+                strokeWidth={1.75}
+              />
+            </a>
+          {:else}
+            {props.from.name}
+          {/if}
+        </p>
       {/if}
       <Prose
         streaming={props.streaming}
