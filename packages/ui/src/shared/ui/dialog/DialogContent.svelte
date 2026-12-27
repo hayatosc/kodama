@@ -1,5 +1,6 @@
 <script lang="ts">
   import XIcon from '@lucide/svelte/icons/x'
+  import { flushSync } from 'svelte'
   import { on } from 'svelte/events'
   import { topLayerFadeScale } from '#shared/lib/styles.js'
   import { closeDialog, containTab, supportsTopLayerExit } from '#shared/lib/top-layer.js'
@@ -27,6 +28,9 @@
   } = $props()
 
   const dialog = getDialogState()
+
+  let opened = false
+  const rendered = $derived((opened ||= dialog.open))
 
   const scrim = cn(
     '[&:modal]:overscroll-contain',
@@ -83,7 +87,11 @@
   const followBrowser: Attachment<HTMLDialogElement> = (element) => {
     const onCommand = (event: Event): void => {
       if (!('command' in event)) return
-      if (event.command === 'show-modal') dialog.open = true
+      if (event.command === 'show-modal') {
+        dialog.open = true
+        // The browser picks what to focus right after this event, so the content must exist by then.
+        flushSync()
+      }
       if (event.command === 'close') requestClose(event)
     }
     const onCancel = (event: Event): void => {
@@ -126,7 +134,9 @@
   {@attach followBrowser}
   {...restProps}
 >
-  {@render children?.()}
+  {#if rendered}
+    {@render children?.()}
+  {/if}
   {#if showCloseButton}
     <Button
       variant="ghost"

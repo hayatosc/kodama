@@ -17,6 +17,7 @@
   } = $props()
 
   const popover = getPopoverState()
+  let rendered = $state(popover.open)
 
   const popoverVariants = variants({
     base: [
@@ -67,9 +68,14 @@
   data-align={align}
   style:position-anchor={`--${popover.id}`}
   class={popoverVariants({ align, class: className })}
+  onbeforetoggle={(event) => {
+    if (event.newState === 'open') rendered = true
+  }}
   {ontoggle}
   {@attach followOpen}
   {...restProps}
 >
-  {@render children?.()}
+  {#if rendered}
+    {@render children?.()}
+  {/if}
 </div>

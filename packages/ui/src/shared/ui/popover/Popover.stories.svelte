@@ -1,5 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
+  import { expect, userEvent, waitFor } from 'storybook/test'
+  import { Input } from '../input/index.js'
   import * as Popover from './index.js'
   import PopoverContent from './PopoverContent.svelte'
 
@@ -31,4 +33,22 @@
       </Popover.Content>
     </Popover.Root>
   {/snippet}
+</Story>
+
+<Story
+  name="Content arrives with the first opening"
+  asChild
+  play={async ({ canvas, canvasElement }) => {
+    await expect(canvasElement.querySelector('input')).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: '検索' }))
+    const input = await canvas.findByRole('textbox', { name: '検索する言葉' })
+    await waitFor(() => expect(input).toHaveFocus())
+  }}
+>
+  <Popover.Root>
+    <Popover.Trigger>検索</Popover.Trigger>
+    <Popover.Content>
+      <Input aria-label="検索する言葉" data-autofocus />
+    </Popover.Content>
+  </Popover.Root>
 </Story>
