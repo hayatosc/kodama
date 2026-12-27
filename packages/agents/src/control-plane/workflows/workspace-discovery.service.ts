@@ -155,8 +155,9 @@ export async function discoverWorkspaces(
   const rows = await listWorkspaceDirectoryPage(db, cursor, scanLimit + 1)
   const states: (WorkspaceState | undefined)[] = []
   let matches = 0
+  let batchSize = limit + 1
   while (states.length < Math.min(scanLimit, rows.length) && matches <= limit) {
-    const size = Math.min(8, limit + 1 - matches, scanLimit - states.length)
+    const size = Math.min(8, batchSize, scanLimit - states.length)
     const batch = rows.slice(states.length, states.length + size)
     const snapshots = await Promise.all(
       batch.map(async (row) => {
@@ -167,7 +168,11 @@ export async function discoverWorkspaces(
         }
       }),
     )
-    matches += batch.filter((row, index) => matchesFilters(snapshots[index] ?? row, query)).length
+    const found = batch.filter((row, index) =>
+      matchesFilters(snapshots[index] ?? row, query),
+    ).length
+    matches += found
+    batchSize = found === 0 ? size * 2 : limit + 1 - matches
     states.push(...snapshots)
   }
   const pageRows = rows.slice(0, states.length)
