@@ -1132,7 +1132,9 @@ test.describe.serial('Workspace acceptance', () => {
     await waitTranscriptLoaded(page)
     await sendDm('候補の部屋に比較依頼を送って')
     await expect(
-      page.getByRole('main').getByText('投稿先と依頼内容を確認してください。'),
+      page
+        .locator('[data-slot="transcript"]')
+        .getByText('投稿先と依頼内容を確認してください。', { exact: true }),
     ).toBeVisible({ timeout: 60_000 })
     const candidateCard = page.getByRole('region', { name: 'ワークスペースへの投稿提案' }).last()
     await expect(candidateCard).toBeVisible({ timeout: 60_000 })
