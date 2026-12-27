@@ -58,7 +58,7 @@
   }
 
   const surface = cn(
-    'min-w-48 popover-surface p-1',
+    'max-w-[calc(100vw-1rem)] min-w-[min(12rem,100vw-1rem)] popover-surface p-1',
     'inset-auto my-1 position-area-below-start try-flip',
   )
 

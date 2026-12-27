@@ -19,7 +19,11 @@
   const popover = getPopoverState()
 
   const popoverVariants = variants({
-    base: ['min-w-56 popover-surface p-1', 'inset-auto my-1 try-flip', topLayerFadeScale],
+    base: [
+      'max-w-[calc(100vw-1rem)] min-w-[min(14rem,100vw-1rem)] popover-surface p-1',
+      'inset-auto my-1 try-flip',
+      topLayerFadeScale,
+    ],
     variants: {
       align: {
         start: 'origin-top-left position-area-below-start',
