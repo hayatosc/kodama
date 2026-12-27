@@ -44,6 +44,10 @@ import type {
   SubmissionResponse,
   MemoryPage,
   MemoryReport,
+  WorkspaceMemoryMutation,
+  WorkspaceMemoryPage,
+  WorkspaceMemoryQuery,
+  WorkspaceMemoryMutationResult,
   MemoryQuery,
   ScheduledTaskPage,
   ScheduledTaskQuery,
@@ -99,6 +103,7 @@ import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { memoryDb, readableScopes } from './memory/store/db.ts'
 import { listMemoryReports } from './memory/store/job-results.repository.ts'
 import { listMemories } from './memory/store/records.repository.ts'
+import { listWorkspaceMemoryViews, mutateWorkspaceMemory } from './memory/operator.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
 import { agentTools } from './tools/index.ts'
 import { defaultToolPolicy } from './agent/runtime/tool-permissions.ts'
@@ -130,6 +135,7 @@ import {
   WorkspaceMarkReadSchema,
   WorkspaceRetrySchema,
   WorkspaceSendSchema,
+  WorkspaceIdSchema,
   WorkspaceStopSchema,
   WorkspaceSubscribeSchema,
   UpdateConfigSchema,
@@ -141,6 +147,8 @@ import {
   NotificationQuerySchema,
   NotificationReadSchema,
   MemoryQuerySchema,
+  WorkspaceMemoryQuerySchema,
+  WorkspaceMemoryMutationSchema,
   ScheduledTaskQuerySchema,
   ExtensionPageSchema,
   parseAgentId,
@@ -886,6 +894,24 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       memories: page.memories,
       ...(page.nextBefore === undefined ? {} : { nextBefore: page.nextBefore }),
     }
+  }
+
+  async workspaceMemories(
+    workspaceId: string,
+    query: WorkspaceMemoryQuery = {},
+  ): Promise<WorkspaceMemoryPage> {
+    const input = parseInput(WorkspaceMemoryQuerySchema, query)
+    const id = parseInput(WorkspaceIdSchema, workspaceId)
+    return listWorkspaceMemoryViews(this.env, id, input)
+  }
+
+  async mutateWorkspaceMemory(
+    workspaceId: string,
+    request: WorkspaceMemoryMutation,
+  ): Promise<WorkspaceMemoryMutationResult> {
+    const id = parseInput(WorkspaceIdSchema, workspaceId)
+    const input = parseInput(WorkspaceMemoryMutationSchema, request)
+    return mutateWorkspaceMemory(this.env, id, input)
   }
 
   async unreadNotificationCount(agentId: string): Promise<number> {
