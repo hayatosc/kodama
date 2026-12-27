@@ -922,7 +922,9 @@ test.describe.serial('Workspace acceptance', () => {
     await dmComposer.fill('DM の好みを覚えて: レポートは箇条書きで書くこと。')
     await dmComposer.press('Enter')
     await expect(
-      page.getByText('承知しました。レポートは箇条書きで書きます。', { exact: true }),
+      page
+        .getByRole('region', { name: '会話履歴' })
+        .getByText('承知しました。レポートは箇条書きで書きます。', { exact: true }),
     ).toBeVisible({ timeout: 120_000 })
     await waitIdle(page)
     await page
