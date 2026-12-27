@@ -37,7 +37,7 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
     test.setTimeout(600_000)
     const kodamaComposer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const transcript = page.locator('[data-slot="transcript"]')
-    const sidebarNav = page.getByRole('navigation', { name: /Workspace/ })
+    const sidebarNav = page.getByRole('navigation', { name: 'エージェントとワークスペース' })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
     const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'メモ鳥' })
     const agentsSectionHeading = sidebarNav.getByRole('heading', {
@@ -221,7 +221,7 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       const backButton = page.locator('button[aria-label="戻る"]').first()
       if ((await backButton.count()) > 0) {
         await backButton.click({ timeout: 10_000 }).catch(() => {})
-        await expect(page.getByRole('navigation', { name: /Workspace/ })).toBeVisible({
+        await expect(sidebarNav).toBeVisible({
           timeout: 10_000,
         })
         await expect(page.getByRole('link', { name: /^メイン Helper/ }).first()).toBeVisible()
