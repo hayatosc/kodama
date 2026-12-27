@@ -12,6 +12,7 @@ export async function finishHandoffAction(input: {
   const link = confirmed.destinationLink
   const canNavigate =
     link !== undefined &&
+    !confirmed.needsMemberSelection &&
     confirmed.sourceAgentId === input.agentId &&
     confirmed.sourceRequestId === input.requestId &&
     input.stillOnConversation()

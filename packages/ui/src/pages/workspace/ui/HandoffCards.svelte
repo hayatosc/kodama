@@ -542,6 +542,11 @@
             ? `${workspaceName(item.resultWorkspaceId)} を開きました`
             : `${workspaceName(item.resultWorkspaceId)} に投稿しました`}
         </p>
+        {#if item.needsMemberSelection}
+          <p class="mt-1 text-muted-foreground" role="status">
+            回答するメンバーが決まりませんでした。投稿を開き、宛先を指定して返信してください。
+          </p>
+        {/if}
         {#if item.destinationLink}
           <a
             class="mt-2 inline-block text-primary underline"

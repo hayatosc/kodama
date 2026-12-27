@@ -622,6 +622,7 @@ async function executeHandoff(
       requestId: `handoff-send-${record.handoffKey}`,
       content: record.requestText,
       ...(record.summary === undefined ? {} : { context: `Summary: ${record.summary}` }),
+      ...(!fresh && record.summary !== undefined ? { previousContext: record.summary } : {}),
     })
     const final: HandoffRecord = {
       ...record,

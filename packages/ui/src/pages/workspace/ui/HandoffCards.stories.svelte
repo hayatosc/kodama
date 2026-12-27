@@ -202,6 +202,32 @@
 
 <Story
   asChild
+  name="Posted without a recipient"
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('status')).toHaveTextContent(
+      '宛先を指定して返信してください',
+    )
+    await expect(canvas.getByRole('link', { name: '投稿を開く' })).toHaveAttribute(
+      'href',
+      receiptLink,
+    )
+    await expect(canvas.queryByRole('button', { name: '再試行' })).toBeNull()
+  }}
+>
+  <div class="p-4">
+    <HandoffCards
+      {agentId}
+      {requestId}
+      {agents}
+      workspaces={[]}
+      items={receipt.map((item) => ({ ...item, needsMemberSelection: true }))}
+    />
+  </div>
+</Story>
+
+<Story
+  asChild
   name="Dismissed while receipt refresh fails"
   play={async ({ canvasElement }) => {
     const proposal = newProposal[0]

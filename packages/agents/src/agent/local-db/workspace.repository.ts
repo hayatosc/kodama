@@ -492,14 +492,15 @@ function latestTurnForAgent(
   return row === null ? undefined : parseTurn(row)
 }
 
-function sendReplay(
+export function workspaceSendReplay(
   db: LocalDb,
   requestId: string,
   payloadHash: string,
+  previousHash?: string,
 ): WorkspaceSendState | undefined {
   const existing = workspaceMessageByRequest(db, requestId)
   if (existing === undefined) return undefined
-  if (existing.payloadHash !== payloadHash) {
+  if (existing.payloadHash !== payloadHash && existing.payloadHash !== previousHash) {
     throw new TypeError('Request ID already used for a different workspace message')
   }
   const turns = turnsByMessage(db, existing.messageId)
@@ -514,14 +515,6 @@ function sendReplay(
     created: false,
     routing,
   }
-}
-
-export function workspaceSendReplay(
-  db: LocalDb,
-  requestId: string,
-  payloadHash: string,
-): WorkspaceSendState | undefined {
-  return sendReplay(db, requestId, payloadHash)
 }
 
 export function sendWorkspaceMessage(
@@ -545,7 +538,7 @@ export function sendWorkspaceMessage(
   },
 ): WorkspaceSendState {
   return db.transactionSync(() => {
-    const replayed = sendReplay(db, input.requestId, input.payloadHash)
+    const replayed = workspaceSendReplay(db, input.requestId, input.payloadHash)
     if (replayed !== undefined) return replayed
     if (queries.getWorkspaceRequest.runSync(db.sql, { requestId: input.requestId }) !== null) {
       throw new TypeError('Request ID already used for a different workspace edit')

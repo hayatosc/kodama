@@ -361,18 +361,24 @@ describe('workspace handoff service', () => {
     ).rejects.toThrow('handoff_conflict')
   })
 
-  it('recovers the original receipt for a previously committed summary without reposting', async () => {
+  const savedPosts = [
+    { context: 'Summary: 前提条件', matches: true },
+    { context: '前提条件', matches: true },
+    { context: '別の条件', matches: false },
+    { context: '前提条件', content: '別の依頼', matches: false },
+  ]
+  it.each(savedPosts)('checks the committed post %o before recovering a receipt', async (post) => {
     const proposal = await propose(uuidv7(), {
       action: 'send',
-      requestText: '要約付きで再試行',
+      requestText: `要約付きで再試行: ${post.context}`,
       summary: '前提条件',
       workspaceIds: [destinationId],
       selectedWorkspaceId: destinationId,
     })
     const original = await exports.default.sendWorkspaceMessage(destinationId, {
       requestId: `handoff-send-${proposal.handoffKey}`,
-      content: proposal.requestText,
-      context: 'Summary: 前提条件',
+      content: post.content ?? proposal.requestText,
+      context: post.context,
     })
     await management
       .prepare("UPDATE handoffs SET state = 'failed' WHERE handoff_key = ?")
@@ -381,11 +387,16 @@ describe('workspace handoff service', () => {
     const retried = await exports.default.retryHandoff(proposal.handoffKey, {
       expectedRevision: proposal.revision,
     })
-    expect(retried).toMatchObject({ state: 'sent', resultMessageId: original.message.messageId })
+    if (post.matches) {
+      expect(retried).toMatchObject({ state: 'sent', resultMessageId: original.message.messageId })
+    } else {
+      expect(retried.state).toBe('failed')
+      expect(retried.resultMessageId).toBeUndefined()
+    }
     const timeline = await exports.default.workspaceTimeline(destinationId, {})
     expect(
-      timeline.messages.filter((message) => message.content === proposal.requestText),
-    ).toHaveLength(1)
+      timeline.messages.filter((message) => message.requestId === original.message.requestId),
+    ).toEqual([original.message])
   })
 
   it('sends one message when a committed send is retried after a failed receipt save', async () => {

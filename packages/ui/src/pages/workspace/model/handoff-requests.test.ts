@@ -142,13 +142,17 @@ describe('finishHandoffAction', () => {
     expect(refreshFailed).toBe(true)
   })
 
-  it('does not navigate or resend when the source conversation is no longer active', async () => {
+  it.each([
+    { active: false, needsMemberSelection: false },
+    { active: true, needsMemberSelection: true },
+  ])('keeps the receipt without navigating for %o', async ({ active, needsMemberSelection }) => {
     let navigated = false
     let refreshed = false
     await finishHandoffAction({
       confirmed: {
         handoffKey: 'handoff-2',
         state: 'sent',
+        needsMemberSelection,
         action: 'send',
         sourceAgentId: 'agent-1',
         sourceRequestId: 'request-2',
@@ -165,7 +169,7 @@ describe('finishHandoffAction', () => {
       },
       agentId: 'agent-1',
       requestId: 'request-2',
-      stillOnConversation: () => false,
+      stillOnConversation: () => active,
       navigate: async () => {
         navigated = true
       },
