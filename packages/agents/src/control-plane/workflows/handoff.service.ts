@@ -1,6 +1,7 @@
 import type {
   HandoffAction,
   HandoffConfirmRequest,
+  HandoffDestination,
   HandoffDismissRequest,
   HandoffNewWorkspace,
   HandoffProposalInput,
@@ -276,6 +277,22 @@ export async function proposeHandoff(
   }
   if (sameProposal(existing, record)) return viewOf(existing)
   throw new Error('handoff_conflict')
+}
+
+export async function handoffDestination(
+  db: ManagementDb,
+  workspaceId: string,
+): Promise<HandoffDestination | null> {
+  const row = await findWorkspaceById(db, workspaceId)
+  if (!row || row.status === 'creating') return null
+  return {
+    workspaceId,
+    revision: row.projectionRevision,
+    name: row.name,
+    instructions: row.instructions,
+    memberIds: row.memberIds,
+    updatedAt: row.updatedAt,
+  }
 }
 
 export async function getHandoffView(db: ManagementDb, key: string): Promise<HandoffView> {
@@ -600,7 +617,7 @@ async function executeHandoff(
     const sent = await sendWorkspaceMessage(call, workspaceId, {
       requestId: `handoff-send-${record.handoffKey}`,
       content: record.requestText,
-      ...(record.summary === undefined ? {} : { context: record.summary }),
+      ...(record.summary === undefined ? {} : { context: `Summary: ${record.summary}` }),
     })
     const final: HandoffRecord = {
       ...record,

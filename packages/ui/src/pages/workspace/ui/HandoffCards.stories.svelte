@@ -4,7 +4,7 @@
   import {
     confirmHandoff,
     dismissHandoff,
-    handoffDestinations,
+    handoffDestination,
     retryHandoff,
     updateHandoff,
     workspace,
@@ -14,6 +14,7 @@
   const reload = fn(async () => {})
   let refreshed = $state(false)
   let rosterChanged = $state(false)
+  let destinationChanged = $state(false)
 
   const { Story } = defineMeta({
     title: 'Kodama/HandoffCards',
@@ -99,6 +100,12 @@
       ],
     },
   ]
+  const reselected = choices.map((item) => ({
+    ...item,
+    selectedWorkspaceId: '019abf00-0000-7000-8000-000000000030',
+    requestText: '別の画面で投稿先を変更',
+    revision: 2,
+  }))
   const editedElsewhere = newProposal.map((item) => ({
     ...item,
     requestText: '別の画面で直した依頼',
@@ -122,7 +129,7 @@
   ]
 </script>
 
-<Story name="New workspace proposal">
+<Story asChild name="New workspace proposal">
   <div class="p-4">
     <HandoffCards {agentId} {requestId} {agents} workspaces={[]} items={newProposal} />
   </div>
@@ -143,9 +150,11 @@
       await canvas.findByRole('radio', { name: /調査の続き.*根拠を添えて簡潔に返す。.*メイン/ }),
     ).toBeChecked()
     await expect(canvas.queryByText(/research/)).toBeNull()
-    const query = handoffDestinations.mock.results.at(-1)
-    if (query?.type !== 'return') throw new Error('Expected a room lookup')
-    await expect(query.value.refresh).toHaveBeenCalledTimes(1)
+    const [updated, other] = handoffDestination.mock.results.slice(-2)
+    if (updated?.type !== 'return' || other?.type !== 'return')
+      throw new Error('Expected room lookups')
+    await expect(updated.value.refresh).toHaveBeenCalledTimes(1)
+    await expect(other.value.refresh).not.toHaveBeenCalled()
   }}
 >
   <div class="p-4">
@@ -159,7 +168,33 @@
   </div>
 </Story>
 
-<Story name="Posted receipt">
+<Story
+  asChild
+  name="Newer proposal replaces a local choice"
+  play={async ({ canvasElement }) => {
+    destinationChanged = false
+    const canvas = within(canvasElement)
+    const first = await canvas.findByRole('radio', { name: /研究メンバー/ })
+    await userEvent.click(first)
+    await expect(first).toBeChecked()
+    destinationChanged = true
+    await expect(await canvas.findByText('別の画面で投稿先を変更')).toBeVisible()
+    await expect(first).not.toBeChecked()
+    await expect(canvas.getByRole('radio', { name: 'ワークスペース' })).toBeChecked()
+  }}
+>
+  <div class="p-4">
+    <HandoffCards
+      {agentId}
+      {requestId}
+      {agents}
+      workspaces={rooms}
+      items={destinationChanged ? reselected : choices}
+    />
+  </div>
+</Story>
+
+<Story asChild name="Posted receipt">
   <div class="p-4">
     <HandoffCards {agentId} {requestId} {agents} workspaces={[]} items={receipt} />
   </div>

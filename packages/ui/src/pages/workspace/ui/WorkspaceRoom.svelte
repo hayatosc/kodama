@@ -12,7 +12,7 @@
   import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
   import { isHttpError } from '@sveltejs/kit'
-  import { tick, untrack } from 'svelte'
+  import { tick } from 'svelte'
   import { on } from 'svelte/events'
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity } from '#entities/agent/index.js'
@@ -83,85 +83,27 @@
 
   const phone = new MediaQuery('(width < 64rem)', false)
   const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
-  let deepLinkLoading = false
   let scrolledTarget: string | undefined
   let followGeneration = 0
 
-  async function followMessageLink(): Promise<void> {
-    const target = targetMessageId
-    if (target === undefined) {
-      followGeneration += 1
-      scrolledTarget = undefined
+  async function centerMessage(target: string, generation: number): Promise<void> {
+    await tick()
+    if (generation !== followGeneration || targetMessageId !== target || disposed) return
+    const element = scroller?.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
+    if (!element) return
+    scrolledTarget = target
+    element.scrollIntoView({ block: 'center' })
+    await tick()
+    if (
+      generation === followGeneration &&
+      targetMessageId === target &&
+      scroller !== undefined &&
+      scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1
+    ) {
       followingLatest = true
-      return
-    }
-    if (deepLinkLoading || room.workspace === undefined || scrolledTarget === target) return
-    const generation = ++followGeneration
-    deepLinkLoading = true
-    followingLatest = false
-    try {
-      while (!messages.some((message) => message.messageId === target)) {
-        const before = messages.length
-        await room.loadOlder()
-        if (generation !== followGeneration) return
-        if (messages.length === before) break
-        if (targetMessageId !== target) return
-      }
-      if (
-        generation !== followGeneration ||
-        targetMessageId !== target ||
-        !messages.some((message) => message.messageId === target)
-      )
-        return
-      scrolledTarget = target
-      await tick()
-      if (generation !== followGeneration || targetMessageId !== target) return
-      const element = document.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
-      element?.scrollIntoView({ block: 'center' })
-      await tick()
-      if (
-        generation === followGeneration &&
-        targetMessageId === target &&
-        scroller !== undefined &&
-        scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1
-      ) {
-        followingLatest = true
-        scroller.scrollTop = scroller.scrollHeight
-      }
-    } catch {
-      scrolledTarget = target
-    } finally {
-      deepLinkLoading = false
-      if (targetMessageId !== target) void followMessageLink()
-      else if (
-        generation === followGeneration &&
-        scrolledTarget !== target &&
-        !messages.some((message) => message.messageId === target)
-      ) {
-        scrolledTarget = target
-      }
+      scroller.scrollTop = scroller.scrollHeight
     }
   }
-
-  watch(
-    () => ({
-      target: targetMessageId,
-      loaded: room.loaded,
-      workspaceId: room.workspace?.workspaceId,
-    }),
-    (next) => {
-      if (next.workspaceId !== workspaceId) {
-        queueMicrotask(() => {
-          scrolledTarget = undefined
-          void followMessageLink()
-        })
-        return
-      }
-      if (next.target !== scrolledTarget) {
-        queueMicrotask(() => void followMessageLink())
-      }
-    },
-  )
   const workspace = $derived(room.workspace)
   const messages = $derived(room.messages)
   const highlightedMessageId = $derived(
@@ -461,7 +403,7 @@
   let saving = $state(false)
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
-  let followingLatest = $state(untrack(() => targetMessageId === undefined))
+  let followingLatest = $derived(targetMessageId === undefined)
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
   const hasAgentProse = $derived(
@@ -499,6 +441,33 @@
       stop()
     }
   })
+
+  watch(
+    () =>
+      targetMessageId === undefined
+        ? undefined
+        : {
+            target: targetMessageId,
+            ready: room.loaded && room.workspace?.workspaceId === workspaceId,
+            found: highlightedMessageId !== undefined,
+            loading: room.loadingOlder,
+            failed: room.olderLoadFailed,
+            hasOlder: room.hasOlder,
+          },
+    (link) => {
+      if (!link || !link.ready) {
+        followGeneration += 1
+        scrolledTarget = undefined
+        return
+      }
+      if (link.target === scrolledTarget) return
+      scrolledTarget = undefined
+      if (link.loading) return
+      if (link.found) void centerMessage(link.target, ++followGeneration)
+      else if (!link.hasOlder) scrolledTarget = link.target
+      else if (!link.failed) void room.loadOlder()
+    },
+  )
 
   const pendingDeepLink = () => targetMessageId !== undefined && scrolledTarget !== targetMessageId
   const followLatest: Attachment<HTMLElement> = (content) => {
@@ -1253,7 +1222,9 @@
                         class="max-w-message rounded-xl border border-dashed bg-muted/50 px-3 py-2 text-xs text-muted-foreground"
                       >
                         <span class="font-semibold">引き継ぎメモ（参考）</span>
-                        <span class="mt-1 block whitespace-pre-wrap">{message.context}</span>
+                        <span class="mt-1 block whitespace-pre-wrap">
+                          {message.context.replace(/^Summary: /, '')}
+                        </span>
                       </p>
                     {/if}
 

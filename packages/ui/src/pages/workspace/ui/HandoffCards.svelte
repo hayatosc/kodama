@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
+  import { SvelteMap } from 'svelte/reactivity'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { decodeAgentId } from '#shared/lib/agent-id-url.js'
@@ -12,16 +13,16 @@
   import {
     confirmHandoff,
     dismissHandoff,
-    handoffDestinations,
+    handoffDestination,
     retryHandoff,
     updateHandoff,
   } from '../api/workspace.remote.js'
   import { finishHandoffAction, mergeHandoffOverrides } from '../model/handoff-confirm.js'
   import type {
     AgentSummary,
+    HandoffDestination,
     HandoffView,
     WorkspaceSummary,
-    WorkspaceView,
   } from '@kodama/agents/protocol'
 
   let {
@@ -40,15 +41,6 @@
     onchanged?: () => void | Promise<void>
   } = $props()
 
-  const candidateIds = $derived([
-    ...new Set(
-      items.flatMap((item) => (item.newWorkspace === undefined ? item.candidateWorkspaceIds : [])),
-    ),
-  ])
-  const destinationResult = $derived(
-    candidateIds.length > 0 ? handoffDestinations({ workspaceIds: candidateIds }) : undefined,
-  )
-  const destinations = $derived<WorkspaceView[]>(destinationResult?.current ?? [])
   const eligible = $derived(
     agents.filter((agent) => agent.kind === 'working' && agent.status === 'active'),
   )
@@ -59,7 +51,7 @@
   let name = $state('')
   let instructions = $state('')
   let memberIds = $state<string[]>([])
-  let selectedChoices = $state<Record<string, string | undefined>>({})
+  const selectedChoices = $state<Record<string, { revision: number; id: string }>>({})
   let busy = $state<string | undefined>()
   let error = $state<string | undefined>()
   let overrides = $state<Record<string, HandoffView>>({})
@@ -69,32 +61,42 @@
     active = false
   })
 
-  const staleCandidates = $derived.by(() => {
-    const revisions: string[] = []
-    for (const item of displayItems) {
-      if (item.state !== 'proposed') continue
-      for (const id of item.candidateWorkspaceIds) {
-        const details = destinations.find((room) => room.workspaceId === id)
-        const live = workspaces.find((room) => room.workspaceId === id)
-        if (details && live && live.revision > details.revision)
-          revisions.push(`${id}:${live.revision}`)
-      }
-    }
-    return revisions.join(',')
-  })
+  const candidateIds = $derived(
+    displayItems.flatMap((item) => (item.state === 'proposed' ? item.candidateWorkspaceIds : [])),
+  )
+  const destinations = $derived(
+    new Map([...new Set(candidateIds)].map((id) => [id, handoffDestination(id)])),
+  )
+  const requestedRevisions = new SvelteMap<string, number>()
   watch(
-    () => staleCandidates,
+    () =>
+      workspaces.filter((room) => {
+        const details = destinations.get(room.workspaceId)?.current
+        return details && room.revision > details.revision
+      }),
     (stale) => {
-      if (stale && destinationResult) void readAgain(destinationResult)
+      for (const { workspaceId, revision } of stale) {
+        const query = destinations.get(workspaceId)
+        if (!query || requestedRevisions.get(workspaceId) === revision) continue
+        requestedRevisions.set(workspaceId, revision)
+        void readAgain(query)
+      }
     },
   )
 
-  function workspaceInfo(id: string | undefined): WorkspaceView | WorkspaceSummary | undefined {
-    const details = destinations.find((workspace) => workspace.workspaceId === id)
+  function workspaceInfo(id: string | undefined): HandoffDestination | undefined {
+    if (id === undefined) return undefined
+    const details = destinations.get(id)?.current
     const live = workspaces.find((workspace) => workspace.workspaceId === id)
-    if (!details) return live
-    if (!live || live.revision <= details.revision) return details
-    return { ...live, instructions: details.instructions }
+    if (!live || (details && details.revision >= live.revision)) return details ?? undefined
+    return {
+      workspaceId: id,
+      revision: live.revision,
+      name: live.name,
+      instructions: details?.instructions ?? '',
+      memberIds: live.members.map((member) => member.agentId),
+      updatedAt: live.updatedAt,
+    }
   }
 
   function workspaceName(id: string | undefined): string {
@@ -108,7 +110,7 @@
     return names.length > 0 ? names.join('、') : 'メンバー未設定'
   }
 
-  function activity(item: WorkspaceSummary): string {
+  function activity(item: HandoffDestination): string {
     const date = new Date(item.updatedAt)
     if (Number.isNaN(date.getTime())) return ''
     return date.toLocaleString('ja-JP', {
@@ -187,8 +189,10 @@
   }
 
   function choiceFor(item: HandoffView): string | undefined {
+    const local = selectedChoices[item.handoffKey]
+    if (local?.revision === item.revision && item.candidateWorkspaceIds.includes(local.id))
+      return local.id
     return (
-      selectedChoices[item.handoffKey] ??
       item.selectedWorkspaceId ??
       (item.candidateWorkspaceIds.length === 1 ? item.candidateWorkspaceIds[0] : undefined)
     )
@@ -197,7 +201,7 @@
   async function refresh(): Promise<void> {
     const tasks: Promise<unknown>[] = []
     if (onchanged !== undefined) tasks.push(Promise.resolve().then(() => onchanged()))
-    if (destinationResult !== undefined) tasks.push(destinationResult.refresh())
+    for (const query of destinations.values()) tasks.push(query.refresh())
     await Promise.allSettled(tasks)
   }
 
@@ -393,18 +397,16 @@
                     name={`handoff-${item.handoffKey}`}
                     checked={choiceFor(item) === id}
                     onchange={() => {
-                      selectedChoices = { ...selectedChoices, [item.handoffKey]: id }
+                      selectedChoices[item.handoffKey] = { revision: item.revision, id }
                     }}
                   />
                   <span>
                     <span class="font-semibold">{workspaceName(id)}</span>
-                    {#if workspace && 'instructions' in workspace && workspace.instructions}
+                    {#if workspace?.instructions}
                       <span class="block text-muted-foreground">{workspace.instructions}</span>
                     {/if}
                     <span class="block text-muted-foreground">
-                      {workspace
-                        ? memberNames(workspace.members.map((member) => member.agentId))
-                        : ''}
+                      {workspace ? memberNames(workspace.memberIds) : ''}
                       {workspace && activity(workspace) ? ` · ${activity(workspace)}` : ''}
                     </span>
                   </span>
@@ -417,12 +419,10 @@
           {const workspace = $derived(workspaceInfo(id))}
           <p class="mt-1 text-xs text-muted-foreground">
             {workspaceName(id)}
-            {workspace
-              ? ` · ${memberNames(workspace.members.map((member) => member.agentId))}`
-              : ''}
+            {workspace ? ` · ${memberNames(workspace.memberIds)}` : ''}
             {workspace && activity(workspace) ? ` · ${activity(workspace)}` : ''}
           </p>
-          {#if workspace && 'instructions' in workspace && workspace.instructions}
+          {#if workspace?.instructions}
             <p class="mt-1 text-muted-foreground">{workspace.instructions}</p>
           {/if}
         {/if}

@@ -475,22 +475,8 @@ export const handoffsForRequests = query(
     }),
 )
 
-export const handoffDestinations = query(
-  v.object({ workspaceIds: v.pipe(v.array(WorkspaceId), v.maxLength(5)) }),
-  async ({ workspaceIds }) =>
-    attempt(async () => {
-      const unique = [...new Set(workspaceIds)].slice(0, 5)
-      const views = await Promise.all(
-        unique.map(async (workspaceId) => {
-          try {
-            return await service().getWorkspace(workspaceId)
-          } catch {
-            return null
-          }
-        }),
-      )
-      return views.filter((view): view is NonNullable<typeof view> => view !== null)
-    }),
+export const handoffDestination = query(WorkspaceId, async (workspaceId) =>
+  attempt(() => service().handoffDestination(workspaceId)),
 )
 
 const HandoffKey = v.pipe(v.string(), v.minLength(1), v.maxLength(500))

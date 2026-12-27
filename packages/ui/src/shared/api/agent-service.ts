@@ -69,6 +69,7 @@ import type {
   WorkspaceView,
   WorkspaceDiscoveryPage,
   WorkspaceDiscoveryQuery,
+  HandoffDestination,
   HandoffView,
   HandoffUpdateRequest,
   HandoffConfirmRequest,
@@ -110,6 +111,7 @@ export interface AgentServiceRpc {
     request: WorkspaceSendRequest,
   ): Promise<WorkspaceSendResponse>
   discoverWorkspaces(query?: WorkspaceDiscoveryQuery): Promise<WorkspaceDiscoveryPage>
+  handoffDestination(workspaceId: string): Promise<HandoffDestination | null>
   getHandoff(handoffKey: string): Promise<HandoffView>
   workspaceHandoffReceipts(sourceAgentId: string, sourceRequestId: string): Promise<HandoffView[]>
   workspaceHandoffReceiptsForRequests(

@@ -1179,6 +1179,15 @@ export interface HandoffNewWorkspace {
   memberIds: string[]
 }
 
+export interface HandoffDestination {
+  workspaceId: string
+  revision: number
+  name: string
+  instructions: string
+  memberIds: string[]
+  updatedAt: number
+}
+
 export interface HandoffView {
   handoffKey: string
   state: HandoffState

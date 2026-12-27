@@ -60,6 +60,16 @@ describe('workspace handoff service', () => {
     )
   }
 
+  it('reads the projected purpose and roster without opening the destination', async () => {
+    expect(await exports.default.handoffDestination(destinationId)).toMatchObject({
+      workspaceId: destinationId,
+      name: '移行先ルーム',
+      memberIds: [other],
+      instructions: '移行先の目標',
+    })
+    expect(await exports.default.handoffDestination(uuidv7())).toBeNull()
+  })
+
   it('rejects a send destination that requires mentions but allows open and reselection', async () => {
     const mentioned = await exports.default.createWorkspace({
       requestId: uuidv7(),
@@ -148,7 +158,7 @@ describe('workspace handoff service', () => {
     const history = await exports.default.workspaceTimeline(destinationId, {})
     expect(history.messages.map((entry) => entry.content)).toContain('次の調査をお願いします')
     expect(history.messages.map((entry) => entry.content)).not.toContain('調査依頼')
-    expect(history.messages[0]?.context).toBe('調査依頼')
+    expect(history.messages[0]?.context).toBe('Summary: 調査依頼')
     expect(sent.sourceAgentId).toBe(main)
     expect(sent.sourceRequestId).toBe(requestId)
     const receipts = await exports.default.workspaceHandoffReceipts(main, requestId)
@@ -173,7 +183,7 @@ describe('workspace handoff service', () => {
       (message) => message.messageId === sent.resultMessageId,
     )
     expect(delivered?.content).toBe('本文だけを送る')
-    expect(delivered?.context).toBe('要約は別context')
+    expect(delivered?.context).toBe('Summary: 要約は別context')
     expect(sent.sourceAgentId).toBe(main)
     expect(sent.sourceRequestId).toBe(requestId)
   })
@@ -348,6 +358,33 @@ describe('workspace handoff service', () => {
         }),
       ),
     ).rejects.toThrow('handoff_conflict')
+  })
+
+  it('recovers the original receipt for a previously committed summary without reposting', async () => {
+    const proposal = await propose(uuidv7(), {
+      action: 'send',
+      requestText: '要約付きで再試行',
+      summary: '前提条件',
+      workspaceIds: [destinationId],
+      selectedWorkspaceId: destinationId,
+    })
+    const original = await exports.default.sendWorkspaceMessage(destinationId, {
+      requestId: `handoff-send-${proposal.handoffKey}`,
+      content: proposal.requestText,
+      context: 'Summary: 前提条件',
+    })
+    await management
+      .prepare("UPDATE handoffs SET state = 'failed' WHERE handoff_key = ?")
+      .bind(proposal.handoffKey)
+      .run()
+    const retried = await exports.default.retryHandoff(proposal.handoffKey, {
+      expectedRevision: proposal.revision,
+    })
+    expect(retried).toMatchObject({ state: 'sent', resultMessageId: original.message.messageId })
+    const timeline = await exports.default.workspaceTimeline(destinationId, {})
+    expect(
+      timeline.messages.filter((message) => message.content === proposal.requestText),
+    ).toHaveLength(1)
   })
 
   it('sends one message when a committed send is retried after a failed receipt save', async () => {

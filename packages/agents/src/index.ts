@@ -83,6 +83,7 @@ import type {
   WorkspaceDiscoveryQuery,
   WorkspaceOverview,
   WorkspaceStatusView,
+  HandoffDestination,
   HandoffView,
   HandoffUpdateRequest,
   HandoffConfirmRequest,
@@ -610,6 +611,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async workspaceStatus(workspaceId: string): Promise<WorkspaceStatusView> {
     return workspaceStatus(this.env, this.#call().db, parseWorkspaceId(workspaceId))
+  }
+
+  async handoffDestination(workspaceId: string): Promise<HandoffDestination | null> {
+    return handoffFlows.handoffDestination(this.#call().db, parseWorkspaceId(workspaceId))
   }
 
   async getHandoff(handoffKey: string): Promise<HandoffView> {
