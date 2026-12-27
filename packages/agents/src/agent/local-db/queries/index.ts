@@ -21,6 +21,11 @@ import getWorkspaceProjectionStats from './get_workspace_projection_stats.sql'
 import recoverRunningWorkspaceTurns from './recover_running_workspace_turns.sql'
 import startWorkspaceTurn from './start_workspace_turn.sql'
 import listWorkspaceMessagesUpTo from './list_workspace_messages_up_to.sql'
+import listWorkspaceMessagesAfter from './list_workspace_messages_after.sql'
+import markWorkspaceExtractionPending from './mark_workspace_extraction_pending.sql'
+import getWorkspaceExtraction from './get_workspace_extraction.sql'
+import setWorkspaceExtractionEnqueued from './set_workspace_extraction_enqueued.sql'
+import extendWorkspaceExtractionPending from './extend_workspace_extraction_pending.sql'
 import listWorkspaceActiveTurns from './list_workspace_active_turns.sql'
 import failWorkspaceTurn from './fail_workspace_turn.sql'
 import completeWorkspaceTurn from './complete_workspace_turn.sql'
@@ -238,6 +243,11 @@ export const queries = {
   recoverRunningWorkspaceTurns,
   startWorkspaceTurn,
   listWorkspaceMessagesUpTo,
+  listWorkspaceMessagesAfter,
+  markWorkspaceExtractionPending,
+  getWorkspaceExtraction,
+  setWorkspaceExtractionEnqueued,
+  extendWorkspaceExtractionPending,
   listWorkspaceActiveTurns,
   failWorkspaceTurn,
   completeWorkspaceTurn,

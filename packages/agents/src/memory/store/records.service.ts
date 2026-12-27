@@ -17,7 +17,9 @@ export interface NewRecord {
   kind: RecordKind
   content: string
   origin: RecordOrigin
+  sourceKind?: 'agent' | 'workspace' | 'memory'
   sourceAgentId: string
+  sourceMeta?: string
   sourceEntries?: { from: number; to: number }
   importance?: number
   overrides?: string
@@ -25,7 +27,10 @@ export interface NewRecord {
   observedAt: number
 }
 
-export type RecordEvidence = Pick<NewRecord, 'scope' | 'origin' | 'sourceAgentId' | 'sourceEntries'>
+export type RecordEvidence = Pick<
+  NewRecord,
+  'scope' | 'origin' | 'sourceKind' | 'sourceAgentId' | 'sourceMeta' | 'sourceEntries'
+>
 
 export type Operation =
   | { type: 'write'; record: NewRecord }
@@ -38,7 +43,12 @@ export type Operation =
       evidence: RecordEvidence
     }
   | { type: 'decline'; candidate: string; reason: string }
-  | { type: 'checkpoint'; agentId: string; lastEntryId: number }
+  | {
+      type: 'checkpoint'
+      agentId: string
+      lastEntryId: number
+      sourceKind?: 'agent' | 'workspace'
+    }
 
 async function plan(db: MemoryDb, context: OperationContext, op: Operation): Promise<Plan> {
   switch (op.type) {
@@ -143,7 +153,11 @@ async function commitPlan(
       await runBatch(db, audit.statements)
       return audit.result
     }
-    if (revisionClaim || key === 'extraction_checkpoints.agent_id')
+    if (
+      revisionClaim ||
+      key === 'extraction_checkpoints.agent_id' ||
+      key === 'workspace_extraction_checkpoints.workspace_id'
+    )
       return { status: 'conflict', reason: 'changed_during_write' }
     throw error
   }

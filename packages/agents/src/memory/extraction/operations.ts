@@ -3,6 +3,7 @@ import { jobOperationContext, requireMemoryJob } from './context.ts'
 import type { MemoryJobDeps, RunningJob } from './context.ts'
 import type { MemoryJob } from '../jobs.ts'
 import { memoryDb } from '../store/db.ts'
+import { isWorkspaceExtract } from '../jobs.ts'
 import { applyOperation } from '../store/records.service.ts'
 import type { Operation } from '../store/records.service.ts'
 import { writeShared } from '../shared.service.ts'
@@ -74,6 +75,14 @@ export async function executeJobOperation(
     )
   }
   const context = await jobOperationContext(running, callId, now)
+  if (isWorkspaceExtract(job)) {
+    if (op.type !== 'checkpoint' && op.type !== 'decline') {
+      throw new Error(
+        'workspace_memory_curation_staged: workspace extraction records require the curation layer',
+      )
+    }
+    return applyOperation(memoryDb(deps.env.MEMORY_DB), context, op)
+  }
   if (job.kind === 'extract' || job.kind === 'remember')
     return deps.env.AGENTS.getByName(job.sourceAgentId).applyExtractionOperation(context, op, job)
   return applyOperation(memoryDb(deps.env.MEMORY_DB), context, op)

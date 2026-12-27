@@ -9,7 +9,12 @@ import { jobOutcome, recordJobFailure } from '../../../memory/store/job-results.
 import type { AgentEnv } from '../../../env.ts'
 import type { ConsolidationCursor } from '../../../memory/consolidation.service.ts'
 import { consolidateDaily } from '../../../memory/consolidation.service.ts'
-import { parseMemoryJob, MEMORY_AGENT_ID } from '../../../memory/jobs.ts'
+import {
+  extractSourceId,
+  isWorkspaceExtract,
+  parseMemoryJob,
+  MEMORY_AGENT_ID,
+} from '../../../memory/jobs.ts'
 import { waitForAllTasks } from '../../runtime/harness.ts'
 import { USAGE_CONTEXT_KEY } from '../../runtime/usage.ts'
 import type { UsageAttribution } from '../../local-db/usage.repository.ts'
@@ -17,7 +22,7 @@ import type { JobOutcome, JobStatus, MemoryJob } from '../../../memory/jobs.ts'
 import { needsPrune } from '../../../memory/prune/runs.ts'
 import { visitRequiredOverrides } from '../../../memory/store/maintenance.service.ts'
 import { memoryDb } from '../../../memory/store/db.ts'
-import { extractionCheckpoint } from '../../../memory/store/checkpoint.repository.ts'
+import { sourceExtractionCheckpoint } from '../../../memory/store/checkpoint.repository.ts'
 import type { MemoryDb, Scope } from '../../../memory/store/db.ts'
 import type { LocalDb } from '../../local-db/local.ts'
 import { setAlarm, setAlarmNoLaterThan } from '../../runtime/alarms.ts'
@@ -56,7 +61,11 @@ export async function enqueueJob(ctx: MemoryAgentContext, value: unknown): Promi
   const job = parseMemoryJob(value)
   const checkpoint =
     job.kind === 'extract'
-      ? await extractionCheckpoint(memoryDb(ctx.env.MEMORY_DB), job.sourceAgentId)
+      ? await sourceExtractionCheckpoint(
+          memoryDb(ctx.env.MEMORY_DB),
+          isWorkspaceExtract(job) ? 'workspace' : 'agent',
+          extractSourceId(job),
+        )
       : undefined
   const status = await storeJob(await ctx.local(), job, checkpoint)
   await setAlarmNoLaterThan(ctx.storage, 'jobs', Date.now() + HEARTBEAT_MS)
@@ -137,6 +146,7 @@ async function pruneIfNeeded(ctx: MemoryAgentContext): Promise<void> {
 }
 
 function jobAgentId(job: MemoryJob): string | undefined {
+  if (isWorkspaceExtract(job)) return undefined
   if ('sourceAgentId' in job) return job.sourceAgentId
   return job.scope.startsWith('agent:') ? job.scope.slice('agent:'.length) : undefined
 }
@@ -159,7 +169,8 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   }
   ctx.storage.kv.put(USAGE_CONTEXT_KEY, {
     jobId: row.jobId,
-    chargedAgentId: 'sourceAgentId' in job ? job.sourceAgentId : MEMORY_AGENT_ID,
+    chargedAgentId:
+      !isWorkspaceExtract(job) && 'sourceAgentId' in job ? job.sourceAgentId : MEMORY_AGENT_ID,
     actorKind: 'system',
   } satisfies UsageAttribution)
   let outcome: JobOutcome | 'retry'
@@ -189,6 +200,7 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
 }
 
 async function notifySource(ctx: MemoryAgentContext, job: MemoryJob): Promise<void> {
+  if (isWorkspaceExtract(job)) return
   if (!('sourceAgentId' in job)) return
   try {
     if (await isRemovedAgent(managementDb(ctx.env.MANAGEMENT_DB), job.sourceAgentId)) return

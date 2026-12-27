@@ -27,13 +27,24 @@ import type {
 
 export function recordId(record: NewRecord): Promise<string> {
   return sha256Hex(
-    JSON.stringify([
-      record.scope,
-      record.kind,
-      record.content,
-      record.sourceAgentId,
-      record.sourceEntries?.from ?? null,
-    ]),
+    JSON.stringify(
+      record.sourceKind === 'workspace'
+        ? [
+            record.scope,
+            record.kind,
+            record.content,
+            'workspace',
+            record.sourceAgentId,
+            record.sourceEntries?.from ?? null,
+          ]
+        : [
+            record.scope,
+            record.kind,
+            record.content,
+            record.sourceAgentId,
+            record.sourceEntries?.from ?? null,
+          ],
+    ),
   )
 }
 
@@ -80,7 +91,9 @@ function insertRecord(
     content: record.content,
     searchVersion: SEARCH_VERSION,
     origin: record.origin,
+    sourceKind: record.sourceKind ?? 'agent',
     sourceAgentId: record.sourceAgentId,
+    sourceMetaJson: record.sourceMeta ?? null,
     sourceEntryFrom: record.sourceEntries?.from ?? null,
     sourceEntryTo: record.sourceEntries?.to ?? null,
     runId: context.runId,
@@ -148,20 +161,34 @@ export async function planSupersede(
     return conflict(db, context, op.oldId, 'target_changed')
   }
   if (old.scope !== op.record.scope) return conflict(db, context, op.oldId, 'other_scope')
-  if (old.sourceAgentId !== op.record.sourceAgentId) {
+  const reorganizes = op.record.origin === 'consolidation' || op.record.origin === 'shared'
+  if (
+    !reorganizes &&
+    (old.sourceAgentId !== op.record.sourceAgentId ||
+      (old.sourceKind ?? 'agent') !== (op.record.sourceKind ?? 'agent'))
+  ) {
     return conflict(db, context, op.oldId, 'other_agent')
   }
-  const reorganizes = op.record.origin === 'consolidation' || op.record.origin === 'shared'
+  const preserved: NewRecord = reorganizes
+    ? {
+        ...op.record,
+        sourceKind: old.sourceKind ?? 'agent',
+        sourceAgentId: old.sourceAgentId,
+        ...(old.sourceMeta === null || old.sourceMeta === undefined
+          ? {}
+          : { sourceMeta: old.sourceMeta }),
+      }
+    : op.record
   const record: NewRecord =
-    reorganizes && op.record.sourceEntries === undefined && old.sourceEntryTo !== null
+    reorganizes && preserved.sourceEntries === undefined && old.sourceEntryTo !== null
       ? {
-          ...op.record,
+          ...preserved,
           sourceEntries: {
             from: old.sourceEntryFrom ?? old.sourceEntryTo,
             to: old.sourceEntryTo,
           },
         }
-      : op.record
+      : preserved
   if (!reorganizes && isStale(old, record)) {
     const result: OperationResult = { status: 'stale' }
     return {
@@ -230,7 +257,7 @@ export async function planInvalidate(
     return conflict(db, context, op.id, 'target_changed')
   }
   if (old.scope !== op.evidence.scope) return conflict(db, context, op.id, 'other_scope')
-  if (old.sourceAgentId !== op.evidence.sourceAgentId) {
+  if (op.evidence.origin !== 'consolidation' && old.sourceAgentId !== op.evidence.sourceAgentId) {
     return conflict(db, context, op.id, 'other_agent')
   }
   if (op.evidence.origin !== 'consolidation' && isStale(old, op.evidence)) {

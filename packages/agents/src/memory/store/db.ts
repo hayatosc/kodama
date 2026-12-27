@@ -5,10 +5,12 @@ export type Scope = `agent:${string}` | `shared:${string}` | `workspace:${string
 export const RECORD_KINDS = ['fact', 'event', 'instruction', 'task'] as const
 const RECORD_STATUSES = ['active', 'superseded', 'invalid', 'archived'] as const
 export const RECORD_ORIGINS = ['remember', 'extraction', 'consolidation', 'shared'] as const
+export const RECORD_SOURCE_KINDS = ['agent', 'workspace', 'memory'] as const
 
 export type RecordKind = (typeof RECORD_KINDS)[number]
 type RecordStatus = (typeof RECORD_STATUSES)[number]
 export type RecordOrigin = (typeof RECORD_ORIGINS)[number]
+export type RecordSourceKind = (typeof RECORD_SOURCE_KINDS)[number]
 
 export type MemoryDb = D1Database
 
@@ -21,7 +23,9 @@ export interface MemoryRecord {
   status: RecordStatus
   supersededBy: string | null
   origin: RecordOrigin
+  sourceKind?: RecordSourceKind
   sourceAgentId: string
+  sourceMeta?: string | null
   sourceEntryFrom: number | null
   sourceEntryTo: number | null
   runId: string
@@ -57,7 +61,9 @@ export function parseMemoryRecord(row: {
   status: string
   supersededBy: string | null
   origin: string
+  sourceKind?: string
   sourceAgentId: string
+  sourceMetaJson?: string | null
   sourceEntryFrom: number | null
   sourceEntryTo: number | null
   runId: string
@@ -74,6 +80,8 @@ export function parseMemoryRecord(row: {
 }): MemoryRecord {
   return {
     ...row,
+    sourceKind: parseEnum(RECORD_SOURCE_KINDS, row.sourceKind ?? 'agent', 'record source kind'),
+    sourceMeta: row.sourceMetaJson ?? null,
     scope: parseScope(row.scope),
     kind: parseEnum(RECORD_KINDS, row.kind, 'record kind'),
     status: parseEnum(RECORD_STATUSES, row.status, 'record status'),

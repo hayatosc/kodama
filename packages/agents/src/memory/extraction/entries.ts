@@ -4,7 +4,9 @@ import {
 } from '../../agent/local-db/memory.repository.ts'
 import { toolLines } from '../../lib/tool-output.ts'
 import type { EntryText } from '../transcript.ts'
-import { memoryDb, readableScopes } from '../store/db.ts'
+import { memoryDb, readableScopes, workspaceScope } from '../store/db.ts'
+import { isWorkspaceExtract } from '../jobs.ts'
+import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { pageMemories } from '../store/records.repository.ts'
 import type { MemoryJobDeps } from './context.ts'
 
@@ -28,12 +30,22 @@ export async function readExtractionEntries(
     throw new Error(`Start within the job's read range through ${through}`)
   }
   const start = Math.max(after ?? job.afterEntry, job.afterEntry)
-  const source = deps.env.AGENTS.getByName(job.sourceAgentId)
-  const page = await source.readEntries({
-    after: start,
-    limit: limit ?? 50,
-    throughEntry: job.throughEntry,
-  })
+  const workspaceSource = isWorkspaceExtract(job)
+  const sourceId = workspaceSource ? job.sourceWorkspaceId : job.sourceAgentId
+  const source = deps.env.AGENTS.getByName(
+    workspaceSource ? workspaceObjectName(sourceId) : sourceId,
+  )
+  const page = workspaceSource
+    ? await source.workspaceReadEntries({
+        after: start,
+        limit: limit ?? 50,
+        throughEntry: job.throughEntry,
+      })
+    : await source.readEntries({
+        after: start,
+        limit: limit ?? 50,
+        throughEntry: job.throughEntry,
+      })
   const first = page.entries[0]
   if (
     offset &&
@@ -41,7 +53,7 @@ export async function readExtractionEntries(
       offset >= first.text.length ||
       (first.text.codePointAt(offset - 1) ?? 0) > 0xffff ||
       (first.id > through &&
-        (first.id !== progress?.partial?.entryId || offset > progress.partial.offset)))
+        (first.id !== progress?.partial?.entryId || offset > (progress?.partial?.offset ?? 0))))
   )
     throw new Error('Invalid read_entries continuation offset')
 
@@ -71,17 +83,32 @@ export async function readExtractionEntries(
     break
   }
   const end = page.end && complete === page.through && !partial
-  using config = complete > start ? await source.getConfig() : undefined
-  const memories = config
-    ? await pageMemories(
-        memoryDb(deps.env.MEMORY_DB),
-        job.sourceAgentId,
-        readableScopes(job.sourceAgentId, config.sharedSpaces),
-        start,
-        complete,
-        COMPARISON_LIMIT + 1,
-      )
-    : []
+  using config = !workspaceSource && complete > start ? await source.getConfig() : undefined
+  const memories = workspaceSource
+    ? complete > start
+      ? await pageMemories(
+          memoryDb(deps.env.MEMORY_DB),
+          [workspaceScope(sourceId)],
+          'workspace',
+          sourceId,
+          [workspaceScope(sourceId)],
+          start,
+          complete,
+          COMPARISON_LIMIT + 1,
+        )
+      : []
+    : config
+      ? await pageMemories(
+          memoryDb(deps.env.MEMORY_DB),
+          [`agent:${sourceId}`],
+          'agent',
+          sourceId,
+          readableScopes(sourceId, config.sharedSpaces),
+          start,
+          complete,
+          COMPARISON_LIMIT + 1,
+        )
+      : []
   if (memories.length) {
     output.lines.push(COMPARISON_HEADER)
     for (const [index, memory] of memories.entries()) {
