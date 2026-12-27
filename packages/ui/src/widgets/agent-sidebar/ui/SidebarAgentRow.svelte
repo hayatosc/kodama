@@ -99,7 +99,7 @@
             {name.end}
           </span>
         {:else}
-          <span dir="auto" class="truncate">{name.start}</span>
+          <bdi class="truncate">{name.start}</bdi>
         {/if}
       </span>
     </span>
