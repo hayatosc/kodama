@@ -213,11 +213,14 @@ export async function scheduleFromWorkspace(
   messageId: string,
   input: unknown,
   timezone: string | undefined,
+  checkAllowed: () => void,
 ): Promise<unknown> {
   const call = v.parse(ScheduleCallSchema, input)
+  checkAllowed()
   if (call.operation === 'list') return readSchedules(local, call, timezone)
   const task = `workspace:${messageId}:${await sha256Hex(JSON.stringify(call))}`
   await armScheduling(storage)
+  checkAllowed()
   const result = changeSchedule(local, call, { ownerOnly: true, hop: 0, task, entry: 0 }, timezone)
   await rearmScheduling(local, storage)
   return result

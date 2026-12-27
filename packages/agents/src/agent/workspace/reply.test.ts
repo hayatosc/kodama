@@ -544,29 +544,67 @@ describe('workspace short replies', () => {
     expect(firstBodies[2]).toContain(taskId)
   })
 
-  it('does not offer reservations when the policy asks first', async () => {
+  it('makes no reservation once the owner stopped the reply', async () => {
     const member = await newAgentId()
-    await updateSettings(member, { toolPolicy: { schedule_task: 'ask' } })
-    const bodies: string[] = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      bodies.push(requestBody(init))
-      return textResponse('Ask me in the direct chat')
+    const replies = trackReplies()
+    const held = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : input.toString()
+      if (!url.startsWith('https://api.openai.com/')) return await held.promise
+      return toolCallResponse(
+        { name: 'web_fetch', arguments: { url: 'https://slow.example.org/' } },
+        {
+          name: 'schedule_task',
+          arguments: { instruction: 'Late', schedule: { kind: 'once', delay_seconds: 3600 } },
+        },
+      )
     })
     const workspace = await exports.default.createWorkspace({
-      requestId: 'no-reserve-create',
-      name: 'Careful Room',
+      requestId: 'stop-reserve-create',
+      name: 'Stopped Room',
       memberIds: [member],
     })
+    vi.spyOn(AgentObject.prototype, 'workspaceTurnReset').mockImplementationOnce(async (turnId) => {
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId })
+    })
     const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
-      requestId: 'no-reserve-send',
-      content: 'Remind me tomorrow',
+      requestId: 'stop-reserve-send',
+      content: 'Read https://slow.example.org/ and remind me in an hour',
     })
     const turn = sent.turns[0]
     if (turn === undefined) throw new Error('Missing turn')
-    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
-    expect(bodies[0]).not.toContain('"name":"schedule_task"')
-    expect(bodies[0]).toContain('make reservations or reminders')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'cancelled')
+    held.resolve(new Response('late'))
+    await replies.settled(0)
+    expect((await exports.default.scheduledTasks(member)).tasks).toEqual([])
   })
+
+  it.each(['schedule_task', 'list_scheduled_tasks'])(
+    'does not offer reservations when the policy asks before %s',
+    async (tool) => {
+      const member = await newAgentId()
+      await updateSettings(member, { toolPolicy: { [tool]: 'ask' } })
+      const bodies: string[] = []
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+        bodies.push(requestBody(init))
+        return textResponse('Ask me in the direct chat')
+      })
+      const workspace = await exports.default.createWorkspace({
+        requestId: `no-reserve-create-${tool}`,
+        name: 'Careful Room',
+        memberIds: [member],
+      })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: `no-reserve-send-${tool}`,
+        content: 'Remind me tomorrow',
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+      expect(bodies[0]).not.toContain('"name":"schedule_task"')
+      expect(bodies[0]).toContain('make reservations or reminders')
+    },
+  )
 
   it('isolates DM and other room transcripts and honors denied lookup tools', async () => {
     const member = await newAgentId()

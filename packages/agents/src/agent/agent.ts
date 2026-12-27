@@ -1482,9 +1482,8 @@ export class Agent extends DurableObject<AgentEnv> {
           local: () => this.#local,
           credentials: this.#credentials,
           refusal: this.#refusal,
-          schedule: (messageId, call, timezone) =>
+          schedule: (messageId, call, timezone, checkAllowed) =>
             this.#serial(async () => {
-              assertAllowed(this.#refusal)
               return JSON.stringify(
                 await scheduleFromWorkspace(
                   await this.#local,
@@ -1492,6 +1491,10 @@ export class Agent extends DurableObject<AgentEnv> {
                   messageId,
                   call,
                   timezone,
+                  () => {
+                    assertAllowed(this.#refusal)
+                    checkAllowed()
+                  },
                 ),
               )
             }),

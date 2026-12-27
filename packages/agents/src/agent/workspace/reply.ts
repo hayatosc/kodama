@@ -75,7 +75,12 @@ export interface WorkspaceReplyDeps {
   }
   refusal: Refusal
   web: (call: WorkspaceWebCall) => Promise<string>
-  schedule: (messageId: string, call: unknown, timezone: string | undefined) => Promise<string>
+  schedule: (
+    messageId: string,
+    call: unknown,
+    timezone: string | undefined,
+    checkAllowed: () => void,
+  ) => Promise<string>
 }
 
 export interface WorkspaceWebCall {
@@ -164,6 +169,7 @@ const SCHEDULE_OPERATIONS = new Map([
 function scheduleToolDefinitions(settings: AgentSettings, request: WorkspaceReplyRequest): Tool[] {
   if (request.actorKind !== 'operator' || request.optional === true) return []
   if ((request.answeredBy ?? []).length > 0) return []
+  if (!shortReplyToolAllowed(settings, 'list_scheduled_tasks')) return []
   return createScheduleTools()
     .filter(({ name }) => shortReplyToolAllowed(settings, name))
     .map(({ name, description, parameters }) => ({
@@ -181,14 +187,20 @@ async function scheduleTool(
   settings: AgentSettings,
   request: WorkspaceReplyRequest,
   call: ToolCall,
+  signal: AbortSignal,
 ): Promise<string> {
-  if (!scheduleToolDefinitions(settings, request).some(({ name }) => name === call.name))
-    throw new Error('schedule_disabled')
+  const checkAllowed = () => {
+    signal.throwIfAborted()
+    const current = toolSettings(deps.storage) ?? settings
+    if (!scheduleToolDefinitions(current, request).some(({ name }) => name === call.name))
+      throw new Error('schedule_disabled')
+  }
   const operation = SCHEDULE_OPERATIONS.get(call.name)
   return deps.schedule(
     request.messageId,
     { ...call.arguments, operation },
     request.timezone ?? userTimezone(deps.storage),
+    checkAllowed,
   )
 }
 
@@ -416,7 +428,7 @@ async function executeShortReplyTool(
       signal,
     })
   }
-  if (SCHEDULE_OPERATIONS.has(call.name)) return scheduleTool(deps, settings, request, call)
+  if (SCHEDULE_OPERATIONS.has(call.name)) return scheduleTool(deps, settings, request, call, signal)
   if (call.name === 'memory_search') {
     if (!shortReplyToolAllowed(settings, 'memory_search')) throw new Error('tool_disabled')
     const query = stringArgument(call.arguments, 'query')
