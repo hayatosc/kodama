@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -148,7 +148,13 @@ function quintTrace(
 
 async function generate(model: (typeof models)[number]): Promise<ItfTrace[]> {
   const directory = mkdtempSync(join(tmpdir(), 'kodama-itf-'))
-  return mapPool(model.seeds, availableParallelism(), (seed) => quintTrace(model, seed, directory))
+  try {
+    return await mapPool(model.seeds, availableParallelism(), (seed) =>
+      quintTrace(model, seed, directory),
+    )
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 }
 
 describe('Quint ITF traces', () => {
