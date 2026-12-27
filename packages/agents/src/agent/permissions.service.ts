@@ -367,6 +367,19 @@ export function wrapToolWithPermissions(
       }
       if (automatic && !mandatoryApproval) {
         if (ownerChecked && resumed) resumeOwner(resumed.approvalId, resumed.inputEntries)
+        else if (ownerChecked && steered?.notices.length && steered.inputs.length === 1) {
+          const local = await deps.local()
+          for (const decision of steered.notices) {
+            const row = getDeferredCall(local, decision.approvalId, deps.now?.() ?? Date.now())
+            if (
+              row?.state !== 'consumed' ||
+              row.inputEntries !== JSON.stringify([decision.ownerEntryId])
+            )
+              continue
+            resumeOwner(row.approvalId, row.inputEntries)
+            break
+          }
+        }
         return run(false)
       }
       const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
