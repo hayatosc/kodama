@@ -67,6 +67,10 @@ export function createLiveWorkspace(
   const labels: Record<string, Record<number, string>> = $state({})
   const lastObserved = new Map<string, number>()
   const snapshots = new SvelteMap<string, number>()
+  const settledRows = new WeakMap<
+    AgentLive,
+    { row: SidebarAgent; at: number | undefined; shown: SidebarAgent }
+  >()
   const checks = new Set<ReturnType<typeof setTimeout>>()
 
   function clearChecks(): void {
@@ -148,6 +152,9 @@ export function createLiveWorkspace(
   function decorate(row: SidebarAgent): SidebarAgent {
     const live = lives.get(row.agentId)
     if (!live || row.status === 'paused' || row.status === 'archived') return row
+    const at = lastAt[row.agentId]
+    const settled = settledRows.get(live)
+    if (settled?.row === row && settled.at === at) return settled.shown
     const rest = RESTING.has(row.avatar.pose) ? row.avatar.pose : 'idle'
     const status = live.running
       ? 'running'
@@ -158,8 +165,7 @@ export function createLiveWorkspace(
           : TRANSIENT.has(row.status)
             ? 'live'
             : row.status
-    const at = lastAt[row.agentId]
-    return {
+    const shown = {
       ...row,
       status,
       idle: live.loaded && !live.running && live.inbox.length === 0,
@@ -179,6 +185,9 @@ export function createLiveWorkspace(
         row.latest,
       latestAt: at === undefined ? row.latestAt : new Date(at).toISOString(),
     }
+    if (!live.running && !(live.flash && live.flash.until > now))
+      settledRows.set(live, { row, at, shown })
+    return shown
   }
 
   return {

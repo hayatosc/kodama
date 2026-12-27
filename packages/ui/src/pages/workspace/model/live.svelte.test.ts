@@ -54,6 +54,17 @@ describe('createLiveWorkspace', () => {
     live.dispose()
   })
 
+  test('an event leaves the rows of the other agents as they were', () => {
+    const live = createLiveWorkspace(() => agents)
+    live.dispatch(ids.kodama, event.snapshot([assistantEntry(1, [block.text('終わりました')])]))
+    live.dispatch(ids.research, event.snapshot([]))
+    const [kodama, research] = live.agents
+    live.dispatch(ids.research, event.runStart(1))
+    expect(live.agents[0]).toBe(kodama)
+    expect(live.agents[1]).not.toBe(research)
+    live.dispose()
+  })
+
   test('is idle only after a snapshot with no run and nothing queued', () => {
     const live = createLiveWorkspace(() => agents)
     const idle = () => live.agents[0]?.idle === true
