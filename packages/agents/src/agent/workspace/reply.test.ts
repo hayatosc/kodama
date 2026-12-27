@@ -6,10 +6,17 @@ import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb } from '../../memory/store/db.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
-import { requestBody, textResponse, toolCallResponse, toolOutputs } from '../../testing/model.ts'
+import {
+  isMemoryAgentRequest,
+  requestBody,
+  textResponse,
+  toolCallResponse,
+  toolOutputs,
+} from '../../testing/model.ts'
 import { newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { waitForAnswer } from '../../testing/rpc.ts'
-import { listAllUsage } from '../../testing/test-db.repository.ts'
+import { listAllMemoryJobs, listAllUsage } from '../../testing/test-db.repository.ts'
+import { MEMORY_AGENT_NAME, parseMemoryJob } from '../../memory/jobs.ts'
 import { updateAgentStatus } from '../../testing/test-db.repository.ts'
 import { management } from '../../testing/management.ts'
 import { AgentObject } from '../../agent-object.ts'
@@ -542,6 +549,48 @@ describe('workspace short replies', () => {
       { taskId, state: 'cancelled' },
     ])
     expect(firstBodies[2]).toContain(taskId)
+  })
+
+  it('saves what the owner asks to remember, each later message as newer evidence', async () => {
+    const member = await newAgentId()
+    const facts = ['The meeting is on Wednesday', 'The meeting is on Thursday']
+    let asked = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('Done')
+      const content = facts[asked]
+      if (content === undefined || body.includes('Asynchronous request only')) {
+        return textResponse('I will remember')
+      }
+      asked += 1
+      return toolCallResponse({ name: 'remember', arguments: { content } })
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'remember-create',
+      name: 'Memory Room',
+      memberIds: [member],
+    })
+    for (const [index, fact] of facts.entries()) {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: `remember-send-${index}`,
+        content: `Remember: ${fact}`,
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    }
+    const jobs = await runInDurableObject(
+      env.AGENTS.getByName(MEMORY_AGENT_NAME),
+      async (_instance, state) =>
+        listAllMemoryJobs((await openLocalDb(state.storage)).sql)
+          .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
+          .flatMap((job) => (job.kind === 'remember' && job.sourceAgentId === member ? [job] : []))
+          .toSorted((left, right) => left.sourceEntries.to - right.sourceEntries.to),
+    )
+    expect(jobs.map((job) => job.content)).toEqual(facts)
+    expect(jobs[1]?.sourceEntries.to).toBeGreaterThan(jobs[0]?.sourceEntries.to ?? Infinity)
+    using direct = await exports.default.snapshot(member)
+    expect(direct.snapshot.messages).toEqual([])
   })
 
   it('makes no reservation once the owner stopped the reply', async () => {

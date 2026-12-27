@@ -168,14 +168,25 @@ export function historySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
   })
 }
 
+export const REMEMBER_DESCRIPTION =
+  'Keep durable facts, standing instructions, decisions with reasons, corrections, or lessons learned in long-term memory. Use task_write for active multi-step task progress; never store guesses, secrets, or one-off requests.'
+
+export function rememberReceipt(jobId: string): string {
+  return JSON.stringify({
+    status: 'accepted',
+    jobId,
+    message:
+      'Asynchronous request only. Saving continues in the background and is not necessarily searchable yet. Tell the user you will remember it, without calling memory_job_status now. If they later ask whether it was saved, call it with this jobId before you answer.',
+  })
+}
+
 export function rememberTool(
   deps: WorkingMemoryDeps,
   harness: () => Promise<Harness>,
 ): ToolRegistration {
   return defineTool({
     name: 'remember',
-    description:
-      'Keep durable facts, standing instructions, decisions with reasons, corrections, or lessons learned in long-term memory. Use task_write for active multi-step task progress; never store guesses, secrets, or one-off requests.',
+    description: REMEMBER_DESCRIPTION,
     parameters: obj(
       {
         content: str({ minLength: 1, maxLength: 2_000 }),
@@ -196,12 +207,7 @@ export function rememberTool(
         output: [
           {
             type: 'text',
-            text: JSON.stringify({
-              status: 'accepted',
-              jobId: status.jobId,
-              message:
-                'Asynchronous request only. Saving continues in the background and is not necessarily searchable yet. Tell the user you will remember it, without calling memory_job_status now. If they later ask whether it was saved, call it with this jobId before you answer.',
-            }),
+            text: rememberReceipt(status.jobId),
           },
         ],
         details: { jobId: status.jobId },

@@ -187,6 +187,8 @@ import {
   runExtraction,
   scheduleExtraction,
 } from './memory.service.ts'
+import { rememberFromWorkspace } from '../memory/working/remember.service.ts'
+import { rememberReceipt } from '../tools/memory/working.ts'
 import { rememberTimezone } from './runtime/user-timezone.ts'
 import { snapshotOf, submissionOf, attentionOf } from './runtime/views.ts'
 import { chatDiagnostics, recordSettledChats } from './runtime/diagnostics.ts'
@@ -1498,6 +1500,21 @@ export class Agent extends DurableObject<AgentEnv> {
                 ),
               )
             }),
+          remember: async (content, checkAllowed) => {
+            const status = await rememberFromWorkspace(
+              {
+                ...this.#workingMemory(),
+                checkToolCall: () => {
+                  this.#assertToolAllowed()
+                  checkAllowed()
+                },
+              },
+              await this.#harness,
+              { workspaceId: request.workspaceId, messageId: request.messageId },
+              content,
+            )
+            return rememberReceipt(status.jobId)
+          },
           web: async ({ tool, argument, conversation, settings, signal }) =>
             executeWeb(
               await this.#local,

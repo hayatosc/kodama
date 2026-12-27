@@ -29,6 +29,7 @@ import type { WebConversation } from '../../tools/web/execute.ts'
 import { listReservations } from '../local-db/scheduled-tasks.repository.ts'
 import { nextRun } from '../scheduling/scheduling.service.ts'
 import { createScheduleTools } from '../../tools/scheduled-tasks.ts'
+import { REMEMBER_DESCRIPTION } from '../../tools/memory/working.ts'
 import { WEB_FETCH_DESCRIPTION } from '../../tools/web/fetch.ts'
 import { WEB_SEARCH_DESCRIPTION } from '../../tools/web/search.ts'
 import type { AgentSettings } from '../../protocol.ts'
@@ -75,6 +76,7 @@ export interface WorkspaceReplyDeps {
   }
   refusal: Refusal
   web: (call: WorkspaceWebCall) => Promise<string>
+  remember: (content: string, checkAllowed: () => void) => Promise<string>
   schedule: (
     messageId: string,
     call: unknown,
@@ -159,6 +161,23 @@ function webFetchToolDefinition(): Tool {
   }
 }
 
+function rememberToolDefinitions(settings: AgentSettings, request: WorkspaceReplyRequest): Tool[] {
+  if (request.actorKind !== 'operator' || request.optional === true) return []
+  if (!shortReplyToolAllowed(settings, 'remember')) return []
+  return [
+    {
+      name: 'remember',
+      description: `${REMEMBER_DESCRIPTION} Use it only when the owner's current message asks you to remember something.`,
+      parameters: {
+        type: 'object',
+        properties: { content: { type: 'string', minLength: 1, maxLength: 2_000 } },
+        required: ['content'],
+        additionalProperties: false,
+      },
+    },
+  ]
+}
+
 const SCHEDULE_OPERATIONS = new Map([
   ['schedule_task', 'create'],
   ['list_scheduled_tasks', 'list'],
@@ -235,11 +254,12 @@ function limitsSection(toolNames: readonly string[]): string {
     ? 'Use web_search before answering anything current or that you are unsure of, and link each finding to the page that supports it. '
     : ''
   const reserves = toolNames.includes('schedule_task')
+  const remembers = toolNames.includes('remember')
   const reservations = reserves
     ? 'You can make, list, change and cancel your own reservations and reminders here. Never say one was made, changed or cancelled unless the tool succeeded. A reminder arrives in your direct chat; say so when you make one. The list also holds reservations made elsewhere: mention only what the owner asks about. '
     : ''
   const unavailable = `${canSearch ? '' : 'search the web, '}${toolNames.includes('web_fetch') ? '' : 'open links, '}`
-  return `${search}${reservations}In this workspace you cannot ${unavailable}read or create files, run code, ${reserves ? '' : 'make reservations or reminders, '}save new memories, or change agents. When asked for one of these, do not claim or imply that it was or will be done, and do not answer facts that need a search from memory as if they were current. Say what you cannot do here and tell the owner to ask you for it in your direct chat, which opens from your name in the list of agents (in Japanese: エージェント一覧の自分の名前から開く個別の会話). Things said here are known only while they remain in this conversation.`
+  return `${search}${reservations}In this workspace you cannot ${unavailable}read or create files, run code, ${reserves ? '' : 'make reservations or reminders, '}${remembers ? '' : 'save new memories, '}or change agents. When asked for one of these, do not claim or imply that it was or will be done, and do not answer facts that need a search from memory as if they were current. Say what you cannot do here and tell the owner to ask you for it in your direct chat, which opens from your name in the list of agents (in Japanese: エージェント一覧の自分の名前から開く個別の会話). Things said here are known only while they remain in this conversation${remembers ? ', unless you save them with remember. Never promise to remember something without saving it' : ''}.`
 }
 
 function reservationsSection(local: LocalDb, timezone: string | undefined): string {
@@ -428,6 +448,14 @@ async function executeShortReplyTool(
       signal,
     })
   }
+  if (call.name === 'remember') {
+    const checkAllowed = () => {
+      signal.throwIfAborted()
+      if (rememberToolDefinitions(toolSettings(deps.storage) ?? settings, request).length === 0)
+        throw new Error('tool_disabled')
+    }
+    return deps.remember(stringArgument(call.arguments, 'content'), checkAllowed)
+  }
   if (SCHEDULE_OPERATIONS.has(call.name)) return scheduleTool(deps, settings, request, call, signal)
   if (call.name === 'memory_search') {
     if (!shortReplyToolAllowed(settings, 'memory_search')) throw new Error('tool_disabled')
@@ -561,6 +589,7 @@ export async function runWorkspaceReply(
     tools.push(webFetchToolDefinition())
     grantUrls(local, webRoot(request.workspaceId), 'owner', request.ownerUrls ?? [])
   }
+  tools.push(...rememberToolDefinitions(settings, request))
   const scheduleTools = scheduleToolDefinitions(settings, request)
   tools.push(...scheduleTools)
   const timezone = request.timezone ?? userTimezone(deps.storage)
