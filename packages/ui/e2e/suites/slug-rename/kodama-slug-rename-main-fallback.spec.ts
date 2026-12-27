@@ -179,8 +179,10 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       await expect(page.getByRole('link', { name: /Helper/ }).first()).toBeVisible({
         timeout: 60_000,
       })
+      await expect(page.getByRole('main', { name: 'Helper との会話' })).toBeVisible()
+      await waitTranscriptLoaded(page)
+      await waitIdle(page)
       await dismissToasts()
-      await closeSettings()
       await openAgentsSection()
       await agentsRegion.getByRole('link', { name: 'Helper', exact: true }).first().click()
       await expect(
