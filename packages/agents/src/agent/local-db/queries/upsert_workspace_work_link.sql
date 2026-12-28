@@ -8,4 +8,5 @@ ON CONFLICT(work_id) DO UPDATE SET
   revision = excluded.revision,
   updated_at = excluded.updated_at
 WHERE excluded.revision > workspace_work_links.revision
-  AND workspace_work_links.workspace_id = excluded.workspace_id;
+  AND workspace_work_links.workspace_id = excluded.workspace_id
+RETURNING work_id AS workId;

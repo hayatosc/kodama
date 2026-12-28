@@ -97,6 +97,17 @@ describe('workspace discovery tools', () => {
     expect(parsed.workspaces[0]?.goals).toBe('論文比較')
   })
 
+  it.each(['workspace_overview', 'workspace_status'] as const)(
+    'marks %s stale when only the work list fails to load',
+    async (tool) => {
+      vi.spyOn(WorkspaceObject.prototype, 'workspaceWorks').mockRejectedValueOnce(
+        new Error('offline'),
+      )
+      const result: unknown = JSON.parse(await invokeTool(main, tool, { workspaceId }))
+      expect(result).toMatchObject({ available: true, freshness: 'stale', works: [] })
+    },
+  )
+
   it('executes overview and status tools for main operator DM', async () => {
     const overview = v.parse(
       OverviewSchema,

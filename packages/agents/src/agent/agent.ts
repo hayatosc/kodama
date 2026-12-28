@@ -168,7 +168,14 @@ import {
   ScheduledTaskQuerySchema,
   ExtensionPageSchema,
 } from '../validation.ts'
-import { entryTime, latestEntryId, readEntries } from '../memory/transcript.ts'
+import {
+  entryTime,
+  latestEntryId,
+  readAssistantEntryText,
+  readEntries,
+  readWorkEntries,
+} from '../memory/transcript.ts'
+import type { WorkEntryText } from '../memory/transcript.ts'
 import type { EntryPage } from '../memory/transcript.ts'
 import type { ConfigStore } from '../control-plane/config.ts'
 import { pruneSlice, refuseWhenFull, schedulePruneIfNeeded } from './runtime/pruning.ts'
@@ -1670,6 +1677,24 @@ export class Agent extends DurableObject<AgentEnv> {
     return this.onReadEntries({ after, limit: bounded })
   }
 
+  async recentWorkEntries(limit: number): Promise<WorkEntryText[]> {
+    this.#refuseAfterPurge()
+    const bounded = Math.min(Math.max(Math.trunc(limit), 1), 100)
+    const latest = await latestEntryId(await this.#harness)
+    if (latest === undefined) return []
+    const after = Math.max(0, latest - bounded)
+    return readWorkEntries(
+      {
+        agentId: this.#agentId(),
+        harness: () => this.#harness,
+        local: () => this.#local,
+        db: memoryDb(this.env.MEMORY_DB),
+        archive: this.env.ARCHIVE,
+      },
+      { after, limit: bounded },
+    )
+  }
+
   async notifications(query: NotificationQuery = {}): Promise<NotificationPage> {
     const input = parseInput(NotificationQuerySchema, query)
     return listNotifications(await this.#local, input, Date.now())
@@ -1784,6 +1809,22 @@ export class Agent extends DurableObject<AgentEnv> {
       db: memoryDb(this.env.MEMORY_DB),
       archive: this.env.ARCHIVE,
     }
+  }
+
+  protected async assistantEntryText(
+    entryId: number,
+    harness?: Harness,
+  ): Promise<string | undefined> {
+    return readAssistantEntryText(
+      {
+        agentId: this.#agentId(),
+        harness: () => (harness === undefined ? this.#harness : Promise.resolve(harness)),
+        local: () => this.#local,
+        db: memoryDb(this.env.MEMORY_DB),
+        archive: this.env.ARCHIVE,
+      },
+      entryId,
+    )
   }
 
   memoryChanged(): Promise<void> {
