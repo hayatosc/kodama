@@ -16,6 +16,7 @@ import { openaiBaseUrl } from '../env.ts'
 import {
   agentsLeftOut,
   confirmDirectedHandoff,
+  withQuotedWords,
   confirmHandoff,
   handoffReceipts,
   proposeHandoff,
@@ -560,7 +561,11 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         // A rewrite keeps the destination of the proposal it replaces.
         const addressed: HandoffProposalInput = initial.authority.rewrite
           ? { action, requestText, ...(summary !== undefined && { summary }) }
-          : await resolveHandoffNames(db, input)
+          : await withQuotedWords(
+              callInput,
+              await resolveHandoffNames(db, input),
+              operatorMessage.sourceInputContent,
+            )
         const proposal = await proposeHandoff(
           { ...callInput, now: Date.now() },
           {

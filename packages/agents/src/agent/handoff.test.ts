@@ -127,6 +127,47 @@ describe('workspace handoff tools', () => {
     }
   })
 
+  it('posts the quoted words themselves when the model rewords or summarizes them', async () => {
+    const body = `行き先の「候補」を3つ出して ${crypto.randomUUID()}`
+    const content = `ハンドオフ先に「${body}」と伝えて`
+    mockToolCall(content, {
+      name: 'propose_handoff',
+      arguments: {
+        action: 'send',
+        requestText: `ハンドオフ先に${body}`,
+        summary: '候補の依頼',
+        workspaceIds: workspaceId,
+      },
+    })
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(main, { requestId, content })
+    await waitForAnswer(main, requestId)
+    const { messages } = await exports.default.workspaceTimeline(workspaceId, {})
+    const posted = messages.filter((message) => message.content.includes(body))
+    expect(posted.map((message) => message.content)).toEqual([body])
+    expect(posted[0]?.context).toBeUndefined()
+  })
+
+  it.each([
+    (mark: string) => `ハンドオフ先に「甲${mark}」と送って、次に「乙」と送って`,
+    (mark: string) => `ハンドオフ先に「甲${mark}」は送らないで`,
+    (mark: string) => `ハンドオフ先に伝えて：甲${mark}。あと天気も調べて`,
+  ])('asks before posting when the message says more than that', async (write) => {
+    const mark = crypto.randomUUID()
+    const content = write(mark)
+    mockToolCall(content, {
+      name: 'propose_handoff',
+      arguments: { action: 'send', requestText: `甲${mark}`, workspaceIds: workspaceId },
+    })
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(main, { requestId, content })
+    await waitForAnswer(main, requestId)
+    const outputs = toolOutputsFor(content)
+    expect(v.parse(HandoffSchema, JSON.parse(outputs.at(-1) ?? '')).state).toBe('proposed')
+    const { messages } = await exports.default.workspaceTimeline(workspaceId, {})
+    expect(messages.some((message) => message.content.includes(mark))).toBe(false)
+  })
+
   it('leaves the choice between several rooms to the card', async () => {
     const { workspaceId: second } = await exports.default.createWorkspace({
       requestId: uuidv7(),

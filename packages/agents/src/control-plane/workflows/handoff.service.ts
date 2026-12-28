@@ -140,6 +140,26 @@ const SEND_AFTER_COLON =
 const SEND_QUOTED =
   /^(?:の?(?:部屋|ワークスペース))?[にへ]「([\s\S]+)」(?:と|って)?(?:送って|投稿して|伝えて)(?:おいて)?(?:ください)?[。！!]?$/u
 
+function isOneQuote(body: string): boolean {
+  let depth = 0
+  for (const character of body) {
+    if (character === '「') depth++
+    if (character === '」' && --depth < 0) return false
+  }
+  return depth === 0
+}
+
+/** The words in 「」 of a message that only asks to post them to the named room. */
+function quotedPost(content: string, name: string): string | undefined {
+  const text = content.trim()
+  for (const named of [name, `「${name}」`, `『${name}』`]) {
+    if (!text.startsWith(named)) continue
+    const body = SEND_QUOTED.exec(text.slice(named.length))?.[1]
+    if (body !== undefined && isOneQuote(body)) return body.trim() || undefined
+  }
+  return undefined
+}
+
 /** The text after a directive that names the destination; undefined when it names another one. */
 function directiveBody(content: string, action: HandoffAction, name: string): string | undefined {
   const text = content.trim()
@@ -226,6 +246,21 @@ async function validateRecord(call: ManagementCall, record: HandoffRecord): Prom
 }
 
 /** Replaces the names a model gives for workspaces and members with their IDs. */
+/** Posts the operator's own quoted words, whatever the model made of them. */
+export async function withQuotedWords(
+  call: ManagementCall,
+  input: HandoffProposalInput,
+  content: string,
+): Promise<HandoffProposalInput> {
+  const { summary: _, ...rest } = input
+  const [only, ...others] = input.workspaceIds ?? []
+  const destination = input.selectedWorkspaceId ?? (others.length === 0 ? only : undefined)
+  if (input.action !== 'send' || input.newWorkspace || destination === undefined) return input
+  const room = await getWorkspace(call, destination).catch(() => undefined)
+  const requestText = room && quotedPost(content, room.name)
+  return requestText === undefined ? input : { ...rest, requestText }
+}
+
 export async function resolveHandoffNames(
   db: ManagementDb,
   input: HandoffProposalInput,
