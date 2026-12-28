@@ -31,6 +31,7 @@
     items = [],
     workspaces,
     agents,
+    onrewrite,
     onchanged,
   }: {
     agentId: string
@@ -38,6 +39,7 @@
     items: readonly HandoffView[]
     workspaces: readonly WorkspaceSummary[]
     agents: readonly AgentSummary[]
+    onrewrite?: ((destination: string | undefined) => void) | undefined
     onchanged?: () => void | Promise<void>
   } = $props()
 
@@ -46,8 +48,6 @@
   )
   let editingKey = $state<string | undefined>()
   let editingRevision = $state(0)
-  let text = $state('')
-  let summary = $state('')
   let name = $state('')
   let instructions = $state('')
   let memberIds = $state<string[]>([])
@@ -124,15 +124,12 @@
   function startEdit(item: HandoffView): void {
     editingKey = item.handoffKey
     editingRevision = item.revision
-    text = item.requestText
-    summary = item.summary ?? ''
     name = item.newWorkspace?.name ?? ''
     instructions = item.newWorkspace?.instructions ?? ''
     memberIds = [...(item.newWorkspace?.memberIds ?? [])]
     error = undefined
   }
 
-  /** Another tab changed the proposal, so confirming this draft would overwrite unseen edits. */
   function draftIsStale(item: HandoffView): boolean {
     return editingKey === item.handoffKey && editingRevision !== item.revision
   }
@@ -145,8 +142,6 @@
   function cancelEdit(): void {
     editingKey = undefined
     error = undefined
-    text = ''
-    summary = ''
   }
 
   function toggleMember(id: string): void {
@@ -210,53 +205,23 @@
     error = undefined
     const editing = editingKey === item.handoffKey
     try {
-      const nextText = editing ? text.trim() : item.requestText
-      if (nextText.length === 0) throw new Error('依頼内容を入力してください')
-      const nextSummary =
-        item.action === 'send'
-          ? editing
-            ? summary.trim()
-            : (item.summary ?? '')
-          : (item.summary ?? '')
-      const nextNew =
-        item.newWorkspace === undefined
-          ? undefined
-          : editing
-            ? {
-                name: name.trim(),
-                instructions: instructions.trim(),
-                memberIds,
-              }
-            : item.newWorkspace
       const choice = item.newWorkspace !== undefined ? undefined : choiceFor(item)
       if (item.newWorkspace === undefined && choice === undefined) {
         throw new Error('続けるワークスペースを選択してください')
       }
-      if (nextNew !== undefined && nextNew.name.length === 0) {
-        throw new Error('ワークスペース名を入力してください')
-      }
       let revision = item.revision
-      if (editing) {
-        const changed =
-          nextText !== item.requestText ||
-          nextSummary !== (item.summary ?? '') ||
-          (nextNew !== undefined &&
-            (nextNew.name !== item.newWorkspace?.name ||
-              nextNew.instructions !== (item.newWorkspace?.instructions ?? '') ||
-              JSON.stringify(nextNew.memberIds) !==
-                JSON.stringify(item.newWorkspace?.memberIds ?? []))) ||
-          (item.newWorkspace === undefined && choice !== item.selectedWorkspaceId)
-        if (changed) {
+      if (editing && item.newWorkspace) {
+        const newWorkspace = { name: name.trim(), instructions: instructions.trim(), memberIds }
+        if (!newWorkspace.name) throw new Error('ワークスペース名を入力してください')
+        if (
+          newWorkspace.name !== item.newWorkspace.name ||
+          newWorkspace.instructions !== (item.newWorkspace.instructions ?? '') ||
+          JSON.stringify(memberIds) !== JSON.stringify(item.newWorkspace.memberIds)
+        ) {
           const updated = await updateHandoff({
             handoffKey: item.handoffKey,
             expectedRevision: revision,
-            requestText: nextText,
-            ...(item.action === 'send' ? { summary: nextSummary } : {}),
-            ...(item.newWorkspace === undefined
-              ? choice === undefined
-                ? {}
-                : { selectedWorkspaceId: choice }
-              : { newWorkspace: nextNew }),
+            newWorkspace,
           })
           revision = updated.revision
           editingRevision = updated.revision
@@ -426,34 +391,11 @@
             <p class="mt-1 text-muted-foreground">{workspace.instructions}</p>
           {/if}
         {/if}
-        {#if editingKey === item.handoffKey}
-          <label class="mt-2 flex flex-col gap-1">
-            <span class="text-xs text-muted-foreground">
-              {item.action === 'send' ? '投稿する本文' : '依頼内容'}
-            </span>
-            <Textarea bind:value={text} rows={2} aria-label="依頼内容" />
-          </label>
-          {#if item.action === 'send'}
-            <label class="mt-2 flex flex-col gap-1">
-              <span class="text-xs text-muted-foreground">
-                引き継ぐ要約（任意・別枠で渡されます）
-              </span>
-              <Textarea bind:value={summary} rows={2} aria-label="引き継ぐ要約" />
-            </label>
-          {/if}
-        {:else}
-          <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
-          {#if item.action === 'send' && item.summary}
-            <p class="mt-1 text-xs text-muted-foreground">要約: {item.summary}</p>
-          {/if}
-        {/if}
+        <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
         {#if draftIsStale(item)}
           <div class="mt-2 text-xs" role="alert">
             <p class="text-destructive">
               別の画面でこの提案が更新されました。最新の内容を読み込んでから確定してください。編集中の内容は破棄されます。
-            </p>
-            <p class="mt-1 whitespace-pre-wrap text-muted-foreground">
-              最新の依頼内容: {item.requestText}
             </p>
           </div>
         {:else if error}
@@ -494,14 +436,28 @@
               編集をやめる
             </Button>
           {:else}
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy === item.handoffKey}
-              onclick={() => startEdit(item)}
-            >
-              編集
-            </Button>
+            {#if item.action === 'send' && onrewrite}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy === item.handoffKey}
+                onclick={() =>
+                  onrewrite(item.newWorkspace?.name ?? workspaceInfo(choiceFor(item))?.name)
+                }
+              >
+                書き直しを頼む
+              </Button>
+            {/if}
+            {#if item.newWorkspace}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy === item.handoffKey}
+                onclick={() => startEdit(item)}
+              >
+                部屋の設定を編集
+              </Button>
+            {/if}
           {/if}
           <Button
             size="sm"
@@ -517,9 +473,6 @@
           {item.action === 'open' ? '開けませんでした' : '送信できませんでした'}
         </p>
         <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
-        {#if item.summary}
-          <p class="mt-1 text-xs text-muted-foreground">要約: {item.summary}</p>
-        {/if}
         <p class="mt-2 text-xs text-destructive">
           {item.error ? formatFailureReason(item.error) : 'もう一度お試しください'}
         </p>

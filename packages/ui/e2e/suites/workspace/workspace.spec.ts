@@ -958,7 +958,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(dialog.getByRole('button', { name: '出典を閉じる' })).toHaveCount(0)
   })
 
-  test('offers, edits, dismisses and follows natural handoff cards with receipts and deep links', async () => {
+  test('rewrites handoffs by DM, confirms the revised proposal and follows receipts and deep links', async () => {
     test.setTimeout(300_000)
     const shot = (name: string) => test.info().outputPath(name)
     await page.goto('/')
@@ -982,10 +982,10 @@ test.describe.serial('Workspace acceptance', () => {
       handoffSecondWorkspaceId: secondId,
       handoffNewName: newName,
     })
+    const dm = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const sendDm = async (content: string) => {
-      const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
-      await composer.fill(content)
-      await composer.press('Enter')
+      await dm.fill(content)
+      await dm.press('Enter')
       await waitIdle(page)
     }
     const scrollShot = async (target: Page, locator: ReturnType<Page['locator']>, path: string) => {
@@ -1008,13 +1008,29 @@ test.describe.serial('Workspace acceptance', () => {
         .last(),
     ).toBeVisible()
     await expect(page.getByText(/handoff-/)).toHaveCount(0)
+    const memo = '比較の前提・評価指標・計算条件の確認'
+    const original = '前回の比較の続きとして、評価指標と計算条件を確認してください。'
+    await expect(card.getByText(original)).toBeVisible()
+    await expect(card.getByText(memo, { exact: false })).toHaveCount(0)
+    await expect(card.getByRole('textbox')).toHaveCount(0)
     await scrollShot(page, card, shot('proposal-desktop.png'))
-    await card.getByRole('button', { name: '編集' }).click()
-    const editedText = '編集した比較依頼として、評価指標・計算条件・再現手順を確認してください。'
-    const editedSummary = '編集した要約・比較の前提と指標の確認'
-    await card.getByLabel('依頼内容').fill(editedText)
-    await card.getByLabel('引き継ぐ要約').fill(editedSummary)
-    await scrollShot(page, card, shot('edit-desktop.png'))
+    const rewrite = card.getByRole('button', { name: '書き直しを頼む' })
+    await dm.fill('途中の下書き')
+    await rewrite.click()
+    await expect(dm).toHaveValue('途中の下書き')
+    await dm.clear()
+    await rewrite.click()
+    await expect(dm).toBeFocused()
+    await expect(dm).toHaveValue(/「論文の比較」.*書き直して.*投稿せずに/)
+    await page.keyboard.insertText('再現手順も加えて')
+    await expect(dm).toHaveValue(/変更点：再現手順も加えて$/)
+    await dm.press('Enter')
+    await waitIdle(page)
+    const editedText = '前回の比較の続きとして、評価指標・計算条件・再現手順を確認してください。'
+    await expect(card.getByText(editedText)).toBeVisible({ timeout: 60_000 })
+    await expect(card.getByText(memo, { exact: false })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: '投稿を開く' })).toHaveCount(0)
+    await scrollShot(page, card, shot('rewrite-desktop.png'))
     await card.getByRole('button', { name: '投稿する' }).evaluate((element: HTMLElement) => {
       element.click()
       element.click()
@@ -1027,7 +1043,9 @@ test.describe.serial('Workspace acceptance', () => {
       .filter({ hasText: editedText })
     await expect(posted).toHaveCount(1, { timeout: 60_000 })
     await expect(posted).toBeVisible()
-    await expect(page.getByText(editedSummary).first()).toBeVisible()
+    await expect(page.getByText('メモを読み込みました', { exact: true })).toBeVisible()
+    await expect(page.getByText(memo, { exact: false })).toHaveCount(0)
+    await expect(page.getByText(original, { exact: true })).toHaveCount(0)
     await expect(page.getByText(/^Summary:/)).toHaveCount(0)
     const roomHeading = page.getByRole('heading', { name: workspaceName, level: 1 })
     await expect(posted).toBeInViewport()
@@ -1156,16 +1174,19 @@ test.describe.serial('Workspace acceptance', () => {
     await scrollShot(page, candidateCard, shot('candidate-initial-desktop.png'))
     await candidateCard.getByRole('radio').nth(1).check()
     await expect(candidateCard.getByRole('radio').nth(1)).toBeChecked()
-    await candidateCard.getByRole('button', { name: '編集' }).click()
-    const candidateText = '2部屋目にだけ届く比較依頼です。評価指標と計算条件を確認してください。'
-    await candidateCard.getByLabel('依頼内容').fill(candidateText)
+    const candidateText = '比較対象の論文について、評価指標と計算条件を確認してください。'
+    await expect(candidateCard.getByText(candidateText)).toBeVisible()
+    await candidateCard.getByRole('button', { name: '書き直しを頼む' }).click()
+    await expect(dm).toHaveValue(/「別室」への依頼文/)
+    await dm.clear()
     await expect(candidateCard.getByRole('radio').nth(1)).toBeChecked()
-    await scrollShot(page, candidateCard, shot('candidate-edit-desktop.png'))
+    await scrollShot(page, candidateCard, shot('candidate-selected-desktop.png'))
     await candidateCard.getByRole('button', { name: '投稿する' }).click()
     await expect(page).toHaveURL(new RegExp(`/workspaces/${secondId}\\?message=`), {
       timeout: 60_000,
     })
     await expect(page.getByText(candidateText).first()).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText('メモを読み込みました')).toHaveCount(0)
     await page.screenshot({ path: shot('candidate-destination-desktop.png') })
     await page.goto(`/workspaces/${workspaceId}`)
     await expect(page.getByText(editedText).first()).toBeVisible({ timeout: 60_000 })

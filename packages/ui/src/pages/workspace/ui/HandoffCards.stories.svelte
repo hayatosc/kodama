@@ -194,6 +194,27 @@
   </div>
 </Story>
 
+<Story
+  asChild
+  name="Failed post keeps the request but hides the memo"
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByText(base.requestText)).toBeVisible()
+    await expect(canvas.queryByText(/比較の前提/)).toBeNull()
+    await expect(canvas.getByRole('button', { name: '再試行' })).toBeEnabled()
+  }}
+>
+  <div class="p-4">
+    <HandoffCards
+      {agentId}
+      {requestId}
+      {agents}
+      workspaces={[]}
+      items={[{ ...base, action: 'send', state: 'failed', summary: '比較の前提' }]}
+    />
+  </div>
+</Story>
+
 <Story asChild name="Posted receipt">
   <div class="p-4">
     <HandoffCards {agentId} {requestId} {agents} workspaces={[]} items={receipt} />
@@ -322,17 +343,21 @@
       throw new Error('handoff_conflict')
     })
     const canvas = within(canvasElement)
-    await userEvent.click(canvas.getByRole('button', { name: '編集' }))
+    await userEvent.click(canvas.getByRole('button', { name: '部屋の設定を編集' }))
+    await expect(canvas.queryByRole('textbox', { name: '依頼内容' })).toBeNull()
     await userEvent.type(canvas.getByRole('textbox', { name: 'ワークスペース名' }), '（改）')
     await userEvent.click(canvas.getByRole('button', { name: '作成して開く' }))
     await expect(await canvas.findByText(/別の画面でこの提案が更新されました/)).toBeVisible()
     await expect(canvas.getByRole('button', { name: '作成して開く' })).toBeDisabled()
     await userEvent.click(canvas.getByRole('button', { name: '最新の内容を読み込む' }))
-    await expect(canvas.getByRole('textbox', { name: '依頼内容' })).toHaveValue(
-      '別の画面で直した依頼',
-    )
+    await expect(canvas.getByText('別の画面で直した依頼')).toBeVisible()
     await expect(canvas.getByRole('button', { name: '作成して開く' })).toBeEnabled()
     await expect(updateHandoff).toHaveBeenCalledTimes(1)
+    await expect(updateHandoff).toHaveBeenCalledWith({
+      handoffKey: base.handoffKey,
+      expectedRevision: 1,
+      newWorkspace: { ...newProposal[0]?.newWorkspace, name: '比較の次ステップ（改）' },
+    })
   }}
 >
   <div class="p-4">

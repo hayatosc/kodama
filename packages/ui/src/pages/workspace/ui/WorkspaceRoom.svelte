@@ -1215,12 +1215,9 @@
                     </div>
                     {#if message.context}
                       <p
-                        class="max-w-message rounded-xl border border-dashed bg-muted/50 px-3 py-2 text-xs text-muted-foreground"
+                        class="flex items-center justify-center gap-2 text-xs text-muted-foreground before:w-5 before:border-t after:w-5 after:border-t"
                       >
-                        <span class="font-semibold">引き継ぎメモ（参考）</span>
-                        <span class="mt-1 block whitespace-pre-wrap">
-                          {message.context.replace(/^Summary: /, '')}
-                        </span>
+                        メモを読み込みました
                       </p>
                     {/if}
 

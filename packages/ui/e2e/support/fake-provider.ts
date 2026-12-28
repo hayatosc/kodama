@@ -533,14 +533,16 @@ function naturalHandoffEmission(
 ): { name: string; args: Record<string, unknown> } | undefined {
   if (step !== 0 || !toolNames.includes('propose_handoff')) return undefined
   if (
-    text.includes('前回の論文比較の続きはどこで話せる？') &&
+    (text.includes('前回の論文比較の続きはどこで話せる？') || text.includes('再現手順も加えて')) &&
     state.handoffWorkspaceId !== undefined
   ) {
     return {
       name: 'propose_handoff',
       args: {
         action: 'send',
-        requestText: '前回の比較の続きとして、評価指標と計算条件を確認してください。',
+        requestText: text.includes('再現手順も加えて')
+          ? '前回の比較の続きとして、評価指標・計算条件・再現手順を確認してください。'
+          : '前回の比較の続きとして、評価指標と計算条件を確認してください。',
         summary: '比較の前提・評価指標・計算条件の確認',
         workspaceIds: state.handoffWorkspaceId,
         selectedWorkspaceId: state.handoffWorkspaceId,
@@ -556,8 +558,7 @@ function naturalHandoffEmission(
       name: 'propose_handoff',
       args: {
         action: 'send',
-        requestText: '候補の部屋への比較依頼',
-        summary: '候補の部屋への送信確認',
+        requestText: '比較対象の論文について、評価指標と計算条件を確認してください。',
         workspaceIds: `${state.handoffWorkspaceId},${state.handoffSecondWorkspaceId}`,
         selectedWorkspaceId: state.handoffWorkspaceId,
       },
@@ -594,7 +595,8 @@ function naturalHandoffEmission(
 function naturalHandoffReply(text: string): string | undefined {
   if (text.includes('候補の部屋に比較依頼を送って')) return '投稿先と依頼内容を確認してください。'
   if (text.includes('前回の論文比較の続きはどこで話せる？'))
-    return '前回の比較は「論文の比較」で続けられます。内容を確認して、必要なら編集してから投稿してください。'
+    return '前回の比較は「論文の比較」で続けられます。依頼文を変えたい場合は、ここで教えてください。'
+  if (text.includes('再現手順も加えて')) return '再現手順の確認も依頼に加えました。'
   if (text.includes('比較できる部屋をいくつか見せて'))
     return '比較を続けられる部屋が複数あります。目的とメンバーを見比べて、続ける部屋を選んでください。'
   if (text.includes('この比較の続きを新しい部屋で進めたい'))

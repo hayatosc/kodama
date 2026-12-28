@@ -661,6 +661,18 @@
     },
   })
 
+  let dmComposer: ReturnType<typeof Composer> | undefined
+
+  function requestRewrite(destination: string | undefined): void {
+    if (!composerState.draft && !composerState.attachments.length) {
+      const target = destination ? `「${destination}」への` : 'この'
+      composerState.setDraft(
+        `${target}依頼文を書き直して、投稿せずにもう一度提案してください。\n変更点：`,
+      )
+    }
+    dmComposer?.focusField()
+  }
+
   async function decide({
     approvalId,
     decision,
@@ -765,6 +777,7 @@
 
 {#snippet composer(mobile: boolean)}
   <Composer
+    bind:this={dmComposer}
     bind:value={() => composerState.draft, composerState.setDraft}
     bind:attachments={() => composerState.attachments, composerState.setAttachments}
     agentName={current?.displayName ?? ''}
@@ -943,20 +956,30 @@
           </section>
         {/if}
       {/if}
+      {#snippet handoffs(requestId: string)}
+        {const items = $derived(handoffGroups.get(requestId))}
+        {#if items?.length}
+          <HandoffCards
+            agentId={currentAgentId}
+            {requestId}
+            {items}
+            workspaces={liveWorkspaces}
+            agents={summaries}
+            onrewrite={currentAgentId === mainAgentId && !refusal ? requestRewrite : undefined}
+            onchanged={async () => {
+              await Promise.allSettled(handoffQueries.map((query) => query.refresh()))
+            }}
+          />
+        {/if}
+      {/snippet}
       <Transcript
         live={reports ? reportHistory : conversation}
         settled={received.loaded}
         prose={opening?.prose}
         loadArtifact={downloadArtifact}
         agents={agentsNow}
-        agentSummaries={summaries}
         agentId={currentAgentId}
-        workspaces={liveWorkspaces}
-        {handoffGroups}
-        HandoffComponent={HandoffCards}
-        onhandoffchanged={async () => {
-          await Promise.allSettled(handoffQueries.map((query) => query.refresh()))
-        }}
+        {handoffs}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}
         decisions={approvals?.current?.decisions}

@@ -480,25 +480,17 @@ export const handoffDestination = query(WorkspaceId, async (workspaceId) =>
 )
 
 const HandoffKey = v.pipe(v.string(), v.minLength(1), v.maxLength(500))
-const HandoffSummary = v.optional(v.pipe(v.string(), v.maxLength(1000)))
 const HandoffRevision = v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1)))
 
 export const updateHandoff = command(
   v.object({
     handoffKey: HandoffKey,
     expectedRevision: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
-    action: v.optional(v.picklist(['open', 'send'])),
-    requestText: v.optional(MessageContent),
-    summary: HandoffSummary,
-    workspaceIds: v.optional(v.array(WorkspaceId)),
-    selectedWorkspaceId: v.optional(WorkspaceId),
-    newWorkspace: v.optional(
-      v.object({
-        name: WorkspaceName,
-        instructions: v.optional(WorkspaceInstructions),
-        memberIds: v.optional(WorkspaceMemberIds),
-      }),
-    ),
+    newWorkspace: v.object({
+      name: WorkspaceName,
+      instructions: v.optional(WorkspaceInstructions),
+      memberIds: v.optional(WorkspaceMemberIds),
+    }),
   }),
   async ({ handoffKey, ...request }) => attempt(() => service().updateHandoff(handoffKey, request)),
 )
