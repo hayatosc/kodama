@@ -262,6 +262,7 @@
     filesBefore = last.fileId
   }
   function requestWorkForFileWithFallback(file: WorkspaceFileView): void {
+    panel = 'work'
     startFiles = [file.fileId]
     startRequest = fileRequestSource(file, room.messages)
     if (!desktop.current) detailsOpen = true
@@ -1795,6 +1796,9 @@
                 {selectedFile}
                 {files}
                 bind:startFiles
+                oncancelrequest={() => {
+                  if (fileDetailOpen) panel = 'files'
+                }}
                 onselectfile={openFileFrom}
                 {workspaceId}
                 {room}
