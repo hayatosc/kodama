@@ -17,6 +17,7 @@ import {
   agentsLeftOut,
   confirmDirectedHandoff,
   withQuotedWords,
+  withWrittenRoom,
   confirmHandoff,
   handoffReceipts,
   proposeHandoff,
@@ -564,7 +565,10 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           ? { action, requestText, ...(summary !== undefined && { summary }) }
           : await withQuotedWords(
               callInput,
-              await resolveHandoffNames(db, input),
+              await resolveHandoffNames(
+                db,
+                await withWrittenRoom(db, input, operatorMessage.sourceInputContent),
+              ),
               operatorMessage.sourceInputContent,
             )
         const proposal = await proposeHandoff(

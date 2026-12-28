@@ -149,6 +149,26 @@ describe('workspace handoff tools', () => {
   })
 
   it.each([
+    ['ハンドオフ先を開いて', 'opened'],
+    ['「ハンドオフ先」のことで相談したい', 'proposed'],
+    ['どこかの部屋を開いて。ハンドオフ先でもいい', undefined],
+  ])(
+    'finds the room the operator wrote when the model leaves it out: %s',
+    async (content, state) => {
+      mockToolCall(content, {
+        name: 'propose_handoff',
+        arguments: { action: 'open', requestText: content },
+      })
+      const requestId = crypto.randomUUID()
+      await exports.default.sendMessage(main, { requestId, content })
+      await waitForAnswer(main, requestId)
+      const output = toolOutputsFor(content).at(-1) ?? ''
+      if (state === undefined) expect(output).toContain('handoff_destination_required')
+      else expect(v.parse(HandoffSchema, JSON.parse(output)).state).toBe(state)
+    },
+  )
+
+  it.each([
     (mark: string) => `ハンドオフ先に「甲${mark}」と送って、次に「乙」と送って`,
     (mark: string) => `ハンドオフ先に「甲${mark}」は送らないで`,
     (mark: string) => `ハンドオフ先に伝えて：甲${mark}。あと天気も調べて`,

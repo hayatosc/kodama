@@ -246,6 +246,27 @@ async function validateRecord(call: ManagementCall, record: HandoffRecord): Prom
 }
 
 /** Replaces the names a model gives for workspaces and members with their IDs. */
+/** A proposal that names no room goes to the one the operator's message starts with or quotes. */
+export async function withWrittenRoom(
+  db: ManagementDb,
+  input: HandoffProposalInput,
+  content: string,
+): Promise<HandoffProposalInput> {
+  if (input.newWorkspace || input.workspaceIds?.length || input.selectedWorkspaceId) return input
+  const text = content.trim()
+  const written = (await listWorkspaceDirectory(db, { status: 'active' })).filter(
+    ({ name, status }) =>
+      status === 'active' &&
+      (text.startsWith(name) || text.includes(`「${name}」`) || text.includes(`『${name}』`)),
+  )
+  const longest = written.filter(
+    ({ name }) => !written.some((other) => other.name !== name && other.name.includes(name)),
+  )
+  return longest.length === 0
+    ? input
+    : { ...input, workspaceIds: longest.map((room) => room.workspaceId) }
+}
+
 /** Posts the operator's own quoted words, whatever the model made of them. */
 export async function withQuotedWords(
   call: ManagementCall,
