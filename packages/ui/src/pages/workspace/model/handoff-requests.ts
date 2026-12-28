@@ -1,6 +1,23 @@
+import type { AgentLive } from './transcript.js'
 import type { HandoffView } from '@kodama/agents/protocol'
 
 const HANDOFF_REQUEST_BATCH_SIZE = 20
+
+const HANDOFF_WRITERS = new Set(['propose_handoff', 'confirm_handoff'])
+
+/** Changes when an agent's hand-over call starts and again when it can no longer change anything. */
+export function handoffRevision({
+  items,
+  tools,
+  running,
+}: Pick<AgentLive, 'items' | 'tools' | 'running'>): number {
+  return items.reduce((revision, item) => {
+    if (item.kind !== 'tool' || !HANDOFF_WRITERS.has(item.name)) return revision
+    const state = tools[item.toolCallId]?.state
+    const settled = !running || state === 'done' || state === 'error'
+    return revision + (settled ? 2 : 1)
+  }, 0)
+}
 
 export function handoffRequestBatches(requestIds: readonly string[]): string[][] {
   const unique = [...new Set(requestIds)]

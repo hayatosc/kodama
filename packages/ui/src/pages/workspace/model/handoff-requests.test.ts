@@ -6,8 +6,40 @@ import {
   groupHandoffQueries,
   handoffQueriesForRequests,
   handoffRequestBatches,
+  handoffRevision,
 } from './handoff-requests.js'
 import type { HandoffView } from '@kodama/agents/protocol'
+
+describe('handoffRevision', () => {
+  const call = (toolCallId: string, name: string) => ({
+    kind: 'tool' as const,
+    key: toolCallId,
+    entryId: 1,
+    timestamp: 1,
+    toolCallId,
+    name,
+    args: {},
+  })
+  const progress = (state: 'running' | 'done') => ({ state, result: '', durationMs: 0 })
+  const text = { kind: 'assistant' as const, key: 'a', entryId: 1, text: '返信' }
+
+  it('ignores rows that cannot change a card', () => {
+    const items = [text, call('search', 'web_search'), call('list', 'list_handoffs')]
+    expect(handoffRevision({ items, tools: {}, running: true })).toBe(0)
+    expect(handoffRevision({ items, tools: {}, running: false })).toBe(0)
+  })
+
+  it('changes when a hand-over call starts, ends or is stopped', () => {
+    const items = [call('one', 'propose_handoff')]
+    const started = handoffRevision({ items, tools: { one: progress('running') }, running: true })
+    const ended = handoffRevision({ items, tools: { one: progress('done') }, running: true })
+    const stopped = handoffRevision({ items, tools: { one: progress('running') }, running: false })
+    expect(started).toBeGreaterThan(0)
+    expect(ended).toBeGreaterThan(started)
+    expect(stopped).toBeGreaterThan(started)
+    expect(handoffRevision({ items, tools: { one: progress('done') }, running: false })).toBe(ended)
+  })
+})
 
 describe('handoff request batching', () => {
   it('keeps the 21st and 201st displayed requests in bounded batches', () => {

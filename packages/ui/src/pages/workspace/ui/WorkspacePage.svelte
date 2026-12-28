@@ -64,6 +64,7 @@
     canRetryRewrite,
     createHandoffGroups,
     handoffQueriesForRequests,
+    handoffRevision,
   } from '../model/handoff-requests.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate } from '../model/outbox.js'
@@ -500,13 +501,12 @@
   const handoffRequestIds = $derived(
     handoffRequestKey.length === 0 ? [] : handoffRequestKey.split('\u0000'),
   )
-  const handoffRevision = $derived(conversation.items.length * 1000 + (running ? 1 : 0))
   const handoffQueries = $derived(
     currentAgentId
       ? handoffQueriesForRequests(
           currentAgentId,
           handoffRequestIds,
-          handoffRevision,
+          handoffRevision(conversation),
           handoffsForRequests,
         )
       : [],
