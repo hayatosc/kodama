@@ -431,7 +431,6 @@
         startRequest = undefined
         onscheduled?.()
         if (page.url.searchParams.get('file') || selectedId !== undefined) openWork(undefined)
-        await schedulesQuery.refresh().catch(() => undefined)
         return
       }
       const created = await startWork({
