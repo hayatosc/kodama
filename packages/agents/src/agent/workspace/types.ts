@@ -166,6 +166,8 @@ export interface WorkspaceReplyRequest {
   workspaceName: string
   instructions: string
   actorKind: WorkspaceActorKind
+  /** What the owner wrote, without the labels that `messages` adds. */
+  ownerText?: string
   messages: WorkspaceReplyMessage[]
   /** URLs the owner wrote. A member may open these, but not one that only a peer wrote. */
   ownerUrls?: readonly string[]

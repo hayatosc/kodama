@@ -488,6 +488,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         workspaceName: state.name,
         instructions: state.instructions,
         actorKind: trigger.actorKind,
+        ...(trigger.actorKind === 'operator' ? { ownerText: trigger.content } : {}),
         messages: transcript,
         ownerUrls,
         ...(timezone === undefined ? {} : { timezone }),

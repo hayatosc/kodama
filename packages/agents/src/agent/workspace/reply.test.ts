@@ -911,7 +911,7 @@ describe('workspace short replies', () => {
     const asked = 'Remember, all of this!'
     const calls = [
       [],
-      [{ asked: 'Keep this too', fact: 'unasked' }],
+      [{ asked: 'Operator message (owner)', fact: 'unasked' }],
       ...[
         ['a', 'b', 'c'],
         ['d', 'e', 'f'],

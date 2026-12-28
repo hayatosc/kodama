@@ -452,13 +452,15 @@ function stringArgument(args: Record<string, unknown>, key: string): string {
   return value
 }
 
-const FactRequests = v.array(v.object({ asked: v.string(), fact: v.string() }))
+const FactRequests = v.array(
+  v.object({ asked: v.string(), fact: v.pipe(v.string(), v.maxLength(2_000)) }),
+)
 
 function askedFacts(args: Record<string, unknown>, request: WorkspaceReplyRequest): string[] {
   const parsed = v.safeParse(FactRequests, args.facts)
   if (!parsed.success) throw new TypeError('facts must be a list of { asked, fact }')
   const comparable = (text: string) => text.normalize('NFKC').replaceAll(/[^\p{L}\p{N}]+/gu, '')
-  const message = comparable(request.messages.find(({ trigger }) => trigger)?.content ?? '')
+  const message = comparable(request.ownerText ?? '')
   for (const { asked, fact } of parsed.output) {
     const words = comparable(asked)
     if (words === '' || !message.includes(words))
