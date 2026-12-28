@@ -8,7 +8,7 @@ import {
 } from '@kodama/agents/events'
 import * as v from 'valibot'
 import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
-import { MessageContent } from '#shared/config/message-limit.js'
+import { MessageContent, WORKSPACE_INSTRUCTIONS_MAX_LENGTH } from '#shared/config/message-limit.js'
 import { McpServerSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { attempt, rejectWith } from '#shared/server/attempt.server.js'
@@ -24,7 +24,7 @@ const AgentId = v.pipe(v.string(), v.uuid())
 const WorkspaceId = v.pipe(v.string(), v.uuid())
 const RequestId = v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.regex(/^[A-Za-z0-9_-]+$/))
 const WorkspaceName = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100))
-const WorkspaceInstructions = v.pipe(v.string(), v.maxLength(8_000))
+const WorkspaceInstructions = v.pipe(v.string(), v.maxLength(WORKSPACE_INSTRUCTIONS_MAX_LENGTH))
 const WorkspaceParticipation = v.picklist(['proactive', 'normal', 'quiet', 'mentioned'])
 const WorkspaceMemberIds = v.pipe(
   v.array(AgentId),

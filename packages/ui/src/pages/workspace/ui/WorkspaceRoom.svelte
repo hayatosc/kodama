@@ -20,7 +20,11 @@
   import { AgentAvatar, agentIdentity } from '#entities/agent/index.js'
   import { loadStreamdown, Message, UserText } from '#entities/message/index.js'
   import { formatFailureCause, formatFailureReason, reasonOf } from '#shared/api/failure.js'
-  import { MESSAGE_CONTENT_MAX_LENGTH, MessageContent } from '#shared/config/message-limit.js'
+  import {
+    MESSAGE_CONTENT_MAX_LENGTH,
+    MessageContent,
+    WORKSPACE_INSTRUCTIONS_MAX_LENGTH,
+  } from '#shared/config/message-limit.js'
   import { announce } from '#shared/lib/announce.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { createFollowLatest } from '#shared/lib/follow-latest.svelte.js'
@@ -28,6 +32,7 @@
   import { preview } from '#shared/lib/preview.js'
   import { isSendKey } from '#shared/lib/send-key.js'
   import { cn } from '#shared/lib/utils.js'
+  import { lengthIssue } from '#shared/lib/validation.js'
   import { Button, CopyButton } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
@@ -158,6 +163,7 @@
   let editBase = $state.raw({ name: '', instructions: '' })
   let editName = $state('')
   let editInstructions = $state('')
+  const editIssue = $derived(lengthIssue(editInstructions, WORKSPACE_INSTRUCTIONS_MAX_LENGTH))
   let saving = $state(false)
   let announcedSeq: number | undefined
 
@@ -659,7 +665,7 @@
 
   async function saveEdit(): Promise<void> {
     const id = workspaceId
-    if (workspace === undefined || saving) return
+    if (workspace === undefined || saving || editIssue !== undefined) return
     // Send only what was edited here, so an edit made elsewhere to the other field is kept.
     const change = {
       ...(editName.trim() === editBase.name ? {} : { name: editName }),
@@ -1393,13 +1399,19 @@
           <Field.Label>名前</Field.Label>
           <Input bind:value={editName} maxlength={100} required />
         </Field.Root>
-        <Field.Root>
+        <Field.Root invalid={editIssue !== undefined}>
           <Field.Label>指示（任意）</Field.Label>
-          <Textarea bind:value={editInstructions} rows={5} maxlength={8000} class="min-h-24" />
+          <Textarea bind:value={editInstructions} rows={5} class="min-h-24" />
+          <Field.Error message={editIssue} />
         </Field.Root>
         <Dialog.Footer>
           <Dialog.Close variant="secondary">キャンセル</Dialog.Close>
-          <Button type="submit" disabled={saving || editName.trim().length === 0}>保存</Button>
+          <Button
+            type="submit"
+            disabled={saving || editName.trim().length === 0 || editIssue !== undefined}
+          >
+            保存
+          </Button>
         </Dialog.Footer>
       </form>
     </Dialog.Content>

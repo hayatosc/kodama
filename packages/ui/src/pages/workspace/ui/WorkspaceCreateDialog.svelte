@@ -1,6 +1,8 @@
 <script lang="ts">
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { WORKSPACE_INSTRUCTIONS_MAX_LENGTH } from '#shared/config/message-limit.js'
+  import { lengthIssue } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -26,6 +28,7 @@
   const id = $props.id()
   let name = $state('')
   let instructions = $state('')
+  const instructionsIssue = $derived(lengthIssue(instructions, WORKSPACE_INSTRUCTIONS_MAX_LENGTH))
   let selected = $state<string[]>([])
   let saving = $state(false)
   let pendingCreate: { key: string; requestId: string } | undefined
@@ -39,6 +42,13 @@
     ),
   )
 
+  const blocked = $derived(
+    saving ||
+      name.trim().length === 0 ||
+      instructionsIssue !== undefined ||
+      activeSelected.length === 0,
+  )
+
   function toggle(agentId: string): void {
     selected = activeSelected.includes(agentId)
       ? activeSelected.filter((id) => id !== agentId)
@@ -46,7 +56,7 @@
   }
 
   async function submit(): Promise<void> {
-    if (saving || name.trim().length === 0 || activeSelected.length === 0) return
+    if (blocked) return
     saving = true
     const payload = {
       name: name.trim(),
@@ -102,16 +112,16 @@
           required
         />
       </Field.Root>
-      <Field.Root>
+      <Field.Root invalid={instructionsIssue !== undefined}>
         <Field.Label>指示（任意）</Field.Label>
         <Textarea
           bind:value={instructions}
           disabled={saving}
           rows={4}
-          maxlength={8000}
           placeholder="このワークスペースで守る指示"
           class="min-h-20"
         />
+        <Field.Error message={instructionsIssue} />
       </Field.Root>
       <fieldset class="flex flex-col gap-1.5" aria-describedby={`${id}-members`}>
         <legend class="text-sm font-semibold">メンバー</legend>
@@ -146,12 +156,7 @@
       </fieldset>
       <Dialog.Footer>
         <Dialog.Close variant="secondary" disabled={saving}>キャンセル</Dialog.Close>
-        <Button
-          type="submit"
-          disabled={saving || name.trim().length === 0 || activeSelected.length === 0}
-        >
-          作成
-        </Button>
+        <Button type="submit" disabled={blocked}>作成</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

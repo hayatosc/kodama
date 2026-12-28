@@ -5,8 +5,10 @@
   import { SvelteMap } from 'svelte/reactivity'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
+  import { WORKSPACE_INSTRUCTIONS_MAX_LENGTH } from '#shared/config/message-limit.js'
   import { decodeAgentId } from '#shared/lib/agent-id-url.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
+  import { lengthIssue } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
   import { ChoiceOption } from '#shared/ui/choice-option/index.js'
@@ -62,6 +64,7 @@
   let editingRevision = $state(0)
   let name = $state('')
   let instructions = $state('')
+  const instructionsIssue = $derived(lengthIssue(instructions, WORKSPACE_INSTRUCTIONS_MAX_LENGTH))
   let memberIds = $state<string[]>([])
   const selectedChoices = $state<Record<string, { revision: number; id: string }>>({})
   let busy = $state<string | undefined>()
@@ -372,9 +375,10 @@
                 <Field.Label>ワークスペース名</Field.Label>
                 <Input bind:value={name} />
               </Field.Root>
-              <Field.Root>
+              <Field.Root invalid={instructionsIssue !== undefined}>
                 <Field.Label>目的（任意）</Field.Label>
                 <Textarea bind:value={instructions} rows={2} />
+                <Field.Error message={instructionsIssue} />
               </Field.Root>
               <Field.Set class="gap-1">
                 <Field.Legend>メンバー</Field.Legend>
@@ -458,6 +462,7 @@
             disabled={
               busy === item.handoffKey ||
               draftIsStale(item) ||
+              (editingKey === item.handoffKey && instructionsIssue !== undefined) ||
               (item.newWorkspace === undefined &&
                 item.candidateWorkspaceIds.length > 1 &&
                 choiceFor(item) === undefined)

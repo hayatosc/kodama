@@ -17,7 +17,7 @@
   import { changedName } from '#features/manage-agent/model/name.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { reconciled } from '#shared/lib/reconciled.svelte.js'
-  import { issueOf } from '#shared/lib/validation.js'
+  import { issueOf, lengthIssue } from '#shared/lib/validation.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -124,8 +124,8 @@
     if (!parsed.success) return parsed.issues[0].message
     const prompt = parsed.output.systemPrompt
     if (typeof prompt !== 'string') return 'systemPrompt に指示文を入力してください。'
-    if (prompt.length > SYSTEM_PROMPT_MAX_LENGTH)
-      return `指示は${SYSTEM_PROMPT_MAX_LENGTH.toLocaleString('ja-JP')}文字以内にしてください。`
+    const tooLong = lengthIssue(prompt, SYSTEM_PROMPT_MAX_LENGTH)
+    if (tooLong) return `指示は${tooLong}`
     return undefined
   })
   const commentError = $derived(edit && issueOf(ConfigComment, edit.comment))
@@ -448,7 +448,6 @@
                 <Textarea
                   class="min-h-28 scrollbar-thin"
                   placeholder="役割や、回答するときに守ってほしいことを入力"
-                  maxlength={SYSTEM_PROMPT_MAX_LENGTH}
                   bind:value={() => settings?.systemPrompt ?? '', changePrompt}
                   readonly={draft.saving || draft.reloading}
                 />

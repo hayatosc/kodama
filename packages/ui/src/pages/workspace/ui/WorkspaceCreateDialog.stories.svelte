@@ -51,6 +51,13 @@
     await userEvent.type(dialog.getByLabelText('名前'), '研究メンバー')
     await expect(submit).toBeDisabled()
     await userEvent.click(dialog.getByRole('checkbox', { name: 'research' }))
+    const instructions = dialog.getByLabelText('指示（任意）')
+    await userEvent.click(instructions)
+    await userEvent.paste('あ'.repeat(8_001))
+    await expect(instructions).toHaveValue('あ'.repeat(8_001))
+    await expect(dialog.getByText('8,000文字以内にしてください（現在8,001文字）')).toBeVisible()
+    await expect(submit).toBeDisabled()
+    await userEvent.clear(instructions)
     await userEvent.click(submit)
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
     await expect(create.mock.calls[0]?.[0]).toMatchObject({
