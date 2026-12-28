@@ -4,13 +4,17 @@
   import {
     confirmHandoff,
     dismissHandoff,
+    handoffDestination,
     retryHandoff,
     updateHandoff,
+    workspace,
   } from '#testing/workspace-remote.js'
   import HandoffCards from './HandoffCards.svelte'
 
   const reload = fn(async () => {})
   let refreshed = $state(false)
+  let rosterChanged = $state(false)
+  let destinationChanged = $state(false)
 
   const { Story } = defineMeta({
     title: 'Kodama/HandoffCards',
@@ -71,6 +75,37 @@
       },
     },
   ]
+  const rooms = workspace().current.workspaces
+  const renamedRooms = rooms.map((room) => ({
+    ...room,
+    name: '調査の続き',
+    members: [
+      {
+        agentId,
+        displayName: 'メイン',
+        status: 'active' as const,
+        participation: 'normal' as const,
+      },
+    ],
+    revision: room.revision + 1,
+    updatedAt: room.updatedAt + 86_400_000,
+  }))
+  const choices = [
+    {
+      ...base,
+      state: 'proposed' as const,
+      candidateWorkspaceIds: [
+        ...rooms.map((room) => room.workspaceId),
+        '019abf00-0000-7000-8000-000000000030',
+      ],
+    },
+  ]
+  const reselected = choices.map((item) => ({
+    ...item,
+    selectedWorkspaceId: '019abf00-0000-7000-8000-000000000030',
+    requestText: '別の画面で投稿先を変更',
+    revision: 2,
+  }))
   const editedElsewhere = newProposal.map((item) => ({
     ...item,
     requestText: '別の画面で直した依頼',
@@ -94,15 +129,121 @@
   ]
 </script>
 
-<Story name="New workspace proposal">
+<Story asChild name="New workspace proposal">
   <div class="p-4">
     <HandoffCards {agentId} {requestId} {agents} workspaces={[]} items={newProposal} />
   </div>
 </Story>
 
-<Story name="Posted receipt">
+<Story
+  asChild
+  name="Open proposal follows live membership"
+  play={async ({ canvasElement }) => {
+    rosterChanged = false
+    const canvas = within(canvasElement)
+    const choice = await canvas.findByRole('radio', {
+      name: /研究メンバー.*根拠を添えて簡潔に返す。.*research/,
+    })
+    await userEvent.click(choice)
+    rosterChanged = true
+    await expect(
+      await canvas.findByRole('radio', { name: /調査の続き.*根拠を添えて簡潔に返す。.*メイン/ }),
+    ).toBeChecked()
+    await expect(canvas.queryByText(/research/)).toBeNull()
+    const [updated, other] = handoffDestination.mock.results.slice(-2)
+    if (updated?.type !== 'return' || other?.type !== 'return')
+      throw new Error('Expected room lookups')
+    await expect(updated.value.refresh).toHaveBeenCalledTimes(1)
+    await expect(other.value.refresh).not.toHaveBeenCalled()
+  }}
+>
+  <div class="p-4">
+    <HandoffCards
+      {agentId}
+      {requestId}
+      {agents}
+      workspaces={rosterChanged ? renamedRooms : rooms}
+      items={choices}
+    />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Newer proposal replaces a local choice"
+  play={async ({ canvasElement }) => {
+    destinationChanged = false
+    const canvas = within(canvasElement)
+    const first = await canvas.findByRole('radio', { name: /研究メンバー/ })
+    await userEvent.click(first)
+    await expect(first).toBeChecked()
+    destinationChanged = true
+    await expect(await canvas.findByText('別の画面で投稿先を変更')).toBeVisible()
+    await expect(first).not.toBeChecked()
+    await expect(canvas.getByRole('radio', { name: 'ワークスペース' })).toBeChecked()
+  }}
+>
+  <div class="p-4">
+    <HandoffCards
+      {agentId}
+      {requestId}
+      {agents}
+      workspaces={rooms}
+      items={destinationChanged ? reselected : choices}
+    />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Failed post keeps the request but hides the memo"
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByText(base.requestText)).toBeVisible()
+    await expect(canvas.queryByText(/比較の前提/)).toBeNull()
+    await expect(canvas.getByRole('button', { name: '再試行' })).toBeEnabled()
+  }}
+>
+  <div class="p-4">
+    <HandoffCards
+      {agentId}
+      {requestId}
+      {agents}
+      workspaces={[]}
+      items={[{ ...base, action: 'send', state: 'failed', summary: '比較の前提' }]}
+    />
+  </div>
+</Story>
+
+<Story asChild name="Posted receipt">
   <div class="p-4">
     <HandoffCards {agentId} {requestId} {agents} workspaces={[]} items={receipt} />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Posted without a recipient"
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('status')).toHaveTextContent(
+      '宛先を指定して返信してください',
+    )
+    await expect(canvas.getByRole('link', { name: '投稿を開く' })).toHaveAttribute(
+      'href',
+      receiptLink,
+    )
+    await expect(canvas.queryByRole('button', { name: '再試行' })).toBeNull()
+  }}
+>
+  <div class="p-4">
+    <HandoffCards
+      {agentId}
+      {requestId}
+      {agents}
+      workspaces={[]}
+      items={receipt.map((item) => ({ ...item, needsMemberSelection: true }))}
+    />
   </div>
 </Story>
 
@@ -119,7 +260,7 @@
     }))
     const canvas = within(canvasElement)
     await userEvent.click(canvas.getByRole('button', { name: 'ここに残る' }))
-    await expect(await canvas.findByText('ここに残りました')).toBeVisible()
+    await expect(await canvas.findByText('提案を閉じました')).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'ここに残る' })).toBeNull()
     await expect(canvas.queryByRole('button', { name: '開く' })).toBeNull()
   }}
@@ -202,17 +343,21 @@
       throw new Error('handoff_conflict')
     })
     const canvas = within(canvasElement)
-    await userEvent.click(canvas.getByRole('button', { name: '編集' }))
+    await userEvent.click(canvas.getByRole('button', { name: '部屋の設定を編集' }))
+    await expect(canvas.queryByRole('textbox', { name: '依頼内容' })).toBeNull()
     await userEvent.type(canvas.getByRole('textbox', { name: 'ワークスペース名' }), '（改）')
     await userEvent.click(canvas.getByRole('button', { name: '作成して開く' }))
     await expect(await canvas.findByText(/別の画面でこの提案が更新されました/)).toBeVisible()
     await expect(canvas.getByRole('button', { name: '作成して開く' })).toBeDisabled()
     await userEvent.click(canvas.getByRole('button', { name: '最新の内容を読み込む' }))
-    await expect(canvas.getByRole('textbox', { name: '依頼内容' })).toHaveValue(
-      '別の画面で直した依頼',
-    )
+    await expect(canvas.getByText('別の画面で直した依頼')).toBeVisible()
     await expect(canvas.getByRole('button', { name: '作成して開く' })).toBeEnabled()
     await expect(updateHandoff).toHaveBeenCalledTimes(1)
+    await expect(updateHandoff).toHaveBeenCalledWith({
+      handoffKey: base.handoffKey,
+      expectedRevision: 1,
+      newWorkspace: { ...newProposal[0]?.newWorkspace, name: '比較の次ステップ（改）' },
+    })
   }}
 >
   <div class="p-4">

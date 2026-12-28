@@ -133,6 +133,7 @@ import type {
 import { workspaceObjectName } from '../lib/workspace-object-name.ts'
 import { isWorkObjectName, workObjectAgentId } from '../lib/work-object-name.ts'
 import { openLocalDb } from './local-db/local.ts'
+import { resumeMemberWorkspaceExtraction } from './workspace/directory.ts'
 import { runWorkspaceReply } from './workspace/reply.ts'
 import { runWorkspaceRoute } from './workspace/route.ts'
 import type {
@@ -650,6 +651,9 @@ export class Agent extends DurableObject<AgentEnv> {
         )
       })
     }
+    if (purpose === 'workspace-extract' && this.#refusal() === undefined) {
+      await resumeMemberWorkspaceExtraction(this.env, this.#agentId())
+    }
     if (purpose === 'prune') await this.prune()
     if (
       purpose === 'chat-archive' &&
@@ -1140,7 +1144,13 @@ export class Agent extends DurableObject<AgentEnv> {
               },
             }
           : {
-              entry: { kind: 'kodama.operator-message', data: { requestId: message.requestId } },
+              entry: {
+                kind: 'kodama.operator-message',
+                data: {
+                  requestId: message.requestId,
+                  ...(message.handoffRewrite && { handoffRewrite: message.handoffRewrite }),
+                },
+              },
             }),
       },
       origin ? 'agent' : 'user',
@@ -1350,6 +1360,10 @@ export class Agent extends DurableObject<AgentEnv> {
 
   async subscribe(): Promise<ReadableStream<Uint8Array>> {
     return subscribeEvents(await this.#harness)
+  }
+
+  deferWorkspaceExtraction(): Promise<void> {
+    return setAlarmNoLaterThan(this.ctx.storage, 'workspace-extract', Date.now() + 60_000)
   }
 
   async applyConfig(pushed: PushedConfig): Promise<ApplyResult> {

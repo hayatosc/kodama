@@ -441,6 +441,12 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           throw new Error('handoff_forbidden')
         const last = inputs[inputs.length - 1]
         if (last === undefined) throw new Error('handoff_forbidden')
+        const rewrites = inputs.flatMap((input) => input?.handoffRewrite ?? [])
+        if (
+          rewrites.length &&
+          (call.tool === 'confirm_handoff' || rewrites.length !== 1 || !last.handoffRewrite)
+        )
+          throw new Error('handoff_confirmation_required')
         const sourceRequestId = last.requestId ?? provenance.submissionIds.join(',')
         const fingerprint = [
           active.generation,
@@ -457,6 +463,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
             mainAgentId: active.agentId,
             mainGeneration: active.generation,
             sourceInputContent: last.content,
+            ...(last.handoffRewrite && { rewrite: last.handoffRewrite }),
           },
         }
       }
@@ -478,6 +485,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
                 sourceSubmissionIds: initial.authority.sourceSubmissionIds,
                 mainAgentId: initial.authority.mainAgentId,
                 mainGeneration: initial.authority.mainGeneration,
+                ...(initial.authority.rewrite && { rewrite: initial.authority.rewrite }),
               },
               parseInput(HandoffProposalInputSchema, call.input),
             )
