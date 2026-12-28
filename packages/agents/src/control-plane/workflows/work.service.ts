@@ -47,11 +47,24 @@ function sameWorkPayload(
   )
 }
 
-function startExisting(call: ManagementCall, assigneeAgentId: string, workId: string) {
-  return call.env.AGENTS.getByName(workObjectName(assigneeAgentId, workId)).startWork(workId)
+function startExisting(
+  call: ManagementCall,
+  assigneeAgentId: string,
+  workId: string,
+  deferPendingConfig: boolean,
+) {
+  return call.env.AGENTS.getByName(workObjectName(assigneeAgentId, workId)).startWork(
+    workId,
+    deferPendingConfig,
+  )
 }
 
-export async function startWork(call: ManagementCall, input: WorkStartRequest): Promise<WorkView> {
+export async function startWork(
+  call: ManagementCall,
+  input: WorkStartRequest,
+  schedule?: { memberGeneration: number; assertDue: () => void },
+): Promise<WorkView> {
+  const deferPendingConfig = schedule !== undefined
   const allowedTools =
     input.allowedTools === undefined ? undefined : [...new Set(input.allowedTools)].sort()
   if (allowedTools?.some((tool) => !WORK_ALLOWED_TOOLS.has(tool))) {
@@ -82,14 +95,25 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
     throw new TypeError('work_source_not_operator')
   }
   const memberGeneration = source.memberGenerations[input.assigneeAgentId] ?? 1
-  const existing = await getWorkByRequest(call.db, input.workspaceId, input.requestId)
-  if (existing !== undefined) {
-    if (!sameWorkPayload(existing, input, source.message.content, memberGeneration)) {
+  if (schedule !== undefined && memberGeneration !== schedule.memberGeneration) {
+    throw new TypeError('work_generation_changed')
+  }
+  const recover = (record: WorkRecord) => {
+    if (!sameWorkPayload(record, input, source.message.content, memberGeneration)) {
       throw new Error('work_conflict')
     }
-    if (existing.status === 'failed') return existing
-    return startExisting(call, input.assigneeAgentId, existing.workId)
+    if (record.status === 'failed') return record
+    if (schedule !== undefined) {
+      const needsStart =
+        record.status === 'queued' ||
+        (record.status === 'running' && record.submissionId === undefined)
+      if (!needsStart) return record
+      schedule.assertDue()
+    }
+    return startExisting(call, input.assigneeAgentId, record.workId, deferPendingConfig)
   }
+  const existing = await getWorkByRequest(call.db, input.workspaceId, input.requestId)
+  if (existing !== undefined) return recover(existing)
   if (inputIds.length > 0) {
     try {
       await call.env.AGENTS.getByName(
@@ -102,6 +126,7 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
       throw error
     }
   }
+  schedule?.assertDue()
   const workId = uuidv7(call.now)
   const created = await insertWork(call.db, {
     workId,
@@ -128,14 +153,10 @@ export async function startWork(call: ManagementCall, input: WorkStartRequest): 
       throw new TypeError('work_assignee_unavailable')
     }
     const raced = await getWorkByRequest(call.db, input.workspaceId, input.requestId)
-    if (!sameWorkPayload(raced, input, source.message.content, memberGeneration)) {
-      throw new Error('work_conflict')
-    }
     if (raced === undefined) throw new Error('work_conflict')
-    if (raced.status === 'failed') return raced
-    return startExisting(call, input.assigneeAgentId, raced.workId)
+    return recover(raced)
   }
-  return startExisting(call, input.assigneeAgentId, workId)
+  return startExisting(call, input.assigneeAgentId, workId, deferPendingConfig)
 }
 
 export async function readWork(
