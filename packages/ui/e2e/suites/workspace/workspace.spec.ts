@@ -1365,7 +1365,16 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByText(/create_artifact/)).toHaveCount(0)
     await expect(page.getByText('理由: 実行前に確認が必要です')).toBeVisible()
     await page.screenshot({ path: shot('work-approval-desktop.png') })
-    await page.getByRole('button', { name: '承認する' }).click()
+    const note = page.getByRole('textbox', { name: '承認の補足' })
+    const approve = page.getByRole('button', { name: '承認する' })
+    const deny = page.getByRole('button', { name: '拒否する' })
+    await note.fill('あ'.repeat(1_001))
+    await expect(note).toHaveAccessibleDescription('補足は1,000文字以内で入力してください。')
+    await expect(approve).toBeDisabled()
+    await expect(deny).toBeDisabled()
+    await note.fill(` ${'あ'.repeat(1_000)} `)
+    await expect(deny).toBeEnabled()
+    await approve.click()
     await expect(
       page
         .getByRole('heading', { name: '成果物を残す方針を確認する', level: 2 })
