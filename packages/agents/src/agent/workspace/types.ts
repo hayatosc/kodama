@@ -123,6 +123,7 @@ export interface SendWorkspaceMessageInput {
   requestId: string
   content: string
   context?: string
+  previousContext?: string
   mentions?: string[]
   everyone?: boolean
   replyToMessageId?: string

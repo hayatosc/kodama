@@ -45,7 +45,7 @@
     const create = mocked(createWorkspace)
     create.mockClear()
     const dialog = within(
-      await within(document.body).findByRole('dialog', { name: 'Workspace を作成' }),
+      await within(document.body).findByRole('dialog', { name: 'ワークスペースを作成' }),
     )
     const submit = dialog.getByRole('button', { name: '作成' })
     await userEvent.type(dialog.getByLabelText('名前'), '研究メンバー')

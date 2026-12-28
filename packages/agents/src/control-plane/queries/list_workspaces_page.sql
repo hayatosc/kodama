@@ -1,8 +1,5 @@
 WITH input AS (
   SELECT
-    :status::nullable(text) AS status,
-    :query::nullable(text) AS query,
-    :waiting::integer AS waiting,
     :cursorUpdatedAt::nullable(integer) AS cursorUpdatedAt,
     :cursorWorkspaceId::nullable(text) AS cursorWorkspaceId
 )
@@ -25,9 +22,6 @@ SELECT
 FROM workspaces w
 CROSS JOIN input
 WHERE w.status != 'creating'
-  AND (input.status IS NULL OR w.status = input.status)
-  AND (input.waiting = 0 OR (w.status = 'active' AND (w.active_turn_count > 0 OR w.last_message_seq > w.read_position)))
-  AND (input.query IS NULL OR instr(lower(w.name), lower(input.query)) > 0 OR instr(lower(w.instructions), lower(input.query)) > 0 OR w.instructions = '')
   AND (
     input.cursorUpdatedAt IS NULL
     OR w.updated_at < input.cursorUpdatedAt

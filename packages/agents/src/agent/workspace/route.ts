@@ -4,6 +4,7 @@ import { createAgentModels } from '../../control-plane/models.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
 import { openaiBaseUrl, type AgentEnv } from '../../env.ts'
 import { errorText } from '../../lib/errors.ts'
+import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import type { LocalDb } from '../local-db/local.ts'
 import { appliedSettings, toolSettings } from '../runtime/config-apply.ts'
 import { assertAllowed, guardedModels } from '../runtime/restrictions.ts'
@@ -12,6 +13,7 @@ import { usageModels } from '../runtime/usage.ts'
 import type { WorkspaceRouteRequest, WorkspaceRouteResponse } from './types.ts'
 
 const ROUTE_TIMEOUT_MS = 2_000
+const ROUTE_MESSAGE_LIMIT = 4_000
 
 export interface WorkspaceRouteDeps {
   env: AgentEnv
@@ -50,6 +52,19 @@ function routeModels(deps: WorkspaceRouteDeps, local: LocalDb, agentId: string):
   )
 }
 
+function selectorMessage(content: string): string {
+  if (content.length <= ROUTE_MESSAGE_LIMIT) return content
+  const gap = '\n[…omitted…]\n'
+  const available = ROUTE_MESSAGE_LIMIT - gap.length
+  const head = Math.floor(available / 2)
+  const tail = available - head
+  return (
+    sliceCodePoints(content, 0, head) +
+    gap +
+    sliceCodePoints(content, content.length - tail, content.length)
+  )
+}
+
 function selectorPrompt(): string {
   return [
     'You are a routing selector for a group Workspace conversation.',
@@ -84,7 +99,7 @@ export async function runWorkspaceRoute(
   const input = JSON.stringify({
     workspaceName: request.workspaceName,
     instructions: request.instructions,
-    latestMessage: request.content.slice(0, 4000),
+    latestMessage: selectorMessage(request.content),
     recentMessages: request.recentMessages,
     candidates: request.members,
   })
