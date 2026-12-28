@@ -31,6 +31,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Popover from '#shared/ui/popover/index.js'
   import * as Select from '#shared/ui/select/index.js'
+  import * as Tabs from '#shared/ui/tabs/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -60,6 +61,7 @@
   import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
   import { fileRequestSource } from '../model/work-request.js'
   import FilePanel from './FilePanel.svelte'
+  import WorkDecision from './WorkDecision.svelte'
   import WorkFileLinks from './WorkFileLinks.svelte'
   import WorkPanel from './WorkPanel.svelte'
   import WorkspaceMembers from './WorkspaceMembers.svelte'
@@ -131,6 +133,16 @@
       ? undefined
       : (selectedFileQuery?.current ?? files.find((file) => file.fileId === selectedFileId)),
   )
+  let panel = $state('members')
+  const waiting = $derived(
+    works.filter((work) => work.status === 'waiting_input' || work.status === 'waiting_approval'),
+  )
+  function changePanel(next: string): void {
+    panel = next
+    if ((workDetailOpen && next !== 'work') || (fileDetailOpen && next !== 'files')) {
+      void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), { reset: false })
+    }
+  }
   watch(
     () => ({ epoch: room.workEpoch, workspaceId: room.workspace?.workspaceId }),
     (next) => {
@@ -154,17 +166,21 @@
     () => page.url.searchParams.get('work'),
     (workId) => {
       if (workId !== null && workId !== '') {
-        if (!desktop.current) queueMicrotask(() => (detailsOpen = true))
-        return
+        queueMicrotask(() => {
+          panel = 'work'
+          if (!desktop.current) detailsOpen = true
+        })
       }
-      queueMicrotask(() => (detailsOpen = false))
     },
   )
   watch(
     () => page.url.searchParams.get('file'),
     (fileId) => {
-      if (fileId !== null && fileId !== '' && !desktop.current) {
-        queueMicrotask(() => (detailsOpen = true))
+      if (fileId !== null && fileId !== '') {
+        queueMicrotask(() => {
+          panel = 'files'
+          if (!desktop.current) detailsOpen = true
+        })
       }
     },
   )
@@ -202,7 +218,7 @@
   function setDetailsOpen(next: boolean): void {
     const wasOpen = detailsOpen
     detailsOpen = next
-    if (!next && wasOpen && !desktop.current && (page.url.searchParams.get('work') ?? '') !== '') {
+    if (!next && wasOpen && !desktop.current && (workDetailOpen || fileDetailOpen)) {
       void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
         reset: false,
       })
@@ -232,6 +248,7 @@
   }
   function requestWorkFrom(messageId: string): void {
     startFiles = []
+    changePanel('work')
     startRequest = messageId
     if (!desktop.current) detailsOpen = true
   }
@@ -245,6 +262,7 @@
     filesBefore = last.fileId
   }
   function requestWorkForFileWithFallback(file: WorkspaceFileView): void {
+    changePanel('work')
     startFiles = [file.fileId]
     startRequest = fileRequestSource(file, room.messages)
     if (!desktop.current) detailsOpen = true
@@ -1542,6 +1560,17 @@
                 {/each}
               </ol>
             {/if}
+            {#each waiting as work (work.workId)}
+              <WorkDecision
+                {work}
+                author={
+                  agents.find((agent) => agent.agentId === work.assigneeAgentId)?.displayName ??
+                  '担当者'
+                }
+                refresh={() => worksQuery.refresh()}
+                open={() => openWorkDetail(work.workId)}
+              />
+            {/each}
           </div>
         </div>
         {#if !followingLatest}
@@ -1551,7 +1580,7 @@
             class="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm"
             onclick={jumpToLatest}
           >
-            最新へ
+            {waiting.length > 0 ? `確認待ち ${waiting.length}件を見る` : '最新へ'}
           </Button>
         {/if}
       </div>
@@ -1738,9 +1767,9 @@
             onadd={(id) => void addMember(id)}
             onremove={removeMember}
             onparticipation={saveParticipation}
-            showMembers={!workDetailOpen && !fileDetailOpen}
+            bind:tab={() => panel, changePanel}
           >
-            {#if !workDetailOpen || selectedFileId !== undefined}
+            <Tabs.Content value="files">
               <FilePanel
                 {workspaceId}
                 {files}
@@ -1761,22 +1790,24 @@
                   })
                 }
               />
-            {/if}
-            <WorkPanel
-              {selectedFile}
-              {files}
-              bind:startFiles
-              onselectfile={openFileFrom}
-              {workspaceId}
-              {room}
-              {agents}
-              {works}
-              onworksrefresh={() => worksQuery.refresh()}
-              ondetailback={() => {
-                if (!desktop.current) detailsOpen = false
-              }}
-              bind:startRequest
-            />
+            </Tabs.Content>
+            <Tabs.Content value="work">
+              <WorkPanel
+                {selectedFile}
+                {files}
+                bind:startFiles
+                onselectfile={openFileFrom}
+                {workspaceId}
+                {room}
+                {agents}
+                {works}
+                onworksrefresh={() => worksQuery.refresh()}
+                ondetailback={() => {
+                  if (!desktop.current) detailsOpen = false
+                }}
+                bind:startRequest
+              />
+            </Tabs.Content>
           </WorkspaceMembers>
           {@render memoryDialog()}
           {@render editDialog()}
