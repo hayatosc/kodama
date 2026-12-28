@@ -238,16 +238,36 @@ interface WorkspaceSubscriber {
   controller: ReadableStreamDefaultController<Uint8Array>
 }
 
-function pendingOccurrenceDue(db: LocalDb, row: ScheduleRow): number | undefined {
+function pendingOccurrence(db: LocalDb, row: ScheduleRow) {
   if (row.nextDue === undefined) return undefined
   const occurrence = getScheduleOccurrenceByDue(db, row.scheduleId, row.nextDue)
   if (
     occurrence?.state === 'queued' ||
     (occurrence?.state === 'started' && occurrence.requestId !== row.latestRequestId)
   ) {
-    return row.nextDue
+    return occurrence
   }
   return undefined
+}
+
+function stopSchedule(
+  db: LocalDb,
+  row: ScheduleRow,
+  state: 'suspended' | 'cancelled',
+  updatedAt: number,
+): void {
+  const pending = pendingOccurrence(db, row)
+  const started = pending?.state === 'started' ? pending : undefined
+  const executions = row.executions + (started === undefined ? 0 : 1)
+  updateWorkSchedule(db, row.workspaceId, row.scheduleId, {
+    state: state === 'suspended' && executions >= row.maxExecutions ? 'exhausted' : state,
+    executions,
+    ...(started === undefined
+      ? {}
+      : { latestRequestId: started.requestId, latestWorkId: started.workId }),
+    nextDue: null,
+    updatedAt,
+  })
 }
 
 function workspaceFileView(row: WorkspaceFileRecord): WorkspaceFileView {
@@ -1209,11 +1229,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         },
         now,
       )
-      updateWorkSchedule(db, state.workspaceId, scheduleId, {
-        state: 'cancelled',
-        nextDue: null,
-        updatedAt: now,
-      })
+      stopSchedule(db, row, 'cancelled', now)
     } else if (request.action === 'pause') {
       if (row.state !== 'active' && row.state !== 'paused') {
         throw new TypeError('work_schedule_unavailable')
@@ -1230,7 +1246,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       )
       updateWorkSchedule(db, state.workspaceId, scheduleId, {
         state: 'paused',
-        nextDue: pendingOccurrenceDue(db, row) ?? null,
+        nextDue: pendingOccurrence(db, row)?.dueAt ?? null,
         updatedAt: now,
       })
     } else {
@@ -1255,7 +1271,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         },
         row.startAt - 1,
       )
-      const next = pendingOccurrenceDue(db, row) ?? nextAfter(spec, now)
+      const next = pendingOccurrence(db, row)?.dueAt ?? nextAfter(spec, Date.now())
       if (next === undefined) throw new TypeError('work_schedule_exhausted')
       const fresh = getWorkSchedule(db, state.workspaceId, scheduleId)
       if (fresh === undefined) throw new TypeError('work_schedule_unavailable')
@@ -1294,11 +1310,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         state.memberIds.includes(row.assigneeAgentId) &&
         (state.memberGenerations[row.assigneeAgentId] ?? 1) === row.memberGeneration
       if (eligible) continue
-      updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
-        state: 'suspended',
-        nextDue: null,
-        updatedAt: now,
-      })
+      stopSchedule(db, row, 'suspended', now)
       this.#publishSchedule(state.workspaceId, row.scheduleId)
     }
   }
@@ -1323,11 +1335,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       ) {
         return
       }
-      updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
-        state: 'suspended',
-        nextDue: null,
-        updatedAt: Date.now(),
-      })
+      stopSchedule(db, current, 'suspended', Date.now())
       this.#publishSchedule(state.workspaceId, row.scheduleId)
     }
     if (state.status !== 'active') {
