@@ -37,6 +37,8 @@ import { cancellationReplay } from './local-db/scheduled-tasks.repository.ts'
 import { scheduledCreationReplay } from './scheduling/scheduling.service.ts'
 import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
+import type { UndoableChange } from './fleet.service.ts'
+import { quotedAdditions } from './quoted-request.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../lib/workspace-discovery-tools.ts'
 import { HANDOFF_TOOLS } from '../lib/handoff-tools.ts'
@@ -68,7 +70,7 @@ export interface PermissionDeps {
         binding: string
         committed?: boolean
         elevation?: boolean
-        undoable?: { stated: readonly string[]; within?: number }
+        undoable?: UndoableChange
         targetId?: string
       }
     | undefined
@@ -171,6 +173,15 @@ export function classifyToolRisk(
     return isReadOnlyMcp === true ? 'low' : 'high'
   }
   return 'high'
+}
+
+function operatorWrote(change: UndoableChange, asked: readonly string[]): boolean {
+  if ('stated' in change)
+    return change.stated.every((value) => asked.some((text) => text.includes(value)))
+  const [message, ...others] = asked
+  if (message === undefined || others.length > 0) return false
+  const quoted = quotedAdditions(message)?.get(change.addedTo)
+  return quoted !== undefined && change.lines.every((line) => quoted.includes(line))
 }
 
 function needsApproval(
@@ -441,18 +452,13 @@ export function wrapToolWithPermissions(
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const owner =
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
-      const asked =
-        provenance?.entries.map((entry) =>
-          (operatorInput(entry)?.content ?? '').replaceAll('。」', '」'),
-        ) ?? []
-      const { stated, within = Infinity } = check?.undoable ?? {}
+      const asked = provenance?.entries.map((entry) => operatorInput(entry)?.content ?? '') ?? []
       if (
-        check &&
+        check?.undoable &&
         owner &&
         !peerFleet &&
         policy !== 'ask' &&
-        asked.every((text) => text.length <= within) &&
-        stated?.every((value) => asked.some((text) => text.includes(value)))
+        operatorWrote(check.undoable, asked)
       ) {
         approvedBindings.set(api, check.binding)
         undoable = true

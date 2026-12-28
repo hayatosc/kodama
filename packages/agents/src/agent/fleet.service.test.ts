@@ -272,6 +272,16 @@ describe('fleet tools', () => {
       (name: string) => `${name}に「出典を必ず付けるのはやめる」と加えて`,
       '',
     ],
+    [
+      'after asking when the quote is inside one that forbids it',
+      (name: string) => `${name}に「「${quoted}」は書かない」と加えて`,
+      '',
+    ],
+    [
+      'after asking when the words are for another agent',
+      (name: string) => `企画には「${quoted}」、${name}には「短く書く」と加えて`,
+      '',
+    ],
     ['after asking when it is not quoted', (name: string) => `${name}に、${quoted}と加えて`, ''],
     ['after asking when no agent is named', () => `「${quoted}」と加えて`, ''],
     [

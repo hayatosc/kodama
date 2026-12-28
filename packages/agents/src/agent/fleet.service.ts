@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { withoutFullStop } from './quoted-request.ts'
 import { auditByOpId } from '../control-plane/audit.service.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
@@ -255,13 +256,9 @@ function buildUpdatedSettings(
   return { next, changedFields }
 }
 
-// A pasted document may hold quoted sentences too; the operator's own request is short.
-const QUOTED_REQUEST_CHARACTERS = 500
-
-interface UndoableChange {
-  stated: readonly string[]
-  within?: number
-}
+export type UndoableChange =
+  | { stated: readonly string[] }
+  | { addedTo: string; lines: readonly string[] }
 
 function undoableUpdate(
   input: UpdateAgentConfigInput,
@@ -277,13 +274,10 @@ function undoableUpdate(
   if (!systemPrompt?.startsWith(kept)) return undefined
   const added = systemPrompt.slice(kept.length)
   if (kept && !added.startsWith('\n')) return undefined
-  const lines = added.split('\n').flatMap((line) => line.replace(/^\s*[-・]\s*/u, '').trim() || [])
-  return lines.length > 0
-    ? {
-        stated: [name, ...lines.map((line) => `「${line.replace(/。$/u, '')}」`)],
-        within: QUOTED_REQUEST_CHARACTERS,
-      }
-    : undefined
+  const lines = added
+    .split('\n')
+    .flatMap((line) => withoutFullStop(line.replace(/^\s*[-・]\s*/u, '')) || [])
+  return lines.length > 0 ? { addedTo: name, lines } : undefined
 }
 
 function onlyPausesOrResumes(input: v.InferOutput<typeof ManageScheduleToolSchema>): boolean {
