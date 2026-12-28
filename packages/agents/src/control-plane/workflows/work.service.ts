@@ -98,15 +98,22 @@ export async function startWork(
   if (schedule !== undefined && memberGeneration !== schedule.memberGeneration) {
     throw new TypeError('work_generation_changed')
   }
-  const existing = await getWorkByRequest(call.db, input.workspaceId, input.requestId)
-  if (existing !== undefined) {
-    if (!sameWorkPayload(existing, input, source.message.content, memberGeneration)) {
+  const recover = (record: WorkRecord) => {
+    if (!sameWorkPayload(record, input, source.message.content, memberGeneration)) {
       throw new Error('work_conflict')
     }
-    if (existing.status === 'failed') return existing
-    schedule?.assertDue()
-    return startExisting(call, input.assigneeAgentId, existing.workId, deferPendingConfig)
+    if (record.status === 'failed') return record
+    if (schedule !== undefined) {
+      const needsStart =
+        record.status === 'queued' ||
+        (record.status === 'running' && record.submissionId === undefined)
+      if (!needsStart) return record
+      schedule.assertDue()
+    }
+    return startExisting(call, input.assigneeAgentId, record.workId, deferPendingConfig)
   }
+  const existing = await getWorkByRequest(call.db, input.workspaceId, input.requestId)
+  if (existing !== undefined) return recover(existing)
   if (inputIds.length > 0) {
     try {
       await call.env.AGENTS.getByName(
@@ -146,13 +153,8 @@ export async function startWork(
       throw new TypeError('work_assignee_unavailable')
     }
     const raced = await getWorkByRequest(call.db, input.workspaceId, input.requestId)
-    if (!sameWorkPayload(raced, input, source.message.content, memberGeneration)) {
-      throw new Error('work_conflict')
-    }
     if (raced === undefined) throw new Error('work_conflict')
-    if (raced.status === 'failed') return raced
-    schedule?.assertDue()
-    return startExisting(call, input.assigneeAgentId, raced.workId, deferPendingConfig)
+    return recover(raced)
   }
   return startExisting(call, input.assigneeAgentId, workId, deferPendingConfig)
 }
