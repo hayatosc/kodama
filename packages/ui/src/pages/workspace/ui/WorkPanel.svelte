@@ -70,6 +70,7 @@
     layout,
     ondetailback,
     oncancelrequest,
+    onscheduled,
     startRequest = $bindable(),
     files = [],
     startFiles = $bindable([]),
@@ -86,6 +87,7 @@
     layout?: Snippet<[Snippet, boolean]>
     ondetailback?: () => void
     oncancelrequest: () => void
+    onscheduled?: () => void
     startRequest?: string | undefined
     files?: readonly WorkspaceFileView[]
     startFiles?: string[]
@@ -425,6 +427,7 @@
         startOpen = false
         startFiles = []
         startRequest = undefined
+        onscheduled?.()
         if (selectedFile !== undefined || selectedId !== undefined) openWork(undefined)
         await schedulesQuery.refresh().catch(() => undefined)
         return

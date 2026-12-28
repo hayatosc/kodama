@@ -1758,6 +1758,10 @@
       {selectedFile}
       {files}
       bind:startFiles
+      onscheduled={() => {
+        panel = 'work'
+        detailsOpen = !desktop.current
+      }}
       oncancelrequest={() => {
         if (fileDetailOpen) panel = 'files'
       }}
