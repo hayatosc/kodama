@@ -18,11 +18,12 @@
   import { isHttpError } from '@sveltejs/kit'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
-  import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
+  import { MediaQuery, SvelteMap, SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity } from '#entities/agent/index.js'
   import { loadStreamdown, Message } from '#entities/message/index.js'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
+  import { held } from '#shared/lib/held.svelte.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -64,6 +65,7 @@
   import WorkDecision from './WorkDecision.svelte'
   import WorkFileLinks from './WorkFileLinks.svelte'
   import WorkPanel from './WorkPanel.svelte'
+  import WorkspaceFilePreview from './WorkspaceFilePreview.svelte'
   import WorkspaceMembers from './WorkspaceMembers.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
@@ -109,7 +111,13 @@
     ),
   )
   const workDetailOpen = $derived((page.url.searchParams.get('work') ?? '') !== '')
-  const fileDetailOpen = $derived((page.url.searchParams.get('file') ?? '') !== '')
+  const openFileId = $derived(page.url.searchParams.get('file') || undefined)
+  const fileDetailOpen = $derived(openFileId !== undefined)
+  const narrowViewer = new MediaQuery('(width < 56rem)', false)
+  let expandedFile = $state(false)
+  const fileOnly = $derived(fileDetailOpen && (narrowViewer.current || expandedFile))
+  const retainedFile = held<string | undefined>(() => openFileId, undefined)
+  let fileOrigin: HTMLElement | undefined
   const works = $derived(worksQuery.current ?? [])
   const filesPage = $derived(filesQuery.current ?? [])
   const files = $derived(
@@ -122,18 +130,14 @@
   )
   let startRequest = $state<string | undefined>()
   let startFiles = $state<string[]>([])
-  const selectedFileId = $derived(
-    fileDetailOpen ? (page.url.searchParams.get('file') ?? undefined) : undefined,
-  )
+  const selectedFileId = $derived(retainedFile.current)
   const selectedFileQuery = $derived(
     selectedFileId === undefined
       ? undefined
       : workspaceFile({ workspaceId, fileId: selectedFileId }),
   )
   const selectedFile = $derived(
-    selectedFileQuery?.error !== undefined
-      ? undefined
-      : (selectedFileQuery?.current ?? files.find((file) => file.fileId === selectedFileId)),
+    selectedFileQuery?.error === undefined ? selectedFileQuery?.current : undefined,
   )
   let panel = $state('members')
   const waiting = $derived(
@@ -141,7 +145,7 @@
   )
   function changePanel(next: string): void {
     panel = next
-    if ((workDetailOpen && next !== 'work') || (fileDetailOpen && next !== 'files')) {
+    if (!fileDetailOpen && workDetailOpen && next !== 'work') {
       void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), { reset: false })
     }
   }
@@ -176,51 +180,44 @@
     },
   )
   watch(
-    () => ({ fileId: page.url.searchParams.get('file'), wide: desktop.current }),
-    ({ fileId, wide }) => {
-      if (fileId !== null && fileId !== '') {
-        queueMicrotask(() => {
-          panel = 'files'
-          detailsOpen = !wide
+    () => openFileId,
+    (id) => {
+      if (id === undefined && fileOrigin) {
+        const origin = fileOrigin
+        fileOrigin = undefined
+        void tick().then(() => {
+          if (!disposed && !fileDetailOpen)
+            (origin.isConnected ? origin : composerBox)?.focus({ preventScroll: true })
         })
       }
     },
   )
   function openFileFrom(file: WorkspaceFileView): void {
+    if (!fileDetailOpen && document.activeElement instanceof HTMLElement)
+      fileOrigin = document.activeElement
+    expandedFile = false
+    detailsOpen = false
+    const params = new SvelteURLSearchParams(page.url.search)
+    params.set('file', file.fileId)
     void goto(
-      resolve(`/(workspace)/workspaces/[workspaceId]?file=${encodeURIComponent(file.fileId)}`, {
-        workspaceId,
-      }),
-      { reset: false },
+      resolve(`/(workspace)/workspaces/[workspaceId]?${params.toString()}`, { workspaceId }),
+      { reset: false, replaceState: fileDetailOpen },
     )
   }
-  function closeFile(file: WorkspaceFileView): void {
-    if (!desktop.current) detailsOpen = false
-    const reportMessageId =
-      file.sourceKind === 'work'
-        ? (room.messages.find((message) => message.workId === file.sourceWorkId)?.messageId ??
-          works.find((work) => work.workId === file.sourceWorkId)?.reportMessageId)
-        : undefined
-    const targetMessageId = reportMessageId ?? file.sourceMessageId
-    if (targetMessageId !== undefined) {
-      void goto(
-        resolve(
-          `/(workspace)/workspaces/[workspaceId]?message=${encodeURIComponent(targetMessageId)}`,
-          { workspaceId },
-        ),
-        { reset: false },
-      )
-    } else if (fileDetailOpen) {
-      void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), { reset: false })
-    }
-  }
-  function requestWorkForFile(file: WorkspaceFileView): void {
-    requestWorkForFileWithFallback(file)
+  function closeFile(): void {
+    const params = new SvelteURLSearchParams(page.url.search)
+    params.delete('file')
+    void goto(
+      params.size === 0
+        ? resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId })
+        : resolve(`/(workspace)/workspaces/[workspaceId]?${params.toString()}`, { workspaceId }),
+      { reset: false, replaceState: true },
+    )
   }
   function setDetailsOpen(next: boolean): void {
     const wasOpen = detailsOpen
     detailsOpen = next
-    if (!next && wasOpen && !desktop.current && (workDetailOpen || fileDetailOpen)) {
+    if (!next && wasOpen && !desktop.current && workDetailOpen && !fileDetailOpen) {
       void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
         reset: false,
       })
@@ -263,11 +260,9 @@
     ]
     filesBefore = last.fileId
   }
-  function requestWorkForFileWithFallback(file: WorkspaceFileView): void {
-    panel = 'work'
+  function requestWorkForFile(file: WorkspaceFileView): void {
     startFiles = [file.fileId]
     startRequest = fileRequestSource(file, room.messages)
-    if (!desktop.current) detailsOpen = true
   }
   const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
   let scrolledTarget: string | undefined
@@ -610,13 +605,14 @@
       if (needed) void loadFormatting()
     },
   )
-  let pageVisible = $state(
+  let documentVisible = $state(
     typeof document !== 'undefined' && document.visibilityState === 'visible',
   )
+  const pageVisible = $derived(documentVisible && !fileOnly)
 
   useMount(() => {
     const update = () => {
-      pageVisible = document.visibilityState === 'visible'
+      documentVisible = document.visibilityState === 'visible'
     }
     const stop = on(document, 'visibilitychange', update)
     return () => {
@@ -659,12 +655,12 @@
     scroller = viewport
     let followedTop = 0
     const updatePosition = () => {
-      if (!followingLatest || pendingDeepLink()) return
+      if (fileOnly || !followingLatest || pendingDeepLink()) return
       viewport.scrollTop = viewport.scrollHeight
       followedTop = viewport.scrollTop
     }
     const onscroll = () => {
-      if (pendingDeepLink()) return
+      if (fileOnly || pendingDeepLink()) return
       if (followingLatest && viewport.scrollTop === followedTop) return
       followingLatest = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
     }
@@ -1280,9 +1276,14 @@
   </Button>
 {/snippet}
 
-<div class="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-  <header class="flex shrink-0 items-center gap-2 border-b px-4 py-2 sm:px-6">
-    {#if onback && phone.current}
+<div class={cn('flex min-h-0 min-w-0 flex-col bg-background', fileOnly ? 'w-0' : 'flex-1')}>
+  <header
+    class={cn(
+      'shrink-0 items-center gap-2 border-b px-4 py-2 sm:px-6',
+      fileOnly ? 'hidden' : 'flex',
+    )}
+  >
+    {#if onback && phone.current && !fileDetailOpen}
       <Button
         variant="ghost"
         size="icon-sm"
@@ -1306,7 +1307,7 @@
     <Button
       variant="ghost"
       size="icon"
-      class="rounded-full xl:hidden"
+      class={cn('rounded-full xl:hidden', fileDetailOpen && 'hidden')}
       aria-label="メンバーと詳細"
       aria-haspopup="dialog"
       onclick={() => (detailsOpen = true)}
@@ -1316,7 +1317,7 @@
   </header>
 
   <div class="flex min-h-0 flex-1">
-    <div class="flex min-w-0 flex-1 flex-col">
+    <div class={cn('min-w-0 flex-1 flex-col', fileOnly ? 'hidden' : 'flex')}>
       <div class="relative flex min-h-0 flex-1 flex-col">
         <div class="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
           <div {@attach followLatest} class="flex min-h-full flex-col gap-4">
@@ -1755,12 +1756,9 @@
     </div>
 
     <WorkPanel
-      {selectedFile}
+      selectedFile={fileDetailOpen ? selectedFile : undefined}
       {files}
       bind:startFiles
-      oncancelrequest={() => {
-        if (fileDetailOpen) panel = 'files'
-      }}
       onselectfile={openFileFrom}
       {workspaceId}
       {room}
@@ -1777,6 +1775,23 @@
     />
   </div>
 </div>
+
+{#if selectedFileId !== undefined}
+  {#key selectedFileId}
+    <WorkspaceFilePreview
+      {workspaceId}
+      file={selectedFile}
+      active={fileDetailOpen}
+      narrow={narrowViewer.current}
+      bind:expanded={expandedFile}
+      failed={selectedFileQuery?.error !== undefined}
+      disabled={workspace?.status !== 'active'}
+      onclose={closeFile}
+      onretry={() => void selectedFileQuery?.refresh().catch(() => undefined)}
+      onrequest={requestWorkForFile}
+    />
+  {/key}
+{/if}
 
 {#snippet workLoadError()}
   {#if worksQuery.error && worksQuery.current === undefined}
@@ -1820,8 +1835,6 @@
               {files}
               {agents}
               members={workspace.members}
-              selectedId={selectedFileId}
-              {selectedFile}
               listState={
                 filesQuery.error !== undefined
                   ? 'failed'
@@ -1831,16 +1844,9 @@
               }
               onrefresh={() => filesQuery.refresh()}
               onselect={openFileFrom}
-              onclose={closeFile}
-              onrequest={requestWorkForFile}
               hasMore={filesPage.length >= 50}
               onloadmore={loadMoreFiles}
               disabled={workspace.status !== 'active'}
-              onmissing={() =>
-                void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
-                  reset: false,
-                })
-              }
             />
           </Tabs.Content>
           <Tabs.Content value="work">
