@@ -1572,7 +1572,21 @@ test.describe.serial('Workspace acceptance', () => {
         await expect(phoneViewer).toBeVisible({ timeout: 60000 })
         await expect(phone.getByRole('dialog', { name: 'メンバーと詳細' })).toHaveCount(0)
       }
-      await openOnPhone()
+      const roomUrl = phone.url()
+      const download = '**/downloadWorkspaceFile'
+      await phone.route(download, (route) =>
+        route.fulfill({ json: { type: 'error', error: { status: 503, message: 'Unavailable' } } }),
+      )
+      try {
+        await openOnPhone()
+        await expect(phoneViewer.getByRole('alert')).toBeVisible()
+      } finally {
+        await phone.unroute(download)
+      }
+      await phoneViewer.getByRole('button', { name: '会話に戻る' }).click()
+      await expect(phone).toHaveURL(roomUrl)
+      await phone.goForward()
+      await expect(phoneViewer).toBeVisible()
       const phoneFrame = phoneViewer.locator('iframe[title="検索精度の比較.html"]')
       await expect(phoneFrame).toHaveAttribute('sandbox', '')
       await expect(phoneFrame).toHaveAttribute('srcdoc', /再現率/)
