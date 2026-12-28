@@ -1414,6 +1414,10 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 30_000,
     })
     await phone.screenshot({ path: shot('work-return-phone.png') })
+    await phone.goto(`/workspaces/${workspaceId}?work=${firstWork}`)
+    await drawer.getByRole('button', { name: '完了報告を見る' }).click()
+    await expect(drawer).toBeHidden()
+    await expect(phone).toHaveURL(/\?message=/)
     await fakeControl({ reset: true }).catch(() => {})
   })
 })
