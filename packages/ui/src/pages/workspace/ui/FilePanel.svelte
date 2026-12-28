@@ -27,6 +27,7 @@
     selectedId,
     selectedFile,
     onrefresh,
+    listFailed,
     onselect,
     onclose,
     onrequest,
@@ -42,6 +43,7 @@
     selectedId?: string | undefined
     selectedFile?: WorkspaceFileView | undefined
     onrefresh: () => void | Promise<void>
+    listFailed: boolean
     onselect: (file: WorkspaceFileView) => void
     onclose: (file: WorkspaceFileView) => void
     onrequest: (file: WorkspaceFileView) => void
@@ -188,7 +190,7 @@
     }
   }
   async function remove(file: WorkspaceFileView): Promise<void> {
-    if (busy) return
+    if (busy || disabled) return
     busy = true
     error = undefined
     try {
@@ -339,7 +341,15 @@
       <p role="status" class="text-sm text-muted-foreground">ファイルを読み込んでいます…</p>
     {/if}
   {:else}
-    {#if files.length === 0}
+    {#if listFailed}
+      <div role="alert" class="flex flex-wrap items-center gap-2 text-sm">
+        ファイル一覧を読み込めませんでした
+        <Button size="sm" variant="secondary" onclick={() => void refreshFiles()}>
+          再読み込み
+        </Button>
+      </div>
+    {/if}
+    {#if files.length === 0 && !listFailed}
       <p class="text-xs text-muted-foreground">
         共有ファイルはまだありません。アップロードするか、作業の成果物を共有できます。
       </p>
@@ -362,7 +372,7 @@
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`${file.filename} を削除`}
-                disabled={busy}
+                disabled={busy || disabled}
                 onclick={() => (confirmDelete = file.fileId)}
               >
                 <Trash2 aria-hidden="true" />
@@ -374,7 +384,7 @@
                 <Button
                   size="sm"
                   variant="destructive"
-                  disabled={busy}
+                  disabled={busy || disabled}
                   onclick={() => void remove(file)}
                 >
                   削除する
@@ -429,7 +439,19 @@
             <option value={member.agentId}>{member.displayName}</option>
           {/each}
         </select>
-        {#if memberId !== ''}
+        {#if artifactsQuery?.error}
+          <div role="alert" class="flex flex-wrap items-center gap-2 text-sm">
+            DMの成果物を読み込めませんでした
+            <Button
+              size="sm"
+              variant="secondary"
+              onclick={() => void artifactsQuery?.refresh().catch(() => undefined)}
+            >
+              再読み込み
+            </Button>
+          </div>
+        {/if}
+        {#if memberId !== '' && artifacts.length > 0}
           <select
             class="h-8 w-full rounded-md border bg-background px-2 text-xs"
             aria-label="共有する成果物"
@@ -458,7 +480,11 @@
           {/if}
         {/if}
         <div class="flex gap-2">
-          <Button size="sm" disabled={busy || artifactId === ''} onclick={() => void importDm()}>
+          <Button
+            size="sm"
+            disabled={busy || disabled || !artifacts.some((item) => item.artifactId === artifactId)}
+            onclick={() => void importDm()}
+          >
             共有する
           </Button>
           <Button size="sm" variant="ghost" onclick={() => (importing = false)}>やめる</Button>

@@ -1758,6 +1758,10 @@
       {selectedFile}
       {files}
       bind:startFiles
+      onscheduled={() => {
+        panel = 'work'
+        detailsOpen = !desktop.current
+      }}
       oncancelrequest={() => {
         if (fileDetailOpen) panel = 'files'
       }}
@@ -1822,6 +1826,7 @@
               members={workspace.members}
               selectedId={selectedFileId}
               {selectedFile}
+              listFailed={filesQuery.error !== undefined}
               onrefresh={() => filesQuery.refresh()}
               onselect={openFileFrom}
               onclose={closeFile}
