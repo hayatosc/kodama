@@ -1833,7 +1833,26 @@ test.describe.serial('Workspace acceptance', () => {
     await page.keyboard.press('Escape')
     await expect(headerDialog).toBeHidden()
 
-    await card(page).getByRole('button', { name: '一時停止' }).click()
+    const pause = Promise.withResolvers<void>()
+    await page.route(
+      '**/controlWorkSchedule',
+      async (route) => {
+        await pause.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    try {
+      const pauseButton = card(page).getByRole('button', { name: '一時停止' })
+      await pauseButton.click()
+      await expect(pauseButton).toBeDisabled()
+      await open(page)
+      await expect(d).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(d).toBeHidden()
+    } finally {
+      pause.resolve()
+    }
     await expect(card(page).getByRole('button', { name: '再開' })).toBeVisible({
       timeout: 30_000,
     })

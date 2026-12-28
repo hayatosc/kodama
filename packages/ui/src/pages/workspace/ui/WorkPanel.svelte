@@ -173,7 +173,9 @@
       return agent?.kind === 'working' && agent.status === 'active'
     }),
   )
-  let busy = $state(false)
+  let pendingAction = $state<string>()
+  const busy = $derived(pendingAction !== undefined)
+  const submitting = $derived(pendingAction?.startsWith('start:') === true)
   let error = $state<string | undefined>()
   let session = 0
   useMount(() => () => {
@@ -275,7 +277,7 @@
     },
   )
   function openStartRequest(messageId: string): void {
-    if (startOpen && busy) return
+    if (startOpen && submitting) return
     session += 1
     const message = operatorMessages.find((item) => item.messageId === messageId)
     startSourceId = message?.messageId ?? ''
@@ -301,7 +303,7 @@
     },
   )
   function setStartOpen(open: boolean): void {
-    if (startOpen && busy) return
+    if (startOpen && submitting) return
     if (startOpen && !open) {
       confirmStart = false
       startFiles = []
@@ -340,7 +342,7 @@
   }
   async function run(key: string, action: (id: string) => Promise<unknown>): Promise<boolean> {
     if (busy) return false
-    busy = true
+    pendingAction = key
     const activeSession = session
     error = undefined
     try {
@@ -348,7 +350,7 @@
       actionRequests.delete(key)
     } catch (failure) {
       if (key.startsWith('start:') && (!startOpen || activeSession !== session)) {
-        busy = false
+        pendingAction = undefined
         return false
       }
       if (key.startsWith('resume:') || key.startsWith('retry:'))
@@ -374,7 +376,7 @@
       } else {
         error = formatFailureReason(failure)
       }
-      busy = false
+      pendingAction = undefined
       return false
     }
     await Promise.allSettled([
@@ -382,7 +384,7 @@
       schedulesQuery.refresh(),
       ...(detailQuery === undefined ? [] : [detailQuery.refresh()]),
     ])
-    busy = false
+    pendingAction = undefined
     return true
   }
   function defaultTitle(message: WorkspaceMessageView | undefined): string {
@@ -913,7 +915,7 @@
 
 {#snippet requestDialog()}
   <Dialog.Root bind:open={() => startOpen, setStartOpen}>
-    <Dialog.Content closedby={busy ? 'none' : 'any'} showCloseButton={!busy}>
+    <Dialog.Content closedby={submitting ? 'none' : 'any'} showCloseButton={!submitting}>
       <Dialog.Header><Dialog.Title>作業を依頼</Dialog.Title></Dialog.Header>
       {#if !confirmStart}
         <div class="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
