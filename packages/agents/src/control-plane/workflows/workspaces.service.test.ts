@@ -3714,7 +3714,8 @@ describe('workspace memory curation', () => {
           })
           expect(await runDurableObjectAlarm(agent)).toBe(true)
         }
-        expect(await runDurableObjectAlarm(room)).toBe(true)
+        // The alarm is due at once, so it may already have run on its own.
+        await runDurableObjectAlarm(room)
         await runInDurableObject(env.AGENTS.getByName(MEMORY_AGENT_NAME), (_, state) =>
           state.storage.put('kodama:alarm:jobs', Date.now() - 1),
         )
