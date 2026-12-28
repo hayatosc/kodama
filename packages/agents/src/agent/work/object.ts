@@ -1090,7 +1090,13 @@ export class WorkObject extends Agent {
         await setAlarmNoLaterThan(this.ctx.storage, 'recovery', expiry)
       }
     }
-    if (work.status === 'cancelled' || work.status === 'completed') {
+    const terminal = work.status === 'cancelled' || work.status === 'completed'
+    const committed =
+      existing !== undefined &&
+      (existingCall?.state === 'approved' ||
+        existingCall?.state === 'consumed' ||
+        existingCall?.state === 'denied')
+    if (terminal && !committed) {
       await finishError('work_terminal')
       throw new Error('work_terminal')
     }
@@ -1132,8 +1138,10 @@ export class WorkObject extends Agent {
         await finishWorkOperation(db, workId, request.requestId, JSON.stringify(response))
       }
       clearOwnPending()
-      if (state === 'approved') this.ctx.storage.kv.put('work:resuming', true)
-      await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+      if (!terminal) {
+        if (state === 'approved') this.ctx.storage.kv.put('work:resuming', true)
+        await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+      }
       return response
     }
     const validated = this.#validateDeferredRequest(work, request, calls, true)

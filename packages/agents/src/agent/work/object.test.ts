@@ -1978,7 +1978,13 @@ describe('independent work runtime', () => {
     }
   }, 60_000)
 
-  it.each(['kv-only', 'reserve-only', 'decided-not-finished', 'finished-kv'] as const)(
+  it.each([
+    'kv-only',
+    'reserve-only',
+    'decided-not-finished',
+    'finished-kv',
+    'consumed-before-stop',
+  ] as const)(
     'recovers a reserved answer after eviction (%s)',
     async (mode) => {
       const research = await readyAgent()
@@ -2071,6 +2077,21 @@ describe('independent work runtime', () => {
             JSON.stringify({ requestId: request.requestId, request }),
           )
           state.storage.kv.put('work:lastRequestId', 'old-request')
+          if (mode === 'consumed-before-stop') {
+            state.storage.sql.exec(
+              "UPDATE kodama_deferred_calls SET state = 'consumed', decided_at = ? WHERE approval_id = ?",
+              Date.now(),
+              call.approvalId,
+            )
+            const requestId = 'recover-stop'
+            await reserveWorkOperation(management, {
+              workId: work.workId,
+              requestId,
+              action: 'stop',
+              payloadHash: await sha256Hex(stableArgsJson({ requestId })),
+              resultJson: '',
+            })
+          }
           if (mode === 'decided-not-finished') {
             state.storage.sql
               .exec(
@@ -2114,6 +2135,13 @@ describe('independent work runtime', () => {
             .toBe(true)
           const operation = await getWorkOperation(management, work.workId, request.requestId)
           expect(operation?.resultJson).toContain('approved')
+          if (mode === 'consumed-before-stop') {
+            expect((await getWork(management, work.workId))?.status).toBe('cancelled')
+            expect(
+              (await exports.default.answerWork(workspace.workspaceId, work.workId, request)).state,
+            ).toBe('approved')
+            expect(calls).toBe(1)
+          }
         }
       } finally {
         if (original !== undefined) vi.mocked(fetch).mockImplementation(original)

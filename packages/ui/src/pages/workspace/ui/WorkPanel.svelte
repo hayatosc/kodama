@@ -593,6 +593,8 @@
                 回答する
               </Button>
             {:else}
+              {const approvalNote = $derived((approvalNotes[call.approvalId] ?? '').trim())}
+              {const noteTooLong = $derived(approvalNote.length > 1_000)}
               <Input
                 bind:value={
                   () => approvalNotes[call.approvalId] ?? '',
@@ -602,14 +604,25 @@
                 }
                 placeholder="補足（任意）"
                 aria-label="承認の補足"
+                aria-invalid={noteTooLong}
+                aria-describedby={noteTooLong ? `note-error-${call.approvalId}` : undefined}
               />
+              {#if noteTooLong}
+                <p
+                  id={`note-error-${call.approvalId}`}
+                  class="text-sm text-destructive"
+                  role="alert"
+                >
+                  補足は1,000文字以内で入力してください。
+                </p>
+              {/if}
               <div class="flex gap-2">
                 <Button
                   size="sm"
-                  disabled={busy}
+                  disabled={busy || noteTooLong}
                   onclick={() =>
                     void run(
-                      `approve:${workspaceId}:${detail.workId}:${call.approvalId}:${(approvalNotes[call.approvalId] ?? '').trim()}`,
+                      `approve:${workspaceId}:${detail.workId}:${call.approvalId}:${approvalNote}`,
                       (requestId) =>
                         resolveWorkApproval({
                           workspaceId,
@@ -617,9 +630,7 @@
                           requestId,
                           approvalId: call.approvalId,
                           decision: 'approve',
-                          ...((approvalNotes[call.approvalId] ?? '').trim()
-                            ? { note: (approvalNotes[call.approvalId] ?? '').trim() }
-                            : {}),
+                          ...(approvalNote ? { note: approvalNote } : {}),
                         }),
                     )
                   }
@@ -629,10 +640,10 @@
                 <Button
                   size="sm"
                   variant="ghost"
-                  disabled={busy}
+                  disabled={busy || noteTooLong}
                   onclick={() =>
                     void run(
-                      `deny:${workspaceId}:${detail.workId}:${call.approvalId}:${(approvalNotes[call.approvalId] ?? '').trim()}`,
+                      `deny:${workspaceId}:${detail.workId}:${call.approvalId}:${approvalNote}`,
                       (requestId) =>
                         resolveWorkApproval({
                           workspaceId,
@@ -640,9 +651,7 @@
                           requestId,
                           approvalId: call.approvalId,
                           decision: 'deny',
-                          ...((approvalNotes[call.approvalId] ?? '').trim()
-                            ? { note: (approvalNotes[call.approvalId] ?? '').trim() }
-                            : {}),
+                          ...(approvalNote ? { note: approvalNote } : {}),
                         }),
                     )
                   }
