@@ -21,7 +21,7 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
     await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
     await waitTranscriptLoaded(page)
     await waitIdle(page)
-    await fakeControl({ delayMs: 0 })
+    await fakeControl({ hold: false })
   })
 
   test.afterAll(async () => {
@@ -33,7 +33,7 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
     const queueGroup = page.locator('[aria-label="送信前のメッセージ"]')
     try {
       const callsBefore = (await fakeState()).calls.length
-      await fakeControl({ delayMs: 8000 })
+      await fakeControl({ hold: true })
       await composer.click()
       await composer.fill(TOKEN_A)
       await composer.press('Enter')
@@ -49,7 +49,7 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       expect(await userPillCount(page, TOKEN_A)).toBe(1)
       expect(await userPillCount(page, TOKEN_B)).toBe(0)
 
-      await fakeControl({ delayMs: 0 })
+      await fakeControl({ hold: false })
       await expect
         .poll(async () => userPillCount(page, TOKEN_B), { timeout: 60_000, intervals: [250] })
         .toBe(1)
@@ -78,7 +78,7 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       expect(callsB[0]?.status).toBe('completed')
       expect((callsB[0]?.id ?? 0) > (callsA[0]?.id ?? 0)).toBe(true)
     } finally {
-      await fakeControl({ delayMs: 0 })
+      await fakeControl({ hold: false })
       await waitIdle(page).catch(() => {})
     }
   })
