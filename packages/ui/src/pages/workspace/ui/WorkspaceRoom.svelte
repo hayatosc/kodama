@@ -98,6 +98,7 @@
 
   const phone = new MediaQuery('(width < 64rem)', false)
   const desktop = new MediaQuery('(width >= 80rem)', false)
+  const workRequests = new SvelteMap<string, string>()
   const worksQuery = $derived(workspaceWorks({ workspaceId }))
   let filesBefore = $state<string | undefined>()
   let olderFiles = $state<WorkspaceFileView[]>([])
@@ -163,23 +164,23 @@
     },
   )
   watch(
-    () => page.url.searchParams.get('work'),
-    (workId) => {
+    () => ({ workId: page.url.searchParams.get('work'), wide: desktop.current }),
+    ({ workId, wide }) => {
       if (workId !== null && workId !== '') {
         queueMicrotask(() => {
           panel = 'work'
-          if (!desktop.current) detailsOpen = true
+          detailsOpen = !wide
         })
       }
     },
   )
   watch(
-    () => page.url.searchParams.get('file'),
-    (fileId) => {
+    () => ({ fileId: page.url.searchParams.get('file'), wide: desktop.current }),
+    ({ fileId, wide }) => {
       if (fileId !== null && fileId !== '') {
         queueMicrotask(() => {
           panel = 'files'
-          if (!desktop.current) detailsOpen = true
+          detailsOpen = !wide
         })
       }
     },
@@ -1560,6 +1561,18 @@
                 {/each}
               </ol>
             {/if}
+            {#if worksQuery.error && worksQuery.current === undefined}
+              <div class="flex items-center gap-2 text-sm" role="alert">
+                作業と確認待ちの項目を読み込めませんでした
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onclick={() => void worksQuery.refresh().catch(() => undefined)}
+                >
+                  再読み込み
+                </Button>
+              </div>
+            {/if}
             {#each waiting as work (work.workId)}
               <WorkDecision
                 {work}
@@ -1805,6 +1818,8 @@
                 {agents}
                 {works}
                 onworksrefresh={() => worksQuery.refresh()}
+                actionRequests={workRequests}
+                listReady={worksQuery.current !== undefined}
                 ondetailback={() => {
                   if (!desktop.current) detailsOpen = false
                 }}
