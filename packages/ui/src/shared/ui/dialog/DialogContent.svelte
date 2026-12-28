@@ -26,7 +26,7 @@
     ...restProps
   }: WithElementRef<Omit<HTMLDialogAttributes, 'open' | 'id' | 'closedby'>, HTMLDialogElement> & {
     closedby?: 'any' | 'closerequest' | 'none'
-    presentation?: 'modal' | 'large' | 'drawer'
+    presentation?: 'modal' | 'large'
     showCloseButton?: boolean
     closeLabel?: string
   } = $props()
@@ -56,7 +56,6 @@
           'md:m-auto md:h-180 md:max-h-[calc(100%-4rem)] md:w-6xl md:max-w-[calc(100%-4rem)] md:rounded-xl md:border',
           topLayerFadeScale,
         ],
-        drawer: '',
       },
     },
     defaultVariants: {
@@ -117,6 +116,7 @@
   aria-labelledby={dialog.labelled ? `${dialog.id}-title` : undefined}
   aria-describedby={dialog.described ? `${dialog.id}-description` : undefined}
   data-slot="dialog-content"
+  data-vaul-no-drag
   data-closable={showCloseButton || undefined}
   class={dialogVariants({ presentation, class: className })}
   onclose={(event) => {

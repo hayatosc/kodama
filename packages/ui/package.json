@@ -55,7 +55,8 @@
     "unified": "11.0.5",
     "unist-util-visit": "5.2.0",
     "uuid": "14.0.3",
-    "valibot": "1.6.0"
+    "valibot": "1.6.0",
+    "vaul-svelte": "catalog:"
   },
   "devDependencies": {
     "@kodama/agents": "workspace:*",

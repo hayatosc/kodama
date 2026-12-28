@@ -73,7 +73,7 @@ describe('workspace operator memories', () => {
             kind: 'workspace',
             actorKind: 'operator',
             mentions: [research],
-            available: true,
+            available: false,
           }),
         }),
         expect.objectContaining({ memoryId: shared.recordId, scopeKind: 'shared' }),
@@ -182,6 +182,11 @@ describe('workspace operator memories', () => {
     expect(byId.get(valid.recordId)?.source.available).toBe(true)
     expect(byId.get(mismatched.recordId)?.source.available).toBe(false)
     expect(byId.get(missing.recordId)?.source.available).toBe(false)
+    const overview = await exports.default.workspaceOverview(roomA.workspaceId)
+    const decisions = new Map(overview.decisions?.map((decision) => [decision.memoryId, decision]))
+    expect(decisions.get(valid.recordId)?.sourceAvailable).toBe(true)
+    expect(decisions.get(mismatched.recordId)?.sourceAvailable).toBe(false)
+    expect(decisions.get(missing.recordId)?.sourceAvailable).toBe(false)
     expect(
       await exports.default.openWorkspaceMemorySource(roomA.workspaceId, {
         memoryId: valid.recordId ?? '',
@@ -512,23 +517,25 @@ describe('workspace operator memories', () => {
       memberIds: [research, reviewer],
     })
     const db = memoryDb(env.MEMORY_DB)
-    const written = await applyOperation(
-      db,
-      { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
-      {
-        type: 'write',
-        record: {
-          scope: parseScope(`agent:${research}`),
-          kind: 'instruction',
-          content: 'DM learned preference',
-          origin: 'extraction',
-          sourceKind: 'agent',
-          sourceAgentId: research,
-          sourceEntries: { from: entry.id, to: entry.id },
-          observedAt: Date.now(),
+    const remember = (content: string) =>
+      applyOperation(
+        db,
+        { opId: uuidv7(), jobId: 'seed', runId: 'seed', actor: 'test', now: Date.now() },
+        {
+          type: 'write',
+          record: {
+            scope: parseScope(`agent:${research}`),
+            kind: 'instruction',
+            content,
+            origin: 'extraction',
+            sourceKind: 'agent',
+            sourceAgentId: research,
+            sourceEntries: { from: entry.id, to: entry.id },
+            observedAt: Date.now(),
+          },
         },
-      },
-    )
+      )
+    const written = await remember('DM learned preference')
     if (written.status !== 'applied') throw new Error('seed failed')
     const opened = await exports.default.openWorkspaceMemorySource(workspace.workspaceId, {
       memoryId: written.recordId,
@@ -536,6 +543,27 @@ describe('workspace operator memories', () => {
     expect(opened.available).toBe(true)
     expect(opened.quote).toContain('DM source message')
     expect(opened.conversationName).toContain('とのDM')
+    const copied = await remember('DM decision moved to the room')
+    if (copied.status !== 'applied') throw new Error('seed failed')
+    const moved = await exports.default.mutateWorkspaceMemory(workspace.workspaceId, {
+      requestId: 'operator-dm-source-move',
+      action: 'move',
+      memoryId: copied.recordId,
+      revision: 1,
+      scope: `workspace:${workspace.workspaceId}`,
+    })
+    if (moved.status !== 'applied' || moved.memoryId === undefined) throw new Error('Move failed')
+    const overview = await exports.default.workspaceOverview(workspace.workspaceId)
+    expect(overview.decisions).toMatchObject([{ memoryId: moved.memoryId, sourceAvailable: false }])
+    const listing = await exports.default.workspaceMemories(workspace.workspaceId)
+    expect(listing.memories.find((row) => row.memoryId === moved.memoryId)?.source.available).toBe(
+      false,
+    )
+    await expect(
+      exports.default.openWorkspaceMemorySource(workspace.workspaceId, {
+        memoryId: moved.memoryId,
+      }),
+    ).resolves.toEqual({ available: false })
     await exports.default.changeWorkspaceMembers(workspace.workspaceId, {
       requestId: 'operator-dm-source-remove',
       memberIds: [reviewer],
