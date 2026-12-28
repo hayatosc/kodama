@@ -4,8 +4,8 @@
   import FileText from '@lucide/svelte/icons/file-text'
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import Upload from '@lucide/svelte/icons/upload'
-  import { onDestroy } from 'svelte'
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { useMount } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import {
@@ -136,7 +136,7 @@
     return 'アップロード'
   }
   let destroyed = false
-  onDestroy(() => {
+  useMount(() => () => {
     destroyed = true
   })
   function open(file: WorkspaceFileView): void {
