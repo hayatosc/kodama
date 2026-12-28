@@ -1402,15 +1402,32 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           state: 'queued' as const,
         }
         if (existing === undefined) insertScheduleOccurrence(db, occurrence, now)
-        const current = getWorkSchedule(db, state.workspaceId, row.scheduleId)
-        if (
-          current === undefined ||
-          current.state !== 'active' ||
-          current.nextDue !== dueAt ||
-          current.executions !== row.executions
-        ) {
-          continue
-        }
+        const stillDue = (schedule: ScheduleRow | undefined) =>
+          schedule?.state === 'active' &&
+          schedule.nextDue === dueAt &&
+          schedule.executions === row.executions
+        const isDue = () => stillDue(getWorkSchedule(db, state.workspaceId, row.scheduleId))
+        if (!isDue()) continue
+        const start = async () =>
+          startWorkFlow(
+            await this.#scheduleCall(),
+            {
+              requestId,
+              workspaceId: state.workspaceId,
+              sourceMessageId: row.sourceMessageId,
+              assigneeAgentId: row.assigneeAgentId,
+              title: row.title,
+              context: row.context,
+              inputIds: row.inputIds,
+              ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
+            },
+            {
+              memberGeneration: row.memberGeneration,
+              assertDue() {
+                if (!isDue()) throw new Error('work_schedule_unavailable')
+              },
+            },
+          )
         let work: Awaited<ReturnType<typeof startWorkFlow>> | undefined
         if (existing?.state === 'started' && existing.workId !== undefined) {
           const existingWork = await getWork(managementDb(this.env.MANAGEMENT_DB), existing.workId)
@@ -1423,23 +1440,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         }
         if (work === undefined)
           try {
-            const call = await this.#scheduleCall()
-            work = await startWorkFlow(
-              call,
-              {
-                requestId,
-                workspaceId: state.workspaceId,
-                sourceMessageId: row.sourceMessageId,
-                assigneeAgentId: row.assigneeAgentId,
-                title: row.title,
-                context: row.context,
-                inputIds: row.inputIds,
-                ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
-              },
-              row.memberGeneration,
-              true,
-            )
+            work = await start()
           } catch (error) {
+            if (error instanceof Error && error.message === 'work_schedule_unavailable') continue
             if (error instanceof Error && error.message.includes('work_conflict')) {
               suspend(row)
               continue
@@ -1466,22 +1469,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
               (recovered.status === 'running' && recovered.submissionId === undefined)
             ) {
               try {
-                const call = await this.#scheduleCall()
-                work = await startWorkFlow(
-                  call,
-                  {
-                    requestId,
-                    workspaceId: state.workspaceId,
-                    sourceMessageId: row.sourceMessageId,
-                    assigneeAgentId: row.assigneeAgentId,
-                    title: row.title,
-                    context: row.context,
-                    inputIds: row.inputIds,
-                    ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
-                  },
-                  row.memberGeneration,
-                  true,
-                )
+                work = await start()
               } catch {
                 defer(row)
                 continue
@@ -1507,10 +1495,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           workId: work.workId,
           updatedAt: now,
         })
-        const stillDue = (schedule: ScheduleRow) =>
-          schedule.state === 'active' &&
-          schedule.nextDue === dueAt &&
-          schedule.executions === row.executions
         const eligible = stillDue(after) && (await this.#scheduleEligible(db, row))
         const latest = getWorkSchedule(db, state.workspaceId, row.scheduleId)
         if (latest === undefined || latest.latestRequestId === requestId) continue
