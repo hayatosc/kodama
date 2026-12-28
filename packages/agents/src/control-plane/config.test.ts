@@ -178,20 +178,23 @@ describe('agent configuration', () => {
     expect(requestBody(1)).toContain('You cannot change another agent either')
   })
 
-  it('tells an agent the names of the others only while it may look them up', async () => {
-    const create = (displayName: string) =>
-      exports.default.createAgent({ requestId: uuidv7(), displayName })
-    const { agentId } = await create('Roster')
-    await create('批評')
-    await exports.default.sendMessage(agentId, { requestId: 'listed', content: 'Hi' })
-    await waitForAnswer(agentId, 'listed')
-    expect(requestBody(0)).toContain('The other agents are named:')
-    expect(requestBody(0)).toContain('批評')
-    await updateSettings(agentId, { toolPolicy: { discover_agents: 'deny' } })
-    await exports.default.sendMessage(agentId, { requestId: 'unlisted', content: 'Hi' })
-    await waitForAnswer(agentId, 'unlisted')
-    expect(requestBody(1)).toContain(String.raw`Removed system prompt section \"agents\"`)
-  })
+  it.each(['deny', 'ask'] as const)(
+    'stops telling the names of the others once the policy is %s',
+    async (policy) => {
+      const create = (displayName: string) =>
+        exports.default.createAgent({ requestId: uuidv7(), displayName })
+      const { agentId } = await create('Roster')
+      await create('批評')
+      await exports.default.sendMessage(agentId, { requestId: 'listed', content: 'Hi' })
+      await waitForAnswer(agentId, 'listed')
+      expect(requestBody(0)).toContain('The other agents are named:')
+      expect(requestBody(0)).toContain('批評')
+      await updateSettings(agentId, { toolPolicy: { discover_agents: policy } })
+      await exports.default.sendMessage(agentId, { requestId: 'unlisted', content: 'Hi' })
+      await waitForAnswer(agentId, 'unlisted')
+      expect(requestBody(1)).toContain(String.raw`Removed system prompt section \"agents\"`)
+    },
+  )
 
   it('injects the agent current display name at runtime and reflects renames on the next turn', async () => {
     const created = await exports.default.createAgent({

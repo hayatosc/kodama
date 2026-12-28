@@ -563,6 +563,37 @@ describe('fleet tools', () => {
     ])
   })
 
+  it('asks again when the approved name now belongs to another agent', async () => {
+    const target = await newAgentId()
+    const other = await newAgentId()
+    const agentId = await newAgentId()
+    const name = '引き継ぎ係'
+    await exports.default.renameAgent(target, { displayName: name })
+    const read = { name: 'read_agent_transcript', arguments: { target: name } }
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => toolCallResponse(read))
+      .mockImplementationOnce(async () => toolCallResponse(read))
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, { requestId, content: 'Read it' })
+    await waitForAnswer(agentId, requestId)
+    const [first] = (await exports.default.pendingApprovals(agentId)).calls
+    if (!first) throw new Error('Missing approval')
+    await exports.default.renameAgent(target, { displayName: '前任' })
+    await exports.default.renameAgent(other, { displayName: name })
+    await exports.default.resolveDeferredCall(agentId, {
+      approvalId: first.approvalId,
+      decision: 'approve',
+    })
+    await wakeInbox(agentId)
+    await expect
+      .poll(async () =>
+        (await exports.default.pendingApprovals(agentId)).calls.filter(
+          (call) => call.approvalId !== first.approvalId,
+        ),
+      )
+      .toHaveLength(1)
+  })
+
   it('names the file an agent asks to delete', async () => {
     const id = await newAgentId()
     const config = await exports.default.getConfig(id)

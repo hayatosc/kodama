@@ -2,7 +2,7 @@ import * as v from 'valibot'
 import { toolPage } from '../lib/tool-output.ts'
 import { MEMORY_AGENT_NAME } from '../memory/jobs.ts'
 import { parseAgentRef } from '../validation.ts'
-import { isUuid } from '../lib/uuid.ts'
+import { AGENT_REF_PATTERN, isUuid } from '../lib/uuid.ts'
 import type { AgentStatus, AgentSummary } from '../protocol.ts'
 import type { AgentRow, ManagementDb } from './db.ts'
 import { ADMITTED_STATUSES } from './lifecycle-rules.ts'
@@ -87,15 +87,16 @@ export async function resolveAgentRef(db: ManagementDb, input: string): Promise<
   const uuid = input.toLowerCase()
   if (isUuid(uuid)) return agentRow(db, uuid)
   const named = await agentsNamed(db, input.trim())
-  const [match, ...namesakes] = named
-  if (namesakes.length > 0) throw ambiguous(input, named)
-  if (match) return match
-  const ref = parseAgentRef(input)
-  const matches = await prefixMatches(db, ref)
-  const [first, ...others] = matches
-  if (first === undefined) throw new TypeError(`Unknown agent: ${ref}`)
-  if (others.length > 0) throw ambiguous(ref, matches)
-  return first
+  const ref = named.length > 0 && !AGENT_REF_PATTERN.test(uuid) ? undefined : parseAgentRef(input)
+  const prefixed = ref === undefined ? [] : await prefixMatches(db, ref)
+  const matches = [
+    ...named,
+    ...prefixed.filter((row) => named.every(({ agentId }) => agentId !== row.agentId)),
+  ]
+  const [match, ...others] = matches
+  if (match === undefined) throw new TypeError(`Unknown agent: ${input}`)
+  if (others.length > 0) throw ambiguous(input, matches)
+  return match
 }
 
 const ROSTER_SIZE = 50

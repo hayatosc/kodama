@@ -151,11 +151,6 @@ async function ownSubject(
     if (!file) return '対象のファイルが見つかりません。'
     return `「${file.filename}」を${toolName === 'delete_artifact' ? '削除します' : '読み込みます'}。`
   }
-  if (toolName === 'read_agent_transcript') {
-    if (!('target' in args) || typeof args.target !== 'string') return undefined
-    const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), args.target)
-    return `「${target.displayName}」の会話を確認します。`
-  }
   return undefined
 }
 
@@ -173,7 +168,9 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
     onDeferred: async () => rearmScheduling(await deps.local(), deps.storage),
     precheck: async (toolName, args, api) => {
       if (
-        (toolName === 'contact_agent' || toolName === 'inspect_agent') &&
+        (toolName === 'contact_agent' ||
+          toolName === 'inspect_agent' ||
+          toolName === 'read_agent_transcript') &&
         typeof args === 'object' &&
         args !== null &&
         'target' in args &&
@@ -185,7 +182,9 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
           detail:
             toolName === 'inspect_agent'
               ? `${target.displayName} の設定・スキル一覧・定期実行を確認`
-              : `「${target.displayName}」に依頼します。`,
+              : toolName === 'read_agent_transcript'
+                ? `「${target.displayName}」の会話を確認します。`
+                : `「${target.displayName}」に依頼します。`,
         }
       }
       const subject = await ownSubject(deps, toolName, args)
@@ -251,7 +250,9 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           ),
           section('agents', async () => {
             const settings = await deps.toolSettings()
-            return settings && toolRefusal(settings, 'discover_agents', 'working') === undefined
+            return settings &&
+              toolRefusal(settings, 'discover_agents', 'working') === undefined &&
+              settings.toolPolicy?.discover_agents !== 'ask'
               ? agentRoster(managementDb(deps.env.MANAGEMENT_DB), deps.agentId())
               : undefined
           }),

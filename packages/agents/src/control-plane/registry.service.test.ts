@@ -217,6 +217,15 @@ describe('resolveAgentRef', () => {
     expect((await resolveAgentRef(management, 'cafe 批評')).agentId).toBe(first)
   })
 
+  it('lists both agents when the name of one is the start of the ID of another', async () => {
+    const [named, prefixed] = [await newAgentId(), await newAgentId()]
+    const displayName = prefixed.slice(0, 24)
+    await exports.default.renameAgent(named, { displayName })
+    const message = await rejection(resolveAgentRef(management, displayName))
+    expect(message).toContain(named)
+    expect(message).toContain(prefixed)
+  })
+
   it('rejects wildcard and unknown name lookups', async () => {
     for (const ref of ['Researcher', '1234%', '1234_', 'abc', 'ab']) {
       expect(await rejection(resolveAgentRef(management, ref))).toMatch(/Unknown agent name/)

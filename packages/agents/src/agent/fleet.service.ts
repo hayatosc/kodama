@@ -578,7 +578,10 @@ export async function executeFleetTool(
     return inspectAgentForFleet(env, approved ?? call.input.target, timezone)
   }
   if (call.tool === 'read_agent_transcript') {
-    return readAgentTranscriptForFleet(env, call.input)
+    return readAgentTranscriptForFleet(env, {
+      ...call.input,
+      target: approved ?? call.input.target,
+    })
   }
   if (call.tool === 'update_agent_config') {
     const plan = await planUpdateConfig(env, callerId, call.input, taskId)
