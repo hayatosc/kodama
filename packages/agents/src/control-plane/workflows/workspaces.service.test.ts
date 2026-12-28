@@ -2255,7 +2255,8 @@ describe('workspace messages and turns RPC', () => {
   it('has every member answer when the selector finds that the owner asked all of them', async () => {
     const [first, second, third] = [await newAgentId(), await newAgentId(), await newAgentId()]
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      if (isMemoryAgentRequest(requestBody(init))) return textResponse('')
       calls += 1
       return textResponse(
         calls === 1
