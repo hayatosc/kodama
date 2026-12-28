@@ -63,7 +63,6 @@
     listReady,
     layout,
     ondetailback,
-    oncancelrequest,
     startRequest = $bindable(),
     files = [],
     startFiles = $bindable([]),
@@ -79,7 +78,6 @@
     listReady: boolean
     layout?: Snippet<[Snippet, boolean]>
     ondetailback?: () => void
-    oncancelrequest: () => void
     startRequest?: string | undefined
     files?: readonly WorkspaceFileView[]
     startFiles?: string[]
@@ -244,7 +242,6 @@
   )
   function setStartOpen(open: boolean): void {
     if (startOpen && !open) {
-      oncancelrequest()
       confirmStart = false
       startFiles = []
       error = undefined
@@ -387,7 +384,9 @@
   </li>
 {/snippet}
 
-{#if layout}
+{#if page.url.searchParams.get('file')}
+  {@render requestDialog()}
+{:else if layout}
   {@render layout(content, startOpen)}
 {:else}
   {@render content()}
@@ -688,6 +687,10 @@
     {/if}
   </div>
 
+  {@render requestDialog()}
+{/snippet}
+
+{#snippet requestDialog()}
   <Dialog.Root bind:open={() => startOpen, setStartOpen}>
     <Dialog.Content>
       <Dialog.Header><Dialog.Title>作業を依頼</Dialog.Title></Dialog.Header>
