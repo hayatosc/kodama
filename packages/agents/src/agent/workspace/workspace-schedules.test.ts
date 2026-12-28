@@ -600,7 +600,12 @@ describe('workspace work schedules', () => {
       expect(waiting?.status).toBe('queued')
       await updateAgentVersions(management, settled)
       // The next attempt marks the work running, then loses its room link as another update begins.
-      const publishLink = WorkspaceObject.prototype.workspaceLinkWork
+      const descriptor = Object.getOwnPropertyDescriptor(
+        WorkspaceObject.prototype,
+        'workspaceLinkWork',
+      )
+      if (descriptor === undefined) throw new TypeError('workspaceLinkWork missing')
+      const publishLink: WorkspaceObject['workspaceLinkWork'] = descriptor.value
       let interrupted = false
       const link = vi
         .spyOn(WorkspaceObject.prototype, 'workspaceLinkWork')
