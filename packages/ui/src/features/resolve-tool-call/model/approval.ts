@@ -268,7 +268,7 @@ export function approvalFields(
   call: Pick<DeferredCallView, 'toolName' | 'argumentsJson' | 'reason'>,
   mcpTools?: McpToolDisplayMap,
 ): {
-  fields: { name: string; value: string }[]
+  fields: { name: string; value: string; code?: boolean }[]
   refers: boolean
 } {
   let input: unknown
@@ -295,6 +295,7 @@ export function approvalFields(
       .map(([name, value]) => ({
         name: FIELD_LABELS[name] ?? name,
         value: builtinText(name, value, mcpTools),
+        ...(name === 'code' && { code: true }),
       })),
     refers: entries.some(([name]) => REFERENCES.has(name) || INTERNAL.has(name)),
   }

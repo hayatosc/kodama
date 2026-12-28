@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
   import { ChoiceOption } from '#shared/ui/choice-option/index.js'
+  import { Folded } from '#shared/ui/folded/index.js'
   import { isSingleInstruction } from '../model/approval.js'
   import type { ChoicePrompt, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
@@ -70,12 +70,9 @@
   </div>
   {#each prompt.choices as choice, i (i)}
     {#if single}
-      <p
-        {@attach focusableWhileScrolling}
-        class="max-h-60 scrollbar-thin overflow-y-auto overscroll-contain rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap"
-      >
-        {choice.detail}
-      </p>
+      <div class="rounded-lg bg-muted px-3 py-2 text-sm">
+        <Folded class="max-h-60 wrap-anywhere whitespace-pre-wrap">{choice.detail}</Folded>
+      </div>
     {:else}
       <ChoiceOption label={choice.label} detail={choice.detail}>
         <Checkbox

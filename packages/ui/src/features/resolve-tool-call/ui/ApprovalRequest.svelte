@@ -3,10 +3,10 @@
   import ShieldQuestionMark from '@lucide/svelte/icons/shield-question-mark'
   import { AvatarPicker, avatarFrom } from '#entities/agent/index.js'
   import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
-  import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { ChoiceOption } from '#shared/ui/choice-option/index.js'
+  import { Folded } from '#shared/ui/folded/index.js'
   import * as RadioGroup from '#shared/ui/radio-group/index.js'
   import {
     APPROVAL_STATE_WORDS,
@@ -128,13 +128,12 @@
           <div class="min-w-0">
             <dt class="text-xs font-semibold">{change.label}</dt>
             <dd
-              {@attach focusableWhileScrolling}
               class={cn(
-                'm-0 max-h-26 scrollbar-thin overflow-y-auto overscroll-contain wrap-anywhere',
+                'm-0 wrap-anywhere',
                 change.label === '削除' && 'text-muted-foreground line-through',
               )}
             >
-              {change.text}
+              <Folded class="max-h-[4lh]">{change.text}</Folded>
             </dd>
           </div>
         {/each}
@@ -142,31 +141,26 @@
     {/if}
   {/if}
   {#snippet argumentsBlock()}
-    <pre
-      {@attach focusableWhileScrolling}
-      class="mono-sm m-0 max-h-44 scrollbar-thin overflow-auto overscroll-contain rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap"
-      >{formatArguments(call.argumentsJson)}</pre>
+    <div class="rounded-lg bg-muted px-3 py-2">
+      <Folded class="max-h-44">
+        <pre class="mono-sm m-0 wrap-anywhere whitespace-pre-wrap">{
+          formatArguments(call.argumentsJson)
+        }</pre>
+      </Folded>
+    </div>
   {/snippet}
   {#if message !== undefined}
     <div class="min-w-0 rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere">
       <h4 class="mb-1 font-semibold">{recipientName ?? '不明なエージェント'}への依頼内容</h4>
-      <p
-        {@attach focusableWhileScrolling}
-        class="max-h-44 scrollbar-thin overflow-y-auto overscroll-contain whitespace-pre-wrap"
-      >
-        {message}
-      </p>
+      <Folded class="max-h-44"><p class="whitespace-pre-wrap">{message}</p></Folded>
     </div>
   {:else if proposal?.preview && !call.grantTarget}
     {#if proposal.preview.systemPrompt}
       <div class="rounded-lg bg-muted px-3 py-2 text-sm">
         <h4 class="mb-1 font-semibold">エージェントへの指示</h4>
-        <p
-          {@attach focusableWhileScrolling}
-          class="max-h-44 scrollbar-thin overflow-y-auto overscroll-contain wrap-anywhere whitespace-pre-wrap"
-        >
-          {proposal.preview.systemPrompt}
-        </p>
+        <Folded class="max-h-44">
+          <p class="wrap-anywhere whitespace-pre-wrap">{proposal.preview.systemPrompt}</p>
+        </Folded>
       </div>
     {/if}
     {#if proposal.preview.reservations?.length}
@@ -178,12 +172,9 @@
               <span class="block font-semibold whitespace-pre-line">
                 {scheduleText(reservation.schedule) ?? JSON.stringify(reservation.schedule)}
               </span>
-              <p
-                {@attach focusableWhileScrolling}
-                class="m-0 max-h-26 scrollbar-thin overflow-y-auto overscroll-contain whitespace-pre-wrap"
-              >
-                {reservation.instruction}
-              </p>
+              <Folded class="max-h-26">
+                <p class="m-0 whitespace-pre-wrap">{reservation.instruction}</p>
+              </Folded>
               {#if reservation.sessionMode === 'resume'}
                 <span class="text-xs text-muted-foreground">{CONVERSATION_WORDS.resume}</span>
               {/if}
@@ -193,14 +184,17 @@
       </div>
     {/if}
   {:else if fields.length}
-    <dl
-      {@attach focusableWhileScrolling}
-      class="m-0 flex max-h-60 scrollbar-thin flex-col gap-2 overflow-y-auto overscroll-contain rounded-lg bg-muted px-3 py-2 text-sm"
-    >
+    <dl class="m-0 flex flex-col gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
       {#each fields as field (field.name)}
         <div class="min-w-0">
           <dt class="text-xs wrap-anywhere text-muted-foreground">{field.name}</dt>
-          <dd class="m-0 wrap-anywhere whitespace-pre-wrap">{field.value || '（空）'}</dd>
+          <dd class="m-0">
+            <Folded
+              class={cn('max-h-40 wrap-anywhere whitespace-pre-wrap', field.code && 'mono-sm')}
+            >
+              {field.value || '（空）'}
+            </Folded>
+          </dd>
         </div>
       {/each}
     </dl>

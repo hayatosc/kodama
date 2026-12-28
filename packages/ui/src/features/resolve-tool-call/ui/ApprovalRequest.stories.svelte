@@ -131,9 +131,10 @@
     await expect(canvas.getByText(/You research a topic/, { selector: 'p' })).toBeVisible()
     await expect(canvas.getByText(/毎週金曜 17:00/)).toBeVisible()
     const instruction = canvas.getByText(/今週のニュースを業界ごとに/, { selector: 'p' })
-    await expect(instruction.scrollHeight).toBeGreaterThan(instruction.clientHeight)
-    instruction.scrollTop = instruction.scrollHeight
-    await expect(instruction.scrollTop).toBeGreaterThan(0)
+    const folded = instruction.parentElement
+    await expect(folded?.scrollHeight).toBeGreaterThan(folded?.clientHeight ?? 0)
+    await userEvent.click(canvas.getByRole('button', { name: '全文を表示' }))
+    await expect(folded?.scrollHeight).toBe(folded?.clientHeight)
     await expect(canvas.getAllByText('前回の会話を続けて実行')).toHaveLength(1)
     await expect(canvas.queryByText(/"systemPrompt"/)).toBeNull()
     await expect(canvas.getByRole('radio', { name: /ウェブのみ/ })).toBeChecked()
@@ -179,7 +180,9 @@
   }}
   play={async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('dry_run')).toBeInTheDocument()
-    await expect(canvas.getByText('false')).toBeInTheDocument()
+    await expect(canvas.getByText('false')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: '全文を表示' }))
+    await expect(canvas.getByRole('button', { name: '本文を折りたたむ' })).toBeVisible()
     const card = canvasElement.querySelector('[data-slot="approval-request"]')
     await expect(card?.scrollWidth).toBe(card?.clientWidth)
   }}
