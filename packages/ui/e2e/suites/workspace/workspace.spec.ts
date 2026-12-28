@@ -1572,9 +1572,16 @@ test.describe.serial('Workspace acceptance', () => {
         await expect(phone.getByRole('dialog', { name: 'メンバーと詳細' })).toHaveCount(0)
       }
       const roomUrl = phone.url()
-      await phone.route('**/downloadWorkspaceFile', (route) => route.abort(), { times: 1 })
-      await openOnPhone()
-      await expect(phoneViewer.getByRole('alert')).toBeVisible()
+      const download = '**/downloadWorkspaceFile'
+      await phone.route(download, (route) =>
+        route.fulfill({ json: { type: 'error', error: { status: 503, message: 'Unavailable' } } }),
+      )
+      try {
+        await openOnPhone()
+        await expect(phoneViewer.getByRole('alert')).toBeVisible()
+      } finally {
+        await phone.unroute(download)
+      }
       await phoneViewer.getByRole('button', { name: '会話に戻る' }).click()
       await expect(phone).toHaveURL(roomUrl)
       await phone.goForward()
