@@ -1532,6 +1532,13 @@ describe('independent work runtime', () => {
           (item) => item.title === '停止作業',
         )?.workId ?? ''
       const stopStub = env.AGENTS.getByName(workObjectName(research, stopId))
+      const [question] = await exports.default.workDeferredCalls(workspace.workspaceId, stopId)
+      if (!question) throw new Error('Missing question')
+      const answer = {
+        requestId: 'interrupted-answer',
+        approvalId: question.approvalId,
+        selected: [0],
+      }
       for (const action of ['pause', 'stop'] as const) {
         const requestId = `${action}-live`
         await reserveWorkOperation(management, {
@@ -1542,6 +1549,12 @@ describe('independent work runtime', () => {
           resultJson: '',
         })
         await runInDurableObject(stopStub, async (_, state) => {
+          if (action === 'stop') {
+            state.storage.kv.put(
+              'work:pendingDecision',
+              JSON.stringify({ requestId: answer.requestId, request: answer }),
+            )
+          }
           await setAlarm(state.storage, 'recovery', Date.now() - 1)
         })
         await evictDurableObject(stopStub)
@@ -1552,12 +1565,18 @@ describe('independent work runtime', () => {
           status,
         )
         if (action === 'pause') {
-          const resumed = await exports.default.resumeWork(workspace.workspaceId, stopId, {
-            requestId: 'resume-question',
+          await reserveWorkOperation(management, {
+            workId: stopId,
+            requestId: answer.requestId,
+            action: 'resolve',
+            payloadHash: await sha256Hex(stableArgsJson(answer)),
+            resultJson: '',
           })
-          expect(resumed.status).toBe('waiting_input')
         }
       }
+      expect((await getWorkOperation(management, stopId, answer.requestId))?.resultJson).toContain(
+        'work_terminal',
+      )
       const stopped = await exports.default.stopWork(workspace.workspaceId, stopId, {
         requestId: 'stop-live',
       })

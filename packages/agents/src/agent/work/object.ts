@@ -1133,6 +1133,10 @@ export class WorkObject extends Agent {
     const name = this.ctx.id.name
     if (name === undefined) return
     const workId = workObjectWorkId(name)
+    for (const { action, requestId } of await listPendingWorkOperations(this.#call().db, workId)) {
+      if (action === 'pause') await this.pauseWork(workId, { requestId })
+      if (action === 'stop') await this.stopWork(workId, { requestId })
+    }
     const raw = this.ctx.storage.kv.get<string>('work:pendingDecision')
     if (raw !== undefined) {
       const queued = this.#operationSerial.then(async () => {
@@ -1166,10 +1170,6 @@ export class WorkObject extends Agent {
       )
       await queued
       return
-    }
-    for (const { action, requestId } of await listPendingWorkOperations(this.#call().db, workId)) {
-      if (action === 'pause') await this.pauseWork(workId, { requestId })
-      if (action === 'stop') await this.stopWork(workId, { requestId })
     }
     await this.onIdle()
   }
