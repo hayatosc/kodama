@@ -524,7 +524,8 @@
   const lostRecipientRoom = roomFor('active')
   const uncertainRoom = roomFor('active')
   const pickerRoom = roomFor('active')
-  const competingRoom = roomFor('active')
+  const leavingRoom = roomFor('active')
+  let left = $state(false)
   const replacementRoom = roomFor('active')
   const editRoom = roomFor('active')
   const archivedRoom = roomFor('archived')
@@ -978,33 +979,33 @@
 </Story>
 
 <Story
-  name="A newer send owns the pending request"
+  name="Leaving the room does not drop a message being sent"
   asChild
   play={async ({ canvas }) => {
     sendWorkspaceMessage.mockClear()
-    await userEvent.click(await canvas.findByRole('button', { name: '宛先を選択' }))
-    await userEvent.click(await canvas.findByRole('button', { name: 'research' }))
-    await userEvent.type(canvas.getByRole('textbox', { name: 'メッセージ' }), '確認{Enter}')
-    await expect(competingRoom.pendingSend(workspaceId)?.requestId).toBe('newer')
-    await expect(sendWorkspaceMessage).not.toHaveBeenCalled()
+    const saving = Promise.withResolvers<void>()
+    void leavingRoom.queueParticipationSave(workspaceId, researchId, () => saving.promise)
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'メッセージ' }), '確認{Enter}')
+    await expect(canvas.getByText('送信中…')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: '部屋を離れる' }))
+    await waitFor(() => expect(canvas.queryByRole('textbox', { name: 'メッセージ' })).toBeNull())
+    await userEvent.click(canvas.getByRole('button', { name: '部屋に戻る' }))
+    await expect(await canvas.findByText('送信中…')).toBeVisible()
+    const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
+    await userEvent.type(composer, '次の文{Enter}')
+    saving.resolve()
+    await waitFor(() => expect(canvas.queryByText('送信中…')).toBeNull())
+    await expect(sendWorkspaceMessage).toHaveBeenCalledOnce()
+    await expect(composer).toHaveValue('次の文')
   }}
 >
   <div class="flex h-dvh">
-    <WorkspaceRoom
-      {workspaceId}
-      room={competingRoom}
-      agents={storyAgents}
-      refreshAgents={async () => {
-        competingRoom.setPendingSend(workspaceId, {
-          content: '確認',
-          requestId: 'newer',
-          everyone: false,
-          mentions: [researchId],
-          selection: [researchId],
-        })
-        return storyAgents
-      }}
-    />
+    <button type="button" onclick={() => (left = !left)}>
+      {left ? '部屋に戻る' : '部屋を離れる'}
+    </button>
+    {#if !left}
+      <WorkspaceRoom {workspaceId} room={leavingRoom} agents={storyAgents} />
+    {/if}
   </div>
 </Story>
 

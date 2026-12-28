@@ -9,6 +9,10 @@ import type {
   WorkspaceView,
 } from '@kodama/agents/protocol'
 
+type OutgoingSend = Pick<PendingSend, 'content' | 'mentions' | 'everyone'> & {
+  typed: string
+}
+
 function oldestContiguousSeq(messages: readonly WorkspaceMessageView[]): number | undefined {
   let boundary = messages.at(-1)?.seq
   if (boundary === undefined) return undefined
@@ -107,6 +111,7 @@ export function createWorkspaceRoomState(
   let chosenMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
   let pendingSends = $state<Record<string, PendingSend | undefined>>({})
+  let outgoingSends = $state<Record<string, OutgoingSend | undefined>>({})
 
   function select(id: string | undefined): void {
     if (id === workspaceId) return
@@ -495,6 +500,21 @@ export function createWorkspaceRoomState(
     },
     setReplyTarget(id: string, message: WorkspaceMessageView | undefined): void {
       replyTargets = { ...replyTargets, [id]: message }
+    },
+    outgoing(id: string): OutgoingSend | undefined {
+      return outgoingSends[id]
+    },
+    startSending(id: string, message: Omit<OutgoingSend, 'typed'>): void {
+      outgoingSends = { ...outgoingSends, [id]: { ...message, typed: '' } }
+    },
+    typeWhileSending(id: string, typed: string): void {
+      const sending = outgoingSends[id]
+      if (sending) outgoingSends = { ...outgoingSends, [id]: { ...sending, typed } }
+    },
+    finishSending(id: string): void {
+      const typed = outgoingSends[id]?.typed ?? ''
+      outgoingSends = { ...outgoingSends, [id]: undefined }
+      if (typed !== '') drafts.set(id, [drafts.of(id), typed].filter(Boolean).join('\n'))
     },
     pendingSend(id: string | undefined) {
       return id === undefined ? undefined : pendingSends[id]

@@ -151,9 +151,8 @@
   )
 
   const draft = $derived(room.draft(workspaceId))
-  let sending = $state(false)
-  let typedWhileSending = $state('')
-  let outgoing = $state.raw<Pick<PendingSend, 'content' | 'mentions' | 'everyone'>>()
+  const outgoing = $derived(room.outgoing(workspaceId))
+  const sending = $derived(outgoing !== undefined)
   let disposed = false
   let picker = $state<'select' | 'send'>()
   let everyoneEpoch = $state<number | null>(null)
@@ -345,7 +344,7 @@
 
   function setDraft(value: string): void {
     if (outgoing === undefined) room.setDraft(workspaceId, value)
-    else typedWhileSending = value
+    else room.typeWhileSending(workspaceId, value)
   }
 
   function messageTurns(messageId: string) {
@@ -407,12 +406,10 @@
     const choiceRequired = lostRecipients.length > 0
     const composer = { draftBefore, mentionsBefore, everyoneBefore }
     const pending = room.pendingSend(id)
-    const membershipBefore = room.membershipEpoch
     const pendingQueues = room.participationSaves(id)
-    const needsRegistry =
+    const addressed =
       sendEveryone || mentions.length > 0 || replyAgentId !== undefined || choiceRequired
-    sending = true
-    outgoing = { content, mentions, everyone: sendEveryone }
+    room.startSending(id, { content, mentions, everyone: sendEveryone })
     void tick().then(() => jumpToLatest())
     try {
       if (
@@ -428,34 +425,11 @@
         await deliver(id, pending, composer)
         return
       }
-      if (!needsRegistry) {
-        await Promise.allSettled(pendingQueues)
-      } else {
-        let latestAgents: readonly AgentSummary[]
-        try {
-          latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
-        } catch {
-          toast('メッセージを送信できません', {
-            description:
-              'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
-            variant: 'destructive',
-          })
-          return
-        }
-        if (disposed || room.workspaceId !== id || archived) return
-        if (sendEveryone && room.membershipEpoch !== membershipBefore) {
-          everyoneEpoch = null
-          toast('メッセージを送信できません', {
-            description:
-              '確認中にメンバーが変更されました。宛先を確認してからもう一度送信してください。',
-            variant: 'destructive',
-          })
-          return
-        }
+      if (addressed) {
         const problem = recipientProblem(
           mentions,
           replyAgentId,
-          latestAgents,
+          agents,
           room.workspace?.members ?? [],
           choiceRequired,
         )
@@ -475,9 +449,9 @@
           })
           return
         }
+      } else {
+        await Promise.allSettled(pendingQueues)
       }
-      if (disposed || room.workspaceId !== id || archived) return
-      if (room.pendingSend(id)?.requestId !== pending?.requestId) return
       const request: PendingSend = {
         requestId: crypto.randomUUID(),
         content,
@@ -489,13 +463,7 @@
       room.setPendingSend(id, request)
       await deliver(id, request, composer)
     } finally {
-      const kept = room.draft(id)
-      if (typedWhileSending !== '') {
-        room.setDraft(id, kept === '' ? typedWhileSending : `${kept}\n${typedWhileSending}`)
-      }
-      typedWhileSending = ''
-      outgoing = undefined
-      sending = false
+      room.finishSending(id)
     }
   }
 
@@ -563,7 +531,7 @@
       // The service looks up the request before it checks anything else, so a refusal means the
       // message was never saved and the next attempt may choose recipients again.
       if (isHttpError(error, 400)) room.clearPendingSend(id, requestId)
-      if (reasonOf(error).includes('workspace_member_selection_required')) {
+      if (!disposed && reasonOf(error).includes('workspace_member_selection_required')) {
         picker = 'send'
         return
       }
@@ -624,6 +592,7 @@
   }
 
   function chooseRecipient(agentId: string): void {
+    if (sending) return
     if (picker === 'send') {
       void send(agentId)
       return
@@ -1296,7 +1265,7 @@
               {/if}
               <Textarea
                 bind:ref={composerBox}
-                value={outgoing === undefined ? draft : typedWhileSending}
+                value={outgoing === undefined ? draft : outgoing.typed}
                 rows={1}
                 placeholder="メッセージを入力…"
                 aria-label="メッセージ"

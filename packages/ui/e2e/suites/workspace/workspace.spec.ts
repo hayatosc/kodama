@@ -65,7 +65,7 @@ async function sendMessage(
   if (reply) await page.getByRole('button', { name: 'このメッセージに返信' }).last().click()
   const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
   await composer.fill(content)
-  await page.getByRole('button', { name: '送信' }).click()
+  await page.getByRole('button', { name: '送信', exact: true }).click()
 }
 
 test.describe.serial('Workspace acceptance', () => {
@@ -136,7 +136,7 @@ test.describe.serial('Workspace acceptance', () => {
     await page.getByRole('button', { name: 'このメッセージに返信' }).nth(1).click()
     const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
     await composer.fill('再現性の確認方法も教えてください。')
-    await page.getByRole('button', { name: '送信' }).click()
+    await page.getByRole('button', { name: '送信', exact: true }).click()
     await expect
       .poll(async () => (await page.getByText(/再現性は同じデータ分割で3回試行/).count()) >= 1, {
         timeout: 60_000,
@@ -367,7 +367,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByRole('button', { name: '返信先を解除' })).toBeVisible()
     await expect(composer).toHaveValue('宛先切替の下書きです。')
     await composer.fill('明示宛先と返信先の併用です。')
-    await page.getByRole('button', { name: '送信' }).click()
+    await page.getByRole('button', { name: '送信', exact: true }).click()
     await expect(page.getByText('明示宛先と返信先の併用です。').first()).toBeVisible({
       timeout: 60_000,
     })
@@ -381,7 +381,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(everyone).toBeHidden()
     const everyoneBefore = await page.getByText('宛先: 全員').count()
     await composer.fill('返信先への確認です。')
-    await page.getByRole('button', { name: '送信' }).click()
+    await page.getByRole('button', { name: '送信', exact: true }).click()
     await expect(page.getByText(/返信先: research/).last()).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText('宛先: 全員')).toHaveCount(everyoneBefore)
     await waitIdle(page)
@@ -391,7 +391,7 @@ test.describe.serial('Workspace acceptance', () => {
     await reviewerStyle.selectOption('mentioned')
     await expect(reviewerStyle).toHaveValue('mentioned')
     await composer.fill('ピッカー二重送信の確認です。')
-    await page.getByRole('button', { name: '送信' }).click()
+    await page.getByRole('button', { name: '送信', exact: true }).click()
     await expect(page.getByText('誰に送信しますか？')).toBeVisible({ timeout: 60_000 })
     const pickerChoice = page.getByRole('button', { name: /research\s*に送信/ })
     await pickerChoice.evaluate((element) => {
@@ -463,7 +463,7 @@ test.describe.serial('Workspace acceptance', () => {
       await page
         .getByRole('textbox', { name: 'メッセージ', exact: true })
         .fill('ラウンド停止テストです。')
-      await page.getByRole('button', { name: '送信' }).click()
+      await page.getByRole('button', { name: '送信', exact: true }).click()
       await expect(page.getByRole('button', { name: 'このラウンドの返信を停止' })).toBeVisible({
         timeout: 60_000,
       })
@@ -644,7 +644,7 @@ test.describe.serial('Workspace acceptance', () => {
   })
 
   for (const place of ['別のルーム', 'DM'] as const) {
-    test(`does not revive a waiting send after returning from ${place}`, async () => {
+    test(`keeps one waiting send going after returning from ${place}`, async () => {
       test.setTimeout(180_000)
       const content = `${place}から戻った後の送信です。`
       const openRoom = async (name: string) => {
@@ -681,7 +681,7 @@ test.describe.serial('Workspace acceptance', () => {
         await reviewerStyle.selectOption('quiet')
         await expect.poll(() => requested, { timeout: 15_000 }).toBe(1)
         await composer.fill(content)
-        await page.getByRole('button', { name: '送信' }).click()
+        await page.getByRole('button', { name: '送信', exact: true }).click()
         if (place === 'DM') {
           await page
             .getByRole('link', { name: /Kodama/ })
@@ -693,12 +693,15 @@ test.describe.serial('Workspace acceptance', () => {
           })
         } else await openRoom(secondWorkspaceName)
         await openRoom(workspaceName)
-        await expect(composer).toHaveValue(content)
-        await chooseRecipients(page, 'research')
-        await page.getByRole('button', { name: '送信' }).click()
-        await expect(sent).toHaveCount(1, { timeout: 60_000 })
-        await expect.poll(() => sends, { timeout: 15_000 }).toBe(1)
+        await expect(page.getByText('送信中…')).toBeVisible()
+        await composer.fill('次の文')
+        await expect(page.getByRole('button', { name: '送信', exact: true })).toBeDisabled()
+        expect(sends).toBe(0)
         gate.resolve()
+        await expect(page.getByText('送信中…')).toHaveCount(0, { timeout: 60_000 })
+        await expect(sent).toHaveCount(1, { timeout: 60_000 })
+        await expect(composer).toHaveValue('次の文')
+        await composer.clear()
         await expect.poll(() => saved, { timeout: 15_000 }).toBe(1)
         await waitIdle(page)
         expect(sends).toBe(1)
@@ -1159,8 +1162,9 @@ test.describe.serial('Workspace acceptance', () => {
     await chooseRecipients(page, 'research')
     const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
     await composer.fill('待ち一覧の確認用です。')
-    await page.getByRole('button', { name: '送信' }).click()
+    await page.getByRole('button', { name: '送信', exact: true }).click()
     await expect(page.getByText('待ち一覧の確認用です。').first()).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText('送信中…')).toHaveCount(0)
     await page.goto('/')
     await waitTranscriptLoaded(page)
     const waitingButton = page.getByRole('button', { name: /^ワークスペース：返信中/ })
