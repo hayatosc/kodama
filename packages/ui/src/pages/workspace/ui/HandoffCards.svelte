@@ -39,7 +39,13 @@
     items: readonly HandoffView[]
     workspaces: readonly WorkspaceSummary[]
     agents: readonly AgentSummary[]
-    onrewrite?: ((destination: string | undefined) => void) | undefined
+    onrewrite?:
+      | ((
+          item: HandoffView,
+          selectedWorkspaceId: string | undefined,
+          destination: string | undefined,
+        ) => void)
+      | undefined
     onchanged?: () => void | Promise<void>
   } = $props()
 
@@ -440,10 +446,15 @@
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={busy === item.handoffKey}
-                onclick={() =>
-                  onrewrite(item.newWorkspace?.name ?? workspaceInfo(choiceFor(item))?.name)
-                }
+                disabled={busy === item.handoffKey || (!item.newWorkspace && !choiceFor(item))}
+                onclick={() => {
+                  const selected = choiceFor(item)
+                  onrewrite(
+                    item,
+                    selected,
+                    item.newWorkspace?.name ?? workspaceInfo(selected)?.name,
+                  )
+                }}
               >
                 書き直しを頼む
               </Button>
@@ -551,7 +562,7 @@
           </Button>
         </div>
       {:else if item.state === 'dismissed'}
-        <p class="text-muted-foreground">ここに残りました</p>
+        <p class="text-muted-foreground">提案を閉じました</p>
       {/if}
     </section>
   {/each}

@@ -260,7 +260,7 @@
     }))
     const canvas = within(canvasElement)
     await userEvent.click(canvas.getByRole('button', { name: 'ここに残る' }))
-    await expect(await canvas.findByText('ここに残りました')).toBeVisible()
+    await expect(await canvas.findByText('提案を閉じました')).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'ここに残る' })).toBeNull()
     await expect(canvas.queryByRole('button', { name: '開く' })).toBeNull()
   }}

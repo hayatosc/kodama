@@ -20,7 +20,7 @@ INSERT INTO handoffs (
   revision,
   created_at,
   updated_at
-) VALUES (
+) SELECT
   :handoffKey,
   :sourceAgentId,
   :sourceRequestId,
@@ -42,4 +42,4 @@ INSERT INTO handoffs (
   :revision,
   :createdAt,
   :updatedAt
-);
+WHERE :replacing::integer = 0 OR changes() = 1;

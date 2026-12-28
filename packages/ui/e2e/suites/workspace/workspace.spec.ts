@@ -1022,12 +1022,15 @@ test.describe.serial('Workspace acceptance', () => {
     await rewrite.click()
     await expect(dm).toBeFocused()
     await expect(dm).toHaveValue(/「論文の比較」.*書き直して.*投稿せずに/)
+    await expect(dm).toHaveValue(new RegExp(`元の依頼：${original}`))
     await page.keyboard.insertText('再現手順も加えて')
     await expect(dm).toHaveValue(/変更点：再現手順も加えて$/)
     await dm.press('Enter')
     await waitIdle(page)
     const editedText = '前回の比較の続きとして、評価指標・計算条件・再現手順を確認してください。'
     await expect(card.getByText(editedText)).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole('button', { name: '投稿する', exact: true })).toHaveCount(1)
+    await expect(page.getByText('提案を閉じました')).toBeVisible()
     await expect(card.getByText(memo, { exact: false })).toHaveCount(0)
     await expect(page.getByRole('link', { name: '投稿を開く' })).toHaveCount(0)
     await scrollShot(page, card, shot('rewrite-desktop.png'))
@@ -1091,7 +1094,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(newCard.getByRole('button', { name: '作成して開く' })).toBeVisible()
     await scrollShot(page, newCard, shot('new-desktop.png'))
     await newCard.getByRole('button', { name: 'ここに残る' }).click()
-    await expect(newCard.getByText('ここに残りました')).toBeVisible({ timeout: 60_000 })
+    await expect(newCard.getByText('提案を閉じました')).toBeVisible({ timeout: 60_000 })
     await expect(page.locator('a[href^="/workspaces/"]').filter({ hasText: newName })).toHaveCount(
       0,
     )

@@ -6,6 +6,7 @@ import type {
   HandoffNewWorkspace,
   HandoffProposalInput,
   HandoffRetryRequest,
+  HandoffRewrite,
   HandoffUpdateRequest,
   HandoffView,
 } from '../../protocol.ts'
@@ -29,6 +30,7 @@ import {
 import { createWorkspace, getWorkspace, sendWorkspaceMessage } from './workspaces.service.ts'
 
 export interface HandoffAuthority {
+  rewrite?: HandoffRewrite
   sourceAgentId: string
   sourceRequestId: string
   sourceSubmissionIds: string[]
@@ -221,6 +223,45 @@ export async function proposeHandoff(
     throw new Error('handoff_authority_lost')
   }
   const key = handoffKey(authority)
+  const rewrite = authority.rewrite
+  if (rewrite) {
+    const previous = await getHandoff(call.db, rewrite.handoffKey)
+    if (
+      !previous ||
+      previous.mainAgentId !== authority.mainAgentId ||
+      previous.mainGeneration !== authority.mainGeneration ||
+      previous.sourceAgentId !== authority.sourceAgentId ||
+      previous.action !== 'send' ||
+      input.action !== 'send' ||
+      previous.handoffKey === key
+    )
+      throw new Error('handoff_conflict')
+    const selected = rewrite.selectedWorkspaceId
+    if (
+      previous.newWorkspace
+        ? selected !== undefined
+        : !selected || !previous.candidateWorkspaceIds.includes(selected)
+    )
+      throw new TypeError('handoff_destination_required')
+    const replacement: HandoffRecord = {
+      ...previous,
+      handoffKey: key,
+      sourceRequestId: authority.sourceRequestId,
+      sourceSubmissionIds: authority.sourceSubmissionIds,
+      ...(selected && { selectedWorkspaceId: selected }),
+      requestText: input.requestText,
+      revision: 1,
+      createdAt: call.now,
+      updatedAt: call.now,
+    }
+    const existing = await getHandoff(call.db, key)
+    if (existing && sameProposal(existing, replacement)) return viewOf(existing)
+    if (existing || previous.state !== 'proposed' || previous.revision !== rewrite.expectedRevision)
+      throw new Error('handoff_conflict')
+    if (selected) await validatedCandidates(call, [selected])
+    if (!(await insertHandoff(call.db, replacement, previous))) throw new Error('handoff_conflict')
+    return viewOf(replacement)
+  }
   if (
     input.newWorkspace !== undefined &&
     ((input.workspaceIds?.length ?? 0) > 0 || input.selectedWorkspaceId !== undefined)

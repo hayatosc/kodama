@@ -42,7 +42,6 @@
   } from '../model/transcript.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import type { OpeningTranscript } from '../model/opening.js'
-  import type { AttachmentRef } from '@kodama/agents/events'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
   import type { Snippet } from 'svelte'
 
@@ -80,7 +79,7 @@
     }[]
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
-    onretry?: (text: string, attachments?: AttachmentRef[]) => void
+    onretry?: (message: Extract<TurnItem, { kind: 'user' }>) => void
   } = $props()
 
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
@@ -420,7 +419,7 @@
           size="sm"
           variant="secondary"
           disabled={readOnly}
-          onclick={() => onretry(stopped.text, stopped.attachments)}
+          onclick={() => onretry(stopped)}
         >
           <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
           再試行

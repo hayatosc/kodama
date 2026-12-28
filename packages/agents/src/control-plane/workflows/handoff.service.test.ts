@@ -189,6 +189,36 @@ describe('workspace handoff service', () => {
     expect(sent.sourceRequestId).toBe(requestId)
   })
 
+  it('inserts only one replacement when two rewrites race on the same revision', async () => {
+    const original = await propose(uuidv7(), {
+      action: 'send',
+      requestText: '最初の依頼',
+      workspaceIds: [destinationId],
+    })
+    const previous = await getHandoff(management, original.handoffKey)
+    if (!previous) throw new Error('Missing original')
+    const proposals = ['案A', '案B'].map((requestText) => ({
+      ...previous,
+      requestText,
+      handoffKey: uuidv7(),
+      sourceRequestId: uuidv7(),
+    }))
+    const accepted = await Promise.all(
+      proposals.map((candidate) =>
+        handoffRepository.insertHandoff(management, candidate, previous),
+      ),
+    )
+    expect(accepted.filter(Boolean)).toHaveLength(1)
+    for (const [index, candidate] of proposals.entries()) {
+      const stored = await getHandoff(management, candidate.handoffKey)
+      expect(stored?.requestText).toBe(accepted[index] ? candidate.requestText : undefined)
+    }
+    expect(await getHandoff(management, original.handoffKey)).toMatchObject({
+      state: 'dismissed',
+      revision: 2,
+    })
+  })
+
   it('does not overwrite an existing handoff key with a different proposal', async () => {
     const requestId = uuidv7()
     await propose(requestId, {

@@ -146,6 +146,10 @@ export interface AgentServiceRpc {
     artifactId: string,
   ): Promise<ArtifactMetadata & { bytes: Uint8Array }>
   sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse>
+  sendHandoffRewrite(
+    agentId: string,
+    message: SendMessageRequest & Required<Pick<SendMessageRequest, 'handoffRewrite'>>,
+  ): Promise<SendMessageResponse>
   sendAttachedMessage(
     agentId: string,
     message: SendMessageRequest & { attachmentIds: string[] },

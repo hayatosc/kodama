@@ -952,6 +952,13 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     return (await this.#agent(agentId, 'read')).cancel()
   }
 
+  async sendHandoffRewrite(
+    agentId: string,
+    message: SendMessageRequest & Required<Pick<SendMessageRequest, 'handoffRewrite'>>,
+  ): Promise<SendMessageResponse> {
+    return this.sendMessage(agentId, message)
+  }
+
   async sendAttachedMessage(
     agentId: string,
     message: SendMessageRequest & { attachmentIds: string[] },

@@ -75,6 +75,7 @@
   import type {
     AgentCatalog,
     AgentSummary,
+    HandoffView,
     ResolveDeferredCallRequest,
     WorkspaceSummary,
     WorkspaceView,
@@ -663,11 +664,20 @@
 
   let dmComposer: ReturnType<typeof Composer> | undefined
 
-  function requestRewrite(destination: string | undefined): void {
+  function requestRewrite(
+    item: HandoffView,
+    selectedWorkspaceId: string | undefined,
+    destination: string | undefined,
+  ): void {
     if (!composerState.draft && !composerState.attachments.length) {
       const target = destination ? `「${destination}」への` : 'この'
       composerState.setDraft(
-        `${target}依頼文を書き直して、投稿せずにもう一度提案してください。\n変更点：`,
+        `${target}依頼文を書き直して、投稿せずにもう一度提案してください。\n元の依頼：${item.requestText}\n変更点：`,
+        {
+          handoffKey: item.handoffKey,
+          expectedRevision: item.revision,
+          ...(selectedWorkspaceId && { selectedWorkspaceId }),
+        },
       )
     }
     dmComposer?.focusField()
@@ -794,8 +804,8 @@
     onsendunsent={composerState.sendUnsent}
     onrestoreunsent={composerState.restoreUnsent}
     ondropunsent={composerState.dropUnsent}
-    onsend={(text, files) => void composerState.send(text, 'steer', files)}
-    onqueue={(text, files) => void composerState.send(text, 'followUp', files)}
+    onsend={(text, files) => void composerState.sendDraft(text, 'steer', files)}
+    onqueue={(text, files) => void composerState.sendDraft(text, 'followUp', files)}
     oncancel={() => void composerState.cancel()}
   />
 {/snippet}
@@ -986,7 +996,7 @@
         mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
-        onretry={(text, files) => void composerState.send(text, 'steer', files)}
+        onretry={(message) => void composerState.resend(message)}
       />
       {#if reports?.error}
         <p role="alert">整理結果を読み込めませんでした。</p>

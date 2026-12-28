@@ -1,5 +1,10 @@
 import { command, getRequestEvent, query } from '$app/server'
-import { AttachmentFilename, AttachmentIds, MAX_ATTACHMENT_BYTES } from '@kodama/agents/events'
+import {
+  AttachmentFilename,
+  AttachmentIds,
+  HandoffRewriteSchema,
+  MAX_ATTACHMENT_BYTES,
+} from '@kodama/agents/events'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
@@ -170,6 +175,7 @@ export const sendInput = command(
       requestId: v.pipe(v.string(), v.uuid()),
       content: v.union([MessageContent, v.literal('')]),
       attachmentIds: v.optional(AttachmentIds),
+      handoffRewrite: v.optional(HandoffRewriteSchema),
       whenBusy: v.picklist(['steer', 'followUp']),
       expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
     }),
@@ -178,6 +184,11 @@ export const sendInput = command(
   async ({ agentId, ...message }) => {
     try {
       // Older Workers silently discard unknown fields on sendMessage.
+      if (message.handoffRewrite)
+        return await service().sendHandoffRewrite(agentId, {
+          ...message,
+          handoffRewrite: message.handoffRewrite,
+        })
       if (message.attachmentIds)
         return await service().sendAttachedMessage(agentId, {
           ...message,

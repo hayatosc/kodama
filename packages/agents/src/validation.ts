@@ -4,6 +4,7 @@ import { AGENT_KINDS, AGENT_STATUSES } from './control-plane/db.ts'
 import { AvatarChoiceSchema } from './avatar.ts'
 import { UUID_PATTERN } from './lib/uuid.ts'
 import { AttachmentFilename, AttachmentIds } from './attachments.ts'
+import { HandoffRewriteSchema } from './events.ts'
 import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 import { WORKSPACE_MENTION_LIMIT } from './protocol.ts'
 import type {
@@ -316,6 +317,7 @@ const SendMessageRequestSchema = v.object(
       v.maxLength(MESSAGE_CONTENT_MAX_LENGTH, contentMessage),
     ),
     attachmentIds: v.optional(AttachmentIds),
+    handoffRewrite: v.optional(HandoffRewriteSchema),
     whenBusy: v.optional(
       v.picklist(
         ['followUp', 'steer', 'interrupt'],
