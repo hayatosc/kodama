@@ -6,6 +6,7 @@ import { queries } from './queries/index.ts'
 export type UsageRowFlat = (typeof queries.listUsageByDay)['~reylo']['element']
 
 type FreshnessRow = (typeof queries.getUsageFreshness)['~reylo']['element']
+type TotalRow = (typeof queries.getUsageTotal)['~reylo']['element']
 
 export async function readUsageSnapshot(
   db: ManagementDb,
@@ -27,19 +28,27 @@ export async function readUsageSnapshot(
     cursor: query.cursor ?? null,
     limit: query.limit + 1,
   })
-  const [page, status] = await db.batch<UsageRowFlat | FreshnessRow>([
+  const [page, status, sum] = await db.batch<UsageRowFlat | FreshnessRow | TotalRow>([
     groups,
     prepareQuery(db, queries.getUsageFreshness, { staleBefore }),
+    prepareQuery(db, queries.getUsageTotal, {
+      fromDay: query.from,
+      toDay: query.to,
+      agentId: query.agentId ?? null,
+    }),
   ])
   const freshness = status?.results[0]
+  const total = sum?.results[0]
   if (
     !page ||
     !page.results.every((row) => 'key' in row) ||
     !freshness ||
-    !('pendingSources' in freshness)
+    !('pendingSources' in freshness) ||
+    !total ||
+    !('reported' in total)
   )
     throw new Error('Invalid usage snapshot')
-  return { rows: page.results, freshness }
+  return { rows: page.results, freshness, total }
 }
 
 export async function findUsageIngestion(db: ManagementDb, agentId: string) {

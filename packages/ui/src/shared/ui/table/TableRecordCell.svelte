@@ -35,7 +35,7 @@
     kind === 'actions' &&
       'text-end @max-2xl:col-span-full @max-2xl:mt-1 @max-2xl:text-start @max-2xl:empty:hidden',
     kind === 'metric' &&
-      'text-end tabular-nums @max-2xl:flex @max-2xl:flex-col @max-2xl:self-start @max-2xl:text-start',
+      'text-end wrap-normal break-keep tabular-nums @max-2xl:flex @max-2xl:flex-col @max-2xl:self-start @max-2xl:text-start',
     kind === 'full' && '@max-2xl:col-span-full',
     blank && '@max-2xl:hidden',
     className,

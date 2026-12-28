@@ -14,20 +14,27 @@ import type {
   UsageGroup,
   UsageQuery,
   UsageReport,
+  UsageTotal,
   UsageTotals,
 } from '@kodama/agents/protocol'
+
+const AUTOMATIC_NOTES: Record<string, string> = {
+  'UI: model and tools': 'モデル・機能の設定を変更',
+  'Remove inherited MCP read confirmations': 'アプリの更新に合わせて調整',
+  'Enable workspace discovery read tools and remove inherited MCP read confirmations':
+    'アプリの更新に合わせて調整',
+}
 
 export function versionNote({ version, comment, settings, source }: ConfigVersion): string {
   if (!comment) return ''
   if (version === 1 && comment === 'create') return 'エージェントを作成'
   if (version === 1 && source === 'system' && comment === 'seed') return '初期設定'
-  if (comment === 'UI: model and tools') return 'モデル・機能の設定を変更'
   const rollback = /^rollback to version (\d+)$/u.exec(comment)
   if (rollback) return `バージョン ${rollback[1]} の内容を復元`
   const preset = settings.preset
   if (preset && comment === `Apply preset ${preset.id}@v${preset.version}`)
     return `プリセットのバージョン ${preset.version} を適用`
-  return comment
+  return AUTOMATIC_NOTES[comment] ?? comment
 }
 
 const settingLabels: readonly [keyof AgentSettings, string][] = [
@@ -71,22 +78,23 @@ export function formatTime(at: number | null | undefined): string {
   return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())} ${pad(time.getHours())}:${pad(time.getMinutes())}`
 }
 
-const lowerBoundUsd = (digits: number) =>
+const usd = (digits: number, roundingMode: 'halfExpand' | 'floor') =>
   new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',
-    useGrouping: false,
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
-    roundingMode: 'floor',
+    roundingMode,
   })
-const centLowerBound = lowerBoundUsd(2)
-const subCentLowerBound = lowerBoundUsd(4)
+const cent = usd(2, 'halfExpand')
+const subCentAmount = usd(4, 'halfExpand')
+const centLowerBound = usd(2, 'floor')
+const subCentLowerBound = usd(4, 'floor')
 
 export function formatUsd(amount: number, lowerBound = false): string {
   const subCent = amount < 0.01 && amount > 0
   if (lowerBound) return (subCent ? subCentLowerBound : centLowerBound).format(amount)
-  return `$${amount.toFixed(subCent ? 4 : 2)}`
+  return (subCent ? subCentAmount : cent).format(amount)
 }
 
 export function usageAmount(
@@ -94,10 +102,25 @@ export function usageAmount(
   pick: (totals: UsageTotals) => number,
   format: (value: number, lowerBound: boolean) => string,
 ): string {
-  const measured = group.reported.attempts + group.partial.attempts
-  if (measured === 0 && group.unknown > 0) return '不明'
-  const lowerBound = group.partial.attempts > 0 || group.unknown > 0
-  const value = format(pick(group.reported) + pick(group.partial), lowerBound)
+  return measuredAmount(
+    {
+      unknown: group.unknown,
+      reported: group.reported.attempts,
+      partial: group.partial.attempts,
+    },
+    pick(group.reported) + pick(group.partial),
+    format,
+  )
+}
+
+export function measuredAmount(
+  attempts: Pick<UsageTotal, 'unknown' | 'reported' | 'partial'>,
+  amount: number,
+  format: (value: number, lowerBound: boolean) => string,
+): string {
+  if (attempts.reported + attempts.partial === 0 && attempts.unknown > 0) return '不明'
+  const lowerBound = attempts.partial > 0 || attempts.unknown > 0
+  const value = format(amount, lowerBound)
   return lowerBound ? `${value} 以上` : value
 }
 
@@ -592,13 +615,15 @@ export function auditDetail(
       const text =
         key === 'provider' && typeof value === 'string'
           ? providerName(value, providers)
-          : typeof value === 'string' && AVATAR_VALUE_WORDS[key]?.[value]
-            ? AVATAR_VALUE_WORDS[key][value]
-            : Array.isArray(value)
-              ? value.flatMap((item) => named(item, translateEnum) ?? []).join('、')
-              : typeof value === 'number' && TIME_KEY.test(key)
-                ? formatTime(value)
-                : named(value, translateEnum)
+          : key === 'comment' && typeof value === 'string'
+            ? (AUTOMATIC_NOTES[value] ?? value)
+            : typeof value === 'string' && AVATAR_VALUE_WORDS[key]?.[value]
+              ? AVATAR_VALUE_WORDS[key][value]
+              : Array.isArray(value)
+                ? value.flatMap((item) => named(item, translateEnum) ?? []).join('、')
+                : typeof value === 'number' && TIME_KEY.test(key)
+                  ? formatTime(value)
+                  : named(value, translateEnum)
       return text === undefined || text === '' ? [] : [`${label}: ${text}`]
     })
     .join(' / ')

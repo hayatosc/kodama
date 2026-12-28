@@ -395,6 +395,7 @@
       const key = `${from}/${groupBy}/${cursor ?? (incomplete ? 'previous' : 'current')}`
       return {
         groups: [{ ...base, key, attempts: incomplete ? 10 : 20 }],
+        total: usagePage(incomplete).total,
         nextCursor: !cursor ? 'boundary' : cursor === 'boundary' && incomplete ? 'old tail' : null,
         freshness: usagePage(incomplete).freshness,
       }
@@ -1299,7 +1300,18 @@
   {@render screen()}
 </Story>
 
-<Story name="Usage" asChild beforeEach={data()} parameters={at({ section: 'usage' })}>
+<Story
+  name="Usage"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'usage' })}
+  play={async ({ canvas }) => {
+    const total = within(await canvas.findByRole('region', { name: '期間の合計' }))
+    await expect(total.getByText('$0.96')).toBeVisible()
+    await expect(total.getByText('322,400')).toBeVisible()
+    await expect(total.getByText('81（失敗 2）')).toBeVisible()
+  }}
+>
   {@render screen()}
 </Story>
 

@@ -38,6 +38,11 @@ describe('configuration history', () => {
     if (!first) throw new Error('Missing first version')
     expect(versionNote(first)).toBe('エージェントを作成')
     expect(versionNote({ ...first, source: 'system', comment: 'seed' })).toBe('初期設定')
+    const updated = 'Remove inherited MCP read confirmations'
+    expect(versionNote({ ...first, version: 2, comment: updated })).toBe(
+      'アプリの更新に合わせて調整',
+    )
+    expect(auditDetail({ comment: updated }, String)).toBe('メモ: アプリの更新に合わせて調整')
     expect(versionNote({ ...first, version: 3, comment: 'rollback to version 1' })).toBe(
       'バージョン 1 の内容を復元',
     )
@@ -233,6 +238,8 @@ describe('formatting', () => {
     expect(formatTime(new Date(2026, 11, 2, 9, 5).getTime())).toBe('2026-12-02 09:05')
     expect(formatUsd(1.234)).toBe('$1.23')
     expect(formatUsd(0.0012)).toBe('$0.0012')
+    expect(formatUsd(123456.789)).toBe('$123,456.79')
+    expect(formatUsd(123456.789, true)).toBe('$123,456.78')
     expect(defaultUsageRange(new Date(Date.UTC(2026, 11, 2, 12)))).toEqual({
       from: '2026-11-03',
       through: '2026-12-02',
@@ -440,6 +447,16 @@ describe('latestOnly', () => {
 describe('usageFreshness', () => {
   const page = (pendingSources: number, oldestCheckedAt: number | null) => ({
     groups: [],
+    total: {
+      attempts: 0,
+      failed: 0,
+      unknown: 0,
+      reported: 0,
+      partial: 0,
+      totalTokens: 0,
+      payAsYouGoCatalogCostUsd: 0,
+      subscriptionApiEquivalentUsd: 0,
+    },
     nextCursor: null,
     freshness: {
       sources: 3,

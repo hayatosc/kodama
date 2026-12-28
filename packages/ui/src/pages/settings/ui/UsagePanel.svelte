@@ -18,6 +18,7 @@
     defaultUsageRange,
     formatTime,
     formatUsd,
+    measuredAmount,
     usageAmount,
     usageFreshness,
     usageLabel,
@@ -96,6 +97,26 @@
   const last = $derived(pages.at(-1))
   const stale = $derived(usageFreshness(pages))
   const count = new Intl.NumberFormat('ja-JP')
+  const summary = $derived.by(() => {
+    const total = first?.current?.total
+    if (!total) return []
+    const failed = total.failed ? `（失敗 ${count.format(total.failed)}）` : ''
+    return [
+      {
+        label: '従量課金',
+        value: measuredAmount(total, total.payAsYouGoCatalogCostUsd, formatUsd),
+      },
+      {
+        label: 'サブスク換算',
+        value: measuredAmount(total, total.subscriptionApiEquivalentUsd, formatUsd),
+      },
+      {
+        label: 'トークン',
+        value: measuredAmount(total, total.totalTokens, (value) => count.format(value)),
+      },
+      { label: '呼び出し', value: `${count.format(total.attempts)}${failed}` },
+    ]
+  })
 
   watch(
     () => (visible ? query : undefined),
@@ -208,13 +229,27 @@
 
   {#if query && first}
     {#if !empty}
+      {#if summary.length}
+        <section aria-label="期間の合計">
+          <dl class="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border p-4 @2xl:grid-cols-4">
+            {#each summary as item (item.label)}
+              <div class="min-w-0">
+                <dt class="text-xs text-muted-foreground">{item.label}</dt>
+                <dd class="text-base font-semibold wrap-normal break-keep tabular-nums">
+                  {item.value}
+                </dd>
+              </div>
+            {/each}
+          </dl>
+        </section>
+      {/if}
       <Table.Records
         label="使用量の集計"
         columns={[
           '区分',
           { label: '呼び出し', class: 'w-22 text-end' },
-          { label: '失敗', class: 'w-16 text-end' },
-          { label: 'トークン', class: 'w-[16%] text-end' },
+          { label: '失敗', class: 'w-18 text-end' },
+          { label: 'トークン', class: 'w-[18%] text-end' },
           { label: '従量課金', class: 'w-[15%] text-end' },
           { label: 'サブスク換算', class: 'w-[18%] text-end' },
           { label: '不明', class: 'w-16 text-end' },
@@ -242,7 +277,7 @@
               <Table.RecordCell kind="metric" label="従量課金">
                 {usageAmount(group, (totals) => totals.payAsYouGoCatalogCostUsd, formatUsd)}
               </Table.RecordCell>
-              <Table.RecordCell kind="metric" label="サブスクリプション換算">
+              <Table.RecordCell kind="metric" label="サブスク換算">
                 {usageAmount(group, (totals) => totals.subscriptionApiEquivalentUsd, formatUsd)}
               </Table.RecordCell>
               <Table.RecordCell kind="metric" label="不明">

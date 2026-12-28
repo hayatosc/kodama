@@ -38,6 +38,7 @@ import getConfigVersion from './get_config_version.sql'
 import getProviderSearchModel from './get_provider_search_model.sql'
 import getSetting from './get_setting.sql'
 import getUsageFreshness from './get_usage_freshness.sql'
+import getUsageTotal from './get_usage_total.sql'
 import getUsageIngestion from './get_usage_ingestion.sql'
 import insertAgent from './insert_agent.sql'
 import insertAgentWriteFence from './insert_agent_write_fence.sql'
@@ -134,6 +135,7 @@ export const queries = {
   getProviderSearchModel,
   getSetting,
   getUsageFreshness,
+  getUsageTotal,
   getUsageIngestion,
   insertAgent,
   insertAgentWriteFence,

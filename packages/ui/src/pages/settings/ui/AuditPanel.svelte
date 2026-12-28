@@ -7,6 +7,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { FilterPanel } from '#shared/ui/filter-panel/index.js'
+  import { Folded } from '#shared/ui/folded/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
@@ -255,7 +256,11 @@
             blank={!detail}
             class="text-xs wrap-break-word text-muted-foreground"
           >
-            {detail || '—'}
+            {#if detail}
+              <Folded class="max-h-[6lh]" buttonClass="mx-0">{detail}</Folded>
+            {:else}
+              —
+            {/if}
           </Table.RecordCell>
         </Table.Record>
       {/each}

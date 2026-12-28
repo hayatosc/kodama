@@ -24,6 +24,7 @@
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
+  import { Folded } from '#shared/ui/folded/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
@@ -561,7 +562,9 @@
               {version.source === 'operator' ? '手動' : 'システム'}
             </Table.RecordCell>
             {const note = $derived(versionNote(version))}
-            <Table.RecordCell label="メモ" blank={!note}>{note}</Table.RecordCell>
+            <Table.RecordCell label="メモ" blank={!note}>
+              <Folded class="max-h-[6lh]" buttonClass="mx-0">{note}</Folded>
+            </Table.RecordCell>
             <Table.RecordCell kind="actions">
               {#if version.version !== config.version}
                 <Button

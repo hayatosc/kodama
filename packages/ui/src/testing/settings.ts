@@ -203,6 +203,16 @@ export function usagePage(incomplete: boolean): UsageReport {
       reported: totals(Number(attempts), Number(tokens), Number(cost)),
       partial: zero,
     })),
+    total: {
+      attempts: 81,
+      failed: 2,
+      unknown: 0,
+      reported: 81,
+      partial: 0,
+      totalTokens: 322_400,
+      payAsYouGoCatalogCostUsd: 0.96,
+      subscriptionApiEquivalentUsd: 0,
+    },
     nextCursor: null,
     freshness: {
       sources: 4,

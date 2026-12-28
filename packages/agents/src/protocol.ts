@@ -1186,8 +1186,20 @@ export interface UsageGroup {
   partial: UsageTotals
 }
 
+export interface UsageTotal {
+  attempts: number
+  failed: number
+  unknown: number
+  reported: number
+  partial: number
+  totalTokens: number
+  payAsYouGoCatalogCostUsd: number
+  subscriptionApiEquivalentUsd: number
+}
+
 export interface UsageReport {
   groups: UsageGroup[]
+  total: UsageTotal
   nextCursor: string | null
   freshness: {
     sources: number
