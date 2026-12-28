@@ -105,7 +105,6 @@
       works={[]}
       listReady
       actionRequests={new SvelteMap<string, string>()}
-      oncancelrequest={fn()}
       onworksrefresh={() => undefined}
     />
   </div>

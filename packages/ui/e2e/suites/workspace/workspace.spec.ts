@@ -1462,12 +1462,25 @@ test.describe.serial('Workspace acceptance', () => {
         name: '検索精度の比較.html',
         mimeType: 'text/html',
         buffer: Buffer.from(
-          '<style>h1{font-size:16px;overflow-wrap:anywhere}table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px;font-size:12px}</style><h1>検索精度の比較</h1><table><tr><th>指標</th><th>結果</th></tr><tr><td>再現率</td><td>0.82</td></tr><tr><td>根拠</td><td>評価データ100件</td></tr></table>',
+          `<style>
+            body{max-width:680px;margin:auto;padding:clamp(18px,5vw,44px);font:15px/1.85 system-ui;color:#283536}
+            h1{font-size:26px;margin:6px 0}h2{font-size:18px;margin:32px 0 8px}small{color:#387971;font-weight:600}
+            table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:right;border-bottom:1px solid #dce5e4;padding:10px 6px;font-variant-numeric:tabular-nums}
+            th{background:#eff5f4}td:first-child,th:first-child{text-align:left}strong{color:#216960}
+          </style>
+          <small>評価レポート　／　文献検索</small><h1>検索精度の比較</h1>
+          <p>評価データ100件を使い、キーワード検索と意味検索を比較しました。上位5件の再現率は <strong>0.68 から 0.82</strong> に改善しました。</p>
+          <h2>検索結果の上位5件</h2><table><tr><th>指標</th><th>キーワード</th><th>意味検索</th></tr>
+          <tr><td>再現率</td><td>0.68</td><td>0.82</td></tr><tr><td>適合率</td><td>0.74</td><td>0.79</td></tr>
+          <tr><td>応答時間</td><td>85 ms</td><td>132 ms</td></tr></table>
+          <h2>結果の読み方</h2><p>質問と論文で用語が異なる場合に、意味検索で関連文献を拾える例が増えました。一方、論文名や識別子が分かる場合には完全一致も有用です。</p>
+          <h2>評価方法</h2><p>各質問に対して関連文献を事前に選び、同じ文献集合から検索しました。応答時間は検索処理の中央値です。</p>
+          <h2>質問別の再現率</h2><table><tr><th>質問</th><th>キーワード</th><th>意味検索</th></tr>
+          ${Array.from({ length: 100 }, (_, i) => `<tr><td>${i + 1}</td><td>${i < 68 ? 1 : 0}</td><td>${i < 82 ? 1 : 0}</td></tr>`).join('')}</table>`,
         ),
       })
       const preview = page.getByRole('region', { name: 'ファイルプレビュー' })
       await expect(preview).toBeVisible({ timeout: 60_000 })
-      await expect(preview.getByText('検索精度の比較.html').first()).toBeVisible()
       const frame = preview.locator('iframe[title="検索精度の比較.html"]')
       await expect(frame).toHaveAttribute('sandbox', '')
       await expect(frame).toHaveAttribute('srcdoc', /再現率/)
@@ -1475,14 +1488,36 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(desktopFrame.locator('script')).toHaveCount(0)
       await expect(desktopFrame.locator('img[src]')).toHaveCount(0)
       await expect(desktopFrame.locator('a[href]')).toHaveCount(0)
+      const viewer = page.getByRole('region', { name: '資料ビューア' })
+      await expect(page.getByRole('tab', { name: '資料' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'DMの成果物を共有' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: /検索精度の比較.html を削除/ })).toHaveCount(0)
-      await expect(
-        page.getByRole('tabpanel').getByText('検索精度の比較.html', { exact: true }),
-      ).toHaveCount(1)
+      await expect(viewer.getByRole('heading', { name: '検索精度の比較.html' })).toHaveCount(1)
+      await expect(desktopFrame.getByText('検索精度の比較', { exact: true })).toBeVisible()
+      await expect(composer).toBeVisible()
+      const width = () => frame.evaluate((node) => node.clientWidth)
+      expect(await width()).toBeGreaterThan(800)
+      expect(await frame.evaluate((node) => node.clientHeight)).toBeGreaterThan(780)
       await page.screenshot({ path: shot('file-preview-desktop.png') })
-
-      await preview.getByRole('button', { name: 'このファイルについて依頼' }).click()
+      const handle = viewer.getByRole('button', { name: '資料の幅を調整' })
+      await handle.hover()
+      await page.mouse.down()
+      await page.mouse.move(720, 400, { steps: 6 })
+      await page.mouse.up()
+      await expect.poll(width).toBeLessThan(730)
+      await handle.press('ArrowLeft')
+      await expect.poll(width).toBeGreaterThan(740)
+      await handle.dblclick()
+      await expect.poll(width).toBeGreaterThan(800)
+      await composer.fill('再現率について')
+      await viewer.getByRole('button', { name: '資料を全画面表示' }).click()
+      await expect(composer).toBeHidden()
+      await expect.poll(width).toBeGreaterThan(1400)
+      await page.screenshot({ path: shot('file-expanded-desktop.png') })
+      await page.keyboard.press('Escape')
+      await expect(composer).toHaveValue('再現率について')
+      await composer.fill('')
+      await viewer.getByRole('button', { name: 'このファイルについて依頼' }).click()
       const dialog = page.getByRole('dialog', { name: '作業を依頼' })
       await expect(dialog).toBeVisible()
       await expect(dialog.getByLabel('検索精度の比較.html')).toBeChecked()
@@ -1496,9 +1531,7 @@ test.describe.serial('Workspace acceptance', () => {
       await dialog.getByRole('button', { name: '確認へ' }).click()
       for (const width of [1120, 1440]) {
         await page.setViewportSize({ width, height: 900 })
-        await expect(page.getByRole('dialog', { name: 'メンバーと詳細' })).toHaveCount(
-          width < 1280 ? 1 : 0,
-        )
+        await expect(page.getByRole('dialog', { name: 'メンバーと詳細' })).toHaveCount(0)
         await expect(dialog.getByText(/添付ファイル:/)).toContainText('検索精度の比較.html')
         await expect(dialog.getByText(/担当:/)).toContainText('reviewer')
       }
@@ -1530,22 +1563,33 @@ test.describe.serial('Workspace acceptance', () => {
       ).toBeVisible({ timeout: 30_000 })
       const desktopFileUrl = page.url()
       await page.screenshot({ path: shot('file-attached-desktop.png') })
-      await phone.goto(desktopFileUrl)
-      const phoneDrawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
-      await expect(phoneDrawer).toBeVisible({ timeout: 60_000 })
-      await expect(phoneDrawer.getByRole('region', { name: 'ファイルプレビュー' })).toBeVisible({
-        timeout: 60_000,
-      })
-      const phoneFrame = phoneDrawer.locator('iframe[title="検索精度の比較.html"]')
+      await phone.goto(`/workspaces/${workspaceId}`)
+      const phoneViewer = phone.getByRole('region', { name: '資料ビューア' })
+      const openOnPhone = async () => {
+        await phone.getByRole('button', { name: 'メンバーと詳細' }).click()
+        await phone.getByRole('tab', { name: '資料' }).click()
+        await phone.getByRole('button', { name: '検索精度の比較.html' }).first().click()
+        await expect(phoneViewer).toBeVisible({ timeout: 60000 })
+        await expect(phone.getByRole('dialog', { name: 'メンバーと詳細' })).toHaveCount(0)
+      }
+      await openOnPhone()
+      const phoneFrame = phoneViewer.locator('iframe[title="検索精度の比較.html"]')
       await expect(phoneFrame).toHaveAttribute('sandbox', '')
       await expect(phoneFrame).toHaveAttribute('srcdoc', /再現率/)
       await expect(
-        phoneDrawer
+        phoneViewer
           .frameLocator('iframe[title="検索精度の比較.html"]')
           .getByText('検索精度の比較', { exact: true }),
       ).toBeVisible({ timeout: 30_000 })
+      expect(await phoneFrame.evaluate((node) => node.clientHeight)).toBeGreaterThan(720)
       await phone.screenshot({ path: shot('file-preview-phone.png') })
-      await phoneDrawer.getByRole('button', { name: 'このファイルについて依頼' }).click()
+      const documentBody = phoneViewer.frameLocator('iframe').locator('body')
+      await documentBody.evaluate(() => window.scrollTo(0, 650))
+      await phoneViewer.getByRole('button', { name: '会話に戻る' }).click()
+      await expect(phone.getByRole('textbox', { name: 'メッセージ', exact: true })).toBeVisible()
+      await openOnPhone()
+      await expect.poll(() => documentBody.evaluate(() => window.scrollY)).toBe(650)
+      await phoneViewer.getByRole('button', { name: 'このファイルについて依頼' }).click()
       const phoneRequest = phone.getByRole('dialog', { name: '作業を依頼' })
       await expect(phoneRequest.getByLabel('検索精度の比較.html')).toBeChecked()
       await phone.screenshot({ path: shot('file-request-phone.png') })
@@ -1557,19 +1601,22 @@ test.describe.serial('Workspace acceptance', () => {
       await deleteButton.click()
       await page.getByRole('button', { name: '削除する' }).click()
       await expect(page.getByText('検索精度の比較.html')).toHaveCount(0, { timeout: 30_000 })
-      await expect(phoneDrawer.getByText(/ファイルは削除されたか利用できません/)).toBeVisible({
+      await expect(phoneViewer.getByText(/ファイルは削除されたか利用できません/)).toBeVisible({
         timeout: 30_000,
       })
-      await expect(phoneDrawer.getByRole('region', { name: 'ファイルプレビュー' })).toHaveCount(0)
+      await expect(phoneViewer.getByRole('region', { name: 'ファイルプレビュー' })).toHaveCount(0)
 
       await page.locator('input[type="file"]').setInputFiles({
         name: '確認メモ.txt',
         mimeType: 'text/plain',
         buffer: Buffer.from('共有ファイルの確認内容です。'),
       })
-      await expect(page.getByText('確認メモ.txt').first()).toBeVisible({ timeout: 60_000 })
-      const memoPreview = page.getByRole('region', { name: 'ファイルプレビュー' })
-      await memoPreview.getByRole('button', { name: 'ファイルを閉じる' }).click()
+      await expect(viewer.getByRole('heading', { name: '確認メモ.txt' })).toBeVisible({
+        timeout: 60_000,
+      })
+      await expect(preview.getByText(/この形式はプレビューできません/)).toBeVisible()
+      await expect(viewer.getByRole('button', { name: 'ダウンロード' })).toBeEnabled()
+      await viewer.getByRole('button', { name: 'ファイルを閉じる' }).click()
 
       await page
         .getByRole('link', { name: /reviewer/ })
@@ -1618,18 +1665,20 @@ test.describe.serial('Workspace acceptance', () => {
       expect(reportLabel).toMatch(/report\.md · .+\d{2}:\d{2}:\d{2}/)
       await artifactSelect.selectOption({ value: reportValue })
       await page.getByRole('button', { name: '共有する', exact: true }).click()
-      await expect(page.getByText('DMから共有').first()).toBeVisible({ timeout: 30_000 })
+      await expect(viewer.getByRole('heading', { name: 'report.md' })).toBeVisible({
+        timeout: 30000,
+      })
+      await viewer.getByRole('button', { name: 'ファイルを閉じる' }).click()
+      await expect(page.getByText(/DMから共有/).first()).toBeVisible({ timeout: 30_000 })
 
-      await phone.goto(desktopFileUrl)
-      const reopenedPhoneDrawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
-      await expect(reopenedPhoneDrawer).toBeVisible()
-      await expect(
-        reopenedPhoneDrawer.getByText(/ファイルは削除されたか利用できません/),
-      ).toBeVisible({ timeout: 30_000 })
-      await expect(reopenedPhoneDrawer.getByRole('button', { name: '戻る' })).toBeVisible()
-
-      await phone.goto(`/workspaces/${workspaceId}?file=${encodeURIComponent('missing-file-id')}`)
-      await expect(phone.getByRole('dialog', { name: 'メンバーと詳細' })).toBeVisible()
+      for (const url of [desktopFileUrl, `/workspaces/${workspaceId}?file=missing-file-id`]) {
+        await phone.goto(url)
+        await expect(phoneViewer.getByText(/ファイルは削除されたか利用できません/)).toBeVisible({
+          timeout: 30000,
+        })
+        await phoneViewer.getByRole('button', { name: '会話に戻る' }).click()
+        await expect(phoneViewer).toBeHidden()
+      }
     } finally {
       allowSandboxConsole = false
     }
