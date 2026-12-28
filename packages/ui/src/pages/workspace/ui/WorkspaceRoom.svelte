@@ -68,6 +68,7 @@
     WorkspaceMemoryView,
     WorkspaceWorkSummary,
   } from '@kodama/agents/protocol'
+  import type { Snippet } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
 
   const WORKSPACE_MENTION_LIMIT = 10 satisfies typeof WorkspaceMentionLimit
@@ -1446,17 +1447,8 @@
                 {/each}
               </ol>
             {/if}
-            {#if worksQuery.error && worksQuery.current === undefined}
-              <div class="flex items-center gap-2 text-sm" role="alert">
-                作業と確認待ちの項目を読み込めませんでした
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onclick={() => void worksQuery.refresh().catch(() => undefined)}
-                >
-                  再読み込み
-                </Button>
-              </div>
+            {#if panel !== 'work' || workDetailOpen || (!desktop.current && !detailsOpen)}
+              {@render workLoadError()}
             {/if}
             {#each waiting as work (work.workId)}
               <WorkDecision
@@ -1647,49 +1639,70 @@
       </div>
     </div>
 
-    <Drawer.Panel
-      bind:open={() => detailsOpen || editOpen || memoryOpen, setDetailsOpen}
-      label="メンバーと詳細"
-    >
-      {#snippet children(_, close)}
-        {#if workspace}
-          <WorkspaceMembers
-            {workspace}
-            {agents}
-            {mainAgentId}
-            {saving}
-            {close}
-            onedit={openEdit}
-            onmemory={() => void openMemoryPanel()}
-            onarchive={() => void toggleArchive()}
-            onadd={(id) => void addMember(id)}
-            onremove={removeMember}
-            onparticipation={saveParticipation}
-            bind:tab={() => panel, changePanel}
-          >
-            <Tabs.Content value="work">
-              <WorkPanel
-                {workspaceId}
-                {room}
-                {agents}
-                {works}
-                onworksrefresh={() => worksQuery.refresh()}
-                actionRequests={workRequests}
-                listReady={worksQuery.current !== undefined}
-                ondetailback={() => {
-                  if (!desktop.current) detailsOpen = false
-                }}
-                bind:startRequest
-              />
-            </Tabs.Content>
-          </WorkspaceMembers>
-          {@render memoryDialog()}
-          {@render editDialog()}
-        {/if}
-      {/snippet}
-    </Drawer.Panel>
+    <WorkPanel
+      {workspaceId}
+      {room}
+      {agents}
+      {works}
+      onworksrefresh={() => worksQuery.refresh()}
+      actionRequests={workRequests}
+      listReady={worksQuery.current !== undefined}
+      ondetailback={() => {
+        if (!desktop.current) detailsOpen = false
+      }}
+      bind:startRequest
+      layout={details}
+    />
   </div>
 </div>
+
+{#snippet workLoadError()}
+  {#if worksQuery.error && worksQuery.current === undefined}
+    <div class="flex items-center gap-2 text-sm" role="alert">
+      作業と確認待ちの項目を読み込めませんでした
+      <Button
+        size="sm"
+        variant="secondary"
+        onclick={() => void worksQuery.refresh().catch(() => undefined)}
+      >
+        再読み込み
+      </Button>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet details(content: Snippet, requesting: boolean)}
+  <Drawer.Panel
+    bind:open={() => detailsOpen || editOpen || memoryOpen || requesting, setDetailsOpen}
+    label="メンバーと詳細"
+  >
+    {#snippet children(_, close)}
+      {#if workspace}
+        <WorkspaceMembers
+          {workspace}
+          {agents}
+          {mainAgentId}
+          {saving}
+          {close}
+          onedit={openEdit}
+          onmemory={() => void openMemoryPanel()}
+          onarchive={() => void toggleArchive()}
+          onadd={(id) => void addMember(id)}
+          onremove={removeMember}
+          onparticipation={saveParticipation}
+          bind:tab={() => (requesting ? 'work' : panel), changePanel}
+        >
+          <Tabs.Content value="work">
+            {#if !workDetailOpen}{@render workLoadError()}{/if}
+            {@render content()}
+          </Tabs.Content>
+        </WorkspaceMembers>
+        {@render memoryDialog()}
+        {@render editDialog()}
+      {/if}
+    {/snippet}
+  </Drawer.Panel>
+{/snippet}
 
 {#snippet memoryDialog()}
   <Dialog.Root bind:open={memoryOpen}>
