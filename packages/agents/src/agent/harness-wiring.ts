@@ -14,9 +14,12 @@ import type { ManagementCall } from '../control-plane/workflows/agents.service.t
 import { createAgentModels } from '../control-plane/models.ts'
 import { openaiBaseUrl } from '../env.ts'
 import {
+  agentsLeftOut,
+  confirmDirectedHandoff,
   confirmHandoff,
   handoffReceipts,
   proposeHandoff,
+  resolveHandoffNames,
 } from '../control-plane/workflows/handoff.service.ts'
 import {
   discoverWorkspaces,
@@ -32,7 +35,7 @@ import { createMcpRegistrationCall } from '../mcp/registration/chat-input.ts'
 import { archivedEntryById } from '../memory/archive/reader.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
-import type { AgentSettings } from '../protocol.ts'
+import type { AgentSettings, HandoffProposalInput } from '../protocol.ts'
 import { statusTools } from '../tools/status.ts'
 import { fileReaders, readArtifactFile } from '../tools/artifacts.ts'
 import { createPdfReader, createScanReader } from '../tools/pdf/read.ts'
@@ -532,20 +535,50 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         source: 'operator',
         now: Date.now(),
       }
+      const operatorMessage = {
+        sourceAgentId: initial.authority.sourceAgentId,
+        sourceRequestId: initial.authority.sourceRequestId,
+        sourceInputContent: initial.authority.sourceInputContent,
+      }
+      const propose = async (input: HandoffProposalInput) => {
+        const { action, requestText, summary } = input
+        // A rewrite keeps the destination of the proposal it replaces.
+        const addressed: HandoffProposalInput = initial.authority.rewrite
+          ? { action, requestText, ...(summary !== undefined && { summary }) }
+          : await resolveHandoffNames(db, input)
+        const proposal = await proposeHandoff(
+          { ...callInput, now: Date.now() },
+          {
+            sourceAgentId: initial.authority.sourceAgentId,
+            sourceRequestId: initial.authority.sourceRequestId,
+            sourceSubmissionIds: initial.authority.sourceSubmissionIds,
+            mainAgentId: initial.authority.mainAgentId,
+            mainGeneration: initial.authority.mainGeneration,
+            ...(initial.authority.rewrite && { rewrite: initial.authority.rewrite }),
+          },
+          parseInput(HandoffProposalInputSchema, addressed),
+        )
+        const confirms =
+          !initial.authority.rewrite &&
+          settings.tools.includes('confirm_handoff') &&
+          settings.toolPolicy?.['confirm_handoff'] !== 'ask' &&
+          settings.toolPolicy?.['confirm_handoff'] !== 'deny'
+        if (addressed.newWorkspace) {
+          const leftOut = await agentsLeftOut(db, addressed.newWorkspace, {
+            mainAgentId: initial.authority.mainAgentId,
+            message: initial.authority.sourceInputContent,
+          })
+          if (leftOut.length)
+            return {
+              ...proposal,
+              note: `The message of the operator contains the names of agents who are not members of this new Workspace: ${leftOut.join(', ')}. If the operator meant them, call propose_handoff again now with them in newWorkspaceMemberIds; it replaces this proposal.`,
+            }
+        }
+        return confirms ? confirmDirectedHandoff(callInput, proposal, operatorMessage) : proposal
+      }
       const result =
         call.tool === 'propose_handoff'
-          ? await proposeHandoff(
-              { ...callInput, now: Date.now() },
-              {
-                sourceAgentId: initial.authority.sourceAgentId,
-                sourceRequestId: initial.authority.sourceRequestId,
-                sourceSubmissionIds: initial.authority.sourceSubmissionIds,
-                mainAgentId: initial.authority.mainAgentId,
-                mainGeneration: initial.authority.mainGeneration,
-                ...(initial.authority.rewrite && { rewrite: initial.authority.rewrite }),
-              },
-              parseInput(HandoffProposalInputSchema, call.input),
-            )
+          ? await propose(call.input)
           : call.tool === 'confirm_handoff'
             ? await (() => {
                 const request = parseInput(HandoffConfirmRequestSchema, {
@@ -559,11 +592,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
                   parseInput(HandoffKeySchema, call.input.handoffKey),
                   {
                     ...request,
-                    authority: {
-                      sourceAgentId: initial.authority.sourceAgentId,
-                      sourceRequestId: initial.authority.sourceRequestId,
-                      sourceInputContent: initial.authority.sourceInputContent,
-                    },
+                    authority: operatorMessage,
                   },
                 )
               })()

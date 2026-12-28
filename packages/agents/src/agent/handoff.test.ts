@@ -87,6 +87,67 @@ describe('workspace handoff tools', () => {
     expect(delivered[0]?.context).toBeUndefined()
   })
 
+  it('carries out words the operator wrote out in one step unless confirming is restricted', async () => {
+    const settings = await desiredSettings(main)
+    const ask = async (body: string) => {
+      const requestId = crypto.randomUUID()
+      const content = `ハンドオフ先に「${body}」と送ってください`
+      mockToolCall(content, {
+        name: 'propose_handoff',
+        arguments: { action: 'send', requestText: body, workspaceIds: workspaceId },
+      })
+      await exports.default.sendMessage(main, { requestId, content })
+      await waitForAnswer(main, requestId)
+      const outputs = toolOutputsFor(content)
+      return outputs.map((raw) => v.parse(HandoffSchema, JSON.parse(raw)).state)
+    }
+    const delivered = async (body: string) =>
+      (await exports.default.workspaceTimeline(workspaceId, {})).messages.filter(
+        (message) => message.content === body,
+      ).length
+
+    expect((await ask('資料は金曜まで')).at(-1)).toBe('sent')
+    expect(await delivered('資料は金曜まで')).toBe(1)
+    for (const restricted of [
+      { toolPolicy: { ...settings.toolPolicy, confirm_handoff: 'ask' as const } },
+      { toolPolicy: { ...settings.toolPolicy, confirm_handoff: 'deny' as const } },
+      { tools: settings.tools.filter((tool) => tool !== 'confirm_handoff') },
+    ]) {
+      await updateSettings(main, restricted)
+      const body = `確認が要る ${crypto.randomUUID()}`
+      try {
+        expect((await ask(body)).at(-1)).toBe('proposed')
+        expect(await delivered(body)).toBe(0)
+      } finally {
+        await updateSettings(main, {
+          tools: settings.tools,
+          toolPolicy: settings.toolPolicy ?? {},
+        })
+      }
+    }
+  })
+
+  it('points out agents the operator named but the proposal leaves out', async () => {
+    const helper = `助っ人${crypto.randomUUID().slice(0, 8)}`
+    await exports.default.renameAgent(other, { displayName: helper })
+    const ask = async (content: string, members: { newWorkspaceMemberIds?: string }) => {
+      const requestId = crypto.randomUUID()
+      mockToolCall(content, {
+        name: 'propose_handoff',
+        arguments: { action: 'open', requestText: content, newWorkspaceName: '新居', ...members },
+      })
+      await exports.default.sendMessage(main, { requestId, content })
+      await waitForAnswer(main, requestId)
+      return toolOutputsFor(content).at(-1)
+    }
+    expect(await ask(`新居を作って。${helper}も入れて`, {})).toContain(
+      `not members of this new Workspace: ${helper}.`,
+    )
+    expect(await ask(`${helper}と新居を作って`, { newWorkspaceMemberIds: helper })).not.toContain(
+      'not members',
+    )
+  })
+
   it('rewrites only the selected proposal, keeping the chosen room even when names match', async () => {
     const second = await exports.default.createWorkspace({
       requestId: uuidv7(),
