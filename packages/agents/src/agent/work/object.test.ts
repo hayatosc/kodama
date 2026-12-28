@@ -1542,6 +1542,33 @@ describe('independent work runtime', () => {
         (await exports.default.listWorks(workspace.workspaceId)).find(
           (item) => item.title === '停止作業',
         )?.workId ?? ''
+      const stopStub = env.AGENTS.getByName(workObjectName(research, stopId))
+      for (const action of ['pause', 'stop'] as const) {
+        const requestId = `${action}-live`
+        await reserveWorkOperation(management, {
+          workId: stopId,
+          requestId,
+          action,
+          payloadHash: await sha256Hex(stableArgsJson({ requestId })),
+          resultJson: '',
+        })
+        await runInDurableObject(stopStub, async (_, state) => {
+          await setAlarm(state.storage, 'recovery', Date.now() - 1)
+        })
+        await evictDurableObject(stopStub)
+        await runDurableObjectAlarm(stopStub)
+        const status = action === 'pause' ? 'paused' : 'cancelled'
+        expect((await getWork(management, stopId))?.status).toBe(status)
+        expect((await getWorkOperation(management, stopId, requestId))?.resultJson).toContain(
+          status,
+        )
+        if (action === 'pause') {
+          const resumed = await exports.default.resumeWork(workspace.workspaceId, stopId, {
+            requestId: 'resume-question',
+          })
+          expect(resumed.status).toBe('waiting_input')
+        }
+      }
       const stopped = await exports.default.stopWork(workspace.workspaceId, stopId, {
         requestId: 'stop-live',
       })
@@ -1582,17 +1609,6 @@ describe('independent work runtime', () => {
         .toBe('completed')
 
       const crashWorkId = workId
-      await management
-        .prepare("UPDATE works SET status = 'running', revision = revision + 1 WHERE work_id = ?")
-        .bind(crashWorkId)
-        .run()
-      await reserveWorkOperation(management, {
-        workId: crashWorkId,
-        requestId: 'crash-op',
-        action: 'resume',
-        payloadHash: 'pending',
-        resultJson: '',
-      })
       const stub = env.AGENTS.getByName(workObjectName(research, crashWorkId))
       await runInDurableObject(stub, async (_instance, state) => {
         state.storage.kv.put('work:lastRequestId', 'resume-crash-op')
@@ -1605,6 +1621,17 @@ describe('independent work runtime', () => {
             data: { workId: crashWorkId, workspaceId: workspace.workspaceId, operation: 'resume' },
           }),
         )
+        await reserveWorkOperation(management, {
+          workId: crashWorkId,
+          requestId: 'crash-op',
+          action: 'resume',
+          payloadHash: 'pending',
+          resultJson: '',
+        })
+        await management
+          .prepare("UPDATE works SET status = 'running', revision = revision + 1 WHERE work_id = ?")
+          .bind(crashWorkId)
+          .run()
         await setAlarm(state.storage, 'recovery', Date.now() - 1)
       })
       await evictDurableObject(stub)
