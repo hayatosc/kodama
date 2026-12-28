@@ -3,6 +3,7 @@ import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import type { MemoryJobDeps } from '../../../memory/extraction/context.ts'
 import { executeJobOperation } from '../../../memory/extraction/operations.ts'
+import type { JobClaims } from '../../../memory/extraction/operations.ts'
 import type { MemoryJob } from '../../../memory/jobs.ts'
 import type { MemoryRecord } from '../../../memory/store/db.ts'
 import type { Operation } from '../../../memory/store/records.service.ts'
@@ -58,7 +59,7 @@ export function writingTool<P extends Schema>(
     description: string
     parameters: P
     operation: (args: Static<P>, job: MemoryJob, now: number) => Operation
-    distinctFrom?: (args: Static<P>) => readonly string[] | undefined
+    claims?: (args: Static<P>) => JobClaims
   },
 ): ToolRegistration {
   return defineTool({
@@ -71,7 +72,7 @@ export function writingTool<P extends Schema>(
         deps,
         api.callId,
         (job, now) => definition.operation(args, job, now),
-        definition.distinctFrom?.(args),
+        definition.claims?.(args),
       )
       return text(describe(result))
     },

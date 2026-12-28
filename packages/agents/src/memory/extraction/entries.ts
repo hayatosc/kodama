@@ -14,7 +14,7 @@ const COMPARISON_LIMIT = 10
 const CORRECTION_COMPARISON_LIMIT = 50
 const COMPARISON_HEADER = 'Active memories citing this page (for comparison, not new evidence):'
 const CORRECTION_HEADER =
-  'Corrected by the operator on this page. Before finishing, invalidate every active fact that still states an old claim, whichever member holds it, and keep those that state the current one:'
+  'Corrected by the operator on this page. Before finishing, invalidate every active fact that still states an old claim, whichever member holds it, with its old words in outdated. Keep every other record, including unrelated facts of the same project:'
 const MORE_MEMORIES =
   'More active memories cite this page. Use memory_search to compare omitted claims before writing.'
 

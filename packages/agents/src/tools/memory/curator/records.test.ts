@@ -831,7 +831,13 @@ describe('remembering on request in a workspace', () => {
     })
     const retire = (id: string) => ({
       name: 'memory_invalidate',
-      arguments: { id, revision: 1, reason: 'Moved', sourceEntryFrom: message.seq },
+      arguments: {
+        id,
+        revision: 1,
+        reason: 'Moved',
+        outdated: 'Wednesday',
+        sourceEntryFrom: message.seq,
+      },
     })
     await runScriptedJob(
       {
@@ -860,5 +866,112 @@ describe('remembering on request in a workspace', () => {
       'Another group meets on Wednesday.',
       'Write briefly.',
     ])
+  })
+
+  it('keeps the facts that a correction does not concern', async () => {
+    const [corrected, other] = [await newAgentId(), await newAgentId()]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('OK'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'Meeting Room',
+      memberIds: [corrected, other],
+    })
+    const say = (content: string) =>
+      exports.default.sendWorkspaceMessage(workspace.workspaceId, { requestId: uuidv7(), content })
+    const said = await say('We meet on Wednesday. The fee is 500 yen.')
+    const learned = (agentId: string, content: string) =>
+      write({
+        scope: `agent:${agentId}`,
+        kind: 'fact',
+        content,
+        sourceKind: 'workspace',
+        sourceAgentId: workspace.workspaceId,
+        sourceEntries: { from: said.message.seq, to: said.message.seq },
+        observedAt: said.message.createdAt,
+      })
+    const old = await learned(corrected, 'The meeting is on Wednesday.')
+    const copy = await learned(other, 'We meet on Wednesday.')
+    const fee = await learned(other, 'The fee is 500 yen.')
+    const { message } = await say('It moved to Thursday. Remember that.')
+    const content = 'The meeting is on Thursday.'
+    const source = { sourceWorkspaceId: workspace.workspaceId }
+    await runScriptedJob(
+      {
+        kind: 'remember',
+        sourceAgentId: corrected,
+        ...source,
+        content,
+        sourceEntries: { from: message.seq, to: message.seq },
+      },
+      [
+        {
+          name: 'memory_supersede',
+          arguments: { oldId: old, oldRevision: 1, kind: 'fact', content },
+        },
+      ],
+    )
+    const retire = (id: string, outdated?: string) => ({
+      name: 'memory_invalidate',
+      arguments: {
+        id,
+        revision: 1,
+        reason: 'Moved',
+        sourceEntryFrom: message.seq,
+        ...(outdated !== undefined && { outdated }),
+      },
+    })
+    const { outputs } = await runScriptedJob(
+      { kind: 'extract', sourceKind: 'workspace', ...source, afterEntry: 0 },
+      [
+        { name: 'read_entries', arguments: {} },
+        retire(fee),
+        retire(fee, '500 yen'),
+        retire(fee, 'Wednesday'),
+        retire(copy, 'Wednesday'),
+      ],
+    )
+    for (const output of outputs.slice(1, 4)) expect(output).toContain('Not invalidated')
+    expect(outputs[4]).toContain('applied')
+    expect(await activeContents(other)).toEqual(['The fee is 500 yen.'])
+  })
+
+  it('declines what the owner asked for only as a secret or as settled by a record', async () => {
+    const [owner, stranger] = [await newAgentId(), await newAgentId()]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('OK'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'Meeting Room',
+      memberIds: [owner],
+    })
+    const { message } = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'The fee is 500 yen. Remember that.',
+    })
+    const content = 'The fee is 500 yen.'
+    const fee = (agentId: string) =>
+      write({ scope: `agent:${agentId}`, kind: 'fact', content, sourceAgentId: agentId })
+    const [own, foreign] = [await fee(owner), await fee(stranger)]
+    const decline = (ground: Record<string, unknown>) => ({
+      name: 'memory_decline',
+      arguments: { reason: 'No lasting value', ...ground },
+    })
+    const { outputs } = await runScriptedJob(
+      {
+        kind: 'remember',
+        sourceAgentId: owner,
+        sourceWorkspaceId: workspace.workspaceId,
+        content,
+        sourceEntries: { from: message.seq, to: message.seq },
+      },
+      [
+        decline({}),
+        decline({ existingId: foreign }),
+        decline({ existingId: own }),
+        decline({ secret: true }),
+      ],
+    )
+    expect(outputs[0]).toContain('Not declined')
+    expect(outputs[1]).toContain('Not declined')
+    expect(outputs.slice(2)).toEqual(['declined', 'declined'])
   })
 })

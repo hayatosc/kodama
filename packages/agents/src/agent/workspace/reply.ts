@@ -32,6 +32,7 @@ import type { WebConversation } from '../../tools/web/execute.ts'
 import { listReservations } from '../local-db/scheduled-tasks.repository.ts'
 import { nextRun } from '../scheduling/scheduling.service.ts'
 import { createScheduleTools } from '../../tools/scheduled-tasks.ts'
+import { containsWords } from '../../lib/comparable-text.ts'
 import { WORKSPACE_FACTS_PER_TURN } from '../../memory/working/remember.service.ts'
 import { REMEMBER_DESCRIPTION } from '../../tools/memory/working.ts'
 import { WEB_FETCH_DESCRIPTION } from '../../tools/web/fetch.ts'
@@ -187,7 +188,7 @@ function rememberToolDefinitions(settings: AgentSettings, request: WorkspaceRepl
             minItems: 1,
             maxItems: WORKSPACE_FACTS_PER_TURN,
             description:
-              'What these words ask you to keep, each fact on its own so that it can be corrected on its own.',
+              'What these words ask you to keep, each fact on its own so that it can be corrected on its own, and naming what it is about so that it is clear without this conversation.',
           },
         },
         required: ['asked', 'facts'],
@@ -453,9 +454,7 @@ function askedFacts(args: Record<string, unknown>, ownerText = ''): string[] {
   const parsed = v.safeParse(FactRequest, args)
   if (!parsed.success) throw new TypeError('asked must be text and facts a list of texts')
   const { asked, facts } = parsed.output
-  const comparable = (text: string) => text.normalize('NFKC').replaceAll(/[^\p{L}\p{N}]+/gu, '')
-  const words = comparable(asked)
-  if (words === '' || !comparable(ownerText).includes(words))
+  if (!containsWords(ownerText, asked))
     throw new Error(
       "Not saved: the owner's current message has no such words. Copy the words that ask you to keep the facts, or do not save them. Never tell the owner that you will remember what was not saved.",
     )

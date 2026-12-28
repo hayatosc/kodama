@@ -133,7 +133,7 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
     description: 'Write a new record for a remember or extract job only.',
     parameters: recordParameters,
     operation: (args, job, now) => ({ type: 'write', record: recordFor(job, args, now) }),
-    distinctFrom: (args) => args.distinctFrom,
+    claims: ({ distinctFrom }) => ({ distinctFrom }),
   })
   const supersede = writingTool(deps, {
     name: 'memory_supersede',
@@ -173,11 +173,20 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
         id: str(),
         revision: int({ minimum: 1 }),
         reason: str({ minLength: 1, maxLength: 500 }),
+        outdated: opt(
+          str({
+            minLength: 1,
+            maxLength: 500,
+            description:
+              'Required for a fact in workspace extraction: only the word or two that the correction changed, such as Wednesday, copied from the record; never its whole sentence',
+          }),
+        ),
         sourceEntryFrom: ENTRY,
         sourceEntryTo: ENTRY,
       },
       { open: true },
     ),
+    claims: ({ outdated }) => ({ outdated }),
     operation: (args, job) => ({
       type: 'invalidate',
       id: args.id,
@@ -189,7 +198,21 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
   const decline = writingTool(deps, {
     name: 'memory_decline',
     description: 'Decline the candidate of the job, with the reason.',
-    parameters: obj({ reason: str({ minLength: 1, maxLength: 500 }) }, { open: true }),
+    parameters: obj(
+      {
+        reason: str({ minLength: 1, maxLength: 500 }),
+        existingId: opt(
+          str({
+            minLength: 1,
+            maxLength: 200,
+            description: 'ID of the active record that already settles the candidate',
+          }),
+        ),
+        secret: opt(bool({ description: 'The candidate is a password, key or other secret' })),
+      },
+      { open: true },
+    ),
+    claims: ({ existingId, secret }) => ({ existingId, secret }),
     operation: (args, job) => ({
       type: 'decline',
       candidate: job.kind === 'remember' ? job.content : job.kind,

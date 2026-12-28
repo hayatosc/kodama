@@ -103,7 +103,10 @@ export function jobPrompt(job: MemoryJob, workspace?: WorkspaceExtractionContext
         job.sourceWorkspaceId === undefined
           ? `Job: remember, from agent ${job.sourceAgentId}, entries ${job.sourceEntries.from}-${job.sourceEntries.to}.`
           : `Job: remember, from agent ${job.sourceAgentId}, message ${job.sourceEntries.to} of workspace ${job.sourceWorkspaceId}.`,
-        'The agent asked for this to be kept. Write it unless it duplicates an active record or has no lasting value. Supersede only a record in this agent scope, including one a workspace taught it. When the candidate corrects a claim, leave no active record of this agent scope with the old one: supersede one and invalidate the other copies. For a local exception to an optional shared default, use memory_write with overrides set to its id. Decline exceptions to required shared records.',
+        job.sourceWorkspaceId === undefined
+          ? 'The agent asked for this to be kept. Write it unless it duplicates an active record or has no lasting value.'
+          : 'The owner asked the agent to remember this, and the agent has already promised to. The owner has decided that it is worth keeping, so write it even when it is brief, minor, temporary, or does not say what it belongs to. Decline it only when it duplicates an active record or is a secret.',
+        'Supersede only a record in this agent scope, including one a workspace taught it. When the candidate corrects a claim, leave no active record of this agent scope with the old one: supersede one and invalidate the other copies. For a local exception to an optional shared default, use memory_write with overrides set to its id. Decline exceptions to required shared records.',
         `Candidate: ${quote(job.content)}`,
       ].join('\n')
     case 'extract':
