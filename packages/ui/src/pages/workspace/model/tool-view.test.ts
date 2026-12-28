@@ -230,6 +230,9 @@ describe('agent tools', () => {
     ).toBe('承認を依頼しました')
     expect(show({ version: 3, apply: { appliedVersion: 2 } })).toBe('設定を保存しました')
     expect(show({ version: 3, apply: { appliedVersion: 3 } })).toBe('設定を反映しました')
+    expect(
+      show({ version: 3, apply: { appliedVersion: 3 }, changes: '指示文\n追加：結論を先に書く' }),
+    ).toBe('設定を反映しました\n指示文\n追加：結論を先に書く')
     expect(show({ status: 'unverified', message: 'Internal instructions' })).toBe(
       '設定の反映を確認できませんでした',
     )

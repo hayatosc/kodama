@@ -19,6 +19,7 @@
   import Paperclip from '@lucide/svelte/icons/paperclip'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import Square from '@lucide/svelte/icons/square'
+  import Undo2 from '@lucide/svelte/icons/undo-2'
   import { flushSync } from 'svelte'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import {
@@ -50,6 +51,7 @@
   import { Button, buttonVariants, CopyButton } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
+  import { undoableChange } from '../model/agent-change.js'
   import { resolveTarget } from '../model/agent-reference.js'
   import { createdFiles, type ToolFile } from '../model/builtin-result.js'
   import { foldToolRuns, toolRunView } from '../model/tool-runs.js'
@@ -72,9 +74,14 @@
     type TurnItem,
   } from '../model/transcript.js'
   import FileLink from './FileLink.svelte'
+  import type { AgentChange } from '#features/manage-agent/index.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import type { OpeningTranscript } from '../model/opening.js'
-  import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
+  import type {
+    AgentSummary,
+    DeferredCallView,
+    ResolveDeferredCallRequest,
+  } from '@kodama/agents/protocol'
   import type { Snippet } from 'svelte'
 
   let {
@@ -95,6 +102,8 @@
     onresolve,
     onretry,
     onopenagent,
+    summaries = [],
+    onundo,
     starters = [],
     onstart,
   }: {
@@ -120,6 +129,8 @@
     onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
     onretry?: (message: Extract<TurnItem, { kind: 'user' }>) => void
     onopenagent?: (agentId: string) => void
+    summaries?: readonly AgentSummary[]
+    onundo?: (change: AgentChange) => Promise<void>
     starters?: readonly string[]
     onstart?: (text: string) => void
   } = $props()
@@ -149,6 +160,25 @@
     if (progress?.state !== 'done') return undefined
     const created = resultObject(progress.result)?.agentId
     return agents.find((agent) => agent.agentId === created)
+  }
+
+  let undoing = $state(false)
+
+  function changeOf(item: Extract<TurnItem, { kind: 'tool' }>): AgentChange | undefined {
+    if (item.name !== 'update_agent_config' || !onundo) return undefined
+    const progress = live.tools[item.key]
+    if (progress?.state !== 'done') return undefined
+    return undoableChange(resultObject(progress.result), summaries)
+  }
+
+  async function undo(change: AgentChange): Promise<void> {
+    if (undoing) return
+    undoing = true
+    try {
+      await onundo?.(change)
+    } finally {
+      undoing = false
+    }
   }
 
   type ToolItem = Extract<TurnItem, { kind: 'tool' }>
@@ -585,6 +615,20 @@
         >
           <span class="truncate">{created.displayName}</span>
           <span class="shrink-0">と話す</span>
+        </Button>
+      {/if}
+      {const change = $derived(changeOf(item))}
+      {#if change}
+        <Button
+          size="sm"
+          variant="secondary"
+          class="self-start"
+          aria-label={`${row.view.summary}の変更を元に戻す`}
+          disabled={undoing}
+          onclick={() => void undo(change)}
+        >
+          <Undo2 aria-hidden="true" />
+          変更を元に戻す
         </Button>
       {/if}
     {/if}

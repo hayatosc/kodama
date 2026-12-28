@@ -8,6 +8,7 @@ import {
   createAgentFromPreset,
   moveAgent,
   renameAgent,
+  rollbackConfig,
 } from '../api/agent-management.remote.js'
 import { LIFECYCLE_WORDS, MOVE_WORDS, newestAgent, type LifecycleMove } from './agent.js'
 import type { AgentSummary, ApplyAgentPresetResult, AvatarChoice } from '@kodama/agents/protocol'
@@ -145,6 +146,37 @@ export async function reportApplyPreset(
     )
     return undefined
   }
+}
+
+export type AgentChange = {
+  agentId: string
+  version: number
+  undo: { version: number } | { displayName: string }
+}
+
+export async function reportUndo(
+  { agentId, version, undo }: AgentChange,
+  changed: (id: string) => Promise<void>,
+): Promise<void> {
+  try {
+    if ('displayName' in undo) await renameAgent({ agentId, displayName: undo.displayName })
+    else
+      await rollbackConfig({
+        requestId: crypto.randomUUID(),
+        agentId,
+        toVersion: undo.version,
+        expectedVersion: version,
+      })
+  } catch (failure) {
+    await changed(agentId)
+    toast(isRefused(failure) ? '変更を元に戻せませんでした' : '変更を元に戻せたか分かりません', {
+      description: formatFailureReason(failure),
+      variant: 'destructive',
+    })
+    return
+  }
+  await changed(agentId)
+  toast('変更を元に戻しました', { variant: 'success' })
 }
 
 export async function reportRename(

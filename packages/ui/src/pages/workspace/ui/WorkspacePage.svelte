@@ -7,7 +7,7 @@
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
-  import { reportRename } from '#features/manage-agent/index.js'
+  import { reportRename, reportUndo } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
   import { formatFailureReason, isRefused } from '#shared/api/failure.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
@@ -393,6 +393,11 @@
     () => streamKey,
     (agentId, event) => {
       live.dispatch(agentId, event)
+      if (
+        event.type === 'tool_execution_end' &&
+        ['create_agent', 'update_agent_config', 'delete_agent'].includes(event.toolName)
+      )
+        void refreshRegistry()
       if (agentId !== readable || !operations) return
       if (
         event.type === 'tool_execution_end' &&
@@ -1252,6 +1257,8 @@
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
         onopenagent={choose}
+        {summaries}
+        onundo={(change) => reportUndo(change, agentChanged)}
         starters={!readable ? [] : readable === mainAgentId ? STARTERS : STARTERS.slice(0, 1)}
         onstart={startWith}
         onretry={retryAvailable ? (message) => void composerState.resend(message) : undefined}

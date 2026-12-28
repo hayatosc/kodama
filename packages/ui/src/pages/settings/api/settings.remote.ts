@@ -79,24 +79,6 @@ export const writeConfig = command(
     ),
 )
 
-export const rollbackConfig = command(
-  v.object({
-    requestId: RequestId,
-    agentId: AgentId,
-    toVersion: Version,
-    expectedVersion: Version,
-  }),
-  async ({ requestId, agentId, toVersion, expectedVersion }) => {
-    return attempt(() =>
-      agentService().rollbackConfig(agentId, {
-        requestId,
-        toVersion,
-        expectedVersion,
-      }),
-    )
-  },
-)
-
 export const credentials = query(() => attempt(() => agentService().listCredentials()))
 
 export const credentialCoverage = query(CredentialId, (credentialId) =>

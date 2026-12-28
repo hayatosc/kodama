@@ -12,6 +12,7 @@ const PresetId = v.pipe(v.string(), v.regex(/^[a-z0-9-]{1,64}$/))
 const Timezone = v.pipe(v.string(), v.minLength(1), v.maxLength(100))
 
 const RequestId = v.pipe(v.string(), v.uuid())
+const Version = v.pipe(v.number(), v.integer(), v.minValue(1))
 
 export const adminAgents = query(() => attempt(() => agentService().listAgents()))
 
@@ -83,6 +84,16 @@ export const agentConfig = query(AgentId, (agentId) =>
         ])
     return { agent, config, history }
   }),
+)
+
+export const rollbackConfig = command(
+  v.strictObject({
+    requestId: RequestId,
+    agentId: AgentId,
+    toVersion: Version,
+    expectedVersion: Version,
+  }),
+  ({ agentId, ...request }) => attempt(() => agentService().rollbackConfig(agentId, request)),
 )
 
 export const renameAgent = command(

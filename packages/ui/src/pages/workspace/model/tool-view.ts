@@ -139,6 +139,10 @@ const agentTools = new Set([
   'delete_agent',
 ])
 
+function withChanges(text: string, receipt: Fields): string {
+  return [text, asText(receipt.changes)].filter(Boolean).join('\n')
+}
+
 function fleetResult(name: string, receipt: Fields): string {
   switch (name) {
     case 'inspect_agent': {
@@ -194,9 +198,9 @@ function fleetResult(name: string, receipt: Fields): string {
           isRecord(receipt.apply) &&
           receipt.apply.appliedVersion === receipt.version)
       )
-        return '設定を反映しました'
+        return withChanges('設定を反映しました', receipt)
       return receipt.status === 'saved' || typeof receipt.version === 'number'
-        ? '設定を保存しました'
+        ? withChanges('設定を保存しました', receipt)
         : '設定の反映を確認できませんでした'
   }
 }

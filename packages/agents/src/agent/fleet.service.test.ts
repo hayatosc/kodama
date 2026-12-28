@@ -228,6 +228,7 @@ describe('fleet tools', () => {
     const target = await newAgentId()
     const agentId = await newAgentId()
     const { version } = await exports.default.getConfig(target)
+    const { displayName: name } = await exports.default.getAgent(target)
     const { taskId } = await env.AGENTS.getByName(target).manageScheduledTask({
       sourceKey: 'seed-report',
       operation: 'create',
@@ -243,6 +244,15 @@ describe('fleet tools', () => {
       }),
     ).toEqual([])
     expect((await exports.default.getAgent(target)).displayName).toBe('ひよこ')
+    const receipt = vi
+      .mocked(fetch)
+      .mock.calls.flatMap(([, init]) => toolOutputs(requestBody(init)))
+      .find((output) => output.includes('"undo"'))
+    expect(JSON.parse(receipt ?? '')).toMatchObject({
+      version: version + 1,
+      changes: '表示名 → ひよこ',
+      undo: { displayName: name },
+    })
     for (const [operation, state] of [
       ['pause', 'paused'],
       ['resume', 'active'],

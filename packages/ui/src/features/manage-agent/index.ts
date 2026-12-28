@@ -20,6 +20,8 @@ export {
   reportCreateFromPreset,
   reportMove,
   reportRename,
+  reportUndo,
+  type AgentChange,
 } from './model/lifecycle.js'
 export { DISPLAY_NAME_MAX_LENGTH, DisplayName, changedName } from './model/name.js'
 export { default as AgentPresetCard } from './ui/AgentPresetCard.svelte'

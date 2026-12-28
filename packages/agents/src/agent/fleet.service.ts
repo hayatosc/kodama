@@ -328,12 +328,22 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
       next,
     }),
   )
+  const promptChange =
+    input.systemPrompt === undefined
+      ? undefined
+      : promptChanges(current.settings.systemPrompt, input.systemPrompt)
+  const undo = !rename
+    ? { version: current.version }
+    : changedFields.length === 1
+      ? { displayName: row.displayName }
+      : undefined
   return {
     committed: false as const,
     requestId,
     row,
     next,
     rename,
+    receipt: { changes: `${changedFields.join('・')}${promptChange ?? ''}`, undo },
     expectedVersion: current.version,
     reason: input.reason,
     choices: input.choices,
@@ -345,10 +355,7 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     detail: singleLine(
       `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,
     ),
-    operatorDetail:
-      input.systemPrompt === undefined
-        ? undefined
-        : promptChanges(current.settings.systemPrompt, input.systemPrompt),
+    operatorDetail: promptChange,
   }
 }
 
@@ -634,6 +641,7 @@ export async function executeFleetTool(
       displayName: plan.rename?.displayName ?? plan.row.displayName,
       version: result.version,
       apply: result.apply,
+      ...plan.receipt,
     })
   }
 

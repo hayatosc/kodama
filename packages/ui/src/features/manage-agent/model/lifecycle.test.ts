@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
 import { toast } from '#shared/ui/toast/index.js'
 import { agentRows } from '#testing/settings.js'
-import { reportCreate, reportMove, reportRename } from './lifecycle.js'
+import { reportCreate, reportMove, reportRename, reportUndo } from './lifecycle.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
 
 const reads = vi.hoisted<{
@@ -13,10 +13,12 @@ const reads = vi.hoisted<{
 }))
 const rename = vi.hoisted(() => vi.fn())
 const create = vi.hoisted(() => vi.fn())
+const rollback = vi.hoisted(() => vi.fn())
 vi.mock('#features/manage-agent/api/agent-management.remote.js', () => ({
   createAgent: create,
   moveAgent: () => Promise.reject(new Error('lifecycle_error')),
   renameAgent: rename,
+  rollbackConfig: rollback,
   adminAgents: () => reads.registry,
   agentConfig: () => reads.detail,
 }))
@@ -26,6 +28,7 @@ beforeEach(() => {
   vi.mocked(toast).mockClear()
   rename.mockReset()
   create.mockReset()
+  rollback.mockReset()
 })
 
 test.each([
@@ -59,6 +62,29 @@ test.each([
     description: '時間をおいてもう一度お試しください。',
     variant: 'destructive',
   })
+})
+
+test('undo restores the previous settings or the previous name', async () => {
+  const refresh = vi.fn(async () => {})
+  const change = { agentId: 'agent', version: 3 }
+  await reportUndo({ ...change, undo: { version: 2 } }, refresh)
+  expect(rollback).toHaveBeenCalledWith(
+    expect.objectContaining({ agentId: 'agent', toVersion: 2, expectedVersion: 3 }),
+  )
+  expect(rename).not.toHaveBeenCalled()
+  await reportUndo({ ...change, undo: { displayName: '企画' } }, refresh)
+  expect(rename).toHaveBeenCalledWith({ agentId: 'agent', displayName: '企画' })
+  expect(refresh).toHaveBeenCalledTimes(2)
+  expect(toast).toHaveBeenLastCalledWith('変更を元に戻しました', { variant: 'success' })
+})
+
+test('undo says when it could not be done', async () => {
+  rollback.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await reportUndo({ agentId: 'agent', version: 3, undo: { version: 2 } }, async () => {})
+  expect(toast).toHaveBeenCalledExactlyOnceWith(
+    '変更を元に戻せたか分かりません',
+    expect.objectContaining({ variant: 'destructive' }),
+  )
 })
 
 test('rename reports success and returns true', async () => {

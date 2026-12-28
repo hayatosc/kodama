@@ -9,6 +9,7 @@
     agentPresets,
     mainAgentState,
     renameAgent,
+    rollbackConfig,
     setAgentAvatar,
     setMainAgent,
   } from '#features/manage-agent/api/agent-management.remote.js'
@@ -28,7 +29,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
-  import { configHistoryPage, rollbackConfig, writeConfig } from '../api/settings.remote.js'
+  import { configHistoryPage, writeConfig } from '../api/settings.remote.js'
   import {
     changedSettings,
     versionNote,

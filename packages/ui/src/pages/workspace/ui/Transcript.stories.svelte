@@ -12,6 +12,7 @@
     toolResultEntry,
     userEntry,
   } from '#testing/events.js'
+  import { agentRows } from '#testing/settings.js'
   import { agents, ids, pendingApproval } from '#testing/workspace.js'
   import { applyEvent, emptyLive, replayed } from '../model/transcript.js'
   import Transcript from './Transcript.svelte'
@@ -250,6 +251,32 @@
     0,
   )
 
+  const undo = fn(async () => {})
+  const changed = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      userEntry(1, 'writerの指示に「結論を最初の1行に書く」を足して'),
+      assistantEntry(2, [
+        block.toolCall('edit', 'update_agent_config', { target: 'writer', reason: '依頼のため' }),
+      ]),
+      toolResultEntry(
+        3,
+        'edit',
+        'update_agent_config',
+        JSON.stringify({
+          agentId: ids.writer,
+          displayName: 'writer',
+          version: 3,
+          apply: { state: 'applied', appliedVersion: 3 },
+          changes: '指示文\n追加：結論を最初の1行に書く',
+          undo: { version: 2 },
+        }),
+      ),
+      assistantEntry(4, [block.text('writerの指示に追記しました。')]),
+    ]),
+    0,
+  )
+
   const reportFile = '0197a2a0-0000-7000-8000-0000000000f1'
   const noteFile = '0197a2a0-0000-7000-8000-0000000000f2'
   const filed = applyEvent(
@@ -449,6 +476,21 @@
     open.mockClear()
     await userEvent.click(canvas.getByRole('button', { name: /research.*と話す/ }))
     await expect(open).toHaveBeenCalledExactlyOnceWith(ids.research)
+  }}
+/>
+
+<Story
+  name="Changed agent can be put back"
+  args={{ live: changed, summaries: agentRows, onundo: undo }}
+  play={async ({ canvas }) => {
+    undo.mockClear()
+    await expect(canvas.getByText(/追加：結論を最初の1行に書く/)).toBeInTheDocument()
+    await userEvent.click(canvas.getByRole('button', { name: 'writerの変更を元に戻す' }))
+    await expect(undo).toHaveBeenCalledExactlyOnceWith({
+      agentId: ids.writer,
+      version: 3,
+      undo: { version: 2 },
+    })
   }}
 />
 
