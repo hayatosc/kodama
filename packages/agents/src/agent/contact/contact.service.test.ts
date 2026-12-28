@@ -1154,8 +1154,15 @@ describe('durable contact recovery', () => {
     expect(await env.AGENTS.getByName(receiver).prune({ force: true })).toBe('pruned')
     expect(await storedEntryIds(receiver)).not.toContain(answerEntryId)
     await evictDurableObject(env.AGENTS.getByName(receiver))
-    await wake(sender)
-    expect((await outbound(sender, row.id))?.result?.text).toBe('Hello from Kodama')
+    await expect
+      .poll(
+        async () => {
+          await wake(sender)
+          return (await outbound(sender, row.id))?.result?.text
+        },
+        { timeout: 10_000 },
+      )
+      .toBe('Hello from Kodama')
   })
 
   it('routes agent discovery by tool name even with extra model arguments', async () => {

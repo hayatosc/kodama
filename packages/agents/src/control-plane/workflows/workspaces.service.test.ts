@@ -2256,7 +2256,9 @@ describe('workspace messages and turns RPC', () => {
     const [first, second, third] = [await newAgentId(), await newAgentId(), await newAgentId()]
     let calls = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      if (isMemoryAgentRequest(requestBody(init))) return textResponse('')
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body) || !body.includes('Everyone, remember it.'))
+        return textResponse('')
       calls += 1
       return textResponse(
         calls === 1
@@ -2977,7 +2979,8 @@ it('continues a route when a departed candidate leaves another valid candidate',
   const selector = Promise.withResolvers<Response>()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
     const requestText = requestBody(init)
-    if (isMemoryAgentRequest(requestText)) return textResponse('')
+    if (isMemoryAgentRequest(requestText) || !requestText.includes('Who should answer this?'))
+      return textResponse('')
     calls += 1
     if (calls === 1) return await selector.promise
     return textResponse('Remaining answer')
