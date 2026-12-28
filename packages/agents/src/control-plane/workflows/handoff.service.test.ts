@@ -10,6 +10,7 @@ import {
   proposeHandoff,
 } from './handoff.service.ts'
 import { mainAgentState, setMainAgent } from '../main-agent.repository.ts'
+import * as consistency from '../consistency.repository.ts'
 import * as handoffRepository from '../handoff.repository.ts'
 import { getHandoff } from '../handoff.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
@@ -43,7 +44,11 @@ describe('workspace handoff service', () => {
     destinationId = destination.workspaceId
   })
 
-  async function propose(requestId: string, input: Parameters<typeof proposeHandoff>[2]) {
+  async function propose(
+    requestId: string,
+    input: Parameters<typeof proposeHandoff>[2],
+    rewrite?: Parameters<typeof proposeHandoff>[1]['rewrite'],
+  ) {
     const call = { ...credentialCall(), source: 'system' as const, now: Date.now() }
     const authority = await activeMainAgent(management, main, Date.now())
     if (authority === undefined) throw new Error('missing main authority')
@@ -53,12 +58,23 @@ describe('workspace handoff service', () => {
         sourceAgentId: main,
         sourceRequestId: requestId,
         sourceSubmissionIds: [requestId],
+        ...(rewrite && { rewrite }),
         mainAgentId: authority.agentId,
         mainGeneration: authority.generation,
       },
       input,
     )
   }
+
+  it('reads the projected purpose and roster without opening the destination', async () => {
+    expect(await exports.default.handoffDestination(destinationId)).toMatchObject({
+      workspaceId: destinationId,
+      name: '移行先ルーム',
+      memberIds: [other],
+      instructions: '移行先の目標',
+    })
+    expect(await exports.default.handoffDestination(uuidv7())).toBeNull()
+  })
 
   it('rejects a send destination that requires mentions but allows open and reselection', async () => {
     const mentioned = await exports.default.createWorkspace({
@@ -148,7 +164,7 @@ describe('workspace handoff service', () => {
     const history = await exports.default.workspaceTimeline(destinationId, {})
     expect(history.messages.map((entry) => entry.content)).toContain('次の調査をお願いします')
     expect(history.messages.map((entry) => entry.content)).not.toContain('調査依頼')
-    expect(history.messages[0]?.context).toBe('調査依頼')
+    expect(history.messages[0]?.context).toBe('Summary: 調査依頼')
     expect(sent.sourceAgentId).toBe(main)
     expect(sent.sourceRequestId).toBe(requestId)
     const receipts = await exports.default.workspaceHandoffReceipts(main, requestId)
@@ -173,9 +189,63 @@ describe('workspace handoff service', () => {
       (message) => message.messageId === sent.resultMessageId,
     )
     expect(delivered?.content).toBe('本文だけを送る')
-    expect(delivered?.context).toBe('要約は別context')
+    expect(delivered?.context).toBe('Summary: 要約は別context')
     expect(sent.sourceAgentId).toBe(main)
     expect(sent.sourceRequestId).toBe(requestId)
+  })
+
+  it.each([
+    { summary: '  新しい前提  ', expected: '新しい前提' },
+    { summary: '  ', expected: undefined },
+  ])('applies the rewritten memo $summary to the saved proposal', async ({ summary, expected }) => {
+    const original = await propose(uuidv7(), {
+      action: 'send',
+      requestText: '最初の依頼',
+      workspaceIds: [destinationId],
+      summary: '最初の前提',
+    })
+    const revised = await propose(
+      uuidv7(),
+      { action: 'send', requestText: '変更後の依頼', summary },
+      {
+        handoffKey: original.handoffKey,
+        expectedRevision: original.revision,
+        selectedWorkspaceId: destinationId,
+      },
+    )
+    const saved = await getHandoff(management, revised.handoffKey)
+    expect(saved?.state).toBe('proposed')
+    expect(saved?.summary).toBe(expected)
+  })
+
+  it('inserts only one replacement when two rewrites race on the same revision', async () => {
+    const original = await propose(uuidv7(), {
+      action: 'send',
+      requestText: '最初の依頼',
+      workspaceIds: [destinationId],
+    })
+    const previous = await getHandoff(management, original.handoffKey)
+    if (!previous) throw new Error('Missing original')
+    const proposals = ['案A', '案B'].map((requestText) => ({
+      ...previous,
+      requestText,
+      handoffKey: uuidv7(),
+      sourceRequestId: uuidv7(),
+    }))
+    const accepted = await Promise.all(
+      proposals.map((candidate) =>
+        handoffRepository.insertHandoff(management, candidate, previous),
+      ),
+    )
+    expect(accepted.filter(Boolean)).toHaveLength(1)
+    for (const [index, candidate] of proposals.entries()) {
+      const stored = await getHandoff(management, candidate.handoffKey)
+      expect(stored?.requestText).toBe(accepted[index] ? candidate.requestText : undefined)
+    }
+    expect(await getHandoff(management, original.handoffKey)).toMatchObject({
+      state: 'dismissed',
+      revision: 2,
+    })
   })
 
   it('does not overwrite an existing handoff key with a different proposal', async () => {
@@ -350,6 +420,44 @@ describe('workspace handoff service', () => {
     ).rejects.toThrow('handoff_conflict')
   })
 
+  const savedPosts = [
+    { context: 'Summary: 前提条件', matches: true },
+    { context: '前提条件', matches: true },
+    { context: '別の条件', matches: false },
+    { context: '前提条件', content: '別の依頼', matches: false },
+  ]
+  it.each(savedPosts)('checks the committed post %o before recovering a receipt', async (post) => {
+    const proposal = await propose(uuidv7(), {
+      action: 'send',
+      requestText: `要約付きで再試行: ${post.context}`,
+      summary: '前提条件',
+      workspaceIds: [destinationId],
+      selectedWorkspaceId: destinationId,
+    })
+    const original = await exports.default.sendWorkspaceMessage(destinationId, {
+      requestId: `handoff-send-${proposal.handoffKey}`,
+      content: post.content ?? proposal.requestText,
+      context: post.context,
+    })
+    await management
+      .prepare("UPDATE handoffs SET state = 'failed' WHERE handoff_key = ?")
+      .bind(proposal.handoffKey)
+      .run()
+    const retried = await exports.default.retryHandoff(proposal.handoffKey, {
+      expectedRevision: proposal.revision,
+    })
+    if (post.matches) {
+      expect(retried).toMatchObject({ state: 'sent', resultMessageId: original.message.messageId })
+    } else {
+      expect(retried.state).toBe('failed')
+      expect(retried.resultMessageId).toBeUndefined()
+    }
+    const timeline = await exports.default.workspaceTimeline(destinationId, {})
+    expect(
+      timeline.messages.filter((message) => message.requestId === original.message.requestId),
+    ).toEqual([original.message])
+  })
+
   it('sends one message when a committed send is retried after a failed receipt save', async () => {
     const requestId = uuidv7()
     const proposal = await propose(requestId, {
@@ -478,6 +586,41 @@ describe('workspace handoff service', () => {
     expect(winner?.resultWorkspaceId).toBe(actualDestination)
   })
 
+  it('lets the operator edit and send to an active room after another candidate is archived', async () => {
+    const archived = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '元の候補',
+      memberIds: [other],
+    })
+    const proposal = await propose(uuidv7(), {
+      action: 'send',
+      requestText: '比較をお願いします',
+      workspaceIds: [archived.workspaceId, destinationId],
+      selectedWorkspaceId: archived.workspaceId,
+    })
+    await exports.default.archiveWorkspace(archived.workspaceId, { requestId: uuidv7() })
+    const requestText = '編集後の比較依頼です'
+    const updated = await exports.default.updateHandoff(proposal.handoffKey, {
+      expectedRevision: proposal.revision,
+      selectedWorkspaceId: destinationId,
+      requestText,
+    })
+    await expect(
+      Promise.resolve(
+        exports.default.confirmHandoff(proposal.handoffKey, {
+          expectedRevision: updated.revision,
+          selectedWorkspaceId: archived.workspaceId,
+        }),
+      ),
+    ).rejects.toThrow('handoff_destination_unavailable')
+    const sent = await exports.default.confirmHandoff(proposal.handoffKey, {
+      expectedRevision: updated.revision,
+    })
+    expect(sent).toMatchObject({ state: 'sent', resultWorkspaceId: destinationId })
+    const timeline = await exports.default.workspaceTimeline(destinationId, {})
+    expect(timeline.messages.filter((message) => message.content === requestText)).toHaveLength(1)
+  })
+
   it('rejects archived destinations and duplicate-name or negated tool confirmation', async () => {
     const archived = await exports.default.createWorkspace({
       requestId: uuidv7(),
@@ -544,6 +687,207 @@ describe('workspace handoff service', () => {
         }),
       ),
     ).rejects.toThrow('handoff_confirmation_required')
+  })
+
+  async function room(name: string) {
+    const created = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name,
+      instructions: '',
+      memberIds: [other],
+    })
+    return created.workspaceId
+  }
+
+  async function proposeSend(workspaceId: string, requestText: string) {
+    return propose(uuidv7(), {
+      action: 'send',
+      requestText,
+      workspaceIds: [workspaceId],
+      selectedWorkspaceId: workspaceId,
+    })
+  }
+
+  function confirmDirective(
+    proposal: { handoffKey: string; revision: number },
+    sourceInputContent: string,
+    sourceRequestId = uuidv7(),
+  ) {
+    return confirmService(
+      { ...credentialCall(), source: 'system' as const, now: Date.now() },
+      proposal.handoffKey,
+      {
+        expectedRevision: proposal.revision,
+        explicitInput: true,
+        authority: { sourceAgentId: main, sourceRequestId, sourceInputContent },
+      },
+    )
+  }
+
+  async function contents(workspaceId: string) {
+    const timeline = await exports.default.workspaceTimeline(workspaceId, {})
+    return timeline.messages.map((message) => message.content)
+  }
+
+  it('requires confirmation when a directive also names another active workspace', async () => {
+    const short = await room('Project')
+    const long = await room('Project: Rollout')
+    const directive = 'send to Project: Rollout: hello'
+    const misread = await proposeSend(short, 'Rollout: hello')
+    await expect(confirmDirective(misread, directive)).rejects.toThrow(
+      'handoff_confirmation_required',
+    )
+    const intended = await proposeSend(long, 'hello')
+    await expect(confirmDirective(intended, directive)).rejects.toThrow(
+      'handoff_confirmation_required',
+    )
+    expect(await contents(short)).toEqual([])
+    expect(await contents(long)).toEqual([])
+  })
+
+  it('accepts a directive when only an archived workspace shares the name', async () => {
+    const archived = await room('Archived namesake')
+    await exports.default.archiveWorkspace(archived, { requestId: uuidv7() })
+    const active = await room('Archived namesake')
+    const proposal = await proposeSend(active, 'hello')
+    const sent = await confirmDirective(proposal, 'send to Archived namesake: hello')
+    expect(sent).toMatchObject({ state: 'sent', resultWorkspaceId: active })
+  })
+
+  it('lets one directive confirm one handoff', async () => {
+    const target = await room('Single use')
+    const first = await proposeSend(target, 'once')
+    const second = await proposeSend(target, 'once')
+    const directive = 'send to Single use: once'
+    const requestId = uuidv7()
+    const outcomes = await Promise.allSettled([
+      confirmDirective(first, directive, requestId),
+      confirmDirective(second, directive, requestId),
+    ])
+    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1)
+    expect(await contents(target)).toEqual(['once'])
+    const repeated = await proposeSend(target, 'once')
+    expect((await confirmDirective(repeated, directive)).state).toBe('sent')
+  })
+
+  it('does not claim a directive when the UI has already started sending', async () => {
+    const target = await room('UI race')
+    const first = await proposeSend(target, 'race')
+    const second = await proposeSend(target, 'race')
+    const requestId = uuidv7()
+    const directive = 'send to UI race: race'
+    const original = handoffRepository.startDirectedHandoff
+    using start = vi
+      .spyOn(handoffRepository, 'startDirectedHandoff')
+      .mockImplementationOnce(async (db, record, revision, authority, source) => {
+        expect(await handoffRepository.updateHandoff(db, record, revision)).toBe(true)
+        return original(db, record, revision, authority, source)
+      })
+    expect((await confirmDirective(first, directive, requestId)).state).toBe('sending')
+    expect(start).toHaveBeenCalledOnce()
+    expect((await confirmDirective(second, directive, requestId)).state).toBe('sent')
+    expect(await contents(target)).toEqual(['race'])
+  })
+
+  it('keeps a directive usable when an edit wins the revision race', async () => {
+    const target = await room('Race target')
+    const edited = await proposeSend(target, 'race')
+    const other = await proposeSend(target, 'race')
+    const directive = 'send to Race target: race'
+    const requestId = uuidv7()
+    const original = handoffRepository.startDirectedHandoff
+    const spy = vi
+      .spyOn(handoffRepository, 'startDirectedHandoff')
+      .mockImplementationOnce(async (...args) => {
+        await exports.default.updateHandoff(edited.handoffKey, {
+          expectedRevision: edited.revision,
+          requestText: 'edited',
+        })
+        return original(...args)
+      })
+    try {
+      await expect(confirmDirective(edited, directive, requestId)).rejects.toThrow(
+        'handoff_conflict',
+      )
+    } finally {
+      spy.mockRestore()
+    }
+    expect((await confirmDirective(other, directive, requestId)).state).toBe('sent')
+    expect(await contents(target)).toEqual(['race'])
+  })
+
+  it('keeps a posted receipt and recipient recovery when membership changes during delivery', async () => {
+    const target = await room('Member race')
+    const proposal = await proposeSend(target, 'Check for replies')
+    const original = consistency.listAgentStatuses
+    using statuses = vi
+      .spyOn(consistency, 'listAgentStatuses')
+      .mockImplementationOnce(async (...args) => {
+        await exports.default.changeWorkspaceMembers(target, {
+          requestId: uuidv7(),
+          memberIds: [other, main],
+        })
+        return original(...args)
+      })
+    const receipt = await exports.default.confirmHandoff(proposal.handoffKey, {
+      expectedRevision: proposal.revision,
+    })
+    expect(statuses).toHaveBeenCalled()
+    expect(receipt).toMatchObject({
+      state: 'sent',
+      needsMemberSelection: true,
+      resultWorkspaceId: target,
+    })
+    const history = await exports.default.workspaceTimeline(target, {})
+    expect(history.messages).toHaveLength(1)
+    expect(history.turns).toEqual([])
+    expect(receipt.resultMessageId).toBe(history.messages[0]?.messageId)
+    expect(await exports.default.retryHandoff(proposal.handoffKey)).toEqual(receipt)
+    expect(await contents(target)).toEqual(['Check for replies'])
+  })
+
+  it('sends an acknowledgement to a workspace where members need a mention', async () => {
+    const target = await room('Mention only')
+    await exports.default.setWorkspaceMemberParticipation(target, {
+      requestId: uuidv7(),
+      agentId: other,
+      participation: 'mentioned',
+    })
+    const proposal = await proposeSend(target, 'ありがとう')
+    const sent = await exports.default.confirmHandoff(proposal.handoffKey, {
+      expectedRevision: proposal.revision,
+    })
+    expect(sent.state).toBe('sent')
+    expect(await contents(target)).toEqual(['ありがとう'])
+  })
+
+  it('recovers the receipt of a committed send after the workspace is archived', async () => {
+    const target = await room('Archived after send')
+    const proposal = await proposeSend(target, 'committed')
+    const original = handoffRepository.updateHandoff
+    const spy = vi
+      .spyOn(handoffRepository, 'updateHandoff')
+      .mockImplementation(async (db, record, revision) => {
+        if (record.state === 'sent') throw new Error('receipt save failed')
+        return original(db, record, revision)
+      })
+    try {
+      const failed = await exports.default.confirmHandoff(proposal.handoffKey, {
+        expectedRevision: proposal.revision,
+      })
+      expect(failed.state).toBe('failed')
+    } finally {
+      spy.mockRestore()
+    }
+    const unsent = await proposeSend(target, 'never committed')
+    await management
+      .prepare("UPDATE handoffs SET state = 'failed', error = 'x' WHERE handoff_key = ?")
+      .bind(unsent.handoffKey)
+      .run()
+    await exports.default.archiveWorkspace(target, { requestId: uuidv7() })
+    expect((await exports.default.retryHandoff(proposal.handoffKey)).state).toBe('sent')
+    expect((await exports.default.retryHandoff(unsent.handoffKey)).state).toBe('failed')
+    expect(await contents(target)).toEqual(['committed'])
   })
 
   it('validates handoff schemas with workspace bounds and removes empty summaries', async () => {

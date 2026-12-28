@@ -133,6 +133,7 @@ import type {
 import { workspaceObjectName } from '../lib/workspace-object-name.ts'
 import { isWorkObjectName, workObjectAgentId } from '../lib/work-object-name.ts'
 import { openLocalDb } from './local-db/local.ts'
+import { resumeMemberWorkspaceExtraction } from './workspace/directory.ts'
 import { runWorkspaceReply } from './workspace/reply.ts'
 import { runWorkspaceRoute } from './workspace/route.ts'
 import type {
@@ -168,6 +169,7 @@ import {
   ExtensionPageSchema,
 } from '../validation.ts'
 import {
+  entryTime,
   latestEntryId,
   readAssistantEntryText,
   readEntries,
@@ -668,6 +670,9 @@ export class Agent extends DurableObject<AgentEnv> {
         )
       })
     }
+    if (purpose === 'workspace-extract' && this.#refusal() === undefined) {
+      await resumeMemberWorkspaceExtraction(this.env, this.#agentId())
+    }
     if (purpose === 'prune') await this.prune()
     if (
       purpose === 'chat-archive' &&
@@ -1158,7 +1163,13 @@ export class Agent extends DurableObject<AgentEnv> {
               },
             }
           : {
-              entry: { kind: 'kodama.operator-message', data: { requestId: message.requestId } },
+              entry: {
+                kind: 'kodama.operator-message',
+                data: {
+                  requestId: message.requestId,
+                  ...(message.handoffRewrite && { handoffRewrite: message.handoffRewrite }),
+                },
+              },
             }),
       },
       origin ? 'agent' : 'user',
@@ -1370,6 +1381,10 @@ export class Agent extends DurableObject<AgentEnv> {
     return subscribeEvents(await this.#harness)
   }
 
+  deferWorkspaceExtraction(): Promise<void> {
+    return setAlarmNoLaterThan(this.ctx.storage, 'workspace-extract', Date.now() + 60_000)
+  }
+
   async applyConfig(pushed: PushedConfig): Promise<ApplyResult> {
     const settings = parseSettings(createAgentModels(), pushed.settings)
     const agentId = parseAgentId(pushed.agentId)
@@ -1384,7 +1399,10 @@ export class Agent extends DurableObject<AgentEnv> {
   stop(): Promise<HeldStatus> {
     return this.#statusSerial(async () => {
       const held = await this.#holdRegistryStatus()
-      if (!CALLING_STATUSES.includes(held.status)) await this.cancel()
+      if (!CALLING_STATUSES.includes(held.status)) {
+        for (const reply of this.#workspaceReplies.values()) reply.abort()
+        await this.cancel()
+      }
       if (isRemovedStatus(held.status))
         await Promise.allSettled([this.#pruning, this.#archivingChat])
       return held
@@ -1476,6 +1494,15 @@ export class Agent extends DurableObject<AgentEnv> {
     return this.#serial(async () => {
       if (job && 'sourceAgentId' in job && job.sourceAgentId !== this.#agentId())
         throw new Error('Invalid extraction source')
+      const evidence =
+        operation.type === 'supersede'
+          ? operation.record
+          : operation.type === 'invalidate'
+            ? operation.evidence
+            : undefined
+      if (evidence?.sourceEntries !== undefined) {
+        evidence.evidenceAt = await entryTime(this.#entrySources(), evidence.sourceEntries.to)
+      }
       return applyOperation(memoryDb(this.env.MEMORY_DB), context, operation)
     })
   }
@@ -1790,16 +1817,17 @@ export class Agent extends DurableObject<AgentEnv> {
     limit: number
     throughEntry?: number
   }): Promise<EntryPage> {
-    return readEntries(
-      {
-        agentId: this.#agentId(),
-        harness: () => this.#harness,
-        local: () => this.#local,
-        db: memoryDb(this.env.MEMORY_DB),
-        archive: this.env.ARCHIVE,
-      },
-      request,
-    )
+    return readEntries(this.#entrySources(), request)
+  }
+
+  #entrySources() {
+    return {
+      agentId: this.#agentId(),
+      harness: () => this.#harness,
+      local: () => this.#local,
+      db: memoryDb(this.env.MEMORY_DB),
+      archive: this.env.ARCHIVE,
+    }
   }
 
   protected async assistantEntryText(

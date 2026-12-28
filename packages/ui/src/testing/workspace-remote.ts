@@ -235,8 +235,11 @@ export const handoffsForRequests = fn(() => ({
   current: emptyHandoffs,
   refresh: fn(async () => undefined),
 }))
-export const handoffDestinations = fn(() => ({
-  current: [view],
+export const handoffDestination = fn((id: string) => ({
+  current:
+    id === view.workspaceId
+      ? { ...view, memberIds: view.members.map((member) => member.agentId) }
+      : null,
   refresh: fn(async () => undefined),
 }))
 export const updateHandoff = fn(

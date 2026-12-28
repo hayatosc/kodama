@@ -534,6 +534,14 @@ export class WorkObject extends Agent {
     try {
       result = await run(existing !== undefined, preparedContent)
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (
+        stableRequestId !== undefined &&
+        !(await this.#abandonSubmission(workId, action, stableRequestId, message))
+      ) {
+        await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+        throw error
+      }
       const current = await getWork(db, workId)
       await finishWorkOperation(
         db,
@@ -543,7 +551,7 @@ export class WorkObject extends Agent {
           workId,
           status: current?.status ?? before.status,
           revision: current?.revision ?? before.revision,
-          error: error instanceof Error ? error.message : String(error),
+          error: message,
         }),
       )
       throw error
@@ -609,6 +617,46 @@ export class WorkObject extends Agent {
     )
   }
 
+  #expectSubmission(
+    requestId: string,
+    input: { content: string; mode: 'followUp' | 'steer'; data: Record<string, unknown> },
+  ): void {
+    const kv = this.ctx.storage.kv
+    const previous = kv.get<string>('work:lastRequestId')
+    if (previous === undefined) kv.delete('work:previousRequestId')
+    else if (previous !== requestId) kv.put('work:previousRequestId', previous)
+    kv.put('work:lastRequestId', requestId)
+    kv.put('work:lastInput', JSON.stringify({ requestId, ...input }))
+  }
+
+  // An operation that never reached the harness must not leave the work waiting for its answer.
+  // Returns false when the harness did accept it, so the caller keeps the operation recoverable.
+  async #abandonSubmission(
+    workId: string,
+    action: string,
+    requestId: string,
+    error: string,
+  ): Promise<boolean> {
+    const kv = this.ctx.storage.kv
+    if (kv.get<string>('work:lastRequestId') !== requestId) return true
+    if (kv.get<boolean>(`work:submitted:${requestId}`) === true) return false
+    if ((await this.internalSubmission(requestId)) !== undefined) return false
+    const work = await getWork(this.#call().db, workId)
+    const previous = kv.get<string>('work:previousRequestId')
+    if (previous === undefined) kv.delete('work:lastRequestId')
+    else kv.put('work:lastRequestId', previous)
+    kv.delete('work:previousRequestId')
+    if (work?.status !== 'running') return true
+    if (action === 'retry') {
+      await this.#transition(work, 'failed', undefined, error)
+    } else if (action === 'resume') {
+      await this.#transition(work, 'paused')
+      this.ctx.waitUntil(this.#cancelUnlessSuperseded(this.#nextCancelEpoch()))
+    }
+    await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+    return true
+  }
+
   async #followUpWorkInner(
     workId: string,
     request: WorkFollowUpRequest,
@@ -628,11 +676,7 @@ export class WorkObject extends Agent {
       mode: request.mode,
       data: { workId: work.workId, workspaceId: work.workspaceId, operation: request.mode },
     }
-    this.ctx.storage.kv.put('work:lastRequestId', request.requestId)
-    this.ctx.storage.kv.put(
-      'work:lastInput',
-      JSON.stringify({ requestId: request.requestId, ...input }),
-    )
+    this.#expectSubmission(request.requestId, input)
     const next =
       recovering && work.status === 'running' ? work : await this.#transition(work, 'running')
     if (next === undefined) throw new Error('work_conflict')
@@ -717,8 +761,7 @@ export class WorkObject extends Agent {
       data: { workId: work.workId, workspaceId: work.workspaceId, operation: 'resume' },
     }
     this.#nextCancelEpoch()
-    this.ctx.storage.kv.put('work:lastRequestId', requestId)
-    this.ctx.storage.kv.put('work:lastInput', JSON.stringify({ requestId, ...input }))
+    this.#expectSubmission(requestId, input)
     const next =
       recovering && work.status === 'running' ? work : await this.#transition(work, target)
     if (next === undefined) throw new Error('work_conflict')
@@ -747,10 +790,16 @@ export class WorkObject extends Agent {
     return cancelled
   }
 
-  async #applyWorkConfig(work: WorkRecord): Promise<{ ok: true } | { ok: false; error: string }> {
+  async #applyWorkConfig(
+    work: WorkRecord,
+    deferPending = false,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
     const call = this.#call()
     const agentId = workObjectAgentId(this.ctx.id.name ?? '')
     const { row, config } = await currentConfig(call, agentId)
+    if (deferPending && row.status === 'active' && row.currentVersion !== row.appliedVersion) {
+      return { ok: false, error: 'work_config_pending' }
+    }
     if (row.status !== 'active' || row.currentVersion !== row.appliedVersion) {
       await this.#failWorkConfig(work.workId, 'work_agent_unavailable')
       return { ok: false, error: 'work_agent_unavailable' }
@@ -850,8 +899,7 @@ export class WorkObject extends Agent {
       data: { workId: work.workId, workspaceId: work.workspaceId, operation: 'retry' },
     }
     this.#nextCancelEpoch()
-    this.ctx.storage.kv.put('work:lastRequestId', requestId)
-    this.ctx.storage.kv.put('work:lastInput', JSON.stringify({ requestId, ...input }))
+    this.#expectSubmission(requestId, input)
     const next =
       recovering && work.status === 'running' ? work : await this.#transition(work, 'running')
     if (next === undefined) throw new Error('work_conflict')
@@ -1048,7 +1096,13 @@ export class WorkObject extends Agent {
         await setAlarmNoLaterThan(this.ctx.storage, 'recovery', expiry)
       }
     }
-    if (work.status === 'cancelled' || work.status === 'completed') {
+    const terminal = work.status === 'cancelled' || work.status === 'completed'
+    const committed =
+      existing !== undefined &&
+      (existingCall?.state === 'approved' ||
+        existingCall?.state === 'consumed' ||
+        existingCall?.state === 'denied')
+    if (terminal && !committed) {
       await finishError('work_terminal')
       throw new Error('work_terminal')
     }
@@ -1090,8 +1144,10 @@ export class WorkObject extends Agent {
         await finishWorkOperation(db, workId, request.requestId, JSON.stringify(response))
       }
       clearOwnPending()
-      if (state === 'approved') this.ctx.storage.kv.put('work:resuming', true)
-      await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+      if (!terminal) {
+        if (state === 'approved') this.ctx.storage.kv.put('work:resuming', true)
+        await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
+      }
       return response
     }
     const validated = this.#validateDeferredRequest(work, request, calls, true)
@@ -1226,6 +1282,10 @@ export class WorkObject extends Agent {
     const name = this.ctx.id.name
     if (name === undefined) return
     const workId = workObjectWorkId(name)
+    for (const { action, requestId } of await listPendingWorkOperations(this.#call().db, workId)) {
+      if (action === 'pause') await this.pauseWork(workId, { requestId })
+      if (action === 'stop') await this.stopWork(workId, { requestId })
+    }
     const raw = this.ctx.storage.kv.get<string>('work:pendingDecision')
     if (raw !== undefined) {
       const queued = this.#operationSerial.then(async () => {
@@ -1263,6 +1323,17 @@ export class WorkObject extends Agent {
     await this.onIdle()
   }
 
+  async #roomAccepts(work: WorkRecord): Promise<boolean> {
+    const source = await this.env.AGENTS.getByName(
+      workspaceObjectName(work.workspaceId),
+    ).workspaceWorkSource({ messageId: work.sourceMessageId })
+    return (
+      source?.status === 'active' &&
+      source.memberIds.includes(work.assigneeAgentId) &&
+      (source.memberGenerations[work.assigneeAgentId] ?? 1) === work.memberGeneration
+    )
+  }
+
   async #attemptReport(
     work: WorkRecord,
     text: string,
@@ -1290,13 +1361,14 @@ export class WorkObject extends Agent {
         return { state: 'published', messageId: existing.messageId }
       }
       const agent = await findAgentById(this.#call().db, work.assigneeAgentId)
-      if (
-        agent === undefined ||
-        agent.kind !== 'working' ||
-        agent.status !== 'active' ||
-        agent.currentVersion !== agent.appliedVersion
-      ) {
+      if (agent === undefined || agent.kind !== 'working' || agent.status !== 'active') {
         return { state: 'rejected', error: 'work_report_unauthorized:owner_unavailable' }
+      }
+      // Decide here rather than publish: the room could be restored before the update applies.
+      if (agent.currentVersion !== agent.appliedVersion) {
+        return (await this.#roomAccepts(work))
+          ? { state: 'retryable', error: 'work_report_config_pending' }
+          : { state: 'rejected', error: 'work_report_unauthorized:room_unavailable' }
       }
       const result = await workspace.workspacePublishWorkReport({
         workId: work.workId,
@@ -1539,12 +1611,24 @@ export class WorkObject extends Agent {
                   matchingOp.requestId,
                   JSON.stringify({ workId, status: work.status, revision: work.revision }),
                 )
-              } catch {
+              } catch (error) {
+                const message = error instanceof Error ? error.message : String(error)
+                if (
+                  !(await this.#abandonSubmission(workId, matchingOp.action, requestId, message))
+                ) {
+                  return
+                }
+                const current = await getWork(this.#call().db, workId)
                 await finishWorkOperation(
                   this.#call().db,
                   workId,
                   matchingOp.requestId,
-                  JSON.stringify({ workId, status: 'failed', revision: work.revision }),
+                  JSON.stringify({
+                    workId,
+                    status: current?.status ?? work.status,
+                    revision: current?.revision ?? work.revision,
+                    error: message,
+                  }),
                 )
               }
             })(),
@@ -1614,8 +1698,9 @@ export class WorkObject extends Agent {
     return readWork(this.#call(), workspaceId, workId)
   }
 
-  async startWork(workId: string): Promise<WorkView> {
-    const run = this.#startSerial.then(() => this.#startWork(workId))
+  // With deferPendingConfig, work stays queued while an agent update is pending instead of failing.
+  async startWork(workId: string, deferPendingConfig = false): Promise<WorkView> {
+    const run = this.#startSerial.then(() => this.#startWork(workId, deferPendingConfig))
     this.#startSerial = run.then(
       () => undefined,
       () => undefined,
@@ -1623,7 +1708,7 @@ export class WorkObject extends Agent {
     return run
   }
 
-  async #startWork(workId: string): Promise<WorkView> {
+  async #startWork(workId: string, deferPendingConfig: boolean): Promise<WorkView> {
     await this.invalidateCredentials()
     const db = managementDb(this.env.MANAGEMENT_DB)
     const name = this.ctx.id.name
@@ -1635,6 +1720,10 @@ export class WorkObject extends Agent {
     if (work.assigneeAgentId !== agentId) throw new Error('work_assignee_mismatch')
     if (work.status === 'completed') return work
     if (work.status === 'running' && work.submissionId !== undefined) return work
+    const awaited = this.ctx.storage.kv.get<string>('work:lastRequestId')
+    if (work.status === 'running' && awaited !== undefined && awaited !== `work-${workId}`) {
+      return work
+    }
     if (
       work.status === 'waiting_input' ||
       work.status === 'waiting_approval' ||
@@ -1666,11 +1755,12 @@ export class WorkObject extends Agent {
       )
       const failed = await getWork(db, workId)
       if (failed === undefined) throw new TypeError(`Unknown work: ${workId}`)
+      await this.#link(failed)
       return failed
     }
     this.#workspaceId = work.workspaceId
     this.ctx.storage.kv.put('work:workspaceId', work.workspaceId)
-    const configured = await this.#applyWorkConfig(work)
+    const configured = await this.#applyWorkConfig(work, deferPendingConfig)
     if (!configured.ok) {
       return (await getWork(db, workId)) ?? work
     }
@@ -1729,6 +1819,8 @@ export class WorkObject extends Agent {
           undefined,
           error instanceof Error ? error.message : String(error),
         )
+        const failed = await getWork(db, workId)
+        if (failed !== undefined) await this.#link(failed).catch(() => undefined)
       }
       throw error
     }

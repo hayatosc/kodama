@@ -1,5 +1,10 @@
 import { command, getRequestEvent, query } from '$app/server'
-import { AttachmentFilename, AttachmentIds, MAX_ATTACHMENT_BYTES } from '@kodama/agents/events'
+import {
+  AttachmentFilename,
+  AttachmentIds,
+  HandoffRewriteSchema,
+  MAX_ATTACHMENT_BYTES,
+} from '@kodama/agents/events'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
@@ -170,6 +175,7 @@ export const sendInput = command(
       requestId: v.pipe(v.string(), v.uuid()),
       content: v.union([MessageContent, v.literal('')]),
       attachmentIds: v.optional(AttachmentIds),
+      handoffRewrite: v.optional(HandoffRewriteSchema),
       whenBusy: v.picklist(['steer', 'followUp']),
       expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
     }),
@@ -178,6 +184,11 @@ export const sendInput = command(
   async ({ agentId, ...message }) => {
     try {
       // Older Workers silently discard unknown fields on sendMessage.
+      if (message.handoffRewrite)
+        return await service().sendHandoffRewrite(agentId, {
+          ...message,
+          handoffRewrite: message.handoffRewrite,
+        })
       if (message.attachmentIds)
         return await service().sendAttachedMessage(agentId, {
           ...message,
@@ -320,6 +331,7 @@ export const changeWorkspaceMembers = command(
     workspaceId: WorkspaceId,
     requestId: RequestId,
     memberIds: WorkspaceMemberIds,
+    expectedMemberIds: v.optional(WorkspaceMemberIds),
   }),
   async ({ workspaceId, ...change }) =>
     attempt(async () => {
@@ -474,44 +486,22 @@ export const handoffsForRequests = query(
     }),
 )
 
-export const handoffDestinations = query(
-  v.object({ workspaceIds: v.pipe(v.array(WorkspaceId), v.maxLength(5)) }),
-  async ({ workspaceIds }) =>
-    attempt(async () => {
-      const unique = [...new Set(workspaceIds)].slice(0, 5)
-      const views = await Promise.all(
-        unique.map(async (workspaceId) => {
-          try {
-            return await service().getWorkspace(workspaceId)
-          } catch {
-            return null
-          }
-        }),
-      )
-      return views.filter((view): view is NonNullable<typeof view> => view !== null)
-    }),
+export const handoffDestination = query(WorkspaceId, async (workspaceId) =>
+  attempt(() => service().handoffDestination(workspaceId)),
 )
 
 const HandoffKey = v.pipe(v.string(), v.minLength(1), v.maxLength(500))
-const HandoffSummary = v.optional(v.pipe(v.string(), v.maxLength(1000)))
 const HandoffRevision = v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1)))
 
 export const updateHandoff = command(
   v.object({
     handoffKey: HandoffKey,
     expectedRevision: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
-    action: v.optional(v.picklist(['open', 'send'])),
-    requestText: v.optional(MessageContent),
-    summary: HandoffSummary,
-    workspaceIds: v.optional(v.array(WorkspaceId)),
-    selectedWorkspaceId: v.optional(WorkspaceId),
-    newWorkspace: v.optional(
-      v.object({
-        name: WorkspaceName,
-        instructions: v.optional(WorkspaceInstructions),
-        memberIds: v.optional(WorkspaceMemberIds),
-      }),
-    ),
+    newWorkspace: v.object({
+      name: WorkspaceName,
+      instructions: v.optional(WorkspaceInstructions),
+      memberIds: v.optional(WorkspaceMemberIds),
+    }),
   }),
   async ({ handoffKey, ...request }) => attempt(() => service().updateHandoff(handoffKey, request)),
 )

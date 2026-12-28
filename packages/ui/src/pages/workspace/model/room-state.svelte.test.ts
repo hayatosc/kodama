@@ -771,6 +771,64 @@ describe('workspace room state', () => {
     expect(room.mentions(workspaceId)).toEqual([])
   })
 
+  test('takes instructions from a detail summary and keeps them otherwise', () => {
+    const room = loadedRoom()
+    room.applyEvent({
+      type: 'summary',
+      workspaceId,
+      workspace: { ...workspace, revision: 2, instructions: 'Edited elsewhere' },
+    })
+    expect(room.workspace?.instructions).toBe('Edited elsewhere')
+    const { instructions: _instructions, ...summary } = workspace
+    room.applyEvent({ type: 'summary', workspaceId, workspace: { ...summary, revision: 3 } })
+    expect(room.workspace?.instructions).toBe('Edited elsewhere')
+  })
+
+  test('reports a lost recipient until the operator chooses again or drops the draft', () => {
+    const room = loadedRoom()
+    const loseRecipient = () => {
+      room.setAgentRegistry([agentId])
+      room.setMentions(workspaceId, [agentId])
+      expect(room.lostRecipients(workspaceId)).toEqual([])
+      room.setAgentRegistry([])
+      expect(room.mentions(workspaceId)).toEqual([])
+      expect(room.lostRecipients(workspaceId)).toEqual([agentId])
+    }
+    room.setDraft(workspaceId, 'For research only')
+    loseRecipient()
+    room.toggleMention(workspaceId, agentId)
+    expect(room.lostRecipients(workspaceId)).toEqual([])
+    loseRecipient()
+    room.setDraft(workspaceId, '')
+    expect(room.lostRecipients(workspaceId)).toEqual([])
+  })
+
+  test('remembers the chosen recipients while unavailable ones are pruned', () => {
+    const room = loadedRoom()
+    const secondId = '019abf00-0000-7000-8000-000000000022'
+    const [first] = workspace.members
+    if (first === undefined) throw new Error('Missing member')
+    room.applyEvent({
+      type: 'summary',
+      workspaceId,
+      workspace: {
+        ...workspace,
+        revision: 2,
+        members: [first, { ...first, agentId: secondId, displayName: 'Review' }],
+      },
+    })
+    room.setMentions(workspaceId, [agentId, secondId])
+    room.setAgentRegistry([secondId])
+    expect(room.mentions(workspaceId)).toEqual([secondId])
+    expect(room.chosenRecipients(workspaceId)).toEqual([agentId, secondId])
+    expect(room.lostRecipients(workspaceId)).toEqual([])
+    room.setAgentRegistry([])
+    expect(room.lostRecipients(workspaceId)).toEqual([agentId, secondId])
+    room.setAgentRegistry([agentId, secondId])
+    room.toggleMention(workspaceId, secondId)
+    expect(room.chosenRecipients(workspaceId)).toEqual([secondId])
+  })
+
   test('prunes only invalid selected mentions when workspace members change', () => {
     const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
     room.select(workspaceId)
@@ -1083,6 +1141,8 @@ describe('workspace room state', () => {
       requestId: 'request-1',
       content: 'Hello',
       mentions: [],
+      everyone: false,
+      selection: [],
     })
     room.select('019abf00-0000-7000-8000-000000000099')
     room.select(workspaceId)
@@ -1247,5 +1307,28 @@ describe('workspace room state', () => {
     expect(room.workFileEpoch('w2')).toBe(w2Next)
     room.applyEvent({ type: 'files', workspaceId, revision: 4 })
     expect(room.workFileEpoch('w2')).not.toBe(w2Next)
+  })
+
+  test('keeps participation saves in order after another room was opened', async () => {
+    const room = loadedRoom()
+    const first = Promise.withResolvers<void>()
+    const order: string[] = []
+    const older = room.queueParticipationSave(workspaceId, agentId, async () => {
+      await first.promise
+      order.push('older')
+      throw new Error('offline')
+    })
+    room.select('019abf00-0000-7000-8000-000000000099')
+    room.select(workspaceId)
+    const newer = room.queueParticipationSave(workspaceId, agentId, async () => {
+      order.push('newer')
+    })
+    expect(room.participationSaves(workspaceId)).toHaveLength(1)
+    expect(room.participationSaves('019abf00-0000-7000-8000-000000000099')).toEqual([])
+    first.resolve()
+    await expect(older).rejects.toThrow('offline')
+    await newer
+    expect(order).toEqual(['older', 'newer'])
+    await vi.waitFor(() => expect(room.participationSaves(workspaceId)).toEqual([]))
   })
 })

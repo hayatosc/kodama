@@ -1,30 +1,36 @@
 import type {
   HandoffAction,
   HandoffConfirmRequest,
+  HandoffDestination,
   HandoffDismissRequest,
   HandoffNewWorkspace,
   HandoffProposalInput,
   HandoffRetryRequest,
+  HandoffRewrite,
   HandoffUpdateRequest,
   HandoffView,
 } from '../../protocol.ts'
+import { isTrivialAcknowledgement } from '../../lib/acknowledgement.ts'
 import type { ManagementDb } from '../db.ts'
 import type { ManagementCall } from './agents.service.ts'
 import { activeMainAgent } from '../main-agent.repository.ts'
 import { listRegistryAgentsByIds } from '../registry.repository.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
 import {
-  countOtherWorkspacesByName,
+  directiveUsedElsewhere,
   getHandoff,
   insertHandoff,
   listHandoffsBySource,
   listHandoffsBySourceRequests,
+  otherActiveWorkspaceNames,
+  startDirectedHandoff,
   updateHandoff,
   type HandoffRecord,
 } from '../handoff.repository.ts'
 import { createWorkspace, getWorkspace, sendWorkspaceMessage } from './workspaces.service.ts'
 
 export interface HandoffAuthority {
+  rewrite?: HandoffRewrite
   sourceAgentId: string
   sourceRequestId: string
   sourceSubmissionIds: string[]
@@ -55,7 +61,11 @@ function viewOf(record: HandoffRecord): HandoffView {
       : { resultWorkspaceId: record.resultWorkspaceId }),
     ...(record.resultMessageId === undefined ? {} : { resultMessageId: record.resultMessageId }),
     ...(record.destinationLink === undefined ? {} : { destinationLink: record.destinationLink }),
-    ...(record.error === undefined ? {} : { error: record.error }),
+    ...(record.state === 'sent' && record.error === 'workspace_member_selection_required'
+      ? { needsMemberSelection: true }
+      : record.error === undefined
+        ? {}
+        : { error: record.error }),
     revision: record.revision,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -113,15 +123,9 @@ async function validatedCandidates(
   return unique
 }
 
-function explicitDirective(
-  content: string,
-  action: HandoffAction,
-  destinationName: string | undefined,
-  requestText: string,
-): boolean {
-  if (destinationName === undefined) return false
+/** The text after a directive that names the destination; undefined when it names another one. */
+function directiveBody(content: string, action: HandoffAction, name: string): string | undefined {
   const text = content.trim()
-  const name = destinationName
   if (action === 'open') {
     return [
       `${name}を開いて`,
@@ -130,17 +134,27 @@ function explicitDirective(
       `${name}を移動して`,
       `open ${name}`,
     ].includes(text)
+      ? ''
+      : undefined
   }
-  const prefixes = [
+  const prefix = [
     `${name}に送って：`,
     `${name}に送って:`,
     `${name}へ送って：`,
     `${name}へ送って:`,
     `send to ${name}:`,
-  ]
-  const prefix = prefixes.find((item) => text.startsWith(item))
-  if (prefix === undefined) return false
-  return text.slice(prefix.length).trim() === requestText.trim()
+  ].find((item) => text.startsWith(item))
+  return prefix === undefined ? undefined : text.slice(prefix.length).trim()
+}
+
+function explicitDirective(
+  content: string,
+  action: HandoffAction,
+  destinationName: string,
+  requestText: string,
+): boolean {
+  const body = directiveBody(content, action, destinationName)
+  return body !== undefined && (action === 'open' || body === requestText.trim())
 }
 
 async function revalidateNewWorkspace(
@@ -179,12 +193,15 @@ async function validateRecord(call: ManagementCall, record: HandoffRecord): Prom
     }
     await validatedCandidates(call, [destinationId])
     if (record.action !== 'open') {
+      // The room stores an acknowledgement without starting a reply, so it needs no recipient.
+      const acknowledgement = isTrivialAcknowledgement(record.requestText)
       const view = await getWorkspace(call, destinationId).catch(() => undefined)
       if (
         view === undefined ||
         view.status !== 'active' ||
         !view.members.some(
-          (member) => member.status === 'active' && member.participation !== 'mentioned',
+          (member) =>
+            member.status === 'active' && (acknowledgement || member.participation !== 'mentioned'),
         )
       ) {
         throw new TypeError(`handoff_destination_unavailable: ${destinationId}`)
@@ -206,6 +223,50 @@ export async function proposeHandoff(
     throw new Error('handoff_authority_lost')
   }
   const key = handoffKey(authority)
+  const rewrite = authority.rewrite
+  if (rewrite) {
+    const previous = await getHandoff(call.db, rewrite.handoffKey)
+    if (
+      !previous ||
+      previous.mainAgentId !== authority.mainAgentId ||
+      previous.mainGeneration !== authority.mainGeneration ||
+      previous.sourceAgentId !== authority.sourceAgentId ||
+      previous.action !== 'send' ||
+      input.action !== 'send' ||
+      previous.handoffKey === key
+    )
+      throw new Error('handoff_conflict')
+    const selected = rewrite.selectedWorkspaceId
+    if (
+      previous.newWorkspace
+        ? selected !== undefined
+        : !selected || !previous.candidateWorkspaceIds.includes(selected)
+    )
+      throw new TypeError('handoff_destination_required')
+    const replacement: HandoffRecord = {
+      ...previous,
+      handoffKey: key,
+      sourceRequestId: authority.sourceRequestId,
+      sourceSubmissionIds: authority.sourceSubmissionIds,
+      ...(selected && { selectedWorkspaceId: selected }),
+      requestText: input.requestText,
+      revision: 1,
+      createdAt: call.now,
+      updatedAt: call.now,
+    }
+    if (input.summary !== undefined) {
+      const summary = input.summary.trim()
+      if (summary) replacement.summary = summary
+      else delete replacement.summary
+    }
+    const existing = await getHandoff(call.db, key)
+    if (existing && sameProposal(existing, replacement)) return viewOf(existing)
+    if (existing || previous.state !== 'proposed' || previous.revision !== rewrite.expectedRevision)
+      throw new Error('handoff_conflict')
+    if (selected) await validatedCandidates(call, [selected])
+    if (!(await insertHandoff(call.db, replacement, previous))) throw new Error('handoff_conflict')
+    return viewOf(replacement)
+  }
   if (
     input.newWorkspace !== undefined &&
     ((input.workspaceIds?.length ?? 0) > 0 || input.selectedWorkspaceId !== undefined)
@@ -268,6 +329,22 @@ export async function proposeHandoff(
   throw new Error('handoff_conflict')
 }
 
+export async function handoffDestination(
+  db: ManagementDb,
+  workspaceId: string,
+): Promise<HandoffDestination | null> {
+  const row = await findWorkspaceById(db, workspaceId)
+  if (!row || row.status === 'creating') return null
+  return {
+    workspaceId,
+    revision: row.projectionRevision,
+    name: row.name,
+    instructions: row.instructions,
+    memberIds: row.memberIds,
+    updatedAt: row.updatedAt,
+  }
+}
+
 export async function getHandoffView(db: ManagementDb, key: string): Promise<HandoffView> {
   const record = await getHandoff(db, key)
   if (record === undefined) throw new TypeError(`Unknown handoff: ${key}`)
@@ -315,7 +392,7 @@ export async function updateHandoffProposal(
   const requestText = request.requestText ?? existing.requestText
   const summary =
     request.summary === undefined ? existing.summary : request.summary.trim() || undefined
-  const candidateIds = request.workspaceIds ?? existing.candidateWorkspaceIds
+  const candidateIds = [...new Set(request.workspaceIds ?? existing.candidateWorkspaceIds)]
   const selectedWorkspaceId =
     request.selectedWorkspaceId === undefined
       ? existing.selectedWorkspaceId
@@ -340,13 +417,19 @@ export async function updateHandoffProposal(
   if (selectedWorkspaceId !== undefined && !candidateIds.includes(selectedWorkspaceId)) {
     throw new TypeError('handoff_destination_required')
   }
+  await validatedCandidates(
+    call,
+    candidateIds.filter(
+      (id) => id === selectedWorkspaceId || !existing.candidateWorkspaceIds.includes(id),
+    ),
+  )
   const next: HandoffRecord = {
     ...existing,
     state: 'proposed',
     action,
     requestText,
     ...(summary === undefined ? {} : { summary }),
-    candidateWorkspaceIds: await validatedCandidates(call, candidateIds),
+    candidateWorkspaceIds: candidateIds,
     ...(selectedWorkspaceId === undefined ? {} : { selectedWorkspaceId }),
     ...(newWorkspace === undefined
       ? {}
@@ -454,17 +537,12 @@ async function executeHandoff(
   if (options.explicitInput === true) {
     const authority = options.authority
     if (
-      destinationWorkspaceId !== undefined &&
-      destinationName !== undefined &&
-      (await countOtherWorkspacesByName(call.db, destinationName, destinationWorkspaceId)) > 0
-    ) {
-      throw new Error('handoff_confirmation_required')
-    }
-    if (
       authority === undefined ||
       authority.sourceAgentId !== record.sourceAgentId ||
       record.newWorkspace !== undefined ||
       record.summary !== undefined ||
+      destinationWorkspaceId === undefined ||
+      destinationName === undefined ||
       !explicitDirective(
         authority.sourceInputContent,
         record.action,
@@ -474,12 +552,31 @@ async function executeHandoff(
     ) {
       throw new Error('handoff_confirmation_required')
     }
+    const others = await otherActiveWorkspaceNames(call.db, destinationWorkspaceId)
+    if (
+      others.some(
+        (name) => directiveBody(authority.sourceInputContent, record.action, name) !== undefined,
+      )
+    ) {
+      throw new Error('handoff_confirmation_required')
+    }
   }
-  const validated = await validateRecord(call, {
-    ...record,
-    ...(selectedWorkspaceId === undefined ? {} : { selectedWorkspaceId }),
-  })
-  record = validated
+  // A retry may only need the receipt of a committed post, so the room decides whether
+  // it can still accept the request. Fresh proposals stay editable when validation fails.
+  const fresh = record.state === 'proposed'
+  if (fresh) {
+    record = await validateRecord(call, {
+      ...record,
+      ...(selectedWorkspaceId === undefined ? {} : { selectedWorkspaceId }),
+    })
+  }
+  const directive = options.explicitInput === true ? options.authority : undefined
+  if (
+    directive !== undefined &&
+    (await directiveUsedElsewhere(call.db, directive, record.handoffKey))
+  ) {
+    throw new Error('handoff_confirmation_required')
+  }
   const sending: HandoffRecord = {
     ...record,
     state: 'sending',
@@ -489,13 +586,24 @@ async function executeHandoff(
   }
   if (record.error === undefined) delete sending.error
   if (record.state !== 'sending') {
-    if (!(await updateHandoff(call.db, sending, record.revision))) {
+    const started =
+      directive === undefined
+        ? await updateHandoff(call.db, sending, record.revision)
+        : await startDirectedHandoff(call.db, sending, record.revision, directive, call.source)
+    if (!started) {
       const current = await getHandoff(call.db, record.handoffKey)
       if (
         current !== undefined &&
         (current.state === 'opened' || current.state === 'sent' || current.state === 'sending')
       ) {
         return viewOf(current)
+      }
+      // Another proposal can take the directive between the check above and this write.
+      if (
+        directive !== undefined &&
+        (await directiveUsedElsewhere(call.db, directive, record.handoffKey))
+      ) {
+        throw new Error('handoff_confirmation_required')
       }
       throw new Error('handoff_conflict')
     }
@@ -516,7 +624,10 @@ async function executeHandoff(
     } else if (workspaceId === undefined) {
       if (destinationWorkspaceId === undefined) throw new TypeError('handoff_destination_required')
       const destination = await findWorkspaceById(call.db, destinationWorkspaceId)
-      if (destination === undefined || destination.status !== 'active') {
+      if (
+        destination === undefined ||
+        (destination.status !== 'active' && (fresh || record.action === 'open'))
+      ) {
         throw new TypeError('handoff_destination_unavailable')
       }
       workspaceId = destination.workspaceId
@@ -540,7 +651,7 @@ async function executeHandoff(
       }
       return viewOf(final)
     }
-    if (record.newWorkspace === undefined) {
+    if (fresh && record.newWorkspace === undefined) {
       const current = await getWorkspace(call, workspaceId).catch(() => undefined)
       if (current === undefined || current.status !== 'active') {
         throw new TypeError('handoff_destination_unavailable')
@@ -556,7 +667,8 @@ async function executeHandoff(
     const sent = await sendWorkspaceMessage(call, workspaceId, {
       requestId: `handoff-send-${record.handoffKey}`,
       content: record.requestText,
-      ...(record.summary === undefined ? {} : { context: record.summary }),
+      ...(record.summary === undefined ? {} : { context: `Summary: ${record.summary}` }),
+      ...(!fresh && record.summary !== undefined ? { previousContext: record.summary } : {}),
     })
     const final: HandoffRecord = {
       ...record,
@@ -569,7 +681,8 @@ async function executeHandoff(
       updatedAt: call.now,
     }
     if (final.selectedWorkspaceId === undefined) delete final.selectedWorkspaceId
-    delete final.error
+    if (sent.needsMemberSelection) final.error = 'workspace_member_selection_required'
+    else delete final.error
     if (!(await updateHandoff(call.db, final, record.revision))) {
       const current = await getHandoff(call.db, record.handoffKey)
       if (current !== undefined) return viewOf(current)
@@ -584,7 +697,10 @@ async function executeHandoff(
       revision: record.revision + 1,
       updatedAt: call.now,
     }
-    await updateHandoff(call.db, failed, record.revision)
+    if (!(await updateHandoff(call.db, failed, record.revision))) {
+      const current = await getHandoff(call.db, record.handoffKey)
+      if (current !== undefined) return viewOf(current)
+    }
     return viewOf(failed)
   }
 }

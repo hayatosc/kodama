@@ -74,6 +74,7 @@ import { attachmentExtension } from './runtime/attachments.ts'
 import { backgroundContextExtension } from './runtime/background-context.ts'
 import { chatDiagnosticsExtension } from './runtime/diagnostics.ts'
 import { currentRunProvenance, operatorInput } from './runtime/inputs.ts'
+import { mutationInputs } from './approval-resume.ts'
 import { assertAllowed, toolGuardExtension, type Refusal } from './runtime/restrictions.ts'
 import { USAGE_CONTEXT_KEY } from './runtime/usage.ts'
 import {
@@ -388,8 +389,14 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         const provenance = await currentRunProvenance(await deps.harness(), context)
         if (provenance === undefined || provenance.entries.length === 0)
           throw new Error('workspace_discovery_forbidden')
-        const inputs = provenance.entries.map((entry) => operatorInput(entry))
-        if (inputs.some((input) => input === undefined))
+        const origin = await mutationInputs(
+          await deps.harness(),
+          context,
+          provenance.entries,
+          mutationResume(api),
+        )
+        const inputs = origin?.map((entry) => operatorInput(entry)) ?? []
+        if (inputs.length === 0 || inputs.some((input) => input === undefined))
           throw new Error('workspace_discovery_forbidden')
         return {
           generation: authority.generation,
@@ -432,10 +439,23 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         const provenance = await currentRunProvenance(await deps.harness(), context)
         if (provenance === undefined || provenance.entries.length === 0)
           throw new Error('handoff_forbidden')
-        const inputs = provenance.entries.map((entry) => operatorInput(entry))
-        if (inputs.some((input) => input === undefined)) throw new Error('handoff_forbidden')
+        const origin = await mutationInputs(
+          await deps.harness(),
+          context,
+          provenance.entries,
+          mutationResume(api),
+        )
+        const inputs = origin?.map((entry) => operatorInput(entry)) ?? []
+        if (inputs.length === 0 || inputs.some((input) => input === undefined))
+          throw new Error('handoff_forbidden')
         const last = inputs[inputs.length - 1]
         if (last === undefined) throw new Error('handoff_forbidden')
+        const rewrites = inputs.flatMap((input) => input?.handoffRewrite ?? [])
+        if (
+          rewrites.length &&
+          (call.tool === 'confirm_handoff' || rewrites.length !== 1 || !last.handoffRewrite)
+        )
+          throw new Error('handoff_confirmation_required')
         const sourceRequestId = last.requestId ?? provenance.submissionIds.join(',')
         const fingerprint = [
           active.generation,
@@ -452,6 +472,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
             mainAgentId: active.agentId,
             mainGeneration: active.generation,
             sourceInputContent: last.content,
+            ...(last.handoffRewrite && { rewrite: last.handoffRewrite }),
           },
         }
       }
@@ -473,6 +494,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
                 sourceSubmissionIds: initial.authority.sourceSubmissionIds,
                 mainAgentId: initial.authority.mainAgentId,
                 mainGeneration: initial.authority.mainGeneration,
+                ...(initial.authority.rewrite && { rewrite: initial.authority.rewrite }),
               },
               parseInput(HandoffProposalInputSchema, call.input),
             )

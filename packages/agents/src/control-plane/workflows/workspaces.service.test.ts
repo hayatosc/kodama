@@ -33,7 +33,9 @@ import {
 import { openLocalDb } from '../../agent/local-db/local.ts'
 import {
   sendWorkspaceMessage,
+  setWorkspaceExtractionEnqueued,
   startWorkspaceTurn,
+  workspaceExtractionState,
   workspaceRoute,
 } from '../../agent/local-db/workspace.repository.ts'
 import { currentSettingsByAgentIds } from '../registry.repository.ts'
@@ -350,7 +352,7 @@ describe('workspace lifecycle RPC', () => {
       await rejection(
         exports.default.changeWorkspaceMembers(workspace.workspaceId, {
           requestId: 'members-inactive',
-          memberIds: [active],
+          memberIds: [active, inactive],
         }),
       ),
     ).toMatch(/agent_unavailable/)
@@ -365,6 +367,76 @@ describe('workspace lifecycle RPC', () => {
     expect(
       (await exports.default.getWorkspace(workspace.workspaceId)).members.map((m) => m.agentId),
     ).toEqual([active])
+  })
+
+  it('changes other members while an existing member is paused', async () => {
+    await seedOnce()
+    const kept = await newAgentId()
+    const paused = await newAgentId()
+    const added = await newAgentId()
+    const { workspaceId } = await exports.default.createWorkspace({
+      requestId: 'paused-member-create',
+      name: 'Paused member',
+      memberIds: [kept, paused],
+    })
+    await updateAgentStatus(management, { agentId: paused, status: 'paused' })
+    const grown = await exports.default.changeWorkspaceMembers(workspaceId, {
+      requestId: 'paused-member-add',
+      memberIds: [kept, paused, added],
+    })
+    expect(grown.members.map((member) => member.agentId)).toEqual([kept, paused, added])
+    const shrunk = await exports.default.changeWorkspaceMembers(workspaceId, {
+      requestId: 'paused-member-remove-other',
+      memberIds: [paused, added],
+    })
+    expect(shrunk.members.map((member) => member.agentId)).toEqual([paused, added])
+    await exports.default.changeWorkspaceMembers(workspaceId, {
+      requestId: 'paused-member-remove',
+      memberIds: [added],
+    })
+    expect(
+      await rejection(
+        exports.default.changeWorkspaceMembers(workspaceId, {
+          requestId: 'paused-member-rejoin',
+          memberIds: [added, paused],
+        }),
+      ),
+    ).toMatch(/agent_unavailable/)
+  })
+
+  it('refuses a membership edit based on a stale member list', async () => {
+    await seedOnce()
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const third = await newAgentId()
+    const { workspaceId } = await exports.default.createWorkspace({
+      requestId: 'stale-members-create',
+      name: 'Stale members',
+      memberIds: [first],
+    })
+    const request = {
+      requestId: 'stale-members-first',
+      memberIds: [first, second],
+      expectedMemberIds: [first],
+    }
+    await exports.default.changeWorkspaceMembers(workspaceId, request)
+    expect(
+      await rejection(
+        exports.default.changeWorkspaceMembers(workspaceId, {
+          requestId: 'stale-members-second',
+          memberIds: [first, third],
+          expectedMemberIds: [first],
+        }),
+      ),
+    ).toMatch(/workspace_members_changed/)
+    const replayed = await exports.default.changeWorkspaceMembers(workspaceId, request)
+    expect(replayed.members.map((member) => member.agentId)).toEqual([first, second])
+    const reordered = await exports.default.changeWorkspaceMembers(workspaceId, {
+      requestId: 'stale-members-third',
+      memberIds: [first, second, third],
+      expectedMemberIds: [second, first],
+    })
+    expect(reordered.members.map((member) => member.agentId)).toEqual([first, second, third])
   })
 
   it('recovers a partial creation and repairs a stale directory projection', async () => {
@@ -630,6 +702,34 @@ describe('workspace messages and turns RPC', () => {
     expect(sent.turns).toHaveLength(1)
     expect(sent.turns[0]).toMatchObject({ agentId: first, state: 'pending' })
   })
+  it('asks for a member when membership changes while the sole target is inferred', async () => {
+    await seedOnce()
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const created = await exports.default.createWorkspace({
+      requestId: 'send-inferred-race',
+      name: 'Inferred race',
+      memberIds: [first, second],
+    })
+    const stub = env.AGENTS.getByName(workspaceObjectName(created.workspaceId))
+    const sent = await runInDurableObject(stub, async (_instance, state) =>
+      sendWorkspaceMessage(await openLocalDb(state.storage), {
+        requestId: 'send-inferred-race-1',
+        messageId: uuidv7(),
+        payloadHash: '{}',
+        content: 'Hello',
+        mentions: [],
+        everyone: false,
+        replyToMessageId: null,
+        targetAgentIds: [first],
+        inferredFromMemberIds: [first],
+        createdAt: Date.now(),
+      }),
+    )
+    expect(sent.turns).toEqual([])
+    expect(sent.needsMemberSelection).toBe(true)
+  })
+
   it('auto-reserves the sole active member for an unaddressed message', async () => {
     const { first, second, workspace } = await setup('pair')
     await updateAgentStatus(management, { agentId: second, status: 'paused' })
@@ -901,6 +1001,28 @@ describe('workspace messages and turns RPC', () => {
     expect(clamped.lastReadSeq).toBe(2)
   })
 
+  it('serves history when the directory is unreachable at startup and repairs it later', async () => {
+    const { workspace } = await setup('pair')
+    const stub = env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId))
+    await management
+      .prepare('UPDATE workspaces SET last_message_seq = 99 WHERE workspace_id = ?')
+      .bind(workspace.workspaceId)
+      .run()
+    await evictDurableObject(stub)
+    const failure = vi.spyOn(env.MANAGEMENT_DB, 'prepare').mockImplementation(() => {
+      throw new Error('D1 unavailable')
+    })
+    try {
+      const history = await stub.workspaceHistory({ limit: 10 })
+      expect(history.messages).toEqual([])
+      expect(failure).toHaveBeenCalled()
+    } finally {
+      failure.mockRestore()
+    }
+    expect(await runDurableObjectAlarm(stub)).toBe(true)
+    expect((await findWorkspaceById(management, workspace.workspaceId))?.lastMessageSeq).toBe(0)
+  })
+
   it('returns only the turns stopped by a stop-all request', async () => {
     const { first, workspace } = await setup('pair')
     const firstSend = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
@@ -1087,17 +1209,27 @@ describe('workspace messages and turns RPC', () => {
       await exports.default.updateWorkspace(workspace.workspaceId, {
         requestId: 'subscribe-rename',
         name: 'Renamed Room',
+        instructions: 'Revised instructions',
       })
       for (;;) {
         const event = await summary.next()
-        if (event.type === 'summary' && event.workspace.name === 'Renamed Room') break
+        if (event.type === 'summary' && event.workspace.name === 'Renamed Room') {
+          expect(event.workspace).not.toHaveProperty('instructions')
+          break
+        }
       }
       for (;;) {
         const event = await detail.next()
-        if (event.type === 'summary' && event.workspace.name === 'Renamed Room') break
+        if (event.type === 'summary' && event.workspace.name === 'Renamed Room') {
+          expect(event.workspace.instructions).toBe('Revised instructions')
+          break
+        }
       }
       await exports.default.markWorkspaceRead(workspace.workspaceId, { lastReadSeq: 1 })
-      expect(await detail.next()).toMatchObject({
+      // The stopped turn may still project the renamed summary once more.
+      let read = await detail.next()
+      while (read.type === 'summary') read = await detail.next()
+      expect(read).toMatchObject({
         type: 'read',
         workspaceId: workspace.workspaceId,
         readPosition: 1,
@@ -2049,6 +2181,77 @@ describe('workspace messages and turns RPC', () => {
     }
   })
 
+  it('answers a greeting in a one-member room and an affirmation of an agent question', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    let answer = `${'Long plan. '.repeat(1_700)}Shall I continue?`
+    const delayed = Promise.withResolvers<void>()
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) {
+        bodies.push(body)
+        if (body.includes('Draft it again')) await delayed.promise
+      }
+      return textResponse(answer)
+    })
+    const solo = await exports.default.createWorkspace({
+      requestId: 'short-solo-create',
+      name: 'Solo Room',
+      memberIds: [first],
+    })
+    const pair = await exports.default.createWorkspace({
+      requestId: 'short-pair-create',
+      name: 'Pair Room',
+      memberIds: [first, second],
+    })
+    const send = (workspaceId: string, requestId: string, content: string, mentions?: string[]) =>
+      exports.default.sendWorkspaceMessage(workspaceId, {
+        requestId,
+        content,
+        ...(mentions === undefined ? {} : { mentions }),
+      })
+    try {
+      const greeting = await send(solo.workspaceId, 'short-greeting', 'こんにちは')
+      expect(greeting.turns.map((turn) => turn.agentId)).toEqual([first])
+      const thanks = await send(solo.workspaceId, 'short-thanks', 'ありがとう')
+      expect(thanks.turns).toEqual([])
+
+      const early = await send(pair.workspaceId, 'short-early-yes', 'はい')
+      expect(early.turns).toEqual([])
+      const asked = await send(pair.workspaceId, 'short-ask', 'Draft the plan', [second])
+      await waitForTurn(pair.workspaceId, asked.turns[0]?.turnId ?? '', 'completed')
+      const elsewhere = await exports.default.sendWorkspaceMessage(pair.workspaceId, {
+        requestId: 'short-yes-elsewhere',
+        content: 'はい',
+        replyToMessageId: early.message.messageId,
+      })
+      expect(elsewhere.turns).toEqual([])
+      const again = await send(pair.workspaceId, 'short-ask-again', 'Draft it again', [second])
+      try {
+        await waitForTurn(pair.workspaceId, again.turns[0]?.turnId ?? '', 'running')
+        const interim = await send(pair.workspaceId, 'short-interim', 'Thanks')
+        expect(interim.turns).toEqual([])
+      } finally {
+        delayed.resolve()
+      }
+      await waitForTurn(pair.workspaceId, again.turns[0]?.turnId ?? '', 'completed')
+      answer = 'The plan is ready.'
+      const yes = await send(pair.workspaceId, 'short-yes', 'はい')
+      expect(yes.turns.map((turn) => turn.agentId)).toEqual([second])
+      expect(yes.message.replyToMessageId).toBeUndefined()
+      await waitForTurn(pair.workspaceId, yes.turns[0]?.turnId ?? '', 'completed')
+      expect(bodies.at(-1)?.split('Shall I continue?')).toHaveLength(2)
+      expect(bodies.at(-1)?.split('Long plan. ').length).toBeLessThan(500)
+      const ok = await send(pair.workspaceId, 'short-ok', 'OK')
+      expect(ok.turns).toEqual([])
+    } finally {
+      await exports.default.stopWorkspace(solo.workspaceId, {})
+      await exports.default.stopWorkspace(pair.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
   it('reserves a selector route before calling the model so replayed sends do not double bill', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
@@ -2352,6 +2555,43 @@ describe('workspace messages and turns RPC', () => {
       ])
     } finally {
       held.resolve('Late')
+      await exports.default.stopWorkspace(workspace.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('cancels a tool-using reply when its member becomes mentioned-only', async () => {
+    const agentId = await newAgentId()
+    const held = Promise.withResolvers<void>()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      if (isMemoryAgentRequest(requestBody(init))) return textResponse('')
+      calls += 1
+      if (calls > 1) return textResponse('Late answer')
+      await held.promise
+      return toolCallResponse({ name: 'memory_search', arguments: { query: 'plan' } })
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'mentioned-tool-create',
+      name: 'Mentioned Tool Room',
+      memberIds: [agentId],
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'mentioned-tool-send',
+        content: 'Please investigate this carefully.',
+      })
+      await expect.poll(() => calls, { timeout: 10_000 }).toBe(1)
+      await exports.default.setWorkspaceMemberParticipation(workspace.workspaceId, {
+        requestId: 'mentioned-tool-update',
+        agentId,
+        participation: 'mentioned',
+      })
+      held.resolve()
+      await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'cancelled')
+      expect(calls).toBe(1)
+    } finally {
+      held.resolve()
       await exports.default.stopWorkspace(workspace.workspaceId, {})
       vi.restoreAllMocks()
     }
@@ -3281,6 +3521,286 @@ describe('workspace memory curation', () => {
         )
         .toBe(3)
       expect(afterOrder).toEqual(['0', '1', '2'])
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  async function flushExtraction(workspaceId: string): Promise<void> {
+    await runInDurableObject(
+      env.AGENTS.getByName(workspaceObjectName(workspaceId)),
+      async (instance, state) => {
+        const local = await openLocalDb(state.storage)
+        local.sql.exec('UPDATE kodama_workspace_extraction SET flush_after = 0')
+        await instance.alarm()
+      },
+    )
+    await runInDurableObject(env.AGENTS.getByName(MEMORY_AGENT_NAME), (_instance, state) =>
+      state.storage.put('kodama:alarm:jobs', Date.now() - 1),
+    )
+    await runDurableObjectAlarm(env.AGENTS.getByName(MEMORY_AGENT_NAME))
+  }
+
+  it('reads a range again after an extraction that finished nothing', async () => {
+    const member = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'curation-unfinished-create',
+      name: 'Unfinished Room',
+      memberIds: [member],
+    })
+    const starts: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
+      if (body.includes(`Job: extract, from workspace ${workspace.workspaceId}`)) {
+        starts.push(/entries after (\d+)/.exec(body)?.[1] ?? '')
+      }
+      return textResponse('Stopped early.')
+    })
+    try {
+      for (const index of [1, 2]) {
+        const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: `curation-unfinished-send-${index}`,
+          content: `Always use format ${index}.`,
+          mentions: [member],
+        })
+        await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+        await flushExtraction(workspace.workspaceId)
+        await expect.poll(() => starts.length, { timeout: 10_000 }).toBe(index)
+      }
+      expect(starts).toEqual(['0', '0'])
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it.each(['pending', 'enqueued', 'deferred'])(
+    'resumes %s room feedback when extraction is enabled',
+    async (phase) => {
+      const member = await newAgentId()
+      await updateSettings(member, { memoryPolicy: { remember: true, extract: false } })
+      const workspace = await exports.default.createWorkspace({
+        requestId: `curation-off-create-${phase}`,
+        name: 'No Extraction Room',
+        memberIds: [member],
+      })
+      const extraction = `Job: extract, from workspace ${workspace.workspaceId}`
+      let starts = 0
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+        const body = requestBody(init)
+        if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
+        if (body.includes(extraction)) starts += 1
+        return textResponse('Extracted.')
+      })
+      try {
+        const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: 'curation-off-send',
+          content: 'Always answer in Japanese.',
+          mentions: [member],
+        })
+        await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+        const room = env.AGENTS.getByName(workspaceObjectName(workspace.workspaceId))
+        const throughEntry = await runInDurableObject(room, async (_, state) => {
+          const local = await openLocalDb(state.storage)
+          const { pendingThrough } = workspaceExtractionState(local, workspace.workspaceId)
+          if (phase === 'enqueued')
+            setWorkspaceExtractionEnqueued(local, workspace.workspaceId, pendingThrough)
+          return pendingThrough
+        })
+        const queued = await env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
+          kind: 'extract',
+          sourceKind: 'workspace',
+          sourceWorkspaceId: workspace.workspaceId,
+          afterEntry: 0,
+          throughEntry,
+        })
+        await flushExtraction(workspace.workspaceId)
+        await expect
+          .poll(
+            async () =>
+              (await env.AGENTS.getByName(MEMORY_AGENT_NAME).jobStatus(queued.jobId))?.status,
+            { timeout: 10_000 },
+          )
+          .toBe('settled')
+        expect(starts).toBe(0)
+        await runInDurableObject(room, (_, state) => state.storage.deleteAlarm())
+        if (phase === 'deferred') {
+          vi.spyOn(AgentObject.prototype, 'resumeWorkspaceExtraction').mockRejectedValueOnce(
+            new Error('Room temporarily unavailable'),
+          )
+        }
+        const saved = await updateSettings(member, {
+          memoryPolicy: { remember: true, extract: true },
+        })
+        expect(saved.apply).toEqual({ state: 'applied', appliedVersion: saved.version })
+        if (phase === 'deferred') {
+          expect(await runDurableObjectAlarm(room)).toBe(false)
+          const agent = env.AGENTS.getByName(member)
+          await evictDurableObject(agent)
+          await runInDurableObject(agent, async (_, state) => {
+            const key = 'kodama:alarm:workspace-extract'
+            expect(await state.storage.get(key)).toEqual(expect.any(Number))
+            await state.storage.put(key, Date.now() - 1)
+          })
+          expect(await runDurableObjectAlarm(agent)).toBe(true)
+        }
+        expect(await runDurableObjectAlarm(room)).toBe(true)
+        await runInDurableObject(env.AGENTS.getByName(MEMORY_AGENT_NAME), (_, state) =>
+          state.storage.put('kodama:alarm:jobs', Date.now() - 1),
+        )
+        await runDurableObjectAlarm(env.AGENTS.getByName(MEMORY_AGENT_NAME))
+        await expect.poll(() => starts, { timeout: 10_000 }).toBe(1)
+      } finally {
+        vi.restoreAllMocks()
+      }
+    },
+  )
+
+  it('leaves the entries of an archived room for after it is restored', async () => {
+    const member = await newAgentId()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'curation-archived-create',
+      name: 'Archived Room',
+      memberIds: [member],
+    })
+    const extraction = `Job: extract, from workspace ${workspace.workspaceId}`
+    let starts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
+      if (body.includes(extraction)) starts += 1
+      return textResponse('Extracted.')
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'curation-archived-send',
+        content: 'Always answer in Japanese.',
+        mentions: [member],
+      })
+      await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+      await exports.default.archiveWorkspace(workspace.workspaceId, {
+        requestId: 'curation-archived-archive',
+      })
+      const queued = await env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: workspace.workspaceId,
+        afterEntry: 0,
+        throughEntry: sent.message.seq,
+      })
+      await flushExtraction(workspace.workspaceId)
+      await expect
+        .poll(
+          async () =>
+            (await env.AGENTS.getByName(MEMORY_AGENT_NAME).jobStatus(queued.jobId))?.status,
+          { timeout: 10_000 },
+        )
+        .toBe('settled')
+      expect(starts).toBe(0)
+      expect(
+        await sourceExtractionCheckpoint(
+          memoryDb(env.MEMORY_DB),
+          'workspace',
+          workspace.workspaceId,
+        ),
+      ).toBe(0)
+      await exports.default.restoreWorkspace(workspace.workspaceId, {
+        requestId: 'curation-archived-restore',
+      })
+      await flushExtraction(workspace.workspaceId)
+      await expect.poll(() => starts, { timeout: 10_000 }).toBeGreaterThan(0)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('corrects a member lesson from another room and explains a multi-message citation', async () => {
+    const member = await newAgentId()
+    const other = uuidv7()
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'curation-cross-create',
+      name: 'Second Room',
+      memberIds: [member],
+    })
+    const seed = async (scope: 'agent' | 'workspace') => {
+      const written = await applyOperation(
+        memoryDb(env.MEMORY_DB),
+        { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now: 1 },
+        {
+          type: 'write',
+          record: {
+            scope: scope === 'agent' ? `agent:${member}` : `workspace:${other}`,
+            kind: 'instruction',
+            content: 'Write reports in Japanese.',
+            origin: 'extraction',
+            sourceKind: 'workspace',
+            sourceAgentId: other,
+            sourceEntries: { from: 90, to: 90 },
+            observedAt: 1,
+          },
+        },
+      )
+      if (written.status !== 'applied') throw new Error('seed write failed')
+      return written.recordId
+    }
+    const lesson = await seed('agent')
+    const roomRecord = await seed('workspace')
+    let seq = 0
+    let outputs: string[] = []
+    const replace = (oldId: string, from: number, to: number) =>
+      toolCallResponse({
+        name: 'memory_supersede',
+        arguments: {
+          oldId,
+          oldRevision: 1,
+          kind: 'instruction',
+          content: 'Write reports in English.',
+          sourceEntryFrom: from,
+          sourceEntryTo: to,
+        },
+      })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) return textResponse('Agent answer')
+      if (!body.includes(`Job: extract, from workspace ${workspace.workspaceId}`)) {
+        return textResponse('')
+      }
+      outputs = toolOutputs(body)
+      switch (toolResults(body)) {
+        case 0:
+          return toolCallResponse({ name: 'read_entries', arguments: {} })
+        case 1:
+          return toolCallResponse({ name: 'memory_search', arguments: { query: 'reports' } })
+        case 2:
+          return replace(roomRecord, seq, seq)
+        case 3:
+          return replace(lesson, 1, seq)
+        case 4:
+          return replace(lesson, seq, seq)
+        default:
+          return textResponse('Extracted.')
+      }
+    })
+    try {
+      for (const index of [1, 2]) {
+        const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+          requestId: `curation-cross-send-${index}`,
+          content: 'Write reports in English from now on.',
+          mentions: [member],
+        })
+        await waitForTurn(workspace.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+        seq = sent.message.seq
+      }
+      await flushExtraction(workspace.workspaceId)
+      await expect.poll(() => outputs.length, { timeout: 10_000 }).toBe(5)
+      expect(outputs[1]).toContain(`id=${lesson}`)
+      expect(outputs[1]).not.toContain(roomRecord)
+      expect(outputs[2]).toContain('belongs to another source')
+      expect(outputs[3]).toContain('Cite exactly one operator message')
+      expect(outputs[4]).toContain('applied')
+      expect(await listActiveRecordContents(memoryDb(env.MEMORY_DB), `agent:${member}`)).toEqual([
+        'Write reports in English.',
+      ])
     } finally {
       vi.restoreAllMocks()
     }

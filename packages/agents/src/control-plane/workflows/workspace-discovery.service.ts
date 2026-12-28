@@ -82,17 +82,19 @@ async function roomDecisions(
   workspaceStatus: string,
 ): Promise<WorkspaceOverviewDecision[]> {
   const records = await listWorkspaceRoomRecords(memoryDb(env.MEMORY_DB), workspaceId, 5)
-  return records.map((record) => {
-    const view = workspaceMemoryViewOf(record, memberIds, workspaceStatus)
-    return {
-      memoryId: view.memoryId,
-      kind: view.kind,
-      content: excerpt(view.content),
-      observedAt: view.observedAt,
-      createdAt: view.createdAt,
-      sourceAvailable: view.source.available,
-    }
-  })
+  return Promise.all(
+    records.map(async (record) => {
+      const view = await workspaceMemoryViewOf(env, record, memberIds, workspaceStatus)
+      return {
+        memoryId: view.memoryId,
+        kind: view.kind,
+        content: excerpt(view.content),
+        observedAt: view.observedAt,
+        createdAt: view.createdAt,
+        sourceAvailable: view.source.available,
+      }
+    }),
+  )
 }
 
 function rowFreshness(
@@ -125,6 +127,20 @@ function matchesQuery(name: string, instructions: string, query: string): boolea
   return name.toLowerCase().includes(needle) || instructions.toLowerCase().includes(needle)
 }
 
+function matchesFilters(
+  state: WorkspaceState | WorkspaceDirectoryRow,
+  query: WorkspaceDiscoveryQuery,
+): boolean {
+  if (query.status !== undefined && state.status !== query.status) return false
+  if (
+    query.waiting === true &&
+    (state.status !== 'active' ||
+      (state.activeTurnCount === 0 && state.lastMessageSeq <= state.readPosition))
+  )
+    return false
+  return query.query === undefined || matchesQuery(state.name, state.instructions, query.query)
+}
+
 function excerpt(text: string): string {
   return text.length > MAX_EXCERPT ? `${text.slice(0, MAX_EXCERPT)}…` : text
 }
@@ -136,37 +152,37 @@ export async function discoverWorkspaces(
 ): Promise<WorkspaceDiscoveryPage> {
   const limit = query.limit ?? 10
   const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor)
-  const rows = await listWorkspaceDirectoryPage(
-    db,
-    {
-      ...(query.status === undefined ? {} : { status: query.status }),
-      ...(query.query === undefined ? {} : { query: query.query }),
-      ...(query.waiting === undefined ? {} : { waiting: query.waiting }),
-    },
-    cursor,
-    limit + 1,
-  )
-  const pageRows = rows.slice(0, limit)
+  const filtered = query.query !== undefined || query.status !== undefined || query.waiting === true
+  const scanLimit = filtered ? 32 : limit
+  const rows = await listWorkspaceDirectoryPage(db, cursor, scanLimit + 1)
   const states: (WorkspaceState | undefined)[] = []
-  let nextStateIndex = 0
-  const stateWorker = async () => {
-    while (nextStateIndex < pageRows.length) {
-      const index = nextStateIndex++
-      const row = pageRows[index]
-      if (row === undefined) continue
-      try {
-        states[index] = await env.AGENTS.getByName(row.objectName).workspaceDiscoveryState()
-      } catch {
-        states[index] = undefined
-      }
-    }
+  let matches = 0
+  let batchSize = limit + 1
+  while (states.length < Math.min(scanLimit, rows.length) && matches <= limit) {
+    const size = Math.min(8, batchSize, scanLimit - states.length)
+    const batch = rows.slice(states.length, states.length + size)
+    const snapshots = await Promise.all(
+      batch.map(async (row) => {
+        try {
+          return await env.AGENTS.getByName(row.objectName).workspaceDiscoveryState()
+        } catch {
+          return undefined
+        }
+      }),
+    )
+    const found = batch.filter((row, index) =>
+      matchesFilters(snapshots[index] ?? row, query),
+    ).length
+    matches += found
+    batchSize = found === 0 ? size * 2 : limit + 1 - matches
+    states.push(...snapshots)
   }
-  await Promise.all(Array.from({ length: Math.min(8, pageRows.length) }, () => stateWorker()))
+  const pageRows = rows.slice(0, states.length)
   const memberIds = [
     ...new Set(
       pageRows.flatMap((row, index) => {
-        const state = states[index]
-        return state === undefined ? row.memberIds : [...row.memberIds, ...state.memberIds]
+        const state = states[index] ?? row
+        return matchesFilters(state, query) ? state.memberIds : []
       }),
     ),
   ]
@@ -185,8 +201,7 @@ export async function discoverWorkspaces(
       > => {
         const state = states[index]
         if (state === undefined) {
-          if (query.query !== undefined && !matchesQuery(row.name, row.instructions, query.query))
-            return undefined
+          if (!matchesFilters(row, query)) return undefined
           return {
             item: {
               workspaceId: row.workspaceId,
@@ -204,10 +219,7 @@ export async function discoverWorkspaces(
           }
         }
         const repair = rowFreshness(row, state) === 'stale' ? state : undefined
-        if (
-          query.query !== undefined &&
-          !matchesQuery(state.name, state.instructions, query.query)
-        ) {
+        if (!matchesFilters(state, query)) {
           if (repair !== undefined)
             await projectWorkspaceDirectory(db, repair).catch(() => undefined)
           return undefined
@@ -232,7 +244,7 @@ export async function discoverWorkspaces(
       },
     ),
   )
-  const hasMoreRows = rows.length > limit
+  const hasMoreRows = rows.length > pageRows.length
   const included: WorkspaceDiscoveryItem[] = []
   let lastIncludedRow: WorkspaceDirectoryRow | undefined
   let stoppedEarly = false
@@ -241,6 +253,10 @@ export async function discoverWorkspaces(
     const entry = workspaces[index]
     if (row === undefined) continue
     if (entry === undefined) continue
+    if (included.length === limit) {
+      stoppedEarly = true
+      break
+    }
     const hasFollowingRows = index < pageRows.length - 1 || hasMoreRows
     const candidate = {
       workspaces: [...included, entry.item],
@@ -259,23 +275,11 @@ export async function discoverWorkspaces(
     included.push(entry.item)
     lastIncludedRow = row
   }
-  if (included.length === 0) {
-    if (pageRows.length > 0 && hasMoreRows) {
-      const last = pageRows[pageRows.length - 1]
-      if (last !== undefined) {
-        return {
-          workspaces: [],
-          nextCursor: encodeCursor(last.updatedAt, last.workspaceId),
-        }
-      }
-    }
-    return { workspaces: [] }
-  }
-  const moreAfterLast = stoppedEarly || hasMoreRows
+  const resumeAfter = stoppedEarly ? lastIncludedRow : hasMoreRows ? pageRows.at(-1) : undefined
   return {
     workspaces: included,
-    ...(moreAfterLast && lastIncludedRow !== undefined
-      ? { nextCursor: encodeCursor(lastIncludedRow.updatedAt, lastIncludedRow.workspaceId) }
+    ...(resumeAfter !== undefined
+      ? { nextCursor: encodeCursor(resumeAfter.updatedAt, resumeAfter.workspaceId) }
       : {}),
   }
 }
@@ -321,8 +325,12 @@ async function safeWorks(
   },
   db: ManagementDb,
   workspaceId: string,
-): Promise<WorkspaceWorkSummary[]> {
-  return workspaceWorkSummaries(db, await stub.workspaceWorks(), workspaceId, 100)
+): Promise<WorkspaceWorkSummary[] | undefined> {
+  try {
+    return await workspaceWorkSummaries(db, await stub.workspaceWorks(), workspaceId, 100)
+  } catch {
+    return undefined
+  }
 }
 
 export async function workspaceOverview(
@@ -333,9 +341,9 @@ export async function workspaceOverview(
   const row = await findWorkspaceById(db, workspaceId)
   if (row === undefined) throw new TypeError(`Unknown workspace: ${workspaceId}`)
   const stub = env.AGENTS.getByName(row.objectName)
-  let state: Awaited<ReturnType<typeof stub.workspaceState>>
+  let state: WorkspaceState
   try {
-    state = await stub.workspaceState()
+    state = await stub.workspaceDiscoveryState()
   } catch {
     return {
       available: false,
@@ -346,7 +354,8 @@ export async function workspaceOverview(
       freshness: 'unavailable',
     }
   }
-  if (rowFreshness(row, state) === 'stale') await projectWorkspaceDirectory(db, state)
+  if (rowFreshness(row, state) === 'stale')
+    await projectWorkspaceDirectory(db, state).catch(() => undefined)
   const agents = await agentDirectory(db, state.memberIds)
   const view = workspaceViewOf(state, agents)
   let topics: WorkspaceOverviewTopic[] = []
@@ -370,12 +379,7 @@ export async function workspaceOverview(
     decisions = []
     decisionsOk = false
   }
-  let works: WorkspaceWorkSummary[] = []
-  try {
-    works = await safeWorks(stub, db, workspaceId)
-  } catch {
-    works = []
-  }
+  const works = await safeWorks(stub, db, workspaceId)
   return {
     available: true,
     workspaceId: view.workspaceId,
@@ -390,8 +394,8 @@ export async function workspaceOverview(
     link: workspaceLink(view.workspaceId),
     recentTopics: topics,
     decisions,
-    works,
-    freshness: historyOk && decisionsOk ? rowFreshness(row, state) : 'stale',
+    works: works ?? [],
+    freshness: historyOk && decisionsOk && works !== undefined ? rowFreshness(row, state) : 'stale',
   }
 }
 
@@ -404,8 +408,10 @@ export async function workspaceStatus(
   if (row === undefined) throw new TypeError(`Unknown workspace: ${workspaceId}`)
   const stub = env.AGENTS.getByName(row.objectName)
   try {
-    const state = await stub.workspaceState()
-    if (rowFreshness(row, state) === 'stale') await projectWorkspaceDirectory(db, state)
+    const state = await stub.workspaceDiscoveryState()
+    if (rowFreshness(row, state) === 'stale')
+      await projectWorkspaceDirectory(db, state).catch(() => undefined)
+    const works = await safeWorks(stub, db, workspaceId)
     return {
       available: true,
       workspaceId,
@@ -417,8 +423,8 @@ export async function workspaceStatus(
       createdAt: state.createdAt,
       updatedAt: state.updatedAt,
       link: workspaceLink(workspaceId),
-      works: await safeWorks(stub, db, workspaceId),
-      freshness: rowFreshness(row, state),
+      works: works ?? [],
+      freshness: works === undefined ? 'stale' : rowFreshness(row, state),
     }
   } catch {
     return {
