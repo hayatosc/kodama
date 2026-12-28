@@ -1822,7 +1822,13 @@
               members={workspace.members}
               selectedId={selectedFileId}
               {selectedFile}
-              listFailed={filesQuery.error !== undefined}
+              listState={
+                filesQuery.error !== undefined
+                  ? 'failed'
+                  : filesQuery.current === undefined
+                    ? 'loading'
+                    : 'ready'
+              }
               onrefresh={() => filesQuery.refresh()}
               onselect={openFileFrom}
               onclose={closeFile}
