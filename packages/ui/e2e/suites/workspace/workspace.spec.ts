@@ -684,6 +684,7 @@ test.describe.serial('Workspace acceptance', () => {
             .getByRole('link', { name: /Kodama/ })
             .first()
             .click()
+          await expect(page).not.toHaveURL(/\/workspaces\//, { timeout: 60_000 })
           await expect(page.getByRole('region', { name: '会話履歴' })).toBeVisible({
             timeout: 60_000,
           })
