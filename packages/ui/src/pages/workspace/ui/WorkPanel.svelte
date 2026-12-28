@@ -547,16 +547,16 @@
                     : `${call.minSelections ?? 1}〜${call.maxSelections ?? call.choices.length}件選択`}
                 </legend>
                 {#each call.choices as choice, index (choice.index ?? index)}
-                  {const value = $derived(choice.index ?? index)}
+                  {const choiceIndex = $derived(choice.index ?? index)}
                   <label class="flex items-start gap-2 rounded-lg border p-2 text-xs">
                     <input
                       type={call.maxSelections === 1 ? 'radio' : 'checkbox'}
                       name={`question-${call.approvalId}`}
-                      checked={(selections[call.approvalId] ?? []).includes(value)}
+                      checked={(selections[call.approvalId] ?? []).includes(choiceIndex)}
                       onchange={() =>
                         toggleChoice(
                           call.approvalId,
-                          value,
+                          choiceIndex,
                           call.maxSelections ?? call.choices?.length ?? 1,
                         )
                       }
@@ -596,8 +596,8 @@
               <Input
                 bind:value={
                   () => approvalNotes[call.approvalId] ?? '',
-                  (value) => {
-                    approvalNotes = { ...approvalNotes, [call.approvalId]: value }
+                  (note) => {
+                    approvalNotes = { ...approvalNotes, [call.approvalId]: note }
                   }
                 }
                 placeholder="補足（任意）"

@@ -65,6 +65,7 @@ function rejectNext(method: 'submitWorkInput' | 'submitWorkMessage') {
 }
 
 function interceptWorkSource(
+  messageId: string,
   intercept: (
     read: number,
     source: WorkspaceWorkSource | undefined,
@@ -75,6 +76,7 @@ function interceptWorkSource(
   return vi
     .spyOn(WorkspaceObject.prototype, 'workspaceWorkSource')
     .mockImplementation(async function (this: WorkspaceObject, input) {
+      if (input.messageId !== messageId) return read?.value.call(this, input)
       reads += 1
       const current = reads
       return intercept(current, await read?.value.call(this, input))
@@ -90,7 +92,7 @@ describe('work operations that never reach the harness', () => {
     const { agentId, workspaceId, model, request } = await setup('競合した追記')
     const work = await exports.default.startWork(request)
     await expect.poll(() => model.calls, { timeout: 15_000 }).toBe(1)
-    const spy = interceptWorkSource(async (read, source) => {
+    const spy = interceptWorkSource(request.sourceMessageId, async (read, source) => {
       if (read === 2) {
         await management
           .prepare('UPDATE works SET revision = revision + 1 WHERE work_id = ?')
@@ -215,7 +217,7 @@ describe('work room projection', () => {
 
   it('lists work whose authority was lost before it started', async () => {
     const { workspaceId, request } = await setup('開始前の失効')
-    interceptWorkSource(async (read, source) =>
+    interceptWorkSource(request.sourceMessageId, async (read, source) =>
       read > 1 && source !== undefined ? { ...source, status: 'archived' } : source,
     )
     const work = await exports.default.startWork(request)
