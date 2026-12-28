@@ -90,14 +90,21 @@ it('replays, siblings, a waiting approval and a 21st schedule', async () => {
     const before = calls
     await due()
     await wake()
-    await wake()
+    const { alarmAt, startedAt } = await runInDurableObject(stub, async (instance, state) => {
+      state.storage.sql.exec(
+        'UPDATE kodama_workspace_extraction SET enqueued_through = pending_through',
+      )
+      await state.storage.deleteAlarm()
+      const startedAt = Date.now()
+      await instance.alarm()
+      return { alarmAt: await state.storage.getAlarm(), startedAt }
+    })
+    expect(alarmAt).toBeGreaterThanOrEqual(startedAt + 60_000)
     expect
       .soft((await list())[0])
       .toMatchObject({ executions: 1, latestWorkId: first, latestWorkStatus: 'waiting_approval' })
     expect(calls).toBe(before)
     expect.soft(await exports.default.workDeferredCalls(workspaceId, first)).toHaveLength(1)
-    const alarmAt = await runInDurableObject(stub, async (_o, state) => state.storage.getAlarm())
-    expect(alarmAt).toBeGreaterThan(Date.now() + 1_000)
     const ready = await exports.default.createWorkSchedule({
       ...create,
       requestId: uuidv7(),

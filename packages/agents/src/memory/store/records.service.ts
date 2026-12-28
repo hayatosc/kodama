@@ -32,11 +32,19 @@ export interface NewRecord {
   overrides?: string
   required?: boolean
   observedAt: number
+  /** When the cited entry was said; compares evidence across sources. */
+  evidenceAt?: number
 }
 
 export type RecordEvidence = Pick<
   NewRecord,
-  'scope' | 'origin' | 'sourceKind' | 'sourceAgentId' | 'sourceMeta' | 'sourceEntries'
+  | 'scope'
+  | 'origin'
+  | 'sourceKind'
+  | 'sourceAgentId'
+  | 'sourceMeta'
+  | 'sourceEntries'
+  | 'evidenceAt'
 > & { operatorEdit?: boolean }
 
 export type Operation =

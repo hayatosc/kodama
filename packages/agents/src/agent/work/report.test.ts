@@ -58,6 +58,14 @@ describe('work reports', () => {
     const published = await getWork(management, work.workId)
     expect(published?.reportState).toBe('published')
     expect(published?.reportMessageId).toBeTypeOf('string')
+    const links = await exports.default.listWorks(workspace.workspaceId)
+    vi.spyOn(WorkspaceObject.prototype, 'workspaceWorks').mockResolvedValueOnce(
+      links.map((link) => ({ ...link, memberGeneration: 1, updatedAt: 1, revision: 1 })),
+    )
+    expect((await exports.default.listWorks(workspace.workspaceId))[0]).toMatchObject({
+      revision: published?.revision,
+      updatedAt: published?.updatedAt,
+    })
     const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
     const reports = timeline.messages.filter((message) => message.content === '最終レポート本文')
     expect(reports).toHaveLength(1)
@@ -313,6 +321,109 @@ describe('work reports', () => {
     expect(
       timeline.messages.filter((message) => message.content === '消失レポート本文'),
     ).toHaveLength(1)
+  }, 60_000)
+
+  it('holds the report while an agent update is pending and publishes it once applied', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '設定反映待ち',
+      instructions: '',
+      memberIds: [research],
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (!body.includes('Context (selected by operator):')) return textResponse('了解しました')
+      return textResponse('反映待ちレポート本文')
+    })
+    const descriptor = Object.getOwnPropertyDescriptor(
+      WorkspaceObject.prototype,
+      'workspacePublishWorkReport',
+    )
+    if (descriptor === undefined) throw new Error('missing publish method')
+    const publish: WorkspaceObject['workspacePublishWorkReport'] = descriptor.value
+    vi.spyOn(WorkspaceObject.prototype, 'workspacePublishWorkReport').mockImplementationOnce(
+      async function (this: WorkspaceObject, input) {
+        await updateAgentVersions(management, {
+          agentId: research,
+          currentVersion: 2,
+          appliedVersion: 1,
+        })
+        return publish.call(this, input)
+      },
+    )
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '反映待ちを依頼',
+    })
+    const work = await exports.default.startWork({
+      requestId: 'pending-config-report',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: '反映待ち作業',
+      context: '反映待ち',
+    })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 20_000 })
+      .toBe('retryable')
+    expect((await getWork(management, work.workId))?.status).toBe('running')
+    await updateAgentVersions(management, {
+      agentId: research,
+      currentVersion: 2,
+      appliedVersion: 2,
+    })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 30_000 })
+      .toBe('published')
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
+    expect(
+      timeline.messages.filter((message) => message.content === '反映待ちレポート本文'),
+    ).toHaveLength(1)
+  }, 60_000)
+
+  it('rejects a waiting report once its room is archived even while an update is pending', async () => {
+    const research = await readyAgent()
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '反映待ち中の終了',
+      instructions: '',
+      memberIds: [research],
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (!body.includes('Context (selected by operator):')) return textResponse('了解しました')
+      await updateAgentVersions(management, {
+        agentId: research,
+        currentVersion: 2,
+        appliedVersion: 1,
+      })
+      return textResponse('投稿されないレポート')
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '反映待ち中の終了を依頼',
+    })
+    const work = await exports.default.startWork({
+      requestId: 'pending-config-archive',
+      workspaceId: workspace.workspaceId,
+      sourceMessageId: sent.message.messageId,
+      assigneeAgentId: research,
+      title: '終了作業',
+      context: '終了',
+    })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 20_000 })
+      .toBe('retryable')
+    const publish = vi.spyOn(WorkspaceObject.prototype, 'workspacePublishWorkReport')
+    await exports.default.archiveWorkspace(workspace.workspaceId, { requestId: uuidv7() })
+    await expect
+      .poll(async () => (await getWork(management, work.workId))?.reportState, { timeout: 30_000 })
+      .toBe('rejected')
+    expect(publish).not.toHaveBeenCalled()
+    publish.mockRestore()
   }, 60_000)
 
   it('preserves rejected report text and denies old work after archive or leave/rejoin', async () => {

@@ -26,6 +26,17 @@ export function handoffQueriesForRequests<Q>(
   )
 }
 
+export function canRetryRewrite(
+  requestId: string | undefined,
+  requestIds: readonly string[],
+  queries: readonly HandoffQueryLike[],
+): boolean {
+  if (!requestId) return false
+  const index = handoffRequestBatches(requestIds).findIndex((batch) => batch.includes(requestId))
+  const receipts = queries[index]?.current
+  return receipts !== undefined && !receipts.some((item) => item.sourceRequestId === requestId)
+}
+
 export function groupHandoffQueries(
   queries: readonly HandoffQueryLike[],
 ): Map<string, HandoffView[]> {
@@ -38,4 +49,29 @@ export function groupHandoffQueries(
     }
   }
   return groups
+}
+
+/** Groups cards per request, keeping an agent's last cards while a changed query still loads. */
+export function createHandoffGroups() {
+  let owner = ''
+  let last = new Map<string, HandoffView[]>()
+
+  return (
+    agentId: string,
+    requestIds: readonly string[],
+    queries: readonly HandoffQueryLike[],
+  ): Map<string, HandoffView[]> => {
+    if (agentId !== owner) last = new Map()
+    owner = agentId
+    const groups = groupHandoffQueries(queries)
+    for (const [index, batch] of handoffRequestBatches(requestIds).entries()) {
+      if (queries[index]?.current !== undefined) continue
+      for (const requestId of batch) {
+        const kept = last.get(requestId)
+        if (kept !== undefined) groups.set(requestId, kept)
+      }
+    }
+    last = groups
+    return groups
+  }
 }

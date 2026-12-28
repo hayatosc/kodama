@@ -51,13 +51,22 @@
     toolRows,
   } from '../model/connect.js'
   import { createAgentEventStream } from '../model/event-stream.svelte.js'
-  import { groupHandoffQueries, handoffQueriesForRequests } from '../model/handoff-requests.js'
+  import {
+    canRetryRewrite,
+    createHandoffGroups,
+    handoffQueriesForRequests,
+  } from '../model/handoff-requests.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
-  import { emptyLive, memoryTranscript, transcriptItems } from '../model/transcript.js'
+  import {
+    emptyLive,
+    memoryTranscript,
+    stoppedInput,
+    transcriptItems,
+  } from '../model/transcript.js'
   import {
     mergeWorkspaceLists,
     replaceWorkspaceOverrides,
@@ -75,6 +84,7 @@
   import type {
     AgentCatalog,
     AgentSummary,
+    HandoffView,
     ResolveDeferredCallRequest,
     WorkspaceSummary,
     WorkspaceView,
@@ -392,7 +402,15 @@
         )
       : [],
   )
-  const handoffGroups = $derived(groupHandoffQueries(handoffQueries))
+  const groupHandoffs = createHandoffGroups()
+  const handoffGroups = $derived(
+    groupHandoffs(currentAgentId ?? '', handoffRequestIds, handoffQueries),
+  )
+  const stopped = $derived(stoppedInput(conversation))
+  const retryAvailable = $derived(
+    !stopped?.handoffRewrite ||
+      canRetryRewrite(stopped.requestId, handoffRequestIds, handoffQueries),
+  )
   const refusal = $derived(sendRefusal(selected))
 
   type Edit = { provider: string; modelId: string; tools: AgentTool[] }
@@ -658,6 +676,27 @@
     },
   })
 
+  let dmComposer: ReturnType<typeof Composer> | undefined
+
+  function requestRewrite(
+    item: HandoffView,
+    selectedWorkspaceId: string | undefined,
+    destination: string | undefined,
+  ): void {
+    if (!composerState.draft && !composerState.attachments.length) {
+      const target = destination ? `「${destination}」への` : 'この'
+      composerState.setDraft(
+        `${target}依頼文を書き直して、投稿せずにもう一度提案してください。\n元の依頼：${item.requestText}\n変更点：`,
+        {
+          handoffKey: item.handoffKey,
+          expectedRevision: item.revision,
+          ...(selectedWorkspaceId && { selectedWorkspaceId }),
+        },
+      )
+    }
+    dmComposer?.focusField()
+  }
+
   async function decide({
     approvalId,
     decision,
@@ -762,6 +801,7 @@
 
 {#snippet composer(mobile: boolean)}
   <Composer
+    bind:this={dmComposer}
     bind:value={() => composerState.draft, composerState.setDraft}
     bind:attachments={() => composerState.attachments, composerState.setAttachments}
     agentName={current?.displayName ?? ''}
@@ -778,8 +818,8 @@
     onsendunsent={composerState.sendUnsent}
     onrestoreunsent={composerState.restoreUnsent}
     ondropunsent={composerState.dropUnsent}
-    onsend={(text, files) => void composerState.send(text, 'steer', files)}
-    onqueue={(text, files) => void composerState.send(text, 'followUp', files)}
+    onsend={(text, files) => void composerState.sendDraft(text, 'steer', files)}
+    onqueue={(text, files) => void composerState.sendDraft(text, 'followUp', files)}
     oncancel={() => void composerState.cancel()}
   />
 {/snippet}
@@ -840,7 +880,7 @@
     {#if !phone.current || workspacePane === 'conversation'}
       {#if workspaceNotFound}
         <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-          <p class="text-sm text-muted-foreground">Workspace が見つかりません。</p>
+          <p class="text-sm text-muted-foreground">ワークスペースが見つかりません。</p>
           <Button variant="secondary" onclick={() => choose(mainAgentId)}>
             メインエージェントへ
           </Button>
@@ -940,27 +980,37 @@
           </section>
         {/if}
       {/if}
+      {#snippet handoffs(requestId: string)}
+        {const items = $derived(handoffGroups.get(requestId))}
+        {#if items?.length}
+          <HandoffCards
+            agentId={currentAgentId}
+            {requestId}
+            {items}
+            workspaces={liveWorkspaces}
+            agents={summaries}
+            onrewrite={currentAgentId === mainAgentId && !refusal ? requestRewrite : undefined}
+            onchanged={async () => {
+              await Promise.allSettled(handoffQueries.map((query) => query.refresh()))
+            }}
+          />
+        {/if}
+      {/snippet}
       <Transcript
         live={reports ? reportHistory : conversation}
         settled={received.loaded}
         prose={opening?.prose}
         loadArtifact={downloadArtifact}
         agents={agentsNow}
-        agentSummaries={summaries}
         agentId={currentAgentId}
-        workspaces={liveWorkspaces}
-        {handoffGroups}
-        HandoffComponent={HandoffCards}
-        onhandoffchanged={async () => {
-          await Promise.allSettled(handoffQueries.map((query) => query.refresh()))
-        }}
+        {handoffs}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}
         decisions={approvals?.current?.decisions}
         mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
-        onretry={(text, files) => void composerState.send(text, 'steer', files)}
+        onretry={retryAvailable ? (message) => void composerState.resend(message) : undefined}
       />
       {#if reports?.error}
         <p role="alert">整理結果を読み込めませんでした。</p>

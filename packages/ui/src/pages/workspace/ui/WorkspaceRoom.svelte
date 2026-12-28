@@ -2,24 +2,24 @@
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
-  import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
+  import AtSign from '@lucide/svelte/icons/at-sign'
+  import Check from '@lucide/svelte/icons/check'
   import ClipboardList from '@lucide/svelte/icons/clipboard-list'
   import ClipboardPlus from '@lucide/svelte/icons/clipboard-plus'
   import Info from '@lucide/svelte/icons/info'
-  import Pencil from '@lucide/svelte/icons/pencil'
-  import Plus from '@lucide/svelte/icons/plus'
   import Reply from '@lucide/svelte/icons/reply'
   import Send from '@lucide/svelte/icons/send'
   import Square from '@lucide/svelte/icons/square'
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
-  import { tick, untrack } from 'svelte'
+  import { isHttpError } from '@sveltejs/kit'
+  import { tick } from 'svelte'
   import { on } from 'svelte/events'
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
-  import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
+  import { AgentAvatar, agentIdentity } from '#entities/agent/index.js'
   import { loadStreamdown, Message } from '#entities/message/index.js'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
@@ -27,6 +27,11 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
+  import * as Field from '#shared/ui/field/index.js'
+  import { Input } from '#shared/ui/input/index.js'
+  import * as Popover from '#shared/ui/popover/index.js'
+  import * as Select from '#shared/ui/select/index.js'
+  import * as Tabs from '#shared/ui/tabs/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -46,11 +51,20 @@
     workspaceMemories,
     workspaceWorks,
   } from '../api/workspace.remote.js'
-  import { memberActive, singleMemberReplacementNeeded } from '../model/member-selection.js'
+  import {
+    memberActive,
+    recipientProblem,
+    repeatsPendingSend,
+    singleMemberReplacementNeeded,
+    type PendingSend,
+  } from '../model/member-selection.js'
   import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
+  import { fileRequestSource } from '../model/work-request.js'
   import FilePanel from './FilePanel.svelte'
+  import WorkDecision from './WorkDecision.svelte'
   import WorkFileLinks from './WorkFileLinks.svelte'
   import WorkPanel from './WorkPanel.svelte'
+  import WorkspaceMembers from './WorkspaceMembers.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type {
@@ -119,6 +133,16 @@
       ? undefined
       : (selectedFileQuery?.current ?? files.find((file) => file.fileId === selectedFileId)),
   )
+  let panel = $state('members')
+  const waiting = $derived(
+    works.filter((work) => work.status === 'waiting_input' || work.status === 'waiting_approval'),
+  )
+  function changePanel(next: string): void {
+    panel = next
+    if ((workDetailOpen && next !== 'work') || (fileDetailOpen && next !== 'files')) {
+      void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), { reset: false })
+    }
+  }
   watch(
     () => ({ epoch: room.workEpoch, workspaceId: room.workspace?.workspaceId }),
     (next) => {
@@ -142,17 +166,21 @@
     () => page.url.searchParams.get('work'),
     (workId) => {
       if (workId !== null && workId !== '') {
-        if (!desktop.current) queueMicrotask(() => (detailsOpen = true))
-        return
+        queueMicrotask(() => {
+          panel = 'work'
+          if (!desktop.current) detailsOpen = true
+        })
       }
-      queueMicrotask(() => (detailsOpen = false))
     },
   )
   watch(
     () => page.url.searchParams.get('file'),
     (fileId) => {
-      if (fileId !== null && fileId !== '' && !desktop.current) {
-        queueMicrotask(() => (detailsOpen = true))
+      if (fileId !== null && fileId !== '') {
+        queueMicrotask(() => {
+          panel = 'files'
+          if (!desktop.current) detailsOpen = true
+        })
       }
     },
   )
@@ -190,7 +218,7 @@
   function setDetailsOpen(next: boolean): void {
     const wasOpen = detailsOpen
     detailsOpen = next
-    if (!next && wasOpen && !desktop.current && (page.url.searchParams.get('work') ?? '') !== '') {
+    if (!next && wasOpen && !desktop.current && (workDetailOpen || fileDetailOpen)) {
       void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
         reset: false,
       })
@@ -220,6 +248,7 @@
   }
   function requestWorkFrom(messageId: string): void {
     startFiles = []
+    changePanel('work')
     startRequest = messageId
     if (!desktop.current) detailsOpen = true
   }
@@ -233,96 +262,29 @@
     filesBefore = last.fileId
   }
   function requestWorkForFileWithFallback(file: WorkspaceFileView): void {
-    const source =
-      file.sourceMessageId ??
-      [...room.messages].reverse().find((message) => message.actor.kind === 'operator')
-        ?.messageId ??
-      ''
+    changePanel('work')
     startFiles = [file.fileId]
-    startRequest = source
+    startRequest = fileRequestSource(file, room.messages)
     if (!desktop.current) detailsOpen = true
   }
   const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
-
-  let deepLinkLoading = false
   let scrolledTarget: string | undefined
   let followGeneration = 0
 
-  async function followMessageLink(): Promise<void> {
-    const target = targetMessageId
-    if (target === undefined) {
-      followGeneration += 1
-      scrolledTarget = undefined
-      followingLatest = true
-      return
-    }
-    if (deepLinkLoading || room.workspace === undefined || scrolledTarget === target) return
-    const generation = ++followGeneration
-    deepLinkLoading = true
-    followingLatest = false
-    try {
-      while (!messages.some((message) => message.messageId === target)) {
-        const before = messages.length
-        await room.loadOlder()
-        if (generation !== followGeneration) return
-        if (messages.length === before) break
-        if (targetMessageId !== target) return
-      }
-      if (
-        generation !== followGeneration ||
-        targetMessageId !== target ||
-        !messages.some((message) => message.messageId === target)
-      )
-        return
-      scrolledTarget = target
-      await tick()
-      if (generation !== followGeneration || targetMessageId !== target) return
-      const element = document.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
-      element?.scrollIntoView({ block: 'center' })
-      await tick()
-      if (
-        generation === followGeneration &&
-        targetMessageId === target &&
-        scroller !== undefined &&
-        scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1
-      ) {
-        followingLatest = true
-        scroller.scrollTop = scroller.scrollHeight
-      }
-    } catch {
-      scrolledTarget = target
-    } finally {
-      deepLinkLoading = false
-      if (targetMessageId !== target) void followMessageLink()
-      else if (
-        generation === followGeneration &&
-        scrolledTarget !== target &&
-        !messages.some((message) => message.messageId === target)
-      ) {
-        scrolledTarget = target
-      }
-    }
+  async function centerMessage(target: string, generation: number): Promise<void> {
+    await tick()
+    if (generation !== followGeneration || targetMessageId !== target || disposed) return
+    const viewport = scroller
+    if (!viewport) return
+    const element = viewport.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
+    if (!element) return
+    scrolledTarget = target
+    const message = element.getBoundingClientRect()
+    const top = viewport.getBoundingClientRect().top + viewport.clientTop
+    const inset = Math.max(0, (viewport.clientHeight - message.height) / 2)
+    viewport.scrollTop += message.top - top - inset
+    followingLatest = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
   }
-
-  watch(
-    () => ({
-      target: targetMessageId,
-      loaded: room.loaded,
-      workspaceId: room.workspace?.workspaceId,
-    }),
-    (next) => {
-      if (next.workspaceId !== workspaceId) {
-        queueMicrotask(() => {
-          scrolledTarget = undefined
-          void followMessageLink()
-        })
-        return
-      }
-      if (next.target !== scrolledTarget) {
-        queueMicrotask(() => void followMessageLink())
-      }
-    },
-  )
   const workspace = $derived(room.workspace)
   const messages = $derived(room.messages)
   const highlightedMessageId = $derived(
@@ -358,6 +320,8 @@
   let memoryOpen = $state(false)
   let editingMemory = $state<string | undefined>(undefined)
   let editMemoryContent = $state('')
+  const MEMORY_CONTENT_LIMIT = 2_000
+  const memoryTooLong = $derived(editMemoryContent.trim().length > MEMORY_CONTENT_LIMIT)
   let editMemoryScope = $state('')
   let memorySaving = $state(false)
   let memoryMore = $state<WorkspaceMemoryView[]>([])
@@ -401,15 +365,8 @@
     },
   )
 
-  function memoryScopeLabel(memory: WorkspaceMemoryView): string {
-    if (memory.scopeKind === 'workspace') return 'このルーム'
-    if (memory.scopeKind === 'shared') return `共有: ${memory.scope.slice('shared:'.length)}`
-    const member = memberMap.get(memory.scope.slice('agent:'.length))
-    return `メンバー: ${member?.displayName ?? '不明なメンバー'}`
-  }
-
-  function memoryScopeOptionLabel(scope: string): string {
-    if (scope.startsWith('workspace:')) return 'このルーム'
+  function memoryScopeLabel(scope: string): string {
+    if (scope.startsWith('workspace:')) return 'このワークスペース'
     if (scope.startsWith('shared:')) return `共有: ${scope.slice('shared:'.length)}`
     const member = memberMap.get(scope.slice('agent:'.length))
     return `メンバー: ${member?.displayName ?? '不明なメンバー'}`
@@ -428,9 +385,6 @@
       const owner = memberMap.get(memory.source.id)?.displayName ?? '元メンバー'
       return `出典・${owner} とのDM`
     }
-    const entries = memory.source.entries
-      ? `・発言 #${memory.source.entries.from}${memory.source.entries.to === memory.source.entries.from ? '' : `–#${memory.source.entries.to}`}`
-      : ''
     const actor =
       memory.source.actorKind === 'operator'
         ? 'オペレーター'
@@ -442,24 +396,25 @@
       memory.source.mentions && memory.source.mentions.length > 0
         ? `・宛先 ${memory.source.mentions.map((id) => memberMap.get(id)?.displayName ?? '元メンバー').join(', ')}`
         : ''
-    return `出典${via}${entries}${mentions}`
+    return `出典${via}${mentions}`
   }
 
   function moveTargetPreview(memory: WorkspaceMemoryView): string {
     if (editMemoryScope === memory.scope) return ''
     if (editMemoryScope.startsWith('workspace:'))
-      return 'このルームのオペレーターと全メンバーが利用できます。'
+      return 'このワークスペースの全メンバーが利用できます。'
     if (editMemoryScope.startsWith('shared:'))
-      return `共有スペース「${editMemoryScope.slice('shared:'.length)}」を利用するメンバーが利用できます。`
+      return `共有スペース「${editMemoryScope.slice('shared:'.length)}」のメンバーが利用できます。`
     const member = memberMap.get(editMemoryScope.slice('agent:'.length))
     if (member === undefined) return '利用できるメンバーを確認できません。'
-    return `${member.displayName} が他のルームやDMでも使えるようになります。`
+    return `${member.displayName} が他のワークスペースやDMでも使えるようになります。`
   }
 
   async function openMemoryPanel(): Promise<void> {
     memoryEpoch.invalidate()
     memoryLoadingMore = false
     resetMemoryDialog()
+    unavailableSources.clear()
     memoryOpen = true
     memoryMore = []
     memoryNext = undefined
@@ -533,6 +488,7 @@
   }
 
   function startMemoryEdit(memory: WorkspaceMemoryView): void {
+    confirmDeleteMemory = undefined
     editingMemory = memory.memoryId
     editMemoryContent = memory.content
     editMemoryScope = memory.scope
@@ -541,7 +497,7 @@
   async function saveMemoryEdit(memory: WorkspaceMemoryView): Promise<void> {
     if (memorySaving) return
     const content = editMemoryContent.trim()
-    if (content.length === 0) return
+    if (content.length === 0 || memoryTooLong) return
     memorySaving = true
     try {
       const action = editMemoryScope === memory.scope ? 'correct' : 'move'
@@ -616,20 +572,19 @@
 
   const draft = $derived(room.draft(workspaceId))
   let sending = $state(false)
-  let pickerOpen = $state(false)
+  let disposed = false
+  let picker = $state<'select' | 'send'>()
   let everyoneEpoch = $state<number | null>(null)
   const everyone = $derived(everyoneEpoch === room.membershipEpoch && activeMembers.length > 1)
   let detailsOpen = $state(false)
   let editOpen = $state(false)
+  let editBase = $state.raw({ name: '', instructions: '' })
   let editName = $state('')
   let editInstructions = $state('')
   let saving = $state(false)
-  const pendingParticipation = new SvelteSet<string>()
-  const participationQueues = new SvelteMap<string, Promise<void>>()
-  let scrollBox: HTMLDivElement | null = $state(null)
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
-  let followingLatest = $state(untrack(() => targetMessageId === undefined))
+  let followingLatest = $derived(targetMessageId === undefined)
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
   const hasAgentProse = $derived(
@@ -661,8 +616,39 @@
     const update = () => {
       pageVisible = document.visibilityState === 'visible'
     }
-    return on(document, 'visibilitychange', update)
+    const stop = on(document, 'visibilitychange', update)
+    return () => {
+      disposed = true
+      stop()
+    }
   })
+
+  watch(
+    () =>
+      targetMessageId === undefined
+        ? undefined
+        : {
+            target: targetMessageId,
+            ready: room.loaded && room.workspace?.workspaceId === workspaceId,
+            found: highlightedMessageId !== undefined,
+            loading: room.loadingOlder,
+            failed: room.olderLoadFailed,
+            hasOlder: room.hasOlder,
+          },
+    (link) => {
+      if (!link || !link.ready) {
+        followGeneration += 1
+        scrolledTarget = undefined
+        return
+      }
+      if (link.target === scrolledTarget) return
+      scrolledTarget = undefined
+      if (link.loading) return
+      if (link.found) void centerMessage(link.target, ++followGeneration)
+      else if (!link.hasOlder) scrolledTarget = link.target
+      else if (!link.failed) void room.loadOlder()
+    },
+  )
 
   const pendingDeepLink = () => targetMessageId !== undefined && scrolledTarget !== targetMessageId
   const followLatest: Attachment<HTMLElement> = (content) => {
@@ -819,61 +805,47 @@
     )
   }
 
-  function requestIdFor(
-    content: string,
-    mentions: string[],
-    replyToMessageId: string | undefined,
-    everyone: boolean,
-  ): string {
-    const pending = room.pendingSend(workspaceId)
-    if (
-      pending !== undefined &&
-      pending.content === content &&
-      (pending.everyone ?? false) === everyone &&
-      pending.replyToMessageId === replyToMessageId &&
-      pending.mentions.length === mentions.length &&
-      pending.mentions.every((id, index) => id === mentions[index])
-    ) {
-      return pending.requestId
-    }
-    const requestId = crypto.randomUUID()
-    room.setPendingSend(workspaceId, {
-      requestId,
-      content,
-      mentions,
-      everyone,
-      ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
-    })
-    return requestId
-  }
-
   async function send(forcedMention?: string): Promise<void> {
     const id = workspaceId
     if (sending || archived || room.workspaceId !== id) return
     const content = draft.trim()
     if (content.length === 0) return
-    const replyTarget = room.replyTarget(id)
     const draftBefore = room.draft(id)
     const everyoneBefore = everyoneEpoch
-    const replyBefore = replyTarget
-    const sendEveryone = everyone && replyTarget === undefined
-    if (forcedMention !== undefined && !sendEveryone) room.setMentions(id, [forcedMention])
+    const replyBefore = room.replyTarget(id)
+    const sendEveryone = everyone && replyBefore === undefined
+    const picked = sendEveryone ? undefined : forcedMention
     const mentionsBefore = room.mentions(id)
-    const mentions = sendEveryone
-      ? []
-      : forcedMention === undefined
-        ? mentionsBefore
-        : [forcedMention]
-    const replyToMessageId = replyTarget?.messageId
-    const routeEpoch = room.snapshotEpoch
+    const lostRecipients = sendEveryone ? [] : room.lostRecipients(id)
+    const selection = sendEveryone ? [] : [...room.chosenRecipients(id)]
+    const mentions = sendEveryone ? [] : picked === undefined ? [...mentionsBefore] : [picked]
+    const replyToMessageId = replyBefore?.messageId
+    const replyAgentId = replyBefore?.actor.kind === 'agent' ? replyBefore.actor.agentId : undefined
+    const choiceRequired = lostRecipients.length > 0
+    const composer = { draftBefore, mentionsBefore, everyoneBefore }
+    const pending = room.pendingSend(id)
     const membershipBefore = room.membershipEpoch
-    const pendingQueues = [...participationQueues.values()]
-    const needsRegistry = sendEveryone || mentions.length > 0 || replyTarget?.actor.kind === 'agent'
+    const pendingQueues = room.participationSaves(id)
+    const needsRegistry =
+      sendEveryone || mentions.length > 0 || replyAgentId !== undefined || choiceRequired
     sending = true
     try {
-      if (!needsRegistry) await Promise.allSettled(pendingQueues)
-      if (room.workspaceId !== id) return
-      if (needsRegistry) {
+      if (
+        pending !== undefined &&
+        repeatsPendingSend(pending, {
+          content,
+          everyone: sendEveryone,
+          selection,
+          picked,
+          replyToMessageId,
+        })
+      ) {
+        await deliver(id, pending, composer)
+        return
+      }
+      if (!needsRegistry) {
+        await Promise.allSettled(pendingQueues)
+      } else {
         let latestAgents: readonly AgentSummary[]
         try {
           latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
@@ -885,7 +857,7 @@
           })
           return
         }
-        if (room.workspaceId !== id) return
+        if (disposed || room.workspaceId !== id || archived) return
         if (sendEveryone && room.membershipEpoch !== membershipBefore) {
           everyoneEpoch = null
           toast('メッセージを送信できません', {
@@ -895,42 +867,61 @@
           })
           return
         }
-        const currentMembers = room.workspace?.members ?? []
-        if (
-          !currentMembers.some((member) =>
-            memberActive(member.agentId, latestAgents, currentMembers),
-          )
-        ) {
-          toast('メッセージを送信できません', {
-            description:
-              '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
-            variant: 'destructive',
-          })
+        const problem = recipientProblem(
+          mentions,
+          replyAgentId,
+          latestAgents,
+          room.workspace?.members ?? [],
+          choiceRequired,
+        )
+        if (problem === 'picker') {
+          picker = 'send'
           return
         }
-        if (mentions.some((agentId) => !memberActive(agentId, latestAgents, currentMembers))) {
+        if (problem !== undefined) {
           toast('メッセージを送信できません', {
             description:
-              '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。',
-            variant: 'destructive',
-          })
-          return
-        }
-        if (
-          mentions.length === 0 &&
-          replyTarget?.actor.kind === 'agent' &&
-          !memberActive(replyTarget.actor.agentId, latestAgents, currentMembers)
-        ) {
-          toast('メッセージを送信できません', {
-            description:
-              '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。',
+              problem === 'mention'
+                ? '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。'
+                : problem === 'reply'
+                  ? '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。'
+                  : '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
             variant: 'destructive',
           })
           return
         }
       }
-      const requestId = requestIdFor(content, mentions, replyToMessageId, sendEveryone)
-      pickerOpen = false
+      if (disposed || room.workspaceId !== id || archived) return
+      if (room.pendingSend(id)?.requestId !== pending?.requestId) return
+      const request: PendingSend = {
+        requestId: crypto.randomUUID(),
+        content,
+        mentions,
+        everyone: sendEveryone,
+        selection,
+        ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
+      }
+      room.setPendingSend(id, request)
+      await deliver(id, request, composer)
+    } finally {
+      sending = false
+    }
+  }
+
+  async function deliver(
+    id: string,
+    request: PendingSend,
+    composer: {
+      draftBefore: string
+      mentionsBefore: readonly string[]
+      everyoneBefore: number | null
+    },
+  ): Promise<void> {
+    const { requestId, content, mentions, everyone: sendEveryone, replyToMessageId } = request
+    const { draftBefore, mentionsBefore, everyoneBefore } = composer
+    const routeEpoch = room.snapshotEpoch
+    picker = undefined
+    try {
       const result = await sendWorkspaceMessage({
         workspaceId: id,
         requestId,
@@ -965,7 +956,6 @@
       if (!ownsRequest) return
       if (room.draft(id) === draftBefore) room.setDraft(id, '')
       if (everyoneEpoch === everyoneBefore) everyoneEpoch = null
-      pickerOpen = false
       const currentMentions = room.mentions(id)
       if (
         currentMentions.length === mentionsBefore.length &&
@@ -973,29 +963,31 @@
       ) {
         room.setMentions(id, [])
       }
-      if (room.replyTarget(id)?.messageId === replyBefore?.messageId) {
+      if (room.replyTarget(id)?.messageId === replyToMessageId) {
         room.setReplyTarget(id, undefined)
       }
     } catch (error) {
+      // The service looks up the request before it checks anything else, so a refusal means the
+      // message was never saved and the next attempt may choose recipients again.
+      if (isHttpError(error, 400)) room.clearPendingSend(id, requestId)
       if (reasonOf(error).includes('workspace_member_selection_required')) {
-        pickerOpen = true
+        picker = 'send'
         return
       }
       toast('メッセージを送信できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',
       })
-    } finally {
-      sending = false
     }
   }
 
   async function stopTurn(turnId: string): Promise<void> {
+    const id = workspaceId
     try {
-      const stopped = await stopWorkspace({ workspaceId, turnId })
-      for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId, turn })
+      const stopped = await stopWorkspace({ workspaceId: id, turnId })
+      for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
       for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
-        room.applyEvent({ type: 'route', workspaceId, messageId, active: false })
+        room.applyEvent({ type: 'route', workspaceId: id, messageId, active: false })
       }
     } catch (error) {
       toast('返信を停止できませんでした', {
@@ -1038,14 +1030,25 @@
     }
   }
 
-  function toggleMention(agentId: string): void {
-    const current = room.mentions(workspaceId)
-    const selected = current.includes(agentId)
-    if (!selected && current.length >= WORKSPACE_MENTION_LIMIT) return
-    if (!selected) {
-      everyoneEpoch = null
+  function chooseRecipient(agentId: string): void {
+    if (picker === 'send') {
+      void send(agentId)
+      return
     }
+    everyoneEpoch = null
     room.toggleMention(workspaceId, agentId)
+  }
+
+  function toggleEveryone(): void {
+    everyoneEpoch = everyone ? null : room.membershipEpoch
+    room.setMentions(workspaceId, [])
+    room.setReplyTarget(workspaceId, undefined)
+  }
+
+  async function finishPicking(): Promise<void> {
+    picker = undefined
+    await tick()
+    composerBox?.focus()
   }
 
   function replyTo(message: (typeof messages)[number]): void {
@@ -1061,27 +1064,36 @@
 
   function openEdit(): void {
     if (workspace === undefined) return
-    editName = workspace.name
-    editInstructions = workspace.instructions
+    editBase = { name: workspace.name, instructions: workspace.instructions }
+    editName = editBase.name
+    editInstructions = editBase.instructions
     editOpen = true
   }
 
   async function saveEdit(): Promise<void> {
     const id = workspaceId
     if (workspace === undefined || saving) return
+    // Send only what was edited here, so an edit made elsewhere to the other field is kept.
+    const change = {
+      ...(editName.trim() === editBase.name ? {} : { name: editName }),
+      ...(editInstructions === editBase.instructions ? {} : { instructions: editInstructions }),
+    }
+    if (Object.keys(change).length === 0) {
+      editOpen = false
+      return
+    }
     saving = true
     try {
       const updated = await updateWorkspace({
         workspaceId: id,
         requestId: crypto.randomUUID(),
-        name: editName,
-        instructions: editInstructions,
+        ...change,
       })
       room.setWorkspace(updated)
       if (room.workspaceId === id) editOpen = false
       onupdated?.()
     } catch (error) {
-      toast('Workspace を更新できませんでした', {
+      toast('ワークスペースを更新できませんでした', {
         description: formatFailureReason(error),
         variant: 'destructive',
       })
@@ -1104,7 +1116,9 @@
       onupdated?.()
     } catch (error) {
       toast(
-        wasArchived ? 'Workspace を復元できませんでした' : 'Workspace をアーカイブできませんでした',
+        wasArchived
+          ? 'ワークスペースを復元できませんでした'
+          : 'ワークスペースをアーカイブできませんでした',
         {
           description: formatFailureReason(error),
           variant: 'destructive',
@@ -1124,6 +1138,7 @@
         workspaceId: id,
         requestId: crypto.randomUUID(),
         memberIds,
+        expectedMemberIds: workspace.members.map((member) => member.agentId),
       })
       room.setWorkspace(updated)
       onupdated?.()
@@ -1137,74 +1152,50 @@
     }
   }
 
-  function participationHint(participation: WorkspaceMemberView['participation']): string {
-    switch (participation) {
-      case 'proactive':
-        return '自発的に参加'
-      case 'normal':
-        return '標準'
-      case 'quiet':
-        return '関連する時のみ'
-      case 'mentioned':
-        return '指名時のみ返信'
-    }
-  }
-
   function saveParticipation(
     agentId: string,
-    participation: 'proactive' | 'normal' | 'quiet' | 'mentioned',
+    participation: WorkspaceMemberView['participation'],
   ): Promise<void> {
-    const previous = participationQueues.get(agentId) ?? Promise.resolve()
-    const task = previous
-      .catch(() => undefined)
-      .then(async () => {
-        const id = workspaceId
-        const currentWorkspace = room.workspace
-        if (currentWorkspace === undefined) return
-        const before = currentWorkspace.members.find(
-          (member) => member.agentId === agentId,
-        )?.participation
+    const id = workspaceId
+    return room.queueParticipationSave(id, agentId, async () => {
+      // The room may have changed while an earlier save was pending.
+      const shown = room.workspace?.workspaceId === id ? room.workspace : undefined
+      const before = shown?.members.find((member) => member.agentId === agentId)?.participation
+      if (shown !== undefined) {
         if (before === undefined || before === participation) return
-        pendingParticipation.add(agentId)
         room.setWorkspace({
-          ...currentWorkspace,
-          members: currentWorkspace.members.map((member) =>
+          ...shown,
+          members: shown.members.map((member) =>
             member.agentId === agentId ? { ...member, participation } : member,
           ),
         })
-        try {
-          await setWorkspaceMemberParticipation({
-            workspaceId: id,
-            requestId: crypto.randomUUID(),
-            agentId,
-            participation,
+      }
+      try {
+        await setWorkspaceMemberParticipation({
+          workspaceId: id,
+          requestId: crypto.randomUUID(),
+          agentId,
+          participation,
+        })
+        onupdated?.()
+      } catch (error) {
+        const current = room.workspace
+        if (before !== undefined && current?.workspaceId === id) {
+          room.setWorkspace({
+            ...current,
+            members: current.members.map((member) =>
+              member.agentId === agentId && member.participation === participation
+                ? { ...member, participation: before }
+                : member,
+            ),
           })
-          onupdated?.()
-        } catch (error) {
-          const current = room.workspace
-          if (current?.workspaceId === id) {
-            room.setWorkspace({
-              ...current,
-              members: current.members.map((member) =>
-                member.agentId === agentId && member.participation === participation
-                  ? { ...member, participation: before }
-                  : member,
-              ),
-            })
-          }
-          toast('参加スタイルを変更できませんでした', {
-            description: formatFailureReason(error),
-            variant: 'destructive',
-          })
-        } finally {
-          pendingParticipation.delete(agentId)
         }
-      })
-    participationQueues.set(agentId, task)
-    void task.finally(() => {
-      if (participationQueues.get(agentId) === task) participationQueues.delete(agentId)
+        toast('参加スタイルを変更できませんでした', {
+          description: formatFailureReason(error),
+          variant: 'destructive',
+        })
+      }
     })
-    return task
   }
 
   function removeMember(agentId: string): void {
@@ -1218,6 +1209,7 @@
     const id = workspaceId
     const currentWorkspace = workspace
     if (currentWorkspace === undefined) return
+    const membershipEpoch = room.membershipEpoch
     const beforeReplace = singleMemberReplacementNeeded(currentWorkspace.members, agents)
     let latestAgents: readonly AgentSummary[]
     try {
@@ -1229,9 +1221,9 @@
       })
       return
     }
-    if (room.workspaceId !== id || workspace === undefined) return
+    if (disposed || room.workspaceId !== id || workspace === undefined || archived) return
     const afterReplace = singleMemberReplacementNeeded(workspace.members, latestAgents)
-    if (afterReplace !== beforeReplace) {
+    if (room.membershipEpoch !== membershipEpoch || afterReplace !== beforeReplace) {
       toast('メンバーを変更できませんでした', {
         description: 'メンバーの状態が変わりました。内容を確認してからもう一度お試しください。',
         variant: 'destructive',
@@ -1245,22 +1237,24 @@
     await saveMembers([...workspace.members.map((member) => member.agentId), agentId])
   }
 
-  const replaceSingleMember = $derived(
-    workspace === undefined ? false : singleMemberReplacementNeeded(workspace.members, agents),
-  )
-
-  const availableToAdd = $derived(
-    agents.filter(
-      (agent) =>
-        agent.kind === 'working' &&
-        agent.status === 'active' &&
-        isListed(agent) &&
-        !(workspace?.members.some((member) => member.agentId === agent.agentId) ?? false),
-    ),
-  )
-
   const replyTarget = $derived(room.replyTarget(workspaceId))
-  const mentions = $derived(room.mentions(workspaceId))
+  const selectedIds = $derived(room.mentions(workspaceId))
+  const recipient = $derived(
+    everyone
+      ? '全員'
+      : selectedIds.length > 1
+        ? `${selectedIds.length}人`
+        : memberMap.get(selectedIds[0] ?? '')?.displayName,
+  )
+  const atLimit = $derived(selectedIds.length >= WORKSPACE_MENTION_LIMIT)
+  const showRecipients = $derived(
+    (workspace?.members.length ?? 0) > 1 ||
+      activeMembers.some((member) => member.participation === 'mentioned') ||
+      recipient !== undefined ||
+      room.lostRecipients(workspaceId).length > 0 ||
+      picker === 'send',
+  )
+  const optionClass = 'w-full justify-start px-2 text-sm aria-pressed:bg-muted'
   const canSend = $derived(draft.trim().length > 0 && !sending && !archived)
 </script>
 
@@ -1272,192 +1266,16 @@
   {/if}
 {/snippet}
 
-{#snippet memberPanel(showWork: boolean)}
-  {#if workspace !== undefined}
-    <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-      <section class="flex flex-col gap-2">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-xs font-normal text-muted-foreground">Workspace</h2>
-          <div class="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="rounded-full text-muted-foreground"
-              aria-label="Workspace を編集"
-              onclick={openEdit}
-            >
-              <Pencil class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="rounded-full text-muted-foreground"
-              aria-label={archived ? 'Workspace を復元' : 'Workspace をアーカイブ'}
-              disabled={saving}
-              onclick={() => void toggleArchive()}
-            >
-              {#if archived}
-                <ArchiveRestore class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-              {:else}
-                <Archive class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-              {/if}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-7 rounded-full px-2 text-xs text-muted-foreground"
-              disabled={archived}
-              onclick={() => void openMemoryPanel()}
-            >
-              メモリ
-            </Button>
-          </div>
-        </div>
-        {#if workspace.instructions.trim().length > 0}
-          <p class="text-sm/6 whitespace-pre-wrap text-muted-foreground">
-            {workspace.instructions}
-          </p>
-        {/if}
-        {#if archived}
-          <p class="text-sm text-muted-foreground">アーカイブ済みです。履歴は読めます。</p>
-        {/if}
-      </section>
-
-      {#if showWork}
-        {#if !workDetailOpen || selectedFileId !== undefined}
-          <FilePanel
-            {workspaceId}
-            {files}
-            {agents}
-            members={workspace.members}
-            selectedId={selectedFileId}
-            {selectedFile}
-            onrefresh={() => filesQuery.refresh()}
-            onselect={openFileFrom}
-            onclose={closeFile}
-            onrequest={requestWorkForFile}
-            hasMore={filesPage.length >= 50}
-            onloadmore={loadMoreFiles}
-            disabled={workspace.status !== 'active'}
-            onmissing={() =>
-              void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
-                reset: false,
-              })
-            }
-          />
-        {/if}
-
-        <WorkPanel
-          {workspaceId}
-          {room}
-          {agents}
-          {works}
-          {selectedFile}
-          onworksrefresh={() => worksQuery.refresh()}
-          ondetailback={() => {
-            if (!desktop.current) detailsOpen = false
-          }}
-          bind:startRequest
-          {files}
-          bind:startFiles
-          onselectfile={openFileFrom}
-        />
-      {/if}
-
-      {#if !workDetailOpen && !fileDetailOpen}
-        <section class="flex flex-col gap-2">
-          <h2 class="text-xs font-normal text-muted-foreground">メンバー</h2>
-          <ul class="flex flex-col gap-1">
-            {#each workspace.members as member (member.agentId)}
-              {const info = $derived(agentLook(member.agentId))}
-              <li class="flex items-start gap-2.5 rounded-lg px-1 py-1.5">
-                <AgentAvatar {...info.look} size={32} badge={false} />
-                <div class="flex min-w-0 flex-1 flex-col gap-1">
-                  <div class="flex items-center gap-1">
-                    <span class="min-w-0 flex-1 truncate text-sm font-semibold">
-                      {member.displayName}
-                    </span>
-                    {#if workspace.members.length > 1 && !archived}
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        class="shrink-0 rounded-full text-muted-foreground"
-                        aria-label={`${member.displayName} を外す`}
-                        disabled={saving}
-                        onclick={() => removeMember(member.agentId)}
-                      >
-                        <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                      </Button>
-                    {/if}
-                  </div>
-                  {#if member.status === 'active'}
-                    <select
-                      class="h-7 w-full rounded-md border bg-background px-1.5 text-xs text-muted-foreground disabled:opacity-50"
-                      aria-label={`${member.displayName} の参加スタイル`}
-                      value={member.participation}
-                      disabled={saving || archived}
-                      onchange={(event) =>
-                        void saveParticipation(
-                          member.agentId,
-                          event.currentTarget.value as
-                            | 'proactive'
-                            | 'normal'
-                            | 'quiet'
-                            | 'mentioned',
-                        )
-                      }
-                    >
-                      <option value="proactive">積極的</option>
-                      <option value="normal">通常</option>
-                      <option value="quiet">控えめ</option>
-                      <option value="mentioned">指名時のみ</option>
-                    </select>
-                    <span class="text-xs text-muted-foreground">
-                      {participationHint(member.participation)}
-                    </span>
-                  {:else}
-                    <span class="block text-xs text-muted-foreground">
-                      {member.status === 'paused' ? '一時停止中' : '利用不可'}
-                    </span>
-                  {/if}
-                </div>
-              </li>
-            {/each}
-          </ul>
-          {#if !archived && availableToAdd.length > 0}
-            <div class="flex flex-col gap-1 pt-1">
-              <p class="px-1 text-xs text-muted-foreground">
-                {replaceSingleMember ? '置き換え' : '追加'}
-              </p>
-              {#each availableToAdd as agent (agent.agentId)}
-                {const look = $derived(
-                  agentIdentity(
-                    agent.agentId,
-                    { kind: agent.kind, main: agent.agentId === mainAgentId },
-                    agent.avatar,
-                  ),
-                )}
-                <button
-                  type="button"
-                  class="flex items-center gap-2.5 rounded-lg px-1 py-1.5 text-start hover:bg-accent"
-                  disabled={saving}
-                  onclick={() => void addMember(agent.agentId)}
-                >
-                  <AgentAvatar {...look} size={32} badge={false} />
-                  <span class="min-w-0 flex-1 truncate text-sm">{agent.displayName}</span>
-                  <Plus
-                    class="size-3.5 text-muted-foreground"
-                    aria-hidden="true"
-                    strokeWidth={1.75}
-                  />
-                </button>
-              {/each}
-            </div>
-          {/if}
-        </section>
-      {/if}
-    </div>
-  {/if}
+{#snippet replyButton(message: (typeof messages)[number])}
+  <Button
+    variant="ghost"
+    size="icon-sm"
+    class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100 focus-visible:opacity-100"
+    aria-label="このメッセージに返信"
+    onclick={() => replyTo(message)}
+  >
+    <Reply class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+  </Button>
 {/snippet}
 
 <div class="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
@@ -1475,7 +1293,7 @@
     {/if}
     <div class="flex min-w-0 flex-1 items-baseline gap-2">
       <h1 class="min-w-0 truncate text-lg/6 font-semibold tracking-tight">
-        {workspace?.name ?? 'Workspace'}
+        {workspace?.name ?? 'ワークスペース'}
       </h1>
       {#if workspace?.status === 'archived'}
         <span class="shrink-0 text-xs text-muted-foreground">アーカイブ済み</span>
@@ -1498,7 +1316,7 @@
   <div class="flex min-h-0 flex-1">
     <div class="flex min-w-0 flex-1 flex-col">
       <div class="relative flex min-h-0 flex-1 flex-col">
-        <div bind:this={scrollBox} class="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+        <div class="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
           <div {@attach followLatest} class="flex min-h-full flex-col gap-4">
             {#if !room.loaded}
               <p class="py-10 text-center text-sm text-muted-foreground">読み込み中…</p>
@@ -1559,16 +1377,8 @@
                             宛先: {mentionNames(message.mentions)}
                           </p>
                         {/if}
-                        <div class="flex items-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100"
-                            aria-label="このメッセージに返信"
-                            onclick={() => replyTo(message)}
-                          >
-                            <Reply class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                          </Button>
+                        <div class="flex w-full items-end justify-end gap-1">
+                          {@render replyButton(message)}
                           <Button
                             variant="ghost"
                             size="icon-sm"
@@ -1584,22 +1394,14 @@
                         </div>
                       {:else if message.actor.kind === 'agent'}
                         {const info = $derived(agentLook(message.actor.agentId))}
-                        <div class="flex items-start gap-1">
+                        <div class="flex max-w-full items-end gap-1">
                           <Message
                             role="peer"
                             from={{ ...info.look, name: message.actor.displayName, pose: 'idle' }}
                           >
                             {@render prose(message.content)}
                           </Message>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100"
-                            aria-label="このメッセージに返信"
-                            onclick={() => replyTo(message)}
-                          >
-                            <Reply class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                          </Button>
+                          {@render replyButton(message)}
                         </div>
                       {:else}
                         <p class="rounded-2xl bg-muted px-3.5 py-2 text-sm text-muted-foreground">
@@ -1609,10 +1411,9 @@
                     </div>
                     {#if message.context}
                       <p
-                        class="max-w-message rounded-xl border border-dashed bg-muted/50 px-3 py-2 text-xs text-muted-foreground"
+                        class="flex items-center justify-center gap-2 text-xs text-muted-foreground before:w-5 before:border-t after:w-5 after:border-t"
                       >
-                        <span class="font-semibold">引き継ぎメモ（参考）</span>
-                        <span class="mt-1 block whitespace-pre-wrap">{message.context}</span>
+                        メモを読み込みました
                       </p>
                     {/if}
 
@@ -1685,13 +1486,15 @@
                             </Message>
                           {/if}
                           {#if turn.state === 'running'}
-                            {const stopsRound = activeTurns.some(
-                              (other) =>
-                                other.turnId !== turn.turnId &&
-                                other.messageId === turn.messageId &&
-                                other.roundId === turn.roundId &&
-                                (other.slot ?? 0) > (turn.slot ?? 0) &&
-                                other.attempt === 1,
+                            {const stopsRound = $derived(
+                              activeTurns.some(
+                                (other) =>
+                                  other.turnId !== turn.turnId &&
+                                  other.messageId === turn.messageId &&
+                                  other.roundId === turn.roundId &&
+                                  (other.slot ?? 0) > (turn.slot ?? 0) &&
+                                  other.attempt === 1,
+                              ),
                             )}
                             <Button
                               variant="ghost"
@@ -1757,6 +1560,17 @@
                 {/each}
               </ol>
             {/if}
+            {#each waiting as work (work.workId)}
+              <WorkDecision
+                {work}
+                author={
+                  agents.find((agent) => agent.agentId === work.assigneeAgentId)?.displayName ??
+                  '担当者'
+                }
+                refresh={() => worksQuery.refresh()}
+                open={() => openWorkDetail(work.workId)}
+              />
+            {/each}
           </div>
         </div>
         {#if !followingLatest}
@@ -1766,7 +1580,7 @@
             class="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm"
             onclick={jumpToLatest}
           >
-            最新へ
+            {waiting.length > 0 ? `確認待ち ${waiting.length}件を見る` : '最新へ'}
           </Button>
         {/if}
       </div>
@@ -1797,97 +1611,6 @@
               </button>
             </div>
           {/if}
-          {#if workspace !== undefined && workspace.members.length > 1 && !pickerOpen}
-            <div class="mb-2 flex min-w-0 flex-col gap-1">
-              <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                <button
-                  type="button"
-                  aria-pressed={everyone}
-                  class={cn(
-                    'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors',
-                    everyone
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
-                  )}
-                  onclick={() => {
-                    const next = !everyone
-                    everyoneEpoch = next ? room.membershipEpoch : null
-                    if (next) {
-                      room.setMentions(workspaceId, [])
-                      room.setReplyTarget(workspaceId, undefined)
-                    }
-                  }}
-                >
-                  <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                  全員
-                </button>
-                {#if !everyone}
-                  {#each workspace.members as member (member.agentId)}
-                    {const info = $derived(agentLook(member.agentId))}
-                    {const available = $derived(
-                      memberActive(member.agentId, agents, workspace.members),
-                    )}
-                    {const capped = $derived(
-                      !mentions.includes(member.agentId) &&
-                        mentions.length >= WORKSPACE_MENTION_LIMIT,
-                    )}
-                    <button
-                      type="button"
-                      aria-pressed={mentions.includes(member.agentId)}
-                      class={cn(
-                        'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-                        mentions.includes(member.agentId)
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
-                      )}
-                      disabled={!available || capped}
-                      onclick={() => toggleMention(member.agentId)}
-                    >
-                      <AgentAvatar {...info.look} size={20} badge={false} />
-                      <span class="truncate">{member.displayName}</span>
-                    </button>
-                  {/each}
-                {/if}
-              </div>
-              {#if !everyone && mentions.length >= WORKSPACE_MENTION_LIMIT}
-                <p role="status" class="min-w-0 text-xs/5 wrap-break-word text-muted-foreground">
-                  選択できる宛先は最大{
-                    WORKSPACE_MENTION_LIMIT
-                  }人です。外すと別のメンバーを選べます。
-                </p>
-              {/if}
-            </div>
-          {/if}
-          {#if pickerOpen}
-            <div class="mb-2 rounded-lg border bg-muted/40 p-3">
-              <div class="mb-2 flex items-center justify-between gap-2">
-                <p class="text-sm">誰に返信しますか？</p>
-                <button
-                  type="button"
-                  class="rounded-full p-0.5 text-muted-foreground hover:text-foreground"
-                  aria-label="宛先選択を閉じる"
-                  onclick={() => (pickerOpen = false)}
-                >
-                  <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                </button>
-              </div>
-              <div class="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
-                {#each activeMembers as member (member.agentId)}
-                  {const info = $derived(agentLook(member.agentId))}
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    class="max-w-56 min-w-0 rounded-full"
-                    disabled={sending}
-                    onclick={() => void send(member.agentId)}
-                  >
-                    <AgentAvatar {...info.look} size={20} badge={false} />
-                    <span class="truncate">{member.displayName}</span>
-                  </Button>
-                {/each}
-              </div>
-            </div>
-          {/if}
           <div class="mx-auto w-full max-w-composer">
             <form
               class="flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-lg transition-colors focus-within:border-input"
@@ -1896,6 +1619,94 @@
                 void send()
               }}
             >
+              {#if showRecipients}
+                <Popover.Root
+                  bind:open={
+                    () => picker !== undefined,
+                    (open) => (picker = open ? (picker ?? 'select') : undefined)
+                  }
+                >
+                  <Popover.Trigger
+                    variant="ghost"
+                    disabled={sending}
+                    size={recipient ? 'default' : 'icon'}
+                    aria-label={recipient ? `宛先を変更: ${recipient}` : '宛先を選択'}
+                    class={cn(
+                      'self-start rounded-full',
+                      recipient ? 'max-w-1/3 bg-muted px-2.5 text-sm' : 'text-muted-foreground',
+                    )}
+                  >
+                    {#if recipient}
+                      <span class="truncate">@{recipient}</span>
+                    {:else}
+                      <AtSign aria-hidden="true" strokeWidth={1.75} />
+                    {/if}
+                  </Popover.Trigger>
+                  <Popover.Content class="w-60" role="group" aria-label="宛先">
+                    <div
+                      class="flex items-center justify-between ps-2 text-xs text-muted-foreground"
+                    >
+                      {#if picker === 'send'}
+                        <p class="py-1.5">誰に送信しますか？</p>
+                      {:else}
+                        宛先を選択
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="text-primary"
+                          onclick={finishPicking}
+                        >
+                          完了
+                        </Button>
+                      {/if}
+                    </div>
+                    {#if picker !== 'send' && activeMembers.length > 1}
+                      <Button
+                        variant="ghost"
+                        class={optionClass}
+                        aria-pressed={everyone}
+                        onclick={toggleEveryone}
+                        disabled={sending}
+                      >
+                        <UsersRound class="size-5" aria-hidden="true" strokeWidth={1.75} />
+                        全員
+                        {#if everyone}<Check class="ms-auto" aria-hidden="true" />{/if}
+                      </Button>
+                      <hr class="mx-2 my-1" />
+                    {/if}
+                    <div class="max-h-[min(16rem,40dvh)] overflow-y-auto overscroll-contain">
+                      {#each activeMembers as member, index (member.agentId)}
+                        {const selected = $derived(selectedIds.includes(member.agentId))}
+                        <Button
+                          variant="ghost"
+                          class={optionClass}
+                          data-autofocus={index === 0 ? '' : undefined}
+                          aria-pressed={picker === 'send' ? undefined : selected}
+                          disabled={sending || (picker !== 'send' && atLimit && !selected)}
+                          onclick={() => chooseRecipient(member.agentId)}
+                        >
+                          <AgentAvatar {...memberLook(member)} size={20} badge={false} />
+                          <span class="truncate">{member.displayName}</span>
+                          {#if picker === 'send'}
+                            <span class="shrink-0 text-xs text-muted-foreground">に送信</span>
+                          {:else if selected}
+                            <Check class="ms-auto" aria-hidden="true" />
+                          {/if}
+                        </Button>
+                      {:else}
+                        <p class="px-2 py-1.5 text-sm">現在送信できるメンバーがいません。</p>
+                      {/each}
+                    </div>
+                    {#if atLimit && picker !== 'send'}
+                      <p role="status" class="px-2 py-1.5 text-xs/5 text-muted-foreground">
+                        選択できる宛先は最大{
+                          WORKSPACE_MENTION_LIMIT
+                        }人です。外すと別のメンバーを選べます。
+                      </p>
+                    {/if}
+                  </Popover.Content>
+                </Popover.Root>
+              {/if}
               <Textarea
                 bind:ref={composerBox}
                 value={draft}
@@ -1938,212 +1749,271 @@
       </div>
     </div>
 
-    <aside class="hidden w-72 shrink-0 border-s xl:flex xl:flex-col">
-      {@render memberPanel(desktop.current)}
-    </aside>
+    <Drawer.Panel
+      bind:open={() => detailsOpen || editOpen || memoryOpen, setDetailsOpen}
+      label="メンバーと詳細"
+    >
+      {#snippet children(_, close)}
+        {#if workspace}
+          <WorkspaceMembers
+            {workspace}
+            {agents}
+            {mainAgentId}
+            {saving}
+            {close}
+            onedit={openEdit}
+            onmemory={() => void openMemoryPanel()}
+            onarchive={() => void toggleArchive()}
+            onadd={(id) => void addMember(id)}
+            onremove={removeMember}
+            onparticipation={saveParticipation}
+            bind:tab={() => panel, changePanel}
+          >
+            <Tabs.Content value="files">
+              <FilePanel
+                {workspaceId}
+                {files}
+                {agents}
+                members={workspace.members}
+                selectedId={selectedFileId}
+                {selectedFile}
+                onrefresh={() => filesQuery.refresh()}
+                onselect={openFileFrom}
+                onclose={closeFile}
+                onrequest={requestWorkForFile}
+                hasMore={filesPage.length >= 50}
+                onloadmore={loadMoreFiles}
+                disabled={workspace.status !== 'active'}
+                onmissing={() =>
+                  void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
+                    reset: false,
+                  })
+                }
+              />
+            </Tabs.Content>
+            <Tabs.Content value="work">
+              <WorkPanel
+                {selectedFile}
+                {files}
+                bind:startFiles
+                onselectfile={openFileFrom}
+                {workspaceId}
+                {room}
+                {agents}
+                {works}
+                onworksrefresh={() => worksQuery.refresh()}
+                ondetailback={() => {
+                  if (!desktop.current) detailsOpen = false
+                }}
+                bind:startRequest
+              />
+            </Tabs.Content>
+          </WorkspaceMembers>
+          {@render memoryDialog()}
+          {@render editDialog()}
+        {/if}
+      {/snippet}
+    </Drawer.Panel>
   </div>
 </div>
 
-<Drawer.Root bind:open={() => detailsOpen, setDetailsOpen}>
-  <Drawer.Content
-    side={phone.current ? 'bottom' : 'right'}
-    aria-label="メンバーと詳細"
-    showCloseButton={false}
-    class={cn(phone.current ? 'rounded-t-3xl px-4 pt-2 open:gap-2' : 'w-panel p-0')}
-  >
-    {#if phone.current}
-      <div class="mx-auto h-1 w-9 shrink-0 rounded-full bg-input" aria-hidden="true"></div>
-    {/if}
-    <div class="flex items-center justify-end px-4 pt-2">
-      <Drawer.Close variant="ghost" size="icon-sm" class="rounded-full" aria-label="閉じる">
-        <X aria-hidden="true" strokeWidth={1.75} />
-      </Drawer.Close>
-    </div>
-    {@render memberPanel(!desktop.current)}
-  </Drawer.Content>
-</Drawer.Root>
-
-<Dialog.Root bind:open={memoryOpen}>
-  <Dialog.Content>
-    <Dialog.Header>
-      <Dialog.Title>Workspace のメモリ</Dialog.Title>
-    </Dialog.Header>
-    <div class="flex max-h-96 flex-col gap-3 overflow-y-auto">
-      {#if memoryError !== undefined}
-        <div class="flex items-center justify-between gap-2 rounded-lg border p-3 text-xs">
-          <span>メモリを読み込めませんでした: {memoryError}</span>
-          <Button size="sm" variant="ghost" onclick={() => void openMemoryPanel()}>再試行</Button>
-        </div>
-      {/if}
-      {#if memoriesQuery.current === undefined && memoryError === undefined}
-        <p class="text-sm text-muted-foreground">メモリを読み込み中…</p>
-      {/if}
-      {#each memoryDisplay as memory (memory.memoryId)}
-        <div class="flex flex-col gap-2 rounded-lg border p-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-semibold">{memoryScopeLabel(memory)}</span>
-            <span class="text-xs text-muted-foreground">{memoryKindLabel(memory.kind)}</span>
+{#snippet memoryDialog()}
+  <Dialog.Root bind:open={memoryOpen}>
+    <Dialog.Content>
+      <Dialog.Header>
+        <Dialog.Title>ワークスペースのメモリ</Dialog.Title>
+      </Dialog.Header>
+      <div
+        class="flex max-h-[60dvh] min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain wrap-anywhere"
+      >
+        {#if memoryError !== undefined}
+          <div class="flex items-center justify-between gap-2 rounded-lg border p-3 text-xs">
+            <span>メモリを読み込めませんでした: {memoryError}</span>
+            <Button size="sm" variant="ghost" onclick={() => void openMemoryPanel()}>再試行</Button>
           </div>
-          {#if editingMemory === memory.memoryId}
-            <Textarea
-              aria-label="メモリの内容"
-              value={editMemoryContent}
-              oninput={(event) => (editMemoryContent = event.currentTarget.value)}
-            />
-            <select
-              class="h-8 w-full rounded-md border bg-background px-2 text-xs"
-              aria-label="移動先"
-              value={editMemoryScope}
-              onchange={(event) => (editMemoryScope = event.currentTarget.value)}
-            >
-              {#each memoryMoveTargets(memory, memoryScopeOptions) as scope (scope)}
-                <option value={scope}>{memoryScopeOptionLabel(scope)}</option>
-              {/each}
-            </select>
-            {#if moveTargetPreview(memory).length > 0}
-              <p class="text-xs text-muted-foreground">移動後: {moveTargetPreview(memory)}</p>
-            {/if}
-            <div class="flex justify-end gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={memorySaving}
-                onclick={() => (editingMemory = undefined)}
-              >
-                キャンセル
-              </Button>
-              <Button size="sm" disabled={memorySaving} onclick={() => void saveMemoryEdit(memory)}>
-                保存
-              </Button>
+        {/if}
+        {#if memoriesQuery.current === undefined && memoryError === undefined}
+          <p class="text-sm text-muted-foreground">メモリを読み込み中…</p>
+        {/if}
+        {#each memoryDisplay as memory (memory.memoryId)}
+          <div class="flex flex-col gap-2 rounded-lg border p-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold">{memoryScopeLabel(memory.scope)}</span>
+              <span class="text-xs text-muted-foreground">{memoryKindLabel(memory.kind)}</span>
             </div>
-          {:else}
-            <p class="text-sm">{memory.content}</p>
-            <p class="text-xs text-muted-foreground">{memorySourceLabel(memory)}</p>
-            {#if
-              (memory.source.kind === 'workspace' || memory.source.kind === 'agent') &&
-              memory.source.entries !== undefined &&
-              memory.source.available &&
-              !unavailableSources.has(memory.memoryId)
-            }
-              <div class="flex flex-col gap-1">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="justify-start px-0 text-xs"
-                  disabled={sourceLoading && sourceOpen === memory.memoryId}
-                  onclick={() => void openMemorySource(memory)}
-                >
-                  {sourceOpen === memory.memoryId ? '出典を閉じる' : '出典を開く'}
-                </Button>
-                {#if sourceOpen === memory.memoryId}
-                  {#if sourceLoading}
-                    <p class="text-xs text-muted-foreground">出典を確認中…</p>
-                  {:else if sourceError !== undefined}
-                    <p class="text-xs text-muted-foreground">{sourceError}</p>
-                  {:else if sourceQuote !== undefined}
-                    {#if sourceConversationName !== undefined}
-                      <p class="text-xs text-muted-foreground">{sourceConversationName}</p>
-                    {/if}
-                    <p class="rounded-md bg-muted p-2 text-xs">「{sourceQuote}」</p>
-                  {/if}
-                {/if}
-              </div>
-            {/if}
-            {#if confirmDeleteMemory === memory.memoryId}
-              <div
-                class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 p-2 text-xs"
+            {#if editingMemory === memory.memoryId}
+              <Textarea
+                aria-label="メモリの内容"
+                aria-invalid={memoryTooLong}
+                aria-describedby={memoryTooLong ? 'memory-too-long' : undefined}
+                value={editMemoryContent}
+                oninput={(event) => (editMemoryContent = event.currentTarget.value)}
+              />
+              {#if memoryTooLong}
+                <p id="memory-too-long" class="text-xs text-destructive">
+                  {MEMORY_CONTENT_LIMIT.toLocaleString(
+                    'ja-JP',
+                  )}文字以内にしてください（現在{editMemoryContent
+                    .trim()
+                    .length.toLocaleString('ja-JP')}文字）
+                </p>
+              {/if}
+              <Select.Root
+                class="w-full"
+                aria-label="移動先"
+                value={editMemoryScope}
+                onchange={(event) => (editMemoryScope = event.currentTarget.value)}
               >
-                <span>このメモリを削除しますか？</span>
-                <div class="flex gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onclick={() => (confirmDeleteMemory = undefined)}
-                  >
-                    キャンセル
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    disabled={memorySaving || archived}
-                    onclick={() => void deleteMemory(memory)}
-                  >
-                    削除する
-                  </Button>
-                </div>
-              </div>
-            {:else}
+                {#each memoryMoveTargets(memory, memoryScopeOptions) as scope (scope)}
+                  <Select.Item value={scope}>{memoryScopeLabel(scope)}</Select.Item>
+                {/each}
+              </Select.Root>
+              {#if moveTargetPreview(memory).length > 0}
+                <p class="text-xs text-muted-foreground">移動後: {moveTargetPreview(memory)}</p>
+              {/if}
               <div class="flex justify-end gap-1">
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={memorySaving || archived}
-                  onclick={() => startMemoryEdit(memory)}
+                  disabled={memorySaving}
+                  onclick={() => (editingMemory = undefined)}
                 >
-                  編集
+                  キャンセル
                 </Button>
                 <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  class="rounded-full text-muted-foreground"
-                  aria-label="メモリを削除"
-                  disabled={memorySaving || archived}
-                  onclick={() => void deleteMemory(memory)}
+                  size="sm"
+                  disabled={memorySaving || memoryTooLong || !editMemoryContent.trim()}
+                  onclick={() => void saveMemoryEdit(memory)}
                 >
-                  <Trash2 class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                  保存
                 </Button>
               </div>
+            {:else}
+              <p class="text-sm">{memory.content}</p>
+              <p class="text-xs text-muted-foreground">{memorySourceLabel(memory)}</p>
+              {#if
+                (memory.source.kind === 'workspace' || memory.source.kind === 'agent') &&
+                memory.source.entries !== undefined &&
+                memory.source.available &&
+                !unavailableSources.has(memory.memoryId)
+              }
+                <div class="flex flex-col gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="justify-start px-0 text-xs"
+                    aria-expanded={sourceOpen === memory.memoryId}
+                    onclick={() => void openMemorySource(memory)}
+                  >
+                    {sourceOpen === memory.memoryId ? '出典を閉じる' : '出典を開く'}
+                  </Button>
+                  {#if sourceOpen === memory.memoryId}
+                    {#if sourceLoading}
+                      <p class="text-xs text-muted-foreground">出典を確認中…</p>
+                    {:else if sourceError !== undefined}
+                      <p class="text-xs text-muted-foreground">{sourceError}</p>
+                    {:else if sourceQuote !== undefined}
+                      {#if sourceConversationName !== undefined}
+                        <p class="text-xs text-muted-foreground">{sourceConversationName}</p>
+                      {/if}
+                      <p class="rounded-md bg-muted p-2 text-xs">「{sourceQuote}」</p>
+                    {/if}
+                  {/if}
+                </div>
+              {/if}
+              {#if confirmDeleteMemory === memory.memoryId}
+                <div
+                  class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 p-2 text-xs"
+                >
+                  <span>このメモリを削除しますか？</span>
+                  <div class="flex gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onclick={() => (confirmDeleteMemory = undefined)}
+                    >
+                      キャンセル
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      disabled={memorySaving || archived}
+                      onclick={() => void deleteMemory(memory)}
+                    >
+                      削除する
+                    </Button>
+                  </div>
+                </div>
+              {:else}
+                <div class="flex justify-end gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={memorySaving || archived}
+                    onclick={() => startMemoryEdit(memory)}
+                  >
+                    編集
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    class="rounded-full text-muted-foreground"
+                    aria-label="メモリを削除"
+                    disabled={memorySaving || archived}
+                    onclick={() => void deleteMemory(memory)}
+                  >
+                    <Trash2 class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                  </Button>
+                </div>
+              {/if}
             {/if}
+          </div>
+        {:else}
+          {#if memoriesQuery.current !== undefined}
+            <p class="text-sm text-muted-foreground">まだメモリはありません。</p>
           {/if}
-        </div>
-      {:else}
-        {#if memoriesQuery.current !== undefined}
-          <p class="text-sm text-muted-foreground">まだメモリはありません。</p>
+        {/each}
+        {#if memoryNext !== undefined}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={memoryBusy}
+            onclick={() => void loadMoreMemories()}
+          >
+            {memoryLoadingMore ? '読み込み中…' : 'もっと見る'}
+          </Button>
         {/if}
-      {/each}
-      {#if memoryNext !== undefined}
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={memoryBusy}
-          onclick={() => void loadMoreMemories()}
-        >
-          {memoryLoadingMore ? '読み込み中…' : 'もっと見る'}
-        </Button>
-      {/if}
-    </div>
-  </Dialog.Content>
-</Dialog.Root>
+      </div>
+    </Dialog.Content>
+  </Dialog.Root>
+{/snippet}
 
-<Dialog.Root bind:open={editOpen}>
-  <Dialog.Content>
-    <Dialog.Header>
-      <Dialog.Title>Workspace を編集</Dialog.Title>
-    </Dialog.Header>
-    <form
-      class="flex flex-col gap-4"
-      onsubmit={(event) => {
-        event.preventDefault()
-        void saveEdit()
-      }}
-    >
-      <label class="flex flex-col gap-1.5 text-sm font-semibold">
-        名前
-        <input
-          class="h-9 rounded-lg border bg-background px-3 text-sm"
-          bind:value={editName}
-          maxlength={100}
-          required
-        />
-      </label>
-      <label class="flex flex-col gap-1.5 text-sm font-semibold">
-        指示（任意）
-        <Textarea bind:value={editInstructions} rows={5} maxlength={8000} class="min-h-24" />
-      </label>
-      <Dialog.Footer>
-        <Dialog.Close variant="secondary">キャンセル</Dialog.Close>
-        <Button type="submit" disabled={saving || editName.trim().length === 0}>保存</Button>
-      </Dialog.Footer>
-    </form>
-  </Dialog.Content>
-</Dialog.Root>
+{#snippet editDialog()}
+  <Dialog.Root bind:open={editOpen}>
+    <Dialog.Content>
+      <Dialog.Header>
+        <Dialog.Title>ワークスペースを編集</Dialog.Title>
+      </Dialog.Header>
+      <form
+        class="flex flex-col gap-4"
+        onsubmit={(event) => {
+          event.preventDefault()
+          void saveEdit()
+        }}
+      >
+        <Field.Root>
+          <Field.Label>名前</Field.Label>
+          <Input bind:value={editName} maxlength={100} required />
+        </Field.Root>
+        <Field.Root>
+          <Field.Label>指示（任意）</Field.Label>
+          <Textarea bind:value={editInstructions} rows={5} maxlength={8000} class="min-h-24" />
+        </Field.Root>
+        <Dialog.Footer>
+          <Dialog.Close variant="secondary">キャンセル</Dialog.Close>
+          <Button type="submit" disabled={saving || editName.trim().length === 0}>保存</Button>
+        </Dialog.Footer>
+      </form>
+    </Dialog.Content>
+  </Dialog.Root>
+{/snippet}

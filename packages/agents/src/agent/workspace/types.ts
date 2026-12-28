@@ -39,6 +39,7 @@ export interface UpdateWorkspaceInput {
 export interface ChangeWorkspaceMembersInput {
   requestId: string
   memberIds: string[]
+  expectedMemberIds?: string[]
 }
 
 export interface SetWorkspaceMemberParticipationInput {
@@ -122,6 +123,7 @@ export interface SendWorkspaceMessageInput {
   requestId: string
   content: string
   context?: string
+  previousContext?: string
   mentions?: string[]
   everyone?: boolean
   replyToMessageId?: string
@@ -238,6 +240,9 @@ export interface WorkspaceExtractionMember {
 
 export interface WorkspaceExtractionContext {
   workspaceId: string
+  status: WorkspaceState['status']
+  /** Whether an active member allows automatic extraction, so that anything could be saved. */
+  extracts: boolean
   name: string
   instructions: string
   sharedSpaces: string[]
@@ -253,6 +258,7 @@ export interface WorkspaceEvidenceSource {
   mentions: string[]
   everyone: boolean
   replyToMessageId: string | null
+  createdAt: number
 }
 
 export interface WorkspaceEvidenceQuote {

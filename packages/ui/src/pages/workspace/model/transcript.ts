@@ -1,10 +1,21 @@
-import { attachedInput, outputArtifacts, type AttachmentRef } from '@kodama/agents/events'
+import {
+  attachedInput,
+  HandoffRewriteSchema,
+  outputArtifacts,
+  type AttachmentRef,
+} from '@kodama/agents/events'
+import * as v from 'valibot'
 import { formatToolDisplayName } from '#shared/lib/mcp.js'
 import { isRecord } from '#shared/lib/record.js'
 import type { AgentIdentity, AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
 import type { DraftFile } from '#features/compose-message/index.js'
-import type { AgentEvent, DeferredCallView, MemoryReport } from '@kodama/agents/protocol'
+import type {
+  AgentEvent,
+  DeferredCallView,
+  HandoffRewrite,
+  MemoryReport,
+} from '@kodama/agents/protocol'
 
 type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
 type SnapshotEvent = Extract<AgentEvent, { type: 'snapshot' }>
@@ -14,7 +25,14 @@ type DraftBlock = { type: 'text' | 'thinking'; text: string } | undefined
 type ToolArgs = Extract<AgentEvent, { type: 'tool_execution_start' }>['args']
 
 export type TurnItem =
-  | { kind: 'user'; key: string; text: string; requestId?: string; attachments?: AttachmentRef[] }
+  | {
+      kind: 'user'
+      key: string
+      text: string
+      requestId?: string
+      attachments?: AttachmentRef[]
+      handoffRewrite?: HandoffRewrite
+    }
   | { kind: 'peer'; key: string; senderAgentId: string; text: string }
   | { kind: 'scheduled'; key: string; nominalAt: number }
   | { kind: 'event'; key: string; source: string; count: number; decisions?: ApprovalDecision[] }
@@ -177,7 +195,16 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
       const requestId = dataString(entry, 'requestId')
       const content = message?.['content']
       const input = attachedInput(content) ?? { text: textOf(content) }
-      return [{ kind: 'user', key, ...input, ...(requestId && { requestId }) }]
+      const rewrite = isRecord(entry.data) ? entry.data.handoffRewrite : undefined
+      return [
+        {
+          kind: 'user',
+          key,
+          ...input,
+          ...(requestId && { requestId }),
+          ...(rewrite && v.is(HandoffRewriteSchema, rewrite) ? { handoffRewrite: rewrite } : {}),
+        },
+      ]
     }
     case 'kodama.agent-message':
       return [
@@ -900,6 +927,7 @@ export function workingCue(live: AgentLive, awaitingEcho = false): 'none' | 'pil
 }
 
 export type OptimisticSend = {
+  handoffRewrite?: HandoffRewrite
   attachments?: DraftFile[]
   requestId: string
   agentId: string

@@ -6,7 +6,7 @@ import {
   WORKSPACE_DIRECTORY_OBJECT_NAME,
   workspaceObjectName,
 } from '../../lib/workspace-object-name.ts'
-import type { WorkspaceState } from '../../agent/workspace/types.ts'
+import type { SendWorkspaceMessageInput, WorkspaceState } from '../../agent/workspace/types.ts'
 import {
   workspaceMessageViewOf as messageViewOf,
   workspaceMemberViews,
@@ -25,7 +25,6 @@ import type {
   WorkspaceReadPosition,
   WorkspaceRetryRequest,
   WorkspaceRetryResponse,
-  WorkspaceSendRequest,
   SetWorkspaceMemberParticipationRequest,
   WorkspaceSendResponse,
   WorkspaceStopRequest,
@@ -224,7 +223,11 @@ export async function changeWorkspaceMembers(
   const stub = stubOf(call, row)
   const replayed = await stub.workspaceMembersReplay(request)
   if (replayed !== null) return workspaceViewOf(call, replayed)
-  await validateMembers(call.db, request.memberIds)
+  const current = new Set((await stub.workspaceState()).memberIds)
+  await validateMembers(
+    call.db,
+    request.memberIds.filter((agentId) => !current.has(agentId)),
+  )
   const state = await stub.changeWorkspaceMembers(request)
   return workspaceViewOf(call, state)
 }
@@ -281,19 +284,10 @@ export async function workspaceTimeline(
 export async function sendWorkspaceMessage(
   call: ManagementCall,
   workspaceId: string,
-  request: WorkspaceSendRequest,
+  request: SendWorkspaceMessageInput,
 ): Promise<WorkspaceSendResponse> {
   const row = await initializedRow(call, workspaceId)
-  const result = await stubOf(call, row).workspaceSend({
-    requestId: request.requestId,
-    content: request.content,
-    ...(request.context === undefined ? {} : { context: request.context }),
-    ...(request.mentions === undefined ? {} : { mentions: request.mentions }),
-    ...(request.everyone === true ? { everyone: true } : {}),
-    ...(request.replyToMessageId === undefined
-      ? {}
-      : { replyToMessageId: request.replyToMessageId }),
-  })
+  const result = await stubOf(call, row).workspaceSend(request)
   return {
     message: messageViewOf(result.message),
     turns: result.turns.map(turnViewOf),

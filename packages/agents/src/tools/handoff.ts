@@ -25,7 +25,7 @@ export function createHandoffTools(handler?: HandoffToolHandler): ToolRegistrati
     defineTool({
       name: 'propose_handoff',
       description:
-        'Propose opening a Workspace or sending a message to an existing or new Workspace from an operator DM. This only creates a proposal; it does not create a room or post anything until confirmed. Include only the minimal request text and summary needed for the destination; never include private DM history or files.',
+        'Propose opening a Workspace or sending a message to an existing or new Workspace from an operator DM. This only creates a proposal; it does not create a room or post anything until confirmed. For a rewrite, revise the request as instructed and use this tool to propose it again without confirming. Keep the destination unless the operator changes it. Include only the minimal request text and summary needed for the destination; never include private DM history or files.',
       replay: 'safe',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       parameters: obj({

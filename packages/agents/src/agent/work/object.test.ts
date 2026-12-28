@@ -15,6 +15,7 @@ import { memoryDb, workspaceScope } from '../../memory/store/db.ts'
 import { workObjectName } from '../../lib/work-object-name.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import {
+  deleteWork,
   insertWork,
   getWork,
   getWorkByRequest,
@@ -1541,6 +1542,52 @@ describe('independent work runtime', () => {
         (await exports.default.listWorks(workspace.workspaceId)).find(
           (item) => item.title === '停止作業',
         )?.workId ?? ''
+      const stopStub = env.AGENTS.getByName(workObjectName(research, stopId))
+      const [question] = await exports.default.workDeferredCalls(workspace.workspaceId, stopId)
+      if (!question) throw new Error('Missing question')
+      const answer = {
+        requestId: 'interrupted-answer',
+        approvalId: question.approvalId,
+        selected: [0],
+      }
+      for (const action of ['pause', 'stop'] as const) {
+        const requestId = `${action}-live`
+        await reserveWorkOperation(management, {
+          workId: stopId,
+          requestId,
+          action,
+          payloadHash: await sha256Hex(stableArgsJson({ requestId })),
+          resultJson: '',
+        })
+        await runInDurableObject(stopStub, async (_, state) => {
+          if (action === 'stop') {
+            state.storage.kv.put(
+              'work:pendingDecision',
+              JSON.stringify({ requestId: answer.requestId, request: answer }),
+            )
+          }
+          await setAlarm(state.storage, 'recovery', Date.now() - 1)
+        })
+        await evictDurableObject(stopStub)
+        await runDurableObjectAlarm(stopStub)
+        const status = action === 'pause' ? 'paused' : 'cancelled'
+        expect((await getWork(management, stopId))?.status).toBe(status)
+        expect((await getWorkOperation(management, stopId, requestId))?.resultJson).toContain(
+          status,
+        )
+        if (action === 'pause') {
+          await reserveWorkOperation(management, {
+            workId: stopId,
+            requestId: answer.requestId,
+            action: 'resolve',
+            payloadHash: await sha256Hex(stableArgsJson(answer)),
+            resultJson: '',
+          })
+        }
+      }
+      expect((await getWorkOperation(management, stopId, answer.requestId))?.resultJson).toContain(
+        'work_terminal',
+      )
       const stopped = await exports.default.stopWork(workspace.workspaceId, stopId, {
         requestId: 'stop-live',
       })
@@ -1581,17 +1628,6 @@ describe('independent work runtime', () => {
         .toBe('completed')
 
       const crashWorkId = workId
-      await management
-        .prepare("UPDATE works SET status = 'running', revision = revision + 1 WHERE work_id = ?")
-        .bind(crashWorkId)
-        .run()
-      await reserveWorkOperation(management, {
-        workId: crashWorkId,
-        requestId: 'crash-op',
-        action: 'resume',
-        payloadHash: 'pending',
-        resultJson: '',
-      })
       const stub = env.AGENTS.getByName(workObjectName(research, crashWorkId))
       await runInDurableObject(stub, async (_instance, state) => {
         state.storage.kv.put('work:lastRequestId', 'resume-crash-op')
@@ -1604,6 +1640,17 @@ describe('independent work runtime', () => {
             data: { workId: crashWorkId, workspaceId: workspace.workspaceId, operation: 'resume' },
           }),
         )
+        await reserveWorkOperation(management, {
+          workId: crashWorkId,
+          requestId: 'crash-op',
+          action: 'resume',
+          payloadHash: 'pending',
+          resultJson: '',
+        })
+        await management
+          .prepare("UPDATE works SET status = 'running', revision = revision + 1 WHERE work_id = ?")
+          .bind(crashWorkId)
+          .run()
         await setAlarm(state.storage, 'recovery', Date.now() - 1)
       })
       await evictDurableObject(stub)
@@ -1931,7 +1978,13 @@ describe('independent work runtime', () => {
     }
   }, 60_000)
 
-  it.each(['kv-only', 'reserve-only', 'decided-not-finished', 'finished-kv'] as const)(
+  it.each([
+    'kv-only',
+    'reserve-only',
+    'decided-not-finished',
+    'finished-kv',
+    'consumed-before-stop',
+  ] as const)(
     'recovers a reserved answer after eviction (%s)',
     async (mode) => {
       const research = await readyAgent()
@@ -2024,6 +2077,21 @@ describe('independent work runtime', () => {
             JSON.stringify({ requestId: request.requestId, request }),
           )
           state.storage.kv.put('work:lastRequestId', 'old-request')
+          if (mode === 'consumed-before-stop') {
+            state.storage.sql.exec(
+              "UPDATE kodama_deferred_calls SET state = 'consumed', decided_at = ? WHERE approval_id = ?",
+              Date.now(),
+              call.approvalId,
+            )
+            const requestId = 'recover-stop'
+            await reserveWorkOperation(management, {
+              workId: work.workId,
+              requestId,
+              action: 'stop',
+              payloadHash: await sha256Hex(stableArgsJson({ requestId })),
+              resultJson: '',
+            })
+          }
           if (mode === 'decided-not-finished') {
             state.storage.sql
               .exec(
@@ -2067,6 +2135,13 @@ describe('independent work runtime', () => {
             .toBe(true)
           const operation = await getWorkOperation(management, work.workId, request.requestId)
           expect(operation?.resultJson).toContain('approved')
+          if (mode === 'consumed-before-stop') {
+            expect((await getWork(management, work.workId))?.status).toBe('cancelled')
+            expect(
+              (await exports.default.answerWork(workspace.workspaceId, work.workId, request)).state,
+            ).toBe('approved')
+            expect(calls).toBe(1)
+          }
         }
       } finally {
         if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
@@ -2952,4 +3027,50 @@ describe('independent work runtime', () => {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }
   }, 90_000)
+
+  it('keeps the saved submission id when a later status write omits it', async () => {
+    const research = await readyAgent()
+    const workId = uuidv7()
+    const now = Date.now()
+    await insertWork(management, {
+      workId,
+      workspaceId: uuidv7(),
+      sourceAgentId: research,
+      sourceMessageId: uuidv7(),
+      sourceRequestId: 'keep-submission',
+      assigneeAgentId: research,
+      title: '送信IDの保持',
+      context: '',
+      sourceContent: '依頼',
+      workspaceRevision: 1,
+      memberGeneration: 1,
+      inputIds: [],
+      status: 'queued',
+      revision: 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+    try {
+      expect(await updateWorkStatus(management, workId, 1, 'running', now)).toBe(true)
+      expect(await saveWorkSubmission(management, workId, 2, 42, now)).toBe(true)
+      expect(
+        await updateWorkStatus(
+          management,
+          workId,
+          3,
+          'failed',
+          now,
+          undefined,
+          'work_unauthorized',
+        ),
+      ).toBe(true)
+      expect(await getWork(management, workId)).toMatchObject({
+        status: 'failed',
+        submissionId: 42,
+        error: 'work_unauthorized',
+      })
+    } finally {
+      await deleteWork(management, workId)
+    }
+  })
 })

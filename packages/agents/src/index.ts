@@ -101,6 +101,7 @@ import type {
   WorkspaceDiscoveryQuery,
   WorkspaceOverview,
   WorkspaceStatusView,
+  HandoffDestination,
   HandoffView,
   HandoffUpdateRequest,
   HandoffConfirmRequest,
@@ -698,6 +699,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     return workspaceStatus(this.env, this.#call().db, parseWorkspaceId(workspaceId))
   }
 
+  async handoffDestination(workspaceId: string): Promise<HandoffDestination | null> {
+    return handoffFlows.handoffDestination(this.#call().db, parseWorkspaceId(workspaceId))
+  }
+
   async startWork(request: WorkStartRequest): Promise<WorkView> {
     return workFlows.startWork(this.#call(), parseInput(WorkStartSchema, request))
   }
@@ -1180,6 +1185,13 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async cancel(agentId: string): Promise<void> {
     return (await this.#agent(agentId, 'read')).cancel()
+  }
+
+  async sendHandoffRewrite(
+    agentId: string,
+    message: SendMessageRequest & Required<Pick<SendMessageRequest, 'handoffRewrite'>>,
+  ): Promise<SendMessageResponse> {
+    return this.sendMessage(agentId, message)
   }
 
   async sendAttachedMessage(

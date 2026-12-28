@@ -142,7 +142,7 @@
     await userEvent.clear(search)
     await userEvent.type(search, 'no such agent')
     await expect(canvas.findByRole('status')).resolves.toHaveTextContent(
-      '一致するエージェントや Workspace はありません。',
+      '一致するエージェントやワークスペースはありません。',
     )
     await userEvent.click(canvas.getByRole('button', { name: '検索をクリア' }))
     await waitFor(() => expect(canvas.queryAllByText('Kodama').length).toBeGreaterThan(0))
@@ -203,6 +203,33 @@
 </Story>
 
 <Story
+  name="Workspace creation supersedes pending agent selection"
+  asChild
+  play={async ({ canvas }) => {
+    const refresh = Promise.withResolvers<void>()
+    onchanged.mockClear().mockReturnValueOnce(refresh.promise)
+    onselect.mockClear()
+    oncreateworkspace.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'マニュアルで作成' }))
+    const dialog = within(await canvas.findByRole('dialog'))
+    await userEvent.type(dialog.getByLabelText('名前'), 'Notes')
+    await userEvent.click(dialog.getByRole('button', { name: '作成' }))
+    await waitFor(() => expect(onchanged).toHaveBeenCalledOnce())
+    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull())
+    await userEvent.click(canvas.getByRole('button', { name: 'ワークスペースを作成' }))
+    await expect(oncreateworkspace).toHaveBeenCalledOnce()
+    refresh.resolve()
+    await refresh.promise
+    await expect(onselect).not.toHaveBeenCalled()
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar {agents} {mainAgentId} {account} {onchanged} {onselect} {oncreateworkspace} {now} />
+  </div>
+</Story>
+
+<Story
   name="Escape closes inline search"
   asChild
   play={async ({ canvasElement }) => {
@@ -242,11 +269,11 @@
   asChild
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(canvas.getByRole('heading', { name: 'Workspace' })).toBeVisible()
+    await expect(canvas.getByRole('heading', { name: 'ワークスペース' })).toBeVisible()
     await expect(
       canvas.getByRole('button', { name: /研究メンバー.*research、reviewer/ }),
     ).toBeVisible()
-    const pin = canvas.getByRole('button', { name: 'Workspace をピン留め' })
+    const pin = canvas.getByRole('button', { name: 'ワークスペースをピン留め' })
     await expect(pin).toHaveAttribute('aria-pressed', 'false')
     await userEvent.click(pin)
     expect(ontoggleworkspacepin).toHaveBeenCalledWith('019abf00-0000-7000-8000-000000000010')

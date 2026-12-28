@@ -13,6 +13,7 @@ export type AlarmPurpose =
   | 'schedule'
   | 'contact'
   | 'extract'
+  | 'workspace-extract'
   | 'prune'
   | 'jobs'
   | 'artifacts'
@@ -26,6 +27,7 @@ const PURPOSES: readonly AlarmPurpose[] = [
   'schedule',
   'contact',
   'extract',
+  'workspace-extract',
   'jobs',
   'prune',
   'artifacts',
