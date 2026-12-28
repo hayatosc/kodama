@@ -325,8 +325,12 @@ async function safeWorks(
   },
   db: ManagementDb,
   workspaceId: string,
-): Promise<WorkspaceWorkSummary[]> {
-  return workspaceWorkSummaries(db, await stub.workspaceWorks(), workspaceId, 100)
+): Promise<WorkspaceWorkSummary[] | undefined> {
+  try {
+    return await workspaceWorkSummaries(db, await stub.workspaceWorks(), workspaceId, 100)
+  } catch {
+    return undefined
+  }
 }
 
 export async function workspaceOverview(
@@ -375,13 +379,7 @@ export async function workspaceOverview(
     decisions = []
     decisionsOk = false
   }
-  let works: WorkspaceWorkSummary[] = []
-  let worksOk = true
-  try {
-    works = await safeWorks(stub, db, workspaceId)
-  } catch {
-    worksOk = false
-  }
+  const works = await safeWorks(stub, db, workspaceId)
   return {
     available: true,
     workspaceId: view.workspaceId,
@@ -396,8 +394,8 @@ export async function workspaceOverview(
     link: workspaceLink(view.workspaceId),
     recentTopics: topics,
     decisions,
-    works,
-    freshness: historyOk && decisionsOk && worksOk ? rowFreshness(row, state) : 'stale',
+    works: works ?? [],
+    freshness: historyOk && decisionsOk && works !== undefined ? rowFreshness(row, state) : 'stale',
   }
 }
 
@@ -413,6 +411,7 @@ export async function workspaceStatus(
     const state = await stub.workspaceDiscoveryState()
     if (rowFreshness(row, state) === 'stale')
       await projectWorkspaceDirectory(db, state).catch(() => undefined)
+    const works = await safeWorks(stub, db, workspaceId)
     return {
       available: true,
       workspaceId,
@@ -424,8 +423,8 @@ export async function workspaceStatus(
       createdAt: state.createdAt,
       updatedAt: state.updatedAt,
       link: workspaceLink(workspaceId),
-      works: await safeWorks(stub, db, workspaceId),
-      freshness: rowFreshness(row, state),
+      works: works ?? [],
+      freshness: works === undefined ? 'stale' : rowFreshness(row, state),
     }
   } catch {
     return {
