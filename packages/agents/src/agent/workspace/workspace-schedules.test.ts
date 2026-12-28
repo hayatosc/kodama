@@ -275,6 +275,7 @@ describe('workspace work schedules', () => {
         inputIds: [raceFile.fileId],
       })
       const stub = env.AGENTS.getByName(workspaceObjectName(room.workspaceId))
+      const raceDue = Date.now() - 1
       await runInDurableObject(stub, async (_instance, state) => {
         state.storage.sql.exec(
           'UPDATE workspace_files SET expires_at = ? WHERE file_id = ?',
@@ -283,7 +284,7 @@ describe('workspace work schedules', () => {
         )
         state.storage.sql.exec(
           'UPDATE workspace_work_schedules SET next_due = ? WHERE schedule_id = ?',
-          Date.now() - 1,
+          raceDue,
           raceSchedule.scheduleId,
         )
       })
@@ -300,7 +301,7 @@ describe('workspace work schedules', () => {
         .mockImplementation(async () => {
           startedResolve?.()
           await release
-          throw new TypeError('work_inputs_unavailable')
+          return [raceFile]
         })
       try {
         await runInDurableObject(stub, async (instance) => {
@@ -323,7 +324,14 @@ describe('workspace work schedules', () => {
       const cancelled = (await exports.default.listWorkSchedules(room.workspaceId)).find(
         (item) => item.scheduleId === raceSchedule.scheduleId,
       )
-      expect(cancelled?.state).toBe('cancelled')
+      expect(cancelled).toMatchObject({ state: 'cancelled', executions: 0 })
+      expect(
+        await getWorkByRequest(
+          management,
+          room.workspaceId,
+          `work-schedule-${raceSchedule.scheduleId}-${raceDue}`,
+        ),
+      ).toBeUndefined()
       await expect(
         Promise.resolve(
           exports.default.createWorkSchedule({
@@ -580,7 +588,14 @@ describe('workspace work schedules', () => {
       const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
         requestId: uuidv7(),
         content: '定期復旧をお願いします',
+        mentions: [research],
       })
+      await expect
+        .poll(
+          async () => (await exports.default.workspaceTimeline(room.workspaceId)).turns[0]?.state,
+          { timeout: 15_000 },
+        )
+        .toBe('completed')
       const created = await exports.default.createWorkSchedule({
         requestId: 'schedule-outage',
         workspaceId: room.workspaceId,

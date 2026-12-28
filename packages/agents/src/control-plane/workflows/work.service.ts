@@ -62,9 +62,9 @@ function startExisting(
 export async function startWork(
   call: ManagementCall,
   input: WorkStartRequest,
-  expectedMemberGeneration?: number,
-  deferPendingConfig = false,
+  schedule?: { memberGeneration: number; assertDue: () => void },
 ): Promise<WorkView> {
+  const deferPendingConfig = schedule !== undefined
   const allowedTools =
     input.allowedTools === undefined ? undefined : [...new Set(input.allowedTools)].sort()
   if (allowedTools?.some((tool) => !WORK_ALLOWED_TOOLS.has(tool))) {
@@ -95,7 +95,7 @@ export async function startWork(
     throw new TypeError('work_source_not_operator')
   }
   const memberGeneration = source.memberGenerations[input.assigneeAgentId] ?? 1
-  if (expectedMemberGeneration !== undefined && memberGeneration !== expectedMemberGeneration) {
+  if (schedule !== undefined && memberGeneration !== schedule.memberGeneration) {
     throw new TypeError('work_generation_changed')
   }
   const existing = await getWorkByRequest(call.db, input.workspaceId, input.requestId)
@@ -104,6 +104,7 @@ export async function startWork(
       throw new Error('work_conflict')
     }
     if (existing.status === 'failed') return existing
+    schedule?.assertDue()
     return startExisting(call, input.assigneeAgentId, existing.workId, deferPendingConfig)
   }
   if (inputIds.length > 0) {
@@ -118,6 +119,7 @@ export async function startWork(
       throw error
     }
   }
+  schedule?.assertDue()
   const workId = uuidv7(call.now)
   const created = await insertWork(call.db, {
     workId,
@@ -149,6 +151,7 @@ export async function startWork(
     }
     if (raced === undefined) throw new Error('work_conflict')
     if (raced.status === 'failed') return raced
+    schedule?.assertDue()
     return startExisting(call, input.assigneeAgentId, raced.workId, deferPendingConfig)
   }
   return startExisting(call, input.assigneeAgentId, workId, deferPendingConfig)
