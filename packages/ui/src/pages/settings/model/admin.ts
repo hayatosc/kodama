@@ -361,6 +361,7 @@ const AUDIT_ACTION_WORDS: Record<string, string> = {
   'agent.activate': 'エージェントを有効化',
   'agent.rename': '名前を変更',
   'agent.avatar': 'アバターを変更',
+  'agent.main': 'メインエージェントに設定',
   'agent.pause': '一時停止',
   'agent.pause.complete': '一時停止が完了',
   'agent.resume': '再開',
@@ -437,6 +438,7 @@ const HIDDEN_AUDIT_KEYS = new Set([
   'requestId',
   'expectedVersion',
   'expectedRevision',
+  'generation',
   'transactionId',
   'catalogDigest',
   'shortId',
@@ -447,6 +449,7 @@ const HIDDEN_AUDIT_KEYS = new Set([
 const AUDIT_DETAIL_KEYS: Record<string, string> = {
   version: 'バージョン',
   fromVersion: '復元元バージョン',
+  previousAgentId: '以前のメインエージェント',
   comment: 'メモ',
   displayName: '名前',
   name: '名前',

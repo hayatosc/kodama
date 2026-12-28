@@ -17,9 +17,25 @@ function summary(agentId: string, change: Partial<AgentSummary> = {}): AgentSumm
   }
 }
 
-it('takes the seed assistant as the main agent, or the first working agent', () => {
-  expect(mainAgentOf([summary('a'), summary('b', { slug: 'assistant' })])).toBe('b')
-  expect(mainAgentOf([summary('x'), summary('y')])).toBe('x')
-  expect(mainAgentOf([summary('x', { status: 'deleting' }), summary('y')])).toBe('y')
-  expect(mainAgentOf([summary('m', { kind: 'dedicated' })])).toBeUndefined()
+it('takes only the server-marked main agent', () => {
+  expect(mainAgentOf([summary('a'), summary('b', { slug: 'assistant' })])).toBeUndefined()
+  expect(mainAgentOf([summary('x'), summary('y')])).toBeUndefined()
+  expect(
+    mainAgentOf([summary('x', { status: 'deleting', main: true }), summary('y', { main: false })]),
+  ).toBeUndefined()
+  expect(mainAgentOf([summary('m', { kind: 'dedicated', main: true })])).toBeUndefined()
+  expect(mainAgentOf([summary('x', { main: true }), summary('y', { main: false })])).toBe('x')
+})
+
+it('uses the server main marker instead of slug or order when present', () => {
+  expect(
+    mainAgentOf([
+      summary('a', { main: false }),
+      summary('b', { slug: 'assistant', main: false }),
+      summary('c', { main: true }),
+    ]),
+  ).toBe('c')
+  expect(
+    mainAgentOf([summary('a', { main: false }), summary('b', { main: false })]),
+  ).toBeUndefined()
 })
