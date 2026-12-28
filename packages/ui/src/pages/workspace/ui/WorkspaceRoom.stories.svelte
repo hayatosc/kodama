@@ -1010,7 +1010,7 @@
 </Story>
 
 <Story
-  name="Member changed while confirming a replacement"
+  name="Replacing the only paused member"
   asChild
   play={async ({ canvas }) => {
     changeWorkspaceMembers.mockClear()
@@ -1018,22 +1018,16 @@
     await userEvent.click(await canvas.findByRole('button', { name: 'メンバーと詳細' }))
     const body = within(document.body)
     await userEvent.click(await body.findByRole('button', { name: 'reviewer に置き換える' }))
-    await expect(replacementRoom.workspace?.members[0]?.agentId).toBe(
-      '019abf00-0000-7000-8000-000000000013',
+    await expect(changeWorkspaceMembers).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        memberIds: [reviewerId],
+        expectedMemberIds: [researchId],
+      }),
     )
-    await expect(changeWorkspaceMembers).not.toHaveBeenCalled()
   }}
 >
   <div class="flex h-dvh">
-    <WorkspaceRoom
-      {workspaceId}
-      room={replacementRoom}
-      agents={storyAgents.slice(1)}
-      refreshAgents={async () => {
-        replacePausedMember('019abf00-0000-7000-8000-000000000013')
-        return storyAgents.slice(1)
-      }}
-    />
+    <WorkspaceRoom {workspaceId} room={replacementRoom} agents={storyAgents.slice(1)} />
   </div>
 </Story>
 

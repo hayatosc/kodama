@@ -71,7 +71,6 @@
 
   let {
     workspaceId,
-    refreshAgents,
     room,
     agents,
     mainAgentId,
@@ -80,7 +79,6 @@
     ondirect,
   }: {
     workspaceId: string
-    refreshAgents?: () => Promise<AgentSummary[]>
     room: ReturnType<typeof createWorkspaceRoomState>
     agents: readonly AgentSummary[]
     mainAgentId?: string
@@ -767,36 +765,14 @@
     void saveMembers(next)
   }
 
-  async function addMember(agentId: string): Promise<void> {
-    const id = workspaceId
-    const currentWorkspace = workspace
-    if (currentWorkspace === undefined) return
-    const membershipEpoch = room.membershipEpoch
-    const beforeReplace = singleMemberReplacementNeeded(currentWorkspace.members, agents)
-    let latestAgents: readonly AgentSummary[]
-    try {
-      latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
-    } catch {
-      toast('メンバーを変更できませんでした', {
-        description: 'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
-        variant: 'destructive',
-      })
-      return
-    }
-    if (disposed || room.workspaceId !== id || workspace === undefined || archived) return
-    const afterReplace = singleMemberReplacementNeeded(workspace.members, latestAgents)
-    if (room.membershipEpoch !== membershipEpoch || afterReplace !== beforeReplace) {
-      toast('メンバーを変更できませんでした', {
-        description: 'メンバーの状態が変わりました。内容を確認してからもう一度お試しください。',
-        variant: 'destructive',
-      })
-      return
-    }
-    if (afterReplace) {
-      await saveMembers([agentId])
-      return
-    }
-    await saveMembers([...workspace.members.map((member) => member.agentId), agentId])
+  function addMember(agentId: string): void {
+    if (workspace === undefined) return
+    const { members } = workspace
+    void saveMembers(
+      singleMemberReplacementNeeded(members, agents)
+        ? [agentId]
+        : [...members.map((member) => member.agentId), agentId],
+    )
   }
 
   const showOutgoing = $derived(

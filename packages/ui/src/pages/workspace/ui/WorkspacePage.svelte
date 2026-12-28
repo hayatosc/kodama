@@ -141,12 +141,6 @@
     return registryReads.refresh()
   }
 
-  async function refreshAgents(): Promise<AgentSummary[]> {
-    await refreshRegistry()
-    if (registry.error) throw registry.error
-    return registry.current?.agents ?? []
-  }
-
   const phone = new MediaQuery('(width < 64rem)', false)
   const clock = createMinuteClock()
   let sidebarView = $state<SidebarView>({ top: 0, limits: {} })
@@ -1170,7 +1164,6 @@
       {:else}
         {#key routeWorkspaceId}
           <WorkspaceRoom
-            {refreshAgents}
             workspaceId={routeWorkspaceId}
             {room}
             agents={summaries}
