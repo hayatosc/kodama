@@ -1,53 +1,71 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { Button } from '../button/index.js'
+  import { expect, userEvent, within } from 'storybook/test'
+  import { Button, buttonVariants } from '../button/index.js'
   import * as Field from '../field/index.js'
   import { Input } from '../input/index.js'
-  import DrawerContent from './DrawerContent.svelte'
   import * as Drawer from './index.js'
 
   const { Story } = defineMeta({
     title: 'Patterns/Drawer',
-    component: DrawerContent,
+    component: Drawer.Root,
     tags: ['autodocs'],
-    args: { side: 'right' },
+    args: { direction: 'bottom' },
     argTypes: {
-      side: { control: 'inline-radio', options: ['right', 'left', 'bottom'] },
+      direction: { control: 'inline-radio', options: ['right', 'left', 'bottom', 'top'] },
     },
     parameters: {
       docs: {
         description: {
           component:
-            'A Dialog pinned to an edge of the viewport, for side content such as settings or details. It is the same native modal: the page behind is inert, focus is trapped and returned, and Esc, the backdrop, and the × close it. It slides in from `side` only without a reduced-motion request; otherwise it fades. The footer sits at the bottom of the drawer.',
+            'A modal drawer using Vaul. Set direction on Root. Drag toward the edge, press Escape, click the backdrop or use Close to dismiss it.',
         },
       },
     },
   })
+  const secondary = buttonVariants({ variant: 'secondary' })
 </script>
 
-<Story name="Default">
+<Story
+  name="Default"
+  play={async ({ canvas }) => {
+    const trigger = canvas.getByRole('button', { name: '通知の設定' })
+    await userEvent.click(trigger)
+    const dialog = await within(document.body).findByRole('dialog', { name: '通知の設定' })
+    await expect(dialog).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  }}
+>
   {#snippet template(args)}
-    <Drawer.Root>
-      <Drawer.Trigger>通知の設定</Drawer.Trigger>
-      <Drawer.Content {...args}>
+    <Drawer.Root {...args} autoFocus>
+      <Drawer.Trigger class={secondary}>通知の設定</Drawer.Trigger>
+      <Drawer.Content>
         <Drawer.Header>
-          <Drawer.Title>通知の設定</Drawer.Title>
-          <Drawer.Description>通知の受け取り方を選べます</Drawer.Description>
+          <Drawer.Title class="type-lg">通知の設定</Drawer.Title>
+          <Drawer.Description class="text-muted-foreground">
+            通知の受け取り方を選べます
+          </Drawer.Description>
         </Drawer.Header>
+        <Drawer.Footer>
+          <Drawer.Close class={secondary}>閉じる</Drawer.Close>
+        </Drawer.Footer>
       </Drawer.Content>
     </Drawer.Root>
   {/snippet}
 </Story>
 
 <Story name="Edit profile" asChild>
-  <Drawer.Root>
-    <Drawer.Trigger>プロフィールを編集</Drawer.Trigger>
-    <Drawer.Content>
+  <Drawer.Root direction="right" autoFocus>
+    <Drawer.Trigger class={secondary}>プロフィールを編集</Drawer.Trigger>
+    <Drawer.Content class="w-panel">
       <Drawer.Header>
-        <Drawer.Title>プロフィールを編集</Drawer.Title>
-        <Drawer.Description>変更は保存するまで反映されません</Drawer.Description>
+        <Drawer.Title class="type-lg">プロフィールを編集</Drawer.Title>
+        <Drawer.Description class="text-muted-foreground">
+          変更は保存するまで反映されません
+        </Drawer.Description>
       </Drawer.Header>
-      <Field.Set>
+      <Field.Set class="px-4">
         <Field.Root>
           <Field.Label>表示名</Field.Label>
           <Input name="display-name" value="山田 花子" autocomplete="name" />
@@ -58,7 +76,7 @@
         </Field.Root>
       </Field.Set>
       <Drawer.Footer>
-        <Drawer.Close>キャンセル</Drawer.Close>
+        <Drawer.Close class={secondary}>キャンセル</Drawer.Close>
         <Button>保存</Button>
       </Drawer.Footer>
     </Drawer.Content>

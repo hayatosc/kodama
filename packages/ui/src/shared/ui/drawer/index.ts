@@ -1,10 +1,7 @@
-import Root from '../dialog/Dialog.svelte'
-import Close from '../dialog/DialogClose.svelte'
-import Description from '../dialog/DialogDescription.svelte'
-import Footer from '../dialog/DialogFooter.svelte'
-import Header from '../dialog/DialogHeader.svelte'
-import Title from '../dialog/DialogTitle.svelte'
-import Trigger from '../dialog/DialogTrigger.svelte'
-import Content from './DrawerContent.svelte'
+import { Drawer } from 'vaul-svelte'
 
-export { Root, Trigger, Content, Header, Footer, Title, Description, Close }
+export const { Root, Trigger, Close, Title, Description } = Drawer
+export { default as Content } from './DrawerContent.svelte'
+export { default as Header } from './DrawerHeader.svelte'
+export { default as Footer } from './DrawerFooter.svelte'
+export { default as Panel } from './DrawerPanel.svelte'

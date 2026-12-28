@@ -4,7 +4,8 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test'
 import * as v from 'valibot'
 import { uuidv7 } from '../lib/uuid.ts'
 import { desiredSettings, management, newAgentId, updateSettings } from '../testing/management.ts'
-import { toolCallResponse } from '../testing/model.ts'
+import { wakeInbox } from '../testing/inbox.ts'
+import { textResponse, toolCallResponse } from '../testing/model.ts'
 import {
   invokeTool,
   mockToolCall,
@@ -166,12 +167,12 @@ describe('workspace discovery tools', () => {
       gateResolve = resolve
     })
     const spy = vi
-      .spyOn(WorkspaceObject.prototype, 'workspaceState')
+      .spyOn(WorkspaceObject.prototype, 'workspaceDiscoveryState')
       .mockImplementationOnce(async function (this: WorkspaceObject) {
         startedResolve()
         await gate
         spy.mockRestore()
-        return this.workspaceState()
+        return this.workspaceDiscoveryState()
       })
     try {
       const send = exports.default.sendMessage(main, { requestId, content: marker })
@@ -233,12 +234,12 @@ describe('workspace discovery tools', () => {
       gateResolve = resolve
     })
     const spy = vi
-      .spyOn(WorkspaceObject.prototype, 'workspaceState')
+      .spyOn(WorkspaceObject.prototype, 'workspaceDiscoveryState')
       .mockImplementationOnce(async function (this: WorkspaceObject) {
         startedResolve()
         await gate
         spy.mockRestore()
-        return this.workspaceState()
+        return this.workspaceDiscoveryState()
       })
     try {
       let outcomeResolve: (outcome: ToolOutcome) => void = () => {}
@@ -269,6 +270,58 @@ describe('workspace discovery tools', () => {
       gateResolve()
       spy.mockRestore()
       await updateAgentStatus(management, { agentId: main, status: 'active' })
+    }
+  })
+
+  it('allows an automatic directory read after a steered approval in the same DM run', async () => {
+    const settings = await desiredSettings(main)
+    await updateSettings(main, { toolPolicy: { workspace_status: 'ask' } })
+    const status = { name: 'workspace_status', arguments: { workspaceId } }
+    const clock = { name: 'current_time', arguments: {} }
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const outcomes: [string, boolean][] = []
+    observeTool = (call, result) => {
+      void result.then((outcome) => outcomes.push([call.tool, outcome.ok]))
+    }
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => toolCallResponse(status, clock))
+      .mockImplementationOnce(async () => {
+        started.resolve()
+        await release.promise
+        return toolCallResponse(clock)
+      })
+      .mockImplementationOnce(async () => toolCallResponse(status))
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'discover_workspaces', arguments: {} }),
+      )
+      .mockImplementationOnce(async () => textResponse('Done'))
+    try {
+      const requestId = uuidv7()
+      await exports.default.sendMessage(main, {
+        requestId,
+        content: 'Check the status and find rooms',
+      })
+      await started.promise
+      const pending = (await exports.default.deferredCalls(main)).find(
+        (row) => row.state === 'pending',
+      )
+      if (!pending) throw new Error('Expected pending status read')
+      await exports.default.resolveDeferredCall(main, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+      })
+      await wakeInbox(main)
+      release.resolve()
+      await waitForAnswer(main, requestId)
+      expect(outcomes).toEqual([
+        ['workspace_status', true],
+        ['discover_workspaces', true],
+      ])
+    } finally {
+      release.resolve()
+      observeTool = undefined
+      await updateSettings(main, { toolPolicy: settings.toolPolicy ?? {} })
     }
   })
 
