@@ -69,6 +69,14 @@ import type {
   WorkspaceView,
   WorkspaceDiscoveryPage,
   WorkspaceDiscoveryQuery,
+  WorkspaceWorkSummary,
+  WorkProgressView,
+  WorkView,
+  WorkStartRequest,
+  WorkFollowUpRequest,
+  WorkControlRequest,
+  WorkApprovalDecisionRequest,
+  WorkAnswerRequest,
   HandoffDestination,
   HandoffView,
   HandoffUpdateRequest,
@@ -182,6 +190,24 @@ export interface AgentServiceRpc {
   resolveDeferredCall(
     agentId: string,
     request: ResolveDeferredCallRequest,
+  ): Promise<ResolveDeferredCallResponse>
+  listWorks(workspaceId: string): Promise<WorkspaceWorkSummary[]>
+  workProgress(workspaceId: string, workId: string): Promise<WorkProgressView>
+  startWork(request: WorkStartRequest): Promise<WorkView>
+  followUpWork(workspaceId: string, workId: string, request: WorkFollowUpRequest): Promise<WorkView>
+  pauseWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  resumeWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  stopWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  retryWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  resolveWorkApproval(
+    workspaceId: string,
+    workId: string,
+    request: WorkApprovalDecisionRequest,
+  ): Promise<ResolveDeferredCallResponse>
+  answerWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkAnswerRequest,
   ): Promise<ResolveDeferredCallResponse>
 
   seed(): Promise<SeedResult>

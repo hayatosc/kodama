@@ -1,9 +1,13 @@
 <script lang="ts">
+  import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import AtSign from '@lucide/svelte/icons/at-sign'
   import Check from '@lucide/svelte/icons/check'
+  import ClipboardList from '@lucide/svelte/icons/clipboard-list'
+  import ClipboardPlus from '@lucide/svelte/icons/clipboard-plus'
   import Info from '@lucide/svelte/icons/info'
   import Reply from '@lucide/svelte/icons/reply'
   import Send from '@lucide/svelte/icons/send'
@@ -27,6 +31,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Popover from '#shared/ui/popover/index.js'
   import * as Select from '#shared/ui/select/index.js'
+  import * as Tabs from '#shared/ui/tabs/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -42,6 +47,7 @@
     stopWorkspace,
     updateWorkspace,
     workspaceMemories,
+    workspaceWorks,
   } from '../api/workspace.remote.js'
   import {
     memberActive,
@@ -51,6 +57,8 @@
     type PendingSend,
   } from '../model/member-selection.js'
   import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
+  import WorkDecision from './WorkDecision.svelte'
+  import WorkPanel from './WorkPanel.svelte'
   import WorkspaceMembers from './WorkspaceMembers.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
@@ -58,7 +66,9 @@
     AgentSummary,
     WorkspaceMemberView,
     WorkspaceMemoryView,
+    WorkspaceWorkSummary,
   } from '@kodama/agents/protocol'
+  import type { Snippet } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
 
   const WORKSPACE_MENTION_LIMIT = 10 satisfies typeof WorkspaceMentionLimit
@@ -82,6 +92,76 @@
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
+  const desktop = new MediaQuery('(width >= 80rem)', false)
+  const workRequests = new SvelteMap<string, string>()
+  const worksQuery = $derived(workspaceWorks({ workspaceId }))
+  const workDetailOpen = $derived((page.url.searchParams.get('work') ?? '') !== '')
+  const works = $derived(worksQuery.current ?? [])
+  let startRequest = $state<string | undefined>()
+  let panel = $state('members')
+  const waiting = $derived(
+    works.filter((work) => work.status === 'waiting_input' || work.status === 'waiting_approval'),
+  )
+  function changePanel(next: string): void {
+    panel = next
+    if (workDetailOpen && next !== 'work') {
+      void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), { reset: false })
+    }
+  }
+  watch(
+    () => ({ epoch: room.workEpoch, workspaceId: room.workspace?.workspaceId }),
+    (next) => {
+      if (next.workspaceId !== workspaceId) return
+      void worksQuery.refresh().catch(() => undefined)
+    },
+  )
+  watch(
+    () => ({ workId: page.url.searchParams.get('work'), wide: desktop.current }),
+    ({ workId, wide }) => {
+      if (workId !== null && workId !== '') {
+        queueMicrotask(() => {
+          panel = 'work'
+          detailsOpen = !wide
+        })
+      }
+    },
+  )
+  function setDetailsOpen(next: boolean): void {
+    const wasOpen = detailsOpen
+    detailsOpen = next
+    if (!next && wasOpen && !desktop.current && (page.url.searchParams.get('work') ?? '') !== '') {
+      void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
+        reset: false,
+      })
+    }
+  }
+  function workStatusLabel(status: WorkspaceWorkSummary['status']): string {
+    const labels: Record<WorkspaceWorkSummary['status'], string> = {
+      queued: '待機中',
+      running: '進行中',
+      waiting_input: '質問あり',
+      waiting_approval: '承認待ち',
+      paused: '一時停止',
+      completed: '完了',
+      failed: '失敗',
+      cancelled: '中止',
+    }
+    return labels[status]
+  }
+  function openWorkDetail(workId: string): void {
+    if (!desktop.current) detailsOpen = true
+    void goto(
+      resolve(`/(workspace)/workspaces/[workspaceId]?work=${encodeURIComponent(workId)}`, {
+        workspaceId,
+      }),
+      { reset: false },
+    )
+  }
+  function requestWorkFrom(messageId: string): void {
+    panel = 'work'
+    startRequest = messageId
+    if (!desktop.current) detailsOpen = true
+  }
   const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
   let scrolledTarget: string | undefined
   let followGeneration = 0
@@ -1194,6 +1274,17 @@
                         {/if}
                         <div class="flex w-full items-end justify-end gap-1">
                           {@render replyButton(message)}
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100"
+                            aria-label="このメッセージで作業を依頼"
+                            title="このメッセージで作業を依頼"
+                            disabled={archived}
+                            onclick={() => requestWorkFrom(message.messageId)}
+                          >
+                            <ClipboardPlus class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                          </Button>
                           <Message role="user" class="ms-0">{message.content}</Message>
                         </div>
                       {:else if message.actor.kind === 'agent'}
@@ -1221,6 +1312,40 @@
                       </p>
                     {/if}
 
+                    {#each
+                      works.filter((work) =>
+                        message.actor.kind === 'operator'
+                          ? work.sourceMessageId === message.messageId
+                          : message.actor.kind === 'agent' &&
+                            work.reportMessageId === message.messageId,
+                      ) as work (work.workId)
+                    }
+                      {const info = $derived(agentLook(work.assigneeAgentId))}
+                      <div
+                        class={cn(
+                          'flex',
+                          message.actor.kind === 'operator' ? 'justify-end' : 'justify-start',
+                        )}
+                      >
+                        <button
+                          type="button"
+                          class="flex w-fit max-w-full min-w-0 items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:bg-accent"
+                          onclick={() => openWorkDetail(work.workId)}
+                        >
+                          <ClipboardList
+                            class="size-3.5 shrink-0"
+                            aria-hidden="true"
+                            strokeWidth={1.75}
+                          />
+                          <span class="shrink-0 font-semibold text-foreground">作業</span>
+                          <span class="min-w-0 truncate">{work.title}</span>
+                          <span class="shrink-0">{info.member.displayName}</span>
+                          <span class="shrink-0 whitespace-nowrap">
+                            {workStatusLabel(work.status)}
+                          </span>
+                        </button>
+                      </div>
+                    {/each}
                     {#if room.routingMessageIds.includes(message.messageId)}
                       <div class="flex items-center gap-1.5 text-sm text-muted-foreground">
                         <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
@@ -1322,6 +1447,20 @@
                 {/each}
               </ol>
             {/if}
+            {#if panel !== 'work' || workDetailOpen || (!desktop.current && !detailsOpen)}
+              {@render workLoadError()}
+            {/if}
+            {#each waiting as work (work.workId)}
+              <WorkDecision
+                {work}
+                author={
+                  agents.find((agent) => agent.agentId === work.assigneeAgentId)?.displayName ??
+                  '担当者'
+                }
+                refresh={() => worksQuery.refresh()}
+                open={() => openWorkDetail(work.workId)}
+              />
+            {/each}
           </div>
         </div>
         {#if !followingLatest}
@@ -1331,7 +1470,7 @@
             class="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm"
             onclick={jumpToLatest}
           >
-            最新へ
+            {waiting.length > 0 ? `確認待ち ${waiting.length}件を見る` : '最新へ'}
           </Button>
         {/if}
       </div>
@@ -1500,32 +1639,70 @@
       </div>
     </div>
 
-    <Drawer.Panel
-      bind:open={() => detailsOpen || editOpen || memoryOpen, (open) => (detailsOpen = open)}
-      label="メンバーと詳細"
-    >
-      {#snippet children(_, close)}
-        {#if workspace}
-          <WorkspaceMembers
-            {workspace}
-            {agents}
-            {mainAgentId}
-            {saving}
-            {close}
-            onedit={openEdit}
-            onmemory={() => void openMemoryPanel()}
-            onarchive={() => void toggleArchive()}
-            onadd={(id) => void addMember(id)}
-            onremove={removeMember}
-            onparticipation={saveParticipation}
-          />
-          {@render memoryDialog()}
-          {@render editDialog()}
-        {/if}
-      {/snippet}
-    </Drawer.Panel>
+    <WorkPanel
+      {workspaceId}
+      {room}
+      {agents}
+      {works}
+      onworksrefresh={() => worksQuery.refresh()}
+      actionRequests={workRequests}
+      listReady={worksQuery.current !== undefined}
+      ondetailback={() => {
+        if (!desktop.current) detailsOpen = false
+      }}
+      bind:startRequest
+      layout={details}
+    />
   </div>
 </div>
+
+{#snippet workLoadError()}
+  {#if worksQuery.error && worksQuery.current === undefined}
+    <div class="flex items-center gap-2 text-sm" role="alert">
+      作業と確認待ちの項目を読み込めませんでした
+      <Button
+        size="sm"
+        variant="secondary"
+        onclick={() => void worksQuery.refresh().catch(() => undefined)}
+      >
+        再読み込み
+      </Button>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet details(content: Snippet, requesting: boolean)}
+  <Drawer.Panel
+    bind:open={() => detailsOpen || editOpen || memoryOpen || requesting, setDetailsOpen}
+    label="メンバーと詳細"
+  >
+    {#snippet children(_, close)}
+      {#if workspace}
+        <WorkspaceMembers
+          {workspace}
+          {agents}
+          {mainAgentId}
+          {saving}
+          {close}
+          onedit={openEdit}
+          onmemory={() => void openMemoryPanel()}
+          onarchive={() => void toggleArchive()}
+          onadd={(id) => void addMember(id)}
+          onremove={removeMember}
+          onparticipation={saveParticipation}
+          bind:tab={() => (requesting ? 'work' : panel), changePanel}
+        >
+          <Tabs.Content value="work">
+            {#if !workDetailOpen}{@render workLoadError()}{/if}
+            {@render content()}
+          </Tabs.Content>
+        </WorkspaceMembers>
+        {@render memoryDialog()}
+        {@render editDialog()}
+      {/if}
+    {/snippet}
+  </Drawer.Panel>
+{/snippet}
 
 {#snippet memoryDialog()}
   <Dialog.Root bind:open={memoryOpen}>

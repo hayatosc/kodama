@@ -8,9 +8,9 @@
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
-  import * as Drawer from '#shared/ui/drawer/index.js'
   import * as Item from '#shared/ui/item/index.js'
   import * as Select from '#shared/ui/select/index.js'
+  import * as Tabs from '#shared/ui/tabs/index.js'
   import { singleMemberReplacementNeeded } from '../model/member-selection.js'
   import type { AgentSummary, WorkspaceMemberView, WorkspaceView } from '@kodama/agents/protocol'
   import type { Snippet } from 'svelte'
@@ -29,6 +29,8 @@
     mainAgentId,
     saving,
     close,
+    children,
+    tab = $bindable('members'),
     onedit,
     onmemory,
     onarchive,
@@ -41,6 +43,8 @@
     mainAgentId?: string
     saving: boolean
     close?: Snippet
+    children?: Snippet
+    tab?: string
     onedit: () => void
     onmemory: () => void
     onarchive: () => void
@@ -149,75 +153,89 @@
 <aside
   aria-label="メンバーと詳細"
   class={cn(
-    'flex min-h-0 flex-col gap-5 bg-background p-3',
-    !close && 'hidden w-panel shrink-0 overflow-y-auto border-s xl:flex',
+    'flex min-h-0 flex-col bg-background px-3 pb-4',
+    !close && 'hidden w-[clamp(22rem,28vw,28rem)] shrink-0 overflow-y-auto border-s xl:flex',
   )}
 >
-  <Drawer.Header class="gap-2 p-0">
-    <div class="flex items-center gap-0.5 ps-3 pe-1">
-      <h2 class={heading}>ワークスペース</h2>
-      {#if !archived}
-        <Button
-          variant="ghost"
-          size="sm"
-          class={cn(action, 'gap-1.5 px-2 text-xs')}
-          aria-haspopup="dialog"
-          onclick={onmemory}
-        >
-          <Brain class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-          メモリ
-        </Button>
+  <Tabs.Root bind:value={tab} class="min-w-0">
+    <div
+      class="sticky top-0 z-10 flex items-center justify-between gap-1 border-b bg-background py-2"
+    >
+      <Tabs.List aria-label="ワークスペースの詳細" class="min-w-0 gap-0">
+        <Tabs.Trigger class="px-2" value="members">メンバー</Tabs.Trigger>
+        <Tabs.Trigger class="px-2" value="work">作業</Tabs.Trigger>
+        <Tabs.Trigger class="px-2" value="settings">設定</Tabs.Trigger>
+      </Tabs.List>
+      {@render close?.()}
+    </div>
+    <Tabs.Content value="settings">
+      <div class="flex items-center gap-0.5 ps-3 pe-1">
+        <h2 class={heading}>ワークスペース</h2>
+        {#if !archived}
+          <Button
+            variant="ghost"
+            size="sm"
+            class={cn(action, 'gap-1.5 px-2 text-xs')}
+            aria-haspopup="dialog"
+            onclick={onmemory}
+          >
+            <Brain class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+            メモリ
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class={action}
+            aria-label="ワークスペースを編集"
+            onclick={onedit}
+          >
+            <Pencil class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+          </Button>
+        {/if}
         <Button
           variant="ghost"
           size="icon-sm"
           class={action}
-          aria-label="ワークスペースを編集"
-          onclick={onedit}
+          aria-label={archived ? 'ワークスペースを復元' : 'ワークスペースをアーカイブ'}
+          disabled={saving}
+          onclick={onarchive}
         >
-          <Pencil class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+          {#if archived}
+            <ArchiveRestore class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+          {:else}
+            <Archive class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+          {/if}
         </Button>
+      </div>
+      {#if workspace.instructions.trim()}
+        <p class="px-3 text-sm/6 wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+          {workspace.instructions}
+        </p>
       {/if}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        class={action}
-        aria-label={archived ? 'ワークスペースを復元' : 'ワークスペースをアーカイブ'}
-        disabled={saving}
-        onclick={onarchive}
-      >
-        {#if archived}
-          <ArchiveRestore class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-        {:else}
-          <Archive class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-        {/if}
-      </Button>
-      {@render close?.()}
-    </div>
-    {#if workspace.instructions.trim()}
-      <p class="px-3 text-sm/6 wrap-anywhere whitespace-pre-wrap text-muted-foreground">
-        {workspace.instructions}
-      </p>
-    {/if}
-    {#if archived}
-      <p class="px-3 text-sm text-muted-foreground">アーカイブ済みです。履歴は読めます。</p>
-    {/if}
-  </Drawer.Header>
-  <section class="flex flex-col gap-1">
-    <h2 class={cn(heading, 'px-3')}>メンバー</h2>
-    <Item.Group>
-      {#each workspace.members as member (member.agentId)}
-        {@render memberRow(member, true)}
-      {/each}
-    </Item.Group>
-  </section>
-  {#if !archived && candidates.length > 0}
-    <section class="flex flex-col gap-1">
-      <h2 class={cn(heading, 'px-3')}>{replace ? '置き換え' : '追加'}</h2>
-      <Item.Group>
-        {#each candidates as agent (agent.agentId)}
-          {@render memberRow(agent, false)}
-        {/each}
-      </Item.Group>
-    </section>
-  {/if}
+      {#if archived}
+        <p class="px-3 text-sm text-muted-foreground">アーカイブ済みです。履歴は読めます。</p>
+      {/if}
+    </Tabs.Content>
+    {@render children?.()}
+    <Tabs.Content value="members" class="gap-4">
+      <section class="flex flex-col gap-1">
+        <h2 class="sr-only">メンバー</h2>
+        <Item.Group>
+          {#each workspace.members as member (member.agentId)}
+            {@render memberRow(member, true)}
+          {/each}
+        </Item.Group>
+      </section>
+      {#if !archived && candidates.length > 0}
+        <section class="flex flex-col gap-1">
+          <h2 class={cn(heading, 'px-3')}>{replace ? '置き換え' : '追加'}</h2>
+          <Item.Group>
+            {#each candidates as agent (agent.agentId)}
+              {@render memberRow(agent, false)}
+            {/each}
+          </Item.Group>
+        </section>
+      {/if}
+    </Tabs.Content>
+  </Tabs.Root>
 </aside>

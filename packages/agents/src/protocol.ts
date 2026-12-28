@@ -1302,7 +1302,7 @@ export interface WorkStartRequest {
   sourceMessageId: string
   assigneeAgentId: string
   title: string
-  context: string
+  context?: string
   inputIds?: string[]
   allowedTools?: string[]
 }

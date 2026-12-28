@@ -1,0 +1,688 @@
+<script module lang="ts">
+  const allowedTools = [
+    ['current_time', '現在時刻'],
+    ['create_artifact', '成果物の作成'],
+    ['read_artifact', '成果物の参照'],
+    ['list_artifacts', '成果物の一覧'],
+    ['web_search', 'Web 検索'],
+    ['web_fetch', 'Web ページの取得'],
+    ['skill_read', 'スキルの参照'],
+    ['list_skills', 'スキルの一覧'],
+    ['memory_search', 'メモリの検索'],
+    ['send_outbox', '確認の依頼'],
+  ] as const
+  export function toolLabel(tool: string): string {
+    return allowedTools.find(([name]) => name === tool)?.[1] ?? '操作'
+  }
+</script>
+
+<script lang="ts">
+  import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
+  import { page } from '$app/state'
+  import ArrowLeft from '@lucide/svelte/icons/arrow-left'
+  import ChevronDown from '@lucide/svelte/icons/chevron-down'
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left'
+  import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import CircleCheck from '@lucide/svelte/icons/circle-check'
+  import MessageSquare from '@lucide/svelte/icons/message-square'
+  import { formatFailureReason } from '#shared/api/failure.js'
+  import { useMount, watch } from '#shared/lib/effects/index.js'
+  import { Button } from '#shared/ui/button/index.js'
+  import * as Dialog from '#shared/ui/dialog/index.js'
+  import {
+    followUpWork,
+    pauseWork,
+    resumeWork,
+    retryWork,
+    startWork,
+    stopWork,
+    workProgress,
+  } from '../api/workspace.remote.js'
+  import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
+  import type {
+    AgentSummary,
+    WorkspaceMessageView,
+    WorkspaceWorkSummary,
+    WorkStatus,
+  } from '@kodama/agents/protocol'
+  import type { Snippet } from 'svelte'
+  import type { SvelteMap } from 'svelte/reactivity'
+
+  let {
+    workspaceId,
+    room,
+    agents,
+    works,
+    onworksrefresh,
+    actionRequests,
+    listReady,
+    layout,
+    ondetailback,
+    startRequest = $bindable(),
+  }: {
+    workspaceId: string
+    room: ReturnType<typeof createWorkspaceRoomState>
+    agents: readonly AgentSummary[]
+    works: readonly WorkspaceWorkSummary[]
+    onworksrefresh: () => void | Promise<void>
+    actionRequests: SvelteMap<string, string>
+    listReady: boolean
+    layout?: Snippet<[Snippet, boolean]>
+    ondetailback?: () => void
+    startRequest?: string | undefined
+  } = $props()
+  const statusLabels: Record<WorkStatus, string> = {
+    queued: '待機中',
+    running: '進行中',
+    waiting_input: '質問あり',
+    waiting_approval: '承認待ち',
+    paused: '一時停止',
+    completed: '完了',
+    failed: '失敗',
+    cancelled: '中止',
+  }
+  const selectedId = $derived(page.url.searchParams.get('work') ?? undefined)
+  const detailQuery = $derived(
+    selectedId === undefined ? undefined : workProgress({ workspaceId, workId: selectedId }),
+  )
+  const detail = $derived(detailQuery?.current)
+  const needsAction = $derived(
+    works.filter(
+      (work) =>
+        work.status === 'waiting_input' ||
+        work.status === 'waiting_approval' ||
+        work.status === 'failed',
+    ),
+  )
+  const active = $derived(
+    works.filter(
+      (work) => work.status === 'queued' || work.status === 'running' || work.status === 'paused',
+    ),
+  )
+  const finished = $derived(
+    works.filter((work) => work.status === 'completed' || work.status === 'cancelled'),
+  )
+  const operatorMessages = $derived(
+    room.messages.filter((message) => message.actor.kind === 'operator'),
+  )
+  const activeMembers = $derived(
+    (room.workspace?.members ?? []).filter((member) => {
+      const agent = agents.find((item) => item.agentId === member.agentId)
+      return agent?.kind === 'working' && agent.status === 'active'
+    }),
+  )
+  let busy = $state(false)
+  let error = $state<string | undefined>()
+  let session = 0
+  useMount(() => () => {
+    session += 1
+  })
+  let startOpen = $state(false)
+  let startSourceId = $state('')
+  let startMemberId = $state('')
+  const sourceMessage = $derived(
+    operatorMessages.find((message) => message.messageId === startSourceId),
+  )
+  const startTitle = $derived(defaultTitle(sourceMessage))
+  let startTools = $state<string[]>([])
+  let startFilterTools = $state(false)
+  let confirmStart = $state(false)
+  const startValid = $derived(
+    startTitle !== '' && activeMembers.some((member) => member.agentId === startMemberId),
+  )
+  const position = $derived(works.findIndex((work) => work.workId === selectedId))
+  const summary = $derived(
+    detail?.history.findLast((entry) => entry.role === 'assistant')?.text ?? detail?.context,
+  )
+  let selectedInstruction = $state<{ workId: string; messageId: string }>()
+  const instructions = $derived(
+    operatorMessages.filter((message) => message.messageId !== detail?.sourceMessageId),
+  )
+  const instruction = $derived(
+    selectedInstruction?.workId === detail?.workId
+      ? instructions.find((item) => item.messageId === selectedInstruction?.messageId)
+      : undefined,
+  )
+  function forward(mode: 'followUp' | 'steer'): void {
+    if (!detail || !instruction) return
+    const { workId } = detail
+    const { messageId, content } = instruction
+    void run(`${mode}:${workId}:${messageId}`, async (requestId) => {
+      await followUpWork({ workspaceId, workId, requestId, content, mode })
+      if (selectedInstruction?.workId === workId && selectedInstruction.messageId === messageId)
+        selectedInstruction = undefined
+    })
+  }
+  function selectSource(id: string): void {
+    startSourceId = id
+  }
+  function closeDetail(): void {
+    const target = detail?.sourceMessageId ?? detail?.reportMessageId
+    if (target !== undefined) openMessage(target)
+    else {
+      openWork(undefined)
+      ondetailback?.()
+    }
+  }
+  watch(
+    () => room.workEpoch,
+    (epoch) => {
+      if (epoch >= 0 && detailQuery !== undefined) {
+        void detailQuery.refresh().catch(() => undefined)
+      }
+    },
+  )
+  function openStartRequest(messageId: string): void {
+    session += 1
+    const message = operatorMessages.find((item) => item.messageId === messageId)
+    startSourceId = message?.messageId ?? ''
+    startMemberId = activeMembers[0]?.agentId ?? ''
+    startTools = []
+    startFilterTools = false
+    confirmStart = false
+    error = undefined
+    startOpen = true
+    startRequest = undefined
+  }
+  watch(
+    () => startRequest,
+    (messageId) => {
+      if (messageId === undefined) return
+      queueMicrotask(() => openStartRequest(messageId))
+    },
+  )
+  function requestId(key = 'default'): string {
+    const existing = actionRequests.get(key)
+    if (existing !== undefined) return existing
+    const next = crypto.randomUUID()
+    actionRequests.set(key, next)
+    return next
+  }
+  function openWork(workId: string | undefined): void {
+    selectedInstruction = undefined
+    error = undefined
+    void goto(
+      workId === undefined
+        ? resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId })
+        : resolve(`/(workspace)/workspaces/[workspaceId]?work=${encodeURIComponent(workId)}`, {
+            workspaceId,
+          }),
+      { reset: false },
+    )
+  }
+  function openMessage(messageId: string): void {
+    ondetailback?.()
+    void goto(
+      resolve(`/(workspace)/workspaces/[workspaceId]?message=${encodeURIComponent(messageId)}`, {
+        workspaceId,
+      }),
+      { reset: false },
+    )
+  }
+  async function run(key: string, action: (id: string) => Promise<unknown>): Promise<boolean> {
+    if (busy) return false
+    busy = true
+    error = undefined
+    try {
+      await action(requestId(key))
+      actionRequests.delete(key)
+    } catch (failure) {
+      if (key.startsWith('resume:') || key.startsWith('retry:'))
+        await detailQuery?.refresh().catch(() => undefined)
+      error = formatFailureReason(failure)
+      busy = false
+      return false
+    }
+    await Promise.allSettled([
+      Promise.resolve().then(() => onworksrefresh()),
+      ...(detailQuery === undefined ? [] : [detailQuery.refresh()]),
+    ])
+    busy = false
+    return true
+  }
+  function defaultTitle(message: WorkspaceMessageView | undefined): string {
+    if (message === undefined) return ''
+    return Array.from(message.content.replace(/\s+/g, ' ').trim()).slice(0, 60).join('')
+  }
+  async function submitStart(): Promise<void> {
+    const source = operatorMessages.find((message) => message.messageId === startSourceId)
+    if (source === undefined || !startValid) return
+    const submitted = session
+    const toolsKey = startFilterTools ? [...startTools].sort().join(',') : 'default'
+    const key = `start:${workspaceId}:${source.messageId}:${startMemberId}:${toolsKey}`
+    await run(key, async (id) => {
+      const created = await startWork({
+        requestId: id,
+        workspaceId,
+        sourceMessageId: source.messageId,
+        assigneeAgentId: startMemberId,
+        title: startTitle,
+
+        ...(startFilterTools ? { allowedTools: startTools } : {}),
+      })
+      if (!startOpen || session !== submitted) return
+      confirmStart = false
+      startOpen = false
+      openWork(created.workId)
+    })
+  }
+  function toggleTool(tool: string): void {
+    startTools = startTools.includes(tool)
+      ? startTools.filter((item) => item !== tool)
+      : [...startTools, tool]
+  }
+</script>
+
+{#snippet workRow(work: WorkspaceWorkSummary)}
+  <li>
+    <button
+      type="button"
+      class="flex w-full items-center gap-2 rounded-lg p-2 text-start hover:bg-muted"
+      onclick={() => openWork(work.workId)}
+    >
+      <span class="min-w-0 flex-1">
+        <span class="line-clamp-2 text-sm font-semibold wrap-anywhere">{work.title}</span>
+        <span class="text-xs text-muted-foreground">
+          {agents.find((agent) => agent.agentId === work.assigneeAgentId)?.displayName ?? '担当者'}
+          · {statusLabels[work.status]}
+        </span>
+        {#if work.reportState === 'rejected'}
+          <span class="block text-xs text-destructive">報告を投稿できませんでした</span>
+        {/if}
+      </span>
+      <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    </button>
+  </li>
+{/snippet}
+
+{#if layout}
+  {@render layout(content, startOpen)}
+{:else}
+  {@render content()}
+{/if}
+
+{#snippet content()}
+  <div class="flex min-w-0 shrink-0 flex-col gap-4 px-1">
+    {#if selectedId !== undefined}
+      <div class="flex items-center gap-1 border-b pb-2 text-muted-foreground">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="作業一覧へ戻る"
+          onclick={() => openWork(undefined)}
+        >
+          <ArrowLeft aria-hidden="true" />
+        </Button>
+        <span class="flex-1 text-xs">
+          {position < 0 ? '作業' : `${works.length}件中 ${position + 1}件目`}
+        </span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="前の作業"
+          disabled={position <= 0}
+          onclick={() => openWork(works[position - 1]?.workId)}
+        >
+          <ChevronLeft aria-hidden="true" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="次の作業"
+          disabled={position < 0 || position + 1 >= works.length}
+          onclick={() => openWork(works[position + 1]?.workId)}
+        >
+          <ChevronRight aria-hidden="true" />
+        </Button>
+        <Button variant="ghost" size="icon-sm" aria-label="会話へ戻る" onclick={closeDetail}>
+          <MessageSquare aria-hidden="true" />
+        </Button>
+      </div>
+      {#if detail === undefined && detailQuery?.error}
+        <p class="text-sm text-destructive" role="alert">
+          この作業は表示できません。会話へ戻って状態を確認してください。
+        </p>
+      {:else if detail === undefined}
+        <p class="text-sm text-muted-foreground">作業を読み込んでいます…</p>
+      {:else}
+        <section class="flex min-w-0 flex-col gap-3 px-1 wrap-anywhere">
+          <div class="flex flex-col gap-2">
+            <h2 class="text-lg/6 font-semibold tracking-tight">{detail.title}</h2>
+            {#if summary}<p class="line-clamp-4 text-sm/6 whitespace-pre-wrap">{summary}</p>{/if}
+            <p class="flex flex-wrap items-baseline gap-x-2 text-xs/5 text-muted-foreground">
+              <span class="font-semibold text-foreground">{statusLabels[detail.status]}</span>
+              <span>
+                {agents.find((agent) => agent.agentId === detail.assigneeAgentId)?.displayName ??
+                  '担当者'}
+              </span>
+              <span>
+                {new Date(detail.updatedAt).toLocaleString('ja-JP', {
+                  month: 'numeric',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+                更新
+              </span>
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-3 text-xs">
+            <button class="hover:underline" onclick={closeDetail}>元の依頼を見る</button>
+            {#if detail.reportMessageId}
+              <button
+                class="hover:underline"
+                onclick={() => openMessage(detail.reportMessageId ?? '')}
+              >
+                完了報告を見る
+              </button>
+            {/if}
+          </div>
+          {#if detail.error}
+            <p class="text-sm text-destructive">{formatFailureReason(detail.error)}</p>
+          {/if}
+          {#if detail.reportError}
+            <p class="text-xs text-destructive">{formatFailureReason(detail.reportError)}</p>
+          {/if}
+          <div class="flex flex-wrap gap-2">
+            {#if
+              detail.status === 'running' ||
+              detail.status === 'waiting_input' ||
+              detail.status === 'waiting_approval'
+            }
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onclick={() =>
+                  void run(`pause:${workspaceId}:${detail.workId}`, (requestId) =>
+                    pauseWork({ workspaceId, workId: detail.workId, requestId }),
+                  )
+                }
+              >
+                一時停止
+              </Button>
+            {/if}
+            {#if detail.status === 'paused'}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onclick={() =>
+                  void run(
+                    `resume:${workspaceId}:${detail.workId}:${detail.revision}`,
+                    (requestId) => resumeWork({ workspaceId, workId: detail.workId, requestId }),
+                  )
+                }
+              >
+                再開
+              </Button>
+            {/if}
+            {#if detail.status === 'failed' && detail.retryable !== false}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onclick={() =>
+                  void run(
+                    `retry:${workspaceId}:${detail.workId}:${detail.revision}`,
+                    (requestId) => retryWork({ workspaceId, workId: detail.workId, requestId }),
+                  )
+                }
+              >
+                再試行
+              </Button>
+            {/if}
+            {#if
+              detail.status !== 'completed' &&
+              detail.status !== 'cancelled' &&
+              detail.status !== 'failed'
+            }
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onclick={() =>
+                  void run(`stop:${workspaceId}:${detail.workId}`, (requestId) =>
+                    stopWork({ workspaceId, workId: detail.workId, requestId }),
+                  )
+                }
+              >
+                中止
+              </Button>
+            {/if}
+          </div>
+          {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+        </section>
+
+        {#key detail.workId}
+          <details open class="group min-w-0 px-1 text-sm">
+            <summary
+              class="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden"
+            >
+              <ChevronDown
+                class="size-4 -rotate-90 group-open:rotate-0"
+                aria-hidden="true"
+              />作業の流れ
+            </summary>
+            <ol class="mt-4 flex flex-col gap-4">
+              {#each detail.history as step, index (index)}
+                <li
+                  class="relative flex gap-3 not-last:before:absolute not-last:before:inset-s-2 not-last:before:top-5 not-last:before:-bottom-3 not-last:before:border-s"
+                >
+                  <CircleCheck
+                    class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <div class="min-w-0 flex-1 wrap-anywhere">
+                    <p class="text-sm/5">
+                      {step.role === 'assistant'
+                        ? '担当者からの報告'
+                        : index === 0
+                          ? '依頼を受け付けました'
+                          : '追加の指示を受け付けました'}
+                    </p>
+                    {#if
+                      step.text !== detail.title && (step.text !== summary || step.text.length > 60)
+                    }
+                      <p class="mt-1 text-sm/6 whitespace-pre-wrap text-muted-foreground">
+                        {step.text}
+                      </p>
+                    {/if}
+                  </div>
+                </li>
+              {/each}
+              <li class="flex items-center gap-3 text-sm">
+                <span class="mx-1 size-2 rounded-full bg-current"></span
+                >{detail.status === 'waiting_input'
+                  ? '会話で回答待ち'
+                  : detail.status === 'waiting_approval'
+                    ? '会話で承認待ち'
+                    : statusLabels[detail.status]}
+              </li>
+            </ol>
+          </details>
+        {/key}
+        {#if detail.status === 'running' || detail.status === 'waiting_input'}
+          <details class="min-w-0 border-t px-1 pt-3 text-sm">
+            <summary class="cursor-pointer">会話から追加で指示</summary>
+            <select
+              class="my-3 h-9 w-full rounded-md border bg-background px-2"
+              aria-label="追加する発言"
+              value={instruction?.messageId ?? ''}
+              onchange={(event) =>
+                (selectedInstruction = {
+                  workId: detail.workId,
+                  messageId: event.currentTarget.value,
+                })
+              }
+            >
+              <option value="">発言を選択</option>
+              {#each instructions as message (message.messageId)}
+                <option value={message.messageId}>
+                  {message.content.slice(0, 80)}
+                </option>
+              {/each}
+            </select>
+            <div class="flex flex-wrap gap-2">
+              <Button size="sm" disabled={busy || !instruction} onclick={() => forward('followUp')}>
+                追加で指示
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy || !instruction}
+                onclick={() => forward('steer')}
+              >
+                方針を変更
+              </Button>
+            </div>
+          </details>
+        {/if}
+      {/if}
+    {:else}
+      <section class="flex items-center justify-between gap-2">
+        <h2 class="text-xs font-normal text-muted-foreground">作業</h2>
+        <Button
+          size="sm"
+          variant="ghost"
+          class="h-7 rounded-full px-2 text-xs"
+          disabled={room.workspace?.status !== 'active'}
+          onclick={() => {
+            openStartRequest(operatorMessages.at(-1)?.messageId ?? '')
+          }}
+        >
+          作業を依頼
+        </Button>
+      </section>
+      {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+      {#if listReady && works.length === 0}
+        <p class="text-sm text-muted-foreground">
+          まだ作業はありません。自分の発言から作業を依頼できます。
+        </p>
+      {/if}
+      {#if needsAction.length > 0}
+        <section class="flex flex-col gap-2">
+          <h3 class="text-xs text-muted-foreground">対応が必要</h3>
+          <ul class="flex flex-col gap-2">
+            {#each needsAction as work (work.workId)}{@render workRow(work)}{/each}
+          </ul>
+        </section>
+      {/if}
+      {#if active.length > 0}
+        <section class="flex flex-col gap-2">
+          <h3 class="text-xs text-muted-foreground">進行中</h3>
+          <ul class="flex flex-col gap-2">
+            {#each active as work (work.workId)}{@render workRow(work)}{/each}
+          </ul>
+        </section>
+      {/if}
+      {#if finished.length > 0}
+        <section class="flex flex-col gap-2">
+          <h3 class="text-xs text-muted-foreground">終了</h3>
+          <ul class="flex flex-col gap-2">
+            {#each finished as work (work.workId)}{@render workRow(work)}{/each}
+          </ul>
+        </section>
+      {/if}
+    {/if}
+  </div>
+
+  <Dialog.Root bind:open={startOpen}>
+    <Dialog.Content>
+      <Dialog.Header><Dialog.Title>作業を依頼</Dialog.Title></Dialog.Header>
+      {#if !confirmStart}
+        <div class="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
+          <label class="flex flex-col gap-1 text-xs">
+            元の発言<select
+              class="h-9 rounded-md border bg-background px-2"
+              value={startSourceId}
+              onchange={(event) => selectSource(event.currentTarget.value)}
+            >
+              {#each operatorMessages as message (message.messageId)}
+                <option value={message.messageId}>{message.content.slice(0, 80)}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-xs">
+            担当メンバー<select
+              class="h-9 rounded-md border bg-background px-2"
+              bind:value={startMemberId}
+            >
+              {#each activeMembers as member (member.agentId)}
+                <option value={member.agentId}>{member.displayName}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="flex items-center gap-2 text-xs">
+            <input type="checkbox" bind:checked={startFilterTools} />
+            許可する操作を絞る（未チェックは既定の範囲）
+          </label>
+          {#if startFilterTools}
+            <fieldset>
+              <legend class="text-xs">許可する操作（すべて外すと操作なし）</legend>
+              {#each allowedTools as [tool, label] (tool)}
+                <label class="flex items-center gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={startTools.includes(tool)}
+                    onchange={() => toggleTool(tool)}
+                  />{label}
+                </label>
+              {/each}
+            </fieldset>
+          {/if}
+          {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+          <Button
+            disabled={!startValid}
+            onclick={() => {
+              confirmStart = true
+            }}
+          >
+            確認へ
+          </Button>
+        </div>
+      {:else}
+        <div class="flex flex-col gap-3 text-sm">
+          <p class="font-semibold">次の内容で依頼しますか？</p>
+          <p>
+            担当:
+            {
+              room.workspace?.members.find((member) => member.agentId === startMemberId)
+                ?.displayName
+            }
+          </p>
+          {#if sourceMessage?.content !== startTitle}
+            <p class="wrap-anywhere">作業名: {startTitle}</p>
+          {/if}
+          <p class="max-h-48 overflow-y-auto wrap-anywhere whitespace-pre-wrap">
+            元の依頼:
+            {sourceMessage?.content}
+          </p>
+          <p>
+            許可する操作:
+            {startFilterTools
+              ? startTools.length === 0
+                ? 'なし'
+                : startTools.map(toolLabel).join('、')
+              : '既定の範囲'}
+          </p>
+          {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+          <div class="flex gap-2">
+            <Button disabled={busy || !startValid} onclick={() => void submitStart()}>
+              依頼する
+            </Button><Button
+              variant="ghost"
+              disabled={busy}
+              onclick={() => {
+                confirmStart = false
+              }}
+            >
+              戻る
+            </Button>
+          </div>
+        </div>
+      {/if}
+    </Dialog.Content>
+  </Dialog.Root>
+{/snippet}
