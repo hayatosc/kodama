@@ -10,6 +10,7 @@ import type {
   ToolCall,
   ToolResultMessage,
 } from '@earendil-works/pi-ai'
+import * as v from 'valibot'
 import { retryAssistantCall } from '@earendil-works/pi-ai/utils/retry'
 import { managementDb } from '../../control-plane/db.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
@@ -176,7 +177,21 @@ function rememberToolDefinitions(settings: AgentSettings, request: WorkspaceRepl
         properties: {
           facts: {
             type: 'array',
-            items: { type: 'string', minLength: 1, maxLength: 2_000 },
+            items: {
+              type: 'object',
+              properties: {
+                asked: {
+                  type: 'string',
+                  minLength: 1,
+                  maxLength: 200,
+                  description:
+                    "The words of the owner's current message that ask to keep this, copied exactly.",
+                },
+                fact: { type: 'string', minLength: 1, maxLength: 2_000 },
+              },
+              required: ['asked', 'fact'],
+              additionalProperties: false,
+            },
             minItems: 1,
             maxItems: WORKSPACE_FACTS_PER_TURN,
             description:
@@ -437,11 +452,21 @@ function stringArgument(args: Record<string, unknown>, key: string): string {
   return value
 }
 
-function stringsArgument(args: Record<string, unknown>, key: string): string[] {
-  const values = args[key]
-  if (!Array.isArray(values) || !values.every((value) => typeof value === 'string'))
-    throw new TypeError(`${key} must be a list of strings`)
-  return values
+const FactRequests = v.array(v.object({ asked: v.string(), fact: v.string() }))
+
+function askedFacts(args: Record<string, unknown>, request: WorkspaceReplyRequest): string[] {
+  const parsed = v.safeParse(FactRequests, args.facts)
+  if (!parsed.success) throw new TypeError('facts must be a list of { asked, fact }')
+  const comparable = (text: string) => text.normalize('NFKC').replaceAll(/[^\p{L}\p{N}]+/gu, '')
+  const message = comparable(request.messages.find(({ trigger }) => trigger)?.content ?? '')
+  for (const { asked, fact } of parsed.output) {
+    const words = comparable(asked)
+    if (words === '' || !message.includes(words))
+      throw new Error(
+        `Not saved: the owner's current message does not ask to keep ${JSON.stringify(fact)}. Copy the asking words exactly, or leave the fact out. Never tell the owner that you will remember what was not saved.`,
+      )
+  }
+  return parsed.output.map(({ fact }) => fact)
 }
 
 function boundedToolResult(text: string): string {
@@ -478,7 +503,7 @@ async function executeShortReplyTool(
       if (rememberToolDefinitions(toolSettings(deps.storage) ?? settings, request).length === 0)
         throw new Error('tool_disabled')
     }
-    return deps.remember(stringsArgument(call.arguments, 'facts'), checkAllowed)
+    return deps.remember(askedFacts(call.arguments, request), checkAllowed)
   }
   if (SCHEDULE_OPERATIONS.has(call.name)) return scheduleTool(deps, settings, request, call, signal)
   if (call.name === 'memory_search') {

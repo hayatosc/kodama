@@ -867,7 +867,10 @@ describe('workspace short replies', () => {
         return textResponse('I will remember')
       }
       asked += 1
-      return toolCallResponse({ name: 'remember', arguments: { facts } })
+      return toolCallResponse({
+        name: 'remember',
+        arguments: { facts: facts.map((fact) => ({ asked: 'Remember', fact })) },
+      })
     })
     const workspace = await exports.default.createWorkspace({
       requestId: 'remember-create',
@@ -903,9 +906,17 @@ describe('workspace short replies', () => {
     expect(direct.snapshot.messages).toEqual([])
   })
 
-  it('saves at most five facts in one reply, however they are asked for', async () => {
+  it('saves only facts the current message asks for, at most five in one reply', async () => {
     const member = await newAgentId()
-    const calls = [[], ['a', 'b', 'c', 'd', 'e', 'f'], ['a', 'b', 'c'], ['d', 'e', 'f']]
+    const asked = 'Remember, all of this!'
+    const calls = [
+      [],
+      [{ asked: 'Keep this too', fact: 'unasked' }],
+      ...[
+        ['a', 'b', 'c'],
+        ['d', 'e', 'f'],
+      ].map((facts) => facts.map((fact) => ({ asked, fact }))),
+    ]
     let step = 0
     mockReplies(async () => {
       const facts = calls[step++]
