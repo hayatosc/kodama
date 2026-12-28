@@ -353,14 +353,17 @@
       aria-label={cardLabel(item)}
     >
       {#if item.state === 'proposed'}
-        <p class="font-semibold">
+        {const several = $derived(
+          item.newWorkspace === undefined && item.candidateWorkspaceIds.length > 1,
+        )}
+        <p id={`${id}-${item.handoffKey}`} class="font-semibold">
           {item.newWorkspace
             ? item.action === 'open'
               ? 'ワークスペースを作成しますか？'
               : 'ワークスペースを作成して投稿しますか？'
             : item.action === 'open'
-              ? 'このワークスペースを開きますか？'
-              : 'このワークスペースに投稿しますか？'}
+              ? `${several ? 'どの' : 'この'}ワークスペースを開きますか？`
+              : `${several ? 'どの' : 'この'}ワークスペースに投稿しますか？`}
         </p>
         {#if item.newWorkspace !== undefined}
           {#if editingKey === item.handoffKey}
@@ -394,38 +397,36 @@
               item.newWorkspace.instructions,
             )}
           {/if}
-        {:else if item.candidateWorkspaceIds.length > 1}
-          <Field.Set class="mt-2 gap-1">
-            <Field.Legend id={`${id}-${item.handoffKey}`}>続けるワークスペースを選択</Field.Legend>
-            <RadioGroup.Root
-              aria-labelledby={`${id}-${item.handoffKey}`}
-              bind:value={
-                () => choiceFor(item) ?? '',
-                (choice) =>
-                  (selectedChoices[item.handoffKey] = { revision: item.revision, id: choice })
-              }
-            >
-              {#each item.candidateWorkspaceIds as candidate (candidate)}
-                {const workspace = $derived(workspaceInfo(candidate))}
-                <ChoiceOption
-                  label={workspaceName(candidate)}
-                  detail={
-                    workspace &&
-                    [
-                      workspace.instructions,
-                      [memberNames(workspace.memberIds), activity(workspace)]
-                        .filter(Boolean)
-                        .join(' · '),
-                    ]
+        {:else if several}
+          <RadioGroup.Root
+            class="mt-2 gap-1"
+            aria-labelledby={`${id}-${item.handoffKey}`}
+            bind:value={
+              () => choiceFor(item) ?? '',
+              (choice) =>
+                (selectedChoices[item.handoffKey] = { revision: item.revision, id: choice })
+            }
+          >
+            {#each item.candidateWorkspaceIds as candidate (candidate)}
+              {const workspace = $derived(workspaceInfo(candidate))}
+              <ChoiceOption
+                label={workspaceName(candidate)}
+                detail={
+                  workspace &&
+                  [
+                    workspace.instructions,
+                    [memberNames(workspace.memberIds), activity(workspace)]
                       .filter(Boolean)
-                      .join('\n')
-                  }
-                >
-                  <RadioGroup.Item class="mt-0.5" value={candidate} />
-                </ChoiceOption>
-              {/each}
-            </RadioGroup.Root>
-          </Field.Set>
+                      .join(' · '),
+                  ]
+                    .filter(Boolean)
+                    .join('\n')
+                }
+              >
+                <RadioGroup.Item class="mt-0.5" value={candidate} />
+              </ChoiceOption>
+            {/each}
+          </RadioGroup.Root>
         {:else if item.candidateWorkspaceIds.length === 1}
           {const candidate = $derived(item.candidateWorkspaceIds[0] ?? '')}
           {const workspace = $derived(workspaceInfo(candidate))}

@@ -180,6 +180,11 @@
     destinationChanged = true
     await waitFor(() => expect(first).not.toBeChecked())
     await expect(canvas.getByRole('radio', { name: 'ワークスペース' })).toBeChecked()
+    await expect(
+      canvas.getByRole('radiogroup', {
+        name: /^どのワークスペース(を開きますか|に投稿しますか)？$/,
+      }),
+    ).toBeVisible()
   }}
 >
   <div class="p-4">
