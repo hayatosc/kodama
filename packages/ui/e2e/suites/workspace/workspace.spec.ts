@@ -1572,7 +1572,21 @@ test.describe.serial('Workspace acceptance', () => {
         await expect(phoneViewer).toBeVisible({ timeout: 60000 })
         await expect(phone.getByRole('dialog', { name: 'メンバーと詳細' })).toHaveCount(0)
       }
-      await openOnPhone()
+      const roomUrl = phone.url()
+      const download = '**/downloadWorkspaceFile'
+      await phone.route(download, (route) =>
+        route.fulfill({ json: { type: 'error', error: { status: 503, message: 'Unavailable' } } }),
+      )
+      try {
+        await openOnPhone()
+        await expect(phoneViewer.getByRole('alert')).toBeVisible()
+      } finally {
+        await phone.unroute(download)
+      }
+      await phoneViewer.getByRole('button', { name: '会話に戻る' }).click()
+      await expect(phone).toHaveURL(roomUrl)
+      await phone.goForward()
+      await expect(phoneViewer).toBeVisible()
       const phoneFrame = phoneViewer.locator('iframe[title="検索精度の比較.html"]')
       await expect(phoneFrame).toHaveAttribute('sandbox', '')
       await expect(phoneFrame).toHaveAttribute('srcdoc', /再現率/)
@@ -1595,16 +1609,25 @@ test.describe.serial('Workspace acceptance', () => {
       await phone.screenshot({ path: shot('file-request-phone.png') })
       await phone.keyboard.press('Escape')
       await expect(phoneRequest).toBeHidden()
+      await phoneViewer.getByRole('button', { name: 'このファイルについて依頼' }).click()
+      await phoneRequest.getByLabel('検索精度の比較.html').uncheck()
+      await phoneRequest.getByLabel('繰り返し依頼する').check()
+      await phoneRequest.getByRole('button', { name: '確認へ' }).click()
       await page.getByRole('button', { name: 'ファイルを閉じる' }).click()
       const deleteButton = page.getByRole('button', { name: '検索精度の比較.html を削除' })
       await expect(deleteButton).toBeVisible({ timeout: 30_000 })
       await deleteButton.click()
       await page.getByRole('button', { name: '削除する' }).click()
       await expect(page.getByText('検索精度の比較.html')).toHaveCount(0, { timeout: 30_000 })
-      await expect(phoneViewer.getByText(/ファイルは削除されたか利用できません/)).toBeVisible({
+      await expect(phone.getByText(/ファイルは削除されたか利用できません/)).toBeAttached({
         timeout: 30_000,
       })
-      await expect(phoneViewer.getByRole('region', { name: 'ファイルプレビュー' })).toHaveCount(0)
+      await expect(phone.locator('iframe[title="検索精度の比較.html"]')).toHaveCount(0)
+      await phoneRequest.getByRole('button', { name: '定期依頼を送る' }).click()
+      await expect(phoneViewer).toBeHidden()
+      const workDrawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
+      await expect(workDrawer.getByText(/次回:/).first()).toBeVisible({ timeout: 30_000 })
+      await phone.keyboard.press('Escape')
 
       await page.locator('input[type="file"]').setInputFiles({
         name: '確認メモ.txt',

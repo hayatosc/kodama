@@ -238,6 +238,18 @@ interface WorkspaceSubscriber {
   controller: ReadableStreamDefaultController<Uint8Array>
 }
 
+function pendingOccurrenceDue(db: LocalDb, row: ScheduleRow): number | undefined {
+  if (row.nextDue === undefined) return undefined
+  const occurrence = getScheduleOccurrenceByDue(db, row.scheduleId, row.nextDue)
+  if (
+    occurrence?.state === 'queued' ||
+    (occurrence?.state === 'started' && occurrence.requestId !== row.latestRequestId)
+  ) {
+    return row.nextDue
+  }
+  return undefined
+}
+
 function workspaceFileView(row: WorkspaceFileRecord): WorkspaceFileView {
   return {
     fileId: row.fileId,
@@ -1216,13 +1228,9 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         },
         now,
       )
-      const queued =
-        row.nextDue === undefined
-          ? undefined
-          : getScheduleOccurrenceByDue(db, scheduleId, row.nextDue)
       updateWorkSchedule(db, state.workspaceId, scheduleId, {
         state: 'paused',
-        nextDue: queued?.state === 'queued' ? row.nextDue : null,
+        nextDue: pendingOccurrenceDue(db, row) ?? null,
         updatedAt: now,
       })
     } else {
@@ -1247,12 +1255,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         },
         row.startAt - 1,
       )
-      const queued =
-        row.nextDue === undefined
-          ? undefined
-          : getScheduleOccurrenceByDue(db, scheduleId, row.nextDue)
-      const next =
-        queued?.state === 'queued' && row.nextDue !== undefined ? row.nextDue : nextAfter(spec, now)
+      const next = pendingOccurrenceDue(db, row) ?? nextAfter(spec, now)
       if (next === undefined) throw new TypeError('work_schedule_exhausted')
       const fresh = getWorkSchedule(db, state.workspaceId, scheduleId)
       if (fresh === undefined) throw new TypeError('work_schedule_unavailable')
@@ -1496,74 +1499,46 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           workId: work.workId,
           updatedAt: now,
         })
-        if (
-          after.state !== 'active' ||
-          after.nextDue !== dueAt ||
-          after.executions !== row.executions
-        ) {
-          const nextExecutions = after.executions + 1
-          const exhausted = nextExecutions >= after.maxExecutions && after.state !== 'cancelled'
-          updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
-            ...(exhausted ? { state: 'exhausted' as const, nextDue: null } : {}),
-            executions: nextExecutions,
-            latestWorkId: work.workId,
-            latestRequestId: requestId,
-            updatedAt: now,
-          })
-          this.#publishSchedule(state.workspaceId, row.scheduleId)
-          continue
+        const stillDue = (schedule: ScheduleRow) =>
+          schedule.state === 'active' &&
+          schedule.nextDue === dueAt &&
+          schedule.executions === row.executions
+        const eligible = stillDue(after) && (await this.#scheduleEligible(db, row))
+        const latest = getWorkSchedule(db, state.workspaceId, row.scheduleId)
+        if (latest === undefined || latest.latestRequestId === requestId) continue
+        const executions = latest.executions + 1
+        const updatedAt = Date.now()
+        let status = latest.state
+        let next = latest.nextDue
+        if (status !== 'cancelled' && executions >= latest.maxExecutions) {
+          status = 'exhausted'
+          next = undefined
+        } else if (stillDue(latest)) {
+          if (eligible) {
+            const spec = normalizeSchedule(
+              {
+                kind: 'interval',
+                every_seconds: row.everySeconds,
+                start_at: new Date(row.startAt).toISOString(),
+              },
+              row.startAt - 1,
+            )
+            next = nextAfter(spec, Math.max(updatedAt, dueAt))
+            if (next === undefined) status = 'exhausted'
+          } else {
+            status = 'suspended'
+            next = undefined
+          }
+        } else if (next === dueAt) {
+          next = undefined
         }
-        const eligible = await this.#scheduleEligible(db, row)
-        const latestState = getWorkSchedule(db, state.workspaceId, row.scheduleId)
-        if (latestState === undefined) continue
-        if (!eligible) {
-          updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
-            state: 'suspended',
-            nextDue: null,
-            executions: row.executions + 1,
-            latestWorkId: work.workId,
-            latestRequestId: requestId,
-            updatedAt: now,
-          })
-          this.#publishSchedule(state.workspaceId, row.scheduleId)
-          continue
-        }
-        if (
-          latestState.state !== 'active' ||
-          latestState.nextDue !== dueAt ||
-          latestState.executions !== row.executions
-        ) {
-          const nextExecutions = latestState.executions + 1
-          const exhausted =
-            nextExecutions >= latestState.maxExecutions && latestState.state !== 'cancelled'
-          updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
-            ...(exhausted ? { state: 'exhausted' as const, nextDue: null } : {}),
-            executions: nextExecutions,
-            latestWorkId: work.workId,
-            latestRequestId: requestId,
-            updatedAt: now,
-          })
-          this.#publishSchedule(state.workspaceId, row.scheduleId)
-          continue
-        }
-        const executions = row.executions + 1
-        const spec = normalizeSchedule(
-          {
-            kind: 'interval',
-            every_seconds: row.everySeconds,
-            start_at: new Date(row.startAt).toISOString(),
-          },
-          row.startAt - 1,
-        )
-        const next =
-          executions >= row.maxExecutions ? undefined : nextAfter(spec, Math.max(now, dueAt))
         updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
-          state: next === undefined ? 'exhausted' : 'active',
+          state: status,
           executions,
-          nextDue: next ?? null,
           latestWorkId: work.workId,
           latestRequestId: requestId,
-          updatedAt: now,
+          updatedAt,
+          nextDue: next ?? null,
         })
         this.#publishSchedule(state.workspaceId, row.scheduleId)
       } catch (error) {
