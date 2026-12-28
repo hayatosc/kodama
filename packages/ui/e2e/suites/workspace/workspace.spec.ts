@@ -490,7 +490,10 @@ test.describe.serial('Workspace acceptance', () => {
       await sendMessage(page, '停止テストです。', 'research')
       await expect(page.getByText('research が返信中…')).toBeVisible({ timeout: 60_000 })
       await page.getByRole('button', { name: 'research の返信を停止' }).click()
-      await expect(page.getByText('research の返信を停止しました。')).toBeVisible({
+      const stopped = page
+        .getByRole('listitem')
+        .filter({ has: page.getByText('停止テストです。', { exact: true }) })
+      await expect(stopped.getByText('research の返信を停止しました。')).toBeVisible({
         timeout: 60_000,
       })
       await fakeControl({ hold: false })
