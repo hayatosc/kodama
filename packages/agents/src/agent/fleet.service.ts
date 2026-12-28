@@ -255,18 +255,35 @@ function buildUpdatedSettings(
   return { next, changedFields }
 }
 
-function onlyRenames(
+// A pasted document may hold quoted sentences too; the operator's own request is short.
+const QUOTED_REQUEST_CHARACTERS = 500
+
+interface UndoableChange {
+  stated: readonly string[]
+  within?: number
+}
+
+function undoableUpdate(
   input: UpdateAgentConfigInput,
-): input is UpdateAgentConfigInput & { displayName: string } {
-  return (
-    input.displayName !== undefined &&
-    input.labels === undefined &&
-    input.systemPrompt === undefined &&
-    input.description === undefined &&
-    input.tools === undefined &&
-    input.toolPolicy === undefined &&
-    input.choices === undefined
-  )
+  name: string,
+  prompt: string,
+): UndoableChange | undefined {
+  const { displayName, systemPrompt } = input
+  const others = [input.description, input.labels, input.tools, input.toolPolicy, input.choices]
+  if (others.some((value) => value !== undefined)) return undefined
+  if (displayName !== undefined)
+    return systemPrompt === undefined ? { stated: [name, displayName] } : undefined
+  const kept = prompt.trimEnd()
+  if (!systemPrompt?.startsWith(kept)) return undefined
+  const added = systemPrompt.slice(kept.length)
+  if (kept && !added.startsWith('\n')) return undefined
+  const lines = added.split('\n').flatMap((line) => line.replace(/^\s*[-・]\s*/u, '').trim() || [])
+  return lines.length > 0
+    ? {
+        stated: [name, ...lines.map((line) => `「${line.replace(/。$/u, '')}」`)],
+        within: QUOTED_REQUEST_CHARACTERS,
+      }
+    : undefined
 }
 
 function onlyPausesOrResumes(input: v.InferOutput<typeof ManageScheduleToolSchema>): boolean {
@@ -326,7 +343,7 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     expectedVersion: current.version,
     reason: input.reason,
     choices: input.choices,
-    undoable: onlyRenames(input) ? { stated: [row.displayName, input.displayName] } : undefined,
+    undoable: undoableUpdate(input, row.displayName, current.settings.systemPrompt),
     binding,
     detail: singleLine(
       `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,
@@ -492,7 +509,7 @@ export async function checkFleetMutation(
   binding: string
   committed: boolean
   elevation?: boolean
-  undoable?: { stated: readonly string[] }
+  undoable?: UndoableChange
   targetId?: string
 }> {
   if (toolName === 'update_agent_config') {

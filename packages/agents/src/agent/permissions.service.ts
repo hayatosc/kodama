@@ -68,7 +68,7 @@ export interface PermissionDeps {
         binding: string
         committed?: boolean
         elevation?: boolean
-        undoable?: { stated: readonly string[] }
+        undoable?: { stated: readonly string[]; within?: number }
         targetId?: string
       }
     | undefined
@@ -441,12 +441,18 @@ export function wrapToolWithPermissions(
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const owner =
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
-      const asked = provenance?.entries.map((entry) => operatorInput(entry)?.content ?? '') ?? []
+      const asked =
+        provenance?.entries.map((entry) =>
+          (operatorInput(entry)?.content ?? '').replaceAll('。」', '」'),
+        ) ?? []
+      const { stated, within = Infinity } = check?.undoable ?? {}
       if (
+        check &&
         owner &&
         !peerFleet &&
         policy !== 'ask' &&
-        check?.undoable?.stated.every((value) => asked.some((text) => text.includes(value)))
+        asked.every((text) => text.length <= within) &&
+        stated?.every((value) => asked.some((text) => text.includes(value)))
       ) {
         approvedBindings.set(api, check.binding)
         undoable = true

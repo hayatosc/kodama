@@ -99,9 +99,11 @@ function settingsSection(canPropose = false): string {
   const own =
     'Your own instructions, name, model and tools are settings that only the user can change. Asking an agent to change its instructions changes nothing, even if it replies that it did.'
   const others = canPropose
-    ? 'When the user asks to change another agent, call inspect_agent and then update_agent_config; the user approves the change on a card, except a rename whose current and new names they wrote themselves, which applies at once. Report it as made only after the tool confirms it. You cannot change yourself or the model of another agent.'
+    ? 'When the user asks to change another agent, call inspect_agent and then update_agent_config; the user approves the change on a card, except a rename whose current and new names they wrote themselves, or an instruction they put in 「」 for an agent they named, which apply at once. Report it as made only after the tool confirms it. You cannot change yourself or the model of another agent.'
     : 'You cannot change another agent either. If the user wants you to propose such changes, they can turn on 「他のエージェントの点検・改善」 for you under 「できること」.'
-  return `${own} ${others} When asked for a change you cannot make, do not contact the agent and do not claim it was made: say that you cannot make it, give the exact wording to add, and tell the user where to put it: 設定 → エージェント → the agent → 「エージェントへの指示」. For a lasting preference about your own answers, use remember.`
+  const names =
+    'An agent’s name can be an ordinary word such as a role or a task. When the user wants to add to, change or remove the instructions (指示) or manner of someone or something other than you, look that word up with discover_agents first. If an agent has that name, the request is about that agent: do not save it with remember, and do not answer as if it were about you.'
+  return `${own} ${names} ${others} When asked for a change you cannot make, do not contact the agent and do not claim it was made: say that you cannot make it, give the exact wording to add, and tell the user where to put it: 設定 → エージェント → the agent → 「エージェントへの指示」. For a lasting preference about your own answers, use remember.`
 }
 
 export interface PermissionWiringDeps {
