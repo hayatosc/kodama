@@ -156,6 +156,7 @@ export interface AgentHarnessDeps {
   contactTool: ContactAgent
   permissions: PermissionDeps
   workTools?: ReadonlySet<string>
+  outboxQuestionOnly?: boolean
   onToolBlocked?: (toolName: string, reason: string) => void | Promise<void>
 }
 
@@ -519,6 +520,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       return JSON.stringify(result)
     },
     deps.workTools,
+    deps.outboxQuestionOnly === true,
   )
 }
 

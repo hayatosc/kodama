@@ -475,7 +475,11 @@ export class Agent extends DurableObject<AgentEnv> {
 
   protected async beforeModelCall(_context: Context): Promise<void> {}
 
-  protected async beforeToolCall(_toolName: string): Promise<void> {}
+  protected async beforeToolCall(_toolName: string, _args?: unknown): Promise<void> {}
+
+  protected outboxQuestionOnly(): boolean {
+    return false
+  }
 
   #permissions(): PermissionDeps {
     const deps = createPermissionDeps({
@@ -490,8 +494,8 @@ export class Agent extends DurableObject<AgentEnv> {
     })
     return {
       ...deps,
-      beforeTool: (toolName) => this.beforeToolCall(toolName),
-      beforeConsume: (toolName) => this.beforeToolCall(toolName),
+      beforeTool: (toolName, args) => this.beforeToolCall(toolName, args),
+      beforeConsume: (toolName, args) => this.beforeToolCall(toolName, args),
     }
   }
 
@@ -532,6 +536,7 @@ export class Agent extends DurableObject<AgentEnv> {
       assertToolAllowed: () => this.#assertToolAllowed(),
       artifactWake: (at) => this.#artifactWake(at),
       contactTool: this.#contacts.handleToolCall,
+      outboxQuestionOnly: this.outboxQuestionOnly(),
       permissions: this.#permissions(),
       ...(this.workToolAllowlist() === undefined ? {} : { workTools: this.workToolAllowlist() }),
       onToolBlocked: (toolName, reason) => this.onToolBlocked(toolName, reason),
@@ -576,7 +581,7 @@ export class Agent extends DurableObject<AgentEnv> {
     await this.#contacts.rearm()
   }
 
-  protected async onIdle(): Promise<void> {
+  protected async onIdle(_harness?: Harness): Promise<void> {
     await scheduleExtraction(
       this.ctx.storage,
       devExtractIdleDelayMs(this.env) ?? EXTRACT_IDLE_DELAY_MS,
@@ -843,7 +848,7 @@ export class Agent extends DurableObject<AgentEnv> {
         watching: this.#watching,
         onIdle: async () => {
           await applyPending(this.#applyDeps(harness))
-          await this.onIdle()
+          await this.onIdle(harness)
         },
         refreshAgain: () => this.#refreshRecovery(harness),
       })
@@ -1060,6 +1065,24 @@ export class Agent extends DurableObject<AgentEnv> {
     return { submissionId: submission.id, sessionReset }
   }
 
+  protected submitWorkMessage(
+    requestId: string,
+    content: string,
+    mode: 'followUp' | 'steer',
+    data: Record<string, unknown> = {},
+  ): Promise<Submission> {
+    return this.admit(
+      {
+        type: 'input',
+        requestId,
+        content,
+        whenBusy: mode,
+        entry: { kind: 'kodama.operator-message', data: { requestId, ...data } },
+      },
+      'user',
+    )
+  }
+
   protected submitWorkInput(
     requestId: string,
     content: string,
@@ -1272,6 +1295,7 @@ export class Agent extends DurableObject<AgentEnv> {
             whenBusy: 'followUp',
             content: resumeContent,
             ...(existing.inputEntries && { inputs: existing.inputEntries }),
+            ...(isWorkObjectName(this.ctx.id.name ?? '') ? { workThread: true } : {}),
             label: row.toolName,
           },
           now,
@@ -1380,9 +1404,11 @@ export class Agent extends DurableObject<AgentEnv> {
     return { status: row.status, updatedAt: row.updatedAt }
   }
 
-  async cancel(): Promise<void> {
+  async cancel(shouldAbort: () => boolean = () => true): Promise<void> {
     const harness = await this.#harness
+    if (!shouldAbort()) return
     const conversation = await harness.root(context)
+    if (!shouldAbort()) return
     await conversation.abort(context)
     await this.#refreshRecovery(harness)
   }
@@ -1710,21 +1736,28 @@ export class Agent extends DurableObject<AgentEnv> {
     return snapshotOf(await this.#harness)
   }
 
-  async submission(requestId: string): Promise<SubmissionStatus | undefined> {
-    parseRequestId(requestId)
-    const harness = await this.#harness
-    const direct = await submissionOf(harness, requestId)
+  protected async internalSubmission(
+    requestId: string,
+    harness?: Harness,
+  ): Promise<SubmissionStatus | undefined> {
+    const currentHarness = harness ?? (await this.#harness)
+    const direct = await submissionOf(currentHarness, requestId)
     if (direct) return direct
     const alias = inboxReceiptKey(inboxEventByRequest(await this.#local, requestId))
     if (alias) {
-      const aliased = await submissionOf(harness, alias)
+      const aliased = await submissionOf(currentHarness, alias)
       if (aliased) return { ...aliased, requestId }
     }
     if (requestId.startsWith('peer-')) {
-      const tracked = await submissionOf(harness, trackedKey(requestId))
+      const tracked = await submissionOf(currentHarness, trackedKey(requestId))
       if (tracked) return { ...tracked, requestId }
     }
     return undefined
+  }
+
+  async submission(requestId: string): Promise<SubmissionStatus | undefined> {
+    parseRequestId(requestId)
+    return this.internalSubmission(requestId)
   }
 
   readEntries(request: {

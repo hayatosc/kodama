@@ -140,6 +140,70 @@ export async function listWorksForUsageWrap(db: ManagementDb, cursor: string, li
   return queries.listWorksForUsageWrap.run(db, { cursor, limit })
 }
 
+export async function updateWorkStatusGuarded(
+  db: ManagementDb,
+  workId: string,
+  expectedRevision: number,
+  status: WorkStatus,
+  now: number,
+  submissionId?: number,
+  error?: string,
+): Promise<boolean> {
+  const result = await prepareQuery(db, queries.updateWorkStatusGuarded, {
+    workId,
+    status,
+    submissionId: submissionId ?? null,
+    error: error ?? null,
+    expectedRevision,
+    updatedAt: now,
+  }).run()
+  return result.meta.changes === 1
+}
+
+export async function listWorkLinksByWorkspace(db: ManagementDb, workspaceId: string) {
+  return queries.listWorkLinksByWorkspace.run(db, { workspaceId })
+}
+
+export interface WorkOperationRow {
+  workId: string
+  requestId: string
+  action: string
+  payloadHash: string
+  resultJson: string
+}
+
+export async function getWorkOperation(
+  db: ManagementDb,
+  workId: string,
+  requestId: string,
+): Promise<WorkOperationRow | undefined> {
+  const row = await queries.getWorkOperation.run(db, { workId, requestId })
+  return row ?? undefined
+}
+
+export async function reserveWorkOperation(
+  db: ManagementDb,
+  operation: WorkOperationRow,
+): Promise<boolean> {
+  const result = await prepareQuery(db, queries.reserveWorkOperation, {
+    workId: operation.workId,
+    requestId: operation.requestId,
+    action: operation.action,
+    payloadHash: operation.payloadHash,
+    createdAt: Date.now(),
+  }).run()
+  return result.meta.changes === 1
+}
+
+export async function finishWorkOperation(
+  db: ManagementDb,
+  workId: string,
+  requestId: string,
+  resultJson: string,
+): Promise<void> {
+  await queries.finishWorkOperation.run(db, { workId, requestId, resultJson })
+}
+
 export async function listWorkIdsByAssigneePage(
   db: ManagementDb,
   assigneeAgentId: string,
@@ -156,6 +220,10 @@ export async function listWorkIdsByAssigneePage(
 
 export async function deleteWork(db: ManagementDb, workId: string): Promise<void> {
   await queries.deleteWork.run(db, { workId })
+}
+
+export async function listPendingWorkOperations(db: ManagementDb, workId: string) {
+  return queries.listPendingWorkOperations.run(db, { workId })
 }
 
 export async function saveWorkSubmission(

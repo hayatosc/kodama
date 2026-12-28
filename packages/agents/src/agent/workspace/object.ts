@@ -9,6 +9,7 @@ import {
   findWorkspaceById,
   projectWorkspaceDirectory,
 } from '../../control-plane/workspace.repository.ts'
+import { listWorkLinksByWorkspace } from '../../control-plane/work.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
 import {
   currentSettingsByAgentIds,
@@ -75,6 +76,8 @@ import {
   setWorkspaceExtractionEnqueued,
   workspaceExtractionState,
   workspaceEvidenceMeta as readWorkspaceEvidenceMeta,
+  upsertWorkspaceWorkLink,
+  listWorkspaceWorkLinks,
   readWorkspaceEvidenceQuote,
 } from '../local-db/workspace.repository.ts'
 import {
@@ -99,6 +102,7 @@ import type {
   WorkspaceExtractionPage,
   WorkspaceEvidenceSource,
   WorkspaceWorkSource,
+  WorkspaceWorkLink,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -108,6 +112,7 @@ import type {
 
 const PROJECTION_RETRY_MS = 5_000
 const ROUTE_RETRY_MS = 5_000
+const WORK_LINKS_BACKFILLED_KEY = 'workspace:workLinksBackfilled'
 
 const GREETING =
   /^(?:こんにちは|こんばんは|おはよう|おはようございます|hello|hi|hey|よろしく|よろしくお願いします)(?:\s+(?:all|everyone|team))?[!！。.\s]*$/iu
@@ -1409,6 +1414,37 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#project(state)
     await this.ctx.storage.setAlarm(Date.now())
     return created
+  }
+
+  async workspaceLinkWork(link: WorkspaceWorkLink): Promise<void> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined || link.workspaceId !== state.workspaceId) {
+      throw new Error('workspace_work_link_mismatch')
+    }
+    upsertWorkspaceWorkLink(db, link)
+  }
+
+  // Work created before the link table existed is only in D1, so copy it once per room.
+  async #backfillWorkLinks(db: LocalDb, workspaceId: string): Promise<void> {
+    if (this.ctx.storage.kv.get<boolean>(WORK_LINKS_BACKFILLED_KEY) === true) return
+    const works = await listWorkLinksByWorkspace(managementDb(this.env.MANAGEMENT_DB), workspaceId)
+    for (const work of works) upsertWorkspaceWorkLink(db, work)
+    this.ctx.storage.kv.put(WORK_LINKS_BACKFILLED_KEY, true)
+  }
+
+  async workspaceWorks(): Promise<WorkspaceWorkLink[]> {
+    const db = await this.#local
+    const room = workspaceState(db)
+    if (room === undefined || room.status !== 'active') return []
+    await this.#backfillWorkLinks(db, room.workspaceId)
+    const state = workspaceState(db)
+    if (state === undefined || state.status !== 'active') return []
+    return listWorkspaceWorkLinks(db, state.workspaceId).filter(
+      (link) =>
+        state.memberIds.includes(link.assigneeAgentId) &&
+        (state.memberGenerations[link.assigneeAgentId] ?? 1) === link.memberGeneration,
+    )
   }
 
   async workspaceWorkSource(request: {

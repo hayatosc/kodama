@@ -114,7 +114,7 @@ describe('local Durable Object SQLite migrations', () => {
           .exec<{ name: string }>(
             `SELECT name FROM sqlite_schema
              WHERE type = 'table'
-               AND name LIKE 'kodama_%'
+               AND (name LIKE 'kodama_%' OR name = 'workspace_work_links')
              ORDER BY name`,
           )
           .toArray()

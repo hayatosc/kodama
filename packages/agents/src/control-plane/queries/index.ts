@@ -27,9 +27,16 @@ import updateWorkStatus from './update_work_status.sql'
 import updateWorkSubmission from './update_work_submission.sql'
 import getWorkByRequest from './get_work_by_request.sql'
 import getWork from './get_work.sql'
+import getWorkOperation from './get_work_operation.sql'
+import listPendingWorkOperations from './list_pending_work_operations.sql'
 import insertWork from './insert_work.sql'
+import finishWorkOperation from './finish_work_operation.sql'
+import reserveWorkOperation from './reserve_work_operation.sql'
+
+import updateWorkStatusGuarded from './update_work_status_guarded.sql'
 import deleteWork from './delete_work.sql'
 import listWorkIdsByAssigneePage from './list_work_ids_by_assignee_page.sql'
+import listWorkLinksByWorkspace from './list_work_links_by_workspace.sql'
 import insertHandoffClaim from './insert_handoff_claim.sql'
 import listOtherActiveWorkspaceNames from './list_other_active_workspace_names.sql'
 import insertWorkspace from './insert_workspace.sql'
@@ -134,8 +141,14 @@ export const queries = {
   getWorkByRequest,
   getWork,
   insertWork,
+  finishWorkOperation,
+  reserveWorkOperation,
+  getWorkOperation,
+  listPendingWorkOperations,
+  updateWorkStatusGuarded,
   deleteWork,
   listWorkIdsByAssigneePage,
+  listWorkLinksByWorkspace,
   insertHandoffClaim,
   listOtherActiveWorkspaceNames,
   insertWorkspace,
