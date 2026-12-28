@@ -88,9 +88,7 @@
   const unnamedFiles = $derived(
     unlistedFiles.filter(({ query }) => query.current === undefined && !fileGone(query.error)),
   )
-  const filesLoading = $derived(
-    unlistedFiles.some(({ query }) => query.error === undefined && query.current === undefined),
-  )
+  const filesLoading = $derived(unnamedFiles.length > 0)
   function refreshUnlistedFiles(): void {
     for (const { query } of unlistedFiles) void query.refresh().catch(() => undefined)
   }
@@ -363,7 +361,7 @@
   }
   async function submitStart(): Promise<void> {
     const source = operatorMessages.find((message) => message.messageId === startSourceId)
-    if (source === undefined || !startValid) return
+    if (source === undefined || !startValid || filesLoading) return
     const toolsKey = startFilterTools ? [...startTools].sort().join(',') : 'default'
     if (startFiles.length > 50) {
       error = '添付できるファイルは50件までです。選択済みのファイルを外してください。'
@@ -679,6 +677,8 @@
                 回答する
               </Button>
             {:else}
+              {const approvalNote = $derived((approvalNotes[call.approvalId] ?? '').trim())}
+              {const noteTooLong = $derived(approvalNote.length > 1_000)}
               <Input
                 bind:value={
                   () => approvalNotes[call.approvalId] ?? '',
@@ -688,14 +688,25 @@
                 }
                 placeholder="補足（任意）"
                 aria-label="承認の補足"
+                aria-invalid={noteTooLong}
+                aria-describedby={noteTooLong ? `note-error-${call.approvalId}` : undefined}
               />
+              {#if noteTooLong}
+                <p
+                  id={`note-error-${call.approvalId}`}
+                  class="text-sm text-destructive"
+                  role="alert"
+                >
+                  補足は1,000文字以内で入力してください。
+                </p>
+              {/if}
               <div class="flex gap-2">
                 <Button
                   size="sm"
-                  disabled={busy}
+                  disabled={busy || noteTooLong}
                   onclick={() =>
                     void run(
-                      `approve:${workspaceId}:${detail.workId}:${call.approvalId}:${(approvalNotes[call.approvalId] ?? '').trim()}`,
+                      `approve:${workspaceId}:${detail.workId}:${call.approvalId}:${approvalNote}`,
                       (requestId) =>
                         resolveWorkApproval({
                           workspaceId,
@@ -703,9 +714,7 @@
                           requestId,
                           approvalId: call.approvalId,
                           decision: 'approve',
-                          ...((approvalNotes[call.approvalId] ?? '').trim()
-                            ? { note: (approvalNotes[call.approvalId] ?? '').trim() }
-                            : {}),
+                          ...(approvalNote ? { note: approvalNote } : {}),
                         }),
                     )
                   }
@@ -715,10 +724,10 @@
                 <Button
                   size="sm"
                   variant="ghost"
-                  disabled={busy}
+                  disabled={busy || noteTooLong}
                   onclick={() =>
                     void run(
-                      `deny:${workspaceId}:${detail.workId}:${call.approvalId}:${(approvalNotes[call.approvalId] ?? '').trim()}`,
+                      `deny:${workspaceId}:${detail.workId}:${call.approvalId}:${approvalNote}`,
                       (requestId) =>
                         resolveWorkApproval({
                           workspaceId,
@@ -726,9 +735,7 @@
                           requestId,
                           approvalId: call.approvalId,
                           decision: 'deny',
-                          ...((approvalNotes[call.approvalId] ?? '').trim()
-                            ? { note: (approvalNotes[call.approvalId] ?? '').trim() }
-                            : {}),
+                          ...(approvalNote ? { note: approvalNote } : {}),
                         }),
                     )
                   }
@@ -1194,6 +1201,11 @@
                 : 'ファイル名を取得できませんでした'}（外す）
             </label>
           {/each}
+          {#if unnamedFiles.some(({ query }) => query.error !== undefined)}
+            <Button size="sm" variant="ghost" onclick={refreshUnlistedFiles}>
+              ファイル名を再取得
+            </Button>
+          {/if}
           {#each startFiles.filter(fileUnavailable) as id, index (id)}
             <label class="flex items-center gap-2 text-xs text-muted-foreground">
               <input
@@ -1251,7 +1263,9 @@
             ? 'なし'
             : startFiles
                 .map(
-                  (id) => availableFiles.find((file) => file.fileId === id)?.filename ?? 'ファイル',
+                  (id) =>
+                    availableFiles.find((file) => file.fileId === id)?.filename ??
+                    'ファイル名未確認',
                 )
                 .join('、')}
         </p>
