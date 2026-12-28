@@ -1088,6 +1088,7 @@
         </p>
         <Button
           variant="ghost"
+          disabled={busy}
           onclick={() => {
             startScheduledAt = undefined
             confirmStart = false
