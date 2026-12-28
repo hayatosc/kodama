@@ -236,17 +236,14 @@
       queueMicrotask(() => openStartRequest(messageId))
     },
   )
-  watch(
-    () => startOpen,
-    (open) => {
-      if (open) return
-      queueMicrotask(() => {
-        confirmStart = false
-        startFiles = []
-        error = undefined
-      })
-    },
-  )
+  function setStartOpen(open: boolean): void {
+    if (startOpen && !open) {
+      confirmStart = false
+      startFiles = []
+      error = undefined
+    }
+    startOpen = open
+  }
   function requestId(key = 'default'): string {
     const existing = actionRequests.get(key)
     if (existing !== undefined) return existing
@@ -851,7 +848,7 @@
   {/if}
 </div>
 
-<Dialog.Root bind:open={startOpen}>
+<Dialog.Root bind:open={() => startOpen, setStartOpen}>
   <Dialog.Content>
     <Dialog.Header><Dialog.Title>作業を依頼</Dialog.Title></Dialog.Header>
     {#if !confirmStart}

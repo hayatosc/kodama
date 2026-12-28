@@ -1508,6 +1508,12 @@ test.describe.serial('Workspace acceptance', () => {
           .getByText('検索精度の比較', { exact: true }),
       ).toBeVisible({ timeout: 30_000 })
       await phone.screenshot({ path: shot('file-preview-phone.png') })
+      await phoneDrawer.getByRole('button', { name: 'このファイルについて依頼' }).click()
+      const phoneRequest = phone.getByRole('dialog', { name: '作業を依頼' })
+      await expect(phoneRequest.getByLabel('検索精度の比較.html')).toBeChecked()
+      await phone.screenshot({ path: shot('file-request-phone.png') })
+      await phone.keyboard.press('Escape')
+      await expect(phoneRequest).toBeHidden()
       await page.getByRole('button', { name: 'ファイルを閉じる' }).click()
       const deleteButton = page.getByRole('button', { name: '検索精度の比較.html を削除' })
       await expect(deleteButton).toBeVisible({ timeout: 30_000 })
