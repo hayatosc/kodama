@@ -142,8 +142,8 @@ export async function workspaceWorkSummaries(
       sourceMessageId: work.sourceMessageId,
       ...(work.reportState === undefined ? {} : { reportState: work.reportState }),
       ...(work.reportMessageId === undefined ? {} : { reportMessageId: work.reportMessageId }),
-      revision: link.revision,
-      updatedAt: link.updatedAt,
+      revision: work.revision,
+      updatedAt: work.updatedAt,
       link: `/workspaces/${workspaceId}?work=${work.workId}`,
     })
   }
