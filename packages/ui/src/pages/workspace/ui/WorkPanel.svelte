@@ -328,11 +328,16 @@
   async function run(key: string, action: (id: string) => Promise<unknown>): Promise<boolean> {
     if (busy) return false
     busy = true
+    const activeSession = session
     error = undefined
     try {
       await action(requestId(key))
       actionRequests.delete(key)
     } catch (failure) {
+      if (key.startsWith('start:') && (!startOpen || activeSession !== session)) {
+        busy = false
+        return false
+      }
       if (key.startsWith('resume:') || key.startsWith('retry:'))
         await detailQuery?.refresh().catch(() => undefined)
       const reason = reasonOf(failure)
