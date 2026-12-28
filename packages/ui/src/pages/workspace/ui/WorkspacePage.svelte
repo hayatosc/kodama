@@ -86,6 +86,7 @@
   } from '../model/workspace-list.js'
   import HandoffCards from './HandoffCards.svelte'
   import Transcript from './Transcript.svelte'
+  import WaitingRooms from './WaitingRooms.svelte'
   import Workspace from './Workspace.svelte'
   import WorkspaceCreateDialog from './WorkspaceCreateDialog.svelte'
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
@@ -152,7 +153,6 @@
   let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
   let pinnedWorkspaces = $state<Record<string, boolean>>({})
   let createWorkspaceOpen = $state(false)
-  let waitingOpen = $state(false)
   let pinsLoaded = false
   function loadWorkspacePins(): void {
     if (pinsLoaded) return
@@ -193,10 +193,6 @@
     mergeWorkspaceLists(registry.current?.workspaces ?? [], workspaceOverrides, memberProfiles),
   )
   const waitingRooms = $derived(waitingWorkspacesFromSummaries(liveWorkspaces))
-  const waitingWorking = $derived(waitingRooms.filter((workspace) => workspace.working).length)
-  const waitingUnread = $derived(
-    waitingRooms.reduce((total, workspace) => total + workspace.unreadCount, 0),
-  )
 
   function upsertWorkspace(summary: WorkspaceSummary): void {
     workspaceOverrides = upsertWorkspaceOverride(
@@ -1219,51 +1215,8 @@
     ontoggleworkspacepin={toggleWorkspacePin}
   >
     {#if currentAgentId}
-      {#if currentAgentId === mainAgentId && (waitingOpen || waitingRooms.length > 0)}
-        <div class="mb-2 flex justify-end">
-          <Button
-            size="sm"
-            variant="ghost"
-            onclick={() => {
-              waitingOpen = !waitingOpen
-            }}
-          >
-            待ち一覧（返信中 {waitingWorking}・未読 {waitingUnread}）
-          </Button>
-        </div>
-        {#if waitingOpen}
-          <section
-            class="mb-3 max-h-56 overflow-y-auto rounded-2xl border bg-card p-3 text-sm"
-            aria-label="待ち一覧"
-          >
-            {#if waitingRooms.length}
-              <ul class="flex flex-col gap-2">
-                {#each waitingRooms as workspace (workspace.workspaceId)}
-                  <li class="flex items-start justify-between gap-2">
-                    <span class="min-w-0">
-                      <span class="block font-semibold wrap-break-word">{workspace.name}</span>
-                      <span class="mt-1 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
-                        {#if workspace.working}<span>返信中</span>{/if}
-                        {#if workspace.unreadCount > 0}
-                          <span>未読 {workspace.unreadCount}</span>
-                        {/if}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      class="shrink-0 text-primary underline"
-                      onclick={() => chooseWorkspace(workspace.workspaceId)}
-                    >
-                      開く
-                    </button>
-                  </li>
-                {/each}
-              </ul>
-            {:else}
-              <p class="text-muted-foreground">いま待っているワークスペースはありません。</p>
-            {/if}
-          </section>
-        {/if}
+      {#if currentAgentId === mainAgentId}
+        <WaitingRooms rooms={waitingRooms} onselect={chooseWorkspace} />
       {/if}
       {#snippet handoffs(requestId: string)}
         {const items = $derived(handoffGroups.get(requestId))}
