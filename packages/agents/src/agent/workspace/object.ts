@@ -2428,7 +2428,14 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     input: WorkspaceWorkReportInput,
   ): Promise<WorkspaceWorkReportResult> {
     const db = await this.#local
-    const result = publishWorkspaceReport(db, input)
+    const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), input.authorAgentId)
+    const existing = workspaceWorkReportReceipt(db, input)
+    if (existing !== undefined) return { created: false, message: existing }
+    if (agent?.kind !== 'working' || agent.status !== 'active') {
+      throw new Error('work_report_unauthorized:owner_unavailable')
+    }
+    if (agent.currentVersion !== agent.appliedVersion) throw new Error('work_report_config_pending')
+    const result = publishWorkspaceReport(db, { ...input, authorDisplayName: agent.displayName })
     if (!result.created) return result
     this.#publish(
       {

@@ -858,7 +858,7 @@ test.describe.serial('Workspace acceptance', () => {
     await phone.getByRole('button', { name: 'メンバーと詳細' }).click()
     await expect(phone.getByRole('dialog', { name: 'メンバーと詳細' })).toBeVisible()
     const drawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
-    await expect(drawer.getByText('reviewer', { exact: true }).first()).toBeVisible()
+    await expect(drawer.getByRole('button', { name: 'reviewer を外す' })).toBeVisible()
     const participation = drawer.getByLabel('reviewer の参加スタイル')
     await participation.click()
     await expect(drawer.locator('select:open')).toBeVisible()

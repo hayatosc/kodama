@@ -1308,6 +1308,10 @@ export class WorkObject extends Agent {
       await queued
       return
     }
+    for (const { action, requestId } of await listPendingWorkOperations(this.#call().db, workId)) {
+      if (action === 'pause') await this.pauseWork(workId, { requestId })
+      if (action === 'stop') await this.stopWork(workId, { requestId })
+    }
     await this.onIdle()
   }
 
