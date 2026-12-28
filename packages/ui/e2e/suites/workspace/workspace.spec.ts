@@ -1025,6 +1025,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(dm).toHaveValue(new RegExp(`元の依頼：${original}`))
     await page.keyboard.insertText('再現手順も加えて')
     await expect(dm).toHaveValue(/変更点：再現手順も加えて$/)
+    await dm.fill(`お願いします。${await dm.inputValue()}`)
     await dm.press('Enter')
     await waitIdle(page)
     const editedText = '前回の比較の続きとして、評価指標・計算条件・再現手順を確認してください。'

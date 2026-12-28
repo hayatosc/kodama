@@ -44,7 +44,11 @@ describe('workspace handoff service', () => {
     destinationId = destination.workspaceId
   })
 
-  async function propose(requestId: string, input: Parameters<typeof proposeHandoff>[2]) {
+  async function propose(
+    requestId: string,
+    input: Parameters<typeof proposeHandoff>[2],
+    rewrite?: Parameters<typeof proposeHandoff>[1]['rewrite'],
+  ) {
     const call = { ...credentialCall(), source: 'system' as const, now: Date.now() }
     const authority = await activeMainAgent(management, main, Date.now())
     if (authority === undefined) throw new Error('missing main authority')
@@ -54,6 +58,7 @@ describe('workspace handoff service', () => {
         sourceAgentId: main,
         sourceRequestId: requestId,
         sourceSubmissionIds: [requestId],
+        ...(rewrite && { rewrite }),
         mainAgentId: authority.agentId,
         mainGeneration: authority.generation,
       },
@@ -187,6 +192,30 @@ describe('workspace handoff service', () => {
     expect(delivered?.context).toBe('Summary: 要約は別context')
     expect(sent.sourceAgentId).toBe(main)
     expect(sent.sourceRequestId).toBe(requestId)
+  })
+
+  it.each([
+    { summary: '  新しい前提  ', expected: '新しい前提' },
+    { summary: '  ', expected: undefined },
+  ])('applies the rewritten memo $summary to the saved proposal', async ({ summary, expected }) => {
+    const original = await propose(uuidv7(), {
+      action: 'send',
+      requestText: '最初の依頼',
+      workspaceIds: [destinationId],
+      summary: '最初の前提',
+    })
+    const revised = await propose(
+      uuidv7(),
+      { action: 'send', requestText: '変更後の依頼', summary },
+      {
+        handoffKey: original.handoffKey,
+        expectedRevision: original.revision,
+        selectedWorkspaceId: destinationId,
+      },
+    )
+    const saved = await getHandoff(management, revised.handoffKey)
+    expect(saved?.state).toBe('proposed')
+    expect(saved?.summary).toBe(expected)
   })
 
   it('inserts only one replacement when two rewrites race on the same revision', async () => {

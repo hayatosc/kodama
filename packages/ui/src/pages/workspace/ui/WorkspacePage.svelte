@@ -51,13 +51,22 @@
     toolRows,
   } from '../model/connect.js'
   import { createAgentEventStream } from '../model/event-stream.svelte.js'
-  import { createHandoffGroups, handoffQueriesForRequests } from '../model/handoff-requests.js'
+  import {
+    canRetryRewrite,
+    createHandoffGroups,
+    handoffQueriesForRequests,
+  } from '../model/handoff-requests.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
-  import { emptyLive, memoryTranscript, transcriptItems } from '../model/transcript.js'
+  import {
+    emptyLive,
+    memoryTranscript,
+    stoppedInput,
+    transcriptItems,
+  } from '../model/transcript.js'
   import {
     mergeWorkspaceLists,
     replaceWorkspaceOverrides,
@@ -396,6 +405,11 @@
   const groupHandoffs = createHandoffGroups()
   const handoffGroups = $derived(
     groupHandoffs(currentAgentId ?? '', handoffRequestIds, handoffQueries),
+  )
+  const stopped = $derived(stoppedInput(conversation))
+  const retryAvailable = $derived(
+    !stopped?.handoffRewrite ||
+      canRetryRewrite(stopped.requestId, handoffRequestIds, handoffQueries),
   )
   const refusal = $derived(sendRefusal(selected))
 
@@ -996,7 +1010,7 @@
         mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
-        onretry={(message) => void composerState.resend(message)}
+        onretry={retryAvailable ? (message) => void composerState.resend(message) : undefined}
       />
       {#if reports?.error}
         <p role="alert">整理結果を読み込めませんでした。</p>

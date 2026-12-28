@@ -39,8 +39,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const agentId = deps.getCurrentAgentId()
     if (!agentId) return
     if (rewrite) rewrites.set(agentId, rewrite)
-    else if (!text.trim() || !text.startsWith(drafts[agentId]?.split('\n')[0] ?? ''))
-      rewrites.delete(agentId)
+    else if (!text.trim()) rewrites.delete(agentId)
     drafts[agentId] = text
   }
 

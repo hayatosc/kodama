@@ -26,6 +26,17 @@ export function handoffQueriesForRequests<Q>(
   )
 }
 
+export function canRetryRewrite(
+  requestId: string | undefined,
+  requestIds: readonly string[],
+  queries: readonly HandoffQueryLike[],
+): boolean {
+  if (!requestId) return false
+  const index = handoffRequestBatches(requestIds).findIndex((batch) => batch.includes(requestId))
+  const receipts = queries[index]?.current
+  return receipts !== undefined && !receipts.some((item) => item.sourceRequestId === requestId)
+}
+
 export function groupHandoffQueries(
   queries: readonly HandoffQueryLike[],
 ): Map<string, HandoffView[]> {

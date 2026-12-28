@@ -254,6 +254,11 @@ export async function proposeHandoff(
       createdAt: call.now,
       updatedAt: call.now,
     }
+    if (input.summary !== undefined) {
+      const summary = input.summary.trim()
+      if (summary) replacement.summary = summary
+      else delete replacement.summary
+    }
     const existing = await getHandoff(call.db, key)
     if (existing && sameProposal(existing, replacement)) return viewOf(existing)
     if (existing || previous.state !== 'proposed' || previous.revision !== rewrite.expectedRevision)

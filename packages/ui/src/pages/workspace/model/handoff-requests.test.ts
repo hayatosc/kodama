@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { vi } from 'vite-plus/test'
 import {
+  canRetryRewrite,
   createHandoffGroups,
   groupHandoffQueries,
   handoffQueriesForRequests,
@@ -65,6 +66,9 @@ it('calls the query per bounded batch and groups multiple cards for one request'
   ])
   expect(groups.get('request-21')).toHaveLength(1)
   expect(groups.get('request-201')).toHaveLength(1)
+  expect(canRetryRewrite('request-201', duplicated, queries)).toBe(false)
+  expect(canRetryRewrite('request-201', duplicated, queries.slice(0, 10))).toBe(false)
+  expect(canRetryRewrite('request-202', duplicated, queries)).toBe(true)
 })
 
 it('keeps cards while a changed query loads and drops them once it answers or the agent changes', () => {
