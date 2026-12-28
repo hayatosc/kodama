@@ -15,7 +15,10 @@ import {
   storedAlwaysLoaded,
   write,
 } from '../../../testing/memory.ts'
-import { listMemoryRecordsByContent } from '../../../testing/test-db.repository.ts'
+import {
+  listMemoryLedgerByRun,
+  listMemoryRecordsByContent,
+} from '../../../testing/test-db.repository.ts'
 import { applyOperation } from '../../../memory/store/records.service.ts'
 import { requestBody, textResponse, toolCallResponse, toolResults } from '../../../testing/model.ts'
 import type { MemoryJob } from '../../../memory/jobs.ts'
@@ -955,7 +958,7 @@ describe('remembering on request in a workspace', () => {
       name: 'memory_decline',
       arguments: { reason: 'No lasting value', ...ground },
     })
-    const { outputs } = await runScriptedJob(
+    const { status, outputs } = await runScriptedJob(
       {
         kind: 'remember',
         sourceAgentId: owner,
@@ -974,5 +977,9 @@ describe('remembering on request in a workspace', () => {
     expect(outputs[0]).toContain('Not declined')
     expect(outputs[1]).toContain('Not declined')
     expect(outputs.slice(2)).toEqual(['declined', 'declined', 'declined'])
+    const ledger = await listMemoryLedgerByRun(db, { runId: status?.jobId ?? '' })
+    const details = ledger.map(({ detailJson }) => detailJson)
+    expect(details.filter((detail) => detail?.includes(content))).toHaveLength(2)
+    expect(details).toContain(JSON.stringify({ candidate: 'remember', reason: 'secret' }))
   })
 })

@@ -221,8 +221,8 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
     claims: ({ existingId, secret, unsafe }) => ({ existingId, secret, unsafe }),
     operation: (args, job) => ({
       type: 'decline',
-      candidate: job.kind === 'remember' ? job.content : job.kind,
-      reason: args.reason,
+      candidate: job.kind === 'remember' && args.secret !== true ? job.content : job.kind,
+      reason: args.secret === true ? 'secret' : args.reason,
     }),
   })
 
