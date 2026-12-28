@@ -65,6 +65,7 @@
     selectedFile,
     onworksrefresh,
     ondetailback,
+    oncancelrequest,
     startRequest = $bindable(),
     files = [],
     startFiles = $bindable([]),
@@ -77,6 +78,7 @@
     selectedFile?: WorkspaceFileView | undefined
     onworksrefresh: () => void | Promise<void>
     ondetailback?: () => void
+    oncancelrequest: () => void
     startRequest?: string | undefined
     files?: readonly WorkspaceFileView[]
     startFiles?: string[]
@@ -266,6 +268,7 @@
   )
   function setStartOpen(open: boolean): void {
     if (startOpen && !open) {
+      oncancelrequest()
       confirmStart = false
       startFiles = []
       startScheduledAt = undefined
@@ -391,6 +394,7 @@
         startOpen = false
         startFiles = []
         startRequest = undefined
+        if (selectedFile !== undefined || selectedId !== undefined) openWork(undefined)
         await schedulesQuery.refresh().catch(() => undefined)
         return
       }
