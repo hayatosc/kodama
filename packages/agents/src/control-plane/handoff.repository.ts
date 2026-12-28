@@ -90,8 +90,26 @@ export async function listHandoffsBySource(
   return rows.map(parseRow)
 }
 
-export async function insertHandoff(db: ManagementDb, record: HandoffRecord): Promise<boolean> {
-  const result = await prepareQuery(db, queries.insertHandoff, {
+export async function listHandoffsBySourceRequests(
+  db: ManagementDb,
+  sourceAgentId: string,
+  requestIds: readonly string[],
+): Promise<HandoffRecord[]> {
+  if (requestIds.length === 0) return []
+  const rows = await queries.listHandoffsBySourceRequests.run(db, {
+    sourceAgentId,
+    requestIdsJson: JSON.stringify(requestIds),
+  })
+  return rows.map(parseRow)
+}
+
+export async function insertHandoff(
+  db: ManagementDb,
+  record: HandoffRecord,
+  previous?: HandoffRecord,
+): Promise<boolean> {
+  const insert = prepareQuery(db, queries.insertHandoff, {
+    replacing: previous ? 1 : 0,
     handoffKey: record.handoffKey,
     sourceAgentId: record.sourceAgentId,
     sourceRequestId: record.sourceRequestId,
@@ -114,8 +132,20 @@ export async function insertHandoff(db: ManagementDb, record: HandoffRecord): Pr
     revision: record.revision,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
-  }).run()
-  return result.meta.changes === 1
+  })
+  if (!previous) return (await insert.run()).meta.changes === 1
+  const retire = updateStatement(
+    db,
+    {
+      ...previous,
+      state: 'dismissed',
+      revision: previous.revision + 1,
+      updatedAt: record.updatedAt,
+    },
+    previous.revision,
+  )
+  const [, result] = await db.batch([retire, insert])
+  return result?.meta.changes === 1
 }
 
 function updateStatement(

@@ -1,5 +1,10 @@
 import { command, getRequestEvent, query } from '$app/server'
-import { AttachmentFilename, AttachmentIds, MAX_ATTACHMENT_BYTES } from '@kodama/agents/events'
+import {
+  AttachmentFilename,
+  AttachmentIds,
+  HandoffRewriteSchema,
+  MAX_ATTACHMENT_BYTES,
+} from '@kodama/agents/events'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
@@ -170,6 +175,7 @@ export const sendInput = command(
       requestId: v.pipe(v.string(), v.uuid()),
       content: v.union([MessageContent, v.literal('')]),
       attachmentIds: v.optional(AttachmentIds),
+      handoffRewrite: v.optional(HandoffRewriteSchema),
       whenBusy: v.picklist(['steer', 'followUp']),
       expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
     }),
@@ -178,6 +184,11 @@ export const sendInput = command(
   async ({ agentId, ...message }) => {
     try {
       // Older Workers silently discard unknown fields on sendMessage.
+      if (message.handoffRewrite)
+        return await service().sendHandoffRewrite(agentId, {
+          ...message,
+          handoffRewrite: message.handoffRewrite,
+        })
       if (message.attachmentIds)
         return await service().sendAttachedMessage(agentId, {
           ...message,
@@ -461,4 +472,57 @@ export const setWorkspaceMemberParticipation = command(
   }),
   async ({ workspaceId, ...request }) =>
     attempt(() => service().setWorkspaceMemberParticipation(workspaceId, request)),
+)
+
+export const handoffsForRequests = query(
+  v.object({
+    agentId: AgentId,
+    requestIds: v.pipe(v.array(RequestId), v.minLength(1), v.maxLength(20)),
+    revision: v.number(),
+  }),
+  async ({ agentId, requestIds }) =>
+    attempt(async () => {
+      return service().workspaceHandoffReceiptsForRequests(agentId, [...new Set(requestIds)])
+    }),
+)
+
+export const handoffDestination = query(WorkspaceId, async (workspaceId) =>
+  attempt(() => service().handoffDestination(workspaceId)),
+)
+
+const HandoffKey = v.pipe(v.string(), v.minLength(1), v.maxLength(500))
+const HandoffRevision = v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1)))
+
+export const updateHandoff = command(
+  v.object({
+    handoffKey: HandoffKey,
+    expectedRevision: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    newWorkspace: v.object({
+      name: WorkspaceName,
+      instructions: v.optional(WorkspaceInstructions),
+      memberIds: v.optional(WorkspaceMemberIds),
+    }),
+  }),
+  async ({ handoffKey, ...request }) => attempt(() => service().updateHandoff(handoffKey, request)),
+)
+
+export const confirmHandoff = command(
+  v.object({
+    handoffKey: HandoffKey,
+    expectedRevision: HandoffRevision,
+    selectedWorkspaceId: v.optional(WorkspaceId),
+  }),
+  async ({ handoffKey, ...request }) =>
+    attempt(() => service().confirmHandoff(handoffKey, request)),
+)
+
+export const dismissHandoff = command(
+  v.object({ handoffKey: HandoffKey, expectedRevision: HandoffRevision }),
+  async ({ handoffKey, ...request }) =>
+    attempt(() => service().dismissHandoff(handoffKey, request)),
+)
+
+export const retryHandoff = command(
+  v.object({ handoffKey: HandoffKey, expectedRevision: HandoffRevision }),
+  async ({ handoffKey, ...request }) => attempt(() => service().retryHandoff(handoffKey, request)),
 )

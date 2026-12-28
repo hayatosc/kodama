@@ -674,8 +674,15 @@ export interface SeedResult {
   memoryAgentId: string
 }
 
+export type HandoffRewrite = {
+  handoffKey: string
+  expectedRevision: number
+  selectedWorkspaceId?: string
+}
+
 export interface SendMessageRequest {
   requestId: string
+  handoffRewrite?: HandoffRewrite
   content: string
   attachmentIds?: string[]
   expectedVersion?: number
@@ -1177,6 +1184,15 @@ export interface HandoffNewWorkspace {
   name: string
   instructions?: string
   memberIds: string[]
+}
+
+export interface HandoffDestination {
+  workspaceId: string
+  revision: number
+  name: string
+  instructions: string
+  memberIds: string[]
+  updatedAt: number
 }
 
 export interface HandoffView {

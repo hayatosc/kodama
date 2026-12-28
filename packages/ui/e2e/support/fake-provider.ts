@@ -24,6 +24,9 @@ interface ProviderState {
   selectorPrimary?: string
   selectorOptional?: string | null
   optionalDecline: boolean
+  handoffWorkspaceId?: string
+  handoffSecondWorkspaceId?: string
+  handoffNewName?: string
   nextId: number
   calls: CallRecord[]
 }
@@ -523,6 +526,84 @@ function samplePdf() {
   return `${pdf}${xref}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF`
 }
 
+function naturalHandoffEmission(
+  toolNames: string[],
+  text: string,
+  step: number,
+): { name: string; args: Record<string, unknown> } | undefined {
+  if (step !== 0 || !toolNames.includes('propose_handoff')) return undefined
+  if (
+    (text.includes('前回の論文比較の続きはどこで話せる？') || text.includes('再現手順も加えて')) &&
+    state.handoffWorkspaceId !== undefined
+  ) {
+    return {
+      name: 'propose_handoff',
+      args: {
+        action: 'send',
+        requestText: text.includes('再現手順も加えて')
+          ? '前回の比較の続きとして、評価指標・計算条件・再現手順を確認してください。'
+          : '前回の比較の続きとして、評価指標と計算条件を確認してください。',
+        summary: '比較の前提・評価指標・計算条件の確認',
+        workspaceIds: state.handoffWorkspaceId,
+        selectedWorkspaceId: state.handoffWorkspaceId,
+      },
+    }
+  }
+  if (
+    text.includes('候補の部屋に比較依頼を送って') &&
+    state.handoffWorkspaceId !== undefined &&
+    state.handoffSecondWorkspaceId !== undefined
+  ) {
+    return {
+      name: 'propose_handoff',
+      args: {
+        action: 'send',
+        requestText: '比較対象の論文について、評価指標と計算条件を確認してください。',
+        workspaceIds: `${state.handoffWorkspaceId},${state.handoffSecondWorkspaceId}`,
+        selectedWorkspaceId: state.handoffWorkspaceId,
+      },
+    }
+  }
+  if (
+    text.includes('比較できる部屋をいくつか見せて') &&
+    state.handoffWorkspaceId !== undefined &&
+    state.handoffSecondWorkspaceId !== undefined
+  ) {
+    return {
+      name: 'propose_handoff',
+      args: {
+        action: 'open',
+        requestText: '比較の続きを進める',
+        workspaceIds: `${state.handoffWorkspaceId},${state.handoffSecondWorkspaceId}`,
+      },
+    }
+  }
+  if (text.includes('この比較の続きを新しい部屋で進めたい') && state.handoffNewName !== undefined) {
+    return {
+      name: 'propose_handoff',
+      args: {
+        action: 'open',
+        requestText: '次の比較を進める',
+        newWorkspaceName: state.handoffNewName,
+        newWorkspaceInstructions: '評価指標の比較を続ける',
+      },
+    }
+  }
+  return undefined
+}
+
+function naturalHandoffReply(text: string): string | undefined {
+  if (text.includes('候補の部屋に比較依頼を送って')) return '投稿先と依頼内容を確認してください。'
+  if (text.includes('前回の論文比較の続きはどこで話せる？'))
+    return '前回の比較は「論文の比較」で続けられます。依頼文を変えたい場合は、ここで教えてください。'
+  if (text.includes('再現手順も加えて')) return '再現手順の確認も依頼に加えました。'
+  if (text.includes('比較できる部屋をいくつか見せて'))
+    return '比較を続けられる部屋が複数あります。目的とメンバーを見比べて、続ける部屋を選んでください。'
+  if (text.includes('この比較の続きを新しい部屋で進めたい'))
+    return '新しい部屋を提案しました。名前や目的、担当を確認してから作成してください。'
+  return undefined
+}
+
 function toolEmissionFor(
   text: string,
 ): { name: string; args: Record<string, unknown> } | undefined {
@@ -560,6 +641,17 @@ function toolEmissionFor(
       name: 'create_artifact',
       args: { filename: 'report.md', mediaType: 'text/markdown', content: markdown },
     }
+  const handoffPropose = after('[e2e:handoff-propose]')
+  if (handoffPropose !== undefined) {
+    try {
+      const parsed: unknown = JSON.parse(handoffPropose)
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        const args: Record<string, unknown> = {}
+        for (const [key, value] of Object.entries(parsed)) args[key] = value
+        return { name: 'propose_handoff', args }
+      }
+    } catch {}
+  }
   const createRest = after('[e2e:create]')
   if (createRest !== undefined) {
     const [displayName = 'Probe Agent', slug, ...promptParts] = createRest
@@ -880,6 +972,9 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       state.selectorPrimary = undefined
       state.selectorOptional = undefined
       state.optionalDecline = false
+      state.handoffWorkspaceId = undefined
+      state.handoffSecondWorkspaceId = undefined
+      state.handoffNewName = undefined
       state.calls.length = 0
       sharedCaptures.clear()
     }
@@ -906,6 +1001,20 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     }
     if ('optionalDecline' in control && typeof control.optionalDecline === 'boolean') {
       state.optionalDecline = control.optionalDecline
+    }
+    if ('handoffWorkspaceId' in control) {
+      state.handoffWorkspaceId =
+        typeof control.handoffWorkspaceId === 'string' ? control.handoffWorkspaceId : undefined
+    }
+    if ('handoffSecondWorkspaceId' in control) {
+      state.handoffSecondWorkspaceId =
+        typeof control.handoffSecondWorkspaceId === 'string'
+          ? control.handoffSecondWorkspaceId
+          : undefined
+    }
+    if ('handoffNewName' in control) {
+      state.handoffNewName =
+        typeof control.handoffNewName === 'string' ? control.handoffNewName : undefined
     }
     sendJson(res, 200, {
       delayMs: state.delayMs,
@@ -1080,7 +1189,8 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     }
     let emission =
       step === 0
-        ? (curatedEmissionFor(toolNames, record.lastUserText) ??
+        ? (naturalHandoffEmission(toolNames, record.lastUserText, step) ??
+          curatedEmissionFor(toolNames, record.lastUserText) ??
           extractionEmissionFor(toolNames, record.lastUserText, parsed, step) ??
           sharedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
           consolidatedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
@@ -1214,6 +1324,12 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     if (record.lastUserText.includes('覚えて')) {
       record.kind = 'text'
       sse(res, '承知しました。レポートは箇条書きで書きます。', record.id)
+      return
+    }
+    const handoffReply = naturalHandoffReply(record.lastUserText)
+    if (handoffReply !== undefined) {
+      record.kind = 'text'
+      sse(res, handoffReply, record.id)
       return
     }
     record.kind = 'text'

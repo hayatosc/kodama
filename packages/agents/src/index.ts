@@ -83,6 +83,7 @@ import type {
   WorkspaceDiscoveryQuery,
   WorkspaceOverview,
   WorkspaceStatusView,
+  HandoffDestination,
   HandoffView,
   HandoffUpdateRequest,
   HandoffConfirmRequest,
@@ -612,6 +613,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     return workspaceStatus(this.env, this.#call().db, parseWorkspaceId(workspaceId))
   }
 
+  async handoffDestination(workspaceId: string): Promise<HandoffDestination | null> {
+    return handoffFlows.handoffDestination(this.#call().db, parseWorkspaceId(workspaceId))
+  }
+
   async getHandoff(handoffKey: string): Promise<HandoffView> {
     return handoffFlows.getHandoffView(this.#call().db, parseInput(HandoffKeySchema, handoffKey))
   }
@@ -624,6 +629,21 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       this.#call().db,
       parseAgentId(sourceAgentId),
       parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), sourceRequestId),
+    )
+  }
+
+  async workspaceHandoffReceiptsForRequests(
+    sourceAgentId: string,
+    requestIds: readonly string[],
+  ): Promise<HandoffView[]> {
+    const ids = parseInput(
+      v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(200))), v.maxLength(200)),
+      requestIds,
+    )
+    return handoffFlows.handoffReceiptsForRequests(
+      this.#call().db,
+      parseAgentId(sourceAgentId),
+      ids,
     )
   }
 
@@ -930,6 +950,13 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async cancel(agentId: string): Promise<void> {
     return (await this.#agent(agentId, 'read')).cancel()
+  }
+
+  async sendHandoffRewrite(
+    agentId: string,
+    message: SendMessageRequest & Required<Pick<SendMessageRequest, 'handoffRewrite'>>,
+  ): Promise<SendMessageResponse> {
+    return this.sendMessage(agentId, message)
   }
 
   async sendAttachedMessage(

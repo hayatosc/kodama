@@ -1231,14 +1231,19 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const mentions = request.mentions ?? []
     const everyone = request.everyone === true
     const replyToMessageId = request.replyToMessageId ?? null
-    const payloadHash = stableArgsJson({
+    const payload = {
       content: request.content,
       ...(request.context === undefined ? {} : { context: request.context }),
       mentions,
       ...(everyone ? { everyone: true } : {}),
       replyToMessageId,
-    })
-    const replayed = workspaceSendReplay(db, request.requestId, payloadHash)
+    }
+    const payloadHash = stableArgsJson(payload)
+    const previousHash =
+      request.previousContext === undefined
+        ? undefined
+        : stableArgsJson({ ...payload, context: request.previousContext })
+    const replayed = workspaceSendReplay(db, request.requestId, payloadHash, previousHash)
     if (replayed !== undefined) return replayed
     const state = workspaceSnapshot(db)
     assertActive(state)

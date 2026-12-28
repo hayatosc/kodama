@@ -4,7 +4,11 @@ import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId } from '../../testing/management.ts'
 import { credentialCall } from '../../testing/credentials.ts'
 import { activeMainAgent } from '../main-agent.repository.ts'
-import { confirmHandoff as confirmService, proposeHandoff } from './handoff.service.ts'
+import {
+  confirmHandoff as confirmService,
+  handoffReceiptsForRequests,
+  proposeHandoff,
+} from './handoff.service.ts'
 import { mainAgentState, setMainAgent } from '../main-agent.repository.ts'
 import * as consistency from '../consistency.repository.ts'
 import * as handoffRepository from '../handoff.repository.ts'
@@ -40,7 +44,11 @@ describe('workspace handoff service', () => {
     destinationId = destination.workspaceId
   })
 
-  async function propose(requestId: string, input: Parameters<typeof proposeHandoff>[2]) {
+  async function propose(
+    requestId: string,
+    input: Parameters<typeof proposeHandoff>[2],
+    rewrite?: Parameters<typeof proposeHandoff>[1]['rewrite'],
+  ) {
     const call = { ...credentialCall(), source: 'system' as const, now: Date.now() }
     const authority = await activeMainAgent(management, main, Date.now())
     if (authority === undefined) throw new Error('missing main authority')
@@ -50,12 +58,23 @@ describe('workspace handoff service', () => {
         sourceAgentId: main,
         sourceRequestId: requestId,
         sourceSubmissionIds: [requestId],
+        ...(rewrite && { rewrite }),
         mainAgentId: authority.agentId,
         mainGeneration: authority.generation,
       },
       input,
     )
   }
+
+  it('reads the projected purpose and roster without opening the destination', async () => {
+    expect(await exports.default.handoffDestination(destinationId)).toMatchObject({
+      workspaceId: destinationId,
+      name: '移行先ルーム',
+      memberIds: [other],
+      instructions: '移行先の目標',
+    })
+    expect(await exports.default.handoffDestination(uuidv7())).toBeNull()
+  })
 
   it('rejects a send destination that requires mentions but allows open and reselection', async () => {
     const mentioned = await exports.default.createWorkspace({
@@ -173,6 +192,60 @@ describe('workspace handoff service', () => {
     expect(delivered?.context).toBe('Summary: 要約は別context')
     expect(sent.sourceAgentId).toBe(main)
     expect(sent.sourceRequestId).toBe(requestId)
+  })
+
+  it.each([
+    { summary: '  新しい前提  ', expected: '新しい前提' },
+    { summary: '  ', expected: undefined },
+  ])('applies the rewritten memo $summary to the saved proposal', async ({ summary, expected }) => {
+    const original = await propose(uuidv7(), {
+      action: 'send',
+      requestText: '最初の依頼',
+      workspaceIds: [destinationId],
+      summary: '最初の前提',
+    })
+    const revised = await propose(
+      uuidv7(),
+      { action: 'send', requestText: '変更後の依頼', summary },
+      {
+        handoffKey: original.handoffKey,
+        expectedRevision: original.revision,
+        selectedWorkspaceId: destinationId,
+      },
+    )
+    const saved = await getHandoff(management, revised.handoffKey)
+    expect(saved?.state).toBe('proposed')
+    expect(saved?.summary).toBe(expected)
+  })
+
+  it('inserts only one replacement when two rewrites race on the same revision', async () => {
+    const original = await propose(uuidv7(), {
+      action: 'send',
+      requestText: '最初の依頼',
+      workspaceIds: [destinationId],
+    })
+    const previous = await getHandoff(management, original.handoffKey)
+    if (!previous) throw new Error('Missing original')
+    const proposals = ['案A', '案B'].map((requestText) => ({
+      ...previous,
+      requestText,
+      handoffKey: uuidv7(),
+      sourceRequestId: uuidv7(),
+    }))
+    const accepted = await Promise.all(
+      proposals.map((candidate) =>
+        handoffRepository.insertHandoff(management, candidate, previous),
+      ),
+    )
+    expect(accepted.filter(Boolean)).toHaveLength(1)
+    for (const [index, candidate] of proposals.entries()) {
+      const stored = await getHandoff(management, candidate.handoffKey)
+      expect(stored?.requestText).toBe(accepted[index] ? candidate.requestText : undefined)
+    }
+    expect(await getHandoff(management, original.handoffKey)).toMatchObject({
+      state: 'dismissed',
+      revision: 2,
+    })
   })
 
   it('does not overwrite an existing handoff key with a different proposal', async () => {
@@ -345,6 +418,44 @@ describe('workspace handoff service', () => {
         }),
       ),
     ).rejects.toThrow('handoff_conflict')
+  })
+
+  const savedPosts = [
+    { context: 'Summary: 前提条件', matches: true },
+    { context: '前提条件', matches: true },
+    { context: '別の条件', matches: false },
+    { context: '前提条件', content: '別の依頼', matches: false },
+  ]
+  it.each(savedPosts)('checks the committed post %o before recovering a receipt', async (post) => {
+    const proposal = await propose(uuidv7(), {
+      action: 'send',
+      requestText: `要約付きで再試行: ${post.context}`,
+      summary: '前提条件',
+      workspaceIds: [destinationId],
+      selectedWorkspaceId: destinationId,
+    })
+    const original = await exports.default.sendWorkspaceMessage(destinationId, {
+      requestId: `handoff-send-${proposal.handoffKey}`,
+      content: post.content ?? proposal.requestText,
+      context: post.context,
+    })
+    await management
+      .prepare("UPDATE handoffs SET state = 'failed' WHERE handoff_key = ?")
+      .bind(proposal.handoffKey)
+      .run()
+    const retried = await exports.default.retryHandoff(proposal.handoffKey, {
+      expectedRevision: proposal.revision,
+    })
+    if (post.matches) {
+      expect(retried).toMatchObject({ state: 'sent', resultMessageId: original.message.messageId })
+    } else {
+      expect(retried.state).toBe('failed')
+      expect(retried.resultMessageId).toBeUndefined()
+    }
+    const timeline = await exports.default.workspaceTimeline(destinationId, {})
+    expect(
+      timeline.messages.filter((message) => message.requestId === original.message.requestId),
+    ).toEqual([original.message])
   })
 
   it('sends one message when a committed send is retried after a failed receipt save', async () => {
@@ -844,5 +955,19 @@ describe('workspace handoff service', () => {
         }),
       ),
     ).rejects.toThrow('handoff_too_many_members')
+  })
+
+  it('finds receipts across more than twenty request ids in one bounded query', async () => {
+    const ids = Array.from({ length: 21 }, () => uuidv7())
+    const last = ids.at(-1)
+    if (last === undefined) throw new Error('missing request id')
+    const proposal = await propose(last, {
+      action: 'open',
+      requestText: '古い依頼',
+      workspaceIds: [destinationId],
+      selectedWorkspaceId: destinationId,
+    })
+    const receipts = await handoffReceiptsForRequests(management, main, ids)
+    expect(receipts.map((item) => item.handoffKey)).toContain(proposal.handoffKey)
   })
 })

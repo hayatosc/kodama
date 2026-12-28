@@ -196,6 +196,9 @@ export async function fakeControl(control: {
   selectorPrimary?: string | null
   selectorOptional?: string | null
   optionalDecline?: boolean
+  handoffWorkspaceId?: string | null
+  handoffSecondWorkspaceId?: string | null
+  handoffNewName?: string | null
   reset?: boolean
 }): Promise<void> {
   const res = await fetch(`http://127.0.0.1:${FAKE_PORT}/__control`, {

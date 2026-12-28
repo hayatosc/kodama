@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from '$app/state'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import AtSign from '@lucide/svelte/icons/at-sign'
@@ -81,8 +82,32 @@
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
+  const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
+  let scrolledTarget: string | undefined
+  let followGeneration = 0
+
+  async function centerMessage(target: string, generation: number): Promise<void> {
+    await tick()
+    if (generation !== followGeneration || targetMessageId !== target || disposed) return
+    const viewport = scroller
+    if (!viewport) return
+    const element = viewport.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
+    if (!element) return
+    scrolledTarget = target
+    const message = element.getBoundingClientRect()
+    const top = viewport.getBoundingClientRect().top + viewport.clientTop
+    const inset = Math.max(0, (viewport.clientHeight - message.height) / 2)
+    viewport.scrollTop += message.top - top - inset
+    followingLatest = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
+  }
   const workspace = $derived(room.workspace)
   const messages = $derived(room.messages)
+  const highlightedMessageId = $derived(
+    targetMessageId !== undefined &&
+      messages.some((message) => message.messageId === targetMessageId)
+      ? targetMessageId
+      : undefined,
+  )
   const turns = $derived(room.turns)
   const activeMembers = $derived(
     workspace?.members.filter((member) =>
@@ -374,7 +399,7 @@
   let saving = $state(false)
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let scroller: HTMLElement | undefined
-  let followingLatest = $state(true)
+  let followingLatest = $derived(targetMessageId === undefined)
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
   const hasAgentProse = $derived(
@@ -413,24 +438,48 @@
     }
   })
 
+  watch(
+    () =>
+      targetMessageId === undefined
+        ? undefined
+        : {
+            target: targetMessageId,
+            ready: room.loaded && room.workspace?.workspaceId === workspaceId,
+            found: highlightedMessageId !== undefined,
+            loading: room.loadingOlder,
+            failed: room.olderLoadFailed,
+            hasOlder: room.hasOlder,
+          },
+    (link) => {
+      if (!link || !link.ready) {
+        followGeneration += 1
+        scrolledTarget = undefined
+        return
+      }
+      if (link.target === scrolledTarget) return
+      scrolledTarget = undefined
+      if (link.loading) return
+      if (link.found) void centerMessage(link.target, ++followGeneration)
+      else if (!link.hasOlder) scrolledTarget = link.target
+      else if (!link.failed) void room.loadOlder()
+    },
+  )
+
+  const pendingDeepLink = () => targetMessageId !== undefined && scrolledTarget !== targetMessageId
   const followLatest: Attachment<HTMLElement> = (content) => {
     const viewport = content.parentElement
     if (!viewport) return
     scroller = viewport
-    let following = followingLatest
     let followedTop = 0
-    const setFollowing = (value: boolean) => {
-      following = value
-      if (followingLatest !== value) followingLatest = value
-    }
     const updatePosition = () => {
-      if (!following) return
+      if (!followingLatest || pendingDeepLink()) return
       viewport.scrollTop = viewport.scrollHeight
       followedTop = viewport.scrollTop
     }
     const onscroll = () => {
-      if (following && viewport.scrollTop === followedTop) return
-      setFollowing(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
+      if (pendingDeepLink()) return
+      if (followingLatest && viewport.scrollTop === followedTop) return
+      followingLatest = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
     }
     const observer = new ResizeObserver(updatePosition)
     observer.observe(content)
@@ -445,6 +494,8 @@
   }
 
   function jumpToLatest(): void {
+    followGeneration += 1
+    if (targetMessageId !== undefined) scrolledTarget = targetMessageId
     const viewport = scroller
     if (!viewport) return
     viewport.scrollTop = viewport.scrollHeight
@@ -1111,7 +1162,14 @@
                 {#each messages as message (message.messageId)}
                   {const target = $derived(messageById(message.replyToMessageId))}
                   {const turnItems = $derived(messageTurns(message.messageId))}
-                  <li class="flex flex-col gap-2">
+                  <li
+                    data-message-id={message.messageId}
+                    class={cn(
+                      'flex flex-col gap-2',
+                      highlightedMessageId === message.messageId &&
+                        'rounded-2xl ring-2 ring-primary/40',
+                    )}
+                  >
                     <div
                       class={cn(
                         'group flex flex-col gap-1',
@@ -1155,6 +1213,13 @@
                         </p>
                       {/if}
                     </div>
+                    {#if message.context}
+                      <p
+                        class="flex items-center justify-center gap-2 text-xs text-muted-foreground before:w-5 before:border-t after:w-5 after:border-t"
+                      >
+                        メモを読み込みました
+                      </p>
+                    {/if}
 
                     {#if room.routingMessageIds.includes(message.messageId)}
                       <div class="flex items-center gap-1.5 text-sm text-muted-foreground">

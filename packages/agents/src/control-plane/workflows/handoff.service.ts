@@ -1,10 +1,12 @@
 import type {
   HandoffAction,
   HandoffConfirmRequest,
+  HandoffDestination,
   HandoffDismissRequest,
   HandoffNewWorkspace,
   HandoffProposalInput,
   HandoffRetryRequest,
+  HandoffRewrite,
   HandoffUpdateRequest,
   HandoffView,
 } from '../../protocol.ts'
@@ -19,6 +21,7 @@ import {
   getHandoff,
   insertHandoff,
   listHandoffsBySource,
+  listHandoffsBySourceRequests,
   otherActiveWorkspaceNames,
   startDirectedHandoff,
   updateHandoff,
@@ -27,6 +30,7 @@ import {
 import { createWorkspace, getWorkspace, sendWorkspaceMessage } from './workspaces.service.ts'
 
 export interface HandoffAuthority {
+  rewrite?: HandoffRewrite
   sourceAgentId: string
   sourceRequestId: string
   sourceSubmissionIds: string[]
@@ -219,6 +223,50 @@ export async function proposeHandoff(
     throw new Error('handoff_authority_lost')
   }
   const key = handoffKey(authority)
+  const rewrite = authority.rewrite
+  if (rewrite) {
+    const previous = await getHandoff(call.db, rewrite.handoffKey)
+    if (
+      !previous ||
+      previous.mainAgentId !== authority.mainAgentId ||
+      previous.mainGeneration !== authority.mainGeneration ||
+      previous.sourceAgentId !== authority.sourceAgentId ||
+      previous.action !== 'send' ||
+      input.action !== 'send' ||
+      previous.handoffKey === key
+    )
+      throw new Error('handoff_conflict')
+    const selected = rewrite.selectedWorkspaceId
+    if (
+      previous.newWorkspace
+        ? selected !== undefined
+        : !selected || !previous.candidateWorkspaceIds.includes(selected)
+    )
+      throw new TypeError('handoff_destination_required')
+    const replacement: HandoffRecord = {
+      ...previous,
+      handoffKey: key,
+      sourceRequestId: authority.sourceRequestId,
+      sourceSubmissionIds: authority.sourceSubmissionIds,
+      ...(selected && { selectedWorkspaceId: selected }),
+      requestText: input.requestText,
+      revision: 1,
+      createdAt: call.now,
+      updatedAt: call.now,
+    }
+    if (input.summary !== undefined) {
+      const summary = input.summary.trim()
+      if (summary) replacement.summary = summary
+      else delete replacement.summary
+    }
+    const existing = await getHandoff(call.db, key)
+    if (existing && sameProposal(existing, replacement)) return viewOf(existing)
+    if (existing || previous.state !== 'proposed' || previous.revision !== rewrite.expectedRevision)
+      throw new Error('handoff_conflict')
+    if (selected) await validatedCandidates(call, [selected])
+    if (!(await insertHandoff(call.db, replacement, previous))) throw new Error('handoff_conflict')
+    return viewOf(replacement)
+  }
   if (
     input.newWorkspace !== undefined &&
     ((input.workspaceIds?.length ?? 0) > 0 || input.selectedWorkspaceId !== undefined)
@@ -281,10 +329,35 @@ export async function proposeHandoff(
   throw new Error('handoff_conflict')
 }
 
+export async function handoffDestination(
+  db: ManagementDb,
+  workspaceId: string,
+): Promise<HandoffDestination | null> {
+  const row = await findWorkspaceById(db, workspaceId)
+  if (!row || row.status === 'creating') return null
+  return {
+    workspaceId,
+    revision: row.projectionRevision,
+    name: row.name,
+    instructions: row.instructions,
+    memberIds: row.memberIds,
+    updatedAt: row.updatedAt,
+  }
+}
+
 export async function getHandoffView(db: ManagementDb, key: string): Promise<HandoffView> {
   const record = await getHandoff(db, key)
   if (record === undefined) throw new TypeError(`Unknown handoff: ${key}`)
   return viewOf(record)
+}
+
+export async function handoffReceiptsForRequests(
+  db: ManagementDb,
+  sourceAgentId: string,
+  requestIds: readonly string[],
+): Promise<HandoffView[]> {
+  const unique = [...new Set(requestIds)].slice(0, 200)
+  return (await listHandoffsBySourceRequests(db, sourceAgentId, unique)).map(viewOf)
 }
 
 export async function handoffReceipts(
@@ -595,6 +668,7 @@ async function executeHandoff(
       requestId: `handoff-send-${record.handoffKey}`,
       content: record.requestText,
       ...(record.summary === undefined ? {} : { context: `Summary: ${record.summary}` }),
+      ...(!fresh && record.summary !== undefined ? { previousContext: record.summary } : {}),
     })
     const final: HandoffRecord = {
       ...record,
