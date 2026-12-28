@@ -1767,6 +1767,10 @@
       selectedFile={fileDetailOpen ? selectedFile : undefined}
       {files}
       bind:startFiles
+      onscheduled={() => {
+        panel = 'work'
+        detailsOpen = !desktop.current
+      }}
       onselectfile={openFileFrom}
       {workspaceId}
       {room}
