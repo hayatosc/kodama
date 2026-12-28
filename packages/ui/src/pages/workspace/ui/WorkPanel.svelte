@@ -864,7 +864,12 @@
           {/each}
         </section>
       {/if}
-      {#if listReady && works.length === 0 && schedules.length === 0 && !schedulesQuery.error}
+      {#if
+        listReady &&
+        works.length === 0 &&
+        schedulesQuery.current?.length === 0 &&
+        !schedulesQuery.error
+      }
         <p class="text-sm text-muted-foreground">
           まだ作業はありません。自分の発言から作業を依頼できます。
         </p>
