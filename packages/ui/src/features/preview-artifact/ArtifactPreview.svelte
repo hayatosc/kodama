@@ -11,13 +11,11 @@
     bytes,
     loading = false,
     error,
-    compact = false,
   }: {
     file: ArtifactMetadata
     bytes: Uint8Array | null | undefined
     loading?: boolean
     error?: string | undefined
-    compact?: boolean
   } = $props()
   const format = $derived(artifactFormat(file))
   const limit = $derived(previewLimit(format))
@@ -44,7 +42,7 @@
 </script>
 
 {#if loading}
-  <Skeleton class={compact ? 'h-32 w-full' : 'm-6 flex-1'} />
+  <Skeleton class="m-6 flex-1" />
 {:else if error}
   <p role="alert" class="text-xs text-destructive">{error}</p>
 {:else if oversized}
@@ -59,25 +57,18 @@
   <p role="status" class="text-xs text-muted-foreground">ファイルの内容がありません</p>
 {:else if format === 'PDF'}
   {#await import('./PdfPreview.svelte')}
-    <Skeleton class={compact ? 'h-32 w-full' : 'm-6 flex-1'} />
+    <Skeleton class="m-6 flex-1" />
   {:then pdf}
-    <div class={compact ? 'max-h-80 overflow-auto' : 'min-h-0 flex-1 overflow-auto'}>
+    <div class="min-h-0 flex-1 overflow-auto">
       <pdf.default {bytes} zoom={1} />
     </div>
   {:catch}
     <p role="alert" class="text-xs text-destructive">PDFを表示できませんでした</p>
   {/await}
 {:else if format && isImage(format)}
-  <div
-    class={
-      compact
-        ? 'max-h-80 overflow-auto rounded-md bg-muted'
-        : 'min-h-0 flex-1 overflow-auto bg-muted'
-    }
-    {@attach focusableWhileScrolling}
-  >
+  <div class="flex min-h-0 flex-1 overflow-auto bg-muted" {@attach focusableWhileScrolling}>
     <img
-      class="max-w-full object-contain"
+      class="m-auto max-h-full max-w-full object-contain"
       alt={file.filename}
       {@attach showImage(bytes, imageTypes[format])}
       onerror={() => (imageError = true)}
@@ -87,7 +78,7 @@
   {#await
     import('./csv.js').then(({ parseCsv }) => parseCsv(new TextDecoder().decode(bytes))) then data
   }
-    <div class={compact ? 'max-h-80 overflow-auto' : 'min-h-0 flex-1 overflow-auto'}>
+    <div class="min-h-0 flex-1 overflow-auto" {@attach focusableWhileScrolling}>
       {#if data.truncated}
         <p class="p-3 text-sm">先頭の{data.rows.length}行・最大50列を表示しています</p>
       {/if}
@@ -118,7 +109,7 @@
     ) then html
   }
     <iframe
-      class={compact ? 'h-64 w-full rounded-md border bg-white' : 'w-full flex-1 bg-white'}
+      class="min-h-0 w-full flex-1 bg-white"
       title={file.filename}
       sandbox=""
       referrerpolicy="no-referrer"
@@ -129,18 +120,11 @@
   {/await}
 {:else if format}
   {#await loadStreamdown() then Streamdown}
-    <div
-      class={
-        compact
-          ? 'max-h-80 overflow-auto rounded-md bg-muted/40 p-3'
-          : 'flex-1 overflow-auto p-5 md:p-10'
-      }
-      {@attach focusableWhileScrolling}
-    >
+    <div class="min-h-0 flex-1 overflow-auto p-5 md:p-10" {@attach focusableWhileScrolling}>
       <Prose><Streamdown content={new TextDecoder().decode(bytes)} streaming={false} /></Prose>
     </div>
   {:catch}
-    <pre class="max-h-80 overflow-auto text-xs wrap-break-word whitespace-pre-wrap">{
+    <pre class="min-h-0 flex-1 overflow-auto p-5 text-sm wrap-break-word whitespace-pre-wrap">{
       new TextDecoder().decode(bytes)
     }</pre>
   {/await}
