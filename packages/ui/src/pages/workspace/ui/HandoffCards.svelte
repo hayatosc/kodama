@@ -332,10 +332,12 @@
   </div>
 {/snippet}
 
-{#snippet request(text: string)}
-  <div class="mt-2 rounded-lg bg-muted px-3 py-2">
-    <Folded class="max-h-44 wrap-anywhere whitespace-pre-wrap">{text}</Folded>
-  </div>
+{#snippet request(item: HandoffView)}
+  {#if item.action === 'send'}
+    <div class="mt-2 rounded-lg bg-muted px-3 py-2">
+      <Folded class="max-h-44 wrap-anywhere whitespace-pre-wrap">{item.requestText}</Folded>
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet failed(item: HandoffView)}
@@ -352,9 +354,13 @@
     >
       {#if item.state === 'proposed'}
         <p class="font-semibold">
-          {item.action === 'open'
-            ? 'このワークスペースを開きますか？'
-            : 'このワークスペースに投稿しますか？'}
+          {item.newWorkspace
+            ? item.action === 'open'
+              ? 'ワークスペースを作成しますか？'
+              : 'ワークスペースを作成して投稿しますか？'
+            : item.action === 'open'
+              ? 'このワークスペースを開きますか？'
+              : 'このワークスペースに投稿しますか？'}
         </p>
         {#if item.newWorkspace !== undefined}
           {#if editingKey === item.handoffKey}
@@ -383,7 +389,7 @@
             </div>
           {:else}
             {@render room(
-              `新しいワークスペース「${item.newWorkspace.name}」`,
+              item.newWorkspace.name,
               memberNames(item.newWorkspace.memberIds),
               item.newWorkspace.instructions,
             )}
@@ -430,7 +436,7 @@
             workspace?.instructions,
           )}
         {/if}
-        {@render request(item.requestText)}
+        {@render request(item)}
         {#if draftIsStale(item)}
           <div class="mt-2 text-xs" role="alert">
             <p class="text-destructive">
@@ -516,7 +522,7 @@
         <p class="font-semibold">
           {item.action === 'open' ? '開けませんでした' : '送信できませんでした'}
         </p>
-        {@render request(item.requestText)}
+        {@render request(item)}
         <p class="mt-2 text-xs text-destructive">
           {item.error ? formatFailureReason(item.error) : 'もう一度お試しください'}
         </p>
@@ -534,7 +540,7 @@
       {:else if item.state === 'opened' || item.state === 'sent'}
         <p class="font-semibold">
           {item.state === 'opened'
-            ? `${workspaceName(item.resultWorkspaceId)} を開きました`
+            ? `${workspaceName(item.resultWorkspaceId)}${item.newWorkspace ? ' を作成しました' : ''}`
             : `${workspaceName(item.resultWorkspaceId)} に投稿しました`}
         </p>
         {#if item.needsMemberSelection}
@@ -573,7 +579,7 @@
         {/if}
       {:else if item.state === 'sending'}
         <p class="text-muted-foreground">{item.action === 'open' ? '開いています…' : '送信中…'}</p>
-        {@render request(item.requestText)}
+        {@render request(item)}
         <p class="mt-2 text-xs text-muted-foreground">
           {item.action === 'open'
             ? '終わらない場合は再試行してください。'

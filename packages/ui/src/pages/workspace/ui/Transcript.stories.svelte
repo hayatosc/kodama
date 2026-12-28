@@ -168,6 +168,23 @@
     event.compactionStart(7, true),
   ].reduce((live, next) => applyEvent(live, next, 0), emptyLive())
 
+  const asked = (seq: number, text: string, requestId: string) => ({
+    ...userEntry(seq, text),
+    kind: 'kodama.operator-message',
+    data: { requestId },
+  })
+  const answered = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      asked(1, '企画の部屋に頼んで', 'first'),
+      assistantEntry(2, [block.text('投稿する内容を用意しました。')]),
+      asked(3, '批評の部屋にも頼んで', 'second'),
+      assistantEntry(4, [block.text('こちらも用意しました。')]),
+    ]),
+    0,
+  )
+  const answering = applyEvent(answered, event.runStart(5), 0)
+
   const handoffRewrite = {
     handoffKey: 'handoff-original',
     expectedRevision: 2,
@@ -542,6 +559,29 @@
     await expect(canvas.getByText('応答できませんでした')).toBeVisible()
     await expect(canvas.getByText(/^プロバイダーの利用上限に達しました/)).toBeVisible()
     await expect(canvas.getByRole('button', { name: '再試行' })).toBeVisible()
+  }}
+/>
+
+{#snippet card(requestId: string)}
+  <p>提案 {requestId}</p>
+{/snippet}
+
+<Story
+  name="Proposals follow the reply"
+  args={{ live: answered, handoffs: card }}
+  play={async ({ canvasElement }) => {
+    await expect(canvasElement).toHaveTextContent(
+      /企画の部屋に頼んで.*投稿する内容を用意しました。.*提案 first.*批評の部屋にも頼んで.*こちらも用意しました。.*提案 second/,
+    )
+  }}
+/>
+
+<Story
+  name="Proposal waits for the reply to end"
+  args={{ live: answering, handoffs: card }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('提案 first')).toBeVisible()
+    await expect(canvas.queryByText('提案 second')).toBeNull()
   }}
 />
 

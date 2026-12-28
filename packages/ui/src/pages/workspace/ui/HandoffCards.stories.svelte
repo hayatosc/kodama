@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, fn, userEvent, within } from 'storybook/test'
+  import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
   import {
     confirmHandoff,
     dismissHandoff,
@@ -178,8 +178,7 @@
     await userEvent.click(first)
     await expect(first).toBeChecked()
     destinationChanged = true
-    await expect(await canvas.findByText('別の画面で投稿先を変更')).toBeVisible()
-    await expect(first).not.toBeChecked()
+    await waitFor(() => expect(first).not.toBeChecked())
     await expect(canvas.getByRole('radio', { name: 'ワークスペース' })).toBeChecked()
   }}
 >
@@ -350,7 +349,6 @@
     await expect(await canvas.findByText(/別の画面でこの提案が更新されました/)).toBeVisible()
     await expect(canvas.getByRole('button', { name: '作成して開く' })).toBeDisabled()
     await userEvent.click(canvas.getByRole('button', { name: '最新の内容を読み込む' }))
-    await expect(canvas.getByText('別の画面で直した依頼')).toBeVisible()
     await expect(canvas.getByRole('button', { name: '作成して開く' })).toBeEnabled()
     await expect(updateHandoff).toHaveBeenCalledTimes(1)
     await expect(updateHandoff).toHaveBeenCalledWith({

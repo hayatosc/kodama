@@ -366,7 +366,17 @@
   function endsReply(index: number): boolean {
     const next = entries[index + 1]
     if (next === undefined) return !live.running
-    return next.kind === 'user' || next.kind === 'peer' || next.kind === 'scheduled'
+    return starts(next)
+  }
+
+  const starts = (item: (typeof entries)[number]) =>
+    item.kind === 'user' || item.kind === 'peer' || item.kind === 'scheduled'
+
+  function answeredRequest(index: number): string | undefined {
+    if (!endsReply(index)) return undefined
+    const start =
+      entries.slice(0, index + 1).findLast(starts) ?? shown.slice(0, older).findLast(starts)
+    return start?.kind === 'user' ? start.requestId : undefined
   }
 
   function lastLine(text: string): string {
@@ -487,9 +497,6 @@
 {#snippet entry(item: (typeof shown)[number])}
   {#if item.kind === 'user'}
     <Message role="user" entryKey={item.key}>{@render userContent(item)}</Message>
-    {#if item.requestId}
-      {@render handoffs?.(item.requestId)}
-    {/if}
   {:else if item.kind === 'peer'}
     <Message role="peer" entryKey={item.key} from={senderOf(item)}>
       {@render prose(item.text, false, item.key)}
@@ -632,6 +639,8 @@
         <CopyButton compact text={item.text} what="返信" class="-mt-2 self-start" />
       {/if}
     {/if}
+    {const answered = $derived(answeredRequest(index))}
+    {#if answered}{@render handoffs?.(answered)}{/if}
   {/each}
   {#if fresh}
     <section aria-labelledby={`${id}-starters`} class="flex flex-col items-start gap-2 pb-2">
