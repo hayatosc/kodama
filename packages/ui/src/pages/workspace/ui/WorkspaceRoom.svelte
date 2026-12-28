@@ -31,6 +31,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Popover from '#shared/ui/popover/index.js'
   import * as Select from '#shared/ui/select/index.js'
+  import * as Tabs from '#shared/ui/tabs/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -56,6 +57,7 @@
     type PendingSend,
   } from '../model/member-selection.js'
   import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
+  import WorkDecision from './WorkDecision.svelte'
   import WorkPanel from './WorkPanel.svelte'
   import WorkspaceMembers from './WorkspaceMembers.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
@@ -94,6 +96,16 @@
   const workDetailOpen = $derived((page.url.searchParams.get('work') ?? '') !== '')
   const works = $derived(worksQuery.current ?? [])
   let startRequest = $state<string | undefined>()
+  let panel = $state('members')
+  const waiting = $derived(
+    works.filter((work) => work.status === 'waiting_input' || work.status === 'waiting_approval'),
+  )
+  function changePanel(next: string): void {
+    panel = next
+    if (workDetailOpen && next !== 'work') {
+      void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), { reset: false })
+    }
+  }
   watch(
     () => ({ epoch: room.workEpoch, workspaceId: room.workspace?.workspaceId }),
     (next) => {
@@ -105,10 +117,11 @@
     () => page.url.searchParams.get('work'),
     (workId) => {
       if (workId !== null && workId !== '') {
-        if (!desktop.current) queueMicrotask(() => (detailsOpen = true))
-        return
+        queueMicrotask(() => {
+          panel = 'work'
+          if (!desktop.current) detailsOpen = true
+        })
       }
-      queueMicrotask(() => (detailsOpen = false))
     },
   )
   function setDetailsOpen(next: boolean): void {
@@ -143,6 +156,7 @@
     )
   }
   function requestWorkFrom(messageId: string): void {
+    panel = 'work'
     startRequest = messageId
     if (!desktop.current) detailsOpen = true
   }
@@ -1431,6 +1445,17 @@
                 {/each}
               </ol>
             {/if}
+            {#each waiting as work (work.workId)}
+              <WorkDecision
+                {work}
+                author={
+                  agents.find((agent) => agent.agentId === work.assigneeAgentId)?.displayName ??
+                  '担当者'
+                }
+                refresh={() => worksQuery.refresh()}
+                open={() => openWorkDetail(work.workId)}
+              />
+            {/each}
           </div>
         </div>
         {#if !followingLatest}
@@ -1440,7 +1465,7 @@
             class="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm"
             onclick={jumpToLatest}
           >
-            最新へ
+            {waiting.length > 0 ? `確認待ち ${waiting.length}件を見る` : '最新へ'}
           </Button>
         {/if}
       </div>
@@ -1627,19 +1652,21 @@
             onadd={(id) => void addMember(id)}
             onremove={removeMember}
             onparticipation={saveParticipation}
-            showMembers={!workDetailOpen}
+            bind:tab={() => panel, changePanel}
           >
-            <WorkPanel
-              {workspaceId}
-              {room}
-              {agents}
-              {works}
-              onworksrefresh={() => worksQuery.refresh()}
-              ondetailback={() => {
-                if (!desktop.current) detailsOpen = false
-              }}
-              bind:startRequest
-            />
+            <Tabs.Content value="work">
+              <WorkPanel
+                {workspaceId}
+                {room}
+                {agents}
+                {works}
+                onworksrefresh={() => worksQuery.refresh()}
+                ondetailback={() => {
+                  if (!desktop.current) detailsOpen = false
+                }}
+                bind:startRequest
+              />
+            </Tabs.Content>
           </WorkspaceMembers>
           {@render memoryDialog()}
           {@render editDialog()}
