@@ -26,9 +26,8 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import CircleCheck from '@lucide/svelte/icons/circle-check'
   import MessageSquare from '@lucide/svelte/icons/message-square'
-  import { SvelteMap } from 'svelte/reactivity'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
-  import { watch } from '#shared/lib/effects/index.js'
+  import { useMount, watch } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Input } from '#shared/ui/input/index.js'
@@ -61,6 +60,7 @@
     WorkScheduleView,
     WorkStatus,
   } from '@kodama/agents/protocol'
+  import type { SvelteMap } from 'svelte/reactivity'
 
   let {
     workspaceId,
@@ -69,6 +69,8 @@
     works,
     selectedFile,
     onworksrefresh,
+    actionRequests,
+    listReady,
     ondetailback,
     oncancelrequest,
     startRequest = $bindable(),
@@ -82,6 +84,8 @@
     works: readonly WorkspaceWorkSummary[]
     selectedFile?: WorkspaceFileView | undefined
     onworksrefresh: () => void | Promise<void>
+    actionRequests: SvelteMap<string, string>
+    listReady: boolean
     ondetailback?: () => void
     oncancelrequest: () => void
     startRequest?: string | undefined
@@ -168,7 +172,10 @@
   )
   let busy = $state(false)
   let error = $state<string | undefined>()
-  const actionRequests = new SvelteMap<string, string>()
+  let session = 0
+  useMount(() => () => {
+    session += 1
+  })
   let startOpen = $state(false)
   let startSourceId = $state('')
   let startMemberId = $state('')
@@ -220,15 +227,23 @@
   const summary = $derived(
     detail?.history.findLast((entry) => entry.role === 'assistant')?.text ?? detail?.context,
   )
-  let instructionId = $state('')
-  const instruction = $derived(operatorMessages.find((item) => item.messageId === instructionId))
+  let selectedInstruction = $state<{ workId: string; messageId: string }>()
+  const instructions = $derived(
+    operatorMessages.filter((message) => message.messageId !== detail?.sourceMessageId),
+  )
+  const instruction = $derived(
+    selectedInstruction?.workId === detail?.workId
+      ? instructions.find((item) => item.messageId === selectedInstruction?.messageId)
+      : undefined,
+  )
   function forward(mode: 'followUp' | 'steer'): void {
     if (!detail || !instruction) return
     const { workId } = detail
     const { messageId, content } = instruction
     void run(`${mode}:${workId}:${messageId}`, async (requestId) => {
       await followUpWork({ workspaceId, workId, requestId, content, mode })
-      if (instructionId === messageId) instructionId = ''
+      if (selectedInstruction?.workId === workId && selectedInstruction.messageId === messageId)
+        selectedInstruction = undefined
     })
   }
   function selectSource(id: string): void {
@@ -243,8 +258,10 @@
   function closeDetail(): void {
     const target = detail?.sourceMessageId ?? detail?.reportMessageId
     if (target !== undefined) openMessage(target)
-    else openWork(undefined)
-    ondetailback?.()
+    else {
+      openWork(undefined)
+      ondetailback?.()
+    }
   }
   watch(
     () => room.workEpoch,
@@ -255,6 +272,7 @@
     },
   )
   function openStartRequest(messageId: string): void {
+    session += 1
     const message = operatorMessages.find((item) => item.messageId === messageId)
     startSourceId = message?.messageId ?? ''
     startMemberId = initialWorkAssignee(message, activeMembers)
@@ -296,7 +314,7 @@
     return next
   }
   function openWork(workId: string | undefined): void {
-    instructionId = ''
+    selectedInstruction = undefined
     error = undefined
     void goto(
       workId === undefined
@@ -308,6 +326,7 @@
     )
   }
   function openMessage(messageId: string): void {
+    ondetailback?.()
     void goto(
       resolve(`/(workspace)/workspaces/[workspaceId]?message=${encodeURIComponent(messageId)}`, {
         workspaceId,
@@ -323,6 +342,8 @@
       await action(requestId(key))
       actionRequests.delete(key)
     } catch (failure) {
+      if (key.startsWith('resume:') || key.startsWith('retry:'))
+        await detailQuery?.refresh().catch(() => undefined)
       const reason = reasonOf(failure)
       const inputUnavailable =
         reason.includes('workspace_file_unavailable') || reason.includes('work_inputs_unavailable')
@@ -361,6 +382,7 @@
   async function submitStart(): Promise<void> {
     const source = operatorMessages.find((message) => message.messageId === startSourceId)
     if (source === undefined || !startValid || filesLoading) return
+    const submitted = session
     const toolsKey = startFilterTools ? [...startTools].sort().join(',') : 'default'
     if (startFiles.length > 50) {
       error = '添付できるファイルは50件までです。選択済みのファイルを外してください。'
@@ -402,6 +424,7 @@
           startAt,
           maxExecutions: startMaxExecutions,
         })
+        if (!startOpen || session !== submitted) return
         confirmStart = false
         startOpen = false
         startFiles = []
@@ -420,6 +443,7 @@
         ...(startFilterTools ? { allowedTools: startTools } : {}),
         ...(inputIds.length > 0 ? { inputIds } : {}),
       })
+      if (!startOpen || session !== submitted) return
       confirmStart = false
       startOpen = false
       startFiles = []
@@ -562,7 +586,7 @@
               variant="secondary"
               disabled={busy}
               onclick={() =>
-                void run(`resume:${workspaceId}:${detail.workId}`, (requestId) =>
+                void run(`resume:${workspaceId}:${detail.workId}:${detail.revision}`, (requestId) =>
                   resumeWork({ workspaceId, workId: detail.workId, requestId }),
                 )
               }
@@ -576,7 +600,7 @@
               variant="secondary"
               disabled={busy}
               onclick={() =>
-                void run(`retry:${workspaceId}:${detail.workId}`, (requestId) =>
+                void run(`retry:${workspaceId}:${detail.workId}:${detail.revision}`, (requestId) =>
                   retryWork({ workspaceId, workId: detail.workId, requestId }),
                 )
               }
@@ -660,15 +684,17 @@
           <select
             class="my-3 h-9 w-full rounded-md border bg-background px-2"
             aria-label="追加する発言"
-            bind:value={instructionId}
+            value={instruction?.messageId ?? ''}
+            onchange={(event) =>
+              (selectedInstruction = {
+                workId: detail.workId,
+                messageId: event.currentTarget.value,
+              })
+            }
           >
             <option value="">発言を選択</option>
-            {#each
-              operatorMessages.filter(
-                (message) => message.messageId !== detail.sourceMessageId,
-              ) as message (message.messageId)
-            }
-              <option value={message.messageId} disabled={message.content.length > 4000}>
+            {#each instructions as message (message.messageId)}
+              <option value={message.messageId}>
                 {message.content.slice(0, 80)}
               </option>
             {/each}
@@ -817,11 +843,11 @@
         {/each}
       </section>
     {/if}
-    {#if works.length === 0 && schedules.length === 0 && !schedulesQuery.error}
+    {#if listReady && works.length === 0 && schedules.length === 0 && !schedulesQuery.error}
       <p class="text-sm text-muted-foreground">
         まだ作業はありません。自分の発言から作業を依頼できます。
       </p>
-    {:else if works.length === 0 && schedules.length > 0}
+    {:else if listReady && works.length === 0 && schedules.length > 0}
       <p class="text-sm text-muted-foreground">まだ実行された作業はありません。</p>
     {/if}
     {#if needsAction.length > 0}
@@ -1053,9 +1079,12 @@
           担当:
           {room.workspace?.members.find((member) => member.agentId === startMemberId)?.displayName}
         </p>
+        {#if sourceMessage?.content !== startTitle}
+          <p class="wrap-anywhere">作業名: {startTitle}</p>
+        {/if}
         <p class="max-h-48 overflow-y-auto wrap-anywhere whitespace-pre-wrap">
           元の依頼:
-          {operatorMessages.find((message) => message.messageId === startSourceId)?.content}
+          {sourceMessage?.content}
         </p>
         <p>
           添付ファイル:
