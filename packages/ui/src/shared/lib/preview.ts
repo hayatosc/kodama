@@ -13,10 +13,17 @@ export function preview(text: string, limit = 100): string {
       containsCode = true
       continue
     }
-    if (!line || /^(?:-{3,}|_{3,}|\*{3,})$/u.test(line)) continue
+    if (!line || /^(?:-{3,}|_{3,}|\*{3,}|\|[-:| ]+\|)$/u.test(line)) continue
     const plain = line
       .replace(/^#{1,6}\s+|^[-*+] (?:\[[ xX]\] )?|^>+\s*/u, '')
       .replace(/!?\[([^[\]]*)\]\([^)]+\)/gu, '$1')
+      .replace(/^\|(.+)\|$/u, (_row, cells: string) =>
+        cells
+          .split('|')
+          .map((cell) => cell.trim())
+          .filter(Boolean)
+          .join(' '),
+      )
       .replaceAll('**', '')
       .replaceAll('`', '')
       .trim()

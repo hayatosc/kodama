@@ -17,7 +17,7 @@
   import { MediaQuery, SvelteMap } from 'svelte/reactivity'
   import * as v from 'valibot'
   import { AgentAvatar, agentIdentity } from '#entities/agent/index.js'
-  import { loadStreamdown, Message } from '#entities/message/index.js'
+  import { loadStreamdown, Message, UserText } from '#entities/message/index.js'
   import { formatFailureCause, formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { MESSAGE_CONTENT_MAX_LENGTH, MessageContent } from '#shared/config/message-limit.js'
   import { announce } from '#shared/lib/announce.js'
@@ -800,8 +800,12 @@
   {#if message.everyone}
     <p class="max-w-3/4 truncate text-xs text-muted-foreground">宛先: 全員</p>
   {:else if message.mentions.length > 0}
-    <p class="max-w-3/4 truncate text-xs text-muted-foreground">
-      宛先: {mentionNames(message.mentions)}
+    {const others = $derived(message.mentions.length > 2 ? message.mentions.length - 1 : 0)}
+    <p class="flex max-w-3/4 text-xs text-muted-foreground" title={mentionNames(message.mentions)}>
+      <span class="truncate">
+        宛先: {mentionNames(others ? message.mentions.slice(0, 1) : message.mentions)}
+      </span>
+      {#if others}<span class="shrink-0 ps-1">ほか{others}人</span>{/if}
     </p>
   {/if}
 {/snippet}
@@ -938,7 +942,9 @@
                         {@render destination(message)}
                         <div class="flex w-full items-end justify-end gap-1">
                           {@render replyButton(message)}
-                          <Message role="user" class="ms-0">{message.content}</Message>
+                          <Message role="user" class="ms-0">
+                            <UserText text={message.content} />
+                          </Message>
                         </div>
                       {:else if message.actor.kind === 'agent'}
                         {const info = $derived(agentLook(message.actor.agentId))}
@@ -1051,7 +1057,7 @@
                 {#if showOutgoing && outgoing}
                   <li class="flex flex-col items-end gap-1">
                     {@render destination(outgoing)}
-                    <Message role="user">{outgoing.content}</Message>
+                    <Message role="user"><UserText text={outgoing.content} /></Message>
                     <p role="status" class="text-xs text-muted-foreground">送信中…</p>
                   </li>
                 {/if}
@@ -1210,7 +1216,7 @@
                 aria-label="メッセージ"
                 aria-invalid={tooLong}
                 aria-describedby={tooLong ? `${id}-length` : undefined}
-                class="max-h-32 min-h-8 flex-1 resize-none self-center border-0 bg-transparent px-2 py-1 text-base/6 shadow-none outline-none"
+                class="max-h-32 min-h-8 flex-1 resize-none self-center border-0 bg-transparent px-2 py-1 text-base/6 shadow-none outline-none placeholder-shown:truncate"
                 oninput={(event) => setDraft(event.currentTarget.value)}
                 onkeydown={(event) => {
                   if (!isSendKey(event, touch.current)) return

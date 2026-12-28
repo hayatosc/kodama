@@ -134,6 +134,20 @@
   }
 
   const announcedRoom = roomFor('active')
+  const longMessageRoom = roomFor('active')
+  longMessageRoom.applyEvent({
+    type: 'message',
+    workspaceId,
+    message: {
+      seq: 3,
+      messageId: 'm3',
+      requestId: 'r3',
+      actor: { kind: 'operator' },
+      content: '議事録の一行です。\n'.repeat(40),
+      mentions: [researchId, reviewerId, '019abf00-0000-7000-8000-000000000013'],
+      createdAt: 3,
+    },
+  })
   const longInstructionsRoom = roomFor('active', '数字には出典を付けて、短く答える。\n'.repeat(20))
   const limitAgents = Array.from({ length: 11 }, (_, index) => ({
     agentId: `019abf00-0000-7000-8000-0000000001${String(index + 20)}`,
@@ -1112,6 +1126,24 @@
 >
   <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={announcedRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="Long message to several members"
+  asChild
+  play={async ({ canvas }) => {
+    await expect(await canvas.findByText('ほか2人')).toBeVisible()
+    const expand = await canvas.findByRole('button', { name: '全文を表示' })
+    const body = document.getElementById(expand.getAttribute('aria-controls') ?? '')
+    const folded = body?.clientHeight ?? 0
+    await userEvent.click(expand)
+    await expect(canvas.getByRole('button', { name: '本文を折りたたむ' })).toBeVisible()
+    await expect(body?.clientHeight).toBeGreaterThan(folded * 2)
+  }}
+>
+  <div class="flex h-dvh">
+    <WorkspaceRoom {workspaceId} room={longMessageRoom} agents={storyAgents} />
   </div>
 </Story>
 
