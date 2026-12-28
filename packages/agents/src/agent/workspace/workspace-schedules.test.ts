@@ -8,7 +8,7 @@ import { management, newAgentId, seedOnce, updateSettings } from '../../testing/
 import { isMemoryAgentRequest, requestBody, textResponse } from '../../testing/model.ts'
 import { getWork, getWorkByRequest } from '../../control-plane/work.repository.ts'
 import { WorkObject } from '../work/object.ts'
-import { updateAgentVersions } from '../../testing/test-db.repository.ts'
+import { updateAgentStatus, updateAgentVersions } from '../../testing/test-db.repository.ts'
 
 beforeAll(seedOnce)
 
@@ -133,10 +133,11 @@ describe('workspace work schedules', () => {
         maxExecutions: 1,
         startAt: Date.now() + 60_000,
       })
+      const lastDue = Date.now() - 1
       await runInDurableObject(stub, async (_instance, state) => {
         state.storage.sql.exec(
           'UPDATE workspace_work_schedules SET next_due = ? WHERE schedule_id = ?',
-          Date.now() - 1,
+          lastDue,
           second.scheduleId,
         )
       })
@@ -148,6 +149,23 @@ describe('workspace work schedules', () => {
       )
       expect(exhausted).toMatchObject({ state: 'exhausted', executions: 1 })
       expect(exhausted?.nextDue).toBeUndefined()
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE workspace_work_schedules SET state = 'active', next_due = ?, executions = 0, latest_request_id = NULL, latest_work_id = NULL WHERE schedule_id = ?",
+          lastDue,
+          second.scheduleId,
+        )
+      })
+      await updateAgentStatus(management, { agentId: research, status: 'paused' })
+      await runInDurableObject(stub, async (instance) => {
+        await instance.alarm()
+      })
+      await updateAgentStatus(management, { agentId: research, status: 'active' })
+      expect(
+        (await exports.default.listWorkSchedules(room.workspaceId)).find(
+          (item) => item.scheduleId === second.scheduleId,
+        ),
+      ).toMatchObject({ state: 'exhausted', executions: 1, latestWorkId: exhausted?.latestWorkId })
       const third = await exports.default.createWorkSchedule({
         ...create,
         requestId: 'schedule-archive-1',
