@@ -1,5 +1,10 @@
 import * as v from 'valibot'
-import type { AgentEvent, AgentSendEvent, WorkspaceStreamEvent } from './protocol.ts'
+import type {
+  AgentEvent,
+  AgentSendEvent,
+  HandoffRewrite,
+  WorkspaceStreamEvent,
+} from './protocol.ts'
 export {
   attachedInput,
   outputArtifacts,
@@ -10,6 +15,12 @@ export {
   MAX_ATTACHMENT_BYTES,
 } from './attachments.ts'
 export { sseFrames } from './lib/sse.ts'
+
+export const HandoffRewriteSchema = v.strictObject({
+  handoffKey: v.pipe(v.string(), v.minLength(1), v.maxLength(500)),
+  expectedRevision: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  selectedWorkspaceId: v.optional(v.pipe(v.string(), v.uuid())),
+}) satisfies v.GenericSchema<unknown, HandoffRewrite>
 
 /**
  * Runtime contract for the agent event stream, shared by the encoder in this Worker and the
