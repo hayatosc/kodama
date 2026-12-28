@@ -1506,6 +1506,7 @@ test.describe.serial('Workspace acceptance', () => {
       })
       await page.getByRole('button', { name: '会話へ戻る' }).click()
       await expect(preview).not.toBeVisible({ timeout: 30_000 })
+      await page.getByRole('tab', { name: '資料' }).click()
       await page.getByRole('button', { name: '検索精度の比較.html' }).first().click()
       await expect(preview).toBeVisible({ timeout: 30_000 })
       await expect(frame).toHaveAttribute('sandbox', '')
