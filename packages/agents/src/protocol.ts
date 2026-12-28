@@ -359,6 +359,81 @@ export interface WorkspaceView extends WorkspaceSummary {
   instructions: string
 }
 
+export type WorkspaceFreshness = 'fresh' | 'stale' | 'unavailable'
+
+export interface WorkspaceDiscoveryQuery {
+  query?: string
+  status?: WorkspaceStatus
+  waiting?: boolean
+  cursor?: string
+  limit?: number
+}
+
+export interface WorkspaceDiscoveryItem {
+  workspaceId: string
+  name: string
+  status: WorkspaceStatus
+  goals: string
+  members: WorkspaceMemberView[]
+  createdAt: number
+  updatedAt: number
+  working: boolean
+  lastMessageSeq: number
+  link: string
+  freshness: WorkspaceFreshness
+}
+
+export interface WorkspaceDiscoveryPage {
+  workspaces: WorkspaceDiscoveryItem[]
+  nextCursor?: string
+}
+
+export interface WorkspaceOverviewTopic {
+  seq: number
+  content: string
+  createdAt: number
+}
+
+export interface WorkspaceOverviewDecision {
+  memoryId: string
+  kind: string
+  content: string
+  observedAt: number
+  createdAt: number
+  sourceAvailable: boolean
+}
+
+export interface WorkspaceOverview {
+  available: boolean
+  workspaceId: string
+  name?: string
+  status?: WorkspaceStatus
+  goals?: string
+  members?: WorkspaceMemberView[]
+  createdAt?: number
+  updatedAt?: number
+  working?: boolean
+  lastMessageSeq?: number
+  link?: string
+  recentTopics?: WorkspaceOverviewTopic[]
+  decisions?: WorkspaceOverviewDecision[]
+  freshness: WorkspaceFreshness
+}
+
+export interface WorkspaceStatusView {
+  available: boolean
+  workspaceId: string
+  name?: string
+  status?: WorkspaceStatus
+  working?: boolean
+  activeTurnCount?: number
+  lastMessageSeq?: number
+  createdAt?: number
+  updatedAt?: number
+  link?: string
+  freshness: WorkspaceFreshness
+}
+
 export interface WorkspaceListFilter {
   status?: WorkspaceStatus
   query?: string

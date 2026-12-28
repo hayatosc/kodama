@@ -14,6 +14,7 @@ import type { ContactAgent } from '../tools/contact.ts'
 import type { OutboxSend } from '../tools/outbox.ts'
 import type { CreateAgentCall } from '../tools/create-agent.ts'
 import type { FleetToolHandler } from '../tools/fleet.ts'
+import type { WorkspaceDiscoveryHandler } from '../tools/workspace-discovery.ts'
 import type { ScheduleTools } from '../tools/scheduled-tasks.ts'
 import { harnessSettings } from './runtime/harness.ts'
 import { guardedModels } from './runtime/restrictions.ts'
@@ -37,6 +38,7 @@ export function createAgentOptions(
   permissions?: PermissionDeps,
   createAgent?: CreateAgentCall,
   fleet?: FleetToolHandler,
+  workspaceDiscovery?: WorkspaceDiscoveryHandler,
 ): HarnessOptions {
   const rawTools = createAgentTools(
     contact,
@@ -48,6 +50,7 @@ export function createAgentOptions(
     outbox,
     createAgent,
     fleet,
+    workspaceDiscovery,
   )
   const extension = defineExtension({
     name: 'kodama',

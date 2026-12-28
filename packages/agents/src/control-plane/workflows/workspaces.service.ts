@@ -173,6 +173,7 @@ export async function createWorkspace(
     workspaceId,
     objectName: workspaceObjectName(workspaceId),
     name: request.name,
+    instructions: request.instructions ?? '',
     status: 'creating',
     memberIds: [],
     participations: {},
