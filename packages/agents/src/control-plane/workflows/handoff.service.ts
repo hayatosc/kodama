@@ -77,7 +77,9 @@ function handoffKey(authority: HandoffAuthority): string {
   return `handoff-${authority.mainAgentId}-${authority.mainGeneration}-${authority.sourceRequestId}`
 }
 
-function onlyDestination(record: HandoffRecord): string | undefined {
+function onlyDestination(
+  record: Pick<HandoffRecord, 'selectedWorkspaceId' | 'candidateWorkspaceIds'>,
+): string | undefined {
   return (
     record.selectedWorkspaceId ??
     (record.candidateWorkspaceIds.length === 1 ? record.candidateWorkspaceIds[0] : undefined)
@@ -803,7 +805,7 @@ export async function confirmDirectedHandoff(
   proposal: HandoffView,
   authority: { sourceAgentId: string; sourceRequestId: string; sourceInputContent: string },
 ): Promise<HandoffView> {
-  if (proposal.state !== 'proposed') return proposal
+  if (proposal.state !== 'proposed' || onlyDestination(proposal) === undefined) return proposal
   try {
     return await confirmHandoff(call, proposal.handoffKey, {
       expectedRevision: proposal.revision,

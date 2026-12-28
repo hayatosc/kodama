@@ -127,6 +127,28 @@ describe('workspace handoff tools', () => {
     }
   })
 
+  it('leaves the choice between several rooms to the card', async () => {
+    const { workspaceId: second } = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'もう一つの部屋',
+      memberIds: [other],
+    })
+    const requestId = crypto.randomUUID()
+    const content = `比べられる部屋を見せて ${requestId}`
+    mockToolCall(content, {
+      name: 'propose_handoff',
+      arguments: {
+        action: 'open',
+        requestText: content,
+        workspaceIds: `${workspaceId},${second}`,
+      },
+    })
+    await exports.default.sendMessage(main, { requestId, content })
+    await waitForAnswer(main, requestId)
+    const output = toolOutputsFor(content).at(-1) ?? ''
+    expect(output).toContain('"state":"proposed"')
+  })
+
   it('points out agents the operator named but the proposal leaves out', async () => {
     const helper = `助っ人${crypto.randomUUID().slice(0, 8)}`
     await exports.default.renameAgent(other, { displayName: helper })
