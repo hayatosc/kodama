@@ -330,7 +330,7 @@
 
 {#snippet header(bytes?: Uint8Array | null, text?: string)}
   <header class="flex shrink-0 flex-wrap items-center gap-1 border-b py-2 ps-4 pe-12 md:gap-2">
-    <Dialog.Title class="min-w-0 flex-1 truncate text-sm">{file.filename}</Dialog.Title>
+    <Dialog.Title class="line-clamp-3 min-w-0 flex-1 text-sm">{file.filename}</Dialog.Title>
     {#if bytes && (format === 'PDF' || isImage(format))}
       <Button
         variant="ghost"
