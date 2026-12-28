@@ -170,12 +170,17 @@ describe('discoverAgents', () => {
     expect(result.agents).toEqual([
       {
         agentId: active,
-        displayName: `test ${active.slice(0, 8)}`,
+        displayName: `test ${active.slice(-8)}`,
         description: 'Specialist in Japanese literature',
         labels: ['literature', 'ja'],
       },
     ])
     expect(JSON.stringify(result)).not.toMatch(/credentials|toolPolicy|systemPrompt|ciphertext/)
+    const several = await discoverAgents(management, {
+      query: 'nobody literature',
+      label: 'literature',
+    })
+    expect(several.agents.map((agent) => agent.agentId)).toEqual([active])
     expect((await discoverAgents(management, { query: 'Japanese', label: 'lit' })).agents).toEqual(
       [],
     )
@@ -198,9 +203,23 @@ describe('resolveAgentRef', () => {
     }
   })
 
-  it('rejects wildcard and display name lookups', async () => {
+  it('resolves an exact name, and lists the candidates when several agents have it', async () => {
+    const [first, second] = [await newAgentId(), await newAgentId()]
+    const rename = async (agentId: string, displayName: string) =>
+      exports.default.renameAgent(agentId, { displayName })
+    await rename(first, 'cafe 批評')
+    expect((await resolveAgentRef(management, ' cafe 批評 ')).agentId).toBe(first)
+    await rename(second, 'cafe 批評')
+    const ambiguous = await rejection(resolveAgentRef(management, 'cafe 批評'))
+    expect(ambiguous).toContain(first)
+    expect(ambiguous).toContain(second)
+    await exports.default.deleteAgent(second)
+    expect((await resolveAgentRef(management, 'cafe 批評')).agentId).toBe(first)
+  })
+
+  it('rejects wildcard and unknown name lookups', async () => {
     for (const ref of ['Researcher', '1234%', '1234_', 'abc', 'ab']) {
-      expect(await rejection(resolveAgentRef(management, ref))).toMatch(/Expected an agent UUID/)
+      expect(await rejection(resolveAgentRef(management, ref))).toMatch(/Unknown agent name/)
     }
   })
 
@@ -211,7 +230,7 @@ describe('resolveAgentRef', () => {
     const shared = first.slice(0, 13)
     expect(second.startsWith(shared)).toBe(true)
     const ambiguous = await rejection(resolveAgentRef(management, shared))
-    expect(ambiguous).toMatch(/Ambiguous agent prefix/)
+    expect(ambiguous).toMatch(/Ambiguous agent/)
     expect(ambiguous).toContain(first)
     expect(ambiguous).toContain(second)
     expect(await rejection(resolveAgentRef(management, uuidv7()))).toMatch(/Unknown agent/)

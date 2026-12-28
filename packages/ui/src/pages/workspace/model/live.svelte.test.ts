@@ -14,9 +14,11 @@ import { createLiveWorkspace } from './live.svelte.js'
 import { FLASH_MS } from './transcript.js'
 
 describe('resolveTarget', () => {
-  test('finds an agent by ID or a unique ID prefix', () => {
+  test('finds an agent by ID, a unique ID prefix or a name only one agent has', () => {
     expect(resolveTarget(agents, ids.research)?.agentId).toBe(ids.research)
-    expect(resolveTarget(agents, 'research')).toBeUndefined()
+    expect(resolveTarget(agents, 'research')?.agentId).toBe(ids.research)
+    expect(resolveTarget([...agents, ...agents], 'research')).toBeUndefined()
+    expect(resolveTarget(agents, 'nobody')).toBeUndefined()
     expect(resolveTarget(agents, '7F3A9C21')?.agentId).toBe(ids.research)
     expect(resolveTarget(agents, '019abf00')).toBeUndefined()
   })
@@ -194,7 +196,7 @@ describe('createLiveWorkspace', () => {
       () => agents,
       () => 1000,
       () => {},
-      () => [...agents, { agentId: '7f3a0000-0000-7000-8000-000000000000' }],
+      () => [...agents, { agentId: '7f3a0000-0000-7000-8000-000000000000', displayName: 'other' }],
     )
     const args = { target }
     live.dispatch(ids.kodama, event.runStart(1))

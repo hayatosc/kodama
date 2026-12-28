@@ -136,8 +136,8 @@ describe('workspace lifecycle RPC', () => {
     expect(created.instructions).toBe('Plan the study')
     expect(created.members.map((member) => member.agentId)).toEqual([first, second])
     expect(created.members.map((member) => member.displayName)).toEqual([
-      `test ${first.slice(0, 8)}`,
-      `test ${second.slice(0, 8)}`,
+      `test ${first.slice(-8)}`,
+      `test ${second.slice(-8)}`,
     ])
     const objectName = workspaceObjectName(created.workspaceId)
     expect(await hasStorage(objectName)).toBe(true)

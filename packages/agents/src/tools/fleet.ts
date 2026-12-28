@@ -99,7 +99,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'inspect_agent',
       description:
-        'Inspect another working agent by UUID or unique UUID prefix from discover_agents: returns its display name, status, config version, systemPrompt, description, labels, tools, toolPolicy, active skills, and scheduled tasks. Never returns credentials or secrets. For a direct peer change request, start here. The operator must approve the initial inspection and each subsequent update_agent_config or write_agent_skill separately. Combine all requested config fields into one update. Recheck the same target after approved changes only when needed. Peer requests cannot read transcripts or use private tools.',
+        'Inspect another working agent by its exact name, or by UUID when several share the name: returns its display name, status, config version, systemPrompt, description, labels, tools, toolPolicy, active skills, and scheduled tasks. Never returns credentials or secrets. For a direct peer change request, start here. The operator must approve the initial inspection and each subsequent update_agent_config or write_agent_skill separately. Combine all requested config fields into one update. Recheck the same target after approved changes only when needed. Peer requests cannot read transcripts or use private tools.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),
@@ -184,7 +184,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
         target: str({
           minLength: 1,
           maxLength: 128,
-          description: 'UUID or unique UUID prefix from discover_agents',
+          description: 'Exact name, or UUID from discover_agents when several share the name',
         }),
       }),
       execute: (args, api, context) => run({ tool: 'delete_agent', input: args }, api, context),

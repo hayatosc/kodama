@@ -2,7 +2,7 @@ import { ACTIVITY_STATUS_WORDS } from '#entities/activity/index.js'
 import { formatToolDisplayName, mcpFailureWords } from '#shared/lib/mcp.js'
 import { preview } from '#shared/lib/preview.js'
 import { isRecord } from '#shared/lib/record.js'
-import { resolveTarget } from './agent-reference.js'
+import { resolveTarget, writtenName } from './agent-reference.js'
 import { builtinResult, webFailure } from './builtin-result.js'
 import { changedTime, scheduleResult } from './schedule-view.js'
 import { resultObject, toolSubject, type AgentLive, type TurnItem } from './transcript.js'
@@ -243,7 +243,7 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
   if (agentTools.has(name)) {
     const ref = asText(receipt?.agentId) || asText(args.target)
     const target = resolveTarget(agents, ref)?.displayName ?? asText(receipt?.displayName)
-    const label = target || '不明なエージェント'
+    const label = target || writtenName(asText(args.target)) || '不明なエージェント'
     const contact = name === 'contact_agent'
     return {
       args: {

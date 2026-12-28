@@ -445,7 +445,7 @@ describe('model contacts', () => {
       }
       if (kind === 'ambiguous') {
         target = target.slice(0, 8)
-        expected = 'Ambiguous agent prefix'
+        expected = 'Ambiguous agent'
       }
       if (kind === 'not-admitting') {
         await updateAgentStatus(management, { agentId: target, status: 'paused' })

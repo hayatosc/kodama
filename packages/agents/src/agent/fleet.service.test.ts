@@ -314,6 +314,24 @@ describe('fleet tools', () => {
     )
   })
 
+  it('asks to add a quoted instruction when another agent has the same name', async () => {
+    const target = await newAgentId()
+    const namesake = await newAgentId()
+    const agentId = await newAgentId()
+    for (const id of [target, namesake])
+      await exports.default.renameAgent(id, { displayName: '双子' })
+    const { version, settings } = await exports.default.getConfig(target)
+    const systemPrompt = `${settings.systemPrompt}\n${quoted}`
+    expect(
+      await requestChange(
+        agentId,
+        'update_agent_config',
+        { target, expectedVersion: version, reason: 'Requested', systemPrompt },
+        `双子に「${quoted}」と加えて`,
+      ),
+    ).toEqual(['update_agent_config'])
+  })
+
   it('asks when an instruction is replaced by the one the operator quoted', async () => {
     const target = await newAgentId()
     const agentId = await newAgentId()

@@ -169,11 +169,28 @@ describe('agent configuration', () => {
     })
     await exports.default.sendMessage(agentId, { requestId: 'default', content: 'Hi' })
     await waitForAnswer(agentId, 'default')
-    expect(requestBody(0)).toContain('call inspect_agent and then update_agent_config')
+    expect(requestBody(0)).toContain(
+      'call inspect_agent with its name and then update_agent_config',
+    )
     await updateSettings(agentId, { tools: ['current_time'] })
     await exports.default.sendMessage(agentId, { requestId: 'without', content: 'Hi' })
     await waitForAnswer(agentId, 'without')
     expect(requestBody(1)).toContain('You cannot change another agent either')
+  })
+
+  it('tells an agent the names of the others only while it may look them up', async () => {
+    const create = (displayName: string) =>
+      exports.default.createAgent({ requestId: uuidv7(), displayName })
+    const { agentId } = await create('Roster')
+    await create('批評')
+    await exports.default.sendMessage(agentId, { requestId: 'listed', content: 'Hi' })
+    await waitForAnswer(agentId, 'listed')
+    expect(requestBody(0)).toContain('The other agents are named:')
+    expect(requestBody(0)).toContain('批評')
+    await updateSettings(agentId, { toolPolicy: { discover_agents: 'deny' } })
+    await exports.default.sendMessage(agentId, { requestId: 'unlisted', content: 'Hi' })
+    await waitForAnswer(agentId, 'unlisted')
+    expect(requestBody(1)).toContain(String.raw`Removed system prompt section \"agents\"`)
   })
 
   it('injects the agent current display name at runtime and reflects renames on the next turn', async () => {

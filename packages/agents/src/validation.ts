@@ -219,7 +219,8 @@ export const UsageQuerySchema = v.pipe(
   }, 'Usage range must contain 1–366 UTC days'),
 )
 
-const refMessage = 'Expected an agent UUID or a unique UUID prefix of at least 4 characters'
+const refMessage =
+  'Unknown agent name; expected its exact name, its UUID or a unique UUID prefix of at least 4 characters'
 
 const AgentRefSchema = v.pipe(
   v.string(refMessage),

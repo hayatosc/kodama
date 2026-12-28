@@ -58,7 +58,7 @@ export function createLiveWorkspace(
   registry: () => readonly SidebarAgent[],
   clock: () => number = Date.now,
   onapprovals: (agentId: string) => void = () => {},
-  references: () => readonly Pick<SidebarAgent, 'agentId'>[] = registry,
+  references: () => readonly Pick<SidebarAgent, 'agentId' | 'displayName'>[] = registry,
   onstalled?: () => void,
   mcpTools?: () => McpToolDisplayMap | undefined,
 ) {

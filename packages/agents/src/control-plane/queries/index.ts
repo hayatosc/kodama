@@ -60,6 +60,8 @@ import listAgentStatuses from './list_agent_statuses.sql'
 import listProviderSearchModels from './list_provider_search_models.sql'
 import listAgents from './list_agents.sql'
 import listAgentsAfterCursor from './list_agents_after_cursor.sql'
+import listAgentNames from './list_agent_names.sql'
+import listAgentsByName from './list_agents_by_name.sql'
 import listAgentsByPrefix from './list_agents_by_prefix.sql'
 import listAgentsDuePurge from './list_agents_due_purge.sql'
 import listAgentsForReconcile from './list_agents_for_reconcile.sql'
@@ -157,6 +159,8 @@ export const queries = {
   listProviderSearchModels,
   listAgents,
   listAgentsAfterCursor,
+  listAgentNames,
+  listAgentsByName,
   listAgentsByPrefix,
   listAgentsDuePurge,
   listAgentsForReconcile,

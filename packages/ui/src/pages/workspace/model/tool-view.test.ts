@@ -150,6 +150,14 @@ describe('agent tools', () => {
       ).result,
     ).toBe('調査係 · 返信待ち')
   })
+  test.each([
+    ['調査係', '調査係'],
+    ['以前の名前', '以前の名前'],
+    [agentId.replace('abcd', 'ffff'), '不明なエージェント'],
+  ])('shows an agent called %s while the call runs, but never an ID', (target, label) => {
+    const view = toolView({ name: 'contact_agent', args: { target } }, undefined, true, agents)
+    expect(view.args).toMatchObject({ target: label })
+  })
   test('presents the query, name and description on discovery', () => {
     const view = completed(
       'discover_agents',

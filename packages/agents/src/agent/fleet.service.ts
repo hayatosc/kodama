@@ -3,7 +3,7 @@ import { withoutFullStop } from './quoted-request.ts'
 import { auditByOpId } from '../control-plane/audit.service.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
-import { resolveAgentRef } from '../control-plane/registry.service.ts'
+import { agentsNamed, resolveAgentRef } from '../control-plane/registry.service.ts'
 import { getConfig, updateConfig } from '../control-plane/workflows/agents.service.ts'
 import { deleteAgent } from '../control-plane/workflows/lifecycle.service.ts'
 import type { ManagementCall, ManagementEnv } from '../control-plane/workflows/agents.service.ts'
@@ -337,7 +337,10 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     expectedVersion: current.version,
     reason: input.reason,
     choices: input.choices,
-    undoable: undoableUpdate(input, row.displayName, current.settings.systemPrompt),
+    undoable:
+      (await agentsNamed(managementDb(env.MANAGEMENT_DB), row.displayName)).length === 1
+        ? undoableUpdate(input, row.displayName, current.settings.systemPrompt)
+        : undefined,
     binding,
     detail: singleLine(
       `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,

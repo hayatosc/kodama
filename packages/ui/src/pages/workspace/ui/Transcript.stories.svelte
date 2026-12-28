@@ -621,7 +621,7 @@
     const target = canvas.getByText('mailer · 承認待ち')
     await expect(target).toBeVisible()
     await expect(target.clientWidth).toBeGreaterThan(0)
-    await expect(canvas.getByText('不明なエージェント · 承認待ち')).toBeVisible()
+    await expect(canvas.getByText('assistant · 承認待ち')).toBeVisible()
     await expect(canvas.queryByText('Kodama · 承認待ち')).not.toBeInTheDocument()
   }}
 />

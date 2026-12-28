@@ -43,6 +43,24 @@ export async function findAgentByObjectName(
   return row === null ? undefined : parseAgentRow(row)
 }
 
+export async function listAgentNames(
+  db: ManagementDb,
+  exceptAgentId: string,
+  limit: number,
+): Promise<string[]> {
+  const rows = await queries.listAgentNames.run(db, { exceptAgentId, limit })
+  return rows.map((row) => row.displayName)
+}
+
+export async function listAgentsByName(
+  db: ManagementDb,
+  displayName: string,
+  limit: number,
+): Promise<AgentRow[]> {
+  const rows = await queries.listAgentsByName.run(db, { displayName, limit })
+  return rows.map(parseAgentRow)
+}
+
 export async function listAgentsByPrefix(
   db: ManagementDb,
   prefixPattern: string,

@@ -68,7 +68,7 @@ describe('public agent IDs', () => {
     expect(parseAgentRef(v7.toUpperCase())).toBe(v7)
     expect(parseAgentRef('ABCD')).toBe('abcd')
     for (const invalid of ['abc', 'assistant', 'abcd%', 'abcd_', 'a'.repeat(37)]) {
-      expect(() => parseAgentRef(invalid)).toThrow('Expected an agent UUID')
+      expect(() => parseAgentRef(invalid)).toThrow('Unknown agent name')
     }
   })
 })
