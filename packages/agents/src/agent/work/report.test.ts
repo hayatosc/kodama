@@ -337,7 +337,12 @@ describe('work reports', () => {
       if (!body.includes('Context (selected by operator):')) return textResponse('了解しました')
       return textResponse('反映待ちレポート本文')
     })
-    const publish = WorkspaceObject.prototype.workspacePublishWorkReport
+    const descriptor = Object.getOwnPropertyDescriptor(
+      WorkspaceObject.prototype,
+      'workspacePublishWorkReport',
+    )
+    if (descriptor === undefined) throw new Error('missing publish method')
+    const publish: WorkspaceObject['workspacePublishWorkReport'] = descriptor.value
     vi.spyOn(WorkspaceObject.prototype, 'workspacePublishWorkReport').mockImplementationOnce(
       async function (this: WorkspaceObject, input) {
         await updateAgentVersions(management, {
