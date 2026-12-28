@@ -3,3 +3,4 @@ export type LoadArtifact = (request: {
   agentId: string
   artifactId: string
 }) => Promise<Uint8Array | null>
+export { default as ArtifactPreview } from './ArtifactPreview.svelte'

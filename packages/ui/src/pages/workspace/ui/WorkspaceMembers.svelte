@@ -164,6 +164,7 @@
       <Tabs.List aria-label="ワークスペースの詳細" class="min-w-0 gap-0">
         <Tabs.Trigger class="px-2" value="members">メンバー</Tabs.Trigger>
         <Tabs.Trigger class="px-2" value="work">作業</Tabs.Trigger>
+        <Tabs.Trigger class="px-2" value="files">資料</Tabs.Trigger>
         <Tabs.Trigger class="px-2" value="settings">設定</Tabs.Trigger>
       </Tabs.List>
       {@render close?.()}
