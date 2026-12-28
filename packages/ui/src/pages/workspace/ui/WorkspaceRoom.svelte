@@ -201,17 +201,25 @@
     params.set('file', file.fileId)
     void goto(
       resolve(`/(workspace)/workspaces/[workspaceId]?${params.toString()}`, { workspaceId }),
-      { reset: false, replaceState: fileDetailOpen },
+      {
+        reset: false,
+        replace: fileDetailOpen,
+        state: fileDetailOpen ? page.state : { workspaceFileOpened: true },
+      },
     )
   }
   function closeFile(): void {
+    if (page.state.workspaceFileOpened) {
+      history.back()
+      return
+    }
     const params = new SvelteURLSearchParams(page.url.search)
     params.delete('file')
     void goto(
       params.size === 0
         ? resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId })
         : resolve(`/(workspace)/workspaces/[workspaceId]?${params.toString()}`, { workspaceId }),
-      { reset: false, replaceState: true },
+      { reset: false, replace: true },
     )
   }
   function setDetailsOpen(next: boolean): void {
