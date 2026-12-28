@@ -968,10 +968,11 @@ describe('remembering on request in a workspace', () => {
         decline({ existingId: foreign }),
         decline({ existingId: own }),
         decline({ secret: true }),
+        decline({ unsafe: true }),
       ],
     )
     expect(outputs[0]).toContain('Not declined')
     expect(outputs[1]).toContain('Not declined')
-    expect(outputs.slice(2)).toEqual(['declined', 'declined'])
+    expect(outputs.slice(2)).toEqual(['declined', 'declined', 'declined'])
   })
 })

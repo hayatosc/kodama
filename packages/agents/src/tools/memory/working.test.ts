@@ -15,7 +15,12 @@ import { newAgentId, updateSettings, seedOnce } from '../../testing/management.t
 import { mockModel, say } from '../../testing/conversation.ts'
 import { context, db, record, write } from '../../testing/memory.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
-import { isMemoryAgentRequest, requestBody, toolCallResponse } from '../../testing/model.ts'
+import {
+  isMemoryAgentRequest,
+  requestBody,
+  toolCallResponse,
+  toolResults,
+} from '../../testing/model.ts'
 import type { ToolCall } from '../../testing/model.ts'
 import { REMEMBER_LIMIT_PER_TURN } from '../../memory/working/remember.service.ts'
 import * as tasks from '../../memory/store/tasks.service.ts'
@@ -65,6 +70,37 @@ it('does not let a peer write memory under an earlier human turn', async () => {
     ([, init]) => !isMemoryAgentRequest(requestBody(init)),
   )
   expect(JSON.stringify(workingCalls.at(-1))).toContain('peer_tool_restricted')
+})
+
+it.each([
+  ['quoted from the message', 'Please remember it', true],
+  ['that the message does not contain', 'Remember my name', undefined],
+  ['left out', undefined, undefined],
+])('marks a memory as asked by the owner with words %s', async (_name, asked, ownerAsked) => {
+  const agentId = await newAgentId()
+  const content = `The fee is 500 yen ${agentId}`
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    const body = requestBody(init)
+    return isMemoryAgentRequest(body) || toolResults(body) > 0
+      ? modelResponse('Kept.')
+      : toolCallResponse({
+          name: 'remember',
+          arguments: { content, ...(asked !== undefined && { asked }) },
+        })
+  })
+  await exports.default.sendMessage(agentId, {
+    requestId: 'fee',
+    content: 'The fee is 500 yen. Please remember it!',
+  })
+  await waitForAnswer(agentId, 'fee')
+  const jobs = await runInDurableObject(
+    env.AGENTS.getByName(MEMORY_AGENT_NAME),
+    async (_instance, state) => listAllMemoryJobs((await openLocalDb(state.storage)).sql),
+  )
+  const job = jobs
+    .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
+    .find((parsed) => parsed.kind === 'remember' && parsed.content === content)
+  expect(job?.kind === 'remember' && job.ownerAsked).toBe(ownerAsked)
 })
 
 describe('working memory search', () => {

@@ -22,6 +22,7 @@ import { memoryDb, readableScopes, RECORD_KINDS } from '../../memory/store/db.ts
 import { searchMemory } from '../../memory/store/search.service.ts'
 import { requestRemember } from '../../memory/working/remember.service.ts'
 import type { WorkingMemoryDeps } from '../../memory/working/deps.ts'
+import { containsWords } from '../../lib/comparable-text.ts'
 import { LARGE_TOOL_OUTPUT_BYTES, toolList } from '../../lib/tool-output.ts'
 import { skillCursor, skillOffset, skillPage, skillText } from './skill-pages.ts'
 
@@ -186,22 +187,34 @@ export function rememberTool(
 ): ToolRegistration {
   return defineTool({
     name: 'remember',
-    description: REMEMBER_DESCRIPTION,
+    description: `${REMEMBER_DESCRIPTION} When the user asks you to remember something, however brief, call this before you answer: saying that you will remember it saves nothing.`,
     parameters: obj(
       {
         content: str({ minLength: 1, maxLength: 2_000 }),
+        asked: opt(
+          str({
+            minLength: 1,
+            maxLength: 200,
+            description:
+              "When the user's current message asks you to remember this: the words that ask, copied from it. Leave out when you save on your own judgment.",
+          }),
+        ),
       },
       { open: true },
     ),
     replay: 'safe',
-    execute: async ({ content }, api, context) => {
+    execute: async ({ content, asked }, api, context) => {
       const status = await requestRemember(deps, String(api.taskId), content, async () => {
         const inputs = await currentRunInputs(await harness(), context)
         if (!inputs) throw new Error('Remember requires an active execution')
         const anchor =
           inputs.findLast((entry) => operatorInput(entry) !== undefined) ?? inputs.at(-1)
         if (!anchor) throw new Error('Not saved: no user message to attribute it to')
-        return anchor.id
+        const said = operatorInput(anchor)?.content
+        return {
+          entry: anchor.id,
+          ownerAsked: asked !== undefined && said !== undefined && containsWords(said, asked),
+        }
       })
       return {
         output: [

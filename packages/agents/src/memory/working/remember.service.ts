@@ -11,15 +11,18 @@ export async function requestRemember(
   deps: WorkingMemoryDeps,
   taskId: string,
   content: string,
-  resolveAnchor: () => Promise<number>,
+  resolveAnchor: () => Promise<{ entry: number; ownerAsked: boolean }>,
 ): Promise<JobStatus> {
   const local = await deps.local()
-  const entry = rememberClaimEntry(local, taskId) ?? (await resolveAnchor())
+  const claimed = rememberClaimEntry(local, taskId)
+  const { entry, ownerAsked } =
+    claimed === undefined ? await resolveAnchor() : { entry: claimed, ownerAsked: false }
   const enqueue = async () => {
     deps.checkToolCall?.()
     const job = parseMemoryJob({
       kind: 'remember',
       sourceAgentId: deps.agentId(),
+      ...(ownerAsked && { ownerAsked }),
       content: content.trim(),
       sourceEntries: { from: entry, to: entry },
     })

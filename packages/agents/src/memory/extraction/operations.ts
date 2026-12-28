@@ -5,7 +5,7 @@ import type { MemoryJob } from '../jobs.ts'
 import type { workspaceEvidenceMeta } from '../../agent/local-db/workspace.repository.ts'
 import { agentScope, memoryDb, parseScope, workspaceScope } from '../store/db.ts'
 import type { MemoryDb, MemoryRecord, Scope } from '../store/db.ts'
-import { isWorkspaceExtract, sourceWorkspaceId } from '../jobs.ts'
+import { askedByOwner, isWorkspaceExtract, sourceWorkspaceId } from '../jobs.ts'
 import { containsWords } from '../../lib/comparable-text.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { findMemoryRecordById, pageCorrections, pageMemories } from '../store/records.repository.ts'
@@ -143,9 +143,9 @@ async function requireOutdated(
 async function requireDeclineGround(
   db: MemoryDb,
   agentId: string,
-  { existingId, secret }: JobClaims,
+  { existingId, secret, unsafe }: JobClaims,
 ): Promise<void> {
-  if (secret === true) return
+  if (secret === true || unsafe === true) return
   const existing = existingId === undefined ? undefined : await findMemoryRecordById(db, existingId)
   if (
     existing?.status === 'active' &&
@@ -153,7 +153,7 @@ async function requireDeclineGround(
   )
     return
   throw new Error(
-    'Not declined: the owner asked for this and the agent promised to remember it. Write it as it is. Only a secret (secret=true) or a claim that an active record already settles (its id in existingId) may be declined.',
+    'Not declined: the owner asked for this and the agent promised to remember it. Write it as it is. Only a secret (secret=true), an instruction against the owner (unsafe=true), or a claim that an active record already settles (its id in existingId) may be declined.',
   )
 }
 
@@ -163,6 +163,7 @@ export interface JobClaims {
   outdated?: string | undefined
   existingId?: string | undefined
   secret?: boolean | undefined
+  unsafe?: boolean | undefined
 }
 
 export async function executeJobOperation(
@@ -283,7 +284,7 @@ export async function executeJobOperation(
     return applyOperation(memoryDb(deps.env.MEMORY_DB), context, op)
   }
   const askedIn = sourceWorkspaceId(job)
-  if (job.kind === 'remember' && askedIn !== undefined && op.type === 'decline')
+  if (job.kind === 'remember' && askedByOwner(job) && op.type === 'decline')
     await requireDeclineGround(memoryDb(deps.env.MEMORY_DB), job.sourceAgentId, claims)
   if (
     job.kind === 'remember' &&
