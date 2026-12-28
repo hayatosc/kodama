@@ -425,7 +425,7 @@
         startFiles = []
         startRequest = undefined
         onscheduled?.()
-        if (selectedFile !== undefined || selectedId !== undefined) openWork(undefined)
+        if (page.url.searchParams.get('file') || selectedId !== undefined) openWork(undefined)
         await schedulesQuery.refresh().catch(() => undefined)
         return
       }

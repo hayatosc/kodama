@@ -471,6 +471,31 @@ describe('workspace work schedules', () => {
       expect(resumed?.latestWorkId).toBe(queuedWork?.workId)
       expect(resumed?.executions).toBe(1)
 
+      await runInDurableObject(stub, async (_instance, state) => {
+        state.storage.sql.exec(
+          'UPDATE workspace_work_schedules SET next_due = ?, executions = 0, latest_request_id = NULL, latest_work_id = NULL WHERE schedule_id = ?',
+          dueAt,
+          pausedSchedule.scheduleId,
+        )
+      })
+      await exports.default.controlWorkSchedule(room.workspaceId, pausedSchedule.scheduleId, {
+        requestId: 'pause-started-command',
+        action: 'pause',
+      })
+      await exports.default.controlWorkSchedule(room.workspaceId, pausedSchedule.scheduleId, {
+        requestId: 'resume-started-command',
+        action: 'resume',
+      })
+      await runInDurableObject(stub, async (instance) => {
+        await instance.alarm()
+        await instance.alarm()
+      })
+      const resumedStart = (await exports.default.listWorkSchedules(room.workspaceId)).find(
+        (item) => item.scheduleId === pausedSchedule.scheduleId,
+      )
+      expect(resumedStart).toMatchObject({ executions: 1, latestWorkId: queuedWork?.workId })
+      expect(resumedStart?.nextDue).toBeGreaterThan(Date.now())
+
       const concurrentSchedule = await exports.default.createWorkSchedule({
         ...base,
         requestId: 'resume-concurrent-create',

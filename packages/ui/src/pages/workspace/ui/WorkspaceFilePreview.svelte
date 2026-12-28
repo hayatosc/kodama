@@ -103,9 +103,9 @@
     }
   })
   watch(
-    () => file?.fileId,
+    () => (active ? file?.fileId : undefined),
     (fileId) => {
-      if (fileId === undefined || expired || oversized) return
+      if (fileId === undefined || expired || oversized || bytes != null) return
       let cancelled = false
       void downloadWorkspaceFile({ workspaceId, fileId })
         .then((result) => {
