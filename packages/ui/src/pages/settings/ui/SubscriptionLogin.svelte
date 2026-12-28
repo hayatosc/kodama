@@ -206,7 +206,7 @@
         href={url}
         target="_blank"
         rel="external noopener noreferrer"
-        class={buttonVariants({ size: 'sm', variant: 'secondary' })}
+        class={buttonVariants({ size: 'sm', variant: device ? 'primary' : 'secondary' })}
       >
         {openLabel}
       </a>
@@ -263,6 +263,9 @@
               </div>
             </li>
           </ol>
+          <p class="text-sm text-muted-foreground">
+            サインイン画面でコードを入力すると、ログインは自動で完了します。
+          </p>
         {:else}
           <ol class="flex list-decimal flex-col gap-4 ps-5 text-sm">
             {@render signInLink(session.pending.authorizationUrl)}
@@ -272,9 +275,7 @@
                   {provider === 'openai'
                     ? 'リダイレクト URL'
                     : session.pending.prompt?.type === 'text'
-                      ? provider === 'github-copilot'
-                        ? 'Enterprise ドメイン'
-                        : '入力'
+                      ? '入力'
                       : 'コード'}
                 </Field.Label>
                 <Input
@@ -284,9 +285,7 @@
                   placeholder={
                     provider === 'openai'
                       ? 'http://127.0.0.1:1455/auth/callback?code=…'
-                      : provider === 'github-copilot'
-                        ? '空なら github.com'
-                        : 'URL またはコード'
+                      : 'URL またはコード'
                   }
                   bind:value={callbackUrl}
                   required={session.pending.prompt?.type !== 'text'}
@@ -304,7 +303,13 @@
           </ol>
         {/if}
         <div class="flex flex-wrap gap-2">
-          <Button type="submit" disabled={finishDisabled}>{doneLabel}</Button>
+          <Button
+            type="submit"
+            variant={device ? 'secondary' : 'primary'}
+            disabled={finishDisabled}
+          >
+            {doneLabel}
+          </Button>
           <Button variant="ghost" disabled={busy} onclick={cancel}>キャンセル</Button>
         </div>
       </CredentialRegistrationForm>

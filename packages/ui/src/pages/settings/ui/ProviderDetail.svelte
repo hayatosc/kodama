@@ -34,6 +34,7 @@
   let clientId = $state('')
   let clientSecret = $state('')
   let gateway = $state('')
+  let enterpriseDomain = $state('')
 
   const current = $derived(
     (list.current ?? []).filter((credential) => credential.status !== 'revoked'),
@@ -51,14 +52,19 @@
   const clientIdError = $derived(usesClient ? issueOf(LoginOption, clientId) : undefined)
   const clientSecretError = $derived(usesClient ? issueOf(LoginOption, clientSecret) : undefined)
   const gatewayError = $derived(usesGateway ? issueOf(LoginOption, gateway) : undefined)
-  const loginOptions = $derived(
-    usesClient ? { clientId, clientSecret } : usesGateway ? { gateway } : {},
-  )
+  const usesDomain = $derived(provider === 'github-copilot')
+  const domainError = $derived(usesDomain ? issueOf(LoginOption, enterpriseDomain) : undefined)
+  const loginOptions = $derived({
+    ...(usesClient && { clientId, clientSecret }),
+    ...(usesGateway && { gateway }),
+    ...(usesDomain && { enterpriseDomain }),
+  })
   const loginBlocked = $derived(
     (usesClient && (!clientId.trim() || !clientSecret.trim())) ||
       clientIdError !== undefined ||
       clientSecretError !== undefined ||
-      gatewayError !== undefined,
+      gatewayError !== undefined ||
+      domainError !== undefined,
   )
 </script>
 
@@ -138,6 +144,13 @@
         <Field.Label>Radius ゲートウェイ</Field.Label>
         <Input bind:value={gateway} placeholder="https://radius.pi.dev" autocomplete="off" />
         <Field.Error message={gatewayError} />
+      </Field.Root>
+    {:else if usesDomain}
+      <Field.Root invalid={domainError !== undefined}>
+        <Field.Label>Enterprise ドメイン（任意）</Field.Label>
+        <Input bind:value={enterpriseDomain} placeholder="company.ghe.com" autocomplete="off" />
+        <Field.Description>個人で使う場合は空欄のままログインできます。</Field.Description>
+        <Field.Error message={domainError} />
       </Field.Root>
     {/if}
     <SubscriptionLogin

@@ -67,6 +67,7 @@ export interface StartInput {
   expectedCredentialId: string | null
   clientId?: string
   clientSecret?: string
+  enterpriseDomain?: string
   gateway?: string
 }
 
@@ -108,8 +109,13 @@ function promptView(prompt: AuthPrompt): PromptView {
   }
 }
 
-/** The Pi choice that can finish in Settings. Browser listeners cannot. */
-function webMethod(provider: string, prompt: AuthPrompt): string | undefined {
+/** The answer Settings already has: a choice that can finish there, or the domain entered. */
+function knownAnswer(
+  provider: string,
+  prompt: AuthPrompt,
+  enterpriseDomain: string,
+): string | undefined {
+  if (provider === 'github-copilot' && prompt.type === 'text') return enterpriseDomain
   if (prompt.type !== 'select') return undefined
   const preferred =
     provider === 'anthropic'
@@ -184,6 +190,7 @@ export class LoginHost {
   #keepalive: ReturnType<typeof setInterval> | undefined
   #expected: string | null = null
   #requestId = ''
+  #enterpriseDomain = ''
   #answering = false
   readonly #runtime: LoginRuntime
   #view: SessionView = {
@@ -200,6 +207,7 @@ export class LoginHost {
   async start(input: StartInput): Promise<SessionView> {
     if (this.#requestId) return this.#wait(this.#version, 8_000)
     this.#requestId = input.requestId
+    this.#enterpriseDomain = text(input.enterpriseDomain) ?? ''
     this.#expected = input.expectedCredentialId
     this.#view = {
       provider: input.provider,
@@ -290,8 +298,8 @@ export class LoginHost {
         this.#bump()
       },
       prompt: (prompt) => {
-        const chosen = webMethod(this.#view.provider, prompt)
-        if (chosen) return Promise.resolve(chosen)
+        const chosen = knownAnswer(this.#view.provider, prompt, this.#enterpriseDomain)
+        if (chosen !== undefined) return Promise.resolve(chosen)
         return new Promise((resolve, reject) => {
           if (prompt.signal?.aborted) {
             reject(new Error('Login cancelled'))
@@ -404,6 +412,7 @@ export async function beginPiSubscriptionLogin(
     expectedCredentialId: options.expectedCredentialId ?? null,
     ...(options.clientId ? { clientId: options.clientId } : {}),
     ...(options.clientSecret ? { clientSecret: options.clientSecret } : {}),
+    ...(options.enterpriseDomain ? { enterpriseDomain: options.enterpriseDomain } : {}),
     ...(options.gateway ? { gateway: options.gateway } : {}),
   })
   if (view.error) throw loginError(view.error)

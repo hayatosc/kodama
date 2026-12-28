@@ -362,44 +362,46 @@ export const registerCredential = fn(
   },
 )
 
-export const startSubscriptionLogin = (request: { provider: string }) => {
-  const expiresAt = now.getTime() + 15 * 60_000
-  if (request.provider === 'anthropic')
+export const startSubscriptionLogin = fn(
+  (request: { provider: string; enterpriseDomain?: string }): Promise<SubscriptionLoginStart> => {
+    const expiresAt = now.getTime() + 15 * 60_000
+    if (request.provider === 'anthropic')
+      return answer({
+        provider: request.provider,
+        mode: 'redirect' as const,
+        authorizationUrl: 'https://claude.ai/oauth/authorize',
+        login: 'sealed-login',
+        expiresAt,
+        prompt: { type: 'manual_code' as const, message: '' },
+      })
+    if (request.provider === 'github-copilot')
+      return answer({
+        provider: request.provider,
+        mode: 'device' as const,
+        authorizationUrl: 'https://github.com/login/device',
+        userCode: 'GHUB-1234',
+        login: 'sealed-device-login',
+        expiresAt,
+      })
+    if (request.provider === 'xai')
+      return answer({
+        provider: request.provider,
+        mode: 'device' as const,
+        authorizationUrl: 'https://auth.x.ai/oauth2/device',
+        userCode: 'ABCD-EFGH',
+        login: 'sealed-login',
+        expiresAt,
+      })
     return answer({
       provider: request.provider,
       mode: 'redirect' as const,
-      authorizationUrl: 'https://claude.ai/oauth/authorize',
-      login: 'sealed-login',
-      expiresAt,
-      prompt: { type: 'manual_code' as const, message: '' },
-    })
-  if (request.provider === 'github-copilot')
-    return answer({
-      provider: request.provider,
-      mode: 'prompt' as const,
-      authorizationUrl: '',
-      login: 'sealed-login',
-      expiresAt,
-      prompt: { type: 'text' as const, message: '' },
-    })
-  if (request.provider === 'xai')
-    return answer({
-      provider: request.provider,
-      mode: 'device' as const,
-      authorizationUrl: 'https://auth.x.ai/oauth2/device',
-      userCode: 'ABCD-EFGH',
+      authorizationUrl:
+        'https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client',
       login: 'sealed-login',
       expiresAt,
     })
-  return answer({
-    provider: request.provider,
-    mode: 'redirect' as const,
-    authorizationUrl:
-      'https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client',
-    login: 'sealed-login',
-    expiresAt,
-  })
-}
+  },
+)
 
 export const finishSubscriptionLogin = fn(
   (_request: {

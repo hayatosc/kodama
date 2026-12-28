@@ -24,6 +24,7 @@
     credentials,
     disconnectMcpCredential,
     finishSubscriptionLogin,
+    startSubscriptionLogin,
     mainAgentState,
     mcpCatalog,
     mcpServerDetail,
@@ -2190,7 +2191,7 @@
 </Story>
 
 <Story
-  name="GitHub Copilot sign-in shows its code after a blank domain"
+  name="GitHub Copilot sign-in shows its code at once"
   asChild
   beforeEach={() => {
     useSettings({ credentials: [] })
@@ -2199,19 +2200,8 @@
   }}
   parameters={at({ section: 'credentials', provider: 'github-copilot' })}
   play={async ({ canvas }) => {
-    finishSubscriptionLogin
-      .mockResolvedValueOnce({
-        provider: 'github-copilot',
-        mode: 'device',
-        authorizationUrl: 'https://github.com/login/device',
-        userCode: 'GHUB-1234',
-        login: 'sealed-device-login',
-        expiresAt: Date.now() + 15 * 60_000,
-      })
-      .mockRejectedValue(refusal('credential_login: pending'))
+    finishSubscriptionLogin.mockRejectedValue(refusal('credential_login: pending'))
     await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
-    await canvas.findByRole('textbox', { name: 'Enterprise ドメイン' })
-    await userEvent.click(canvas.getByRole('button', { name: '次へ' }))
     await expect(canvas.findByText('GHUB-1234')).resolves.toBeVisible()
     await expect(canvas.getByRole('link', { name: 'サインイン画面を開く' })).toHaveAttribute(
       'href',
@@ -2220,7 +2210,6 @@
     await waitFor(
       () =>
         expect(finishSubscriptionLogin.mock.calls.map(([request]) => request.callbackUrl)).toEqual([
-          '',
           'device',
         ]),
       { timeout: 5000 },
@@ -2235,25 +2224,23 @@
   asChild
   beforeEach={() => {
     useSettings({ credentials: [] })
-    finishSubscriptionLogin.mockClear()
-    return () => finishSubscriptionLogin.mockReset()
+    startSubscriptionLogin.mockClear()
+    return () => startSubscriptionLogin.mockReset()
   }}
   parameters={at({ section: 'credentials', provider: 'github-copilot' })}
   play={async ({ canvas }) => {
-    finishSubscriptionLogin.mockRejectedValueOnce(refusal('credential_login: invalid_domain'))
-    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
-    await userEvent.type(
-      await canvas.findByRole('textbox', { name: 'Enterprise ドメイン' }),
-      'not a domain',
-    )
-    await userEvent.click(canvas.getByRole('button', { name: '次へ' }))
+    startSubscriptionLogin.mockRejectedValueOnce(refusal('credential_login: invalid_domain'))
+    const domain = await canvas.findByRole('textbox', { name: 'Enterprise ドメイン（任意）' })
+    await userEvent.type(domain, 'not a domain')
+    await userEvent.click(canvas.getByRole('button', { name: 'ログイン' }))
     await expect(
       canvas.findByText(/Enterprise ドメインの形式が正しくありません/),
     ).resolves.toBeVisible()
+    await userEvent.clear(domain)
+    await userEvent.type(domain, 'company.ghe.com')
     await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
-    await expect(await canvas.findByRole('textbox', { name: 'Enterprise ドメイン' })).toHaveValue(
-      '',
-    )
+    await expect(canvas.findByText('GHUB-1234')).resolves.toBeVisible()
+    await expect(startSubscriptionLogin.mock.lastCall?.[0].enterpriseDomain).toBe('company.ghe.com')
   }}
 >
   {@render screen()}

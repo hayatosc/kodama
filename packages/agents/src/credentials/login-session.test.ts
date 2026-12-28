@@ -180,7 +180,6 @@ it.each([
   }
   try {
     const { login } = await startSubscriptionLogin(call(), env, 'github-copilot')
-    await finishSubscriptionLogin(call(), env, { login, callbackUrl: '' })
     await expect
       .poll(
         () =>
@@ -197,9 +196,8 @@ it.each([
 
 it('names a malformed GitHub Enterprise domain', async () => {
   await clear('github-copilot')
-  const { login } = await startSubscriptionLogin(call(), env, 'github-copilot')
   await expect(
-    finishSubscriptionLogin(call(), env, { login, callbackUrl: 'not a domain' }),
+    startSubscriptionLogin(call(), env, 'github-copilot', { enterpriseDomain: 'not a domain' }),
   ).rejects.toThrow('credential_login: invalid_domain')
 })
 
@@ -227,7 +225,7 @@ it('signs in to OpenRouter from the pasted redirect', async () => {
 it.each([
   ['', 'github.com'],
   ['company.ghe.com', 'company.ghe.com'],
-])('signs in to GitHub Copilot after the domain answer "%s"', async (answer, domain) => {
+])('signs in to GitHub Copilot with the domain "%s"', async (enterpriseDomain, domain) => {
   await clear('github-copilot')
   let authorized = false
   const original = globalThis.fetch
@@ -256,13 +254,7 @@ it.each([
     return new Response('', { status: 404 })
   }
   try {
-    const start = await startSubscriptionLogin(call(), env, 'github-copilot')
-    expect(start).toMatchObject({ mode: 'prompt', prompt: { type: 'text' } })
-    const step = await finishSubscriptionLogin(call(), env, {
-      login: start.login,
-      callbackUrl: answer,
-    })
-    if (!isLogin(step)) throw new Error('GitHub Copilot login skipped the device code')
+    const step = await startSubscriptionLogin(call(), env, 'github-copilot', { enterpriseDomain })
     expect(step).toMatchObject({
       mode: 'device',
       userCode: 'COPI-1234',
