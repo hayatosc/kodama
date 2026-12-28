@@ -394,6 +394,7 @@
         startOpen = false
         startFiles = []
         startRequest = undefined
+        if (selectedFile !== undefined || selectedId !== undefined) openWork(undefined)
         await schedulesQuery.refresh().catch(() => undefined)
         return
       }
