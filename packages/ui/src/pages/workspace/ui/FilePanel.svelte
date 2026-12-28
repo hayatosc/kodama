@@ -4,6 +4,7 @@
   import FileText from '@lucide/svelte/icons/file-text'
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import Upload from '@lucide/svelte/icons/upload'
+  import { onDestroy } from 'svelte'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -134,8 +135,20 @@
     if (file.sourceKind === 'dm_import') return 'DMから共有'
     return 'アップロード'
   }
+  let destroyed = false
+  onDestroy(() => {
+    destroyed = true
+  })
   function open(file: WorkspaceFileView): void {
-    onselect(file)
+    if (!destroyed && file.workspaceId === workspaceId) onselect(file)
+  }
+  async function refreshFiles(): Promise<void> {
+    if (destroyed) return
+    try {
+      await onrefresh()
+    } catch {
+      error = 'ファイル一覧を更新できませんでした。'
+    }
   }
   async function upload(event: Event): Promise<void> {
     const input = event.currentTarget
@@ -163,8 +176,8 @@
         bytes: new Uint8Array(await file.arrayBuffer()),
       })
       uploadRequestId = crypto.randomUUID()
-      await onrefresh()
       open(uploaded)
+      await refreshFiles()
     } catch (failure) {
       error = formatFailureReason(failure)
     } finally {
@@ -182,8 +195,9 @@
         fileId: file.fileId,
       })
       confirmDelete = undefined
+      if (destroyed || file.workspaceId !== workspaceId) return
       if (selectedId === file.fileId) onclose(file)
-      await onrefresh()
+      await refreshFiles()
     } catch (failure) {
       error = formatFailureReason(failure)
     } finally {
@@ -209,8 +223,8 @@
       importRequestId = crypto.randomUUID()
       importing = false
       artifactId = ''
-      await onrefresh()
       open(imported)
+      await refreshFiles()
     } catch (failure) {
       error = formatFailureReason(failure)
     } finally {

@@ -84,9 +84,7 @@
   const unnamedFiles = $derived(
     unlistedFiles.filter(({ query }) => query.current === undefined && !fileGone(query.error)),
   )
-  const filesLoading = $derived(
-    unlistedFiles.some(({ query }) => query.error === undefined && query.current === undefined),
-  )
+  const filesLoading = $derived(unnamedFiles.length > 0)
   function refreshUnlistedFiles(): void {
     for (const { query } of unlistedFiles) void query.refresh().catch(() => undefined)
   }
@@ -313,7 +311,7 @@
   }
   async function submitStart(): Promise<void> {
     const source = operatorMessages.find((message) => message.messageId === startSourceId)
-    if (source === undefined || !startValid) return
+    if (source === undefined || !startValid || filesLoading) return
     const toolsKey = startFilterTools ? [...startTools].sort().join(',') : 'default'
     if (startFiles.length > 50) {
       error = '添付できるファイルは50件までです。選択済みのファイルを外してください。'
@@ -963,6 +961,11 @@
                 : 'ファイル名を取得できませんでした'}（外す）
             </label>
           {/each}
+          {#if unnamedFiles.some(({ query }) => query.error !== undefined)}
+            <Button size="sm" variant="ghost" onclick={refreshUnlistedFiles}>
+              ファイル名を再取得
+            </Button>
+          {/if}
           {#each startFiles.filter(fileUnavailable) as id, index (id)}
             <label class="flex items-center gap-2 text-xs text-muted-foreground">
               <input
@@ -1015,7 +1018,9 @@
             ? 'なし'
             : startFiles
                 .map(
-                  (id) => availableFiles.find((file) => file.fileId === id)?.filename ?? 'ファイル',
+                  (id) =>
+                    availableFiles.find((file) => file.fileId === id)?.filename ??
+                    'ファイル名未確認',
                 )
                 .join('、')}
         </p>
