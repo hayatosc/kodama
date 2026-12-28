@@ -1,10 +1,12 @@
 import type {
   HandoffAction,
   HandoffConfirmRequest,
+  HandoffDestination,
   HandoffDismissRequest,
   HandoffNewWorkspace,
   HandoffProposalInput,
   HandoffRetryRequest,
+  HandoffRewrite,
   HandoffUpdateRequest,
   HandoffView,
 } from '../../protocol.ts'
@@ -28,6 +30,7 @@ import {
 import { createWorkspace, getWorkspace, sendWorkspaceMessage } from './workspaces.service.ts'
 
 export interface HandoffAuthority {
+  rewrite?: HandoffRewrite
   sourceAgentId: string
   sourceRequestId: string
   sourceSubmissionIds: string[]
@@ -58,7 +61,11 @@ function viewOf(record: HandoffRecord): HandoffView {
       : { resultWorkspaceId: record.resultWorkspaceId }),
     ...(record.resultMessageId === undefined ? {} : { resultMessageId: record.resultMessageId }),
     ...(record.destinationLink === undefined ? {} : { destinationLink: record.destinationLink }),
-    ...(record.error === undefined ? {} : { error: record.error }),
+    ...(record.state === 'sent' && record.error === 'workspace_member_selection_required'
+      ? { needsMemberSelection: true }
+      : record.error === undefined
+        ? {}
+        : { error: record.error }),
     revision: record.revision,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -216,6 +223,50 @@ export async function proposeHandoff(
     throw new Error('handoff_authority_lost')
   }
   const key = handoffKey(authority)
+  const rewrite = authority.rewrite
+  if (rewrite) {
+    const previous = await getHandoff(call.db, rewrite.handoffKey)
+    if (
+      !previous ||
+      previous.mainAgentId !== authority.mainAgentId ||
+      previous.mainGeneration !== authority.mainGeneration ||
+      previous.sourceAgentId !== authority.sourceAgentId ||
+      previous.action !== 'send' ||
+      input.action !== 'send' ||
+      previous.handoffKey === key
+    )
+      throw new Error('handoff_conflict')
+    const selected = rewrite.selectedWorkspaceId
+    if (
+      previous.newWorkspace
+        ? selected !== undefined
+        : !selected || !previous.candidateWorkspaceIds.includes(selected)
+    )
+      throw new TypeError('handoff_destination_required')
+    const replacement: HandoffRecord = {
+      ...previous,
+      handoffKey: key,
+      sourceRequestId: authority.sourceRequestId,
+      sourceSubmissionIds: authority.sourceSubmissionIds,
+      ...(selected && { selectedWorkspaceId: selected }),
+      requestText: input.requestText,
+      revision: 1,
+      createdAt: call.now,
+      updatedAt: call.now,
+    }
+    if (input.summary !== undefined) {
+      const summary = input.summary.trim()
+      if (summary) replacement.summary = summary
+      else delete replacement.summary
+    }
+    const existing = await getHandoff(call.db, key)
+    if (existing && sameProposal(existing, replacement)) return viewOf(existing)
+    if (existing || previous.state !== 'proposed' || previous.revision !== rewrite.expectedRevision)
+      throw new Error('handoff_conflict')
+    if (selected) await validatedCandidates(call, [selected])
+    if (!(await insertHandoff(call.db, replacement, previous))) throw new Error('handoff_conflict')
+    return viewOf(replacement)
+  }
   if (
     input.newWorkspace !== undefined &&
     ((input.workspaceIds?.length ?? 0) > 0 || input.selectedWorkspaceId !== undefined)
@@ -278,6 +329,22 @@ export async function proposeHandoff(
   throw new Error('handoff_conflict')
 }
 
+export async function handoffDestination(
+  db: ManagementDb,
+  workspaceId: string,
+): Promise<HandoffDestination | null> {
+  const row = await findWorkspaceById(db, workspaceId)
+  if (!row || row.status === 'creating') return null
+  return {
+    workspaceId,
+    revision: row.projectionRevision,
+    name: row.name,
+    instructions: row.instructions,
+    memberIds: row.memberIds,
+    updatedAt: row.updatedAt,
+  }
+}
+
 export async function getHandoffView(db: ManagementDb, key: string): Promise<HandoffView> {
   const record = await getHandoff(db, key)
   if (record === undefined) throw new TypeError(`Unknown handoff: ${key}`)
@@ -325,7 +392,7 @@ export async function updateHandoffProposal(
   const requestText = request.requestText ?? existing.requestText
   const summary =
     request.summary === undefined ? existing.summary : request.summary.trim() || undefined
-  const candidateIds = request.workspaceIds ?? existing.candidateWorkspaceIds
+  const candidateIds = [...new Set(request.workspaceIds ?? existing.candidateWorkspaceIds)]
   const selectedWorkspaceId =
     request.selectedWorkspaceId === undefined
       ? existing.selectedWorkspaceId
@@ -350,13 +417,19 @@ export async function updateHandoffProposal(
   if (selectedWorkspaceId !== undefined && !candidateIds.includes(selectedWorkspaceId)) {
     throw new TypeError('handoff_destination_required')
   }
+  await validatedCandidates(
+    call,
+    candidateIds.filter(
+      (id) => id === selectedWorkspaceId || !existing.candidateWorkspaceIds.includes(id),
+    ),
+  )
   const next: HandoffRecord = {
     ...existing,
     state: 'proposed',
     action,
     requestText,
     ...(summary === undefined ? {} : { summary }),
-    candidateWorkspaceIds: await validatedCandidates(call, candidateIds),
+    candidateWorkspaceIds: candidateIds,
     ...(selectedWorkspaceId === undefined ? {} : { selectedWorkspaceId }),
     ...(newWorkspace === undefined
       ? {}
@@ -594,7 +667,8 @@ async function executeHandoff(
     const sent = await sendWorkspaceMessage(call, workspaceId, {
       requestId: `handoff-send-${record.handoffKey}`,
       content: record.requestText,
-      ...(record.summary === undefined ? {} : { context: record.summary }),
+      ...(record.summary === undefined ? {} : { context: `Summary: ${record.summary}` }),
+      ...(!fresh && record.summary !== undefined ? { previousContext: record.summary } : {}),
     })
     const final: HandoffRecord = {
       ...record,
@@ -607,7 +681,8 @@ async function executeHandoff(
       updatedAt: call.now,
     }
     if (final.selectedWorkspaceId === undefined) delete final.selectedWorkspaceId
-    delete final.error
+    if (sent.needsMemberSelection) final.error = 'workspace_member_selection_required'
+    else delete final.error
     if (!(await updateHandoff(call.db, final, record.revision))) {
       const current = await getHandoff(call.db, record.handoffKey)
       if (current !== undefined) return viewOf(current)

@@ -2,25 +2,27 @@
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
+  import { SvelteMap } from 'svelte/reactivity'
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { readAgain } from '#shared/api/read-again.js'
   import { decodeAgentId } from '#shared/lib/agent-id-url.js'
-  import { useMount } from '#shared/lib/effects/index.js'
+  import { useMount, watch } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import {
     confirmHandoff,
     dismissHandoff,
-    handoffDestinations,
+    handoffDestination,
     retryHandoff,
     updateHandoff,
   } from '../api/workspace.remote.js'
   import { finishHandoffAction, mergeHandoffOverrides } from '../model/handoff-confirm.js'
   import type {
     AgentSummary,
+    HandoffDestination,
     HandoffView,
     WorkspaceSummary,
-    WorkspaceView,
   } from '@kodama/agents/protocol'
 
   let {
@@ -29,6 +31,7 @@
     items = [],
     workspaces,
     agents,
+    onrewrite,
     onchanged,
   }: {
     agentId: string
@@ -36,29 +39,25 @@
     items: readonly HandoffView[]
     workspaces: readonly WorkspaceSummary[]
     agents: readonly AgentSummary[]
+    onrewrite?:
+      | ((
+          item: HandoffView,
+          selectedWorkspaceId: string | undefined,
+          destination: string | undefined,
+        ) => void)
+      | undefined
     onchanged?: () => void | Promise<void>
   } = $props()
 
-  const candidateIds = $derived([
-    ...new Set(
-      items.flatMap((item) => (item.newWorkspace === undefined ? item.candidateWorkspaceIds : [])),
-    ),
-  ])
-  const destinationResult = $derived(
-    candidateIds.length > 0 ? handoffDestinations({ workspaceIds: candidateIds }) : undefined,
-  )
-  const destinations = $derived<WorkspaceView[]>(destinationResult?.current ?? [])
   const eligible = $derived(
     agents.filter((agent) => agent.kind === 'working' && agent.status === 'active'),
   )
   let editingKey = $state<string | undefined>()
   let editingRevision = $state(0)
-  let text = $state('')
-  let summary = $state('')
   let name = $state('')
   let instructions = $state('')
   let memberIds = $state<string[]>([])
-  let selectedChoices = $state<Record<string, string | undefined>>({})
+  const selectedChoices = $state<Record<string, { revision: number; id: string }>>({})
   let busy = $state<string | undefined>()
   let error = $state<string | undefined>()
   let overrides = $state<Record<string, HandoffView>>({})
@@ -68,11 +67,42 @@
     active = false
   })
 
-  function workspaceInfo(id: string | undefined): WorkspaceView | WorkspaceSummary | undefined {
-    return (
-      destinations.find((workspace) => workspace.workspaceId === id) ??
-      workspaces.find((workspace) => workspace.workspaceId === id)
-    )
+  const candidateIds = $derived(
+    displayItems.flatMap((item) => (item.state === 'proposed' ? item.candidateWorkspaceIds : [])),
+  )
+  const destinations = $derived(
+    new Map([...new Set(candidateIds)].map((id) => [id, handoffDestination(id)])),
+  )
+  const requestedRevisions = new SvelteMap<string, number>()
+  watch(
+    () =>
+      workspaces.filter((room) => {
+        const details = destinations.get(room.workspaceId)?.current
+        return details && room.revision > details.revision
+      }),
+    (stale) => {
+      for (const { workspaceId, revision } of stale) {
+        const query = destinations.get(workspaceId)
+        if (!query || requestedRevisions.get(workspaceId) === revision) continue
+        requestedRevisions.set(workspaceId, revision)
+        void readAgain(query)
+      }
+    },
+  )
+
+  function workspaceInfo(id: string | undefined): HandoffDestination | undefined {
+    if (id === undefined) return undefined
+    const details = destinations.get(id)?.current
+    const live = workspaces.find((workspace) => workspace.workspaceId === id)
+    if (!live || (details && details.revision >= live.revision)) return details ?? undefined
+    return {
+      workspaceId: id,
+      revision: live.revision,
+      name: live.name,
+      instructions: details?.instructions ?? '',
+      memberIds: live.members.map((member) => member.agentId),
+      updatedAt: live.updatedAt,
+    }
   }
 
   function workspaceName(id: string | undefined): string {
@@ -86,7 +116,7 @@
     return names.length > 0 ? names.join('、') : 'メンバー未設定'
   }
 
-  function activity(item: WorkspaceSummary): string {
+  function activity(item: HandoffDestination): string {
     const date = new Date(item.updatedAt)
     if (Number.isNaN(date.getTime())) return ''
     return date.toLocaleString('ja-JP', {
@@ -100,15 +130,12 @@
   function startEdit(item: HandoffView): void {
     editingKey = item.handoffKey
     editingRevision = item.revision
-    text = item.requestText
-    summary = item.summary ?? ''
     name = item.newWorkspace?.name ?? ''
     instructions = item.newWorkspace?.instructions ?? ''
     memberIds = [...(item.newWorkspace?.memberIds ?? [])]
     error = undefined
   }
 
-  /** Another tab changed the proposal, so confirming this draft would overwrite unseen edits. */
   function draftIsStale(item: HandoffView): boolean {
     return editingKey === item.handoffKey && editingRevision !== item.revision
   }
@@ -121,8 +148,6 @@
   function cancelEdit(): void {
     editingKey = undefined
     error = undefined
-    text = ''
-    summary = ''
   }
 
   function toggleMember(id: string): void {
@@ -165,8 +190,10 @@
   }
 
   function choiceFor(item: HandoffView): string | undefined {
+    const local = selectedChoices[item.handoffKey]
+    if (local?.revision === item.revision && item.candidateWorkspaceIds.includes(local.id))
+      return local.id
     return (
-      selectedChoices[item.handoffKey] ??
       item.selectedWorkspaceId ??
       (item.candidateWorkspaceIds.length === 1 ? item.candidateWorkspaceIds[0] : undefined)
     )
@@ -175,7 +202,7 @@
   async function refresh(): Promise<void> {
     const tasks: Promise<unknown>[] = []
     if (onchanged !== undefined) tasks.push(Promise.resolve().then(() => onchanged()))
-    if (destinationResult !== undefined) tasks.push(destinationResult.refresh())
+    for (const query of destinations.values()) tasks.push(query.refresh())
     await Promise.allSettled(tasks)
   }
 
@@ -184,53 +211,23 @@
     error = undefined
     const editing = editingKey === item.handoffKey
     try {
-      const nextText = editing ? text.trim() : item.requestText
-      if (nextText.length === 0) throw new Error('依頼内容を入力してください')
-      const nextSummary =
-        item.action === 'send'
-          ? editing
-            ? summary.trim()
-            : (item.summary ?? '')
-          : (item.summary ?? '')
-      const nextNew =
-        item.newWorkspace === undefined
-          ? undefined
-          : editing
-            ? {
-                name: name.trim(),
-                instructions: instructions.trim(),
-                memberIds,
-              }
-            : item.newWorkspace
       const choice = item.newWorkspace !== undefined ? undefined : choiceFor(item)
       if (item.newWorkspace === undefined && choice === undefined) {
         throw new Error('続けるワークスペースを選択してください')
       }
-      if (nextNew !== undefined && nextNew.name.length === 0) {
-        throw new Error('ワークスペース名を入力してください')
-      }
       let revision = item.revision
-      if (editing) {
-        const changed =
-          nextText !== item.requestText ||
-          nextSummary !== (item.summary ?? '') ||
-          (nextNew !== undefined &&
-            (nextNew.name !== item.newWorkspace?.name ||
-              nextNew.instructions !== (item.newWorkspace?.instructions ?? '') ||
-              JSON.stringify(nextNew.memberIds) !==
-                JSON.stringify(item.newWorkspace?.memberIds ?? []))) ||
-          (item.newWorkspace === undefined && choice !== item.selectedWorkspaceId)
-        if (changed) {
+      if (editing && item.newWorkspace) {
+        const newWorkspace = { name: name.trim(), instructions: instructions.trim(), memberIds }
+        if (!newWorkspace.name) throw new Error('ワークスペース名を入力してください')
+        if (
+          newWorkspace.name !== item.newWorkspace.name ||
+          newWorkspace.instructions !== (item.newWorkspace.instructions ?? '') ||
+          JSON.stringify(memberIds) !== JSON.stringify(item.newWorkspace.memberIds)
+        ) {
           const updated = await updateHandoff({
             handoffKey: item.handoffKey,
             expectedRevision: revision,
-            requestText: nextText,
-            ...(item.action === 'send' ? { summary: nextSummary } : {}),
-            ...(item.newWorkspace === undefined
-              ? choice === undefined
-                ? {}
-                : { selectedWorkspaceId: choice }
-              : { newWorkspace: nextNew }),
+            newWorkspace,
           })
           revision = updated.revision
           editingRevision = updated.revision
@@ -371,22 +368,16 @@
                     name={`handoff-${item.handoffKey}`}
                     checked={choiceFor(item) === id}
                     onchange={() => {
-                      selectedChoices = { ...selectedChoices, [item.handoffKey]: id }
+                      selectedChoices[item.handoffKey] = { revision: item.revision, id }
                     }}
                   />
                   <span>
                     <span class="font-semibold">{workspaceName(id)}</span>
+                    {#if workspace?.instructions}
+                      <span class="block text-muted-foreground">{workspace.instructions}</span>
+                    {/if}
                     <span class="block text-muted-foreground">
-                      {'instructions' in (workspace ?? {}) &&
-                      workspace &&
-                      'instructions' in workspace
-                        ? workspace.instructions || '目的未設定'
-                        : '目的未設定'}
-                    </span>
-                    <span class="block text-muted-foreground">
-                      {workspace
-                        ? memberNames(workspace.members.map((member) => member.agentId))
-                        : ''}
+                      {workspace ? memberNames(workspace.memberIds) : ''}
                       {workspace && activity(workspace) ? ` · ${activity(workspace)}` : ''}
                     </span>
                   </span>
@@ -399,43 +390,18 @@
           {const workspace = $derived(workspaceInfo(id))}
           <p class="mt-1 text-xs text-muted-foreground">
             {workspaceName(id)}
-            {workspace
-              ? ` · ${memberNames(workspace.members.map((member) => member.agentId))}`
-              : ''}
+            {workspace ? ` · ${memberNames(workspace.memberIds)}` : ''}
             {workspace && activity(workspace) ? ` · ${activity(workspace)}` : ''}
           </p>
-          {#if workspace && 'instructions' in workspace && workspace.instructions}
+          {#if workspace?.instructions}
             <p class="mt-1 text-muted-foreground">{workspace.instructions}</p>
           {/if}
         {/if}
-        {#if editingKey === item.handoffKey}
-          <label class="mt-2 flex flex-col gap-1">
-            <span class="text-xs text-muted-foreground">
-              {item.action === 'send' ? '投稿する本文' : '依頼内容'}
-            </span>
-            <Textarea bind:value={text} rows={2} aria-label="依頼内容" />
-          </label>
-          {#if item.action === 'send'}
-            <label class="mt-2 flex flex-col gap-1">
-              <span class="text-xs text-muted-foreground">
-                引き継ぐ要約（任意・別枠で渡されます）
-              </span>
-              <Textarea bind:value={summary} rows={2} aria-label="引き継ぐ要約" />
-            </label>
-          {/if}
-        {:else}
-          <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
-          {#if item.action === 'send' && item.summary}
-            <p class="mt-1 text-xs text-muted-foreground">要約: {item.summary}</p>
-          {/if}
-        {/if}
+        <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
         {#if draftIsStale(item)}
           <div class="mt-2 text-xs" role="alert">
             <p class="text-destructive">
               別の画面でこの提案が更新されました。最新の内容を読み込んでから確定してください。編集中の内容は破棄されます。
-            </p>
-            <p class="mt-1 whitespace-pre-wrap text-muted-foreground">
-              最新の依頼内容: {item.requestText}
             </p>
           </div>
         {:else if error}
@@ -476,14 +442,33 @@
               編集をやめる
             </Button>
           {:else}
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy === item.handoffKey}
-              onclick={() => startEdit(item)}
-            >
-              編集
-            </Button>
+            {#if item.action === 'send' && onrewrite}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy === item.handoffKey || (!item.newWorkspace && !choiceFor(item))}
+                onclick={() => {
+                  const selected = choiceFor(item)
+                  onrewrite(
+                    item,
+                    selected,
+                    item.newWorkspace?.name ?? workspaceInfo(selected)?.name,
+                  )
+                }}
+              >
+                書き直しを頼む
+              </Button>
+            {/if}
+            {#if item.newWorkspace}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy === item.handoffKey}
+                onclick={() => startEdit(item)}
+              >
+                部屋の設定を編集
+              </Button>
+            {/if}
           {/if}
           <Button
             size="sm"
@@ -499,9 +484,6 @@
           {item.action === 'open' ? '開けませんでした' : '送信できませんでした'}
         </p>
         <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
-        {#if item.summary}
-          <p class="mt-1 text-xs text-muted-foreground">要約: {item.summary}</p>
-        {/if}
         <p class="mt-2 text-xs text-destructive">
           {item.error ? formatFailureReason(item.error) : 'もう一度お試しください'}
         </p>
@@ -524,6 +506,11 @@
             ? `${workspaceName(item.resultWorkspaceId)} を開きました`
             : `${workspaceName(item.resultWorkspaceId)} に投稿しました`}
         </p>
+        {#if item.needsMemberSelection}
+          <p class="mt-1 text-muted-foreground" role="status">
+            回答するメンバーが決まりませんでした。投稿を開き、宛先を指定して返信してください。
+          </p>
+        {/if}
         {#if item.destinationLink}
           <a
             class="mt-2 inline-block text-primary underline"
@@ -575,7 +562,7 @@
           </Button>
         </div>
       {:else if item.state === 'dismissed'}
-        <p class="text-muted-foreground">ここに残りました</p>
+        <p class="text-muted-foreground">提案を閉じました</p>
       {/if}
     </section>
   {/each}

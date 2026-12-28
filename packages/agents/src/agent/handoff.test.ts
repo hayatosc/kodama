@@ -87,6 +87,70 @@ describe('workspace handoff tools', () => {
     expect(delivered[0]?.context).toBeUndefined()
   })
 
+  it('rewrites only the selected proposal, keeping the chosen room even when names match', async () => {
+    const second = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'ハンドオフ先',
+      memberIds: [other],
+    })
+    const propose = async (rewrite?: { handoffKey: string; revision: number }) => {
+      const requestId = crypto.randomUUID()
+      const content = `依頼 ${requestId}`
+      mockToolCall(content, {
+        name: 'propose_handoff',
+        arguments: {
+          action: 'send',
+          workspaceIds: rewrite ? workspaceId : `${workspaceId},${second.workspaceId}`,
+          selectedWorkspaceId: workspaceId,
+          requestText: content,
+          ...(!rewrite && { summary: '前提' }),
+        },
+      })
+      await exports.default.sendMessage(main, {
+        requestId,
+        content,
+        ...(rewrite && {
+          handoffRewrite: {
+            handoffKey: rewrite.handoffKey,
+            expectedRevision: rewrite.revision,
+            selectedWorkspaceId: second.workspaceId,
+          },
+        }),
+      })
+      await waitForAnswer(main, requestId)
+      const raw = toolOutputsFor(content).at(-1)
+      if (!raw) throw new Error('Missing proposal')
+      return v.parse(HandoffSchema, JSON.parse(raw))
+    }
+    const original = await propose()
+    const untouched = await propose()
+    const revised = await propose(original)
+    expect(await getHandoff(management, original.handoffKey)).toMatchObject({
+      state: 'dismissed',
+      revision: 2,
+    })
+    expect(await getHandoff(management, untouched.handoffKey)).toMatchObject({ state: 'proposed' })
+    expect(await getHandoff(management, revised.handoffKey)).toMatchObject({
+      state: 'proposed',
+      selectedWorkspaceId: second.workspaceId,
+      summary: '前提',
+    })
+    await expect(
+      Promise.resolve(
+        exports.default.confirmHandoff(original.handoffKey, {
+          expectedRevision: original.revision,
+        }),
+      ),
+    ).rejects.toThrow('handoff_conflict')
+    expect((await exports.default.workspaceTimeline(second.workspaceId, {})).messages).toHaveLength(
+      0,
+    )
+    await exports.default.updateWorkspace(second.workspaceId, {
+      requestId: uuidv7(),
+      name: '別の引き継ぎ先',
+    })
+  })
+
   it('proposes and confirms open through the main operator DM tool loop with explicit input', async () => {
     const proposeRequest = crypto.randomUUID()
     const proposeMarker = `提案 ${proposeRequest}`
