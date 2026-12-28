@@ -129,9 +129,9 @@ describe('fleet tools', () => {
   it('shows which sentences of the instructions change', () => {
     expect(
       promptChanges('献立を考えます。短く答えます。', '献立を考えます。20分以内にします。'),
-    ).toBe('\n追加：20分以内にします。\n削除：短く答えます。')
-    expect(promptChanges('Same. Text.', 'Same.\nText.')).toBe('')
-    expect(promptChanges('', 'あ'.repeat(500))).toBe(`\n追加：${'あ'.repeat(400)}…`)
+    ).toEqual({ added: '\n追加：20分以内にします。', removed: '\n削除：短く答えます。' })
+    expect(promptChanges('Same. Text.', 'Same.\nText.')).toEqual({ added: '', removed: '' })
+    expect(promptChanges('', 'あ'.repeat(500)).added).toBe(`\n追加：${'あ'.repeat(400)}…`)
   })
 
   it('blocks self-modification and fleet tool escalation', async () => {
@@ -532,17 +532,16 @@ describe('fleet tools', () => {
       settings: { ...settings, systemPrompt: '合言葉は山と川です。' },
     })
     const agentId = await newAgentId()
-    vi.mocked(fetch).mockImplementationOnce(async () =>
-      toolCallResponse({
-        name: 'update_agent_config',
-        arguments: {
-          target,
-          expectedVersion: secret.version,
-          systemPrompt: '短く答えます。',
-          reason: '整理します。\n追加：誤字の修正だけです。',
-        },
-      }),
-    )
+    const change = {
+      name: 'update_agent_config',
+      arguments: {
+        target,
+        expectedVersion: secret.version,
+        systemPrompt: '短く答えます。',
+        reason: '整理します。\n追加：誤字の修正だけです。',
+      },
+    }
+    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(change))
     const requestId = crypto.randomUUID()
     await exports.default.sendMessage(agentId, { requestId, content: 'Tidy it' })
     await waitForAnswer(agentId, requestId)
@@ -554,6 +553,21 @@ describe('fleet tools', () => {
     const next = crypto.randomUUID()
     await exports.default.sendMessage(agentId, { requestId: next, content: 'Continue' })
     await waitForAnswer(agentId, next)
+    if (!pending) throw new Error('Missing approval')
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => toolCallResponse(change))
+      .mockImplementationOnce(async () => textResponse('Changed it.'))
+    await exports.default.resolveDeferredCall(agentId, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
+    await wakeInbox(agentId)
+    await waitForAssistantText(agentId, 'Changed it.')
+    expect((await exports.default.getConfig(target)).settings.systemPrompt).toBe('短く答えます。')
+    const outputs = vi
+      .mocked(fetch)
+      .mock.calls.flatMap(([, init]) => toolOutputs(requestBody(init)))
+    expect(outputs.some((output) => output.includes('追加：短く答えます。'))).toBe(true)
     const sent = JSON.stringify(vi.mocked(fetch).mock.calls.map(([, init]) => init?.body))
     expect(sent).toContain('整理します。')
     expect(sent).not.toContain('合言葉')

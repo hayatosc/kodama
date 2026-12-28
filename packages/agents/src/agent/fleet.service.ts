@@ -343,7 +343,7 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     row,
     next,
     rename,
-    receipt: { changes: `${changedFields.join('・')}${promptChange ?? ''}`, undo },
+    receipt: { changes: `${changedFields.join('・')}${promptChange?.added ?? ''}`, undo },
     expectedVersion: current.version,
     reason: input.reason,
     choices: input.choices,
@@ -355,7 +355,7 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     detail: singleLine(
       `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,
     ),
-    operatorDetail: promptChange,
+    operatorDetail: promptChange && `${promptChange.added}${promptChange.removed}`,
   }
 }
 
@@ -365,7 +365,7 @@ function singleLine(text: string): string {
 
 const CHANGE_PREVIEW_CHARACTERS = 400
 
-export function promptChanges(before: string, after: string): string {
+export function promptChanges(before: string, after: string): { added: string; removed: string } {
   const sentences = (text: string) =>
     text
       .split(/(?<=[。！？])|\n|(?<=[.!?])\s/u)
@@ -382,7 +382,10 @@ export function promptChanges(before: string, after: string): string {
     const shown = Array.from(text).slice(0, CHANGE_PREVIEW_CHARACTERS).join('')
     return `\n${label}：${shown}${shown.length < text.length ? '…' : ''}`
   }
-  return `${line('追加', next.filter(missingFrom(old)))}${line('削除', old.filter(missingFrom(next)))}`
+  return {
+    added: line('追加', next.filter(missingFrom(old))),
+    removed: line('削除', old.filter(missingFrom(next))),
+  }
 }
 
 async function planWriteSkill(env: FleetEnv, callerId: string, value: unknown, taskId: string) {
