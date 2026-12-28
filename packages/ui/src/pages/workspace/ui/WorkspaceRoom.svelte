@@ -262,7 +262,6 @@
     filesBefore = last.fileId
   }
   function requestWorkForFileWithFallback(file: WorkspaceFileView): void {
-    changePanel('work')
     startFiles = [file.fileId]
     startRequest = fileRequestSource(file, room.messages)
     if (!desktop.current) detailsOpen = true
