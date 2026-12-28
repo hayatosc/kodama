@@ -42,15 +42,8 @@
   } from '../model/transcript.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import type { OpeningTranscript } from '../model/opening.js'
-  import type { AttachmentRef } from '@kodama/agents/events'
-  import type {
-    AgentSummary,
-    DeferredCallView,
-    HandoffView,
-    ResolveDeferredCallRequest,
-    WorkspaceSummary,
-  } from '@kodama/agents/protocol'
-  import type { Component } from 'svelte'
+  import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
+  import type { Snippet } from 'svelte'
 
   let {
     live,
@@ -58,11 +51,7 @@
     prose: parsed = {},
     agents,
     agentId = '',
-    agentSummaries = [],
-    workspaces = [],
-    handoffGroups,
-    HandoffComponent,
-    onhandoffchanged,
+    handoffs,
     loadArtifact,
     approvals = [],
     decisions = [],
@@ -77,18 +66,7 @@
     prose?: OpeningTranscript['prose'] | undefined
     agents: readonly SidebarAgent[]
     agentId?: string
-    agentSummaries?: readonly AgentSummary[]
-    workspaces?: readonly WorkspaceSummary[]
-    handoffGroups?: ReadonlyMap<string, readonly HandoffView[]>
-    HandoffComponent?: Component<{
-      agentId: string
-      requestId: string
-      items: readonly HandoffView[]
-      workspaces: readonly WorkspaceSummary[]
-      agents: readonly AgentSummary[]
-      onchanged?: () => void | Promise<void>
-    }>
-    onhandoffchanged?: () => void | Promise<void>
+    handoffs?: Snippet<[requestId: string]>
     loadArtifact?: LoadArtifact
     approvals?: readonly DeferredCallView[]
     decisions?: readonly ApprovalDecision[]
@@ -101,7 +79,7 @@
     }[]
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
-    onretry?: (text: string, attachments?: AttachmentRef[]) => void
+    onretry?: (message: Extract<TurnItem, { kind: 'user' }>) => void
   } = $props()
 
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
@@ -322,18 +300,8 @@
   {#each items.filter((item) => !approvalRows.hidden.has(item.key)) as item (item.key)}
     {#if item.kind === 'user'}
       <Message role="user">{@render userContent(item)}</Message>
-      {#if item.requestId && agentId && HandoffComponent}
-        {const handoffItems = $derived(handoffGroups?.get(item.requestId) ?? [])}
-        {#if handoffItems.length > 0}
-          <HandoffComponent
-            {agentId}
-            requestId={item.requestId}
-            items={handoffItems}
-            {workspaces}
-            agents={agentSummaries}
-            onchanged={onhandoffchanged}
-          />
-        {/if}
+      {#if item.requestId}
+        {@render handoffs?.(item.requestId)}
       {/if}
     {:else if item.kind === 'peer'}
       <Message role="peer" from={senderOf(item)}>
@@ -451,7 +419,7 @@
           size="sm"
           variant="secondary"
           disabled={readOnly}
-          onclick={() => onretry(stopped.text, stopped.attachments)}
+          onclick={() => onretry(stopped)}
         >
           <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
           再試行

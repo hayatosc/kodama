@@ -74,9 +74,11 @@ export function repeatsPendingSend(
   ) {
     return false
   }
-  const [sent, wanted] =
-    attempt.picked === undefined
-      ? [pending.selection, attempt.selection]
-      : [pending.mentions, [attempt.picked]]
-  return sent.length === wanted.length && sent.every((id, index) => id === wanted[index])
+  if (attempt.picked !== undefined) {
+    return pending.mentions.length === 1 && pending.mentions[0] === attempt.picked
+  }
+  const matches = (ids: readonly string[]) =>
+    ids.length === attempt.selection.length &&
+    ids.every((id, index) => id === attempt.selection[index])
+  return matches(pending.selection) || (attempt.selection.length > 0 && matches(pending.mentions))
 }

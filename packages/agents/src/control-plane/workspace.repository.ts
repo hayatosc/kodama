@@ -105,14 +105,10 @@ export async function listWorkspaceDirectory(
 
 export async function listWorkspaceDirectoryPage(
   db: ManagementDb,
-  filter: { status?: WorkspaceStatus; query?: string; waiting?: boolean },
   cursor: { updatedAt: number; workspaceId: string } | undefined,
   limit: number,
 ): Promise<WorkspaceDirectoryRow[]> {
   const rows = await queries.listWorkspacesPage.run(db, {
-    status: filter.status ?? null,
-    query: filter.query ?? null,
-    waiting: filter.waiting === true ? 1 : 0,
     cursorUpdatedAt: cursor?.updatedAt ?? null,
     cursorWorkspaceId: cursor?.workspaceId ?? null,
     limit,
