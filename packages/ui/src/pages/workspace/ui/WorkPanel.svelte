@@ -275,6 +275,7 @@
     },
   )
   function openStartRequest(messageId: string): void {
+    if (startOpen && busy) return
     session += 1
     const message = operatorMessages.find((item) => item.messageId === messageId)
     startSourceId = message?.messageId ?? ''
@@ -300,6 +301,7 @@
     },
   )
   function setStartOpen(open: boolean): void {
+    if (startOpen && busy) return
     if (startOpen && !open) {
       confirmStart = false
       startFiles = []
@@ -361,8 +363,9 @@
       } else if (inputUnavailable) {
         refreshUnlistedFiles()
         if (key.startsWith('start:')) {
-          error =
-            '選択したファイルは削除または期限切れのため利用できません。ファイルを選び直してください'
+          error = startRecurring
+            ? 'ファイルが削除されたか、初回実行までに期限が切れます。ファイルを選び直すか、初回を早めてください'
+            : 'ファイルが削除されたか、期限が切れました。ファイルを選び直してください'
           confirmStart = false
           startScheduledAt = undefined
         } else {
@@ -810,13 +813,15 @@
                     variant="secondary"
                     disabled={busy}
                     onclick={() =>
-                      void run(`schedule:${schedule.scheduleId}:pause`, (requestId) =>
-                        controlWorkSchedule({
-                          workspaceId,
-                          scheduleId: schedule.scheduleId,
-                          requestId,
-                          action: 'pause',
-                        }),
+                      void run(
+                        `schedule:${schedule.scheduleId}:${schedule.updatedAt}:pause`,
+                        (requestId) =>
+                          controlWorkSchedule({
+                            workspaceId,
+                            scheduleId: schedule.scheduleId,
+                            requestId,
+                            action: 'pause',
+                          }),
                       )
                     }
                   >
@@ -828,13 +833,15 @@
                     variant="secondary"
                     disabled={busy}
                     onclick={() =>
-                      void run(`schedule:${schedule.scheduleId}:resume`, (requestId) =>
-                        controlWorkSchedule({
-                          workspaceId,
-                          scheduleId: schedule.scheduleId,
-                          requestId,
-                          action: 'resume',
-                        }),
+                      void run(
+                        `schedule:${schedule.scheduleId}:${schedule.updatedAt}:resume`,
+                        (requestId) =>
+                          controlWorkSchedule({
+                            workspaceId,
+                            scheduleId: schedule.scheduleId,
+                            requestId,
+                            action: 'resume',
+                          }),
                       )
                     }
                   >
@@ -847,13 +854,15 @@
                     variant="ghost"
                     disabled={busy}
                     onclick={() =>
-                      void run(`schedule:${schedule.scheduleId}:cancel`, (requestId) =>
-                        controlWorkSchedule({
-                          workspaceId,
-                          scheduleId: schedule.scheduleId,
-                          requestId,
-                          action: 'cancel',
-                        }),
+                      void run(
+                        `schedule:${schedule.scheduleId}:${schedule.updatedAt}:cancel`,
+                        (requestId) =>
+                          controlWorkSchedule({
+                            workspaceId,
+                            scheduleId: schedule.scheduleId,
+                            requestId,
+                            action: 'cancel',
+                          }),
                       )
                     }
                   >
@@ -904,7 +913,7 @@
 
 {#snippet requestDialog()}
   <Dialog.Root bind:open={() => startOpen, setStartOpen}>
-    <Dialog.Content>
+    <Dialog.Content closedby={busy ? 'none' : 'any'} showCloseButton={!busy}>
       <Dialog.Header><Dialog.Title>作業を依頼</Dialog.Title></Dialog.Header>
       {#if !confirmStart}
         <div class="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
