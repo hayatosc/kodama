@@ -174,9 +174,19 @@ it('migrates legacy default tools once and preserves explicit deny or deletion',
   })
   await migrateSettingsPage(call, '', denyId)
   const denied = await getConfig(call, denyId)
-  expect(denied.version).toBe(1)
-  expect(denied.settings.tools).not.toContain('discover_workspaces')
+  expect(denied.version).toBe(2)
+  expect(denied.settings.tools).toEqual([...legacyDefaultTools(), ...HANDOFF_TOOLS])
   expect(denied.settings.toolPolicy?.discover_workspaces).toBe('deny')
+  await migrateSettingsPage(call, '', denyId)
+  expect(await getConfig(call, denyId)).toEqual(denied)
+
+  const blocked = await newAgentId(uuidv7(), {
+    ...defaultAgentSettings(env),
+    tools: legacyDefaultTools(),
+    toolPolicy: { discover_workspaces: 'deny', confirm_handoff: 'deny' },
+  })
+  await migrateSettingsPage(call, '', blocked)
+  expect((await getConfig(call, blocked)).version).toBe(1)
 })
 
 it('does not restore discovery tools that the operator removed', async () => {

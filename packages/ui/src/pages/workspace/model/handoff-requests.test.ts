@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { vi } from 'vite-plus/test'
 import {
+  canRetryRewrite,
   createHandoffGroups,
   groupHandoffQueries,
   handoffQueriesForRequests,
@@ -65,6 +66,9 @@ it('calls the query per bounded batch and groups multiple cards for one request'
   ])
   expect(groups.get('request-21')).toHaveLength(1)
   expect(groups.get('request-201')).toHaveLength(1)
+  expect(canRetryRewrite('request-201', duplicated, queries)).toBe(false)
+  expect(canRetryRewrite('request-201', duplicated, queries.slice(0, 10))).toBe(false)
+  expect(canRetryRewrite('request-202', duplicated, queries)).toBe(true)
 })
 
 it('keeps cards while a changed query loads and drops them once it answers or the agent changes', () => {
@@ -142,13 +146,17 @@ describe('finishHandoffAction', () => {
     expect(refreshFailed).toBe(true)
   })
 
-  it('does not navigate or resend when the source conversation is no longer active', async () => {
+  it.each([
+    { active: false, needsMemberSelection: false },
+    { active: true, needsMemberSelection: true },
+  ])('keeps the receipt without navigating for %o', async ({ active, needsMemberSelection }) => {
     let navigated = false
     let refreshed = false
     await finishHandoffAction({
       confirmed: {
         handoffKey: 'handoff-2',
         state: 'sent',
+        needsMemberSelection,
         action: 'send',
         sourceAgentId: 'agent-1',
         sourceRequestId: 'request-2',
@@ -165,7 +173,7 @@ describe('finishHandoffAction', () => {
       },
       agentId: 'agent-1',
       requestId: 'request-2',
-      stillOnConversation: () => false,
+      stillOnConversation: () => active,
       navigate: async () => {
         navigated = true
       },
