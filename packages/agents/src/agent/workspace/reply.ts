@@ -171,34 +171,26 @@ function rememberToolDefinitions(settings: AgentSettings, request: WorkspaceRepl
   return [
     {
       name: 'remember',
-      description: `${REMEMBER_DESCRIPTION} Use it only when the owner's current message asks you to remember something, not for facts it only mentions.`,
+      description: `${REMEMBER_DESCRIPTION} Use it whenever the owner's current message asks you, or everyone, to remember something, not for facts it only mentions. Every member has a separate memory: another member who saved it or answered has not saved it for you. Call it before you answer.`,
       parameters: {
         type: 'object',
         properties: {
+          asked: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200,
+            description: "The words of the owner's current message that ask you to keep the facts.",
+          },
           facts: {
             type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                asked: {
-                  type: 'string',
-                  minLength: 1,
-                  maxLength: 200,
-                  description:
-                    "The words of the owner's current message that ask to keep this, copied exactly.",
-                },
-                fact: { type: 'string', minLength: 1, maxLength: 2_000 },
-              },
-              required: ['asked', 'fact'],
-              additionalProperties: false,
-            },
+            items: { type: 'string', minLength: 1, maxLength: 2_000 },
             minItems: 1,
             maxItems: WORKSPACE_FACTS_PER_TURN,
             description:
-              "What the owner's current message asks you to keep, each fact on its own so that it can be corrected on its own.",
+              'What these words ask you to keep, each fact on its own so that it can be corrected on its own.',
           },
         },
-        required: ['facts'],
+        required: ['asked', 'facts'],
         additionalProperties: false,
       },
     },
@@ -452,23 +444,22 @@ function stringArgument(args: Record<string, unknown>, key: string): string {
   return value
 }
 
-const FactRequests = v.array(
-  v.object({ asked: v.string(), fact: v.pipe(v.string(), v.maxLength(2_000)) }),
-)
+const FactRequest = v.object({
+  asked: v.string(),
+  facts: v.array(v.pipe(v.string(), v.maxLength(2_000))),
+})
 
-function askedFacts(args: Record<string, unknown>, request: WorkspaceReplyRequest): string[] {
-  const parsed = v.safeParse(FactRequests, args.facts)
-  if (!parsed.success) throw new TypeError('facts must be a list of { asked, fact }')
+function askedFacts(args: Record<string, unknown>, ownerText = ''): string[] {
+  const parsed = v.safeParse(FactRequest, args)
+  if (!parsed.success) throw new TypeError('asked must be text and facts a list of texts')
+  const { asked, facts } = parsed.output
   const comparable = (text: string) => text.normalize('NFKC').replaceAll(/[^\p{L}\p{N}]+/gu, '')
-  const message = comparable(request.ownerText ?? '')
-  for (const { asked, fact } of parsed.output) {
-    const words = comparable(asked)
-    if (words === '' || !message.includes(words))
-      throw new Error(
-        `Not saved: the owner's current message does not ask to keep ${JSON.stringify(fact)}. Copy the asking words exactly, or leave the fact out. Never tell the owner that you will remember what was not saved.`,
-      )
-  }
-  return parsed.output.map(({ fact }) => fact)
+  const words = comparable(asked)
+  if (words === '' || !comparable(ownerText).includes(words))
+    throw new Error(
+      "Not saved: the owner's current message has no such words. Copy the words that ask you to keep the facts, or do not save them. Never tell the owner that you will remember what was not saved.",
+    )
+  return facts
 }
 
 function boundedToolResult(text: string): string {
@@ -505,7 +496,7 @@ async function executeShortReplyTool(
       if (rememberToolDefinitions(toolSettings(deps.storage) ?? settings, request).length === 0)
         throw new Error('tool_disabled')
     }
-    return deps.remember(askedFacts(call.arguments, request), checkAllowed)
+    return deps.remember(askedFacts(call.arguments, request.ownerText), checkAllowed)
   }
   if (SCHEDULE_OPERATIONS.has(call.name)) return scheduleTool(deps, settings, request, call, signal)
   if (call.name === 'memory_search') {

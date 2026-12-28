@@ -869,7 +869,7 @@ describe('workspace short replies', () => {
       asked += 1
       return toolCallResponse({
         name: 'remember',
-        arguments: { facts: facts.map((fact) => ({ asked: 'Remember', fact })) },
+        arguments: { asked: 'Remember', facts },
       })
     })
     const workspace = await exports.default.createWorkspace({
@@ -910,19 +910,17 @@ describe('workspace short replies', () => {
     const member = await newAgentId()
     const asked = 'Remember, all of this!'
     const calls = [
-      [],
-      [{ asked: 'Operator message (owner)', fact: 'unasked' }],
-      ...[
-        ['a', 'b', 'c'],
-        ['d', 'e', 'f'],
-      ].map((facts) => facts.map((fact) => ({ asked, fact }))),
+      { asked, facts: [] },
+      { asked: 'Operator message (owner)', facts: ['unasked'] },
+      { asked, facts: ['a', 'b', 'c'] },
+      { asked, facts: ['d', 'e', 'f'] },
     ]
     let step = 0
     mockReplies(async () => {
-      const facts = calls[step++]
-      return facts === undefined
+      const call = calls[step++]
+      return call === undefined
         ? textResponse('Saved some')
-        : toolCallResponse({ name: 'remember', arguments: { facts } })
+        : toolCallResponse({ name: 'remember', arguments: call })
     })
     const workspace = await exports.default.createWorkspace({
       requestId: 'remember-cap-create',
