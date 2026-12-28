@@ -118,6 +118,13 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
           description: 'Target scope for workspace extraction only',
         }),
       ),
+      distinctFrom: opt(
+        arr(str({ minLength: 1, maxLength: 200 }), {
+          maxItems: 20,
+          description:
+            'Only after a refused write: ids of the saved records whose claims differ from this one',
+        }),
+      ),
     },
     { open: true },
   )
@@ -126,6 +133,7 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
     description: 'Write a new record for a remember or extract job only.',
     parameters: recordParameters,
     operation: (args, job, now) => ({ type: 'write', record: recordFor(job, args, now) }),
+    distinctFrom: (args) => args.distinctFrom,
   })
   const supersede = writingTool(deps, {
     name: 'memory_supersede',

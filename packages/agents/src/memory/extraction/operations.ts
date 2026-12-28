@@ -4,12 +4,12 @@ import type { MemoryJobDeps, RunningJob } from './context.ts'
 import type { MemoryJob } from '../jobs.ts'
 import type { workspaceEvidenceMeta } from '../../agent/local-db/workspace.repository.ts'
 import { memoryDb, parseScope } from '../store/db.ts'
-import type { MemoryRecord } from '../store/db.ts'
+import type { MemoryDb, MemoryRecord } from '../store/db.ts'
 import { isWorkspaceExtract, sourceWorkspaceId } from '../jobs.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
-import { findMemoryRecordById } from '../store/records.repository.ts'
+import { findMemoryRecordById, pageMemories } from '../store/records.repository.ts'
 import { applyOperation } from '../store/records.service.ts'
-import type { Operation } from '../store/records.service.ts'
+import type { NewRecord, Operation } from '../store/records.service.ts'
 import { writeShared } from '../shared.service.ts'
 import type { SharedWrite } from '../shared.service.ts'
 
@@ -79,10 +79,43 @@ function citeWorkspaceMessage(
   }
 }
 
+const REMEMBERED_COMPARISON_LIMIT = 50
+
+async function refuseRemembered(
+  db: MemoryDb,
+  { scope, sourceAgentId, sourceEntries }: NewRecord,
+  distinctFrom: readonly string[],
+): Promise<void> {
+  if (sourceEntries === undefined) return
+  const { from, to } = sourceEntries
+  const records = await pageMemories(
+    db,
+    [scope],
+    'workspace',
+    sourceAgentId,
+    [scope],
+    from - 1,
+    to,
+    REMEMBERED_COMPARISON_LIMIT,
+  )
+  const unanswered = records.filter(
+    ({ id, origin }) => origin === 'remember' && !distinctFrom.includes(id),
+  )
+  if (unanswered.length === 0) return
+  throw new Error(
+    `Not written: the member already saved this from the same message:\n${unanswered
+      .map(({ id, content }) => `- id=${id}: ${content}`)
+      .join(
+        '\n',
+      )}\nIf they state this claim, even in other words, skip it. Only for a different claim, write it again with these ids in distinctFrom.`,
+  )
+}
+
 export async function executeJobOperation(
   deps: MemoryJobDeps,
   callId: string,
   operation: (job: MemoryJob, now: number) => Operation,
+  distinctFrom: readonly string[] = [],
 ) {
   const running = await requireMemoryJob(deps)
   const now = deps.now?.() ?? Date.now()
@@ -168,6 +201,7 @@ export async function executeJobOperation(
       })
       if (!allowed) throw new Error(`workspace_memory_scope_denied: ${scope}`)
       citeWorkspaceMessage(op, evidence)
+      if (op.type === 'write') await refuseRemembered(db, op.record, distinctFrom)
     }
     if (op.type === 'checkpoint') {
       const { status } = await deps.env.AGENTS.getByName(

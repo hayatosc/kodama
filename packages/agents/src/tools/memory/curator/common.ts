@@ -58,6 +58,7 @@ export function writingTool<P extends Schema>(
     description: string
     parameters: P
     operation: (args: Static<P>, job: MemoryJob, now: number) => Operation
+    distinctFrom?: (args: Static<P>) => readonly string[] | undefined
   },
 ): ToolRegistration {
   return defineTool({
@@ -66,8 +67,11 @@ export function writingTool<P extends Schema>(
     parameters: definition.parameters,
     replay: 'safe',
     execute: async (args, api: ToolExecutionApi) => {
-      const result = await executeJobOperation(deps, api.callId, (job, now) =>
-        definition.operation(args, job, now),
+      const result = await executeJobOperation(
+        deps,
+        api.callId,
+        (job, now) => definition.operation(args, job, now),
+        definition.distinctFrom?.(args),
       )
       return text(describe(result))
     },

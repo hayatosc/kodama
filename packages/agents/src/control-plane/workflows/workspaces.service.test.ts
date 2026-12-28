@@ -3378,6 +3378,86 @@ describe('workspace memory curation', () => {
     }
   })
 
+  it('writes what a member already saved from the message only as a different claim', async () => {
+    const member = await newAgentId()
+    const db = memoryDb(env.MEMORY_DB)
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'curation-remembered-create',
+      name: 'Remembered Room',
+      memberIds: [member],
+    })
+    let outputs: string[] = []
+    const write = (content: string, distinctFrom?: string[]) =>
+      toolCallResponse({
+        name: 'memory_write',
+        arguments: {
+          kind: 'instruction',
+          content,
+          sourceEntryFrom: 1,
+          scope: `agent:${member}`,
+          ...(distinctFrom && { distinctFrom }),
+        },
+      })
+    let savedId = ''
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) return textResponse('Noted.')
+      if (!body.includes(`Job: extract, from workspace ${workspace.workspaceId}`))
+        return textResponse('')
+      const step = toolResults(body)
+      outputs = toolOutputs(body)
+      if (step === 0) return toolCallResponse({ name: 'read_entries', arguments: {} })
+      if (step === 1) return write('State the conclusion before anything else.')
+      if (step === 2) return write('Cite a source for every number.', [savedId])
+      if (step === 3)
+        return toolCallResponse({ name: 'finish_extraction', arguments: { lastEntryId: 1 } })
+      return textResponse('Extracted.')
+    })
+    try {
+      const { message } = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'curation-remembered-send',
+        content: 'Remember: conclusion first, and cite a source for every number.',
+        mentions: [member],
+      })
+      const now = Date.now()
+      const saved = await applyOperation(
+        db,
+        { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+        {
+          type: 'write',
+          record: {
+            scope: `agent:${member}`,
+            kind: 'instruction',
+            content: 'Write the conclusion first.',
+            origin: 'remember',
+            sourceKind: 'workspace',
+            sourceAgentId: workspace.workspaceId,
+            sourceEntries: { from: message.seq, to: message.seq },
+            observedAt: now,
+          },
+        },
+      )
+      if (saved.status !== 'applied') throw new Error('seed write failed')
+      savedId = saved.recordId
+      await env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: workspace.workspaceId,
+        afterEntry: 0,
+        throughEntry: message.seq,
+      })
+      await flushExtraction(workspace.workspaceId)
+      await expect.poll(() => outputs.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(3)
+      expect(outputs[1]).toContain(`- id=${savedId}: Write the conclusion first.`)
+      expect(outputs[2]).toContain('applied')
+      expect(new Set(await listActiveRecordContents(db, `agent:${member}`))).toEqual(
+        new Set(['Write the conclusion first.', 'Cite a source for every number.']),
+      )
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
   it('supersedes an earlier room-derived member instruction without mixing DM records', async () => {
     const research = await newAgentId()
     const reviewer = await newAgentId()
