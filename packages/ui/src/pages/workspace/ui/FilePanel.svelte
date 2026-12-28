@@ -27,7 +27,7 @@
     selectedId,
     selectedFile,
     onrefresh,
-    listFailed,
+    listState,
     onselect,
     onclose,
     onrequest,
@@ -42,8 +42,8 @@
     members: readonly { agentId: string; displayName: string }[]
     selectedId?: string | undefined
     selectedFile?: WorkspaceFileView | undefined
-    onrefresh: () => void | Promise<void>
-    listFailed: boolean
+    onrefresh: () => Promise<void>
+    listState: 'loading' | 'failed' | 'ready'
     onselect: (file: WorkspaceFileView) => void
     onclose: (file: WorkspaceFileView) => void
     onrequest: (file: WorkspaceFileView) => void
@@ -146,11 +146,7 @@
   }
   async function refreshFiles(): Promise<void> {
     if (destroyed) return
-    try {
-      await onrefresh()
-    } catch {
-      error = 'ファイル一覧を更新できませんでした。'
-    }
+    await onrefresh().catch(() => undefined)
   }
   async function upload(event: Event): Promise<void> {
     const input = event.currentTarget
@@ -341,19 +337,19 @@
       <p role="status" class="text-sm text-muted-foreground">ファイルを読み込んでいます…</p>
     {/if}
   {:else}
-    {#if listFailed}
+    {#if listState === 'failed'}
       <div role="alert" class="flex flex-wrap items-center gap-2 text-sm">
         ファイル一覧を読み込めませんでした
         <Button size="sm" variant="secondary" onclick={() => void refreshFiles()}>
           再読み込み
         </Button>
       </div>
+    {:else if listState === 'loading'}
+      <p role="status" class="text-xs text-muted-foreground">ファイル一覧を読み込んでいます…</p>
+    {:else if files.length === 0}
+      <p class="text-xs text-muted-foreground">共有ファイルはまだありません。</p>
     {/if}
-    {#if files.length === 0 && !listFailed}
-      <p class="text-xs text-muted-foreground">
-        共有ファイルはまだありません。アップロードするか、作業の成果物を共有できます。
-      </p>
-    {:else}
+    {#if files.length > 0}
       <ul class="flex flex-col gap-2">
         {#each visibleFiles as file (file.fileId)}
           <li class="flex min-w-0 flex-col gap-1 rounded-lg border p-2">
@@ -450,6 +446,10 @@
               再読み込み
             </Button>
           </div>
+        {:else if artifactsQuery && artifactsQuery.current === undefined}
+          <p role="status" class="text-xs text-muted-foreground">DMの成果物を読み込んでいます…</p>
+        {:else if artifactsQuery && artifacts.length === 0}
+          <p class="text-xs text-muted-foreground">共有できる成果物はありません。</p>
         {/if}
         {#if memberId !== '' && artifacts.length > 0}
           <select
