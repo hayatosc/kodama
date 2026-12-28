@@ -64,6 +64,7 @@ export interface WorkspaceMessageRecord {
   actorDisplayName: string | null
   actorAvatarJson: string | null
   content: string
+  context: string | null
   mentions: string[]
   everyone: boolean
   silence: boolean
@@ -120,6 +121,8 @@ export interface WorkspaceHistoryState {
 export interface SendWorkspaceMessageInput {
   requestId: string
   content: string
+  context?: string
+  previousContext?: string
   mentions?: string[]
   everyone?: boolean
   replyToMessageId?: string
@@ -147,6 +150,7 @@ export interface MarkWorkspaceReadInput {
 export interface WorkspaceReplyMessage {
   role: 'user' | 'assistant'
   content: string
+  context?: string
   trigger?: boolean
   primary?: { name: string; agentId: string | null; excerpt: string }
 }

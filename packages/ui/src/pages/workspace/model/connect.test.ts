@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { mainAgentOf } from '#entities/agent/index.js'
 import {
   applyEdit,
   editOf,
@@ -72,17 +71,6 @@ describe('registry rows', () => {
     summary('m', { kind: 'dedicated' }),
   ]
 
-  it('keeps the main agent selected after renames and falls back to the oldest active agent', () => {
-    expect(mainAgentOf(agents, 'b')).toBe('b')
-    expect(mainAgentOf(agents, 'd')).toBe('a')
-    expect(mainAgentOf([summary('x'), summary('y')])).toBe('x')
-    expect(mainAgentOf([summary('x', { displayName: 'Renamed' }), summary('y')], 'y')).toBe('y')
-    expect(
-      mainAgentOf([summary('new', { createdAt: 5 }), summary('first', { createdAt: 1 })]),
-    ).toBe('first')
-    expect(mainAgentOf([summary('paused', { status: 'paused' }), summary('active')])).toBe('active')
-    expect(mainAgentOf([summary('m', { kind: 'dedicated' })])).toBeUndefined()
-  })
   it('shows each agent in its chosen avatar', () => {
     const rows = sidebarRows(
       [

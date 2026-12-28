@@ -6,7 +6,7 @@ import {
   WORKSPACE_DIRECTORY_OBJECT_NAME,
   workspaceObjectName,
 } from '../../lib/workspace-object-name.ts'
-import type { WorkspaceState } from '../../agent/workspace/types.ts'
+import type { SendWorkspaceMessageInput, WorkspaceState } from '../../agent/workspace/types.ts'
 import {
   workspaceMessageViewOf as messageViewOf,
   workspaceMemberViews,
@@ -25,7 +25,6 @@ import type {
   WorkspaceReadPosition,
   WorkspaceRetryRequest,
   WorkspaceRetryResponse,
-  WorkspaceSendRequest,
   SetWorkspaceMemberParticipationRequest,
   WorkspaceSendResponse,
   WorkspaceStopRequest,
@@ -173,6 +172,7 @@ export async function createWorkspace(
     workspaceId,
     objectName: workspaceObjectName(workspaceId),
     name: request.name,
+    instructions: request.instructions ?? '',
     status: 'creating',
     memberIds: [],
     participations: {},
@@ -284,19 +284,10 @@ export async function workspaceTimeline(
 export async function sendWorkspaceMessage(
   call: ManagementCall,
   workspaceId: string,
-  request: WorkspaceSendRequest,
+  request: SendWorkspaceMessageInput,
 ): Promise<WorkspaceSendResponse> {
   const row = await initializedRow(call, workspaceId)
-  const result = await stubOf(call, row).workspaceSend({
-    requestId: request.requestId,
-    content: request.content,
-    ...(request.mentions === undefined ? {} : { mentions: request.mentions }),
-    ...(request.everyone === true ? { everyone: true } : {}),
-    ...(request.replyToMessageId === undefined
-      ? {}
-      : { replyToMessageId: request.replyToMessageId }),
-    ...(request.timezone === undefined ? {} : { timezone: request.timezone }),
-  })
+  const result = await stubOf(call, row).workspaceSend(request)
   return {
     message: messageViewOf(result.message),
     turns: result.turns.map(turnViewOf),

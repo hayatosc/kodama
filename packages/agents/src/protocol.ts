@@ -309,6 +309,20 @@ export interface AgentSummary {
   purgeAfter?: number
   createdAt: number
   updatedAt: number
+  main?: boolean
+  mainGeneration?: number
+}
+
+export interface MainAgentState {
+  agentId?: string
+  generation: number
+  updatedAt?: number
+}
+
+export interface SetMainAgentRequest {
+  agentId: string
+  expectedAgentId?: string
+  expectedGeneration: number
 }
 
 export interface CreateAgentRequest {
@@ -344,6 +358,81 @@ export interface WorkspaceSummary {
 
 export interface WorkspaceView extends WorkspaceSummary {
   instructions: string
+}
+
+export type WorkspaceFreshness = 'fresh' | 'stale' | 'unavailable'
+
+export interface WorkspaceDiscoveryQuery {
+  query?: string
+  status?: WorkspaceStatus
+  waiting?: boolean
+  cursor?: string
+  limit?: number
+}
+
+export interface WorkspaceDiscoveryItem {
+  workspaceId: string
+  name: string
+  status: WorkspaceStatus
+  goals: string
+  members: WorkspaceMemberView[]
+  createdAt: number
+  updatedAt: number
+  working: boolean
+  lastMessageSeq: number
+  link: string
+  freshness: WorkspaceFreshness
+}
+
+export interface WorkspaceDiscoveryPage {
+  workspaces: WorkspaceDiscoveryItem[]
+  nextCursor?: string
+}
+
+export interface WorkspaceOverviewTopic {
+  seq: number
+  content: string
+  createdAt: number
+}
+
+export interface WorkspaceOverviewDecision {
+  memoryId: string
+  kind: string
+  content: string
+  observedAt: number
+  createdAt: number
+  sourceAvailable: boolean
+}
+
+export interface WorkspaceOverview {
+  available: boolean
+  workspaceId: string
+  name?: string
+  status?: WorkspaceStatus
+  goals?: string
+  members?: WorkspaceMemberView[]
+  createdAt?: number
+  updatedAt?: number
+  working?: boolean
+  lastMessageSeq?: number
+  link?: string
+  recentTopics?: WorkspaceOverviewTopic[]
+  decisions?: WorkspaceOverviewDecision[]
+  freshness: WorkspaceFreshness
+}
+
+export interface WorkspaceStatusView {
+  available: boolean
+  workspaceId: string
+  name?: string
+  status?: WorkspaceStatus
+  working?: boolean
+  activeTurnCount?: number
+  lastMessageSeq?: number
+  createdAt?: number
+  updatedAt?: number
+  link?: string
+  freshness: WorkspaceFreshness
 }
 
 export interface WorkspaceListFilter {
@@ -396,6 +485,7 @@ export interface WorkspaceMessageView {
   requestId: string
   actor: WorkspaceMessageActor
   content: string
+  context?: string
   mentions: string[]
   everyone?: boolean
   replyToMessageId?: string
@@ -427,6 +517,7 @@ export interface WorkspaceTurnView {
 export interface WorkspaceSendRequest {
   requestId: string
   content: string
+  context?: string
   mentions?: string[]
   everyone?: boolean
   replyToMessageId?: string
@@ -588,8 +679,15 @@ export interface SeedResult {
   memoryAgentId: string
 }
 
+export type HandoffRewrite = {
+  handoffKey: string
+  expectedRevision: number
+  selectedWorkspaceId?: string
+}
+
 export interface SendMessageRequest {
   requestId: string
+  handoffRewrite?: HandoffRewrite
   content: string
   attachmentIds?: string[]
   expectedVersion?: number
@@ -1114,4 +1212,88 @@ export interface AuditView {
 export interface AuditPage {
   entries: AuditView[]
   nextCursor: number | null
+}
+
+export type HandoffState = 'proposed' | 'sending' | 'opened' | 'sent' | 'dismissed' | 'failed'
+export type HandoffAction = 'open' | 'send'
+
+export interface HandoffNewWorkspace {
+  name: string
+  instructions?: string
+  memberIds: string[]
+}
+
+export interface HandoffDestination {
+  workspaceId: string
+  revision: number
+  name: string
+  instructions: string
+  memberIds: string[]
+  updatedAt: number
+}
+
+export interface HandoffView {
+  handoffKey: string
+  state: HandoffState
+  action: HandoffAction
+  sourceAgentId: string
+  sourceRequestId: string
+  sourceSubmissionIds: string[]
+  sourceLink?: string
+  mainAgentId: string
+  mainGeneration: number
+  candidateWorkspaceIds: string[]
+  selectedWorkspaceId?: string
+  newWorkspace?: HandoffNewWorkspace
+  requestText: string
+  summary?: string
+  resultWorkspaceId?: string
+  resultMessageId?: string
+  destinationLink?: string
+  needsMemberSelection?: boolean
+  error?: string
+  revision: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface HandoffProposalInput {
+  action: HandoffAction
+  requestText: string
+  summary?: string
+  workspaceIds?: string[]
+  selectedWorkspaceId?: string
+  newWorkspace?: {
+    name: string
+    instructions?: string
+    memberIds?: string[]
+  }
+}
+
+export interface HandoffUpdateRequest {
+  expectedRevision: number
+  action?: HandoffAction
+  requestText?: string
+  summary?: string
+  workspaceIds?: string[]
+  selectedWorkspaceId?: string
+  newWorkspace?: {
+    name: string
+    instructions?: string
+    memberIds?: string[]
+  }
+}
+
+export interface HandoffConfirmRequest {
+  expectedRevision?: number
+  selectedWorkspaceId?: string
+  explicitInput?: boolean
+}
+
+export interface HandoffDismissRequest {
+  expectedRevision?: number
+}
+
+export interface HandoffRetryRequest {
+  expectedRevision?: number
 }

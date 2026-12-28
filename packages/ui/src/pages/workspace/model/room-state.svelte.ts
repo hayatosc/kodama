@@ -90,6 +90,8 @@ export function createWorkspaceRoomState(
   let readPosition = $state(0)
   let loaded = $state(false)
   let loadingOlder = $state(false)
+  let olderLoadFailed = $state(false)
+  let exhaustedBefore = $state<number>()
   let membershipEpoch = $state(0)
   let confirmedReadPosition = 0
   let historyGeneration = 0
@@ -123,6 +125,8 @@ export function createWorkspaceRoomState(
     selectionGeneration += 1
     historyGeneration += 1
     loadingOlder = false
+    olderLoadFailed = false
+    exhaustedBefore = undefined
   }
 
   function membershipSignature(members: readonly { agentId: string }[] | undefined): string {
@@ -299,22 +303,25 @@ export function createWorkspaceRoomState(
     const id = workspaceId
     if (id === undefined || loadingOlder || messages.length === 0) return
     const before = oldestContiguousSeq(messages)
-    if (before === undefined || before <= 1) return
+    if (before === undefined || before <= 1 || before === exhaustedBefore) return
     const selection = selectionGeneration
     const generation = ++historyGeneration
     const historySnapshotEpoch = snapshotEpoch
     loadingOlder = true
+    olderLoadFailed = false
     try {
       const { workspaceHistory } = await loadRemote()
       const query = workspaceHistory({ workspaceId: id, before, limit: 50 })
       await query.refresh()
       const page = query.current
       if (
-        page === undefined ||
         workspaceId !== id ||
         selectionGeneration !== selection ||
         historyGeneration !== generation
-      ) {
+      )
+        return
+      if (page === undefined) {
+        olderLoadFailed = true
         return
       }
       const merged = [...page.messages, ...messages]
@@ -326,6 +333,8 @@ export function createWorkspaceRoomState(
           return true
         })
         .toSorted((a, b) => a.seq - b.seq)
+      if (page.messages.length === 0) exhaustedBefore = before
+      else if (oldestContiguousSeq(messages) === before) olderLoadFailed = true
       const snapshotChanged = snapshotEpoch !== historySnapshotEpoch
       const historyTurns = snapshotChanged
         ? page.turns.filter((turn) => turn.state !== 'pending' && turn.state !== 'running')
@@ -342,7 +351,9 @@ export function createWorkspaceRoomState(
         ]
       }
     } catch (error) {
-      if (selectionGeneration === selection && historyGeneration === generation) throw error
+      if (selectionGeneration !== selection || historyGeneration !== generation) return
+      olderLoadFailed = true
+      throw error
     } finally {
       if (selectionGeneration === selection && historyGeneration === generation) {
         loadingOlder = false
@@ -420,9 +431,12 @@ export function createWorkspaceRoomState(
     get loadingOlder() {
       return loadingOlder
     },
+    get olderLoadFailed() {
+      return olderLoadFailed
+    },
     get hasOlder() {
       const before = oldestContiguousSeq(messages)
-      return before !== undefined && before > 1
+      return before !== undefined && before > 1 && before !== exhaustedBefore
     },
     get membershipEpoch() {
       return membershipEpoch

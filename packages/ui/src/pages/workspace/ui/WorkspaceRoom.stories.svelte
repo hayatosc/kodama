@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { page } from '$app/state'
   import { defineMeta } from '@storybook/sveltekit'
   import { error } from '@sveltejs/kit'
   import { expect, fireEvent, fn, spyOn, userEvent, waitFor, within } from 'storybook/test'
@@ -17,6 +18,8 @@
   import WorkspaceRoom from './WorkspaceRoom.svelte'
 
   const announced = fn()
+
+  let pendingHistory = Promise.withResolvers<void>()
 
   const { Story } = defineMeta({
     title: 'Kodama/WorkspaceRoom',
@@ -465,6 +468,44 @@
     return room
   }
 
+  function receiptRoom(interrupted: boolean) {
+    const workspace = roomFor('active').workspace
+    if (!workspace) throw new Error('Missing workspace')
+    const message = (seq: number) => ({
+      seq,
+      messageId: `post-${seq}`,
+      requestId: `request-${seq}`,
+      actor: { kind: 'operator' as const },
+      content: `依頼 ${seq}`,
+      mentions: [],
+      createdAt: seq,
+    })
+    let first = true
+    const room = createWorkspaceRoomState(async () => ({
+      markWorkspaceRead: async () => undefined,
+      workspaceHistory: () => ({
+        current: { messages: [message(1)], turns: [], readPosition: 1 },
+        refresh: async () => {
+          if (!first) return
+          first = false
+          if (interrupted) throw new Error('offline')
+          await pendingHistory.promise
+        },
+      }),
+    }))
+    room.select(workspaceId)
+    room.applyEvent({
+      type: 'snapshot',
+      workspaceId,
+      workspace: { ...workspace, lastMessageSeq: 31 },
+      messages: Array.from({ length: 30 }, (_, index) => message(index + 2)),
+      turns: [],
+      readPosition: 1,
+    })
+    return room
+  }
+  const retryRoom = receiptRoom(true)
+  const returningRoom = receiptRoom(false)
   const activeRoom = roomFor('active')
   const lostRecipientRoom = roomFor('active')
   const uncertainRoom = roomFor('active')
@@ -559,6 +600,59 @@
 >
   <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} {ondirect} />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Receipt after a history retry"
+  play={async ({ canvas }) => {
+    const previous = new URL(page.url.href)
+    try {
+      page.url = new URL('?message=post-1', previous)
+      await canvas.findByRole('button', { name: '最新へ' })
+      await userEvent.click(
+        await canvas.findByRole('button', { name: '以前のメッセージを読み込む' }),
+      )
+      const post = await canvas.findByText('依頼 1')
+      await waitFor(() => expect(post.getBoundingClientRect().top).toBeGreaterThan(0))
+      await expect(post.getBoundingClientRect().bottom).toBeLessThan(window.innerHeight)
+    } finally {
+      page.url = previous
+    }
+  }}
+>
+  <div class="flex h-dvh flex-col">
+    <WorkspaceRoom {workspaceId} room={retryRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Receipt restored during a pending history request"
+  play={async ({ canvas }) => {
+    const previous = new URL(page.url.href)
+    pendingHistory = Promise.withResolvers<void>()
+    try {
+      const receipt = new URL('?message=post-1', previous)
+      page.url = receipt
+      await canvas.findByRole('button', { name: '読み込み中…' })
+      page.url = previous
+      await waitFor(() => expect(canvas.queryByRole('button', { name: '最新へ' })).toBeNull())
+      page.url = receipt
+      await canvas.findByRole('button', { name: '最新へ' })
+      pendingHistory.resolve()
+      const post = await canvas.findByText('依頼 1')
+      await waitFor(() => expect(post.getBoundingClientRect().top).toBeGreaterThan(0))
+      await expect(post.getBoundingClientRect().bottom).toBeLessThan(window.innerHeight)
+    } finally {
+      pendingHistory.resolve()
+      page.url = previous
+    }
+  }}
+>
+  <div class="flex h-dvh flex-col">
+    <WorkspaceRoom {workspaceId} room={returningRoom} agents={storyAgents} />
   </div>
 </Story>
 

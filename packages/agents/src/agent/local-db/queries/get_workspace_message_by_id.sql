@@ -8,6 +8,7 @@ SELECT
   actor_display_name AS actorDisplayName,
   actor_avatar_json AS actorAvatarJson,
   content,
+  context,
   mentions_json AS mentionsJson,
   everyone,
   silence,

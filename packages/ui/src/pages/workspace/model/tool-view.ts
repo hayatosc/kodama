@@ -125,6 +125,8 @@ const idOnlyTools = new Set([
   'memory_job_status',
 ])
 
+const handoffTools = new Set(['propose_handoff', 'confirm_handoff', 'list_handoffs'])
+
 const agentTools = new Set([
   'contact_agent',
   'inspect_agent',
@@ -282,6 +284,8 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
           : '作成状況を確認できませんでした',
     }
   }
+  if (handoffTools.has(name))
+    return { args: {}, summary: '', result: '内容はカードで確認できます。' }
   if (name === 'remember' && receipt?.status === 'accepted' && typeof receipt.jobId === 'string') {
     const acknowledgement = '記憶の保存依頼を受け付けました'
     return { args, summary: acknowledgement, result: acknowledgement }

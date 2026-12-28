@@ -169,3 +169,12 @@ it('says why a workspace reply failed', () => {
   expect(formatFailureCause('workspace_turn_interrupted')).toContain('中断されました')
   expect(formatFailureCause('timeout')).toContain('タイムアウト')
 })
+
+describe('handoff failures', () => {
+  it('explains a coded handoff refusal in the words of the card', () => {
+    expect(formatFailureReason(new Error('handoff_conflict'))).toContain('提案の内容が更新')
+    expect(formatFailureReason('handoff_destination_unavailable: room-1')).toContain(
+      'このワークスペースには送信できません',
+    )
+  })
+})

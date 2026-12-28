@@ -15,6 +15,8 @@ const RequestId = v.pipe(v.string(), v.uuid())
 
 export const adminAgents = query(() => attempt(() => agentService().listAgents()))
 
+export const mainAgentState = query(() => attempt(() => agentService().getMainAgent()))
+
 export const agentPresets = query(() => attempt(() => agentService().listAgentPresets()))
 
 export const createAgent = command(
@@ -73,20 +75,35 @@ export const agentConfig = query(AgentId, (agentId) =>
     const rpc = agentService()
     const agent = await rpc.getAgent(agentId)
     const removed = agent.status === 'deleting' || agent.status === 'deleted'
-    const [config, history, mainAgentId] = removed
-      ? [undefined, [], undefined]
+    const [config, history] = removed
+      ? [undefined, []]
       : await Promise.all([
           rpc.getConfig(agentId),
           rpc.configHistory(agentId, { limit: HISTORY_PAGE }),
-          rpc.mainAgentId(),
         ])
-    return { agent, config, history, mainAgentId }
+    return { agent, config, history }
   }),
 )
 
 export const renameAgent = command(
   v.strictObject({ agentId: AgentId, displayName: DisplayName }),
   ({ agentId, displayName }) => attempt(() => agentService().renameAgent(agentId, { displayName })),
+)
+
+export const setMainAgent = command(
+  v.object({
+    agentId: AgentId,
+    expectedAgentId: v.optional(AgentId),
+    expectedGeneration: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  }),
+  ({ agentId, expectedAgentId, expectedGeneration }) =>
+    attempt(() =>
+      agentService().setMainAgent({
+        agentId,
+        ...(expectedAgentId === undefined ? {} : { expectedAgentId }),
+        expectedGeneration,
+      }),
+    ),
 )
 
 export const setAgentAvatar = command(

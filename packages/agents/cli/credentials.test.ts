@@ -42,7 +42,7 @@ it('bootstraps OAuth-only from login registration through explicit seed and send
   const installation: { installId: string } = await identity.json()
   expect(await seeded.json()).toMatchObject(installation)
   const requestId = uuidv7()
-  const sent = await post(`send/${await exports.default.mainAgentId()}`, {
+  const sent = await post(`send/${(await exports.default.getMainAgent()).agentId}`, {
     requestId,
     content: 'Hello from OAuth bootstrap',
   })

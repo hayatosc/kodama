@@ -18,6 +18,7 @@ export interface WorkspaceDirectoryRow {
   workspaceId: string
   objectName: string
   name: string
+  instructions: string
   status: (typeof DIRECTORY_STATUSES)[number]
   memberIds: string[]
   participations: Record<string, 'proactive' | 'normal' | 'quiet' | 'mentioned'>
@@ -35,6 +36,7 @@ function parseDirectoryRow(row: {
   workspaceId: string
   objectName: string
   name: string
+  instructions: string
   status: string
   memberIdsJson: string
   memberParticipationJson: string
@@ -101,6 +103,19 @@ export async function listWorkspaceDirectory(
   return rows.map(parseDirectoryRow)
 }
 
+export async function listWorkspaceDirectoryPage(
+  db: ManagementDb,
+  cursor: { updatedAt: number; workspaceId: string } | undefined,
+  limit: number,
+): Promise<WorkspaceDirectoryRow[]> {
+  const rows = await queries.listWorkspacesPage.run(db, {
+    cursorUpdatedAt: cursor?.updatedAt ?? null,
+    cursorWorkspaceId: cursor?.workspaceId ?? null,
+    limit,
+  })
+  return rows.map(parseDirectoryRow)
+}
+
 export async function projectWorkspaceDirectory(
   db: ManagementDb,
   state: WorkspaceState,
@@ -109,6 +124,7 @@ export async function projectWorkspaceDirectory(
     workspaceId: state.workspaceId,
     objectName: workspaceObjectName(state.workspaceId),
     name: state.name,
+    instructions: state.instructions,
     status: state.status,
     memberIdsJson: JSON.stringify(state.memberIds),
     memberParticipationJson: JSON.stringify(state.participations),

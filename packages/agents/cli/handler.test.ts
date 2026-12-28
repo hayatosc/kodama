@@ -96,7 +96,7 @@ it('creates and addresses an agent by ID before seed', async () => {
       exports.default,
       exports.default,
     )
-  expect(await exports.default.mainAgentId()).toBeUndefined()
+  expect((await exports.default.getMainAgent()).agentId).toBeUndefined()
   const added = await post('credentials/add', {
     requestId: 'create-first-key',
     provider: 'openai',
@@ -433,7 +433,7 @@ it('reuses the single installation through authenticated CLI access and resolves
     )
   const seeded = await (await post('seed')).json()
   expect(seeded).toEqual(initial)
-  const sent = await post(`send/${await exports.default.mainAgentId()}`, {
+  const sent = await post(`send/${(await exports.default.getMainAgent()).agentId}`, {
     requestId: 'by-id',
     content: 'Hello',
   })

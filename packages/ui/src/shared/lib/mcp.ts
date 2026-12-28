@@ -635,6 +635,12 @@ const TOOL_LABELS = new Map(
     get_usage: '使用量の確認',
     runtime_info: '稼働状況の確認',
     mcp_registration: '外部連携の登録',
+    discover_workspaces: 'ワークスペースの検索',
+    workspace_overview: 'ワークスペースの内容の確認',
+    workspace_status: 'ワークスペースの状況の確認',
+    propose_handoff: 'ワークスペースへの提案',
+    confirm_handoff: '提案の確定',
+    list_handoffs: '提案の確認',
   }),
 )
 

@@ -3,7 +3,6 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import type { AgentObject } from '../agent-object.ts'
 import { dispatchInbox } from './inbox.service.ts'
 import { isKnownUrl } from './local-db/external-data.repository.ts'
 import {
@@ -85,29 +84,47 @@ describe('event inbox', () => {
   it('fast-acks into event_inbox, deduplicates requestId, and coalesces bursts into one turn', async () => {
     const id = await newAgentId()
     await updateSettings(id, { memoryPolicy: { remember: true, extract: false } })
-
-    const webhook = (instance: AgentObject, requestId: string, content: string, label: string) =>
-      instance.ingestEvent({ requestId, source: 'webhook', content, metadata: { label } })
-    const { first, replay, second } = await runInDurableObject(
+    const bodies: string[] = []
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse('Handled both webhook events.')
+    })
+    let preWakeFetchCalls = -1
+    let preWakeRows = -1
+    const [first, replay, second] = await runInDurableObject(
       env.AGENTS.getByName(id),
-      (instance, state) =>
-        state.blockConcurrencyWhile(async () => {
-          const first = await webhook(instance, 'wh-1', 'CI workflow failed on main', 'github')
-          const replay = await webhook(instance, 'wh-1', 'CI workflow failed on main', 'github')
-          const second = await webhook(instance, 'wh-2', 'Deploy preview failed', 'cloudflare')
-          expect(fetch).not.toHaveBeenCalled()
+      async (instance, state) => {
+        const results = await state.blockConcurrencyWhile(async () => {
+          const ingested = [
+            await instance.ingestEvent({
+              requestId: 'wh-1',
+              source: 'webhook',
+              content: 'CI workflow failed on main',
+              metadata: { label: 'github' },
+            }),
+            await instance.ingestEvent({
+              requestId: 'wh-1',
+              source: 'webhook',
+              content: 'CI workflow failed on main',
+              metadata: { label: 'github' },
+            }),
+            await instance.ingestEvent({
+              requestId: 'wh-2',
+              source: 'webhook',
+              content: 'Deploy preview failed',
+              metadata: { label: 'cloudflare' },
+            }),
+          ] as const
+          preWakeFetchCalls = vi.mocked(fetch).mock.calls.length
           const local = await openLocalDb(state.storage)
-          expect(listAllEventInbox(local.sql)).toHaveLength(2)
-          vi.mocked(fetch).mockImplementationOnce(async (_input, init) => {
-            const body = requestBody(init)
-            expect(body).toContain('[Coalesced 2 queued events]')
-            expect(body).toContain('CI workflow failed on main')
-            expect(body).toContain('Deploy preview failed')
-            return textResponse('Handled both webhook events.')
-          })
-          return { first, replay, second }
-        }),
+          preWakeRows = listAllEventInbox(local.sql).length
+          return ingested
+        })
+        return results
+      },
     )
+    expect(preWakeFetchCalls).toBe(0)
+    expect(preWakeRows).toBe(2)
 
     expect(first).toEqual({
       agentId: id,
@@ -123,6 +140,10 @@ describe('event inbox', () => {
     await waitForAnswer(id, 'wh-2')
     using secondSubmission = await exports.default.submission(id, 'wh-2')
     expect(secondSubmission?.submission.status).toBe('done')
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toContain('[Coalesced 2 queued events]')
+    expect(bodies[0]).toContain('CI workflow failed on main')
+    expect(bodies[0]).toContain('Deploy preview failed')
     expect(fetch).toHaveBeenCalledTimes(1)
 
     await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {

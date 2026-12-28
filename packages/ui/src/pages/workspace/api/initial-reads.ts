@@ -41,8 +41,7 @@ export type InitialReads = AgentReads & {
   reports?: Streamed<Value<typeof memoryReports>>
 }
 
-const mainAgentIn = (registry: Value<typeof workspace>) =>
-  mainAgentOf(registry.agents, registry.mainAgentId)
+const mainAgentIn = (registry: Value<typeof workspace>) => mainAgentOf(registry.agents)
 
 const after = (ms: number): Promise<undefined> =>
   new Promise((resolve) => {

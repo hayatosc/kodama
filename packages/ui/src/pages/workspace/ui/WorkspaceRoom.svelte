@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from '$app/state'
   import ArrowDown from '@lucide/svelte/icons/arrow-down'
   import AtSign from '@lucide/svelte/icons/at-sign'
   import Check from '@lucide/svelte/icons/check'
@@ -86,8 +87,30 @@
   const phone = new MediaQuery('(width < 64rem)', false)
   const touch = new MediaQuery('(pointer: coarse)', false)
   const id = $props.id()
+  const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
+  let linkShown = $derived(workspaceId !== undefined && targetMessageId === undefined)
+  let linkGeneration = 0
+
+  async function showLinked(target: string, generation: number): Promise<void> {
+    await tick()
+    if (generation !== linkGeneration || targetMessageId !== target || disposed) return
+    const element = latest.scroller?.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
+    if (!element) return
+    element.scrollIntoView({ block: 'center' })
+    latest.settle()
+    linkShown = true
+  }
   const workspace = $derived(room.workspace)
   const messages = $derived(room.messages)
+  const highlightedMessageId = $derived(
+    targetMessageId !== undefined &&
+      messages.some((message) => message.messageId === targetMessageId)
+      ? targetMessageId
+      : undefined,
+  )
+  const linkPending = $derived(
+    !linkShown && (!room.loaded || highlightedMessageId !== undefined || room.hasOlder),
+  )
   const turns = $derived(room.turns)
   const activeMembers = $derived(
     workspace?.members.filter((member) =>
@@ -140,6 +163,7 @@
   )
   let composerBox: HTMLTextAreaElement | null = $state(null)
   const latest = createFollowLatest()
+  const following = $derived(latest.following && !linkPending)
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
   const hasAgentProse = $derived(
@@ -191,9 +215,35 @@
 
   watch(
     () =>
-      `${room.loaded}:${workspace?.lastMessageSeq ?? 0}:${room.readPosition}:${latest.following}:${pageVisible}`,
+      targetMessageId === undefined
+        ? undefined
+        : {
+            target: targetMessageId,
+            ready: room.loaded && room.workspace?.workspaceId === workspaceId,
+            found: highlightedMessageId !== undefined,
+            loading: room.loadingOlder,
+            failed: room.olderLoadFailed,
+            hasOlder: room.hasOlder,
+          },
+    (link) => {
+      if (!link || !link.ready) linkGeneration += 1
+      else if (linkShown || link.loading) return
+      else if (link.found) void showLinked(link.target, ++linkGeneration)
+      else if (link.hasOlder && !link.failed) void loadOlder()
+    },
+  )
+
+  function jumpToLatest(): void {
+    linkGeneration += 1
+    linkShown = true
+    latest.resume()
+  }
+
+  watch(
+    () =>
+      `${room.loaded}:${workspace?.lastMessageSeq ?? 0}:${room.readPosition}:${following}:${pageVisible}`,
     () => {
-      if (!room.loaded || workspace === undefined || !latest.following || !pageVisible) return
+      if (!room.loaded || workspace === undefined || !following || !pageVisible) return
       if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
     },
   )
@@ -203,7 +253,7 @@
     (visible) => {
       if (!visible || !room.loaded || workspace === undefined) return
       room.retryBlockedRead()
-      if (!latest.following) return
+      if (!following) return
       if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
     },
   )
@@ -345,7 +395,7 @@
       sendEveryone || mentions.length > 0 || replyAgentId !== undefined || choiceRequired
     sending = true
     outgoing = { content, mentions, everyone: sendEveryone }
-    void tick().then(() => latest.resume())
+    void tick().then(() => jumpToLatest())
     try {
       if (
         pending !== undefined &&
@@ -458,7 +508,7 @@
       room.clearPendingSend(id, requestId)
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
-      if (room.workspaceId === id) latest.resume()
+      if (room.workspaceId === id) jumpToLatest()
       for (const turn of result.cancelledTurns ?? []) {
         room.applyEvent({ type: 'turn', workspaceId: id, turn })
       }
@@ -923,7 +973,14 @@
                 {#each messages as message (message.messageId)}
                   {const target = $derived(messageById(message.replyToMessageId))}
                   {const turnItems = $derived(messageTurns(message.messageId))}
-                  <li class="flex flex-col gap-2">
+                  <li
+                    data-message-id={message.messageId}
+                    class={cn(
+                      'flex flex-col gap-2',
+                      highlightedMessageId === message.messageId &&
+                        'rounded-2xl ring-2 ring-primary/40',
+                    )}
+                  >
                     <div
                       class={cn(
                         'group flex flex-col gap-1',
@@ -972,6 +1029,13 @@
                         </p>
                       {/if}
                     </div>
+                    {#if message.context}
+                      <p
+                        class="flex items-center justify-center gap-2 text-xs text-muted-foreground before:w-5 before:border-t after:w-5 after:border-t"
+                      >
+                        メモを読み込みました
+                      </p>
+                    {/if}
 
                     {#if room.routingMessageIds.includes(message.messageId)}
                       <div class="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -1065,12 +1129,12 @@
             {/if}
           </div>
         </div>
-        {#if !latest.following}
+        {#if !following}
           <Button
             variant="secondary"
             size="sm"
             class="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm"
-            onclick={() => latest.resume()}
+            onclick={() => jumpToLatest()}
           >
             <ArrowDown aria-hidden="true" />
             最新へ

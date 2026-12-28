@@ -16,7 +16,7 @@ vi.mock('$app/env', () => ({ browser: false, dev: false }))
 
 const { readInitial, warmAgent } = await import('./initial-reads.js')
 
-const MAIN = { agentId: 'main', kind: 'working', status: 'active', slug: 'assistant' }
+const MAIN = { agentId: 'main', kind: 'working', status: 'active', slug: 'researcher', main: true }
 const MEMORY = { agentId: 'memory', kind: 'dedicated', status: 'active' }
 
 function later<T>(value: T, ms: number): Promise<T> {
@@ -118,6 +118,13 @@ describe('readInitial', () => {
     expect(result.approvals).toBeUndefined()
     if (!result.operations || !('arriving' in result.operations)) throw new Error('not streamed')
     await expect(result.operations.arriving).resolves.toBeUndefined()
+  })
+
+  test('does not treat a slug alone as the main agent', async () => {
+    const slugOnly = { ...MAIN, main: false }
+    remote.workspace.mockImplementation(() => later({ agents: [slugOnly, MEMORY] }, 100))
+    const { result } = await timed(readInitial(undefined))
+    expect(result.agentId).toBeUndefined()
   })
 
   test('reads reports for the memory agent and missing providers for an empty registry', async () => {

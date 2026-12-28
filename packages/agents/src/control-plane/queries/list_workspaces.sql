@@ -8,6 +8,7 @@ SELECT
   w.workspace_id AS workspaceId,
   w.object_name AS objectName,
   w.name,
+  w.instructions AS instructions,
   w.status,
   w.member_ids_json AS memberIdsJson,
   w.member_participation_json AS memberParticipationJson,

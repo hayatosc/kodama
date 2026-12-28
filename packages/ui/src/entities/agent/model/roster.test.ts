@@ -17,9 +17,11 @@ function summary(agentId: string, change: Partial<AgentSummary> = {}): AgentSumm
   }
 }
 
-it('uses the designated main agent or falls back to a listed working agent', () => {
-  expect(mainAgentOf([summary('a'), summary('b')], 'b')).toBe('b')
-  expect(mainAgentOf([summary('x'), summary('y')])).toBe('x')
-  expect(mainAgentOf([summary('x', { status: 'deleting' }), summary('y')])).toBe('y')
-  expect(mainAgentOf([summary('m', { kind: 'dedicated' })])).toBeUndefined()
+it('takes only the server-marked main agent', () => {
+  expect(mainAgentOf([summary('x'), summary('y')])).toBeUndefined()
+  expect(
+    mainAgentOf([summary('x', { status: 'deleting', main: true }), summary('y', { main: false })]),
+  ).toBeUndefined()
+  expect(mainAgentOf([summary('m', { kind: 'dedicated', main: true })])).toBeUndefined()
+  expect(mainAgentOf([summary('x', { main: false }), summary('y', { main: true })])).toBe('y')
 })

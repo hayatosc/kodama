@@ -75,7 +75,7 @@
   let field: HTMLTextAreaElement | undefined
   let focusedToken = ''
 
-  function focusField(): void {
+  export function focusField(): void {
     field?.focus({ preventScroll: true })
   }
 

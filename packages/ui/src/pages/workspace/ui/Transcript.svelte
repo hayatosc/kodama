@@ -74,8 +74,8 @@
   import FileLink from './FileLink.svelte'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import type { OpeningTranscript } from '../model/opening.js'
-  import type { AttachmentRef } from '@kodama/agents/events'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
+  import type { Snippet } from 'svelte'
 
   let {
     live: current,
@@ -84,6 +84,7 @@
     earlier,
     agents,
     agentId = '',
+    handoffs,
     loadArtifact,
     previewOffice,
     approvals = [],
@@ -103,6 +104,7 @@
     earlier?: EarlierMessages | undefined
     agents: readonly SidebarAgent[]
     agentId?: string
+    handoffs?: Snippet<[requestId: string]>
     loadArtifact?: LoadArtifact
     previewOffice?: PreviewOffice
     approvals?: readonly DeferredCallView[]
@@ -116,7 +118,7 @@
     }[]
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
-    onretry?: (text: string, attachments?: AttachmentRef[]) => void
+    onretry?: (message: Extract<TurnItem, { kind: 'user' }>) => void
     onopenagent?: (agentId: string) => void
     starters?: readonly string[]
     onstart?: (text: string) => void
@@ -485,6 +487,9 @@
 {#snippet entry(item: (typeof shown)[number])}
   {#if item.kind === 'user'}
     <Message role="user" entryKey={item.key}>{@render userContent(item)}</Message>
+    {#if item.requestId}
+      {@render handoffs?.(item.requestId)}
+    {/if}
   {:else if item.kind === 'peer'}
     <Message role="peer" entryKey={item.key} from={senderOf(item)}>
       {@render prose(item.text, false, item.key)}
@@ -661,7 +666,7 @@
           size="sm"
           variant="secondary"
           disabled={readOnly}
-          onclick={() => onretry(unanswered.text, unanswered.attachments)}
+          onclick={() => onretry(unanswered)}
         >
           <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
           再試行

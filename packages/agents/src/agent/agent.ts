@@ -1075,7 +1075,13 @@ export class Agent extends DurableObject<AgentEnv> {
               },
             }
           : {
-              entry: { kind: 'kodama.operator-message', data: { requestId: message.requestId } },
+              entry: {
+                kind: 'kodama.operator-message',
+                data: {
+                  requestId: message.requestId,
+                  ...(message.handoffRewrite && { handoffRewrite: message.handoffRewrite }),
+                },
+              },
             }),
       },
       origin ? 'agent' : 'user',

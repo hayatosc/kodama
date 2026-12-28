@@ -1,5 +1,6 @@
 import type { DraftFile } from '#features/compose-message/index.js'
 import type { AttachmentRef } from '@kodama/agents/events'
+import type { HandoffRewrite } from '@kodama/agents/protocol'
 
 export type SaveResult = 'saved' | 'unsaved' | 'unapplied'
 
@@ -96,6 +97,7 @@ export function createApplyGate(
 }
 
 export type Outgoing = {
+  handoffRewrite?: HandoffRewrite
   agentId: string
   attachments?: DraftFile[]
   content: string
@@ -194,8 +196,16 @@ export function createOutbox(
       whenBusy: Outgoing['whenBusy'],
       requestId: string = newId(),
       attachments?: DraftFile[],
+      handoffRewrite?: HandoffRewrite,
     ): Promise<SendOutcome> {
-      return dispatch({ agentId, content, whenBusy, requestId, attachments })
+      return dispatch({
+        agentId,
+        content,
+        whenBusy,
+        requestId,
+        attachments,
+        ...(handoffRewrite && { handoffRewrite }),
+      })
     },
     retry: dispatch,
     async stop(agentId: string, cancel: (agentId: string) => Promise<void>): Promise<void> {

@@ -1,3 +1,9 @@
+import getMainAgent from './get_main_agent.sql'
+import getMainAgentPermission from './get_main_agent_permission.sql'
+import insertMainAgentIfAbsent from './insert_main_agent_if_absent.sql'
+import updateMainAgent from './update_main_agent.sql'
+import insertMainAgentInitial from './insert_main_agent_initial.sql'
+import insertMainAgentAudit from './insert_main_agent_audit.sql'
 import listCurrentConfigVersionsByAgentIds from './list_current_config_versions_by_agent_ids.sql'
 import deleteAgentWriteFence from './delete_agent_write_fence.sql'
 import deleteConsistencyCursor from './delete_consistency_cursor.sql'
@@ -10,10 +16,20 @@ import deletePurgeMcpRequests from './delete_purge_mcp_requests.sql'
 import deleteProviderSearchModel from './delete_provider_search_model.sql'
 import getWorkspaceByCreateRequestId from './get_workspace_by_create_request_id.sql'
 import getWorkspaceById from './get_workspace_by_id.sql'
+import updateHandoff from './update_handoff.sql'
+import insertHandoff from './insert_handoff.sql'
+import listHandoffsBySource from './list_handoffs_by_source.sql'
+import listHandoffsBySourceRequests from './list_handoffs_by_source_requests.sql'
+import getHandoff from './get_handoff.sql'
+import insertHandoffClaim from './insert_handoff_claim.sql'
+import listOtherActiveWorkspaceNames from './list_other_active_workspace_names.sql'
 import insertWorkspace from './insert_workspace.sql'
 import listWorkspaces from './list_workspaces.sql'
+import listWorkspacesPage from './list_workspaces_page.sql'
+import listAgentsByIds from './list_agents_by_ids.sql'
 import upsertWorkspaceProjection from './upsert_workspace_projection.sql'
 import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
+import deletePurgeHandoffs from './delete_purge_handoffs.sql'
 import getAgentById from './get_agent_by_id.sql'
 import getAgentByObjectName from './get_agent_by_object_name.sql'
 import getAgentObjectStopped from './get_agent_object_stopped.sql'
@@ -50,6 +66,7 @@ import listAgentsForReconcileWrap from './list_agents_for_reconcile_wrap.sql'
 import listAgentsUnstopped from './list_agents_unstopped.sql'
 import listAgentsWrap from './list_agents_wrap.sql'
 import listAudit from './list_audit.sql'
+import listConfigToolsHistory from './list_config_tools_history.sql'
 import listInheritedReadAsks from './list_inherited_read_asks.sql'
 import listConfigVersions from './list_config_versions.sql'
 import listConsistencyCoverage from './list_consistency_coverage.sql'
@@ -76,7 +93,6 @@ import updatePurgeLeaseClaim from './update_purge_lease_claim.sql'
 import updatePurgeLeaseRelease from './update_purge_lease_release.sql'
 import updatePurgeLeaseRenew from './update_purge_lease_renew.sql'
 import updatePurgeStep from './update_purge_step.sql'
-import updateMainAgentAfterDelete from './update_main_agent_after_delete.sql'
 import updateAgentAvatar from './update_agent_avatar.sql'
 import updateRenameAgent from './update_rename_agent.sql'
 import updateReportAppliedVersion from './update_report_applied_version.sql'
@@ -96,10 +112,20 @@ export const queries = {
   deleteProviderSearchModel,
   getWorkspaceByCreateRequestId,
   getWorkspaceById,
+  updateHandoff,
+  insertHandoff,
+  listHandoffsBySource,
+  listHandoffsBySourceRequests,
+  getHandoff,
+  insertHandoffClaim,
+  listOtherActiveWorkspaceNames,
   insertWorkspace,
   listWorkspaces,
+  listWorkspacesPage,
+  listAgentsByIds,
   upsertWorkspaceProjection,
   deletePurgeUsageIngestion,
+  deletePurgeHandoffs,
   getAgentById,
   getAgentByObjectName,
   getAgentObjectStopped,
@@ -136,6 +162,7 @@ export const queries = {
   listAgentsUnstopped,
   listAgentsWrap,
   listAudit,
+  listConfigToolsHistory,
   listInheritedReadAsks,
   listConfigVersions,
   listConsistencyCoverage,
@@ -163,9 +190,14 @@ export const queries = {
   updatePurgeLeaseRelease,
   updatePurgeLeaseRenew,
   updatePurgeStep,
-  updateMainAgentAfterDelete,
   updateRenameAgent,
   updateReportAppliedVersion,
   updateStopAttempted,
   updateUsageIngestion,
+  getMainAgent,
+  getMainAgentPermission,
+  insertMainAgentIfAbsent,
+  updateMainAgent,
+  insertMainAgentInitial,
+  insertMainAgentAudit,
 } as const

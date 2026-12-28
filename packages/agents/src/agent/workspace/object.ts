@@ -21,6 +21,7 @@ import { MEMORY_AGENT_NAME, workspaceExtractionJobs } from '../../memory/jobs.ts
 import { sourceExtractionCheckpoint } from '../../memory/store/checkpoint.repository.ts'
 import { memoryDb } from '../../memory/store/db.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
+import { isTrivialAcknowledgement } from '../../lib/acknowledgement.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { urlsInText } from '../../tools/web/url.ts'
@@ -109,13 +110,6 @@ import type {
 
 const PROJECTION_RETRY_MS = 5_000
 const ROUTE_RETRY_MS = 5_000
-const TRIVIAL_ACK =
-  /^(?:ok|okay|thanks|thank you|thx|ありがとう|ありがとうございます|了解|りょうかい|わかった|分かった|承知|承知しました|うん|はい|yes|yep|sure|こんにちは|こんばんは|おはよう|おはようございます|hello|hi|hey|よろしく|よろしくお願いします)(?:\s+(?:all|everyone|team))?[!！。.\s]*$/iu
-
-function isTrivialAcknowledgement(content: string): boolean {
-  const text = content.trim()
-  return text.length <= 32 && TRIVIAL_ACK.test(text)
-}
 
 const GREETING =
   /^(?:こんにちは|こんばんは|おはよう|おはようございます|hello|hi|hey|よろしく|よろしくお願いします)(?:\s+(?:all|everyone|team))?[!！。.\s]*$/iu
@@ -463,6 +457,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         return {
           role: 'user' as const,
           content: `Operator message (owner)${workspaceMessageIsForOthers(db, message, agentId) ? ', addressed to another member and not to you' : ''}:\n${message.content}`,
+          ...(message.context === null ? {} : { context: message.context }),
           ...triggerFlag,
         }
       })
@@ -953,6 +948,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     return state
   }
 
+  async workspaceDiscoveryState(): Promise<WorkspaceState> {
+    return workspaceSnapshot(await this.#local)
+  }
+
   async workspaceReadEntries(request: {
     after: number
     limit: number
@@ -1269,13 +1268,19 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const mentions = request.mentions ?? []
     const everyone = request.everyone === true
     const replyToMessageId = request.replyToMessageId ?? null
-    const payloadHash = stableArgsJson({
+    const payload = {
       content: request.content,
+      ...(request.context === undefined ? {} : { context: request.context }),
       mentions,
       ...(everyone ? { everyone: true } : {}),
       replyToMessageId,
-    })
-    const replayed = workspaceSendReplay(db, request.requestId, payloadHash)
+    }
+    const payloadHash = stableArgsJson(payload)
+    const previousHash =
+      request.previousContext === undefined
+        ? undefined
+        : stableArgsJson({ ...payload, context: request.previousContext })
+    const replayed = workspaceSendReplay(db, request.requestId, payloadHash, previousHash)
     if (replayed !== undefined) return replayed
     const state = workspaceSnapshot(db)
     assertActive(state)
@@ -1366,6 +1371,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       messageId: uuidv7(now),
       payloadHash,
       content: request.content,
+      ...(request.context === undefined ? {} : { context: request.context }),
       mentions: everyone ? [] : uniqueMentions,
       everyone,
       replyToMessageId,
