@@ -600,15 +600,21 @@ describe('workspace work schedules', () => {
       expect(waiting?.status).toBe('queued')
       await updateAgentVersions(management, settled)
       // The next attempt marks the work running, then loses its room link as another update begins.
+      const publishLink = WorkspaceObject.prototype.workspaceLinkWork
+      let interrupted = false
       const link = vi
         .spyOn(WorkspaceObject.prototype, 'workspaceLinkWork')
-        .mockImplementationOnce(async () => {
+        .mockImplementation(async function (this: WorkspaceObject, input) {
+          if (interrupted || input.workId !== waiting?.workId || input.status !== 'running') {
+            return publishLink.call(this, input)
+          }
+          interrupted = true
           await updateAgentVersions(management, pending)
           throw new Error('workspace_link_unavailable')
         })
       try {
         expect(await runDue()).toBeGreaterThan(Date.now())
-        expect(link).toHaveBeenCalled()
+        expect(interrupted).toBe(true)
       } finally {
         link.mockRestore()
       }

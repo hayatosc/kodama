@@ -633,7 +633,7 @@
                     : `${call.minSelections ?? 1}〜${call.maxSelections ?? call.choices.length}件選択`}
                 </legend>
                 {#each call.choices as choice, index (choice.index ?? index)}
-                  {const value = choice.index ?? index}
+                  {const value = $derived(choice.index ?? index)}
                   <label class="flex items-start gap-2 rounded-lg border p-2 text-xs">
                     <input
                       type={call.maxSelections === 1 ? 'radio' : 'checkbox'}
