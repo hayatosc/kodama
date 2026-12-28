@@ -1822,6 +1822,7 @@
               members={workspace.members}
               selectedId={selectedFileId}
               {selectedFile}
+              listFailed={filesQuery.error !== undefined}
               onrefresh={() => filesQuery.refresh()}
               onselect={openFileFrom}
               onclose={closeFile}
