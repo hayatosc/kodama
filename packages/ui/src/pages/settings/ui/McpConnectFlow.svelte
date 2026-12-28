@@ -820,7 +820,7 @@
       {/if}
       <Accordion.Item
         open={setup?.setup === 'client' || !!startError || clientMetadata === null}
-        class="@container rounded-lg border px-3.5 py-1 text-sm"
+        class="@container rounded-lg border px-3.5 py-1 text-sm open:pb-3.5"
       >
         <Accordion.Trigger class="cursor-pointer select-none">高度な認証設定</Accordion.Trigger>
         <div class="mt-3 flex flex-col gap-3">
@@ -828,7 +828,7 @@
             {@render bearerForm()}
           {/if}
           {#if clientMetadata !== null}
-            <Accordion.Item name={authGroup} class="border-t pt-1">
+            <Accordion.Item name={authGroup} class="border-t border-b-0 pt-1">
               <Accordion.Trigger class="cursor-pointer">
                 認可の範囲や認可サーバーを指定
               </Accordion.Trigger>
@@ -879,7 +879,11 @@
                 </div>
               </form>
             </Accordion.Item>
-            <Accordion.Item name={authGroup} open={setup?.setup === 'client'} class="border-t pt-1">
+            <Accordion.Item
+              name={authGroup}
+              open={setup?.setup === 'client'}
+              class="border-t border-b-0 pt-1"
+            >
               <Accordion.Trigger class="cursor-pointer">
                 事前登録 OAuth クライアントを保存
               </Accordion.Trigger>
@@ -937,7 +941,7 @@
                 </div>
               </form>
             </Accordion.Item>
-            <Accordion.Item name={authGroup} class="border-t pt-1">
+            <Accordion.Item name={authGroup} class="border-t border-b-0 pt-1">
               <Accordion.Trigger class="cursor-pointer">
                 DCR 初期登録トークンを保存
               </Accordion.Trigger>

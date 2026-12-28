@@ -62,7 +62,7 @@
     variants: {
       variant: {
         field: 'w-56 justify-between px-2.5',
-        inline: 'min-h-7 gap-1 rounded-md px-2 pointer-coarse:min-h-10',
+        inline: 'min-h-7 min-w-0 shrink gap-1 rounded-md px-2 pointer-coarse:min-h-10',
       },
     },
     defaultVariants: {

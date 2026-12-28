@@ -23,6 +23,7 @@
     oncreated?: (workspace: WorkspaceView) => void
   } = $props()
 
+  const id = $props.id()
   let name = $state('')
   let instructions = $state('')
   let selected = $state<string[]>([])
@@ -112,8 +113,9 @@
           class="min-h-20"
         />
       </Field.Root>
-      <fieldset class="flex flex-col gap-1.5">
+      <fieldset class="flex flex-col gap-1.5" aria-describedby={`${id}-members`}>
         <legend class="text-sm font-semibold">メンバー</legend>
+        <p id={`${id}-members`} class="text-xs text-muted-foreground">1人以上選んでください。</p>
         <div class="flex max-h-56 flex-col gap-1 overflow-y-auto rounded-lg border p-1.5">
           {#each candidates as agent (agent.agentId)}
             {const look = $derived(
@@ -132,7 +134,9 @@
                 onchange={() => toggle(agent.agentId)}
               />
               <AgentAvatar {...look} size={32} badge={false} />
-              <span class="min-w-0 flex-1 truncate text-sm">{agent.displayName}</span>
+              <span class="min-w-0 flex-1 truncate text-sm" title={agent.displayName}>
+                {agent.displayName}
+              </span>
             </label>
           {/each}
           {#if candidates.length === 0}
