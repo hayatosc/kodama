@@ -151,6 +151,20 @@
       createdAt: 3,
     },
   })
+  longMessageRoom.applyEvent({
+    type: 'message',
+    workspaceId,
+    message: {
+      seq: 4,
+      messageId: 'm4',
+      requestId: 'r4',
+      actor: { kind: 'agent', agentId: reviewerId, displayName: 'reviewer' },
+      content: '期限を先に決めます。\n\n'.repeat(20),
+      mentions: [],
+      replyToMessageId: 'm1',
+      createdAt: 4,
+    },
+  })
   const longInstructionsRoom = roomFor('active', '数字には出典を付けて、短く答える。\n'.repeat(20))
   const limitAgents = Array.from({ length: 11 }, (_, index) => ({
     agentId: `019abf00-0000-7000-8000-0000000001${String(index + 20)}`,
@@ -1227,13 +1241,21 @@
   name="Long message to several members"
   asChild
   play={async ({ canvas }) => {
-    await expect(await canvas.findByText('ほか2人')).toBeVisible()
+    await expect(await canvas.findByText(/^宛先: @research @reviewer @/)).toBeVisible()
     const expand = await canvas.findByRole('button', { name: '全文を表示' })
     const body = document.getElementById(expand.getAttribute('aria-controls') ?? '')
     const folded = body?.clientHeight ?? 0
     await userEvent.click(expand)
     await expect(canvas.getByRole('button', { name: '本文を折りたたむ' })).toBeVisible()
     await expect(body?.clientHeight).toBeGreaterThan(folded * 2)
+    const original = canvas.getAllByRole('listitem')[0]
+    const region = canvas.getByRole('region', { name: '会話履歴' })
+    const hiddenAbove = () =>
+      (original?.getBoundingClientRect().bottom ?? 0) <= region.getBoundingClientRect().top
+    await expect(hiddenAbove()).toBe(true)
+    await userEvent.click(canvas.getByRole('button', { name: /^返信先: / }))
+    await expect(original).toHaveFocus()
+    await expect(hiddenAbove()).toBe(false)
   }}
 >
   <div class="flex h-dvh">

@@ -89,16 +89,28 @@
   const id = $props.id()
   const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
   let linkShown = $derived(workspaceId !== undefined && targetMessageId === undefined)
+  let markedMessageId = $derived(targetMessageId)
   let linkGeneration = 0
+
+  function scrollToMessage(messageId: string): HTMLElement | undefined {
+    const element = latest.scroller?.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(messageId)}"]`,
+    )
+    if (!element) return undefined
+    element.scrollIntoView({ block: 'center' })
+    latest.settle()
+    return element
+  }
+
+  function showReplied(messageId: string): void {
+    markedMessageId = messageId
+    scrollToMessage(messageId)?.focus({ preventScroll: true })
+  }
 
   async function showLinked(target: string, generation: number): Promise<void> {
     await tick()
     if (generation !== linkGeneration || targetMessageId !== target || disposed) return
-    const element = latest.scroller?.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
-    if (!element) return
-    element.scrollIntoView({ block: 'center' })
-    latest.settle()
-    linkShown = true
+    if (scrollToMessage(target)) linkShown = true
   }
   const workspace = $derived(room.workspace)
   const messages = $derived(room.messages)
@@ -848,14 +860,10 @@
 
 {#snippet destination(message: { everyone?: boolean; mentions: readonly string[] })}
   {#if message.everyone}
-    <p class="max-w-3/4 truncate text-xs text-muted-foreground">宛先: 全員</p>
+    <p class="text-xs text-muted-foreground">宛先: 全員</p>
   {:else if message.mentions.length > 0}
-    {const others = $derived(message.mentions.length > 2 ? message.mentions.length - 1 : 0)}
-    <p class="flex max-w-3/4 text-xs text-muted-foreground" title={mentionNames(message.mentions)}>
-      <span class="truncate">
-        宛先: {mentionNames(others ? message.mentions.slice(0, 1) : message.mentions)}
-      </span>
-      {#if others}<span class="shrink-0 ps-1">ほか{others}人</span>{/if}
+    <p class="max-w-3/4 text-end text-xs wrap-anywhere text-muted-foreground">
+      宛先: {mentionNames(message.mentions)}
     </p>
   {/if}
 {/snippet}
@@ -975,10 +983,11 @@
                   {const turnItems = $derived(messageTurns(message.messageId))}
                   <li
                     data-message-id={message.messageId}
+                    tabindex="-1"
                     class={cn(
-                      'flex flex-col gap-2',
-                      highlightedMessageId === message.messageId &&
-                        'rounded-2xl ring-2 ring-primary/40',
+                      'flex flex-col gap-2 outline-none',
+                      markedMessageId === message.messageId &&
+                        'rounded-2xl ring-2 ring-primary/40 ring-offset-4 ring-offset-background',
                     )}
                   >
                     <div
@@ -991,9 +1000,16 @@
                         target !== undefined &&
                         (message.actor.kind === 'operator' || target.seq < message.seq - 1)
                       }
-                        <p class="max-w-3/4 truncate text-xs text-muted-foreground">
-                          返信先: {authorName(target.messageId)} — {preview(target.content, 48)}
-                        </p>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="-mx-2 -my-1 h-auto max-w-3/4 px-2 py-1 text-xs font-normal text-muted-foreground"
+                          onclick={() => showReplied(target.messageId)}
+                        >
+                          <span class="truncate">
+                            返信先: {authorName(target.messageId)} — {preview(target.content, 48)}
+                          </span>
+                        </Button>
                       {/if}
                       {#if message.actor.kind === 'operator'}
                         {@render destination(message)}
