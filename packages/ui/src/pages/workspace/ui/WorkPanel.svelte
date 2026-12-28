@@ -55,6 +55,7 @@
     WorkScheduleView,
     WorkStatus,
   } from '@kodama/agents/protocol'
+  import type { Snippet } from 'svelte'
   import type { SvelteMap } from 'svelte/reactivity'
 
   let {
@@ -66,6 +67,7 @@
     onworksrefresh,
     actionRequests,
     listReady,
+    layout,
     ondetailback,
     oncancelrequest,
     startRequest = $bindable(),
@@ -81,6 +83,7 @@
     onworksrefresh: () => void | Promise<void>
     actionRequests: SvelteMap<string, string>
     listReady: boolean
+    layout?: Snippet<[Snippet, boolean]>
     ondetailback?: () => void
     oncancelrequest: () => void
     startRequest?: string | undefined
@@ -468,645 +471,665 @@
   </li>
 {/snippet}
 
-<div class="flex min-w-0 shrink-0 flex-col gap-4 px-1">
-  {#if selectedId !== undefined}
-    <div class="flex items-center gap-1 border-b pb-2 text-muted-foreground">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="作業一覧へ戻る"
-        onclick={() => openWork(undefined)}
-      >
-        <ArrowLeft aria-hidden="true" />
-      </Button>
-      <span class="flex-1 text-xs">
-        {position < 0 ? '作業' : `${works.length}件中 ${position + 1}件目`}
-      </span>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="前の作業"
-        disabled={position <= 0}
-        onclick={() => openWork(works[position - 1]?.workId)}
-      >
-        <ChevronLeft aria-hidden="true" />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="次の作業"
-        disabled={position < 0 || position + 1 >= works.length}
-        onclick={() => openWork(works[position + 1]?.workId)}
-      >
-        <ChevronRight aria-hidden="true" />
-      </Button>
-      <Button variant="ghost" size="icon-sm" aria-label="会話へ戻る" onclick={closeDetail}>
-        <MessageSquare aria-hidden="true" />
-      </Button>
-    </div>
-    {#if detail === undefined && detailQuery?.error}
-      <p class="text-sm text-destructive" role="alert">
-        この作業は表示できません。会話へ戻って状態を確認してください。
-      </p>
-    {:else if detail === undefined}
-      <p class="text-sm text-muted-foreground">作業を読み込んでいます…</p>
-    {:else}
-      <section class="flex min-w-0 flex-col gap-3 px-1 wrap-anywhere">
-        <div class="flex flex-col gap-2">
-          <h2 class="text-lg/6 font-semibold tracking-tight">{detail.title}</h2>
-          {#if summary}<p class="line-clamp-4 text-sm/6 whitespace-pre-wrap">{summary}</p>{/if}
-          <p class="flex flex-wrap items-baseline gap-x-2 text-xs/5 text-muted-foreground">
-            <span class="font-semibold text-foreground">{statusLabels[detail.status]}</span>
-            <span>
-              {agents.find((agent) => agent.agentId === detail.assigneeAgentId)?.displayName ??
-                '担当者'}
-            </span>
-            <span>
-              {new Date(detail.updatedAt).toLocaleString('ja-JP', {
-                month: 'numeric',
-                day: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-              更新
-            </span>
-          </p>
-        </div>
-        <div class="flex flex-wrap gap-3 text-xs">
-          <button class="hover:underline" onclick={closeDetail}>元の依頼を見る</button>
-          {#if detail.reportMessageId}
-            <button
-              class="hover:underline"
-              onclick={() => openMessage(detail.reportMessageId ?? '')}
-            >
-              完了報告を見る
-            </button>
-          {/if}
-        </div>
-        {#if detail.error}
-          <p class="text-sm text-destructive">{formatFailureReason(detail.error)}</p>
-        {/if}
-        {#if detail.reportError}
-          <p class="text-xs text-destructive">{formatFailureReason(detail.reportError)}</p>
-        {/if}
-        <div class="flex flex-wrap gap-2">
-          {#if
-            detail.status === 'running' ||
-            detail.status === 'waiting_input' ||
-            detail.status === 'waiting_approval'
-          }
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              onclick={() =>
-                void run(`pause:${workspaceId}:${detail.workId}`, (requestId) =>
-                  pauseWork({ workspaceId, workId: detail.workId, requestId }),
-                )
-              }
-            >
-              一時停止
-            </Button>
-          {/if}
-          {#if detail.status === 'paused'}
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              onclick={() =>
-                void run(`resume:${workspaceId}:${detail.workId}:${detail.revision}`, (requestId) =>
-                  resumeWork({ workspaceId, workId: detail.workId, requestId }),
-                )
-              }
-            >
-              再開
-            </Button>
-          {/if}
-          {#if detail.status === 'failed' && detail.retryable !== false}
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              onclick={() =>
-                void run(`retry:${workspaceId}:${detail.workId}:${detail.revision}`, (requestId) =>
-                  retryWork({ workspaceId, workId: detail.workId, requestId }),
-                )
-              }
-            >
-              再試行
-            </Button>
-          {/if}
-          {#if
-            detail.status !== 'completed' &&
-            detail.status !== 'cancelled' &&
-            detail.status !== 'failed'
-          }
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onclick={() =>
-                void run(`stop:${workspaceId}:${detail.workId}`, (requestId) =>
-                  stopWork({ workspaceId, workId: detail.workId, requestId }),
-                )
-              }
-            >
-              中止
-            </Button>
-          {/if}
-        </div>
-        {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
-      </section>
+{#if layout}
+  {@render layout(content, startOpen)}
+{:else}
+  {@render content()}
+{/if}
 
-      {#key detail.workId}
-        <details open class="group min-w-0 px-1 text-sm">
-          <summary
-            class="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden"
-          >
-            <ChevronDown
-              class="size-4 -rotate-90 group-open:rotate-0"
-              aria-hidden="true"
-            />作業の流れ
-          </summary>
-          <ol class="mt-4 flex flex-col gap-4">
-            {#each detail.history as step, index (index)}
-              <li
-                class="relative flex gap-3 not-last:before:absolute not-last:before:inset-s-2 not-last:before:top-5 not-last:before:-bottom-3 not-last:before:border-s"
-              >
-                <CircleCheck
-                  class="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <div class="min-w-0 flex-1 wrap-anywhere">
-                  <p class="text-sm/5">
-                    {step.role === 'assistant'
-                      ? '担当者からの報告'
-                      : index === 0
-                        ? '依頼を受け付けました'
-                        : '追加の指示を受け付けました'}
-                  </p>
-                  {#if
-                    step.text !== detail.title && (step.text !== summary || step.text.length > 60)
-                  }
-                    <p class="mt-1 text-sm/6 whitespace-pre-wrap text-muted-foreground">
-                      {step.text}
-                    </p>
-                  {/if}
-                </div>
-              </li>
-            {/each}
-            <li class="flex items-center gap-3 text-sm">
-              <span class="mx-1 size-2 rounded-full bg-current"></span
-              >{detail.status === 'waiting_input'
-                ? '会話で回答待ち'
-                : detail.status === 'waiting_approval'
-                  ? '会話で承認待ち'
-                  : statusLabels[detail.status]}
-            </li>
-          </ol>
-        </details>
-      {/key}
-      {#if detail.status === 'running' || detail.status === 'waiting_input'}
-        <details class="min-w-0 border-t px-1 pt-3 text-sm">
-          <summary class="cursor-pointer">会話から追加で指示</summary>
-          <select
-            class="my-3 h-9 w-full rounded-md border bg-background px-2"
-            aria-label="追加する発言"
-            value={instruction?.messageId ?? ''}
-            onchange={(event) =>
-              (selectedInstruction = {
-                workId: detail.workId,
-                messageId: event.currentTarget.value,
-              })
-            }
-          >
-            <option value="">発言を選択</option>
-            {#each instructions as message (message.messageId)}
-              <option value={message.messageId}>
-                {message.content.slice(0, 80)}
-              </option>
-            {/each}
-          </select>
-          <div class="flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy || !instruction} onclick={() => forward('followUp')}>
-              追加で指示
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy || !instruction}
-              onclick={() => forward('steer')}
-            >
-              方針を変更
-            </Button>
+{#snippet content()}
+  <div class="flex min-w-0 shrink-0 flex-col gap-4 px-1">
+    {#if selectedId !== undefined}
+      <div class="flex items-center gap-1 border-b pb-2 text-muted-foreground">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="作業一覧へ戻る"
+          onclick={() => openWork(undefined)}
+        >
+          <ArrowLeft aria-hidden="true" />
+        </Button>
+        <span class="flex-1 text-xs">
+          {position < 0 ? '作業' : `${works.length}件中 ${position + 1}件目`}
+        </span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="前の作業"
+          disabled={position <= 0}
+          onclick={() => openWork(works[position - 1]?.workId)}
+        >
+          <ChevronLeft aria-hidden="true" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="次の作業"
+          disabled={position < 0 || position + 1 >= works.length}
+          onclick={() => openWork(works[position + 1]?.workId)}
+        >
+          <ChevronRight aria-hidden="true" />
+        </Button>
+        <Button variant="ghost" size="icon-sm" aria-label="会話へ戻る" onclick={closeDetail}>
+          <MessageSquare aria-hidden="true" />
+        </Button>
+      </div>
+      {#if detail === undefined && detailQuery?.error}
+        <p class="text-sm text-destructive" role="alert">
+          この作業は表示できません。会話へ戻って状態を確認してください。
+        </p>
+      {:else if detail === undefined}
+        <p class="text-sm text-muted-foreground">作業を読み込んでいます…</p>
+      {:else}
+        <section class="flex min-w-0 flex-col gap-3 px-1 wrap-anywhere">
+          <div class="flex flex-col gap-2">
+            <h2 class="text-lg/6 font-semibold tracking-tight">{detail.title}</h2>
+            {#if summary}<p class="line-clamp-4 text-sm/6 whitespace-pre-wrap">{summary}</p>{/if}
+            <p class="flex flex-wrap items-baseline gap-x-2 text-xs/5 text-muted-foreground">
+              <span class="font-semibold text-foreground">{statusLabels[detail.status]}</span>
+              <span>
+                {agents.find((agent) => agent.agentId === detail.assigneeAgentId)?.displayName ??
+                  '担当者'}
+              </span>
+              <span>
+                {new Date(detail.updatedAt).toLocaleString('ja-JP', {
+                  month: 'numeric',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+                更新
+              </span>
+            </p>
           </div>
-        </details>
-      {/if}
-
-      <WorkFileLinks
-        {workspaceId}
-        workId={detail.workId}
-        epoch={room.workFileEpoch(detail.workId)}
-        heading="この作業のファイル"
-        onselect={(file) => onselectfile?.(file)}
-      />
-    {/if}
-  {:else}
-    <section class="flex items-center justify-between gap-2">
-      <h2 class="text-xs font-normal text-muted-foreground">作業</h2>
-      <Button
-        size="sm"
-        variant="ghost"
-        class="h-7 rounded-full px-2 text-xs"
-        disabled={room.workspace?.status !== 'active'}
-        onclick={() => {
-          startFiles = []
-          openStartRequest(operatorMessages.at(-1)?.messageId ?? '')
-        }}
-      >
-        作業を依頼
-      </Button>
-    </section>
-    {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
-    {#if schedulesQuery.error && schedulesQuery.current === undefined}
-      <p class="text-xs text-destructive" role="alert">
-        定期実行を読み込めませんでした。時間をおいて再読み込みしてください。
-      </p>
-    {/if}
-    {#if schedules.length > 0}
-      <section class="flex flex-col gap-2">
-        <h3 class="text-xs text-muted-foreground">定期実行</h3>
-        {#each schedules as schedule (schedule.scheduleId)}
-          <article class="flex flex-col gap-1.5 rounded-lg border p-2.5 text-xs">
-            <div class="flex items-start justify-between gap-2">
-              <p class="min-w-0 font-semibold wrap-break-word">{schedule.title}</p>
-              <span class="shrink-0 text-muted-foreground">{scheduleStates[schedule.state]}</span>
-            </div>
-            <p class="text-muted-foreground">
-              担当:
-              {room.workspace?.members.find((member) => member.agentId === schedule.assigneeAgentId)
-                ?.displayName ?? 'メンバー'}
-              ・{scheduleFrequency(schedule.everySeconds)}
-            </p>
-            <p class="text-muted-foreground">
-              次回: {scheduleDate(schedule.nextDue)}・{schedule.executions}/{schedule.maxExecutions}
-              回
-            </p>
-            {#if schedule.latestWorkId}
-              <a
-                class="self-start underline"
-                href={resolve(
-                  `/(workspace)/workspaces/[workspaceId]?work=${encodeURIComponent(schedule.latestWorkId)}`,
-                  { workspaceId },
-                )}
-                onclick={(event) =>
-                  handlePlainLinkClick(event, () => openWork(schedule.latestWorkId ?? ''))
+          <div class="flex flex-wrap gap-3 text-xs">
+            <button class="hover:underline" onclick={closeDetail}>元の依頼を見る</button>
+            {#if detail.reportMessageId}
+              <button
+                class="hover:underline"
+                onclick={() => openMessage(detail.reportMessageId ?? '')}
+              >
+                完了報告を見る
+              </button>
+            {/if}
+          </div>
+          {#if detail.error}
+            <p class="text-sm text-destructive">{formatFailureReason(detail.error)}</p>
+          {/if}
+          {#if detail.reportError}
+            <p class="text-xs text-destructive">{formatFailureReason(detail.reportError)}</p>
+          {/if}
+          <div class="flex flex-wrap gap-2">
+            {#if
+              detail.status === 'running' ||
+              detail.status === 'waiting_input' ||
+              detail.status === 'waiting_approval'
+            }
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onclick={() =>
+                  void run(`pause:${workspaceId}:${detail.workId}`, (requestId) =>
+                    pauseWork({ workspaceId, workId: detail.workId, requestId }),
+                  )
                 }
               >
-                最新の結果:
-                {schedule.latestWorkStatus === undefined
-                  ? '確認中'
-                  : statusLabels[schedule.latestWorkStatus]}
-              </a>
+                一時停止
+              </Button>
             {/if}
-            <div class="flex flex-wrap gap-2">
-              {#if schedule.state === 'active'}
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={busy}
-                  onclick={() =>
-                    void run(`schedule:${schedule.scheduleId}:pause`, (requestId) =>
-                      controlWorkSchedule({
-                        workspaceId,
-                        scheduleId: schedule.scheduleId,
-                        requestId,
-                        action: 'pause',
-                      }),
-                    )
-                  }
-                >
-                  一時停止
-                </Button>
-              {:else if schedule.state === 'paused' || schedule.state === 'suspended'}
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={busy}
-                  onclick={() =>
-                    void run(`schedule:${schedule.scheduleId}:resume`, (requestId) =>
-                      controlWorkSchedule({
-                        workspaceId,
-                        scheduleId: schedule.scheduleId,
-                        requestId,
-                        action: 'resume',
-                      }),
-                    )
-                  }
-                >
-                  再開
-                </Button>
-              {/if}
-              {#if schedule.state !== 'cancelled' && schedule.state !== 'exhausted'}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onclick={() =>
-                    void run(`schedule:${schedule.scheduleId}:cancel`, (requestId) =>
-                      controlWorkSchedule({
-                        workspaceId,
-                        scheduleId: schedule.scheduleId,
-                        requestId,
-                        action: 'cancel',
-                      }),
-                    )
-                  }
-                >
-                  中止
-                </Button>
-              {/if}
-            </div>
-          </article>
-        {/each}
-      </section>
-    {/if}
-    {#if listReady && works.length === 0 && schedules.length === 0 && !schedulesQuery.error}
-      <p class="text-sm text-muted-foreground">
-        まだ作業はありません。自分の発言から作業を依頼できます。
-      </p>
-    {:else if listReady && works.length === 0 && schedules.length > 0}
-      <p class="text-sm text-muted-foreground">まだ実行された作業はありません。</p>
-    {/if}
-    {#if needsAction.length > 0}
-      <section class="flex flex-col gap-2">
-        <h3 class="text-xs text-muted-foreground">対応が必要</h3>
-        <ul class="flex flex-col gap-2">
-          {#each needsAction as work (work.workId)}{@render workRow(work)}{/each}
-        </ul>
-      </section>
-    {/if}
-    {#if active.length > 0}
-      <section class="flex flex-col gap-2">
-        <h3 class="text-xs text-muted-foreground">進行中</h3>
-        <ul class="flex flex-col gap-2">
-          {#each active as work (work.workId)}{@render workRow(work)}{/each}
-        </ul>
-      </section>
-    {/if}
-    {#if finished.length > 0}
-      <section class="flex flex-col gap-2">
-        <h3 class="text-xs text-muted-foreground">終了</h3>
-        <ul class="flex flex-col gap-2">
-          {#each finished as work (work.workId)}{@render workRow(work)}{/each}
-        </ul>
-      </section>
-    {/if}
-  {/if}
-</div>
+            {#if detail.status === 'paused'}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onclick={() =>
+                  void run(
+                    `resume:${workspaceId}:${detail.workId}:${detail.revision}`,
+                    (requestId) => resumeWork({ workspaceId, workId: detail.workId, requestId }),
+                  )
+                }
+              >
+                再開
+              </Button>
+            {/if}
+            {#if detail.status === 'failed' && detail.retryable !== false}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onclick={() =>
+                  void run(
+                    `retry:${workspaceId}:${detail.workId}:${detail.revision}`,
+                    (requestId) => retryWork({ workspaceId, workId: detail.workId, requestId }),
+                  )
+                }
+              >
+                再試行
+              </Button>
+            {/if}
+            {#if
+              detail.status !== 'completed' &&
+              detail.status !== 'cancelled' &&
+              detail.status !== 'failed'
+            }
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onclick={() =>
+                  void run(`stop:${workspaceId}:${detail.workId}`, (requestId) =>
+                    stopWork({ workspaceId, workId: detail.workId, requestId }),
+                  )
+                }
+              >
+                中止
+              </Button>
+            {/if}
+          </div>
+          {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+        </section>
 
-<Dialog.Root bind:open={() => startOpen, setStartOpen}>
-  <Dialog.Content>
-    <Dialog.Header><Dialog.Title>作業を依頼</Dialog.Title></Dialog.Header>
-    {#if !confirmStart}
-      <div class="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
-        <label class="flex flex-col gap-1 text-xs">
-          元の発言<select
-            class="h-9 rounded-md border bg-background px-2"
-            value={startSourceId}
-            onchange={(event) => selectSource(event.currentTarget.value)}
-          >
-            {#each operatorMessages as message (message.messageId)}
-              <option value={message.messageId}>{message.content.slice(0, 80)}</option>
-            {/each}
-          </select>
-        </label>
-        <label class="flex flex-col gap-1 text-xs">
-          担当メンバー<select
-            class="h-9 rounded-md border bg-background px-2"
-            bind:value={startMemberId}
-          >
-            {#each activeMembers as member (member.agentId)}
-              <option value={member.agentId}>{member.displayName}</option>
-            {/each}
-          </select>
-        </label>
-        <label class="flex items-center gap-2 text-xs">
-          <input type="checkbox" bind:checked={startFilterTools} />
-          許可する操作を絞る（未チェックは既定の範囲）
-        </label>
-        {#if startFilterTools}
-          <fieldset>
-            <legend class="text-xs">許可する操作（すべて外すと操作なし）</legend>
-            {#each allowedTools as [tool, label] (tool)}
+        {#key detail.workId}
+          <details open class="group min-w-0 px-1 text-sm">
+            <summary
+              class="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden"
+            >
+              <ChevronDown
+                class="size-4 -rotate-90 group-open:rotate-0"
+                aria-hidden="true"
+              />作業の流れ
+            </summary>
+            <ol class="mt-4 flex flex-col gap-4">
+              {#each detail.history as step, index (index)}
+                <li
+                  class="relative flex gap-3 not-last:before:absolute not-last:before:inset-s-2 not-last:before:top-5 not-last:before:-bottom-3 not-last:before:border-s"
+                >
+                  <CircleCheck
+                    class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <div class="min-w-0 flex-1 wrap-anywhere">
+                    <p class="text-sm/5">
+                      {step.role === 'assistant'
+                        ? '担当者からの報告'
+                        : index === 0
+                          ? '依頼を受け付けました'
+                          : '追加の指示を受け付けました'}
+                    </p>
+                    {#if
+                      step.text !== detail.title && (step.text !== summary || step.text.length > 60)
+                    }
+                      <p class="mt-1 text-sm/6 whitespace-pre-wrap text-muted-foreground">
+                        {step.text}
+                      </p>
+                    {/if}
+                  </div>
+                </li>
+              {/each}
+              <li class="flex items-center gap-3 text-sm">
+                <span class="mx-1 size-2 rounded-full bg-current"></span
+                >{detail.status === 'waiting_input'
+                  ? '会話で回答待ち'
+                  : detail.status === 'waiting_approval'
+                    ? '会話で承認待ち'
+                    : statusLabels[detail.status]}
+              </li>
+            </ol>
+          </details>
+        {/key}
+        {#if detail.status === 'running' || detail.status === 'waiting_input'}
+          <details class="min-w-0 border-t px-1 pt-3 text-sm">
+            <summary class="cursor-pointer">会話から追加で指示</summary>
+            <select
+              class="my-3 h-9 w-full rounded-md border bg-background px-2"
+              aria-label="追加する発言"
+              value={instruction?.messageId ?? ''}
+              onchange={(event) =>
+                (selectedInstruction = {
+                  workId: detail.workId,
+                  messageId: event.currentTarget.value,
+                })
+              }
+            >
+              <option value="">発言を選択</option>
+              {#each instructions as message (message.messageId)}
+                <option value={message.messageId}>
+                  {message.content.slice(0, 80)}
+                </option>
+              {/each}
+            </select>
+            <div class="flex flex-wrap gap-2">
+              <Button size="sm" disabled={busy || !instruction} onclick={() => forward('followUp')}>
+                追加で指示
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy || !instruction}
+                onclick={() => forward('steer')}
+              >
+                方針を変更
+              </Button>
+            </div>
+          </details>
+        {/if}
+
+        <WorkFileLinks
+          {workspaceId}
+          workId={detail.workId}
+          epoch={room.workFileEpoch(detail.workId)}
+          heading="この作業のファイル"
+          onselect={(file) => onselectfile?.(file)}
+        />
+      {/if}
+    {:else}
+      <section class="flex items-center justify-between gap-2">
+        <h2 class="text-xs font-normal text-muted-foreground">作業</h2>
+        <Button
+          size="sm"
+          variant="ghost"
+          class="h-7 rounded-full px-2 text-xs"
+          disabled={room.workspace?.status !== 'active'}
+          onclick={() => {
+            startFiles = []
+            openStartRequest(operatorMessages.at(-1)?.messageId ?? '')
+          }}
+        >
+          作業を依頼
+        </Button>
+      </section>
+      {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+      {#if schedulesQuery.error && schedulesQuery.current === undefined}
+        <p class="text-xs text-destructive" role="alert">
+          定期実行を読み込めませんでした。時間をおいて再読み込みしてください。
+        </p>
+      {/if}
+      {#if schedules.length > 0}
+        <section class="flex flex-col gap-2">
+          <h3 class="text-xs text-muted-foreground">定期実行</h3>
+          {#each schedules as schedule (schedule.scheduleId)}
+            <article class="flex flex-col gap-1.5 rounded-lg border p-2.5 text-xs">
+              <div class="flex items-start justify-between gap-2">
+                <p class="min-w-0 font-semibold wrap-break-word">{schedule.title}</p>
+                <span class="shrink-0 text-muted-foreground">{scheduleStates[schedule.state]}</span>
+              </div>
+              <p class="text-muted-foreground">
+                担当:
+                {room.workspace?.members.find(
+                  (member) => member.agentId === schedule.assigneeAgentId,
+                )?.displayName ?? 'メンバー'}
+                ・{scheduleFrequency(schedule.everySeconds)}
+              </p>
+              <p class="text-muted-foreground">
+                次回: {scheduleDate(schedule.nextDue)}・{schedule.executions}/{
+                  schedule.maxExecutions
+                }
+                回
+              </p>
+              {#if schedule.latestWorkId}
+                <a
+                  class="self-start underline"
+                  href={resolve(
+                    `/(workspace)/workspaces/[workspaceId]?work=${encodeURIComponent(schedule.latestWorkId)}`,
+                    { workspaceId },
+                  )}
+                  onclick={(event) =>
+                    handlePlainLinkClick(event, () => openWork(schedule.latestWorkId ?? ''))
+                  }
+                >
+                  最新の結果:
+                  {schedule.latestWorkStatus === undefined
+                    ? '確認中'
+                    : statusLabels[schedule.latestWorkStatus]}
+                </a>
+              {/if}
+              <div class="flex flex-wrap gap-2">
+                {#if schedule.state === 'active'}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy}
+                    onclick={() =>
+                      void run(`schedule:${schedule.scheduleId}:pause`, (requestId) =>
+                        controlWorkSchedule({
+                          workspaceId,
+                          scheduleId: schedule.scheduleId,
+                          requestId,
+                          action: 'pause',
+                        }),
+                      )
+                    }
+                  >
+                    一時停止
+                  </Button>
+                {:else if schedule.state === 'paused' || schedule.state === 'suspended'}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy}
+                    onclick={() =>
+                      void run(`schedule:${schedule.scheduleId}:resume`, (requestId) =>
+                        controlWorkSchedule({
+                          workspaceId,
+                          scheduleId: schedule.scheduleId,
+                          requestId,
+                          action: 'resume',
+                        }),
+                      )
+                    }
+                  >
+                    再開
+                  </Button>
+                {/if}
+                {#if schedule.state !== 'cancelled' && schedule.state !== 'exhausted'}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onclick={() =>
+                      void run(`schedule:${schedule.scheduleId}:cancel`, (requestId) =>
+                        controlWorkSchedule({
+                          workspaceId,
+                          scheduleId: schedule.scheduleId,
+                          requestId,
+                          action: 'cancel',
+                        }),
+                      )
+                    }
+                  >
+                    中止
+                  </Button>
+                {/if}
+              </div>
+            </article>
+          {/each}
+        </section>
+      {/if}
+      {#if listReady && works.length === 0 && schedules.length === 0 && !schedulesQuery.error}
+        <p class="text-sm text-muted-foreground">
+          まだ作業はありません。自分の発言から作業を依頼できます。
+        </p>
+      {:else if listReady && works.length === 0 && schedules.length > 0}
+        <p class="text-sm text-muted-foreground">まだ実行された作業はありません。</p>
+      {/if}
+      {#if needsAction.length > 0}
+        <section class="flex flex-col gap-2">
+          <h3 class="text-xs text-muted-foreground">対応が必要</h3>
+          <ul class="flex flex-col gap-2">
+            {#each needsAction as work (work.workId)}{@render workRow(work)}{/each}
+          </ul>
+        </section>
+      {/if}
+      {#if active.length > 0}
+        <section class="flex flex-col gap-2">
+          <h3 class="text-xs text-muted-foreground">進行中</h3>
+          <ul class="flex flex-col gap-2">
+            {#each active as work (work.workId)}{@render workRow(work)}{/each}
+          </ul>
+        </section>
+      {/if}
+      {#if finished.length > 0}
+        <section class="flex flex-col gap-2">
+          <h3 class="text-xs text-muted-foreground">終了</h3>
+          <ul class="flex flex-col gap-2">
+            {#each finished as work (work.workId)}{@render workRow(work)}{/each}
+          </ul>
+        </section>
+      {/if}
+    {/if}
+  </div>
+
+  <Dialog.Root bind:open={() => startOpen, setStartOpen}>
+    <Dialog.Content>
+      <Dialog.Header><Dialog.Title>作業を依頼</Dialog.Title></Dialog.Header>
+      {#if !confirmStart}
+        <div class="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
+          <label class="flex flex-col gap-1 text-xs">
+            元の発言<select
+              class="h-9 rounded-md border bg-background px-2"
+              value={startSourceId}
+              onchange={(event) => selectSource(event.currentTarget.value)}
+            >
+              {#each operatorMessages as message (message.messageId)}
+                <option value={message.messageId}>{message.content.slice(0, 80)}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-xs">
+            担当メンバー<select
+              class="h-9 rounded-md border bg-background px-2"
+              bind:value={startMemberId}
+            >
+              {#each activeMembers as member (member.agentId)}
+                <option value={member.agentId}>{member.displayName}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="flex items-center gap-2 text-xs">
+            <input type="checkbox" bind:checked={startFilterTools} />
+            許可する操作を絞る（未チェックは既定の範囲）
+          </label>
+          {#if startFilterTools}
+            <fieldset>
+              <legend class="text-xs">許可する操作（すべて外すと操作なし）</legend>
+              {#each allowedTools as [tool, label] (tool)}
+                <label class="flex items-center gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={startTools.includes(tool)}
+                    onchange={() => toggleTool(tool)}
+                  />{label}
+                </label>
+              {/each}
+            </fieldset>
+          {/if}
+          <label class="flex items-center gap-2 text-xs">
+            <input type="checkbox" bind:checked={startRecurring} />
+            繰り返し依頼する
+          </label>
+          {#if startRecurring}
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <label class="flex flex-col gap-1">
+                頻度<select
+                  class="h-9 rounded-md border bg-background px-2"
+                  bind:value={startEveryMinutes}
+                >
+                  <option value={60}>1時間ごと</option>
+                  <option value={360}>6時間ごと</option>
+                  <option value={1440}>毎日</option>
+                  <option value={10080}>毎週</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-1">
+                初回<select
+                  class="h-9 rounded-md border bg-background px-2"
+                  bind:value={startFirstOffsetMinutes}
+                >
+                  <option value={1}>1分後</option>
+                  <option value={60}>1時間後</option>
+                  <option value={1440}>明日</option>
+                  <option value={10080}>1週間後</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-1">
+                実行上限<Input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={startMaxExecutions}
+                  onchange={(event) =>
+                    (startMaxExecutions = Math.min(
+                      100,
+                      Math.max(1, Math.trunc(Number(event.currentTarget.value))),
+                    ))
+                  }
+                />
+              </label>
+            </div>
+          {/if}
+          <div class="flex flex-col gap-1">
+            <span class="text-xs text-muted-foreground">
+              既存のファイルを添付（任意・最大50件・選択中 {startFiles.length}/50）
+            </span>
+            {#if startFiles.length >= 50}
+              <span class="text-xs text-muted-foreground" role="status">
+                上限に達しました。追加するには選択済みのファイルを外してください。
+              </span>
+            {/if}
+            {#each availableFiles.filter(fileUsable) as file (file.fileId)}
               <label class="flex items-center gap-2 text-xs">
                 <input
                   type="checkbox"
-                  checked={startTools.includes(tool)}
-                  onchange={() => toggleTool(tool)}
-                />{label}
+                  checked={startFiles.includes(file.fileId)}
+                  disabled={!startFiles.includes(file.fileId) && startFiles.length >= 50}
+                  onchange={() =>
+                    (startFiles = startFiles.includes(file.fileId)
+                      ? startFiles.filter((id) => id !== file.fileId)
+                      : [...startFiles, file.fileId])
+                  }
+                />
+                <span class="truncate">{file.filename}</span>
               </label>
             {/each}
-          </fieldset>
-        {/if}
-        <label class="flex items-center gap-2 text-xs">
-          <input type="checkbox" bind:checked={startRecurring} />
-          繰り返し依頼する
-        </label>
-        {#if startRecurring}
-          <div class="grid grid-cols-2 gap-2 text-xs">
-            <label class="flex flex-col gap-1">
-              頻度<select
-                class="h-9 rounded-md border bg-background px-2"
-                bind:value={startEveryMinutes}
-              >
-                <option value={60}>1時間ごと</option>
-                <option value={360}>6時間ごと</option>
-                <option value={1440}>毎日</option>
-                <option value={10080}>毎週</option>
-              </select>
-            </label>
-            <label class="flex flex-col gap-1">
-              初回<select
-                class="h-9 rounded-md border bg-background px-2"
-                bind:value={startFirstOffsetMinutes}
-              >
-                <option value={1}>1分後</option>
-                <option value={60}>1時間後</option>
-                <option value={1440}>明日</option>
-                <option value={10080}>1週間後</option>
-              </select>
-            </label>
-            <label class="flex flex-col gap-1">
-              実行上限<Input
-                type="number"
-                min={1}
-                max={100}
-                value={startMaxExecutions}
-                onchange={(event) =>
-                  (startMaxExecutions = Math.min(
-                    100,
-                    Math.max(1, Math.trunc(Number(event.currentTarget.value))),
-                  ))
-                }
-              />
-            </label>
+            {#each unnamedFiles as { fileId, query } (fileId)}
+              <label class="flex items-center gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked
+                  onchange={() => (startFiles = startFiles.filter((value) => value !== fileId))}
+                />{query.error === undefined
+                  ? 'ファイル名を確認しています'
+                  : 'ファイル名を取得できませんでした'}（外す）
+              </label>
+            {/each}
+            {#if unnamedFiles.some(({ query }) => query.error !== undefined)}
+              <Button size="sm" variant="ghost" onclick={refreshUnlistedFiles}>
+                ファイル名を再取得
+              </Button>
+            {/if}
+            {#each startFiles.filter(fileUnavailable) as id, index (id)}
+              <label class="flex items-center gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked
+                  onchange={() => (startFiles = startFiles.filter((value) => value !== id))}
+                />利用できないファイル {index + 1}（削除または期限切れ・外す）
+              </label>
+            {/each}
+            {#if availableFiles.length === 0 && unnamedFiles.length === 0}
+              <span class="text-xs text-muted-foreground">添付できるファイルはありません</span>
+            {/if}
+            {#if startFiles.length > 0 && startFilterTools && !startTools.includes('read_artifact')}
+              <span class="text-xs text-destructive" role="status">
+                「成果物の参照」を許可しないと、担当メンバーは添付ファイルを読めません。
+              </span>
+            {/if}
           </div>
-        {/if}
-        <div class="flex flex-col gap-1">
-          <span class="text-xs text-muted-foreground">
-            既存のファイルを添付（任意・最大50件・選択中 {startFiles.length}/50）
-          </span>
-          {#if startFiles.length >= 50}
-            <span class="text-xs text-muted-foreground" role="status">
-              上限に達しました。追加するには選択済みのファイルを外してください。
-            </span>
+          {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+          {#if startSourceId === ''}
+            <p class="text-xs text-muted-foreground" role="status">
+              元の発言がありません。先に会話で依頼内容を送信してください。
+            </p>
           {/if}
-          {#each availableFiles.filter(fileUsable) as file (file.fileId)}
-            <label class="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                checked={startFiles.includes(file.fileId)}
-                disabled={!startFiles.includes(file.fileId) && startFiles.length >= 50}
-                onchange={() =>
-                  (startFiles = startFiles.includes(file.fileId)
-                    ? startFiles.filter((id) => id !== file.fileId)
-                    : [...startFiles, file.fileId])
-                }
-              />
-              <span class="truncate">{file.filename}</span>
-            </label>
-          {/each}
-          {#each unnamedFiles as { fileId, query } (fileId)}
-            <label class="flex items-center gap-2 text-xs text-muted-foreground">
-              <input
-                type="checkbox"
-                checked
-                onchange={() => (startFiles = startFiles.filter((value) => value !== fileId))}
-              />{query.error === undefined
-                ? 'ファイル名を確認しています'
-                : 'ファイル名を取得できませんでした'}（外す）
-            </label>
-          {/each}
-          {#if unnamedFiles.some(({ query }) => query.error !== undefined)}
-            <Button size="sm" variant="ghost" onclick={refreshUnlistedFiles}>
-              ファイル名を再取得
-            </Button>
-          {/if}
-          {#each startFiles.filter(fileUnavailable) as id, index (id)}
-            <label class="flex items-center gap-2 text-xs text-muted-foreground">
-              <input
-                type="checkbox"
-                checked
-                onchange={() => (startFiles = startFiles.filter((value) => value !== id))}
-              />利用できないファイル {index + 1}（削除または期限切れ・外す）
-            </label>
-          {/each}
-          {#if availableFiles.length === 0 && unnamedFiles.length === 0}
-            <span class="text-xs text-muted-foreground">添付できるファイルはありません</span>
-          {/if}
-          {#if startFiles.length > 0 && startFilterTools && !startTools.includes('read_artifact')}
-            <span class="text-xs text-destructive" role="status">
-              「成果物の参照」を許可しないと、担当メンバーは添付ファイルを読めません。
-            </span>
-          {/if}
-        </div>
-        {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
-        {#if startSourceId === ''}
-          <p class="text-xs text-muted-foreground" role="status">
-            元の発言がありません。先に会話で依頼内容を送信してください。
-          </p>
-        {/if}
-        <Button
-          disabled={!startValid || startFiles.length > 50 || filesLoading}
-          onclick={() => {
-            if (startRecurring && startScheduledAt === undefined) {
-              startScheduledAt = Date.now() + startFirstOffsetMinutes * 60_000
-            }
-            if (!startRecurring) startScheduledAt = undefined
-            error = undefined
-            confirmStart = true
-          }}
-        >
-          確認へ
-        </Button>
-      </div>
-    {:else}
-      <div class="flex flex-col gap-3 text-sm">
-        <p class="font-semibold">次の内容で依頼しますか？</p>
-        <p>
-          担当:
-          {room.workspace?.members.find((member) => member.agentId === startMemberId)?.displayName}
-        </p>
-        {#if sourceMessage?.content !== startTitle}
-          <p class="wrap-anywhere">作業名: {startTitle}</p>
-        {/if}
-        <p class="max-h-48 overflow-y-auto wrap-anywhere whitespace-pre-wrap">
-          元の依頼:
-          {sourceMessage?.content}
-        </p>
-        <p>
-          添付ファイル:
-          {startFiles.length === 0
-            ? 'なし'
-            : startFiles
-                .map(
-                  (id) =>
-                    availableFiles.find((file) => file.fileId === id)?.filename ??
-                    'ファイル名未確認',
-                )
-                .join('、')}
-        </p>
-        <p>
-          許可する操作:
-          {startFilterTools
-            ? startTools.length === 0
-              ? 'なし'
-              : startTools.map(toolLabel).join('、')
-            : '既定の範囲'}
-        </p>
-        {#if startRecurring}
-          <p>
-            繰り返し:
-            {startEveryMinutes === 60
-              ? '1時間ごと'
-              : startEveryMinutes === 360
-                ? '6時間ごと'
-                : startEveryMinutes === 1440
-                  ? '毎日'
-                  : '毎週'}
-            （初回
-            {startFirstOffsetMinutes === 1
-              ? '1分後'
-              : startFirstOffsetMinutes === 60
-                ? '1時間後'
-                : startFirstOffsetMinutes === 1440
-                  ? '明日'
-                  : '1週間後'}
-            {startScheduledAt === undefined
-              ? ''
-              : `（${new Date(startScheduledAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`}
-            、上限 {startMaxExecutions} 回）
-          </p>
-          <p class="text-xs text-muted-foreground">
-            初回実行までに期限切れになるファイルは添付できません。
-          </p>
-        {/if}
-        {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
-        <div class="flex gap-2">
-          <Button disabled={busy || !startValid || filesLoading} onclick={() => void submitStart()}>
-            {startRecurring ? '定期依頼を送る' : '依頼する'}
-          </Button><Button
-            variant="ghost"
+          <Button
+            disabled={!startValid || startFiles.length > 50 || filesLoading}
             onclick={() => {
-              startScheduledAt = undefined
-              confirmStart = false
+              if (startRecurring && startScheduledAt === undefined) {
+                startScheduledAt = Date.now() + startFirstOffsetMinutes * 60_000
+              }
+              if (!startRecurring) startScheduledAt = undefined
+              error = undefined
+              confirmStart = true
             }}
           >
-            戻る
+            確認へ
           </Button>
         </div>
-      </div>
-    {/if}
-  </Dialog.Content>
-</Dialog.Root>
+      {:else}
+        <div class="flex flex-col gap-3 text-sm">
+          <p class="font-semibold">次の内容で依頼しますか？</p>
+          <p>
+            担当:
+            {
+              room.workspace?.members.find((member) => member.agentId === startMemberId)
+                ?.displayName
+            }
+          </p>
+          {#if sourceMessage?.content !== startTitle}
+            <p class="wrap-anywhere">作業名: {startTitle}</p>
+          {/if}
+          <p class="max-h-48 overflow-y-auto wrap-anywhere whitespace-pre-wrap">
+            元の依頼:
+            {sourceMessage?.content}
+          </p>
+          <p>
+            添付ファイル:
+            {startFiles.length === 0
+              ? 'なし'
+              : startFiles
+                  .map(
+                    (id) =>
+                      availableFiles.find((file) => file.fileId === id)?.filename ??
+                      'ファイル名未確認',
+                  )
+                  .join('、')}
+          </p>
+          <p>
+            許可する操作:
+            {startFilterTools
+              ? startTools.length === 0
+                ? 'なし'
+                : startTools.map(toolLabel).join('、')
+              : '既定の範囲'}
+          </p>
+          {#if startRecurring}
+            <p>
+              繰り返し:
+              {startEveryMinutes === 60
+                ? '1時間ごと'
+                : startEveryMinutes === 360
+                  ? '6時間ごと'
+                  : startEveryMinutes === 1440
+                    ? '毎日'
+                    : '毎週'}
+              （初回
+              {startFirstOffsetMinutes === 1
+                ? '1分後'
+                : startFirstOffsetMinutes === 60
+                  ? '1時間後'
+                  : startFirstOffsetMinutes === 1440
+                    ? '明日'
+                    : '1週間後'}
+              {startScheduledAt === undefined
+                ? ''
+                : `（${new Date(startScheduledAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`}
+              、上限 {startMaxExecutions} 回）
+            </p>
+            <p class="text-xs text-muted-foreground">
+              初回実行までに期限切れになるファイルは添付できません。
+            </p>
+          {/if}
+          {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+          <div class="flex gap-2">
+            <Button
+              disabled={busy || !startValid || filesLoading}
+              onclick={() => void submitStart()}
+            >
+              {startRecurring ? '定期依頼を送る' : '依頼する'}
+            </Button><Button
+              variant="ghost"
+              disabled={busy}
+              onclick={() => {
+                startScheduledAt = undefined
+                confirmStart = false
+              }}
+            >
+              戻る
+            </Button>
+          </div>
+        </div>
+      {/if}
+    </Dialog.Content>
+  </Dialog.Root>
+{/snippet}

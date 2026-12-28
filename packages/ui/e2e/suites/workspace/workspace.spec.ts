@@ -1494,7 +1494,14 @@ test.describe.serial('Workspace acceptance', () => {
       await dialog.getByLabel(/許可する操作を絞る/).uncheck()
       await dialog.getByLabel('担当メンバー').selectOption({ label: 'reviewer' })
       await dialog.getByRole('button', { name: '確認へ' }).click()
-      await expect(dialog.getByText(/添付ファイル:/)).toContainText('検索精度の比較.html')
+      for (const width of [1120, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await expect(page.getByRole('dialog', { name: 'メンバーと詳細' })).toHaveCount(
+          width < 1280 ? 1 : 0,
+        )
+        await expect(dialog.getByText(/添付ファイル:/)).toContainText('検索精度の比較.html')
+        await expect(dialog.getByText(/担当:/)).toContainText('reviewer')
+      }
       await dialog.getByRole('button', { name: '依頼する' }).click()
       await expect(dialog).toBeHidden({ timeout: 60_000 })
       const workHeading = page
