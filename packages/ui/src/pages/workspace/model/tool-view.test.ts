@@ -348,3 +348,44 @@ test.each([
   )
   expect(view).toMatchObject({ state: 'error', error })
 })
+
+test('describes workspaces without their internal data', () => {
+  const room = {
+    workspaceId: '019abf00-0000-7000-8000-000000000030',
+    name: '論文の比較',
+    status: 'active',
+    goals: '根拠を添えて返す',
+    members: [{ agentId: 'a', displayName: 'research' }],
+    working: true,
+    link: '/workspaces/019abf00-0000-7000-8000-000000000030',
+    freshness: 'fresh',
+  }
+  const view = (name: string, args: Record<string, string | number>, result: unknown) =>
+    toolView(
+      { name, args },
+      { state: 'done', result: JSON.stringify(result), startedAt: 0, durationMs: 1 },
+      false,
+      [],
+    )
+  const line = '論文の比較 · 返信中 · research · 根拠を添えて返す'
+  expect(
+    view('discover_workspaces', { query: '論文', limit: 5 }, { workspaces: [room] }),
+  ).toMatchObject({ args: { query: '論文' }, summary: '論文', result: line })
+  expect(view('discover_workspaces', {}, { workspaces: [] })).toMatchObject({
+    result: 'ワークスペースは見つかりませんでした',
+  })
+  expect(
+    view(
+      'workspace_overview',
+      { workspaceId: room.workspaceId },
+      { ...room, available: true, decisions: [{ content: '企業向けは除く' }] },
+    ),
+  ).toMatchObject({ args: {}, summary: '論文の比較', result: `${line}\n決定事項 · 企業向けは除く` })
+  expect(
+    view('workspace_status', { workspaceId: room.workspaceId }, { available: false }),
+  ).toMatchObject({ args: {}, result: 'このワークスペースの内容は確認できません' })
+  expect(view('propose_handoff', { requestText: '比較' }, { handoffKey: 'k' })).toMatchObject({
+    args: {},
+    result: '内容はカードで確認できます。',
+  })
+})

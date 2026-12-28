@@ -193,6 +193,21 @@ export function webFailure(name: string, output: string): string | undefined {
   )
 }
 
+function workspaceText(workspace: Record<string, unknown>): string {
+  return [
+    text(workspace.name),
+    workspace.status === 'archived' && 'アーカイブ済み',
+    workspace.working === true && '返信中',
+    records(workspace.members)
+      .map((member) => text(member.displayName))
+      .filter(Boolean)
+      .join('、'),
+    text(workspace.goals),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 export function builtinResult(name: string, output: string): string | undefined {
   if (name === 'memory_search') return memorySearchText(output)
   const value = parsed(output)
@@ -240,6 +255,20 @@ export function builtinResult(name: string, output: string): string | undefined 
       return typeof value.configVersion === 'number'
         ? `設定はバージョン ${value.configVersion} で動作中です`
         : undefined
+    case 'discover_workspaces':
+      return rows(
+        records(value.workspaces).map(workspaceText),
+        'ワークスペースは見つかりませんでした',
+        value.nextCursor,
+      )
+    case 'workspace_overview':
+    case 'workspace_status':
+      return value.available === true
+        ? [
+            workspaceText(value),
+            ...records(value.decisions).map((decision) => `決定事項 · ${text(decision.content)}`),
+          ].join('\n')
+        : 'このワークスペースの内容は確認できません'
     default:
       return undefined
   }

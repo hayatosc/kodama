@@ -123,6 +123,8 @@ const idOnlyTools = new Set([
   'delete_artifact',
   'approval_status',
   'memory_job_status',
+  'workspace_overview',
+  'workspace_status',
 ])
 
 const handoffTools = new Set(['propose_handoff', 'confirm_handoff', 'list_handoffs'])
@@ -284,6 +286,12 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
           : '作成状況を確認できませんでした',
     }
   }
+  if (name === 'discover_workspaces')
+    return {
+      args: fields(args, ['query']),
+      summary: preview(asText(args.query)),
+      result: builtinResult(name, text) ?? text,
+    }
   if (handoffTools.has(name))
     return { args: {}, summary: '', result: '内容はカードで確認できます。' }
   if (name === 'remember' && receipt?.status === 'accepted' && typeof receipt.jobId === 'string') {
@@ -301,7 +309,9 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
   return {
     args: idOnlyTools.has(name) ? {} : args,
     summary:
-      subject || preview(asText(args.query ?? args.title ?? args.instruction ?? args.filename)),
+      subject ||
+      preview(asText(args.query ?? args.title ?? args.instruction ?? args.filename)) ||
+      (name.startsWith('workspace_') ? preview(asText(receipt?.name)) : ''),
     result: builtinResult(name, text) ?? text,
   }
 }
