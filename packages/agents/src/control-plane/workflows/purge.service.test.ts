@@ -813,4 +813,47 @@ describe('purge', () => {
       })
       .toBe('declined')
   })
+
+  it('removes handoff drafts and summaries for the purged source agent only', async () => {
+    const source = await newAgentId()
+    const other = await newAgentId()
+    const member = await newAgentId()
+    const room = await agentService().createWorkspace({
+      requestId: uuidv7(),
+      name: 'purge-handoff-room',
+      instructions: '',
+      memberIds: [member],
+    })
+    await agentService().sendWorkspaceMessage(room.workspaceId, {
+      requestId: uuidv7(),
+      content: '残す投稿本文',
+      mentions: [member],
+    })
+    const insert = async (key: string, sourceId: string, requestId: string) => {
+      await management
+        .prepare(
+          `INSERT INTO handoffs (
+            handoff_key, source_agent_id, source_request_id, source_submission_ids_json,
+            main_agent_id, main_generation, state, action, candidate_workspace_ids_json,
+            selected_workspace_id, new_workspace_json, request_text, summary,
+            receipt_message_id, result_workspace_id, result_message_id, destination_link,
+            error, revision, created_at, updated_at
+          ) VALUES (?, ?, ?, '[]', ?, 1, 'proposed', 'send', '[]', NULL, NULL, ?, ?, NULL, NULL, NULL, NULL, NULL, 1, 1, 1)`,
+        )
+        .bind(key, sourceId, requestId, sourceId, '本文', '非公開の要約')
+        .run()
+    }
+    await insert('purge-handoff-a', source, uuidv7())
+    await insert('purge-handoff-b', other, uuidv7())
+    await agentService().deleteAgent(source)
+    const later = Date.now() + PURGE_GRACE_MS + 60_000
+    while ((await purgeAgent(call(later), source)).status !== 'deleted');
+    const left = await management
+      .prepare('SELECT handoff_key FROM handoffs WHERE handoff_key IN (?, ?) ORDER BY handoff_key')
+      .bind('purge-handoff-a', 'purge-handoff-b')
+      .all<{ handoff_key: string }>()
+    expect(left.results.map((row) => row.handoff_key)).toEqual(['purge-handoff-b'])
+    const timeline = await agentService().workspaceTimeline(room.workspaceId, {})
+    expect(timeline.messages.map((message) => message.content)).toContain('残す投稿本文')
+  })
 })

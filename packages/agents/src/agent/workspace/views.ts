@@ -84,6 +84,7 @@ export function workspaceMessageViewOf(message: WorkspaceMessageRecord): Workspa
     requestId: message.requestId,
     actor: workspaceMessageActorOf(message),
     content: message.content,
+    ...(message.context === null ? {} : { context: message.context }),
     mentions: message.mentions,
     ...(message.everyone ? { everyone: true } : {}),
     ...(message.replyToMessageId === null ? {} : { replyToMessageId: message.replyToMessageId }),

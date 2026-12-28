@@ -37,6 +37,7 @@ import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../lib/workspace-discovery-tools.ts'
+import { HANDOFF_TOOLS } from '../lib/handoff-tools.ts'
 
 type ToolRisk = 'low' | 'high'
 
@@ -117,7 +118,7 @@ export function approvedBinding(api: ToolExecutionApi): string | undefined {
 
 // These tools check who asked. After an approval they need the original owner
 // message, because the resumed run only contains the approval event.
-const OWNER_CHECKED_TOOLS = new Set<string>(WORKSPACE_DISCOVERY_TOOLS)
+const OWNER_CHECKED_TOOLS = new Set<string>([...WORKSPACE_DISCOVERY_TOOLS, ...HANDOFF_TOOLS])
 
 const LOW_RISK_TOOLS = new Set([
   'current_time',
@@ -128,6 +129,7 @@ const LOW_RISK_TOOLS = new Set([
   'contact_result',
   'discover_agents',
   ...WORKSPACE_DISCOVERY_TOOLS,
+  ...HANDOFF_TOOLS,
   'list_scheduled_tasks',
   'list_artifacts',
   'read_artifact',

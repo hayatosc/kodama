@@ -11,6 +11,7 @@ import { UUID_PATTERN } from '../lib/uuid.ts'
 import { agentTools, isRegisteredTool, resolveTools } from '../tools/index.ts'
 import { parseInput } from '../validation.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../lib/workspace-discovery-tools.ts'
+import { HANDOFF_TOOLS } from '../lib/handoff-tools.ts'
 
 export type DefaultModelEnv = Pick<AgentEnv, 'DEFAULT_MODEL_PROVIDER' | 'DEFAULT_MODEL_ID'> & {
   OPENAI_BASE_URL?: string
@@ -46,6 +47,7 @@ const DEFAULT_CAPABILITY_TOOLS = [
   'cancel_scheduled_task',
   'create_agent',
   ...WORKSPACE_DISCOVERY_TOOLS,
+  ...HANDOFF_TOOLS,
 ]
 
 const STANDARD_OVERRIDES: Record<string, 'auto'> = {
@@ -71,7 +73,7 @@ export function defaultAgentConfig(env: DefaultModelEnv): AgentConfig {
 }
 
 export function legacyDefaultTools(): string[] {
-  const discovery = new Set<string>(WORKSPACE_DISCOVERY_TOOLS)
+  const discovery = new Set<string>([...WORKSPACE_DISCOVERY_TOOLS, ...HANDOFF_TOOLS])
   return [
     'current_time',
     'send_outbox',
