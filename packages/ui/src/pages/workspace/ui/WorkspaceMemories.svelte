@@ -1,18 +1,14 @@
 <script lang="ts">
-  import Pencil from '@lucide/svelte/icons/pencil'
-  import Trash2 from '@lucide/svelte/icons/trash-2'
   import { tick } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
+  import { ForgetMemoryDialog, MemoryActions, MemoryEditor } from '#entities/memory/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { MEMORY_KIND_WORDS } from '#shared/lib/memory.js'
-  import { cn } from '#shared/lib/utils.js'
-  import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import * as Select from '#shared/ui/select/index.js'
-  import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import { filterMemories, formatMemoryDate } from '#widgets/profile-panel/index.js'
   import {
@@ -38,7 +34,6 @@
     disabled?: boolean
   } = $props()
 
-  const CONTENT_LIMIT = 2_000
   const id = $props.id()
   const listed = $derived(workspaceMemories({ workspaceId }))
   const memberById = $derived(new Map(members.map((member) => [member.agentId, member])))
@@ -66,7 +61,6 @@
   let deleting = $state<WorkspaceMemoryView | undefined>(undefined)
   let confirming = $state(false)
   let saving = $state(false)
-  const tooLong = $derived((draft?.content.trim().length ?? 0) > CONTENT_LIMIT)
 
   let source = $state<
     { memoryId: string; quote?: string; conversationName?: string; error?: string } | undefined
@@ -235,10 +229,8 @@
     }
   }
 
-  async function save(memory: WorkspaceMemoryView): Promise<void> {
-    if (saving || disabled || draft === undefined || tooLong) return
-    const content = draft.content.trim()
-    if (content === '') return
+  async function save(memory: WorkspaceMemoryView, content: string): Promise<void> {
+    if (draft === undefined) return
     const { scope } = draft
     const moves = scope !== memory.scope
     if (!moves && content === memory.content) return stopEditing(memory.memoryId)
@@ -271,12 +263,6 @@
     {#if shown.length > 0}
       <ul class="flex flex-col divide-y">
         {#each shown as memory (memory.memoryId)}
-          {const changed = $derived(
-            draft?.memoryId === memory.memoryId &&
-              !saving &&
-              memory.content !== draft.expected &&
-              memory.content !== draft.content.trim(),
-          )}
           <li class="flex min-w-0 items-start gap-2 px-1 py-3">
             <div class="flex min-w-0 flex-1 flex-col gap-1.5 wrap-anywhere">
               <div
@@ -289,51 +275,16 @@
                 </time>
               </div>
               {#if draft?.memoryId === memory.memoryId}
-                <form
-                  class="flex flex-col gap-2"
-                  onsubmit={(event) => {
-                    event.preventDefault()
-                    void save(memory)
-                  }}
+                <MemoryEditor
+                  id={`${id}-content`}
+                  bind:content={draft.content}
+                  expected={draft.expected}
+                  current={memory.content}
+                  {saving}
+                  {disabled}
+                  onsave={(content) => void save(memory, content)}
+                  oncancel={() => void stopEditing(memory.memoryId)}
                 >
-                  <Textarea
-                    id={`${id}-content`}
-                    aria-label="記憶の内容"
-                    aria-invalid={tooLong}
-                    aria-describedby={tooLong ? `${id}-too-long` : undefined}
-                    readonly={saving}
-                    bind:value={draft.content}
-                    onkeydown={(event) => {
-                      if (event.isComposing) return
-                      if (event.key === 'Escape' && !saving) {
-                        event.preventDefault()
-                        event.stopPropagation()
-                        void stopEditing(memory.memoryId)
-                      }
-                      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-                        event.preventDefault()
-                        event.currentTarget.form?.requestSubmit()
-                      }
-                    }}
-                  />
-                  {#if tooLong}
-                    <p id={`${id}-too-long`} class="text-xs text-destructive">
-                      {CONTENT_LIMIT.toLocaleString(
-                        'ja-JP',
-                      )}文字以内にしてください（現在{draft.content
-                        .trim()
-                        .length.toLocaleString('ja-JP')}文字）
-                    </p>
-                  {/if}
-                  <div
-                    role="status"
-                    class={cn('text-xs text-muted-foreground', !changed && 'sr-only')}
-                  >
-                    {#if changed}
-                      <p>編集中に、この記憶が別の場所で変わりました。現在の内容：</p>
-                      <p class="mt-1 whitespace-pre-wrap text-foreground">{memory.content}</p>
-                    {/if}
-                  </div>
                   <Select.Root
                     class="w-full"
                     aria-label="移動先"
@@ -349,24 +300,7 @@
                       移動後: {movedTo(memory, draft.scope)}
                     </p>
                   {/if}
-                  <div class="flex justify-end gap-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={saving}
-                      onclick={() => void stopEditing(memory.memoryId)}
-                    >
-                      キャンセル
-                    </Button>
-                    <Button
-                      size="sm"
-                      type="submit"
-                      disabled={saving || disabled || tooLong || !draft.content.trim()}
-                    >
-                      {changed ? '上書き保存' : '保存'}
-                    </Button>
-                  </div>
-                </form>
+                </MemoryEditor>
               {:else}
                 <span id={`${id}-memory-${memory.memoryId}`} class="text-sm whitespace-pre-wrap">
                   {memory.content}
@@ -406,35 +340,16 @@
               {/if}
             </div>
             {#if draft?.memoryId !== memory.memoryId}
-              <Button
-                id={`${id}-edit-${memory.memoryId}`}
-                variant="ghost"
-                size="icon-sm"
-                class="-me-1 shrink-0 text-muted-foreground"
-                aria-label="この記憶を編集"
-                aria-describedby={`${id}-memory-${memory.memoryId}`}
-                title="この記憶を編集"
+              <MemoryActions
+                editId={`${id}-edit-${memory.memoryId}`}
+                describedby={`${id}-memory-${memory.memoryId}`}
                 disabled={saving || disabled}
-                onclick={() => void edit(memory)}
-              >
-                <Pencil class="size-4" aria-hidden="true" strokeWidth={1.75} />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                class="shrink-0 text-muted-foreground"
-                aria-label="この記憶を削除"
-                aria-describedby={`${id}-memory-${memory.memoryId}`}
-                aria-haspopup="dialog"
-                title="この記憶を削除"
-                disabled={saving || disabled}
-                onclick={() => {
+                onedit={() => void edit(memory)}
+                onforget={() => {
                   deleting = memory
                   confirming = true
                 }}
-              >
-                <Trash2 class="size-4" aria-hidden="true" strokeWidth={1.75} />
-              </Button>
+              />
             {/if}
           </li>
         {/each}
@@ -466,27 +381,17 @@
   </div>
 </div>
 
-<AlertDialog.Root bind:open={confirming}>
-  {#if deleting}
-    {const memory = $derived(deleting)}
-    <AlertDialog.Content onclose={() => (deleting = undefined)}>
-      <AlertDialog.Header>
-        <AlertDialog.Title>この記憶を削除しますか？</AlertDialog.Title>
-        <AlertDialog.Description>
-          <span class="line-clamp-3 wrap-anywhere">「{memory.content}」</span>
-          {memory.scope.startsWith('agent:')
-            ? '削除すると、このメンバーは個別の会話でもこの記憶を使わなくなります。'
-            : memory.scope.startsWith('shared:')
-              ? '共有している記憶です。削除すると、どのエージェントも使わなくなります。'
-              : '削除すると、このワークスペースのメンバーはこの記憶を使わなくなります。'}会話の履歴は残ります。
-        </AlertDialog.Description>
-      </AlertDialog.Header>
-      <AlertDialog.Footer>
-        <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-        <AlertDialog.Action variant="destructive" onclick={() => void forget(memory)}>
-          削除
-        </AlertDialog.Action>
-      </AlertDialog.Footer>
-    </AlertDialog.Content>
-  {/if}
-</AlertDialog.Root>
+<ForgetMemoryDialog
+  bind:memory={deleting}
+  bind:open={confirming}
+  consequence={({ scope }) =>
+    `${
+      scope.startsWith('agent:')
+        ? '削除すると、このメンバーは個別の会話でもこの記憶を使わなくなります。'
+        : scope.startsWith('shared:')
+          ? '共有している記憶です。削除すると、どのエージェントも使わなくなります。'
+          : '削除すると、このワークスペースのメンバーはこの記憶を使わなくなります。'
+    }会話の履歴は残ります。`
+  }
+  onforget={(memory) => void forget(memory)}
+/>

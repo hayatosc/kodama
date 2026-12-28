@@ -87,6 +87,11 @@
     await expect(again).toHaveValue(target.content)
     await userEvent.clear(again)
     await expect(canvas.getByRole('button', { name: '保存' })).toBeDisabled()
+    await userEvent.paste('あ'.repeat(2_001))
+    await expect(again).toHaveValue('あ'.repeat(2_001))
+    await expect(canvas.getByText(/2,000文字以内にしてください（現在2,001文字）/)).toBeVisible()
+    await expect(canvas.getByRole('button', { name: '保存' })).toBeDisabled()
+    await userEvent.clear(again)
     await userEvent.type(again, '発表は 11/8 に変更')
     await userEvent.click(canvas.getByRole('button', { name: '保存' }))
     await waitFor(() =>

@@ -1,14 +1,10 @@
 <script lang="ts">
-  import Pencil from '@lucide/svelte/icons/pencil'
-  import Trash2 from '@lucide/svelte/icons/trash-2'
   import { tick } from 'svelte'
+  import { ForgetMemoryDialog, MemoryActions, MemoryEditor } from '#entities/memory/index.js'
   import { MEMORY_KIND_WORDS } from '#shared/lib/memory.js'
-  import { cn } from '#shared/lib/utils.js'
-  import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
-  import { Textarea } from '#shared/ui/textarea/index.js'
   import {
     MEMORY_ORIGIN_WORDS,
     filterMemories,
@@ -65,11 +61,11 @@
     ;(pencil ?? searchInput)?.focus({ preventScroll: true })
   }
 
-  async function revise({ memoryId, content: expected }: MemoryView): Promise<void> {
-    const draft = drafts[memoryId]
-    if (!draft || !onrevise || draft.saving) return
-    const content = draft.content.trim()
-    if (!content) return
+  async function revise(
+    { memoryId, content: expected }: MemoryView,
+    content: string,
+  ): Promise<void> {
+    if (!onrevise) return
     if (content === expected) return stopEditing(memoryId)
     redraft(memoryId, { saving: true })
     try {
@@ -99,12 +95,6 @@
   <ul class="flex flex-col divide-y">
     {#each shownMemories as memory (memory.memoryId)}
       {const draft = $derived(drafts[memory.memoryId])}
-      {const changed = $derived(
-        draft !== undefined &&
-          !draft.saving &&
-          memory.content !== draft.expected &&
-          memory.content !== draft.content.trim(),
-      )}
       <li class="flex min-w-0 items-start gap-2 px-1 py-3">
         <div class="flex min-w-0 flex-1 flex-col gap-1.5 wrap-anywhere">
           <span class="type-xs flex items-center gap-2 text-muted-foreground">
@@ -117,95 +107,41 @@
             </span>
           </span>
           {#if draft}
-            <form
-              class="flex flex-col gap-2"
-              onsubmit={(event) => {
-                event.preventDefault()
-                void revise(memory)
-              }}
+            <MemoryEditor
+              id={`memory-${memory.memoryId}`}
+              bind:content={
+                () => drafts[memory.memoryId]?.content ?? '',
+                (content) => redraft(memory.memoryId, { content })
+              }
+              expected={draft.expected}
+              current={memory.content}
+              saving={draft.saving}
+              onsave={(content) => void revise(memory, content)}
+              oncancel={() => void stopEditing(memory.memoryId)}
             >
-              <Textarea
-                id={`memory-${memory.memoryId}`}
-                aria-label="記憶の内容"
-                maxlength={2000}
-                required
-                readonly={draft.saving}
-                bind:value={
-                  () => drafts[memory.memoryId]?.content ?? '',
-                  (content) => redraft(memory.memoryId, { content })
-                }
-                onkeydown={(event) => {
-                  if (event.isComposing) return
-                  if (event.key === 'Escape' && !draft.saving) {
-                    event.preventDefault()
-                    event.stopPropagation()
-                    void stopEditing(memory.memoryId)
-                  }
-                  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-                    event.preventDefault()
-                    event.currentTarget.form?.requestSubmit()
-                  }
-                }}
-              />
-              <div role="status" class={cn('text-xs text-muted-foreground', !changed && 'sr-only')}>
-                {#if changed}
-                  <p>編集中に、この記憶が別の場所で変わりました。現在の内容：</p>
-                  <p class="mt-1 whitespace-pre-wrap text-foreground">{memory.content}</p>
-                {/if}
-              </div>
               {#if memory.origin === 'shared'}
                 <p class="text-xs text-muted-foreground">ほかのエージェントとも共有しています</p>
               {/if}
-              <div class="flex justify-end gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={draft.saving}
-                  onclick={() => void stopEditing(memory.memoryId)}
-                >
-                  キャンセル
-                </Button>
-                <Button size="sm" type="submit" disabled={draft.saving || !draft.content.trim()}>
-                  {changed ? '上書き保存' : '保存'}
-                </Button>
-              </div>
-            </form>
+            </MemoryEditor>
           {:else}
             <span id={`memory-${memory.memoryId}`} class="text-sm whitespace-pre-wrap">
               {memory.content}
             </span>
           {/if}
         </div>
-        {#if onrevise && !draft}
-          <Button
-            id={`edit-${memory.memoryId}`}
-            variant="ghost"
-            size="icon-sm"
-            class="-me-1 shrink-0 text-muted-foreground"
-            aria-label="この記憶を編集"
-            aria-describedby={`memory-${memory.memoryId}`}
-            title="この記憶を編集"
-            onclick={() => void edit(memory)}
-          >
-            <Pencil class="size-4" aria-hidden="true" strokeWidth={1.75} />
-          </Button>
-        {/if}
-        {#if onforget && !draft}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            class="shrink-0 text-muted-foreground"
-            aria-label="この記憶を削除"
-            aria-describedby={`memory-${memory.memoryId}`}
-            aria-haspopup="dialog"
-            title="この記憶を削除"
-            onclick={() => {
-              forgetting = memory
-              confirming = true
-            }}
-          >
-            <Trash2 class="size-4" aria-hidden="true" strokeWidth={1.75} />
-          </Button>
+        {#if !draft}
+          <MemoryActions
+            editId={`edit-${memory.memoryId}`}
+            describedby={`memory-${memory.memoryId}`}
+            onedit={onrevise && (() => void edit(memory))}
+            onforget={
+              onforget &&
+              (() => {
+                forgetting = memory
+                confirming = true
+              })
+            }
+          />
         {/if}
       </li>
     {/each}
@@ -226,25 +162,13 @@
   </div>
 {/if}
 
-<AlertDialog.Root bind:open={confirming}>
-  {#if forgetting}
-    {const memory = $derived(forgetting)}
-    <AlertDialog.Content onclose={() => (forgetting = undefined)}>
-      <AlertDialog.Header>
-        <AlertDialog.Title>この記憶を削除しますか？</AlertDialog.Title>
-        <AlertDialog.Description>
-          <span class="line-clamp-3 wrap-anywhere">「{memory.content}」</span>
-          {memory.origin === 'shared'
-            ? 'ほかのエージェントと共有している記憶です。削除すると、どのエージェントも使わなくなります。ほかのエージェントへの反映には、1分ほどかかることがあります。'
-            : '削除すると、エージェントはこの記憶を使わなくなります。会話の履歴は残ります。'}
-        </AlertDialog.Description>
-      </AlertDialog.Header>
-      <AlertDialog.Footer>
-        <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-        <AlertDialog.Action variant="destructive" onclick={() => void forget(memory)}>
-          削除
-        </AlertDialog.Action>
-      </AlertDialog.Footer>
-    </AlertDialog.Content>
-  {/if}
-</AlertDialog.Root>
+<ForgetMemoryDialog
+  bind:memory={forgetting}
+  bind:open={confirming}
+  consequence={({ origin }) =>
+    origin === 'shared'
+      ? 'ほかのエージェントと共有している記憶です。削除すると、どのエージェントも使わなくなります。ほかのエージェントへの反映には、1分ほどかかることがあります。'
+      : '削除すると、エージェントはこの記憶を使わなくなります。会話の履歴は残ります。'
+  }
+  onforget={(memory) => void forget(memory)}
+/>
