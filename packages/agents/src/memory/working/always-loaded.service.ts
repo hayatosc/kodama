@@ -164,6 +164,7 @@ export async function prepareAlwaysLoaded(memory: WorkingMemoryDeps): Promise<()
     memoryDb(memory.env.MEMORY_DB),
     memory.agentId(),
     await memory.sharedSpaces(),
+    memory.workspaceId?.(),
   )
   const row = {
     id: 1,

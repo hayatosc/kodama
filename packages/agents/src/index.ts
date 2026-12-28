@@ -51,6 +51,8 @@ import type {
   WorkspaceMemoryMutationResult,
   WorkspaceMemorySourceOpen,
   WorkspaceMemorySourceOpenResult,
+  WorkStartRequest,
+  WorkView,
   MemoryQuery,
   ScheduledTaskPage,
   ScheduledTaskQuery,
@@ -137,6 +139,7 @@ import {
   workspaceStatus,
 } from './control-plane/workflows/workspace-discovery.service.ts'
 import * as handoffFlows from './control-plane/workflows/handoff.service.ts'
+import * as workFlows from './control-plane/workflows/work.service.ts'
 import * as lifecycle from './control-plane/workflows/lifecycle.service.ts'
 import { purgeAgents } from './control-plane/workflows/purge.service.ts'
 import {
@@ -176,6 +179,7 @@ import {
   WorkspaceMemoryMutationSchema,
   WorkspaceMemorySourceOpenSchema,
   HandoffKeySchema,
+  WorkStartSchema,
   HandoffUpdateRequestSchema,
   HandoffConfirmRequestSchema,
   HandoffDismissRequestSchema,
@@ -615,6 +619,18 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async handoffDestination(workspaceId: string): Promise<HandoffDestination | null> {
     return handoffFlows.handoffDestination(this.#call().db, parseWorkspaceId(workspaceId))
+  }
+
+  async startWork(request: WorkStartRequest): Promise<WorkView> {
+    return workFlows.startWork(this.#call(), parseInput(WorkStartSchema, request))
+  }
+
+  async readWork(workspaceId: string, workId: string): Promise<WorkView> {
+    return workFlows.readWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+    )
   }
 
   async getHandoff(handoffKey: string): Promise<HandoffView> {

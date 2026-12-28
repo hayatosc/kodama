@@ -155,6 +155,8 @@ export interface AgentHarnessDeps {
   artifactWake: (at: number | undefined) => Promise<void>
   contactTool: ContactAgent
   permissions: PermissionDeps
+  workTools?: ReadonlySet<string>
+  onToolBlocked?: (toolName: string, reason: string) => void | Promise<void>
 }
 
 export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions {
@@ -184,10 +186,20 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       }),
       defineExtension({
         name: 'kodama-status',
-        tools: wrapToolsWithPermissions(statusTools(deps.env, deps.permissions), deps.permissions),
+        tools: wrapToolsWithPermissions(
+          statusTools(deps.env, deps.permissions).filter(
+            (tool) => deps.workTools === undefined || deps.workTools.has(tool.name),
+          ),
+          deps.permissions,
+        ),
       }),
-      createWorkingMemoryExtension(deps.workingMemory(), deps.harness, deps.permissions),
-      toolGuardExtension(deps.refusal, deps.toolSettings, 'working'),
+      createWorkingMemoryExtension(
+        deps.workingMemory(),
+        deps.harness,
+        deps.permissions,
+        deps.workTools,
+      ),
+      toolGuardExtension(deps.refusal, deps.toolSettings, 'working', deps.onToolBlocked),
     ],
     deps.refusal,
     deps.credentials,
@@ -506,6 +518,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       if (final.fingerprint !== initial.fingerprint) throw new Error('handoff_forbidden')
       return JSON.stringify(result)
     },
+    deps.workTools,
   )
 }
 

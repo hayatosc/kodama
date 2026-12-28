@@ -41,6 +41,7 @@ export function createAgentOptions(
   fleet?: FleetToolHandler,
   workspaceDiscovery?: WorkspaceDiscoveryHandler,
   handoff?: HandoffToolHandler,
+  toolAllowlist?: ReadonlySet<string>,
 ): HarnessOptions {
   const rawTools = createAgentTools(
     contact,
@@ -55,9 +56,11 @@ export function createAgentOptions(
     workspaceDiscovery,
     handoff,
   )
+  const allowedTools =
+    toolAllowlist === undefined ? rawTools : rawTools.filter((tool) => toolAllowlist.has(tool.name))
   const extension = defineExtension({
     name: 'kodama',
-    tools: permissions ? wrapToolsWithPermissions(rawTools, permissions) : rawTools,
+    tools: permissions ? wrapToolsWithPermissions(allowedTools, permissions) : allowedTools,
     sections: [
       section(
         'external-data',

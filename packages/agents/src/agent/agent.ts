@@ -1,3 +1,4 @@
+import type { Context } from '@earendil-works/pi-ai'
 import { attachFiles } from './runtime/attachments.ts'
 import { createCodeExecutor } from '../tools/code/execute.ts'
 import {
@@ -130,6 +131,7 @@ import type {
   SubmissionStatus,
 } from '../protocol.ts'
 import { workspaceObjectName } from '../lib/workspace-object-name.ts'
+import { isWorkObjectName, workObjectAgentId } from '../lib/work-object-name.ts'
 import { openLocalDb } from './local-db/local.ts'
 import { resumeMemberWorkspaceExtraction } from './workspace/directory.ts'
 import { runWorkspaceReply } from './workspace/reply.ts'
@@ -308,12 +310,15 @@ export class Agent extends DurableObject<AgentEnv> {
     this.#harness = ctx.blockConcurrencyWhile(async () => {
       await this.#local
       await this.#refuseIfPurged()
-      this.#mcpExtension = await mcpExtension(
-        managementDb(this.env.MANAGEMENT_DB),
-        await appliedSettings(this.ctx.storage),
-        this.#mcpCall,
-        this.#permissions(),
-      )
+      this.#mcpExtension = this.allowMcp()
+        ? await mcpExtension(
+            managementDb(this.env.MANAGEMENT_DB),
+            await appliedSettings(this.ctx.storage),
+            this.#mcpCall,
+            this.#permissions(),
+          )
+        : defineExtension({ name: 'kodama-mcp' })
+      await this.beforeHarnessOpen()
       const harness = await this.#openLocal()
       await this.#prepareOpen(harness)
       await this.#refreshRecovery(harness)
@@ -353,6 +358,7 @@ export class Agent extends DurableObject<AgentEnv> {
         },
         openaiBaseUrl(this.env),
         this.#agentId() === MEMORY_AGENT_NAME ? undefined : this.#recordChat,
+        (context) => this.beforeModelCall(context),
       ),
       this.#refusal,
     )
@@ -368,14 +374,16 @@ export class Agent extends DurableObject<AgentEnv> {
   }
 
   async #prepareOpen(harness: Harness): Promise<void> {
-    try {
-      await pullIfBehind(this.#applyDeps(harness), {
-        db: managementDb(this.env.MANAGEMENT_DB),
-        objectName: this.#agentId(),
-        parse: (value) => parseSettings(createAgentModels(), value),
-      })
-    } catch (error) {
-      console.error('Catching up with the registry failed', safeFailure(error))
+    if (this.allowRegistryCatchUp()) {
+      try {
+        await pullIfBehind(this.#applyDeps(harness), {
+          db: managementDb(this.env.MANAGEMENT_DB),
+          objectName: this.#agentId(),
+          parse: (value) => parseSettings(createAgentModels(), value),
+        })
+      } catch (error) {
+        console.error('Catching up with the registry failed', safeFailure(error))
+      }
     }
     await this.prepare(harness)
   }
@@ -409,13 +417,16 @@ export class Agent extends DurableObject<AgentEnv> {
       harness,
       change: (settings) => this.configChange(settings),
       prepareSettings: async (settings) => {
+        const saveMemory = await this.prepareMemory(settings)
+        if (!this.allowMcp()) {
+          return { install: () => saveMemory?.(), rollback: () => {} }
+        }
         const extension = await mcpExtension(
           managementDb(this.env.MANAGEMENT_DB),
           settings,
           this.#mcpCall,
           this.#permissions(),
         )
-        const saveMemory = await this.prepareMemory(settings)
         const previous = this.#mcpExtension
         return {
           install: () => {
@@ -446,7 +457,7 @@ export class Agent extends DurableObject<AgentEnv> {
         }
       },
       report: async (agentId, version) => {
-        await reportApplied(managementDb(this.env.MANAGEMENT_DB), agentId, version)
+        await this.reportAppliedConfig(agentId, version)
       },
     }
   }
@@ -462,8 +473,12 @@ export class Agent extends DurableObject<AgentEnv> {
     assertExecutionPermission(toolSettings(this.ctx.storage))
   }
 
+  protected async beforeModelCall(_context: Context): Promise<void> {}
+
+  protected async beforeToolCall(_toolName: string): Promise<void> {}
+
   #permissions(): PermissionDeps {
-    return createPermissionDeps({
+    const deps = createPermissionDeps({
       env: this.env,
       storage: this.ctx.storage,
       agentId: () => this.#agentId(),
@@ -473,6 +488,11 @@ export class Agent extends DurableObject<AgentEnv> {
       recordChat: this.#recordChat,
       toolSettings: () => this.#toolSettings(),
     })
+    return {
+      ...deps,
+      beforeTool: (toolName) => this.beforeToolCall(toolName),
+      beforeConsume: (toolName) => this.beforeToolCall(toolName),
+    }
   }
 
   protected harness(): Promise<Harness> {
@@ -481,6 +501,14 @@ export class Agent extends DurableObject<AgentEnv> {
 
   protected local(): Promise<LocalDb> {
     return this.#local
+  }
+
+  protected archiveAllowed(): boolean {
+    return true
+  }
+
+  protected async settleArchive(): Promise<void> {
+    await this.#archivingChat
   }
 
   protected harnessOptions(): HarnessOptions {
@@ -505,12 +533,38 @@ export class Agent extends DurableObject<AgentEnv> {
       artifactWake: (at) => this.#artifactWake(at),
       contactTool: this.#contacts.handleToolCall,
       permissions: this.#permissions(),
+      ...(this.workToolAllowlist() === undefined ? {} : { workTools: this.workToolAllowlist() }),
+      onToolBlocked: (toolName, reason) => this.onToolBlocked(toolName, reason),
     })
   }
+
+  protected async reportAppliedConfig(agentId: string, version: number): Promise<void> {
+    await reportApplied(managementDb(this.env.MANAGEMENT_DB), agentId, version)
+  }
+
+  protected allowRegistryCatchUp(): boolean {
+    return true
+  }
+
+  protected allowMcp(): boolean {
+    return true
+  }
+
+  protected workingMemoryWorkspaceId(): string | undefined {
+    return undefined
+  }
+
+  protected workToolAllowlist(): ReadonlySet<string> | undefined {
+    return undefined
+  }
+
+  protected async beforeHarnessOpen(): Promise<void> {}
 
   protected defaultConfig(): AgentConfig {
     return defaultAgentConfig(this.env)
   }
+
+  protected async onToolBlocked(_toolName: string, _reason: string): Promise<void> {}
 
   protected async prepare(_harness: Harness): Promise<void> {
     const local = await this.#local
@@ -567,7 +621,7 @@ export class Agent extends DurableObject<AgentEnv> {
           (operation) => this.#serial(operation),
           (source) => this.#prepareInbox(source),
           (draft, actorKind, options) => this.admit(draft, actorKind, options),
-          (id) => this.#archivedEntry(id),
+          (id) => this.archivedEntry(id),
         ))().finally(() => {
         this.#inboxDispatch = undefined
       })
@@ -591,6 +645,7 @@ export class Agent extends DurableObject<AgentEnv> {
     if (purpose === 'prune') await this.prune()
     if (
       purpose === 'chat-archive' &&
+      this.archiveAllowed() &&
       !this.#purging &&
       !isRemovedStatus(this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY))
     ) {
@@ -598,6 +653,8 @@ export class Agent extends DurableObject<AgentEnv> {
         this.ctx.storage,
         this.env.ARCHIVE,
         this.#agentId(),
+        this.chatArchiveNamespace(),
+        this.chatArchiveWorkId(),
       ).finally(() => {
         this.#archivingChat = undefined
       })
@@ -647,17 +704,26 @@ export class Agent extends DurableObject<AgentEnv> {
       await this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
   }
 
+  protected chatArchiveNamespace(): string {
+    return this.#agentId()
+  }
+
+  protected chatArchiveWorkId(): string | undefined {
+    return undefined
+  }
+
   protected archivesPrunedEntries(): boolean {
     return true
   }
 
-  #archivedEntry(id: number) {
+  protected archivedEntry(id: number) {
     return archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id)
   }
 
   #agentId(): string {
     const name = this.ctx.id.name
     if (name === undefined) throw new Error('Agents are addressed by name')
+    if (isWorkObjectName(name)) return workObjectAgentId(name)
     return name
   }
 
@@ -669,6 +735,7 @@ export class Agent extends DurableObject<AgentEnv> {
       local: () => this.#local,
       checkToolCall: () => this.#assertToolAllowed(),
       sharedSpaces: () => this.#sharedSpaces(),
+      workspaceId: () => this.workingMemoryWorkspaceId(),
     }
   }
 
@@ -715,7 +782,7 @@ export class Agent extends DurableObject<AgentEnv> {
       current,
       managementDb(this.env.MANAGEMENT_DB),
       (sender) => this.#contacts.isReceivingFrom(sender),
-      (id) => this.#archivedEntry(id),
+      (id) => this.archivedEntry(id),
     )
     if (
       this.#admissions ||
@@ -993,6 +1060,23 @@ export class Agent extends DurableObject<AgentEnv> {
     return { submissionId: submission.id, sessionReset }
   }
 
+  protected submitWorkInput(
+    requestId: string,
+    content: string,
+    data: Record<string, unknown> = {},
+  ): Promise<Submission> {
+    return this.admit(
+      {
+        type: 'input',
+        requestId,
+        content,
+        whenBusy: 'followUp',
+        entry: { kind: 'kodama.operator-message', data: { requestId, ...data } },
+      },
+      'user',
+    )
+  }
+
   protected async onSendMessage(
     request: SendMessageRequest,
     origin?: AgentOrigin,
@@ -1065,7 +1149,7 @@ export class Agent extends DurableObject<AgentEnv> {
       await this.#harness,
       message.requestId,
       () => this.onSendMessage(message),
-      (id) => this.#archivedEntry(id),
+      (id) => this.archivedEntry(id),
     )
   }
 
