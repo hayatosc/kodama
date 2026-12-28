@@ -1752,7 +1752,25 @@ test.describe.serial('Workspace acceptance', () => {
     await page.setViewportSize({ width: 1120, height: 900 })
     const sheet = page.getByRole('dialog', { name: 'メンバーと詳細' })
     await expect(sheet).toBeVisible()
-    await d.getByRole('button', { name: '定期依頼を送る' }).click()
+    const save = Promise.withResolvers<void>()
+    await page.route(
+      '**/createWorkSchedule',
+      async (route) => {
+        await save.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    try {
+      await d.getByRole('button', { name: '定期依頼を送る' }).click()
+      await expect(d).toHaveAttribute('closedby', 'none')
+      await page.keyboard.press('Escape')
+      await page.mouse.click(4, 4)
+      await expect(d).toBeVisible()
+      await expect(d.getByRole('button', { name: '戻る' })).toBeDisabled()
+    } finally {
+      save.resolve()
+    }
     await expect(d).toBeHidden({ timeout: 30_000 })
     await expect(sheet).toBeVisible()
     await expect(card(page)).toBeVisible({ timeout: 30000 })
