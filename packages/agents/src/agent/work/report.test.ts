@@ -58,6 +58,14 @@ describe('work reports', () => {
     const published = await getWork(management, work.workId)
     expect(published?.reportState).toBe('published')
     expect(published?.reportMessageId).toBeTypeOf('string')
+    const links = await exports.default.listWorks(workspace.workspaceId)
+    vi.spyOn(WorkspaceObject.prototype, 'workspaceWorks').mockResolvedValueOnce(
+      links.map((link) => ({ ...link, memberGeneration: 1, updatedAt: 1, revision: 1 })),
+    )
+    expect((await exports.default.listWorks(workspace.workspaceId))[0]).toMatchObject({
+      revision: published?.revision,
+      updatedAt: published?.updatedAt,
+    })
     const timeline = await exports.default.workspaceTimeline(workspace.workspaceId, { limit: 50 })
     const reports = timeline.messages.filter((message) => message.content === '最終レポート本文')
     expect(reports).toHaveLength(1)
@@ -327,13 +335,19 @@ describe('work reports', () => {
       const body = requestBody(init)
       if (isMemoryAgentRequest(body)) return textResponse('')
       if (!body.includes('Context (selected by operator):')) return textResponse('了解しました')
-      await updateAgentVersions(management, {
-        agentId: research,
-        currentVersion: 2,
-        appliedVersion: 1,
-      })
       return textResponse('反映待ちレポート本文')
     })
+    const publish = WorkspaceObject.prototype.workspacePublishWorkReport
+    vi.spyOn(WorkspaceObject.prototype, 'workspacePublishWorkReport').mockImplementationOnce(
+      async function (this: WorkspaceObject, input) {
+        await updateAgentVersions(management, {
+          agentId: research,
+          currentVersion: 2,
+          appliedVersion: 1,
+        })
+        return publish.call(this, input)
+      },
+    )
     const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
       requestId: uuidv7(),
       content: '反映待ちを依頼',

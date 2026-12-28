@@ -376,10 +376,11 @@ export async function workspaceOverview(
     decisionsOk = false
   }
   let works: WorkspaceWorkSummary[] = []
+  let worksOk = true
   try {
     works = await safeWorks(stub, db, workspaceId)
   } catch {
-    works = []
+    worksOk = false
   }
   return {
     available: true,
@@ -396,7 +397,7 @@ export async function workspaceOverview(
     recentTopics: topics,
     decisions,
     works,
-    freshness: historyOk && decisionsOk ? rowFreshness(row, state) : 'stale',
+    freshness: historyOk && decisionsOk && worksOk ? rowFreshness(row, state) : 'stale',
   }
 }
 
