@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import { expect, fn, within } from 'storybook/test'
+  import { SvelteMap } from 'svelte/reactivity'
   import { workSchedules } from '#testing/workspace-remote.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkPanel from './WorkPanel.svelte'
@@ -97,6 +98,15 @@
   }}
 >
   <div class="w-80 border p-4">
-    <WorkPanel {workspaceId} {room} {agents} works={[]} onworksrefresh={() => undefined} />
+    <WorkPanel
+      {workspaceId}
+      {room}
+      {agents}
+      works={[]}
+      listReady
+      actionRequests={new SvelteMap<string, string>()}
+      oncancelrequest={fn()}
+      onworksrefresh={() => undefined}
+    />
   </div>
 </Story>

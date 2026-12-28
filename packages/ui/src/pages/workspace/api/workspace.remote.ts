@@ -675,7 +675,7 @@ export const followUpWork = command(
     workspaceId: WorkspaceId,
     workId: v.pipe(v.string(), v.minLength(1)),
     requestId: RequestId,
-    content: v.pipe(v.string(), v.minLength(1), v.maxLength(4000)),
+    content: v.pipe(v.string(), v.minLength(1), v.maxLength(16_000)),
     mode: v.picklist(['followUp', 'steer']),
   }),
   async ({ workspaceId, workId, ...request }) =>
