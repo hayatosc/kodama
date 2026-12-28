@@ -160,20 +160,23 @@
       error = 'ファイルサイズが上限を超えています'
       return
     }
-    const key = `${file.name}:${file.size}:${file.lastModified}:${file.type}`
-    if (key !== uploadKey) {
-      uploadKey = key
-      uploadRequestId = crypto.randomUUID()
-    }
     busy = true
     error = undefined
     try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+      const mediaType = file.type || 'application/octet-stream'
+      const key = JSON.stringify([workspaceId, file.name, mediaType, digest.join(',')])
+      if (key !== uploadKey) {
+        uploadKey = key
+        uploadRequestId = crypto.randomUUID()
+      }
       const uploaded = await uploadWorkspaceFile({
         workspaceId,
         requestId: uploadRequestId,
         filename: file.name,
-        mediaType: file.type || 'application/octet-stream',
-        bytes: new Uint8Array(await file.arrayBuffer()),
+        mediaType,
+        bytes,
       })
       uploadRequestId = crypto.randomUUID()
       open(uploaded)
