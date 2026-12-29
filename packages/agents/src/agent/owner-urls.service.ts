@@ -17,10 +17,11 @@ export async function submitOwnerInput(
   harness: Harness,
   draft: InputSubmissionDraft,
   submit: () => Promise<Submission>,
+  ownerWords: (content: string) => string = (content) => content,
 ): Promise<Submission> {
   if (draft.entry?.kind !== 'kodama.operator-message' || typeof draft.content !== 'string')
     return submit()
-  const urls = urlsInText(draft.content)
+  const urls = urlsInText(ownerWords(draft.content))
   if (urls.length === 0) return submit()
   if (draft.requestId === undefined) throw new Error('Missing owner URL request ID')
   ctx.storage.kv.put(PENDING, { requestId: draft.requestId, urls } satisfies OwnerUrlIntent)

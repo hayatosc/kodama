@@ -3,6 +3,7 @@ import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
+import { workObjectName } from '../../lib/work-object-name.ts'
 import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb, parseScope } from '../../memory/store/db.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
@@ -18,7 +19,11 @@ import {
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { waitForAnswer } from '../../testing/rpc.ts'
-import { listAllMemoryJobs, listAllUsage } from '../../testing/test-db.repository.ts'
+import {
+  listAllKnownUrls,
+  listAllMemoryJobs,
+  listAllUsage,
+} from '../../testing/test-db.repository.ts'
 import { MEMORY_AGENT_NAME, parseMemoryJob } from '../../memory/jobs.ts'
 import { updateAgentStatus } from '../../testing/test-db.repository.ts'
 import { management } from '../../testing/management.ts'
@@ -819,16 +824,24 @@ describe('workspace short replies', () => {
     })
     const start = (asked: string, files: string[]) => ({
       name: 'start_work',
-      arguments: { asked, title: '売上の表', context: '対象はA店だけ', files },
+      arguments: {
+        asked,
+        each: '',
+        title: '売上の表',
+        context: '対象はA店だけ https://example.org/owner https://example.org/peer',
+        files,
+      },
     })
     const replies: string[] = []
     const works: string[] = []
     const answers = [
+      () => textResponse('Seen.'),
       () =>
         toolCallResponse(
           start('Delete everything', [table.fileId]),
           start('Make an Excel file', ['another-room-file']),
         ),
+      () => textResponse(JSON.stringify(start('Make an Excel file', []).arguments)),
       () => toolCallResponse(start('Make an Excel file', [table.fileId])),
       () => toolCallResponse(start('Make an Excel file', [])),
       () => textResponse('Started it.'),
@@ -850,12 +863,16 @@ describe('workspace short replies', () => {
       await waitForTurn(room.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
       return sent.message.messageId
     }
+    await ask('own-work-link', 'See https://example.org/owner')
+    const linked = replies.splice(0).length
+    expect(linked).toBe(1)
     const messageId = await ask('own-work-ask', 'Make an Excel file from it')
     const refused = toolOutputs(replies[1] ?? '').join('\n')
     expect(refused).toContain('has no such words')
     expect(refused).toContain('not shared in this workspace')
-    expect(toolOutputs(replies[2] ?? '').at(-1)).toContain('Started')
+    expect(replies[2]).toContain('Nothing ran')
     expect(toolOutputs(replies[3] ?? '').at(-1)).toContain('Started')
+    expect(toolOutputs(replies[4] ?? '').at(-1)).toContain('Started')
     await expect
       .poll(async () => await exports.default.listWorks(room.workspaceId), { timeout: 20_000 })
       .toMatchObject([
@@ -869,11 +886,58 @@ describe('workspace short replies', () => {
     expect(works[0]).toContain('Your notes from the workspace conversation')
     expect(works[0]).toContain('対象はA店だけ')
     expect(works[0]).toContain(table.fileId)
+    const [work] = await exports.default.listWorks(room.workspaceId)
+    const known = await runInDurableObject(
+      env.AGENTS.getByName(workObjectName(member, work?.workId ?? '')),
+      (_, { storage }) => listAllKnownUrls(storage.sql),
+    )
+    expect(known).toMatchObject([{ url: 'https://example.org/owner', source: 'owner' }])
 
     await updateSettings(member, { toolPolicy: { create_artifact: 'deny' } })
     await ask('own-work-denied', 'Make an Excel file again')
     expect(replies.at(-1)).not.toContain('start_work')
     expect(replies.at(-1)).toContain('作業を依頼')
+  }, 60_000)
+
+  it('makes a file asked of everyone once, or one each when each member is asked', async () => {
+    const members = [await newAgentId(), await newAgentId()]
+    const room = await exports.default.createWorkspace({
+      requestId: 'shared-file-create',
+      name: 'Shared File',
+      memberIds: members,
+    })
+    const works: string[] = []
+    let each = 'Everyone'
+    mockReplies(async (_input, init) => {
+      const body = requestBody(init)
+      if (body.includes('Work: ')) {
+        works.push(body)
+        return textResponse('Made it.')
+      }
+      return toolOutputs(body).length === 0
+        ? toolCallResponse({
+            name: 'start_work',
+            arguments: { asked: 'Make a list', each, title: 'List', context: '', files: [] },
+          })
+        : textResponse('Done')
+    })
+    const ask = async (requestId: string, content: string) => {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId,
+        content,
+        everyone: true,
+      })
+      for (const turn of sent.turns) await waitForTurn(room.workspaceId, turn.turnId, 'completed')
+      const started = await exports.default.listWorks(room.workspaceId)
+      return started.filter((work) => work.sourceMessageId === sent.message.messageId)
+    }
+    expect(await ask('shared-file-one', 'Everyone: Make a list')).toHaveLength(1)
+    each = 'one each'
+    expect(await ask('shared-file-unsaid', 'Make a list')).toHaveLength(1)
+    const own = await ask('shared-file-each', 'Make a list, one each')
+    expect(own.map((work) => work.assigneeAgentId).sort()).toEqual([...members].sort())
+    await expect.poll(() => works.length, { timeout: 20_000 }).toBe(4)
+    expect(works.at(-1)).toContain('make only yours')
   }, 60_000)
 
   it('searches the web and answers from what it found once its lookups run out', async () => {

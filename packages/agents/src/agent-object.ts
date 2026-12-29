@@ -612,6 +612,10 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceWorks()
   }
 
+  workspaceOwnerUrls(messageId: string): Promise<string[]> {
+    return this.#requireWorkspace().workspaceOwnerUrls(messageId)
+  }
+
   workspaceWorkSource(request: { messageId: string }): Promise<WorkspaceWorkSource | undefined> {
     return this.#requireWorkspace().workspaceWorkSource(request)
   }

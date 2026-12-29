@@ -17,6 +17,7 @@ import { retryAssistantCall } from '@earendil-works/pi-ai/utils/retry'
 import { managementDb } from '../../control-plane/db.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
+import { getWorksByIds } from '../../control-plane/work.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
 import { devClockNowMs, openaiBaseUrl, type AgentEnv } from '../../env.ts'
 import { deadline } from '../../lib/deadline.ts'
@@ -35,7 +36,7 @@ import type { WebConversation } from '../../tools/web/execute.ts'
 import { listReservations } from '../local-db/scheduled-tasks.repository.ts'
 import { nextRun } from '../scheduling/scheduling.service.ts'
 import { createScheduleTools } from '../../tools/scheduled-tasks.ts'
-import { containsWords } from '../../lib/comparable-text.ts'
+import { comparableText, containsWords } from '../../lib/comparable-text.ts'
 import { WORKSPACE_FACTS_PER_TURN } from '../../memory/working/remember.service.ts'
 import { REMEMBER_DESCRIPTION } from '../../tools/memory/working.ts'
 import { WEB_FETCH_DESCRIPTION } from '../../tools/web/fetch.ts'
@@ -75,6 +76,10 @@ type WebToolName = 'web_search' | 'web_fetch'
 
 const ADD_OR_DECLINE =
   'Another member already answered this message. If your answer would give the owner the same facts, even in other words or with a source, respond exactly [[no_add]] and nothing else.'
+const OWN_PART =
+  'The owner asked every member of the workspace for one of their own. The others make theirs in works of their own: make only yours, from your own ideas, and do not ask for theirs or who takes part.'
+const NOTHING_RAN =
+  'Nothing ran: you wrote the arguments of a tool call as text. Call the tool now, or tell the owner that it was not done.'
 const ANSWER_NOW = 'No more tool calls are available. Answer now with what you already have.'
 const MODEL_TIMEOUT_MS = 120_000
 const TRANSCRIPT_CHAR_LIMIT = 16_000
@@ -250,6 +255,12 @@ function startWorkToolDefinitions(settings: AgentSettings, request: WorkspaceRep
             maxLength: 200,
             description: "The words of the owner's current message that ask for the file.",
           },
+          each: {
+            type: 'string',
+            maxLength: 100,
+            description:
+              'The words of the current message that ask every member for a file of their own, such as それぞれ, 各自 or 1人1つずつ. Leave it empty when one file is enough; みんな or everyone alone does not ask for one each.',
+          },
           title: {
             type: 'string',
             minLength: 1,
@@ -269,7 +280,7 @@ function startWorkToolDefinitions(settings: AgentSettings, request: WorkspaceRep
             description: 'The artifactIds of the shared files the work needs.',
           },
         },
-        required: ['asked', 'title', 'context', 'files'],
+        required: ['asked', 'each', 'title', 'context', 'files'],
         additionalProperties: false,
       },
     },
@@ -278,6 +289,7 @@ function startWorkToolDefinitions(settings: AgentSettings, request: WorkspaceRep
 
 const NewWork = v.object({
   asked: v.string(),
+  each: v.optional(v.string(), ''),
   title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
   context: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(8_000)), ''),
   files: v.optional(v.pipe(v.array(v.string()), v.maxLength(10)), []),
@@ -505,7 +517,7 @@ function systemPromptFor(
     )
   } else if (request.answeredBy !== undefined && request.answeredBy.length > 0) {
     sections.push(
-      `The owner asked several members, and has already read the answers to the current message from ${JSON.stringify(request.answeredBy)}. Repeating a reason they gave is useless to the owner. Give only what is new: a reason, risk, condition or next step they did not mention, or a different choice and why. If you agree, say whom you agree with in a few words and then add the new point; do not restate their choice's reasons.${toolNames.includes('remember') ? ' Remembering is different: nobody can save a memory for you. If the current message asks you to remember something, save exactly what it states, with nothing from earlier messages, and confirm it in one short sentence.' : ''}`,
+      `The owner asked several members, and has already read the answers to the current message from ${JSON.stringify(request.answeredBy)}. Repeating a reason they gave is useless to the owner. Give only what is new: a reason, risk, condition or next step they did not mention, or a different choice and why. If you agree, say whom you agree with in a few words and then add the new point; do not restate their choice's reasons.${toolNames.includes('remember') ? ' Remembering is different: nobody can save a memory for you. If the current message asks you to remember something, save exactly what it states, with nothing from earlier messages, and confirm it in one short sentence.' : ''}${toolNames.includes('start_work') ? ' A file that the message asks for once is made once: when one of them has started making it, do not start a work, and only say in a few words that they are making it. But when it asks each member for one of their own (それぞれ, 各自, 1つずつ, 自分の), their files never replace yours: start your own work, even after they made theirs.' : ''}`,
     )
   }
   if (memoryText.length > 0) sections.push(memoryText)
@@ -646,6 +658,12 @@ const FactRequest = v.object({
 
 function saidByOwner(request: WorkspaceReplyRequest, words: string): boolean {
   return containsWords(request.ownerText ?? '', words)
+}
+
+const EVERYONE = /^(?:みんな|みなさん|皆|皆さん|全員|everyone|everybody|all)$/iu
+
+function asksEach(request: WorkspaceReplyRequest, words: string): boolean {
+  return saidByOwner(request, words) && !EVERYONE.test(comparableText(words))
 }
 
 function askedFacts(args: Record<string, unknown>, request: WorkspaceReplyRequest): string[] {
@@ -803,13 +821,30 @@ async function executeShortReplyTool(
     const input = v.safeParse(NewWork, call.arguments)
     if (!input.success) throw new TypeError('asked and title must be text and files a list')
     const { asked, title, context, files } = input.output
+    const each = asksEach(request, input.output.each)
     if (!saidByOwner(request, asked))
       throw new Error(
-        "Not started: the owner's current message has no such words. Copy the words that ask for the file, or do not start a work. Never tell the owner that it was started.",
+        `Not started: the owner's current message has no such words. If it asks for a file, copy the words from it exactly and call this again: ${JSON.stringify(sliceCodePoints(request.ownerText ?? '', 0, 1_000))}. Never tell the owner that it was started.`,
       )
     if (files.some((id) => !request.files?.some((file) => file.artifactId === id)))
       throw new Error('Not started: a listed file is not shared in this workspace')
-    return deps.startWork({ title, context, inputIds: files }, checkAllowed)
+    if (!each && (request.answeredBy ?? []).length > 0) {
+      const others = (await workspace.workspaceWorks()).filter(
+        (work) => work.assigneeAgentId !== agentId,
+      )
+      const works = await getWorksByIds(
+        managementDb(deps.env.MANAGEMENT_DB),
+        others.map((work) => work.workId),
+      )
+      if (works.some((work) => work.sourceMessageId === request.messageId))
+        throw new Error(
+          'Not started: another member is already making this file. Tell the owner so in a few words.',
+        )
+    }
+    return deps.startWork(
+      { title, context: each ? `${OWN_PART}\n${context}`.trim() : context, inputIds: files },
+      checkAllowed,
+    )
   }
   if (call.name === 'skill_read') {
     if (!allowedWithoutApproval(current, 'skill_read')) throw new Error('tool_disabled')
@@ -847,6 +882,17 @@ function replyModels(
       openaiBaseUrl(deps.env),
     ),
     deps.refusal,
+  )
+}
+
+function wroteToolCallAsText(response: AssistantMessage, tools: readonly Tool[]): boolean {
+  const names = tools
+    .map(({ parameters }) => v.parse(ParameterSchema, parameters).required)
+    .filter((required) => required.length > 1)
+  return response.content.some(
+    (part) =>
+      part.type === 'text' &&
+      names.some((required) => required.every((name) => part.text.includes(`"${name}":`))),
   )
 }
 
@@ -957,6 +1003,7 @@ export async function runWorkspaceReply(
     ...(tools.length > 0 ? { tools } : {}),
   }
   const pictures = pictureBudget()
+  let corrected = false
   for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
     if (signal.aborted) return { text: '', stopReason: 'aborted' }
     assertAllowed(deps.refusal)
@@ -986,6 +1033,16 @@ export async function runWorkspaceReply(
     const toolCalls = response.content.filter((part): part is ToolCall => part.type === 'toolCall')
     const [firstCall] = toolCalls
     if (firstCall === undefined) {
+      if (!corrected && step < MAX_TOOL_STEPS && wroteToolCallAsText(response, tools)) {
+        corrected = true
+        await onReset?.()
+        context.messages.push(response, {
+          role: 'user',
+          content: NOTHING_RAN,
+          timestamp: Date.now(),
+        })
+        continue
+      }
       const text = withoutInterimText(response.content)
         .filter((part) => part.type === 'text')
         .map((part) => part.text)

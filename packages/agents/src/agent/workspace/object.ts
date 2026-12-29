@@ -316,6 +316,16 @@ function replyFiles(
   return [...newest, ...older]
 }
 
+function urlsFromOwner(
+  instructions: string,
+  messages: readonly { actorKind: string; content: string }[],
+): string[] {
+  return [
+    instructions,
+    ...messages.flatMap(({ actorKind, content }) => (actorKind === 'operator' ? [content] : [])),
+  ].flatMap((text) => urlsInText(text))
+}
+
 function attachedFilesText(files: readonly WorkspaceMessageFile[]): string {
   if (files.length === 0) return ''
   const shown = files.map(({ fileId, filename }) => ({ artifactId: fileId, filename }))
@@ -603,12 +613,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
           ...triggerFlag,
         }
       })
-      const ownerUrls = [
-        state.instructions,
-        ...[...ordered, ...(replyTarget === undefined ? [] : [replyTarget])]
-          .filter((message) => message.actorKind === 'operator')
-          .map((message) => message.content),
-      ].flatMap((text) => urlsInText(text))
+      const ownerUrls = urlsFromOwner(state.instructions, [
+        ...ordered,
+        ...(replyTarget === undefined ? [] : [replyTarget]),
+      ])
       const answeredBy = history.flatMap((message) =>
         message.actorKind === 'agent' &&
         message.actorAgentId !== agentId &&
@@ -2590,6 +2598,17 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         createdAt: message.createdAt,
       },
     }
+  }
+
+  async workspaceOwnerUrls(messageId: string): Promise<string[]> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    const message = workspaceMessageById(db, messageId)
+    if (state === undefined || message === undefined) return []
+    return urlsFromOwner(
+      state.instructions,
+      workspacePromptMessages(db, message.seq, messageId, 40),
+    )
   }
 
   async workspaceHistory(input: WorkspaceHistoryInput): Promise<WorkspaceHistoryState> {

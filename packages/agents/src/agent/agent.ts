@@ -1078,7 +1078,7 @@ export class Agent extends DurableObject<AgentEnv> {
       options?.beforeSubmit?.()
       const submit = () => conversation.submit(routed, context)
       return actorKind === 'user' && draft.type === 'input'
-        ? submitOwnerInput(this.ctx, harness, draft, submit)
+        ? submitOwnerInput(this.ctx, harness, draft, submit, (content) => this.ownerWords(content))
         : submit()
     })
     if (draft.type === 'input' && this.#agentId() !== MEMORY_AGENT_NAME) {
@@ -1147,6 +1147,11 @@ export class Agent extends DurableObject<AgentEnv> {
       },
     )
     return { submissionId: submission.id, sessionReset }
+  }
+
+  /** What the owner wrote of a message sent in their name. Only its URLs may be opened freely. */
+  protected ownerWords(content: string): string {
+    return content
   }
 
   protected submitWorkMessage(
