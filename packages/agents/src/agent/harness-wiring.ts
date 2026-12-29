@@ -253,7 +253,15 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
             const name = await deps.displayName()
             return name === undefined ? undefined : `Your current name is ${JSON.stringify(name)}.`
           }),
-          section('time-zone', async () => timezoneSection(deps.storage, devClockNowMs(deps.env))),
+          section('time-zone', async () => {
+            const settings = await deps.toolSettings()
+            return timezoneSection(
+              deps.storage,
+              devClockNowMs(deps.env),
+              settings !== undefined &&
+                toolRefusal(settings, 'current_time', 'working') === undefined,
+            )
+          }),
           section('settings', async () =>
             settingsSection((await deps.toolSettings())?.tools.includes('update_agent_config')),
           ),
@@ -615,10 +623,10 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
             mainAgentId: initial.authority.mainAgentId,
             message: initial.authority.sourceInputContent,
           })
-          if (leftOut.length)
+          if (leftOut.length && proposal.revision === 1)
             return {
               ...proposal,
-              note: `The message of the operator contains the names of agents who are not members of this new Workspace: ${leftOut.join(', ')}. If the operator meant them, call propose_handoff again now with them in newWorkspaceMemberIds; it replaces this proposal.`,
+              note: `The message of the operator contains the names of agents who are not members of this new Workspace: ${leftOut.join(', ')}. If the operator meant them, call propose_handoff again now with the same newWorkspaceName and with them in newWorkspaceMemberIds; it replaces this proposal.`,
             }
         }
         return confirms ? confirmDirectedHandoff(callInput, proposal, operatorMessage) : proposal

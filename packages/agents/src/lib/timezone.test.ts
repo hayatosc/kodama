@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { comingDates, isTimezone, localTime } from './timezone.ts'
+import { comingDates, isTimezone, localTime, weekdayOf } from './timezone.ts'
 
 const at = Date.UTC(2026, 11, 25, 15, 4, 5)
 
@@ -29,4 +29,10 @@ it('names the weekdays of the coming seven days across a clock change', () => {
     'Thu, 18 Mar 2027',
     'Fri, 19 Mar 2027',
   ])
+})
+
+it('names the weekday of a written date and refuses one that does not exist', () => {
+  expect(weekdayOf('2027-03-15')).toBe('Monday')
+  expect(weekdayOf('2027-02-29')).toBeUndefined()
+  expect(weekdayOf('3月15日')).toBeUndefined()
 })

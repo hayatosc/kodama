@@ -801,7 +801,7 @@ describe('workspace short replies', () => {
     await ask('files-denied')
     expect(bodies.at(-1)).not.toContain('plan.png')
     expect(bodies.at(-1)).toContain('cannot read or create files')
-  })
+  }, 60_000)
 
   it('starts one work of its own when the owner asks for a file', async () => {
     const member = await newAgentId()

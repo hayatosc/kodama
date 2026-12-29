@@ -302,12 +302,17 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
     const acknowledgement = '記憶の保存依頼を受け付けました'
     return { args, summary: acknowledgement, result: acknowledgement }
   }
-  if (name === 'current_time' && Number.isFinite(Date.parse(text))) {
-    const time = new Date(text)
+  const [now = '', ...weekdays] = text.split('\n')
+  if (name === 'current_time' && Number.isFinite(Date.parse(now))) {
+    const time = new Date(now)
+    const days = weekdays.map((line) => weekdayWords(line))
     return {
       args,
-      summary: time.toLocaleTimeString('ja-JP'),
-      result: time.toLocaleString('ja-JP', { dateStyle: 'long', timeStyle: 'long' }),
+      summary: days[0] ?? time.toLocaleTimeString('ja-JP'),
+      result: [
+        time.toLocaleString('ja-JP', { dateStyle: 'long', timeStyle: 'long' }),
+        ...days,
+      ].join('\n'),
     }
   }
   return {
@@ -318,6 +323,17 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
       (name.startsWith('workspace_') ? preview(asText(receipt?.name)) : ''),
     result: builtinResult(name, text) ?? text,
   }
+}
+
+/** Writes a line such as `2027-03-15: Monday` the way the owner writes dates. */
+function weekdayWords(line: string): string {
+  const date = /^\d{4}-\d{2}-\d{2}(?=: \w+day$)/.exec(line)?.[0]
+  return date === undefined
+    ? line.replace(/: not a date$/, ': 存在しない日付')
+    : new Date(`${date}T00:00:00Z`).toLocaleDateString('ja-JP', {
+        dateStyle: 'full',
+        timeZone: 'UTC',
+      })
 }
 
 function failureWords(name: string, result: string): string {

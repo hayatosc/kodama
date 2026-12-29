@@ -468,7 +468,7 @@ function reservationsSection(local: LocalDb, timezone: string | undefined): stri
 }
 
 function clockSection(now: number, timezone: string | undefined): string {
-  const clock = `The current date and time is ${localTime(now, timezone ?? 'UTC')}. The next days are ${comingDates(now, timezone ?? 'UTC').join('; ')}. Your training data is older, so use this for anything about today, weekdays or recent events.`
+  const clock = `The current date and time is ${localTime(now, timezone ?? 'UTC')}. The next days are ${comingDates(now, timezone ?? 'UTC').join('; ')}. Your training data is older, so use this for anything about today, weekdays or recent events. Leave out the weekday of any date that is neither listed here nor given by the owner. A date without a year means the next one to come.`
   return timezone === undefined
     ? `${clock} The owner's time zone is unknown.`
     : `${clock} The owner's time zone is ${timezone}. Give every date and time in it, without naming the zone.`

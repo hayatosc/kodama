@@ -400,3 +400,13 @@ test('describes workspaces without their internal data', () => {
     result: '内容はカードで確認できます。',
   })
 })
+
+test('shows looked-up weekdays the way dates are written', () => {
+  const view = completed(
+    'current_time',
+    { dates: ['2027-03-15', '2027-02-29'] },
+    'Tue, 29 Dec 2026 23:00:00 +0900\n2027-03-15: Monday\n2027-02-29: not a date',
+  )
+  expect(view.summary).toBe('2027年3月15日月曜日')
+  expect(view.result).toContain('2027年3月15日月曜日\n2027-02-29: 存在しない日付')
+})
