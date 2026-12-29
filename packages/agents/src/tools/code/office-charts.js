@@ -299,14 +299,23 @@ function removeCharts(office, sheetPath) {
   const drawing = existingDrawing(office, sheetPath)
   if (!drawing) return
   const targets = office.targets(drawing)
-  const kept = office
-    .text(drawing)
-    .replace(/<((?:[\w.-]+:)?(?:twoCell|oneCell|absolute)Anchor)\b[\s\S]*?<\/\1>/g, (anchor) => {
-      const chart = /<(?:[\w.-]+:)?chart\b[^>]*>/.exec(anchor)?.[0]
-      if (!chart) return anchor
+  const xml = office.text(drawing)
+  const anchors = [
+    ...xml.matchAll(/<((?:[\w.-]+:)?(?:twoCell|oneCell|absolute)Anchor)\b[\s\S]*?<\/\1>/g),
+  ].map(([anchor]) => anchor)
+  if (anchors.length === 0) return
+  const others = anchors.filter((anchor) => {
+    const chart = /<(?:[\w.-]+:)?chart\b[^>]*>/.exec(anchor)?.[0]
+    if (chart)
       office.remove(drawing, attribute(chart, 'r:id'), targets.get(attribute(chart, 'r:id')))
-      return ''
-    })
+    return !chart
+  })
+  const last = anchors.at(-1)
+  const kept = [
+    xml.slice(0, xml.indexOf(anchors[0])),
+    ...others,
+    xml.slice(xml.lastIndexOf(last) + last.length),
+  ].join('')
   office.parts.set(drawing, kept)
 }
 
