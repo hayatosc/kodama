@@ -43,6 +43,8 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   schedule_end: '終了日時は、開始日時より後を指定してください。',
   schedule_timezone: 'タイムゾーンの指定が正しくありません。',
   artifact_unavailable: 'ファイルの保存期限が切れたか、削除されています。',
+  workspace_file_unavailable:
+    '添付したファイルの保存期限が切れたか、削除されています。添付から外してやり直してください。',
   code_input_byte_limit: 'コードに渡すファイルの合計サイズが上限を超えています。',
   code_output_byte_limit: 'コードが作成したファイルの合計サイズが上限を超えています。',
   code_output_file_limit: 'コードが作成したファイルの数が上限を超えています。',

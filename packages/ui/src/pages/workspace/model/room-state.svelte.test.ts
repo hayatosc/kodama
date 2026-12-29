@@ -1148,6 +1148,7 @@ describe('workspace room state', () => {
       mentions: [],
       everyone: false,
       selection: [],
+      fileIds: [],
     })
     room.select('019abf00-0000-7000-8000-000000000099')
     room.select(workspaceId)

@@ -458,6 +458,7 @@ export const sendWorkspaceMessage = command(
     mentions: v.optional(v.array(AgentId)),
     everyone: v.optional(v.boolean()),
     replyToMessageId: v.optional(v.string()),
+    fileIds: v.optional(v.array(v.pipe(v.string(), v.uuid()))),
     timezone: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
   }),
   async ({ workspaceId, ...request }) =>

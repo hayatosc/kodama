@@ -1495,7 +1495,7 @@ test.describe.serial('Workspace acceptance', () => {
     try {
       allowSandboxConsole = true
       await page.getByRole('tab', { name: '資料' }).click()
-      await page.locator('input[type="file"]').setInputFiles({
+      await page.getByLabel('ファイルをアップロード').setInputFiles({
         name: '検索精度の比較.html',
         mimeType: 'text/html',
         buffer: Buffer.from(
@@ -1667,7 +1667,7 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(workDrawer.getByText(/次回:/).first()).toBeVisible({ timeout: 30_000 })
       await phone.keyboard.press('Escape')
 
-      await page.locator('input[type="file"]').setInputFiles({
+      await page.getByLabel('ファイルをアップロード').setInputFiles({
         name: '確認メモ.txt',
         mimeType: 'text/plain',
         buffer: Buffer.from('共有ファイルの確認内容です。'),

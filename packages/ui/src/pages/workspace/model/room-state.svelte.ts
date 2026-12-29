@@ -1,4 +1,5 @@
 import { createDrafts } from './drafts.svelte.js'
+import type { DraftFile } from '#features/compose-message/index.js'
 import type { PendingSend } from './member-selection.js'
 import type {
   WorkspaceHistoryPage,
@@ -11,6 +12,7 @@ import type {
 
 type OutgoingSend = Pick<PendingSend, 'content' | 'mentions' | 'everyone'> & {
   typed: string
+  files: readonly DraftFile[]
 }
 
 function oldestContiguousSeq(messages: readonly WorkspaceMessageView[]): number | undefined {
@@ -115,6 +117,7 @@ export function createWorkspaceRoomState(
   let chosenMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
   let pendingSends = $state<Record<string, PendingSend | undefined>>({})
+  let draftFiles = $state.raw<Record<string, readonly DraftFile[]>>({})
   let outgoingSends = $state<Record<string, OutgoingSend | undefined>>({})
 
   function select(id: string | undefined): void {
@@ -501,6 +504,12 @@ export function createWorkspaceRoomState(
     setDraft(id: string, value: string): void {
       drafts.set(id, value)
       if (value === '') chosenMap = { ...chosenMap, [id]: mentionMap[id] ?? [] }
+    },
+    files(id: string): readonly DraftFile[] {
+      return draftFiles[id] ?? []
+    },
+    setFiles(id: string, files: readonly DraftFile[]): void {
+      draftFiles = { ...draftFiles, [id]: files }
     },
     mentions(id: string | undefined): string[] {
       return id === undefined ? [] : (mentionMap[id] ?? [])

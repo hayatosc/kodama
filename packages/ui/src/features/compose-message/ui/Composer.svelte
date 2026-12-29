@@ -1,9 +1,7 @@
 <script lang="ts">
   import ArrowUp from '@lucide/svelte/icons/arrow-up'
-  import FileText from '@lucide/svelte/icons/file-text'
   import Paperclip from '@lucide/svelte/icons/paperclip'
   import Square from '@lucide/svelte/icons/square'
-  import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import * as v from 'valibot'
@@ -14,6 +12,8 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
   import { attachmentError, type DraftFile } from '../model/attachments.js'
+  import { createFileDrop, pasteFiles } from '../model/file-drop.svelte.js'
+  import AttachmentChips from './AttachmentChips.svelte'
   import PendingMessage from './PendingMessage.svelte'
   import RecoverableMessages from './RecoverableMessages.svelte'
   import type { QueuedMessage } from '../model/queue.js'
@@ -100,33 +100,7 @@
   let fileError = $state<{ token: string; message: string }>()
   const error = $derived(fileError?.token === focusToken ? fileError.message : undefined)
 
-  let dragging = $state(false)
-
-  function carriesFiles(event: DragEvent): boolean {
-    return event.dataTransfer?.types.includes('Files') ?? false
-  }
-
-  function acceptsDrop(): boolean {
-    return unavailable === undefined && document.querySelector('dialog[open]') === null
-  }
-
-  function ondragover(event: DragEvent): void {
-    if (!carriesFiles(event)) return
-    event.preventDefault()
-    dragging = acceptsDrop()
-    if (event.dataTransfer) event.dataTransfer.dropEffect = dragging ? 'copy' : 'none'
-  }
-
-  function ondragleave(event: DragEvent): void {
-    if (event.relatedTarget === null) dragging = false
-  }
-
-  function ondrop(event: DragEvent): void {
-    if (!carriesFiles(event)) return
-    event.preventDefault()
-    dragging = false
-    if (acceptsDrop() && event.dataTransfer?.files.length) addFiles(event.dataTransfer.files)
-  }
+  const drop = createFileDrop(() => unavailable === undefined, addFiles)
 
   function addFiles(files: FileList): void {
     const next = [
@@ -137,26 +111,6 @@
     fileError = message ? { token: focusToken, message } : undefined
     if (!message) attachments = next
     focusField()
-  }
-
-  function onpaste(event: ClipboardEvent): void {
-    const data = event.clipboardData
-    if (!data?.files.length) return
-    event.preventDefault()
-    const text = data.getData('text/plain')
-    if (text && field) {
-      field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end')
-      value = field.value
-    }
-    addFiles(data.files)
-  }
-
-  function preview(file: File): Attachment<HTMLImageElement> {
-    return (image) => {
-      const url = URL.createObjectURL(file)
-      image.src = url
-      return () => URL.revokeObjectURL(url)
-    }
   }
 
   const typed = $derived(value.trim())
@@ -219,7 +173,7 @@
   )
 </script>
 
-<svelte:window {ondragover} {ondragleave} {ondrop} />
+<svelte:window ondragover={drop.ondragover} ondragleave={drop.ondragleave} ondrop={drop.ondrop} />
 
 <div data-slot="composer" class={cn('mx-auto w-full max-w-composer', className)}>
   {#if sheetOpen}
@@ -230,34 +184,14 @@
       {@attach focusableWhileScrolling}
     >
       {#if attachments.length}
-        <ul class="flex flex-wrap gap-1.5" aria-label="添付ファイル">
-          {#each attachments as item (item)}
-            <li class="flex min-w-0 items-center gap-1.5 rounded-xl bg-muted ps-2 text-sm">
-              {#if
-                'file' in item && ['image/png', 'image/jpeg', 'image/webp'].includes(item.file.type)
-              }
-                <img {@attach preview(item.file)} alt="" class="size-8 rounded-md object-cover" />
-              {:else}
-                <FileText class="size-4 shrink-0" aria-hidden="true" />
-              {/if}
-              <span class="truncate" title={item.filename}>{item.filename}</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                class="rounded-full"
-                aria-label={`${item.filename}を取り消す`}
-                onclick={() => {
-                  attachments = attachments.filter((file) => file !== item)
-                  fileError = undefined
-                  focusField()
-                }}
-              >
-                <X aria-hidden="true" />
-              </Button>
-            </li>
-          {/each}
-        </ul>
+        <AttachmentChips
+          files={attachments}
+          onremove={(item) => {
+            attachments = attachments.filter((file) => file !== item)
+            fileError = undefined
+            focusField()
+          }}
+        />
       {/if}
       {#if error}
         <p role="alert" class="px-2 text-xs text-destructive">{error}</p>
@@ -333,7 +267,7 @@
     class={cn(
       'relative z-10 flex items-end gap-1 p-2 pointer-coarse:p-1',
       'rounded-3xl border bg-background shadow-lg transition-colors focus-within:border-input',
-      dragging && 'border-dashed border-ring',
+      drop.dragging && 'border-dashed border-ring',
     )}
     onsubmit={(event) => {
       event.preventDefault()
@@ -363,12 +297,12 @@
       <Paperclip aria-hidden="true" />
     </Button>
     <textarea
-      {onpaste}
+      onpaste={(event) => pasteFiles(event, addFiles)}
       {@attach focusAgent(focusToken, unavailable)}
       bind:value
       rows="1"
       enterkeyhint={touch.current ? 'enter' : 'send'}
-      placeholder={unavailable ? '閲覧のみ' : dragging ? 'ここにドロップして添付' : label}
+      placeholder={unavailable ? '閲覧のみ' : drop.dragging ? 'ここにドロップして添付' : label}
       data-agent-name={agentName}
       aria-label={label}
       aria-invalid={tooLong}

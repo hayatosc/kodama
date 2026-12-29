@@ -10,6 +10,7 @@
   import ClipboardPlus from '@lucide/svelte/icons/clipboard-plus'
   import Forward from '@lucide/svelte/icons/forward'
   import Info from '@lucide/svelte/icons/info'
+  import Paperclip from '@lucide/svelte/icons/paperclip'
   import Reply from '@lucide/svelte/icons/reply'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import Send from '@lucide/svelte/icons/send'
@@ -23,6 +24,13 @@
   import * as v from 'valibot'
   import { AgentAvatar, agentIdentity } from '#entities/agent/index.js'
   import { loadStreamdown, Message, UserText } from '#entities/message/index.js'
+  import {
+    AttachmentChips,
+    attachmentError,
+    createFileDrop,
+    pasteFiles,
+    type DraftFile,
+  } from '#features/compose-message/index.js'
   import { formatFailureCause, formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import {
     MESSAGE_CONTENT_MAX_LENGTH,
@@ -68,6 +76,7 @@
     singleMemberReplacementNeeded,
     type PendingSend,
   } from '../model/member-selection.js'
+  import { shareRoomFiles, sharedFileIds } from '../model/room-files.js'
   import { replyAnnouncement } from '../model/transcript.js'
   import { fileRequestSource } from '../model/work-request.js'
   import { awaitsOperator, WORK_STATUS_LABELS } from '../model/work-view.js'
@@ -201,7 +210,7 @@
       }
     },
   )
-  function openFileFrom(file: WorkspaceFileView): void {
+  function openFileFrom(file: Pick<WorkspaceFileView, 'fileId'>): void {
     if (!fileDetailOpen && document.activeElement instanceof HTMLElement)
       fileOrigin = document.activeElement
     expandedFile = false
@@ -250,7 +259,7 @@
     )
   }
   function requestWorkFrom(messageId: string, memberId?: string): void {
-    startFiles = []
+    startFiles = messageById(messageId)?.files?.map((file) => file.fileId) ?? []
     changePanel('work')
     startRequest = { messageId, ...(memberId !== undefined && { memberId }) }
     if (!desktop.current) detailsOpen = true
@@ -329,6 +338,28 @@
   const draft = $derived(room.draft(workspaceId))
   const outgoing = $derived(room.outgoing(workspaceId))
   const sending = $derived(outgoing !== undefined)
+  const draftFiles = $derived(sending ? [] : room.files(workspaceId))
+  let filePicker = $state<HTMLInputElement>()
+  let fileError = $state<string>()
+  const drop = createFileDrop(() => !archived && !sending, addFiles)
+
+  function addFiles(files: FileList): void {
+    const next = [
+      ...room.files(workspaceId),
+      ...Array.from(files, (file) => ({ file, filename: file.name, size: file.size })),
+    ]
+    fileError = attachmentError(next)
+    if (fileError === undefined) room.setFiles(workspaceId, next)
+    composerBox?.focus({ preventScroll: true })
+  }
+  function removeFile(file: DraftFile): void {
+    room.setFiles(
+      workspaceId,
+      room.files(workspaceId).filter((item) => item !== file),
+    )
+    fileError = undefined
+    composerBox?.focus({ preventScroll: true })
+  }
   let disposed = false
   let picker = $state<'select' | 'send'>()
   let everyoneEpoch = $state<number | null>(null)
@@ -571,6 +602,7 @@
     const content = draft.trim()
     if (content.length === 0 || tooLong) return
     const draftBefore = room.draft(id)
+    const draftFilesBefore = room.files(id)
     const everyoneBefore = everyoneEpoch
     const replyBefore = room.replyTarget(id)
     const sendEveryone = everyone && replyBefore === undefined
@@ -587,7 +619,8 @@
     const pendingQueues = room.participationSaves(id)
     const addressed =
       sendEveryone || mentions.length > 0 || replyAgentId !== undefined || choiceRequired
-    room.startSending(id, { content, mentions, everyone: sendEveryone })
+    fileError = undefined
+    room.startSending(id, { content, mentions, everyone: sendEveryone, files: draftFilesBefore })
     void tick().then(() => jumpToLatest())
     try {
       if (
@@ -598,7 +631,9 @@
           selection,
           picked,
           replyToMessageId,
-        })
+          fileIds: sharedFileIds(draftFilesBefore),
+        }) &&
+        draftFilesBefore.every((file) => 'artifactId' in file)
       ) {
         await deliver(id, pending, composer)
         return
@@ -630,12 +665,25 @@
       } else {
         await Promise.allSettled(pendingQueues)
       }
+      let fileIds: string[]
+      try {
+        const shared = await shareRoomFiles(id, draftFilesBefore)
+        room.setFiles(id, shared)
+        fileIds = sharedFileIds(shared)
+      } catch (error) {
+        toast('ファイルを添付できませんでした', {
+          description: formatFailureReason(error),
+          variant: 'destructive',
+        })
+        return
+      }
       const request: PendingSend = {
         requestId: crypto.randomUUID(),
         content,
         mentions,
         everyone: sendEveryone,
         selection,
+        fileIds,
         ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
       }
       room.setPendingSend(id, request)
@@ -654,7 +702,14 @@
       everyoneBefore: number | null
     },
   ): Promise<void> {
-    const { requestId, content, mentions, everyone: sendEveryone, replyToMessageId } = request
+    const {
+      requestId,
+      content,
+      mentions,
+      everyone: sendEveryone,
+      replyToMessageId,
+      fileIds,
+    } = request
     const { draftBefore, mentionsBefore, everyoneBefore } = composer
     const routeEpoch = room.snapshotEpoch
     picker = undefined
@@ -666,10 +721,12 @@
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         ...(mentions.length > 0 ? { mentions } : {}),
         ...(sendEveryone ? { everyone: true } : {}),
+        ...(fileIds.length > 0 ? { fileIds } : {}),
         ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
       })
       const ownsRequest = room.pendingSend(id)?.requestId === requestId
       room.clearPendingSend(id, requestId)
+      if (sharedFileIds(room.files(id)).join() === fileIds.join()) room.setFiles(id, [])
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
       if (room.workspaceId === id) jumpToLatest()
@@ -981,6 +1038,8 @@
   const optionClass = 'w-full justify-start px-2 text-sm aria-pressed:bg-muted'
 </script>
 
+<svelte:window ondragover={drop.ondragover} ondragleave={drop.ondragleave} ondrop={drop.ondrop} />
+
 {#snippet prose(content: string, streaming = false)}
   {#if typeof Streamdown === 'function'}
     <Streamdown {content} {streaming} />
@@ -997,6 +1056,25 @@
       宛先: {mentionNames(message.mentions)}
     </p>
   {/if}
+{/snippet}
+
+{#snippet ownText(text: string, files: readonly { fileId?: string; filename: string }[])}
+  <UserText {text} />{#each files as file (file)}
+    {const { fileId, filename } = $derived(file)}
+    {#if fileId === undefined}
+      <span class="flex items-center gap-1.5 text-sm">
+        <Paperclip class="size-4 shrink-0" aria-hidden="true" />{filename}
+      </span>
+    {:else}
+      <button
+        type="button"
+        class="flex items-center gap-1.5 text-start text-sm underline-offset-4 hover:underline pointer-coarse:min-h-11"
+        onclick={() => openFileFrom({ fileId })}
+      >
+        <Paperclip class="size-4 shrink-0" aria-hidden="true" />{filename}
+      </button>
+    {/if}
+  {/each}
 {/snippet}
 
 {#snippet replyButton(message: (typeof messages)[number])}
@@ -1170,7 +1248,7 @@
                           {@render replyButton(message)}
                           {@render workButton(message)}
                           <Message role="user" class="ms-0">
-                            <UserText text={message.content} />
+                            {@render ownText(message.content, message.files ?? [])}
                           </Message>
                         </div>
                       {:else if message.actor.kind === 'agent'}
@@ -1334,7 +1412,12 @@
                 {#if showOutgoing && outgoing}
                   <li class="flex flex-col items-end gap-1">
                     {@render destination(outgoing)}
-                    <Message role="user"><UserText text={outgoing.content} /></Message>
+                    <Message role="user">
+                      {@render ownText(
+                        outgoing.content,
+                        outgoing.files.map(({ filename }) => ({ filename })),
+                      )}
+                    </Message>
                     <p role="status" class="text-xs text-muted-foreground">送信中…</p>
                   </li>
                 {/if}
@@ -1404,13 +1487,45 @@
                 )}文字以内に短くしてください。
               </p>
             {/if}
+            {#if fileError !== undefined}
+              <p role="alert" class="px-3 pb-2 text-xs text-destructive">{fileError}</p>
+            {/if}
+            {#if draftFiles.length > 0}
+              <div class="px-3 pb-2">
+                <AttachmentChips files={draftFiles} onremove={removeFile} />
+              </div>
+            {/if}
             <form
-              class="flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-lg transition-colors focus-within:border-input"
+              class={cn(
+                'flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-lg transition-colors focus-within:border-input',
+                drop.dragging && 'border-dashed border-ring',
+              )}
               onsubmit={(event) => {
                 event.preventDefault()
                 void send()
               }}
             >
+              <input
+                type="file"
+                multiple
+                hidden
+                bind:this={filePicker}
+                onchange={(event) => {
+                  if (event.currentTarget.files?.length) addFiles(event.currentTarget.files)
+                  event.currentTarget.value = ''
+                }}
+              />
+              <Button
+                variant="ghost"
+                size="icon"
+                class="self-start rounded-full text-muted-foreground"
+                aria-label="ファイルを添付"
+                title="ファイルを添付（貼り付けやドラッグ＆ドロップもできます）"
+                disabled={sending}
+                onclick={() => filePicker?.click()}
+              >
+                <Paperclip aria-hidden="true" strokeWidth={1.75} />
+              </Button>
               {#if showRecipients}
                 <Popover.Root
                   bind:open={
@@ -1503,7 +1618,10 @@
                 bind:ref={composerBox}
                 value={outgoing === undefined ? draft : outgoing.typed}
                 rows={1}
-                placeholder="メッセージを入力…"
+                placeholder={drop.dragging ? 'ここにドロップして添付' : 'メッセージを入力…'}
+                onpaste={(event) => {
+                  if (!sending) pasteFiles(event, addFiles)
+                }}
                 aria-label="メッセージ"
                 aria-invalid={tooLong}
                 aria-describedby={tooLong ? `${id}-length` : undefined}

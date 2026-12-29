@@ -74,11 +74,13 @@ describe('repeating a send with an unknown outcome', () => {
     mentions: ['agent-1'],
     everyone: false,
     selection: [],
+    fileIds: [],
   }
   const attempt = {
     content: 'Hello',
     everyone: false,
     selection: [],
+    fileIds: [],
     picked: undefined,
     replyToMessageId: undefined,
   }
@@ -99,6 +101,7 @@ describe('repeating a send with an unknown outcome', () => {
   it('starts a new request when the message or the chosen recipient differs', () => {
     expect(repeatsPendingSend(pending, { ...attempt, content: 'Bye' })).toBe(false)
     expect(repeatsPendingSend(pending, { ...attempt, everyone: true })).toBe(false)
+    expect(repeatsPendingSend(pending, { ...attempt, fileIds: ['file-1'] })).toBe(false)
     expect(repeatsPendingSend(pending, { ...attempt, replyToMessageId: 'm1' })).toBe(false)
     expect(repeatsPendingSend(pending, { ...attempt, selection: ['agent-2'] })).toBe(false)
     expect(repeatsPendingSend(pending, { ...attempt, picked: 'agent-2' })).toBe(false)

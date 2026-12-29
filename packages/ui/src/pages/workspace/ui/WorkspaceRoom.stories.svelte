@@ -13,6 +13,7 @@
     sendWorkspaceMessage,
     setWorkspaceMemberParticipation,
     updateWorkspace,
+    uploadWorkspaceFile,
   } from '#testing/workspace-remote.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
@@ -560,6 +561,21 @@
     })
   }
   const instantRoom = roomFor('active')
+  const attachingRoom = roomFor('active')
+  attachingRoom.applyEvent({
+    type: 'message',
+    workspaceId,
+    message: {
+      seq: 3,
+      messageId: 'm3',
+      requestId: 'r3',
+      actor: { kind: 'operator' },
+      content: 'この議事録の宿題をまとめて',
+      files: [{ fileId: 'file-7', filename: '秋祭り実行委員会_議事録_2026年10月8日_最終版.md' }],
+      mentions: [],
+      createdAt: 3,
+    },
+  })
   const queuedRoom = roomFor('active')
   for (const [slot, agentId] of [researchId, reviewerId].entries()) {
     queuedRoom.applyEvent({
@@ -1142,6 +1158,38 @@
 >
   <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={instantRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="Attached files stay with the message until it is sent"
+  asChild
+  play={async ({ canvas, canvasElement }) => {
+    uploadWorkspaceFile.mockClear()
+    sendWorkspaceMessage.mockClear().mockRejectedValueOnce(new Error('Failed to fetch'))
+    const picker = canvasElement.querySelector('form input[type="file"]')
+    if (!(picker instanceof HTMLInputElement)) throw new Error('Missing file input')
+    const file = new File(['a'], '見積.csv', { type: 'text/csv' })
+    await userEvent.upload(picker, [file, new File(['b'], '不要.txt', { type: 'text/plain' })])
+    await userEvent.click(await canvas.findByRole('button', { name: '不要.txtを取り消す' }))
+    const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
+    await userEvent.type(composer, '合計は？{Enter}')
+    await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(1))
+    await expect(await canvas.findByRole('button', { name: '見積.csvを取り消す' })).toBeVisible()
+    await userEvent.type(composer, '{Enter}')
+    await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(2))
+    await expect(uploadWorkspaceFile).toHaveBeenCalledTimes(1)
+    await expect(sendWorkspaceMessage.mock.calls[1]).toEqual(sendWorkspaceMessage.mock.calls[0])
+    await expect(sendWorkspaceMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ content: '合計は？', fileIds: ['file-1'] }),
+    )
+    await waitFor(() =>
+      expect(canvas.queryByRole('button', { name: '見積.csvを取り消す' })).toBeNull(),
+    )
+  }}
+>
+  <div class="flex h-dvh">
+    <WorkspaceRoom {workspaceId} room={attachingRoom} agents={storyAgents} />
   </div>
 </Story>
 
