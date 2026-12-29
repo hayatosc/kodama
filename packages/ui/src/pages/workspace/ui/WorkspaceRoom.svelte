@@ -139,7 +139,7 @@
           ...filesPage.filter((file) => !olderFiles.some((old) => old.fileId === file.fileId)),
         ],
   )
-  let startRequest = $state<string | undefined>()
+  let startRequest = $state<{ messageId: string; memberId?: string }>()
   let startFiles = $state<string[]>([])
   const selectedFileId = $derived(retainedFile.current)
   const selectedFileQuery = $derived(
@@ -249,10 +249,10 @@
       { reset: false },
     )
   }
-  function requestWorkFrom(messageId: string): void {
+  function requestWorkFrom(messageId: string, memberId?: string): void {
     startFiles = []
     changePanel('work')
-    startRequest = messageId
+    startRequest = { messageId, ...(memberId !== undefined && { memberId }) }
     if (!desktop.current) detailsOpen = true
   }
   function loadMoreFiles(): void {
@@ -266,7 +266,7 @@
   }
   function requestWorkForFile(file: WorkspaceFileView): void {
     startFiles = [file.fileId]
-    startRequest = fileRequestSource(file, room.messages)
+    startRequest = { messageId: fileRequestSource(file, room.messages) }
   }
   const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
   let linkShown = $derived(workspaceId !== undefined && targetMessageId === undefined)
@@ -361,6 +361,7 @@
   let loadingFormatting = false
   const hasAgentProse = $derived(
     messages.some((message) => message.actor.kind === 'agent') ||
+      works.length > 0 ||
       turns.some((turn) => (turn.partialText?.length ?? 0) > 0),
   )
   async function loadFormatting(): Promise<void> {
@@ -1019,9 +1020,26 @@
       class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100 focus-visible:opacity-100"
       aria-label="個別の会話で頼む"
       title="個別の会話で頼む"
-      onclick={() => ondirect(agentId, request)}
+      onclick={() => ondirect(agentId, request.content)}
     >
       <Forward class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+    </Button>
+  {/if}
+{/snippet}
+
+{#snippet workButton(message: (typeof messages)[number], memberId?: string)}
+  {const request = $derived(requestBehind(messages, message))}
+  {#if request !== undefined}
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100 focus-visible:opacity-100"
+      aria-label={memberId === undefined ? 'このメッセージで作業を依頼' : '作業を依頼'}
+      title={memberId === undefined ? 'このメッセージで作業を依頼' : '作業を依頼'}
+      disabled={archived}
+      onclick={() => requestWorkFrom(request.messageId, memberId)}
+    >
+      <ClipboardPlus class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
     </Button>
   {/if}
 {/snippet}
@@ -1150,17 +1168,7 @@
                         {@render destination(message)}
                         <div class="flex w-full items-end justify-end gap-1">
                           {@render replyButton(message)}
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100"
-                            aria-label="このメッセージで作業を依頼"
-                            title="このメッセージで作業を依頼"
-                            disabled={archived}
-                            onclick={() => requestWorkFrom(message.messageId)}
-                          >
-                            <ClipboardPlus class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                          </Button>
+                          {@render workButton(message)}
                           <Message role="user" class="ms-0">
                             <UserText text={message.content} />
                           </Message>
@@ -1177,6 +1185,7 @@
                           </Message>
                           <div class="ms-10 flex items-center">
                             {@render replyButton(message)}
+                            {@render workButton(message, message.actor.agentId)}
                             {@render directButton(message, chatWith(info.member))}
                             <CopyButton
                               compact
@@ -1535,6 +1544,7 @@
     </div>
 
     <WorkPanel
+      {prose}
       selectedFile={fileDetailOpen ? selectedFile : undefined}
       {files}
       bind:startFiles

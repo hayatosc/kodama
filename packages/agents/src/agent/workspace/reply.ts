@@ -19,6 +19,7 @@ import { admitAgent } from '../../control-plane/registry.service.ts'
 import { devClockNowMs, openaiBaseUrl, type AgentEnv } from '../../env.ts'
 import { deadline } from '../../lib/deadline.ts'
 import { errorText } from '../../lib/errors.ts'
+import { isInterimText, withoutInterimText } from '../../lib/interim-text.ts'
 import { comingDates, localTime } from '../../lib/timezone.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
@@ -279,7 +280,7 @@ function limitsSection(toolNames: readonly string[]): string {
     ? 'You can make, list, change and cancel your own reservations and reminders here. Never say one was made, changed or cancelled unless the tool succeeded. A reminder arrives in your direct chat; say so when you make one. The list also holds reservations made elsewhere: mention only what the owner asks about. '
     : ''
   const unavailable = `${canSearch ? '' : 'search the web, '}${toolNames.includes('web_fetch') ? '' : 'open links, '}`
-  return `${search}${reservations}In this workspace you cannot ${unavailable}read or create files, run code, ${reserves ? '' : 'make reservations or reminders, '}${remembers ? '' : 'save new memories, '}or change agents. When asked for one of these, do not claim or imply that it was or will be done, and do not answer facts that need a search from memory as if they were current. Say what you cannot do here and tell the owner to ask you for it in your direct chat, which opens from your name above this reply (in Japanese: この返信の自分の名前から開く個別の会話), or through the 個別の会話で頼む button beside this reply, which also carries the owner's message over.${remembers ? ' When the owner asks you to remember something, save it with remember; never promise to remember it without saving it.' : ''}`
+  return `${search}${reservations}In a workspace reply you cannot ${unavailable}read or create files, run code, ${reserves ? '' : 'make reservations or reminders, '}${remembers ? '' : 'save new memories, '}or change agents. When asked for one of these, do not claim or imply that it was or will be done, and do not answer facts that need a search from memory as if they were current. For reading or creating files, tell the owner to press the 作業を依頼 button beside this reply: it gives you the same request as a work thread in this workspace, where you can read the shared files the owner attaches and save new ones. For anything else, say what you cannot do here and tell the owner to ask you for it in your direct chat, which opens from your name above this reply (in Japanese: この返信の自分の名前から開く個別の会話), or through the 個別の会話で頼む button beside this reply, which also carries the owner's message over.${remembers ? ' When the owner asks you to remember something, save it with remember; never promise to remember it without saving it.' : ''}`
 }
 
 function reservationsSection(local: LocalDb, timezone: string | undefined): string {
@@ -602,12 +603,16 @@ async function completeReply(
   signal: AbortSignal,
   storageFailed: Promise<never>,
   onDelta?: (delta: string) => Promise<void> | void,
+  onInterim?: () => Promise<void> | void,
 ): Promise<AssistantMessage> {
   using budget = deadline(MODEL_TIMEOUT_MS, signal)
   const stream = models.streamSimple(model, context, { signal: budget.signal })
   const consume = async (): Promise<AssistantMessage> => {
     for await (const event of stream) {
       if (event.type === 'error') break
+      if (event.type === 'text_end' && isInterimText(event.partial.content[event.contentIndex])) {
+        await onInterim?.()
+      }
       if (event.type === 'text_delta' && !signal.aborted && onDelta !== undefined) {
         await onDelta(event.delta)
       }
@@ -700,7 +705,8 @@ export async function runWorkspaceReply(
       return { text: '', stopReason: 'aborted' }
     }
     const response = await retryAssistantCall(
-      () => completeReply(models, model, context, replySignal, storageFailed.promise, onDelta),
+      () =>
+        completeReply(models, model, context, replySignal, storageFailed.promise, onDelta, onReset),
       BOUNDED_RETRY_POLICY,
       replySignal,
       { onRetryScheduled: () => onReset?.() },
@@ -717,7 +723,7 @@ export async function runWorkspaceReply(
     const toolCalls = response.content.filter((part): part is ToolCall => part.type === 'toolCall')
     const [firstCall] = toolCalls
     if (firstCall === undefined) {
-      const text = response.content
+      const text = withoutInterimText(response.content)
         .filter((part) => part.type === 'text')
         .map((part) => part.text)
         .join('\n')

@@ -704,14 +704,26 @@ describe('fleet tools', () => {
       { label: 'Daily', detail: 'Every morning' },
     ]
     vi.mocked(fetch).mockImplementationOnce(async () =>
-      toolCallResponse({ name: 'send_outbox', arguments: { summary: 'How often?', choices } }),
+      toolCallResponse({
+        name: 'send_outbox',
+        arguments: { summary: 'How often?', choices, pickOne: true },
+      }),
     )
     const requestId = crypto.randomUUID()
     await exports.default.sendMessage(agentId, { requestId, content: 'Ask about frequency' })
     await waitForAnswer(agentId, requestId)
     const [pending] = await exports.default.deferredCalls(agentId)
-    expect(pending?.prompt).toMatchObject({ kind: 'question', choices })
+    expect(pending?.prompt).toMatchObject({ kind: 'question', choices, pickOne: true })
     if (!pending) throw new Error('Missing question')
+    await expect(
+      Promise.resolve(
+        exports.default.resolveDeferredCall(agentId, {
+          approvalId: pending.approvalId,
+          decision: 'approve',
+          selected: [0, 1],
+        }),
+      ),
+    ).rejects.toThrow('Invalid selection')
     vi.mocked(fetch).mockImplementationOnce(async (_, init) => {
       expect(JSON.stringify(init?.body)).toContain('Operator answered')
       return textResponse('Weekly noted.')

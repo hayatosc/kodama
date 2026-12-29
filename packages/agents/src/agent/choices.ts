@@ -50,6 +50,7 @@ export function choicePrompt(
     kind: 'question',
     question: [args.summary, args.details].filter(Boolean).join('\n\n'),
     choices,
+    ...(args.pickOne === true && { pickOne: true as const }),
   }
 }
 
@@ -65,6 +66,7 @@ export function selectionNote(prompt: ChoicePrompt | undefined, input: ResolveDe
     input.agentPermissions ||
     input.agentAvatar ||
     (input.scope && input.scope !== 'once') ||
+    (prompt.pickOne && selected.length > 1) ||
     new Set(selected).size !== selected.length ||
     selected.some((index) => !prompt.choices[index])
   )

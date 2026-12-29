@@ -10,8 +10,8 @@ const followUp = { messageId: 'm3', actor: agent('b'), content: '…', replyToMe
 describe('requestBehind', () => {
   it('finds the owner request, also through the reply of another member', () => {
     const messages = [asked, answer, followUp]
-    expect(requestBehind(messages, answer)).toBe('表をファイルにして')
-    expect(requestBehind(messages, followUp)).toBe('表をファイルにして')
+    expect(requestBehind(messages, answer)).toBe(asked)
+    expect(requestBehind(messages, followUp)).toBe(asked)
   })
 
   it('finds nothing when the request is not loaded or the replies loop', () => {

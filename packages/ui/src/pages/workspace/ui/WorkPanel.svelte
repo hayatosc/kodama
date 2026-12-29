@@ -63,6 +63,7 @@
     files = [],
     startFiles = $bindable([]),
     onselectfile,
+    prose,
   }: {
     workspaceId: string
     room: ReturnType<typeof createWorkspaceRoomState>
@@ -75,10 +76,11 @@
     layout?: Snippet<[Snippet, boolean]>
     ondetailback?: () => void
     onscheduled?: () => void
-    startRequest?: string | undefined
+    startRequest?: { messageId: string; memberId?: string } | undefined
     files?: readonly WorkspaceFileView[]
     startFiles?: string[]
     onselectfile?: (file: WorkspaceFileView) => void
+    prose: Snippet<[string]>
   } = $props()
   const listedFiles = $derived(
     selectedFile === undefined || files.some((file) => file.fileId === selectedFile.fileId)
@@ -217,9 +219,7 @@
     startTitle !== '' && activeMembers.some((member) => member.agentId === startMemberId),
   )
   const position = $derived(works.findIndex((work) => work.workId === selectedId))
-  const summary = $derived(
-    detail?.history.findLast((entry) => entry.role === 'assistant')?.text ?? detail?.context,
-  )
+  const report = $derived(detail?.history.findLast((entry) => entry.role === 'assistant'))
   let selectedInstruction = $state<{ workId: string; messageId: string }>()
   const instructions = $derived(
     operatorMessages.filter((message) => message.messageId !== detail?.sourceMessageId),
@@ -255,12 +255,21 @@
       void schedulesQuery.refresh().catch(() => undefined)
     },
   )
-  function openStartRequest(messageId: string): void {
+  function openStartRequest({
+    messageId,
+    memberId,
+  }: {
+    messageId: string
+    memberId?: string
+  }): void {
     if (startOpen && submitting) return
     session += 1
     const message = operatorMessages.find((item) => item.messageId === messageId)
     startSourceId = message?.messageId ?? ''
-    startMemberId = activeMembers[0]?.agentId ?? ''
+    startMemberId =
+      activeMembers.find((member) => member.agentId === memberId)?.agentId ??
+      activeMembers[0]?.agentId ??
+      ''
     startTools = [...workTools]
     startFilterTools = false
     startRecurring = false
@@ -275,9 +284,9 @@
   }
   watch(
     () => startRequest,
-    (messageId) => {
-      if (messageId === undefined) return
-      queueMicrotask(() => openStartRequest(messageId))
+    (request) => {
+      if (request === undefined) return
+      queueMicrotask(() => openStartRequest(request))
     },
   )
   function setStartOpen(open: boolean): void {
@@ -367,7 +376,7 @@
   }
   function defaultTitle(message: WorkspaceMessageView | undefined): string {
     if (message === undefined) return ''
-    return Array.from(message.content.replace(/\s+/g, ' ').trim()).slice(0, 60).join('')
+    return preview(message.content, 60) || '作業'
   }
   async function submitStart(): Promise<void> {
     const source = operatorMessages.find((message) => message.messageId === startSourceId)
@@ -525,7 +534,11 @@
         <section class="flex min-w-0 flex-col gap-3 px-1 wrap-anywhere">
           <div class="flex flex-col gap-2">
             <h2 class="text-lg/6 font-semibold tracking-tight">{detail.title}</h2>
-            {#if summary}<p class="line-clamp-4 text-sm/6 whitespace-pre-wrap">{summary}</p>{/if}
+            {#if report}
+              <Folded class="max-h-80 text-sm/6">{@render prose(report.text)}</Folded>
+            {:else if detail.context && detail.context !== detail.title}
+              <p class="line-clamp-4 text-sm/6 whitespace-pre-wrap">{detail.context}</p>
+            {/if}
             <p class="flex flex-wrap items-baseline gap-x-2 text-xs/5 text-muted-foreground">
               <span class="font-semibold text-foreground">{WORK_STATUS_LABELS[detail.status]}</span>
               <span>
@@ -653,12 +666,14 @@
                           ? '依頼を受け付けました'
                           : '追加の指示を受け付けました'}
                     </p>
-                    {#if
-                      step.text !== detail.title && (step.text !== summary || step.text.length > 60)
-                    }
-                      <p class="mt-1 text-sm/6 whitespace-pre-wrap text-muted-foreground">
-                        {step.text}
-                      </p>
+                    {#if step.text !== detail.title && step !== report}
+                      <div class="mt-1 text-sm/6 text-muted-foreground">
+                        {#if step.role === 'assistant'}
+                          {@render prose(step.text)}
+                        {:else}
+                          <p class="whitespace-pre-wrap">{step.text}</p>
+                        {/if}
+                      </div>
                     {/if}
                   </div>
                 </li>
@@ -729,7 +744,7 @@
           disabled={room.workspace?.status !== 'active'}
           onclick={() => {
             startFiles = []
-            openStartRequest(operatorMessages.at(-1)?.messageId ?? '')
+            openStartRequest({ messageId: operatorMessages.at(-1)?.messageId ?? '' })
           }}
         >
           作業を依頼

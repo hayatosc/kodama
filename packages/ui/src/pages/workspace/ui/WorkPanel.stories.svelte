@@ -1,10 +1,19 @@
 <script module lang="ts">
+  import { page } from '$app/state'
   import { defineMeta } from '@storybook/sveltekit'
   import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
   import { SvelteMap } from 'svelte/reactivity'
-  import { startWork, workSchedules } from '#testing/workspace-remote.js'
+  import { loadStreamdown } from '#entities/message/index.js'
+  import {
+    startWork,
+    workProgress,
+    workProgressView,
+    workSchedules,
+  } from '#testing/workspace-remote.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkPanel from './WorkPanel.svelte'
+
+  const Streamdown = await loadStreamdown()
 
   const { Story } = defineMeta({
     title: 'Kodama/WorkPanel',
@@ -135,6 +144,10 @@
   })
 </script>
 
+{#snippet prose(content: string)}
+  <Streamdown {content} />
+{/snippet}
+
 <Story
   name="定期実行の一覧と操作"
   asChild
@@ -156,6 +169,7 @@
       listReady
       actionRequests={new SvelteMap<string, string>()}
       onworksrefresh={() => undefined}
+      {prose}
     />
   </div>
 </Story>
@@ -195,8 +209,56 @@
     listReady
     files={[sharedFile]}
     startFiles={['file-story-1']}
-    startRequest="ask-1"
+    startRequest={{ messageId: 'ask-1' }}
     actionRequests={new SvelteMap<string, string>()}
     onworksrefresh={() => undefined}
+    {prose}
   />
+</Story>
+
+<Story
+  name="報告は表や太字のまま一度だけ読める"
+  asChild
+  beforeEach={() => {
+    const previous = new URL(page.url.href)
+    page.url = new URL('?work=work-1', previous)
+    workProgress.mockReturnValue({
+      current: {
+        ...workProgressView,
+        status: 'completed',
+        history: [
+          { role: 'user', text: '部署ごとの人数と会費の合計を出して' },
+          { role: 'assistant', text: 'まず表を**確認**しています。' },
+          {
+            role: 'assistant',
+            text: '**合計**は次のとおりです。\n\n| 部署 | 会費 |\n|---|---:|\n| 営業 | 13,000円 |\n| 開発 | 16,000円 |',
+          },
+        ],
+      },
+      error: undefined,
+      refresh: fn(async () => undefined),
+    })
+    return () => {
+      page.url = previous
+      workProgress.mockReset()
+    }
+  }}
+  play={async ({ canvas }) => {
+    await expect(await canvas.findAllByRole('table')).toHaveLength(1)
+    await expect(canvas.getByText('合計')).toBeVisible()
+    await expect(canvas.queryByText(/\*\*/)).toBeNull()
+  }}
+>
+  <div class="w-80 border p-4">
+    <WorkPanel
+      {workspaceId}
+      {room}
+      {agents}
+      works={[]}
+      listReady
+      actionRequests={new SvelteMap<string, string>()}
+      onworksrefresh={() => undefined}
+      {prose}
+    />
+  </div>
 </Story>

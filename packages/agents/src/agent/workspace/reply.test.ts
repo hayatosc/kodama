@@ -9,6 +9,7 @@ import { writeSkill } from '../../memory/store/skills.service.ts'
 import { renderAlwaysLoaded } from '../../memory/working/always-loaded.service.ts'
 import {
   isMemoryAgentRequest,
+  remarkAndAnswerResponse,
   requestBody,
   textResponse,
   toolCallResponse,
@@ -232,6 +233,7 @@ describe('workspace short replies', () => {
     const known = await ask('clock-known', 'Asia/Tokyo')
     expect(known).toMatch(/The current date and time is \w{3}, \d{2} \w{3} \d{4} [\d:]{8} \+0900/)
     expect(known).toContain('ask you for it in your direct chat')
+    expect(known).toContain('press the 作業を依頼 button')
     expect(await ask('clock-kept')).toContain('time zone is Asia/Tokyo')
   })
 
@@ -710,6 +712,27 @@ describe('workspace short replies', () => {
     expect(toolOutputs(bodies[1] ?? '').join('\n')).toContain(source)
     expect(bodies[3]).not.toContain('No more tool calls are available')
     expect(bodies[4]).toContain('No more tool calls are available')
+  })
+
+  it('posts only the final answer when the model also remarks on its work', async () => {
+    const member = await newAgentId()
+    mockReplies(async () => remarkAndAnswerResponse('確認しますね。', '土曜日です。'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'remark-create',
+      name: 'Remark Room',
+      memberIds: [member],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'remark-send',
+      content: '何曜日ですか？',
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    const { messages } = await exports.default.workspaceTimeline(workspace.workspaceId, {
+      limit: 50,
+    })
+    expect(messages.at(-1)?.content).toBe('土曜日です。')
   })
 
   it('opens a link the owner wrote, but not one that only another member wrote', async () => {

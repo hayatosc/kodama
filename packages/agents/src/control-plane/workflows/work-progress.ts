@@ -66,7 +66,7 @@ export function safeWorkProgress(
               question: call.prompt.question,
               choices: call.prompt.choices.map((choice, index) => ({ index, ...choice })),
               minSelections: CHOICE_MIN_SELECTIONS,
-              maxSelections: call.prompt.choices.length,
+              maxSelections: call.prompt.pickOne ? 1 : call.prompt.choices.length,
               toolName: call.toolName,
               expiresAt: call.expiresAt,
             }

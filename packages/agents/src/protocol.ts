@@ -58,6 +58,7 @@ export interface ChoicePrompt {
   kind: 'question' | 'instructions'
   question: string
   choices: { label: string; detail: string }[]
+  pickOne?: true
 }
 
 export interface ResolveDeferredCallRequest extends CreateAgentOverrides {

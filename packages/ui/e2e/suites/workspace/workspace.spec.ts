@@ -1304,9 +1304,9 @@ test.describe.serial('Workspace acceptance', () => {
       const message = page
         .locator('li[data-message-id]')
         .filter({ hasText: source })
-        .filter({ has: page.getByRole('button', { name: '作業を依頼' }) })
+        .filter({ has: page.getByRole('button', { name: 'このメッセージで作業を依頼' }) })
         .last()
-      await message.getByRole('button', { name: '作業を依頼' }).click()
+      await message.getByRole('button', { name: 'このメッセージで作業を依頼' }).click()
       const dialog = page.getByRole('dialog', { name: '作業を依頼' })
       await expect(dialog).toBeVisible()
       await expect(dialog.getByRole('textbox')).toHaveCount(0)
@@ -1756,7 +1756,7 @@ test.describe.serial('Workspace acceptance', () => {
       target
         .locator('li[data-message-id]')
         .filter({ hasText: ask })
-        .getByRole('button', { name: '作業を依頼' })
+        .getByRole('button', { name: 'このメッセージで作業を依頼' })
         .first()
         .click()
     const dialog = (target: Page) => target.getByRole('dialog', { name: '作業を依頼' })
