@@ -166,7 +166,75 @@ it('adds, moves and deletes slides', async () => {
   expect(result.replaceAll('\\', '')).toContain('["持ち物","費用"]')
 })
 
+const reviewed = async (changes: unknown[], options: { track?: boolean } = {}) => {
+  const { file } = await run(
+    'in.docx',
+    letter(),
+    `import { editWord } from 'office-edit'
+      export default async ([changes, options], [file]) => ({
+        files: [{ filename: 'out.docx', mediaType: 'application/octet-stream', bytes: await editWord(file.bytes, changes, options) }],
+      })`,
+    [changes, options],
+  )
+  return file
+}
+
+it('tracks changes by whole words, which the reader tells and which can be accepted', async () => {
+  const changes = [
+    { replace: '11月13日', with: '11月20日' },
+    { delete: '保険証' },
+    { deleteRow: '宿泊費' },
+    { addRows: [['会費', '5,000円']], afterRow: '項目' },
+    { add: ['靴'], after: '雨具' },
+    { format: '雨具', bold: true },
+  ]
+  const tracked = await reviewed(changes, { track: true })
+  const body = bodyOf(tracked)
+  expect(body).toMatch(/<w:delText[^>]*>13</)
+  expect(body).toMatch(/<w:trPr><w:del /)
+  expect(body).toMatch(/<w:rPrChange /)
+  const text = await textOf(tracked)
+  expect(text).toContain('出発は11月20日（金）です')
+  expect(text).toMatch(/\[Tracked changes\][^]*Kodama deleted "13"[^]*Kodama inserted "靴"/)
+  const accepted = await reviewed([...changes, { acceptChanges: true }], { track: true })
+  expect(bodyOf(accepted)).not.toMatch(/<w:(?:ins|del|rPrChange)\b/)
+  expect(await textOf(accepted)).toBe(await textOf(await reviewed(changes)))
+})
+
+it('puts a comment outside of a tracked insertion that it covers a part of', async () => {
+  const file = await reviewed(
+    [
+      { replace: '11月13日', with: '11月20日' },
+      { comment: '祝日です', on: '20' },
+      { comment: '年も書く', on: '出発は11月2' },
+    ],
+    { track: true },
+  )
+  expect(bodyOf(file)).not.toMatch(/<w:ins [^>]*>(?:(?!<\/w:ins>).)*<w:comment/)
+  const text = await textOf(file)
+  expect(text).toContain('Kodama on "20": 祝日です\nKodama on "出発は11月2": 年も書く')
+  expect(text).toContain('Kodama inserted "2"\nKodama inserted "0"')
+  const ids = [...bodyOf(file).matchAll(/<w:(?:ins|del) w:id="(\d+)"/g)].map(([, id]) => id)
+  expect(new Set(ids).size).toBe(ids.length)
+})
+
+it('adds and deletes comments, which the reader tells with their place', async () => {
+  const comments = [
+    { comment: '曜日も確認', on: '13日（金）' },
+    { comment: '傘も可', on: '雨具' },
+  ]
+  expect(await textOf(await reviewed(comments))).toContain(
+    '[Comments]\nKodama on "13日（金）": 曜日も確認\nKodama on "雨具": 傘も可\n',
+  )
+  const left = await reviewed([...comments, { deleteComment: '傘' }])
+  expect(await textOf(left)).not.toContain('傘')
+  expect(bodyOf(left).match(/w:commentRangeStart/g)).toHaveLength(1)
+})
+
 it.each([
+  ['docx', { comment: '確認', on: 'ない' }, 'No paragraph has the text "ない"'],
+  ['docx', { acceptChanges: true }, 'no tracked changes'],
+  ['docx', { deleteComment: true }, 'no comments'],
   ['docx', { replace: 'ない', with: 'x' }, 'Nothing has the text "ない"'],
   ['docx', { addRows: [['会費']], afterRow: '宿泊費' }, 'needs 2 texts'],
   ['docx', { add: [{ heading: '3. 連絡先' }], after: '保険証' }, 'would split a list'],

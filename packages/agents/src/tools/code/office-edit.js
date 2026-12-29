@@ -1,90 +1,22 @@
+import { attribute, CONTENT, OFFICE, openPackage, writeZip } from 'office-package'
 import {
-  attribute,
-  CONTENT,
-  escapeXml,
-  OFFICE,
-  openPackage,
-  unescapeXml,
-  writeZip,
-} from 'office-package'
-
-const DOCUMENT = 'word/document.xml'
-const PRESENTATION = 'ppt/presentation.xml'
-const WORD = {
-  prefix: 'w',
-  space: ' xml:space="preserve"',
-  breaks: { 'w:tab': '\t', 'w:br': '\n', 'w:cr': '\n' },
-}
-const SLIDES = { prefix: 'a', space: '', breaks: { 'a:br': '\n' } }
-const TOKEN =
-  /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<\/[^>]+>|<(?:[^>"']|"[^"]*"|'[^']*')+>|[^<]+/g
-
-function parse(xml) {
-  const root = { name: '', attributes: '', children: [] }
-  const open = [root]
-  for (const [token] of xml.matchAll(TOKEN)) {
-    const parent = open.at(-1)
-    if (token.startsWith('</')) open.pop()
-    else if (/^<[^!?]/.test(token)) {
-      const [, name, attributes, end] = /^<([^\s/>]+)([\s\S]*?)(\/?)>$/.exec(token)
-      const node = { name, attributes, children: [] }
-      parent.children.push(node)
-      if (!end) open.push(node)
-    } else parent.children.push(token)
-  }
-  return root
-}
-const write = (node) =>
-  typeof node === 'string'
-    ? node
-    : node.name === ''
-      ? node.children.map(write).join('')
-      : node.children.length === 0
-        ? `<${node.name}${node.attributes}/>`
-        : `<${node.name}${node.attributes}>${node.children.map(write).join('')}</${node.name}>`
-
-const element = (name, attributes = '', children = []) => ({ name, attributes, children })
-const child = (node, name) => node?.children.find((one) => one.name === name)
-const copy = (node) => structuredClone(node)
-
-/** Elements by name with their parents, not looking inside the ones named in `outside`. */
-function* find(node, name, outside = [], parents = []) {
-  for (const one of node.children) {
-    if (typeof one === 'string') continue
-    if (one.name === name) yield { node: one, parents: [...parents, node] }
-    if (!outside.includes(one.name)) yield* find(one, name, outside, [...parents, node])
-  }
-}
-
-/** The pieces of text of a paragraph, without those of text boxes inside it. */
-function pieces(paragraph, kind) {
-  const found = []
-  const visit = (node) => {
-    for (const one of node.children) {
-      if (typeof one === 'string' || one.name === `${kind.prefix}:p`) continue
-      if (one.name === `${kind.prefix}:t`)
-        found.push({ node: one, text: unescapeXml(one.children.join('')) })
-      else if (Object.hasOwn(kind.breaks, one.name)) found.push({ text: kind.breaks[one.name] })
-      else visit(one)
-    }
-  }
-  visit(paragraph)
-  return found
-}
-const textOf = (paragraph, kind) =>
-  pieces(paragraph, kind)
-    .map(({ text }) => text)
-    .join('')
-const paragraphsOf = (node, kind) => [...find(node, `${kind.prefix}:p`)]
-const allText = (node, kind) =>
-  paragraphsOf(node, kind)
-    .map((one) => textOf(one.node, kind))
-    .join('\n')
-
-function setText(node, text, kind) {
-  node.children = text ? [escapeXml(text)] : []
-  if (kind.space && !node.attributes.includes('xml:space')) node.attributes += kind.space
-}
+  DOCUMENT,
+  PRESENTATION,
+  WORD,
+  SLIDES,
+  parse,
+  write,
+  element,
+  child,
+  copy,
+  find,
+  pieces,
+  textOf,
+  paragraphsOf,
+  allText,
+  setText,
+} from 'office-tree'
+import { acceptChanges, addComment, deleteComments, tracker, withoutHistory } from 'word-review'
 
 /** How much of the start, and of the rest of the end, two texts share. */
 function shared(from, to) {
@@ -96,12 +28,24 @@ function shared(from, to) {
   return [start, end]
 }
 
+const words = new Intl.Segmenter('ja', { granularity: 'word' })
+
+/** Like shared, but by whole words and numbers, for changes that a person reads. */
+function sharedWords(from, to) {
+  const [old, made] = [from, to].map((text) =>
+    Array.from(words.segment(text), ({ segment }) => segment),
+  )
+  const [start, end] = shared(old, made)
+  const length = (list) => list.join('').length
+  return [length(old.slice(0, start)), length(old.slice(old.length - end))]
+}
+
 /**
  * Text can be split over pieces with different formats. Only the part that differs is replaced, and
  * takes the format of the first piece it touches.
  */
-function replaceIn(paragraph, from, to, kind) {
-  const [before, after] = shared(from, to)
+function replaceIn(paragraph, from, to, kind, track) {
+  const [before, after] = track ? sharedWords(from, to) : shared(from, to)
   const old = from.length - before - after
   const all = pieces(paragraph, kind)
   let count = 0
@@ -113,18 +57,20 @@ function replaceIn(paragraph, from, to, kind) {
     let start = 0
     const first = at + before
     let left = to.slice(before, to.length - after)
-    for (const piece of all) {
-      const end = start + piece.text.length
-      const [a, b] = [Math.max(first, start), Math.min(first + old, end)]
-      const inserted = old === 0 && left && first >= start && first <= end
-      if ((a < b || inserted) && piece.node) {
-        piece.text =
-          piece.text.slice(0, a - start) + left + piece.text.slice(Math.max(a, b) - start)
-        left = ''
-        setText(piece.node, piece.text, kind)
+    if (track) track.replace(paragraph, first, old, left)
+    else
+      for (const piece of all) {
+        const end = start + piece.text.length
+        const [a, b] = [Math.max(first, start), Math.min(first + old, end)]
+        const inserted = old === 0 && left && first >= start && first <= end
+        if ((a < b || inserted) && piece.node) {
+          piece.text =
+            piece.text.slice(0, a - start) + left + piece.text.slice(Math.max(a, b) - start)
+          left = ''
+          setText(piece.node, piece.text, kind)
+        }
+        start = end
       }
-      start = end
-    }
     count++
     if (at === 0) break
     at = all
@@ -144,14 +90,16 @@ function firstRun(paragraph, kind) {
 
 function paragraphLike(model, text, kind) {
   const { prefix } = kind
-  const properties = copy(child(model, `${prefix}:pPr`) ?? element(`${prefix}:pPr`))
+  const properties = withoutHistory(copy(child(model, `${prefix}:pPr`) ?? element(`${prefix}:pPr`)))
   properties.children = properties.children.filter(({ name }) => name !== 'w:sectPr')
   const look = child(firstRun(model, kind), `${prefix}:rPr`)
   const content = element(`${prefix}:t`)
   setText(content, text, kind)
   return element(`${prefix}:p`, '', [
     properties,
-    ...(text ? [element(`${prefix}:r`, '', [...(look ? [copy(look)] : []), content])] : []),
+    ...(text
+      ? [element(`${prefix}:r`, '', [...(look ? [withoutHistory(copy(look))] : []), content])]
+      : []),
   ])
 }
 
@@ -194,6 +142,8 @@ function rowLike(model, values, kind) {
   const row = copy(model)
   row.attributes = row.attributes.replace(/\s\w+:(?:paraId|textId)="[^"]*"/g, '')
   row.children = row.children.filter(({ name }) => name !== 'a:extLst')
+  const settings = child(row, 'w:trPr')
+  if (settings) withoutHistory(settings)
   const cells = row.children.filter(({ name }) => name === `${prefix}:tc`)
   if (!Array.isArray(values) || values.length !== cells.length)
     throw new Error(`Each new row needs ${cells.length} texts, as the row it follows has`)
@@ -264,6 +214,7 @@ const CHANGES = {
   deleteRow: [],
   format: ['bold', 'italic', 'color', 'size'],
 }
+const WORD_CHANGES = { comment: ['on'], deleteComment: [], acceptChanges: [] }
 const SLIDE_CHANGES = { addSlide: ['like', 'after'], deleteSlide: [], moveSlide: ['to'] }
 
 function kindOf(change, allowed) {
@@ -280,7 +231,7 @@ function kindOf(change, allowed) {
   return names[0]
 }
 
-function replaceText(roots, { replace, with: to, in: within }, kind) {
+function replaceText(roots, { replace, with: to, in: within }, kind, track) {
   textNamed(replace, 'replace')
   if (typeof to !== 'string') throw new Error('with must be the new text')
   if (/[\n\t]/.test(to)) throw new Error('with must be one line. Use add for new paragraphs')
@@ -295,7 +246,8 @@ function replaceText(roots, { replace, with: to, in: within }, kind) {
   }
   let count = 0
   for (const scope of scopes)
-    for (const { node } of paragraphsOf(scope, kind)) count += replaceIn(node, replace, to, kind)
+    for (const { node } of paragraphsOf(scope, kind))
+      count += replaceIn(node, replace, to, kind, track)
   if (count === 0)
     throw new Error(`Nothing has the text ${short(replace)}${within ? ` in ${short(within)}` : ''}`)
 }
@@ -323,7 +275,7 @@ function tableLike(roots, rows, like) {
   const width = Math.floor(total / columns)
   const cell = (source, text) => {
     const look = source && child(source, 'w:tcPr')
-    const properties = look ? copy(look) : element('w:tcPr')
+    const properties = look ? withoutHistory(copy(look)) : element('w:tcPr')
     properties.children = [
       element('w:tcW', ` w:w="${width}" w:type="dxa"`),
       ...properties.children.filter(
@@ -352,7 +304,7 @@ function tableLike(roots, rows, like) {
       const cells = source?.children.filter(({ name }) => name === 'w:tc') ?? []
       const look = source && child(source, 'w:trPr')
       return element('w:tr', '', [
-        ...(look ? [copy(look)] : []),
+        ...(look ? [withoutHistory(copy(look))] : []),
         ...row.map((text, c) => cell(cells[Math.min(c, cells.length - 1)], text)),
       ])
     }),
@@ -398,7 +350,7 @@ function modelFor(role, text, body, end, roleOf) {
   )
 }
 
-function add(roots, { add: given, after, before }, kind, roleOf) {
+function add(roots, { add: given, after, before }, kind, { roleOf, track } = {}) {
   if (after !== undefined && before !== undefined) throw new Error('Give after or before, not both')
   const list = Array.isArray(given) ? given : [given]
   const anchor =
@@ -446,6 +398,7 @@ function add(roots, { add: given, after, before }, kind, roleOf) {
       for (const line of lines) headings.add(line)
     return lines
   })
+  if (track) for (const node of made) track.added(node)
   if (!anchor && kind !== WORD) throw new Error('Name the text to add it after or before')
   if (anchor) {
     const table = anchor.parents.find(({ name }) => name === `${kind.prefix}:tbl`)
@@ -464,12 +417,13 @@ function add(roots, { add: given, after, before }, kind, roleOf) {
   body.children.splice(last, 0, ...made)
 }
 
-function addRows(roots, { addRows: rows, afterRow }, kind) {
+function addRows(roots, { addRows: rows, afterRow }, kind, track) {
   if (!Array.isArray(rows) || !rows.every(Array.isArray))
     throw new Error('addRows must be an array of rows')
   const found = rowNamed(roots, afterRow, kind)
   const { list, index } = place(found)
   const made = rows.map((row) => rowLike(found.node, row, kind))
+  if (track) for (const row of made) track.added(row)
   list.splice(index + 1, 0, ...made)
   if (kind !== SLIDES) return
   const height = Number(attribute(found.node.attributes, 'h') ?? 0) * rows.length
@@ -482,15 +436,31 @@ function addRows(roots, { addRows: rows, afterRow }, kind) {
     )
 }
 
-function remove(roots, text, kind) {
+const RANGES = ['w:bookmarkStart', 'w:bookmarkEnd', 'w:commentRangeStart', 'w:commentRangeEnd']
+
+/** The marks in a paragraph of ranges that begin or end outside of it. */
+function openMarks(paragraph) {
+  const marks = RANGES.flatMap((name) => [...find(paragraph, name)].map(({ node }) => node))
+  const range = ({ name, attributes }) =>
+    `${name.replace(/(?:Start|End)$/, '')} ${attribute(attributes, 'w:id')}`
+  return marks.filter((one) => marks.filter((other) => range(other) === range(one)).length === 1)
+}
+
+function remove(roots, text, kind, track) {
   const found = paragraphNamed(roots, text, kind)
+  if (track) {
+    track.removed(found.node)
+    return
+  }
   const { list, index } = place(found)
   const parent = found.parents.at(-1)
   const alone = list.filter(({ name }) => name === `${kind.prefix}:p`).length === 1
-  const needed = alone && ['w:tc', 'a:txBody', 'p:txBody'].includes(parent.name)
+  const needed = alone && ['w:tc', 'w:sdtContent', 'a:txBody', 'p:txBody'].includes(parent.name)
   const section = child(child(found.node, 'w:pPr'), 'w:sectPr')
-  if (needed || section) list[index] = paragraphLike(found.node, '', kind)
-  else list.splice(index, 1)
+  if (needed || section) {
+    list[index] = paragraphLike(found.node, '', kind)
+    list[index].children.push(...openMarks(found.node))
+  } else list.splice(index, 1, ...openMarks(found.node))
   if (section) child(list[index], 'w:pPr').children.push(section)
 }
 
@@ -527,28 +497,34 @@ export function withNotes(result) {
   return { ...(named ? result : result === undefined ? {} : { result }), changes }
 }
 
-function editText(roots, change, kind, roleOf) {
+function editText(roots, change, kind, word) {
   const before = roots.map((root) => linesOf(root, kind))
-  applyText(roots, change, kind, roleOf)
+  applyText(roots, change, kind, word)
   for (const [i, root] of roots.entries()) note(before[i], linesOf(root, kind))
 }
 
-function applyText(roots, change, kind, roleOf) {
+function applyText(roots, change, kind, word) {
+  const track = word?.track
   const name = kindOf(change, CHANGES)
-  if (name === 'replace') replaceText(roots, change, kind)
-  else if (name === 'add') add(roots, change, kind, roleOf)
-  else if (name === 'addRows') addRows(roots, change, kind)
-  else if (name === 'delete') remove(roots, change.delete, kind)
+  if (name === 'replace') replaceText(roots, change, kind, track)
+  else if (name === 'add') add(roots, change, kind, word)
+  else if (name === 'addRows') addRows(roots, change, kind, track)
+  else if (name === 'delete') remove(roots, change.delete, kind, track)
   else if (name === 'deleteRow') {
     const found = rowNamed(roots, change.deleteRow, kind)
     const { list, index } = place(found)
     if (list.filter((one) => one.name === found.node.name).length === 1)
       throw new Error('This is the only row of its table')
-    list.splice(index, 1)
+    if (track) track.removed(found.node)
+    else list.splice(index, 1)
   } else {
     const { node } = paragraphNamed(roots, change.format, kind)
-    for (const run of find(node, `${kind.prefix}:r`, [`${kind.prefix}:p`]))
+    for (const run of find(node, `${kind.prefix}:r`, [`${kind.prefix}:p`])) {
+      const before = child(run.node, `${kind.prefix}:rPr`)
+      const old = before && copy(before)
       formatRun(run.node, change, kind)
+      track?.formatted(run.node, old)
+    }
     notes.push({ formatted: textOf(node, kind) })
   }
 }
@@ -558,8 +534,17 @@ function checkChanges(changes) {
     throw new Error('Give the changes as an array')
 }
 
-/** Changes the text and tables of a Word file in place and keeps everything else. */
-export async function editWord(bytes, changes) {
+const tracksChanges = (office) => {
+  const tag = /<w:trackRevisions\b[^>]*>/.exec(office.text('word/settings.xml') ?? '')?.[0]
+  return tag !== undefined && !['0', 'false', 'off'].includes(attribute(tag, 'w:val'))
+}
+
+/**
+ * Changes the text and tables of a Word file in place and keeps everything else. Changes are
+ * tracked when asked, and when the file itself says to.
+ */
+export async function editWord(bytes, changes, { track, ...unknown } = {}) {
+  if (Object.keys(unknown).length > 0) throw new Error('The only option of editWord is track')
   checkChanges(changes)
   const office = openPackage(new Uint8Array(bytes))
   if (!office.parts.has(DOCUMENT)) throw new Error('editWord needs the bytes of a .docx file')
@@ -570,8 +555,28 @@ export async function editWord(bytes, changes) {
     ),
   ]
   const roots = names.map((name) => parse(office.text(name)))
-  const roleOf = rolesOf(office)
-  for (const change of changes) editText(roots, change, WORD, roleOf)
+  const word = {
+    roleOf: rolesOf(office),
+    track: (track ?? tracksChanges(office)) ? tracker(roots) : undefined,
+  }
+  for (const change of changes) {
+    const name = kindOf(change, { ...CHANGES, ...WORD_CHANGES })
+    if (name === 'comment') {
+      if (typeof change.comment !== 'string' || change.comment === '')
+        throw new Error('comment must be the text of the comment')
+      const { node } = paragraphNamed(roots, textNamed(change.on, 'on'), WORD)
+      if (!textOf(node, WORD).includes(change.on))
+        throw new Error('on must be a text within one paragraph')
+      addComment(office, roots, node, change)
+      notes.push({ comment: change.comment, on: change.on })
+    } else if (name === 'deleteComment')
+      notes.push({ deletedComments: deleteComments(office, roots, change.deleteComment) })
+    else if (name === 'acceptChanges') {
+      acceptChanges(roots)
+      notes.push({ acceptedChanges: true })
+    } else editText(roots, change, WORD, word)
+  }
+  if (word.track) notes.push({ tracked: true })
   for (const [i, name] of names.entries()) office.parts.set(name, write(roots[i]))
   return writeZip(office.parts)
 }
@@ -781,6 +786,8 @@ function lookOf(file) {
         images: count(/\/media\//),
         notes: count(/^ppt\/notesSlides\/[^/]+\.xml$/),
         'text styles': new Set(xml.match(/<w:pStyle\b[^>]*>/g)).size,
+        comments: (office.text('word/comments.xml') ?? '').split('<w:comment ').length - 1,
+        'tracked changes': /<w:(?:ins|del)\s/.test(xml) ? 1 : 0,
         'colored text': /<w:color w:val="(?!auto)/.test(xml) ? 1 : 0,
       },
     }
