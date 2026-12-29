@@ -1,13 +1,7 @@
-import { on } from 'svelte/events'
 import { SvelteSet } from 'svelte/reactivity'
 import { watch } from '#shared/lib/effects/index.js'
-import {
-  parseAgentFrame,
-  parseWorkspaceFrame,
-  reconnectDelay,
-  streamKeyFor,
-  streamOpenDuration,
-} from './connect.js'
+import { parseAgentFrame, parseWorkspaceFrame, streamKeyFor } from './connect.js'
+import { keepStreamOpen } from './stream-connection.js'
 import type { AgentEvent, WorkspaceStreamEvent } from '@kodama/agents/protocol'
 
 export function createAgentEventStream(
@@ -21,9 +15,10 @@ export function createAgentEventStream(
   const snapshots = new SvelteSet<string>()
   let disconnected = $derived.by(() => {
     void getStreamKey()
+    void options.getWorkspaceId?.()
     return false
   })
-  let recoverStream: (() => void) | undefined
+  let connection: ReturnType<typeof keepStreamOpen> | undefined
 
   watch(
     () => {
@@ -34,64 +29,35 @@ export function createAgentEventStream(
     (key) => {
       snapshots.clear()
       if (!key) return
-      let source: EventSource | undefined
-      let retry: ReturnType<typeof setTimeout> | undefined
-      let wait = 0
-      const open = () => {
-        retry = undefined
-        const workspaceId = options.getWorkspaceId?.()
-        const opened = new EventSource(
-          workspaceId === undefined
-            ? '/api/events'
-            : `/api/events?workspaceId=${encodeURIComponent(workspaceId)}`,
-        )
-        const openDuration = streamOpenDuration(opened)
-        source = opened
-        on(opened, 'agent', (message) => {
-          if (!(message instanceof MessageEvent) || typeof message.data !== 'string') return
-          const frame = parseAgentFrame(message.data)
-          if (source !== opened || !frame) return
-          if (frame.event.type === 'snapshot') snapshots.add(frame.agentId)
-          onEvent(frame.agentId, frame.event)
-        })
-        on(opened, 'workspace', (message) => {
-          if (!(message instanceof MessageEvent) || typeof message.data !== 'string') return
-          const event = parseWorkspaceFrame(message.data)
-          if (source !== opened || !event) return
-          options.onWorkspaceEvent?.(event)
-        })
-        on(opened, 'error', () => {
-          opened.close()
-          if (source !== opened) return
-          source = undefined
-          snapshots.clear()
-          disconnected = true
-          wait = reconnectDelay(wait, openDuration())
-          retry = setTimeout(open, wait)
-        })
-      }
-      recoverStream = () => {
-        if (!source) return
-        source.close()
-        snapshots.clear()
-        disconnected = true
-        open()
-      }
-      open()
-      const reconnectNow = () => {
-        if (retry === undefined || document.visibilityState === 'hidden') return
-        clearTimeout(retry)
-        open()
-      }
-      const stopOnline = on(window, 'online', reconnectNow)
-      const stopVisible = on(document, 'visibilitychange', reconnectNow)
+      const workspaceId = options.getWorkspaceId?.()
+      const opened = keepStreamOpen(
+        workspaceId === undefined
+          ? '/api/events'
+          : `/api/events?workspaceId=${encodeURIComponent(workspaceId)}`,
+        {
+          onmessage(type, data) {
+            if (type === 'agent') {
+              const frame = parseAgentFrame(data)
+              if (!frame) return
+              if (frame.event.type === 'snapshot') snapshots.add(frame.agentId)
+              onEvent(frame.agentId, frame.event)
+              return
+            }
+            const event = parseWorkspaceFrame(data)
+            if (!event) return
+            if (event.type === 'snapshot') snapshots.add(event.workspaceId)
+            options.onWorkspaceEvent?.(event)
+          },
+          ondrop: () => snapshots.clear(),
+          oncut: () => {
+            disconnected = true
+          },
+        },
+      )
+      connection = opened
       return () => {
-        recoverStream = undefined
-        stopOnline()
-        stopVisible()
-        clearTimeout(retry)
-        source?.close()
-        source = undefined
+        connection = undefined
+        opened.close()
       }
     },
   )
@@ -104,7 +70,7 @@ export function createAgentEventStream(
       return snapshots.has(agentId)
     },
     recover(): void {
-      recoverStream?.()
+      connection?.recover()
     },
   }
 }

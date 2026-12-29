@@ -1176,6 +1176,11 @@
             {room}
             agents={summaries}
             {mainAgentId}
+            disconnected={
+              stream.disconnected &&
+              routeWorkspaceId !== undefined &&
+              !stream.hasSnapshot(routeWorkspaceId)
+            }
             onback={() => (workspacePane = 'list')}
             onupdated={() => void refreshRegistry()}
             ondirect={askDirectly}

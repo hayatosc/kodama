@@ -4,6 +4,7 @@
   import { error } from '@sveltejs/kit'
   import { expect, fireEvent, fn, spyOn, userEvent, waitFor, within } from 'storybook/test'
   import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/config/message-limit.js'
+  import { clearToasts, listToasts } from '#shared/ui/toast/index.js'
   import {
     changeWorkspaceMembers,
     mutateWorkspaceMemory,
@@ -1165,6 +1166,7 @@
   name="Attached files stay with the message until it is sent"
   asChild
   play={async ({ canvas, canvasElement }) => {
+    clearToasts()
     uploadWorkspaceFile.mockClear()
     sendWorkspaceMessage.mockClear().mockRejectedValueOnce(new Error('Failed to fetch'))
     const picker = canvasElement.querySelector('form input[type="file"]')
@@ -1176,6 +1178,11 @@
     await userEvent.type(composer, '合計は？{Enter}')
     await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(1))
     await expect(await canvas.findByRole('button', { name: '見積.csvを取り消す' })).toBeVisible()
+    const problems = () =>
+      listToasts().filter(
+        (item) => item.title === 'メッセージを送信できませんでした' && !item.closing,
+      )
+    await expect(problems()).toHaveLength(1)
     await userEvent.type(composer, '{Enter}')
     await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(2))
     await expect(uploadWorkspaceFile).toHaveBeenCalledTimes(1)
@@ -1186,10 +1193,24 @@
     await waitFor(() =>
       expect(canvas.queryByRole('button', { name: '見積.csvを取り消す' })).toBeNull(),
     )
+    await expect(problems()).toHaveLength(0)
   }}
 >
   <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={attachingRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="Disconnected"
+  asChild
+  play={async ({ canvas }) => {
+    await expect(await canvas.findByText('会話の更新が途切れています')).toBeVisible()
+    await expect(canvas.getByRole('textbox', { name: 'メッセージ' })).toBeEnabled()
+  }}
+>
+  <div class="flex h-dvh">
+    <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} disconnected />
   </div>
 </Story>
 

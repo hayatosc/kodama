@@ -54,7 +54,7 @@
   import * as Popover from '#shared/ui/popover/index.js'
   import * as Tabs from '#shared/ui/tabs/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
-  import { toast } from '#shared/ui/toast/index.js'
+  import { dismissToast, toast } from '#shared/ui/toast/index.js'
   import {
     archiveWorkspace,
     changeWorkspaceMembers,
@@ -80,6 +80,7 @@
   import { replyAnnouncement } from '../model/transcript.js'
   import { fileRequestSource } from '../model/work-request.js'
   import { awaitsOperator, WORK_STATUS_LABELS } from '../model/work-view.js'
+  import DisconnectedCallout from './DisconnectedCallout.svelte'
   import FilePanel from './FilePanel.svelte'
   import WorkDecision from './WorkDecision.svelte'
   import WorkFileLinks from './WorkFileLinks.svelte'
@@ -107,7 +108,9 @@
     onback,
     onupdated,
     ondirect,
+    disconnected = false,
   }: {
+    disconnected?: boolean
     workspaceId: string
     room: ReturnType<typeof createWorkspaceRoomState>
     agents: readonly AgentSummary[]
@@ -596,6 +599,11 @@
     )
   }
 
+  let sendProblem: string | undefined
+  function reportSend(title: string, description: string): void {
+    sendProblem = toast(title, { description, variant: 'destructive' })
+  }
+
   async function send(forcedMention?: string): Promise<void> {
     const id = workspaceId
     if (sending || archived || room.workspaceId !== id) return
@@ -619,6 +627,7 @@
     const pendingQueues = room.participationSaves(id)
     const addressed =
       sendEveryone || mentions.length > 0 || replyAgentId !== undefined || choiceRequired
+    if (sendProblem !== undefined) dismissToast(sendProblem)
     fileError = undefined
     room.startSending(id, { content, mentions, everyone: sendEveryone, files: draftFilesBefore })
     void tick().then(() => jumpToLatest())
@@ -651,15 +660,14 @@
           return
         }
         if (problem !== undefined) {
-          toast('メッセージを送信できません', {
-            description:
-              problem === 'mention'
-                ? '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。'
-                : problem === 'reply'
-                  ? '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。'
-                  : '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
-            variant: 'destructive',
-          })
+          reportSend(
+            'メッセージを送信できません',
+            problem === 'mention'
+              ? '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。'
+              : problem === 'reply'
+                ? '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。'
+                : '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
+          )
           return
         }
       } else {
@@ -671,10 +679,7 @@
         room.setFiles(id, shared)
         fileIds = sharedFileIds(shared)
       } catch (error) {
-        toast('ファイルを添付できませんでした', {
-          description: formatFailureReason(error),
-          variant: 'destructive',
-        })
+        reportSend('ファイルを添付できませんでした', formatFailureReason(error))
         return
       }
       const request: PendingSend = {
@@ -770,10 +775,7 @@
         picker = 'send'
         return
       }
-      toast('メッセージを送信できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      reportSend('メッセージを送信できませんでした', formatFailureReason(error))
     }
   }
 
@@ -1453,6 +1455,9 @@
       </div>
 
       <div class="shrink-0 border-t bg-background px-4 pt-3 pb-composer sm:px-6">
+        <div role="status" class="mx-auto max-w-composer has-[>div]:mb-3">
+          {#if disconnected}<DisconnectedCallout />{/if}
+        </div>
         {#if archived}
           <p class="py-2 text-center text-sm text-muted-foreground">
             アーカイブ済みのため新しいメッセージは送れません。

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import Unplug from '@lucide/svelte/icons/unplug'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
+  import DisconnectedCallout from './DisconnectedCallout.svelte'
 
   let {
     disconnected,
@@ -25,11 +25,7 @@
 
 <div role="status" class="flex flex-col gap-3 has-[>div]:mt-3">
   {#if disconnected}
-    <Callout.Root>
-      <Unplug aria-hidden="true" />
-      <Callout.Title>会話の更新が途切れています</Callout.Title>
-      <Callout.Description>再接続を待っています。</Callout.Description>
-    </Callout.Root>
+    <DisconnectedCallout />
   {/if}
   {#if settingsError}
     <Callout.Root variant="destructive">
