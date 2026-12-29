@@ -2280,6 +2280,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     const { db, state } = await this.#activeFilesState()
     const row = getWorkspaceFile(db, state.workspaceId, request.fileId)
     if (row === undefined || row.state === 'deleted') return
+    await this.#deleteFile(db, state, row)
+  }
+
+  async #deleteFile(db: LocalDb, state: WorkspaceState, row: WorkspaceFileRecord): Promise<void> {
     if (!row.storageKey.startsWith(this.#filePrefix(state.workspaceId))) {
       throw new Error('workspace_file_unavailable')
     }
@@ -2432,6 +2436,13 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       mediaType: input.mediaType,
       bytes: input.bytes,
     })
+    const replaced = listWorkspaceFilesByWork(
+      db,
+      state.workspaceId,
+      input.workId,
+      Date.now(),
+    ).filter((file) => file.filename === record.filename && file.fileId !== record.fileId)
+    for (const file of replaced) await this.#deleteFile(db, state, file)
     return workspaceFileView(record)
   }
 

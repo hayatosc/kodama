@@ -228,6 +228,19 @@ describe('workspace shared files', () => {
       bytes: new TextEncoder().encode('ok'),
     })
     expect(saved).toMatchObject({ filename: 'running.txt', sourceKind: 'work' })
+    const again = await stub.workspaceSaveWorkArtifact({
+      workId: runningWorkId,
+      sourceMessageId,
+      authorAgentId: research,
+      memberGeneration: generation,
+      artifactId: uuidv7(),
+      filename: 'running.txt',
+      mediaType: 'text/plain',
+      bytes: new TextEncoder().encode('corrected'),
+    })
+    expect(
+      (await exports.default.listWorkspaceFiles(room.workspaceId)).map((file) => file.fileId),
+    ).toEqual([again.fileId])
     await expect(
       Promise.resolve(
         stub.workspaceSaveWorkArtifact({
@@ -264,12 +277,19 @@ describe('workspace shared files', () => {
     })
     expect(
       (await exports.default.listWorkspaceFiles(room.workspaceId)).map((file) => file.fileId),
-    ).toEqual([saved.fileId])
+    ).toEqual([again.fileId])
     await runInDurableObject(stub, async (_instance, state) => {
       const local = await openLocalDb(state.storage)
       expect(
-        local.sql.exec<{ file_id: string }>('SELECT file_id FROM workspace_files').toArray(),
-      ).toEqual([{ file_id: saved.fileId }])
+        local.sql
+          .exec<{ file_id: string; state: string }>(
+            'SELECT file_id, state FROM workspace_files ORDER BY file_id',
+          )
+          .toArray(),
+      ).toEqual([
+        { file_id: saved.fileId, state: 'deleted' },
+        { file_id: again.fileId, state: 'ready' },
+      ])
     })
   }, 60_000)
 
