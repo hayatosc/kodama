@@ -5,6 +5,7 @@ import {
   sampleDocument,
   sampleSlides,
   sampleWorkbook,
+  zip,
 } from '../../testing/office.ts'
 import { previewOffice } from './preview.ts'
 import { createOfficeReader } from './read.ts'
@@ -38,6 +39,31 @@ it('separates the tables of a document from its text', async () => {
       },
     ],
   })
+})
+
+it('separates comments and tracked changes from the text of a document', async () => {
+  const run = (text: string, tag = 't') => `<w:r><w:${tag}>${text}</w:${tag}></w:r>`
+  const { sections } = (await preview(
+    zip({
+      'word/document.xml': `<w:document><w:body><w:p>${run('支払は')}<w:commentRangeStart w:id="0"/><w:del w:author="佐伯">${run('月末', 'delText')}</w:del><w:ins w:author="佐伯">${run('10日')}</w:ins><w:commentRangeEnd w:id="0"/></w:p></w:body></w:document>`,
+      'word/comments.xml': `<w:comments><w:comment w:id="0" w:author="三輪"><w:p w14:paraId="A">${run('早い: 確認')}</w:p></w:comment><w:comment w:id="1" w:author="本多"><w:p>${run('全体に')}</w:p><w:p>${run('よい')}</w:p></w:comment></w:comments>`,
+      'word/commentsExtended.xml':
+        '<w15:commentsEx><w15:commentEx w15:paraId="A" w15:done="1"/></w15:commentsEx>',
+    }),
+  )) ?? { sections: [] }
+  expect(sections).toEqual([
+    {
+      blocks: ['支払は10日'],
+      comments: [
+        { author: '三輪', on: '10日', text: '早い: 確認', resolved: true },
+        { author: '本多', text: '全体に よい', resolved: false },
+      ],
+      changes: [
+        { author: '佐伯', kind: 'deleted', text: '月末' },
+        { author: '佐伯', kind: 'inserted', text: '10日' },
+      ],
+    },
+  ])
 })
 
 it('lists the sheets of a workbook, stopping after the rows a preview shows', async () => {

@@ -25,7 +25,19 @@
     {#if empty}
       <p role="status">表示できる文字がありません</p>
     {/if}
-    {#each content.sections as { title, hidden, charts, rows, blocks = [], notes }, i (i)}
+    {#each
+      content.sections as {
+        title,
+        hidden,
+        charts,
+        rows,
+        blocks = [],
+        notes,
+        footnotes,
+        comments = [],
+        changes = [],
+      }, i (i)
+    }
       <section
         class={cn('flex flex-col gap-3', content.kind === 'slides' && 'rounded-xl border p-5')}
       >
@@ -66,6 +78,37 @@
           <p class="border-t pt-3 text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
             ノート：{notes}
           </p>
+        {/if}
+        {#if footnotes}
+          <p class="border-t pt-3 text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+            脚注：{footnotes}
+          </p>
+        {/if}
+        {#if comments.length > 0}
+          <h3 class="border-t pt-4 font-semibold">コメント（{comments.length}件）</h3>
+          <ul class="flex flex-col gap-3">
+            {#each comments as { author, on, text, resolved }, j (j)}
+              <li class="text-sm wrap-anywhere">
+                <p class="text-muted-foreground">
+                  {author}{on ? `：「${on}」について` : ''}{resolved ? '（解決済み）' : ''}
+                </p>
+                <p>{text}</p>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if changes.length > 0}
+          <h3 class="border-t pt-4 font-semibold">変更履歴（{changes.length}件）</h3>
+          <ul class="flex flex-col gap-2">
+            {#each changes as { author, kind, text }, j (j)}
+              <li class="text-sm wrap-anywhere">
+                <span class="text-muted-foreground">
+                  {author}が{kind === 'inserted' ? '追加' : '削除'}：
+                </span>
+                {#if kind === 'inserted'}<ins>{text}</ins>{:else}<del>{text}</del>{/if}
+              </li>
+            {/each}
+          </ul>
         {/if}
       </section>
     {/each}

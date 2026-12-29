@@ -29,6 +29,9 @@ export interface OfficePreviewSection {
   rows?: string[][]
   blocks?: (string | string[][])[]
   notes?: string
+  footnotes?: string
+  comments?: { author: string; on?: string; text: string; resolved: boolean }[]
+  changes?: { author: string; kind: 'inserted' | 'deleted'; text: string }[]
 }
 
 export interface OfficePreview {

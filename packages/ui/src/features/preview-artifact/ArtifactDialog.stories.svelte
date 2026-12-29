@@ -113,6 +113,46 @@
   }}
 />
 <Story
+  name="Reviewed document"
+  args={{
+    agentId,
+    file: { ...file, filename: '業務委託契約書.docx', mediaType: 'application/octet-stream' },
+    load: async () => new Uint8Array([1]),
+    previewOffice: async () => ({
+      kind: 'document',
+      complete: true,
+      sections: [
+        {
+          blocks: [
+            '業務委託契約書\n第2条（委託料）\n委託料は月額280,000円とし、翌々月10日までに支払う。',
+          ],
+          footnotes: '消費税は別途とする。',
+          comments: [
+            { author: '三輪', on: '翌々月10日', text: '支払日を確認しました', resolved: true },
+            {
+              author: 'Aleksandra Wiśniewska-Kowalczyk',
+              text: '全体に問題ありません。https://intranet.example.com/legal/contracts/2026/outsourcing-agreement-final-v12',
+              resolved: false,
+            },
+          ],
+          changes: [
+            { author: 'Kodama', kind: 'deleted', text: '翌月末日' },
+            { author: 'Kodama', kind: 'inserted', text: '翌々月10日' },
+          ],
+        },
+      ],
+    }),
+  }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
+    const dialog = within(await canvas.findByRole('dialog'))
+    const comments = await dialog.findByRole('heading', { name: 'コメント（2件）' })
+    await waitFor(() => expect(comments).toBeVisible())
+    await expect(dialog.getByText('翌月末日').tagName).toBe('DEL')
+  }}
+/>
+<Story
   name="Slides"
   args={{
     agentId,

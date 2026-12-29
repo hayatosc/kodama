@@ -13,17 +13,19 @@ import { createOfficeReader } from './read.ts'
 const read = createOfficeReader(env.CODE_LOADER, 'reader')
 const textOf = async (bytes: Uint8Array) => (await read(bytes, Number.MAX_SAFE_INTEGER)).text
 
-it('reads the paragraphs and tables of a document, leaving out deleted and duplicate text', async () => {
+it('reads the paragraphs and tables of a document, telling deleted text apart', async () => {
   const run = (text: string) => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`
   expect(
     await textOf(
       sampleDocument(
-        `${run('会場は川辺ホール。')}<w:p><w:r><w:t>A</w:t><w:tab/><w:t>B &lt;1&gt;</w:t></w:r><w:del><w:r><w:delText>gone</w:delText></w:r></w:del></w:p>` +
+        `${run('会場は川辺ホール。')}<w:p><w:r><w:t>A</w:t><w:tab/><w:t>B &lt;1&gt;</w:t></w:r><w:del w:author="佐伯"><w:r><w:delText>gone</w:delText></w:r></w:del></w:p>` +
           `<w:tbl><w:tr><w:tc>${run('項目')}</w:tc><w:tc>${run('金額')}</w:tc></w:tr><w:tr><w:tc>${run('会場費')}</w:tc><w:tc>${run('320,000円')}</w:tc></w:tr></w:tbl>` +
           `<mc:AlternateContent><mc:Choice>${run('Box')}</mc:Choice><mc:Fallback>${run('Box')}</mc:Fallback></mc:AlternateContent>`,
       ),
     ),
-  ).toBe('会場は川辺ホール。\nA\tB <1>\n項目\t金額\n会場費\t320,000円\nBox\n')
+  ).toBe(
+    '会場は川辺ホール。\nA\tB <1>\n項目\t金額\n会場費\t320,000円\nBox\n\n[Tracked changes]\n佐伯 deleted "gone"\n',
+  )
 })
 
 it('reads sheets by name with dates, gaps, and formulas, but without furigana', async () => {

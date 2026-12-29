@@ -160,14 +160,61 @@ function* paragraphs(xml) {
 
 function* documentText(files) {
   yield* paragraphs(files.read('word/document.xml'))
-  for (const [part, title] of [
-    ['word/footnotes.xml', 'Footnotes'],
-    ['word/comments.xml', 'Comments'],
-  ]) {
-    const notes = [...paragraphs(files.read(part))].filter((note) => note.trim())
-    if (notes.length > 0) yield `\n[${title}]\n${notes.join('')}`
-  }
+  const notes = [...paragraphs(files.read('word/footnotes.xml'))].filter((note) => note.trim())
+  if (notes.length > 0) yield `\n[Footnotes]\n${notes.join('')}`
+  yield* reviewText(files)
   yield* drawnData(files, 'word/document.xml')
+}
+
+const CHANGED = { ins: 'inserted', moveTo: 'inserted', del: 'deleted', moveFrom: 'deleted' }
+
+/** Who commented on which text, and who inserted or deleted what. */
+function* reviewText(files) {
+  const quotes = new Map()
+  const open = new Set()
+  const changes = []
+  let change
+  let reading = false
+  for (const token of tokens(files.read('word/document.xml'))) {
+    const { name, text } = token
+    if (text !== undefined) {
+      if (!reading) continue
+      if (change) change.text += text
+      if (reading === 't') for (const id of open) quotes.set(id, quotes.get(id) + text)
+    } else if (name === 't' || name === 'delText') reading = token.open && !token.close && name
+    else if (name === 'commentRangeStart') {
+      open.add(attribute(token.attributes, 'w:id'))
+      quotes.set(attribute(token.attributes, 'w:id'), '')
+    } else if (name === 'commentRangeEnd') open.delete(attribute(token.attributes, 'w:id'))
+    else if (Object.hasOwn(CHANGED, name)) {
+      if (token.open && !token.close) {
+        change = { name, author: attribute(token.attributes, 'w:author') ?? 'Someone', text: '' }
+        changes.push(change)
+      } else if (token.close && !token.open) change = undefined
+    }
+  }
+  const done = new Set(
+    elements(files.read('word/commentsExtended.xml'), 'commentEx')
+      .filter((one) => ['1', 'true'].includes(attribute(one, 'w15:done')))
+      .map((one) => attribute(one, 'w15:paraId')),
+  )
+  const comments = files
+    .read('word/comments.xml')
+    .split(/(?=<w:comment\s)/)
+    .slice(1)
+  if (comments.length > 0) yield '\n[Comments]\n'
+  for (const xml of comments) {
+    const [start] = elements(xml, 'comment')
+    const quote = quotes.get(attribute(start, 'w:id'))
+    const resolved = elements(xml, 'p').some((one) => done.has(attribute(one, 'w14:paraId')))
+    const lines = Array.from(paragraphs(xml), (line) => line.trim())
+      .filter(Boolean)
+      .join(' ')
+    yield `${attribute(start, 'w:author') ?? ''}${quote ? ` on "${quote}"` : ''}${resolved ? ' (resolved)' : ''}: ${lines}\n`
+  }
+  const made = changes.filter((one) => one.text.trim())
+  if (made.length > 0) yield '\n[Tracked changes]\n'
+  for (const one of made) yield `${one.author} ${CHANGED[one.name]} "${one.text}"\n`
 }
 
 /** Charts and diagrams are kept in parts of their own; the text they are placed in only names them. */

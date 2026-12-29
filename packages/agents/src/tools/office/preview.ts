@@ -25,7 +25,7 @@ export async function previewOffice(
 type Cut = (rows: string[][]) => string[][]
 
 function sectionsOf(kind: OfficePreview['kind'], text: string, cut: Cut): OfficePreviewSection[] {
-  if (kind === 'document') return [{ blocks: blocksOf(text, cut) }]
+  if (kind === 'document') return [documentSection(text, cut)]
   if (kind === 'workbook')
     return split(
       text,
@@ -50,6 +50,30 @@ function sectionsOf(kind: OfficePreview['kind'], text: string, cut: Cut): Office
       }
     },
   )
+}
+
+function documentSection(text: string, cut: Cut): OfficePreviewSection {
+  const [body = '', ...rest] = text.split(/\n(?=\[(?:Footnotes|Comments|Tracked changes)\]\n)/)
+  const section: OfficePreviewSection = { blocks: blocksOf(body, cut) }
+  for (const part of rest) {
+    const [title, ...lines] = part.trimEnd().split('\n')
+    if (title === '[Footnotes]') section.footnotes = lines.join('\n')
+    else if (title === '[Comments]')
+      section.comments = lines.flatMap((line) => {
+        const found = /^(.*?)(?: on "(.*?)")?( \(resolved\))?: (.*)$/.exec(line)
+        if (!found) return []
+        const [, author = '', on, resolved, comment = ''] = found
+        return [{ author, ...(on && { on }), text: comment, resolved: Boolean(resolved) }]
+      })
+    else
+      section.changes = lines.flatMap((line) => {
+        const found = /^(.*?) (inserted|deleted) "(.*)"$/.exec(line)
+        if (!found) return []
+        const [, author = '', kind, changed = ''] = found
+        return [{ author, kind: kind === 'inserted' ? 'inserted' : 'deleted', text: changed }]
+      })
+  }
+  return section
 }
 
 /** Rows are drawn as wide as the widest one, so the shared budget counts cells drawn, not cells filled. */
