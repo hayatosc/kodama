@@ -1,3 +1,4 @@
+import { workspaceObjectName } from './lib/workspace-object-name.ts'
 import * as v from 'valibot'
 import { safeFailure } from './lib/errors.ts'
 import {
@@ -61,6 +62,23 @@ import type {
   WorkspaceMemoryMutationResult,
   WorkspaceMemorySourceOpen,
   WorkspaceMemorySourceOpenResult,
+  WorkStartRequest,
+  WorkScheduleCreateRequest,
+  WorkScheduleControlRequest,
+  WorkScheduleView,
+  WorkspaceWorkSummary,
+  WorkspaceFileListQuery,
+  WorkspaceFileUploadRequest,
+  WorkspaceFileDeleteRequest,
+  WorkspaceDmImportRequest,
+  WorkspaceFileView,
+  WorkspaceFileDownload,
+  WorkProgressView,
+  WorkView,
+  WorkAnswerRequest,
+  WorkApprovalDecisionRequest,
+  WorkControlRequest,
+  WorkFollowUpRequest,
   MemoryQuery,
   ReviseMemoryRequest,
   ScheduledTaskPage,
@@ -155,6 +173,7 @@ import {
   workspaceStatus,
 } from './control-plane/workflows/workspace-discovery.service.ts'
 import * as handoffFlows from './control-plane/workflows/handoff.service.ts'
+import * as workFlows from './control-plane/workflows/work.service.ts'
 import * as lifecycle from './control-plane/workflows/lifecycle.service.ts'
 import { purgeAgents } from './control-plane/workflows/purge.service.ts'
 import {
@@ -174,6 +193,10 @@ import {
   SetWorkspaceMemberParticipationSchema,
   WorkspaceListFilterSchema,
   WorkspaceDiscoveryQuerySchema,
+  WorkspaceFileListQuerySchema,
+  WorkspaceFileUploadSchema,
+  WorkspaceFileDeleteSchema,
+  WorkspaceDmImportSchema,
   WorkspaceMarkReadSchema,
   WorkspaceRetrySchema,
   WorkspaceSendSchema,
@@ -198,6 +221,13 @@ import {
   WorkspaceMemoryMutationSchema,
   WorkspaceMemorySourceOpenSchema,
   HandoffKeySchema,
+  WorkStartSchema,
+  WorkScheduleCreateSchema,
+  WorkScheduleControlSchema,
+  WorkAnswerSchema,
+  WorkApprovalDecisionSchema,
+  WorkControlSchema,
+  WorkFollowUpSchema,
   HandoffUpdateRequestSchema,
   HandoffConfirmRequestSchema,
   HandoffDismissRequestSchema,
@@ -632,6 +662,62 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     return workspaceFlows.getWorkspace(this.#call(), parseWorkspaceId(workspaceId))
   }
 
+  async listWorkspaceFiles(
+    workspaceId: string,
+    query: WorkspaceFileListQuery = {},
+  ): Promise<WorkspaceFileView[]> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceFiles(parseInput(WorkspaceFileListQuerySchema, query))
+  }
+
+  async listWorkspaceWorkFiles(workspaceId: string, workId: string): Promise<WorkspaceFileView[]> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceWorkFiles(parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId))
+  }
+
+  async uploadWorkspaceFile(
+    workspaceId: string,
+    request: WorkspaceFileUploadRequest,
+  ): Promise<WorkspaceFileView> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceUploadFile(parseInput(WorkspaceFileUploadSchema, request))
+  }
+
+  async workspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileView> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceFile(parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), fileId))
+  }
+
+  async downloadWorkspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileDownload> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceDownloadFile(
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), fileId),
+    )
+  }
+
+  async deleteWorkspaceFile(
+    workspaceId: string,
+    request: WorkspaceFileDeleteRequest,
+  ): Promise<void> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceDeleteFile(parseInput(WorkspaceFileDeleteSchema, request))
+  }
+
+  async importWorkspaceDmArtifact(
+    workspaceId: string,
+    request: WorkspaceDmImportRequest,
+  ): Promise<WorkspaceFileView> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceImportDmArtifact(parseInput(WorkspaceDmImportSchema, request))
+  }
+
   async discoverWorkspaces(query: WorkspaceDiscoveryQuery = {}): Promise<WorkspaceDiscoveryPage> {
     return discoverWorkspaces(
       this.env,
@@ -650,6 +736,155 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async handoffDestination(workspaceId: string): Promise<HandoffDestination | null> {
     return handoffFlows.handoffDestination(this.#call().db, parseWorkspaceId(workspaceId))
+  }
+
+  async startWork(request: WorkStartRequest): Promise<WorkView> {
+    return workFlows.startWork(this.#call(), parseInput(WorkStartSchema, request))
+  }
+
+  async readWork(workspaceId: string, workId: string): Promise<WorkView> {
+    return workFlows.readWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+    )
+  }
+
+  async createWorkSchedule(request: WorkScheduleCreateRequest): Promise<WorkScheduleView> {
+    const input = parseInput(WorkScheduleCreateSchema, request)
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(input.workspaceId),
+    ).workspaceCreateWorkSchedule(input)
+  }
+
+  async listWorkSchedules(workspaceId: string): Promise<WorkScheduleView[]> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceWorkSchedules()
+  }
+
+  async controlWorkSchedule(
+    workspaceId: string,
+    scheduleId: string,
+    request: WorkScheduleControlRequest,
+  ): Promise<WorkScheduleView> {
+    return this.env.AGENTS.getByName(
+      workspaceObjectName(parseWorkspaceId(workspaceId)),
+    ).workspaceControlWorkSchedule(
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), scheduleId),
+      parseInput(WorkScheduleControlSchema, request),
+    )
+  }
+
+  async listWorks(workspaceId: string): Promise<WorkspaceWorkSummary[]> {
+    return workFlows.listWorks(this.#call(), parseWorkspaceId(workspaceId))
+  }
+
+  async workProgress(workspaceId: string, workId: string): Promise<WorkProgressView> {
+    return workFlows.workProgress(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+    )
+  }
+
+  async followUpWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkFollowUpRequest,
+  ): Promise<WorkView> {
+    return workFlows.followUpWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkFollowUpSchema, request),
+    )
+  }
+
+  async pauseWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkControlRequest,
+  ): Promise<WorkView> {
+    return workFlows.pauseWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkControlSchema, request),
+    )
+  }
+
+  async resumeWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkControlRequest,
+  ): Promise<WorkView> {
+    return workFlows.resumeWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkControlSchema, request),
+    )
+  }
+
+  async stopWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkControlRequest,
+  ): Promise<WorkView> {
+    return workFlows.stopWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkControlSchema, request),
+    )
+  }
+
+  async retryWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkControlRequest,
+  ): Promise<WorkView> {
+    return workFlows.retryWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkControlSchema, request),
+    )
+  }
+
+  async workDeferredCalls(workspaceId: string, workId: string) {
+    return workFlows.workDeferredCalls(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+    )
+  }
+
+  async resolveWorkApproval(
+    workspaceId: string,
+    workId: string,
+    request: WorkApprovalDecisionRequest,
+  ): Promise<ResolveDeferredCallResponse> {
+    return workFlows.resolveWorkApproval(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkApprovalDecisionSchema, request),
+    )
+  }
+
+  async answerWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkAnswerRequest,
+  ): Promise<ResolveDeferredCallResponse> {
+    return workFlows.answerWork(
+      this.#call(),
+      parseWorkspaceId(workspaceId),
+      parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), workId),
+      parseInput(WorkAnswerSchema, request),
+    )
   }
 
   async getHandoff(handoffKey: string): Promise<HandoffView> {

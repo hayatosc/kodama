@@ -170,6 +170,7 @@ const workspaceEvents: WorkspaceStreamEvent[] = [
     readPosition: 0,
   },
   { type: 'summary', workspaceId: 'ws-1', workspace: workspaceSummary },
+  { type: 'work', workspaceId: 'ws-1', workId: 'work-1', revision: 2 },
   {
     type: 'message',
     workspaceId: 'ws-1',

@@ -20,6 +20,7 @@ declare global {
     interface PageState {
       /** Set on the history entry that opened settings, so closing them goes back to the entry before. */
       settingsOpened?: boolean
+      workspaceFileOpened?: boolean
     }
   }
 }

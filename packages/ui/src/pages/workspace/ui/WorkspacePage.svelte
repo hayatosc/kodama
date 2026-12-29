@@ -1149,7 +1149,15 @@
     )}
   >
     {#if !phone.current || workspacePane === 'list'}
-      <div class={phone.current ? 'w-full' : 'flex shrink-0'}>
+      <div
+        class={
+          phone.current
+            ? 'w-full'
+            : page.url.searchParams.get('file') && !workspaceNotFound
+              ? 'hidden'
+              : 'flex shrink-0'
+        }
+      >
         {@render workspaceSidebar()}
       </div>
     {/if}

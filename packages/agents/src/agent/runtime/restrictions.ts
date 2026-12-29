@@ -99,6 +99,7 @@ export function toolGuardExtension(
   refusal: Refusal,
   settings: ReadToolSettings,
   kind: 'working' | 'dedicated',
+  onBlocked?: (toolName: string, reason: string) => void | Promise<void>,
 ): Extension {
   return defineExtension({
     name: 'kodama-restrictions',
@@ -106,6 +107,7 @@ export function toolGuardExtension(
       hook(ToolTask, {
         beforeTool: async (call) => {
           const reason = refusal() ?? toolRefusal(await settings(), call.name, kind)
+          if (reason) await onBlocked?.(call.name, reason)
           return reason ? { block: reason } : undefined
         },
       }),

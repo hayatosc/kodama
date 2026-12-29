@@ -8,6 +8,8 @@ import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
 import { claimChatBatch, pendingChatSteps, recentChatSteps } from '../local-db/chat.repository.ts'
 import { alarmAt, setAlarm } from './alarms.ts'
 import { archiveChatBatch, chatRecorder } from './chat-archive.ts'
+import { uuidv7 } from '../../lib/uuid.ts'
+import { workObjectName } from '../../lib/work-object-name.ts'
 
 useMockModel()
 
@@ -343,4 +345,45 @@ it('does not recreate a deleted agent’s archive on a late alarm', async () => 
   })
   expect((await readArchive(id)).keys).toEqual([])
   expect(await messages(id)).toEqual([])
+})
+
+it('keeps duplicate chat seqs separate across DM and two work objects under the agent purge prefix', async () => {
+  const id = await newAgentId()
+  const workA = uuidv7()
+  const workB = uuidv7()
+  for (const [stub, namespace, workId] of [
+    [env.AGENTS.getByName(id), id, undefined],
+    [env.AGENTS.getByName(workObjectName(id, workA)), `${id}/work/${workA}`, workA],
+    [env.AGENTS.getByName(workObjectName(id, workB)), `${id}/work/${workB}`, workB],
+  ] as const) {
+    await runInDurableObject(stub, async (_, { storage }) => {
+      chatRecorder(storage, env)(
+        [],
+        { message: 'chat.mcp', taskId: 1 },
+        { role: 'mcp', name: 'read', arguments: {}, result: 'same seq' },
+      )
+      await archiveChatBatch(storage, env.ARCHIVE, id, namespace, workId)
+    })
+  }
+  const { objects } = await env.ARCHIVE.list({ prefix: `archive/${id}/` })
+  const keys = objects.map((object) => object.key)
+  expect(keys.some((key) => key.startsWith(`archive/${id}/messages/v1/`))).toBe(true)
+  expect(keys.some((key) => key.startsWith(`archive/${id}/work/${workA}/messages/v1/`))).toBe(true)
+  expect(keys.some((key) => key.startsWith(`archive/${id}/work/${workB}/messages/v1/`))).toBe(true)
+  for (const [namespace, expectedWork] of [
+    [`archive/${id}/messages/v1/`, undefined],
+    [`archive/${id}/work/${workA}/messages/v1/`, workA],
+    [`archive/${id}/work/${workB}/messages/v1/`, workB],
+  ] as const) {
+    const key = keys.find((item) => item.startsWith(namespace))
+    if (key === undefined) throw new Error('Missing archive key')
+    const object = await env.ARCHIVE.get(key)
+    if (object === null) throw new Error('Missing archive object')
+    const text = await new Response(object.body.pipeThrough(new DecompressionStream('gzip'))).text()
+    const row = JSON.parse(text.trimEnd().split('\n')[0] ?? '{}')
+    expect(row.agentId).toBe(id)
+    expect(row.seq).toBe(1)
+    if (expectedWork === undefined) expect(row.workId).toBeUndefined()
+    else expect(row.workId).toBe(expectedWork)
+  }
 })

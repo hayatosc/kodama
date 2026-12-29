@@ -307,6 +307,7 @@ const WorkspaceTurn = v.looseObject({
   declined: v.optional(v.boolean()),
   createdAt: v.number(),
 })
+
 const WorkspaceStreamEventSchema = v.variant('type', [
   v.looseObject({ type: v.literal('list'), workspaces: v.array(WorkspaceSummary) }),
   v.looseObject({
@@ -324,6 +325,12 @@ const WorkspaceStreamEventSchema = v.variant('type', [
     workspace: v.looseObject({ ...WorkspaceSummaryFields, instructions: v.optional(v.string()) }),
   }),
   v.looseObject({ type: v.literal('message'), workspaceId: v.string(), message: WorkspaceMessage }),
+  v.looseObject({
+    type: v.literal('files'),
+    workspaceId: v.string(),
+    revision: v.number(),
+    sourceWorkIds: v.optional(v.array(v.string())),
+  }),
   v.looseObject({ type: v.literal('turn'), workspaceId: v.string(), turn: WorkspaceTurn }),
   v.looseObject({
     type: v.literal('turn_delta'),
@@ -344,6 +351,17 @@ const WorkspaceStreamEventSchema = v.variant('type', [
     active: v.boolean(),
   }),
   v.looseObject({ type: v.literal('read'), workspaceId: v.string(), readPosition: v.number() }),
+  v.looseObject({
+    type: v.literal('work'),
+    workspaceId: v.string(),
+    workId: v.string(),
+    revision: v.number(),
+  }),
+  v.looseObject({
+    type: v.literal('schedule'),
+    workspaceId: v.string(),
+    scheduleId: v.string(),
+  }),
 ])
 
 export function isWorkspaceStreamEvent(value: unknown): value is WorkspaceStreamEvent {

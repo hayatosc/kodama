@@ -3,12 +3,13 @@ import { on } from 'svelte/events'
 import type { Attachment } from 'svelte/attachments'
 
 const INPUT_SCROLL_MS = 1000
+const NEAR_LATEST_PX = 64
 
 export function createFollowLatest() {
   let atLatest = $state(true)
   let scroller: HTMLElement | undefined
   let resumeCurrent: (() => void) | undefined
-  let settleCurrent: (() => void) | undefined
+  let settleCurrent: ((slack: number) => void) | undefined
 
   const follow: Attachment<HTMLElement> = (content) => {
     const viewport = content.parentElement
@@ -32,8 +33,8 @@ export function createFollowLatest() {
       followedTop = viewport.scrollTop
       followedHeight = viewport.scrollHeight
     }
-    const settle = () => {
-      publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
+    const settle = (slack = 1) => {
+      publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= slack)
       updatePosition()
     }
     const onscroll = () => {
@@ -79,7 +80,7 @@ export function createFollowLatest() {
       return scroller
     },
     resume: () => resumeCurrent?.(),
-    settle: () => settleCurrent?.(),
+    settle: () => settleCurrent?.(NEAR_LATEST_PX),
     async keepPosition(prepend: () => Promise<unknown>): Promise<void> {
       const viewport = scroller
       const fromEnd = viewport ? viewport.scrollHeight - viewport.scrollTop : 0

@@ -75,6 +75,22 @@ import type {
   WorkspaceView,
   WorkspaceDiscoveryPage,
   WorkspaceDiscoveryQuery,
+  WorkspaceWorkSummary,
+  WorkspaceFileView,
+  WorkspaceFileUploadRequest,
+  WorkspaceFileDeleteRequest,
+  WorkspaceDmImportRequest,
+  WorkspaceFileDownload,
+  WorkProgressView,
+  WorkView,
+  WorkStartRequest,
+  WorkScheduleCreateRequest,
+  WorkScheduleControlRequest,
+  WorkScheduleView,
+  WorkFollowUpRequest,
+  WorkControlRequest,
+  WorkApprovalDecisionRequest,
+  WorkAnswerRequest,
   HandoffDestination,
   HandoffView,
   HandoffUpdateRequest,
@@ -197,6 +213,51 @@ export interface AgentServiceRpc {
   resolveDeferredCall(
     agentId: string,
     request: ResolveDeferredCallRequest,
+  ): Promise<ResolveDeferredCallResponse>
+  listWorkspaceFiles(
+    workspaceId: string,
+    query?: { before?: string; limit?: number },
+  ): Promise<WorkspaceFileView[]>
+  listWorkspaceWorkFiles(workspaceId: string, workId: string): Promise<WorkspaceFileView[]>
+  uploadWorkspaceFile(
+    workspaceId: string,
+    request: WorkspaceFileUploadRequest,
+  ): Promise<WorkspaceFileView>
+  workspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileView>
+  downloadWorkspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileDownload>
+  deleteWorkspaceFile(workspaceId: string, request: WorkspaceFileDeleteRequest): Promise<void>
+  importWorkspaceDmArtifact(
+    workspaceId: string,
+    request: WorkspaceDmImportRequest,
+  ): Promise<WorkspaceFileView>
+  listArtifacts(
+    agentId: string,
+    page?: { cursor?: string; limit?: number },
+  ): Promise<ArtifactMetadata[]>
+  listWorks(workspaceId: string): Promise<WorkspaceWorkSummary[]>
+  workProgress(workspaceId: string, workId: string): Promise<WorkProgressView>
+  startWork(request: WorkStartRequest): Promise<WorkView>
+  createWorkSchedule(request: WorkScheduleCreateRequest): Promise<WorkScheduleView>
+  listWorkSchedules(workspaceId: string): Promise<WorkScheduleView[]>
+  controlWorkSchedule(
+    workspaceId: string,
+    scheduleId: string,
+    request: WorkScheduleControlRequest,
+  ): Promise<WorkScheduleView>
+  followUpWork(workspaceId: string, workId: string, request: WorkFollowUpRequest): Promise<WorkView>
+  pauseWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  resumeWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  stopWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  retryWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  resolveWorkApproval(
+    workspaceId: string,
+    workId: string,
+    request: WorkApprovalDecisionRequest,
+  ): Promise<ResolveDeferredCallResponse>
+  answerWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkAnswerRequest,
   ): Promise<ResolveDeferredCallResponse>
 
   seed(): Promise<SeedResult>

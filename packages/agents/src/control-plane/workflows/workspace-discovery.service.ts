@@ -15,6 +15,7 @@ import type {
   WorkspaceOverviewTopic,
   WorkspaceStatusView,
   WorkspaceStatus,
+  WorkspaceWorkSummary,
 } from '../../protocol.ts'
 import { findWorkspaceById } from '../workspace.repository.ts'
 import {
@@ -24,6 +25,7 @@ import {
 } from '../workspace.repository.ts'
 import { listRegistryAgentsByIds } from '../registry.repository.ts'
 import type { ManagementDb } from '../db.ts'
+import { workspaceWorkSummaries } from './work-progress.ts'
 import { LARGE_TOOL_OUTPUT_BYTES } from '../../lib/tool-output.ts'
 
 export interface WorkspaceDiscoveryEnv {
@@ -307,6 +309,30 @@ function workspaceMemberFallback(
   })
 }
 
+async function safeWorks(
+  stub: {
+    workspaceWorks(): Promise<
+      {
+        workId: string
+        workspaceId: string
+        assigneeAgentId: string
+        title: string
+        status: string
+        revision: number
+        updatedAt: number
+      }[]
+    >
+  },
+  db: ManagementDb,
+  workspaceId: string,
+): Promise<WorkspaceWorkSummary[] | undefined> {
+  try {
+    return await workspaceWorkSummaries(db, await stub.workspaceWorks(), workspaceId, 100)
+  } catch {
+    return undefined
+  }
+}
+
 export async function workspaceOverview(
   env: WorkspaceDiscoveryEnv,
   db: ManagementDb,
@@ -353,6 +379,7 @@ export async function workspaceOverview(
     decisions = []
     decisionsOk = false
   }
+  const works = await safeWorks(stub, db, workspaceId)
   return {
     available: true,
     workspaceId: view.workspaceId,
@@ -367,7 +394,8 @@ export async function workspaceOverview(
     link: workspaceLink(view.workspaceId),
     recentTopics: topics,
     decisions,
-    freshness: historyOk && decisionsOk ? rowFreshness(row, state) : 'stale',
+    works: works ?? [],
+    freshness: historyOk && decisionsOk && works !== undefined ? rowFreshness(row, state) : 'stale',
   }
 }
 
@@ -383,6 +411,7 @@ export async function workspaceStatus(
     const state = await stub.workspaceDiscoveryState()
     if (rowFreshness(row, state) === 'stale')
       await projectWorkspaceDirectory(db, state).catch(() => undefined)
+    const works = await safeWorks(stub, db, workspaceId)
     return {
       available: true,
       workspaceId,
@@ -394,7 +423,8 @@ export async function workspaceStatus(
       createdAt: state.createdAt,
       updatedAt: state.updatedAt,
       link: workspaceLink(workspaceId),
-      freshness: rowFreshness(row, state),
+      works: works ?? [],
+      freshness: works === undefined ? 'stale' : rowFreshness(row, state),
     }
   } catch {
     return {

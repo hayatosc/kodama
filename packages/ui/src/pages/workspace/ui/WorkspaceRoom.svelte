@@ -1,9 +1,13 @@
 <script lang="ts">
+  import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import ArrowDown from '@lucide/svelte/icons/arrow-down'
   import AtSign from '@lucide/svelte/icons/at-sign'
   import Check from '@lucide/svelte/icons/check'
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
+  import ClipboardList from '@lucide/svelte/icons/clipboard-list'
+  import ClipboardPlus from '@lucide/svelte/icons/clipboard-plus'
   import Forward from '@lucide/svelte/icons/forward'
   import Info from '@lucide/svelte/icons/info'
   import Reply from '@lucide/svelte/icons/reply'
@@ -15,7 +19,7 @@
   import { isHttpError } from '@sveltejs/kit'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
-  import { MediaQuery, SvelteMap } from 'svelte/reactivity'
+  import { MediaQuery, SvelteMap, SvelteURLSearchParams } from 'svelte/reactivity'
   import * as v from 'valibot'
   import { AgentAvatar, agentIdentity } from '#entities/agent/index.js'
   import { loadStreamdown, Message, UserText } from '#entities/message/index.js'
@@ -28,6 +32,7 @@
   import { announce } from '#shared/lib/announce.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { createFollowLatest } from '#shared/lib/follow-latest.svelte.js'
+  import { held } from '#shared/lib/held.svelte.js'
   import { formatToolActivity } from '#shared/lib/mcp.js'
   import { preview } from '#shared/lib/preview.js'
   import { isSendKey } from '#shared/lib/send-key.js'
@@ -39,6 +44,7 @@
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import * as Popover from '#shared/ui/popover/index.js'
+  import * as Tabs from '#shared/ui/tabs/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -50,6 +56,9 @@
     setWorkspaceMemberParticipation,
     stopWorkspace,
     updateWorkspace,
+    workspaceFiles,
+    workspaceFile,
+    workspaceWorks,
   } from '../api/workspace.remote.js'
   import { requestBehind } from '../model/direct-request.js'
   import {
@@ -60,11 +69,23 @@
     type PendingSend,
   } from '../model/member-selection.js'
   import { replyAnnouncement } from '../model/transcript.js'
+  import { fileRequestSource } from '../model/work-request.js'
+  import FilePanel from './FilePanel.svelte'
+  import WorkDecision from './WorkDecision.svelte'
+  import WorkFileLinks from './WorkFileLinks.svelte'
+  import WorkPanel from './WorkPanel.svelte'
+  import WorkspaceFilePreview from './WorkspaceFilePreview.svelte'
   import WorkspaceMembers from './WorkspaceMembers.svelte'
   import WorkspaceMemories from './WorkspaceMemories.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
-  import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
+  import type {
+    AgentSummary,
+    WorkspaceMemberView,
+    WorkspaceFileView,
+    WorkspaceWorkSummary,
+  } from '@kodama/agents/protocol'
+  import type { Snippet } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
 
   const WORKSPACE_MENTION_LIMIT = 10 satisfies typeof WorkspaceMentionLimit
@@ -90,6 +111,178 @@
   const phone = new MediaQuery('(width < 64rem)', false)
   const touch = new MediaQuery('(pointer: coarse)', false)
   const id = $props.id()
+  const desktop = new MediaQuery('(width >= 80rem)', false)
+  const workRequests = new SvelteMap<string, string>()
+  const worksQuery = $derived(workspaceWorks({ workspaceId }))
+  let filesBefore = $state<string | undefined>()
+  let olderFiles = $state<WorkspaceFileView[]>([])
+  const filesQuery = $derived(
+    workspaceFiles(
+      filesBefore === undefined ? { workspaceId } : { workspaceId, before: filesBefore },
+    ),
+  )
+  const workDetailOpen = $derived((page.url.searchParams.get('work') ?? '') !== '')
+  const openFileId = $derived(page.url.searchParams.get('file') || undefined)
+  const fileDetailOpen = $derived(openFileId !== undefined)
+  const narrowViewer = new MediaQuery('(width < 56rem)', false)
+  let expandedFile = $state(false)
+  const fileOnly = $derived(fileDetailOpen && (narrowViewer.current || expandedFile))
+  const retainedFile = held<string | undefined>(() => openFileId, undefined)
+  let fileOrigin: HTMLElement | undefined
+  const works = $derived(worksQuery.current ?? [])
+  const filesPage = $derived(filesQuery.current ?? [])
+  const files = $derived(
+    filesBefore === undefined
+      ? filesPage
+      : [
+          ...olderFiles,
+          ...filesPage.filter((file) => !olderFiles.some((old) => old.fileId === file.fileId)),
+        ],
+  )
+  let startRequest = $state<string | undefined>()
+  let startFiles = $state<string[]>([])
+  const selectedFileId = $derived(retainedFile.current)
+  const selectedFileQuery = $derived(
+    selectedFileId === undefined
+      ? undefined
+      : workspaceFile({ workspaceId, fileId: selectedFileId }),
+  )
+  const selectedFile = $derived(
+    selectedFileQuery?.error === undefined ? selectedFileQuery?.current : undefined,
+  )
+  let panel = $state('members')
+  const waiting = $derived(
+    works.filter((work) => work.status === 'waiting_input' || work.status === 'waiting_approval'),
+  )
+  function changePanel(next: string): void {
+    panel = next
+    if (!fileDetailOpen && workDetailOpen && next !== 'work') {
+      void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), { reset: false })
+    }
+  }
+  watch(
+    () => ({ epoch: room.workEpoch, workspaceId: room.workspace?.workspaceId }),
+    (next) => {
+      if (next.workspaceId !== workspaceId) return
+      void worksQuery.refresh().catch(() => undefined)
+    },
+  )
+  watch(
+    () => ({ epoch: room.filesEpoch, workspaceId: room.workspace?.workspaceId }),
+    (next) => {
+      if (next.workspaceId !== workspaceId) return
+      queueMicrotask(() => {
+        filesBefore = undefined
+        olderFiles = []
+      })
+      void filesQuery.refresh().catch(() => undefined)
+      void selectedFileQuery?.refresh().catch(() => undefined)
+    },
+  )
+  watch(
+    () => ({ workId: page.url.searchParams.get('work'), wide: desktop.current }),
+    ({ workId, wide }) => {
+      if (workId !== null && workId !== '') {
+        queueMicrotask(() => {
+          panel = 'work'
+          detailsOpen = !wide
+        })
+      }
+    },
+  )
+  watch(
+    () => openFileId,
+    (id) => {
+      if (id === undefined && fileOrigin) {
+        const origin = fileOrigin
+        fileOrigin = undefined
+        void tick().then(() => {
+          if (!disposed && !fileDetailOpen)
+            (origin.isConnected ? origin : composerBox)?.focus({ preventScroll: true })
+        })
+      }
+    },
+  )
+  function openFileFrom(file: WorkspaceFileView): void {
+    if (!fileDetailOpen && document.activeElement instanceof HTMLElement)
+      fileOrigin = document.activeElement
+    expandedFile = false
+    detailsOpen = false
+    const params = new SvelteURLSearchParams(page.url.search)
+    params.set('file', file.fileId)
+    void goto(
+      resolve(`/(workspace)/workspaces/[workspaceId]?${params.toString()}`, { workspaceId }),
+      {
+        reset: false,
+        replace: fileDetailOpen,
+        state: fileDetailOpen ? page.state : { workspaceFileOpened: true },
+      },
+    )
+  }
+  function closeFile(): void {
+    if (page.state.workspaceFileOpened) {
+      history.back()
+      return
+    }
+    const params = new SvelteURLSearchParams(page.url.search)
+    params.delete('file')
+    void goto(
+      params.size === 0
+        ? resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId })
+        : resolve(`/(workspace)/workspaces/[workspaceId]?${params.toString()}`, { workspaceId }),
+      { reset: false, replace: true },
+    )
+  }
+  function setDetailsOpen(next: boolean): void {
+    const wasOpen = detailsOpen
+    detailsOpen = next
+    if (!next && wasOpen && !desktop.current && workDetailOpen && !fileDetailOpen) {
+      void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), {
+        reset: false,
+      })
+    }
+  }
+  function workStatusLabel(status: WorkspaceWorkSummary['status']): string {
+    const labels: Record<WorkspaceWorkSummary['status'], string> = {
+      queued: '待機中',
+      running: '進行中',
+      waiting_input: '質問あり',
+      waiting_approval: '承認待ち',
+      paused: '一時停止',
+      completed: '完了',
+      failed: '失敗',
+      cancelled: '中止',
+    }
+    return labels[status]
+  }
+  function openWorkDetail(workId: string): void {
+    if (!desktop.current) detailsOpen = true
+    void goto(
+      resolve(`/(workspace)/workspaces/[workspaceId]?work=${encodeURIComponent(workId)}`, {
+        workspaceId,
+      }),
+      { reset: false },
+    )
+  }
+  function requestWorkFrom(messageId: string): void {
+    startFiles = []
+    changePanel('work')
+    startRequest = messageId
+    if (!desktop.current) detailsOpen = true
+  }
+  function loadMoreFiles(): void {
+    const last = filesPage.at(-1)
+    if (last === undefined) return
+    olderFiles = [
+      ...olderFiles,
+      ...filesPage.filter((file) => !olderFiles.some((old) => old.fileId === file.fileId)),
+    ]
+    filesBefore = last.fileId
+  }
+  function requestWorkForFile(file: WorkspaceFileView): void {
+    startFiles = [file.fileId]
+    startRequest = fileRequestSource(file, room.messages)
+  }
   const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
   let linkShown = $derived(workspaceId !== undefined && targetMessageId === undefined)
   let markedMessageId = $derived(targetMessageId)
@@ -202,13 +395,14 @@
       if (needed) void loadFormatting()
     },
   )
-  let pageVisible = $state(
+  let documentVisible = $state(
     typeof document !== 'undefined' && document.visibilityState === 'visible',
   )
+  const pageVisible = $derived(documentVisible && !fileOnly)
 
   useMount(() => {
     const update = () => {
-      pageVisible = document.visibilityState === 'visible'
+      documentVisible = document.visibilityState === 'visible'
     }
     const stop = on(document, 'visibilitychange', update)
     return () => {
@@ -854,9 +1048,14 @@
   </Button>
 {/snippet}
 
-<div class="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-  <header class="flex shrink-0 items-center gap-2 border-b px-4 py-2 sm:px-6">
-    {#if onback && phone.current}
+<div class={cn('flex min-h-0 min-w-0 flex-col bg-background', fileOnly ? 'w-0' : 'flex-1')}>
+  <header
+    class={cn(
+      'shrink-0 items-center gap-2 border-b px-4 py-2 sm:px-6',
+      fileOnly ? 'hidden' : 'flex',
+    )}
+  >
+    {#if onback && phone.current && !fileDetailOpen}
       <Button
         variant="ghost"
         size="icon-sm"
@@ -880,7 +1079,7 @@
     <Button
       variant="ghost"
       size="icon"
-      class="rounded-full xl:hidden"
+      class={cn('rounded-full xl:hidden', fileDetailOpen && 'hidden')}
       aria-label="メンバーと詳細"
       aria-haspopup="dialog"
       onclick={() => (detailsOpen = true)}
@@ -890,7 +1089,7 @@
   </header>
 
   <div class="flex min-h-0 flex-1">
-    <div class="flex min-w-0 flex-1 flex-col">
+    <div class={cn('min-w-0 flex-1 flex-col', fileOnly ? 'hidden' : 'flex')}>
       <div class="relative flex min-h-0 flex-1 flex-col">
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
         <div
@@ -966,6 +1165,17 @@
                         {@render destination(message)}
                         <div class="flex w-full items-end justify-end gap-1">
                           {@render replyButton(message)}
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100"
+                            aria-label="このメッセージで作業を依頼"
+                            title="このメッセージで作業を依頼"
+                            disabled={archived}
+                            onclick={() => requestWorkFrom(message.messageId)}
+                          >
+                            <ClipboardPlus class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                          </Button>
                           <Message role="user" class="ms-0">
                             <UserText text={message.content} />
                           </Message>
@@ -1004,6 +1214,48 @@
                       </p>
                     {/if}
 
+                    {#each
+                      works.filter((work) =>
+                        message.actor.kind === 'operator'
+                          ? work.sourceMessageId === message.messageId
+                          : message.actor.kind === 'agent' &&
+                            work.reportMessageId === message.messageId,
+                      ) as work (work.workId)
+                    }
+                      {const info = $derived(agentLook(work.assigneeAgentId))}
+                      <div
+                        class={cn(
+                          'flex',
+                          message.actor.kind === 'operator' ? 'justify-end' : 'justify-start',
+                        )}
+                      >
+                        <button
+                          type="button"
+                          class="flex w-fit max-w-full min-w-0 items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:bg-accent"
+                          onclick={() => openWorkDetail(work.workId)}
+                        >
+                          <ClipboardList
+                            class="size-3.5 shrink-0"
+                            aria-hidden="true"
+                            strokeWidth={1.75}
+                          />
+                          <span class="shrink-0 font-semibold text-foreground">作業</span>
+                          <span class="min-w-0 truncate">{work.title}</span>
+                          <span class="shrink-0">{info.member.displayName}</span>
+                          <span class="shrink-0 whitespace-nowrap">
+                            {workStatusLabel(work.status)}
+                          </span>
+                        </button>
+                      </div>
+                    {/each}
+                    {#if message.workId !== undefined}
+                      <WorkFileLinks
+                        {workspaceId}
+                        workId={message.workId}
+                        epoch={room.workFileEpoch(message.workId)}
+                        onselect={openFileFrom}
+                      />
+                    {/if}
                     {#if room.routingMessageIds.includes(message.messageId)}
                       <div class="flex items-center gap-1.5 text-sm text-muted-foreground">
                         <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
@@ -1094,6 +1346,20 @@
                 {/if}
               </ol>
             {/if}
+            {#if panel !== 'work' || workDetailOpen || (!desktop.current && !detailsOpen)}
+              {@render workLoadError()}
+            {/if}
+            {#each waiting as work (work.workId)}
+              <WorkDecision
+                {work}
+                author={
+                  agents.find((agent) => agent.agentId === work.assigneeAgentId)?.displayName ??
+                  '担当者'
+                }
+                refresh={() => worksQuery.refresh()}
+                open={() => openWorkDetail(work.workId)}
+              />
+            {/each}
           </div>
         </div>
         {#if !following}
@@ -1104,7 +1370,7 @@
             onclick={() => jumpToLatest()}
           >
             <ArrowDown aria-hidden="true" />
-            最新へ
+            {waiting.length > 0 ? `確認待ち ${waiting.length}件を見る` : '最新へ'}
           </Button>
         {/if}
       </div>
@@ -1283,32 +1549,115 @@
       </div>
     </div>
 
-    <Drawer.Panel
-      bind:open={() => detailsOpen || editOpen || memoryOpen, (open) => (detailsOpen = open)}
-      label="メンバーと詳細"
-    >
-      {#snippet children(_, close)}
-        {#if workspace}
-          <WorkspaceMembers
-            {workspace}
-            {agents}
-            {mainAgentId}
-            {saving}
-            {close}
-            onedit={openEdit}
-            onmemory={() => (memoryOpen = true)}
-            onarchive={() => void toggleArchive()}
-            onadd={(id) => void addMember(id)}
-            onremove={removeMember}
-            onparticipation={saveParticipation}
-          />
-          {@render memoryDialog()}
-          {@render editDialog()}
-        {/if}
-      {/snippet}
-    </Drawer.Panel>
+    <WorkPanel
+      selectedFile={fileDetailOpen ? selectedFile : undefined}
+      {files}
+      bind:startFiles
+      onscheduled={() => {
+        panel = 'work'
+        detailsOpen = !desktop.current
+      }}
+      onselectfile={openFileFrom}
+      {workspaceId}
+      {room}
+      {agents}
+      {works}
+      onworksrefresh={() => worksQuery.refresh()}
+      actionRequests={workRequests}
+      listReady={worksQuery.current !== undefined}
+      ondetailback={() => {
+        if (!desktop.current) detailsOpen = false
+      }}
+      bind:startRequest
+      layout={details}
+    />
   </div>
 </div>
+
+{#if selectedFileId !== undefined}
+  {#key selectedFileId}
+    <WorkspaceFilePreview
+      {workspaceId}
+      file={selectedFile}
+      active={fileDetailOpen}
+      narrow={narrowViewer.current}
+      bind:expanded={expandedFile}
+      failed={selectedFileQuery?.error !== undefined}
+      disabled={workspace?.status !== 'active'}
+      onclose={closeFile}
+      onretry={() => void selectedFileQuery?.refresh().catch(() => undefined)}
+      onrequest={requestWorkForFile}
+    />
+  {/key}
+{/if}
+
+{#snippet workLoadError()}
+  {#if worksQuery.error && worksQuery.current === undefined}
+    <div class="flex items-center gap-2 text-sm" role="alert">
+      作業と確認待ちの項目を読み込めませんでした
+      <Button
+        size="sm"
+        variant="secondary"
+        onclick={() => void worksQuery.refresh().catch(() => undefined)}
+      >
+        再読み込み
+      </Button>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet details(content: Snippet, requesting: boolean)}
+  <Drawer.Panel
+    bind:open={() => detailsOpen || editOpen || memoryOpen || requesting, setDetailsOpen}
+    label="メンバーと詳細"
+  >
+    {#snippet children(_, close)}
+      {#if workspace}
+        <WorkspaceMembers
+          {workspace}
+          {agents}
+          {mainAgentId}
+          {saving}
+          {close}
+          onedit={openEdit}
+          onmemory={() => (memoryOpen = true)}
+          onarchive={() => void toggleArchive()}
+          onadd={(id) => void addMember(id)}
+          onremove={removeMember}
+          onparticipation={saveParticipation}
+          bind:tab={() => (requesting ? 'work' : panel), changePanel}
+        >
+          <Tabs.Content value="files">
+            <FilePanel
+              {workspaceId}
+              {files}
+              {agents}
+              members={workspace.members}
+              listState={
+                filesQuery.error !== undefined
+                  ? 'failed'
+                  : filesQuery.current === undefined
+                    ? 'loading'
+                    : 'ready'
+              }
+              onrefresh={() => filesQuery.refresh()}
+              onselect={openFileFrom}
+              hasMore={filesPage.length >= 50}
+              onloadmore={loadMoreFiles}
+              disabled={workspace.status !== 'active'}
+            />
+          </Tabs.Content>
+          <Tabs.Content value="work">
+            {#if !workDetailOpen}{@render workLoadError()}{/if}
+            {@render content()}
+          </Tabs.Content>
+        </WorkspaceMembers>
+        {@render memoryDialog()}
+        {@render editDialog()}
+      {/if}
+    {/snippet}
+  </Drawer.Panel>
+{/snippet}
 
 {#snippet memoryDialog()}
   <Dialog.Root bind:open={memoryOpen}>

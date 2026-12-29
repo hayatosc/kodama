@@ -537,6 +537,55 @@ function samplePdf() {
   return `${pdf}${xref}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF`
 }
 
+function workEmissionFor(
+  toolNames: string[],
+  text: string,
+): { name: string; args: Record<string, unknown> } | undefined {
+  if (!text.includes('Work: ')) return undefined
+  if (text.includes('検索精度に絞る') && toolNames.includes('send_outbox')) {
+    return {
+      name: 'send_outbox',
+      args: {
+        summary: 'どちらの方針で進めますか？',
+        choices: [
+          { label: '方針A', detail: '短く要点だけ報告する' },
+          { label: '方針B', detail: '根拠と手順も含めて報告する' },
+        ],
+      },
+    }
+  }
+  if (text.includes('成果物を残す') && toolNames.includes('create_artifact')) {
+    return {
+      name: 'create_artifact',
+      args: { filename: 'work-report.txt', content: '作業の成果物' },
+    }
+  }
+  if (text.includes('Selected workspace files') && toolNames.includes('read_artifact')) {
+    const match = text.match(/"artifactId":"([^"]+)"/)
+    if (match?.[1] !== undefined) {
+      return { name: 'read_artifact', args: { artifactId: match[1] } }
+    }
+  }
+  return undefined
+}
+
+function workReplyFor(
+  lastUserText: string,
+  userTexts: readonly string[],
+  decodedText: string,
+): string | undefined {
+  const isWork =
+    lastUserText.includes('Work: ') || userTexts.some((text) => text.includes('Work: '))
+  if (!isWork) return undefined
+  if (lastUserText.includes('Operator answered'))
+    return '検索精度は上位5件の再現率、長文要約は根拠を示せた文の割合で比較します。'
+  if (lastUserText.includes('Operator approved deferred tool call'))
+    return '承認を受け取り、作業を完了しました。'
+  if (decodedText.includes('再現率') && decodedText.includes('評価データ100件'))
+    return '添付ファイルの検索精度の比較を確認しました。'
+  return '検索精度は上位5件の再現率、長文要約は根拠を示せた文の割合で比較します。'
+}
+
 function naturalHandoffEmission(
   toolNames: string[],
   text: string,
@@ -1251,6 +1300,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
           extractionEmissionFor(toolNames, record.lastUserText, parsed, step) ??
           sharedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
           consolidatedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
+          workEmissionFor(toolNames, record.lastUserText) ??
           toolEmissionFor(record.lastUserText))
         : (sharedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
           extractionEmissionFor(toolNames, record.lastUserText, parsed, step) ??
@@ -1387,6 +1437,12 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     if (handoffReply !== undefined) {
       record.kind = 'text'
       sse(res, handoffReply, record.id)
+      return
+    }
+    const workReply = workReplyFor(record.lastUserText, record.userTexts, decodedText)
+    if (workReply !== undefined) {
+      record.kind = 'text'
+      sse(res, workReply, record.id)
       return
     }
     record.kind = 'text'

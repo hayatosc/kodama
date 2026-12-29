@@ -17,7 +17,13 @@ import m0016 from '../../../sql/durable-object/migrations/0016_workspace_turn_ro
 import m0017 from '../../../sql/durable-object/migrations/0017_workspace_routing.sql?raw'
 import m0018 from '../../../sql/durable-object/migrations/0018_workspace_extraction.sql?raw'
 import m0019 from '../../../sql/durable-object/migrations/0019_workspace_message_context.sql?raw'
-import m0020 from '../../../sql/durable-object/migrations/0020_daily_schedule_budget.sql?raw'
+import m0020 from '../../../sql/durable-object/migrations/0020_workspace_work_links.sql?raw'
+import m0021 from '../../../sql/durable-object/migrations/0021_workspace_work_link_generation.sql?raw'
+import m0022 from '../../../sql/durable-object/migrations/0022_workspace_work_report_receipts.sql?raw'
+import m0023 from '../../../sql/durable-object/migrations/0023_workspace_files.sql?raw'
+import m0024 from '../../../sql/durable-object/migrations/0024_workspace_file_ever_ready.sql?raw'
+import m0025 from '../../../sql/durable-object/migrations/0025_work_schedules.sql?raw'
+import m0026 from '../../../sql/durable-object/migrations/0026_daily_schedule_budget.sql?raw'
 
 export type LocalDb = DurableObjectStorage
 
@@ -41,7 +47,13 @@ export const localMigrations = [
   { name: '0017_workspace_routing.sql', sql: m0017 },
   { name: '0018_workspace_extraction.sql', sql: m0018 },
   { name: '0019_workspace_message_context.sql', sql: m0019 },
-  { name: '0020_daily_schedule_budget.sql', sql: m0020 },
+  { name: '0020_workspace_work_links.sql', sql: m0020 },
+  { name: '0021_workspace_work_link_generation.sql', sql: m0021 },
+  { name: '0022_workspace_work_report_receipts.sql', sql: m0022 },
+  { name: '0023_workspace_files.sql', sql: m0023 },
+  { name: '0024_workspace_file_ever_ready.sql', sql: m0024 },
+  { name: '0025_work_schedules.sql', sql: m0025 },
+  { name: '0026_daily_schedule_budget.sql', sql: m0026 },
 ] as const
 
 export const LOCAL_MIGRATIONS_TABLE = '_kodama_migrations'

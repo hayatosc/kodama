@@ -639,20 +639,10 @@ describe('always-on proactive behavior', () => {
       toolPolicy: { create_artifact: 'ask' },
     })
 
-    const alerts = ['high CPU', 'high memory', 'high disk IO']
-    await runInDurableObject(env.AGENTS.getByName(id), (instance, state) =>
-      state.blockConcurrencyWhile(async () => {
-        for (const [index, alert] of alerts.entries())
-          await instance.ingestEvent({
-            requestId: `burst-${index + 1}`,
-            source: 'webhook',
-            content: `Alert ${index + 1}: ${alert}`,
-          })
-      }),
-    )
-
+    const burstBodies: string[] = []
     vi.mocked(fetch).mockImplementationOnce(async (_input, init) => {
-      expect(requestBody(init)).toContain('[Coalesced 3 queued events]')
+      const body = requestBody(init)
+      burstBodies.push(body)
       return toolCallResponse({
         name: 'create_artifact',
         arguments: { filename: 'incident-report.txt', content: 'CPU + Mem + IO summary' },
@@ -660,10 +650,29 @@ describe('always-on proactive behavior', () => {
     })
 
     await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
+      await Promise.all([
+        instance.ingestEvent({
+          requestId: 'burst-1',
+          source: 'webhook',
+          content: 'Alert 1: high CPU',
+        }),
+        instance.ingestEvent({
+          requestId: 'burst-2',
+          source: 'webhook',
+          content: 'Alert 2: high memory',
+        }),
+        instance.ingestEvent({
+          requestId: 'burst-3',
+          source: 'webhook',
+          content: 'Alert 3: high disk IO',
+        }),
+      ])
       await setAlarm(state.storage, 'inbox', Date.now() - 1)
       await instance.alarm()
     })
     await waitForAnswer(id, 'burst-1')
+    expect(burstBodies).toHaveLength(1)
+    expect(burstBodies[0]).toContain('[Coalesced 3 queued events]')
 
     vi.mocked(fetch).mockImplementationOnce(async () =>
       textResponse('Ready to answer normal chat.'),

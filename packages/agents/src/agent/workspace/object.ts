@@ -1,14 +1,46 @@
+import { MAX_ARTIFACT_BYTES } from '../../contracts.ts'
 import { DurableObject } from 'cloudflare:workers'
 import type { AgentEnv } from '../../env.ts'
 import { encodeWorkspaceEvent } from '../../events.ts'
 import { WORKSPACE_DIRECTORY_OBJECT_NAME } from '../../lib/workspace-object-name.ts'
-import type { WorkspaceStreamEvent } from '../../protocol.ts'
+import type {
+  WorkspaceStreamEvent,
+  WorkspaceFileView,
+  WorkspaceFileListQuery,
+  WorkspaceFileUploadRequest,
+  WorkspaceFileDeleteRequest,
+  WorkspaceDmImportRequest,
+  WorkspaceFileDownload,
+  WorkScheduleCreateRequest,
+  WorkScheduleControlRequest,
+  WorkScheduleView,
+} from '../../protocol.ts'
 import { managementDb } from '../../control-plane/db.ts'
 import { parseStoredSettings } from '../../control-plane/config.ts'
+import { getWork, getWorkByRequest } from '../../control-plane/work.repository.ts'
+import { startWork as startWorkFlow } from '../../control-plane/workflows/work.service.ts'
+import { createAgentModels } from '../../control-plane/models.ts'
+import { normalizeSchedule, nextAfter } from '../scheduling/schedule-spec.ts'
+import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
+import {
+  getWorkSchedule,
+  getWorkScheduleByRequest,
+  insertWorkSchedule,
+  listDueWorkSchedules,
+  listWorkSchedules,
+  updateWorkSchedule,
+  getScheduleOccurrenceByDue,
+  insertScheduleOccurrence,
+  updateScheduleOccurrence,
+  getWorkScheduleCommand,
+  insertWorkScheduleCommand,
+  type ScheduleRow,
+} from '../local-db/workspace-schedules.repository.ts'
 import {
   findWorkspaceById,
   projectWorkspaceDirectory,
 } from '../../control-plane/workspace.repository.ts'
+import { listWorkLinksByWorkspace } from '../../control-plane/work.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
 import {
   currentSettingsByAgentIds,
@@ -23,6 +55,23 @@ import { memoryDb } from '../../memory/store/db.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { isTrivialAcknowledgement } from '../../lib/acknowledgement.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import { sha256Hex } from '../../lib/hash.ts'
+import {
+  getWorkspaceFile,
+  getWorkspaceFileByRequest,
+  listWorkspaceFiles,
+  listWorkspaceFilesByWork,
+  setWorkspaceFileState,
+  deleteWorkspaceFile,
+} from '../local-db/workspace-files.repository.ts'
+import {
+  cleanupWorkspaceFiles,
+  scheduleWorkspaceFileCleanup,
+  storeWorkspaceFile,
+  workspaceFilePayloadHash,
+  workspaceFilePrefix,
+} from './files.service.ts'
+import type { WorkspaceFileRecord } from '../local-db/workspace-files.repository.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { urlsInText } from '../../tools/web/url.ts'
 import { openLocalDb } from '../local-db/local.ts'
@@ -77,6 +126,10 @@ import {
   setWorkspaceExtractionEnqueued,
   workspaceExtractionState,
   workspaceEvidenceMeta as readWorkspaceEvidenceMeta,
+  publishWorkspaceReport,
+  workspaceWorkReportReceipt,
+  upsertWorkspaceWorkLink,
+  listWorkspaceWorkLinks,
   readWorkspaceEvidenceQuote,
 } from '../local-db/workspace.repository.ts'
 import {
@@ -101,6 +154,10 @@ import type {
   WorkspaceExtractionContext,
   WorkspaceExtractionPage,
   WorkspaceEvidenceSource,
+  WorkspaceWorkSource,
+  WorkspaceWorkLink,
+  WorkspaceWorkReportInput,
+  WorkspaceWorkReportResult,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
@@ -108,8 +165,10 @@ import type {
   WorkspaceTurnRecord,
 } from './types.ts'
 
+const MAX_WORK_SCHEDULE_EXECUTIONS = 100
 const PROJECTION_RETRY_MS = 5_000
 const ROUTE_RETRY_MS = 5_000
+const WORK_LINKS_BACKFILLED_KEY = 'workspace:workLinksBackfilled'
 
 const GREETING =
   /^(?:こんにちは|こんばんは|おはよう|おはようございます|hello|hi|hey|よろしく|よろしくお願いします)(?:\s+(?:all|everyone|team))?[!！。.\s]*$/iu
@@ -191,6 +250,55 @@ interface WorkspaceSubscriber {
   controller: ReadableStreamDefaultController<Uint8Array>
 }
 
+function pendingOccurrence(db: LocalDb, row: ScheduleRow) {
+  if (row.nextDue === undefined) return undefined
+  const occurrence = getScheduleOccurrenceByDue(db, row.scheduleId, row.nextDue)
+  if (
+    occurrence?.state === 'queued' ||
+    (occurrence?.state === 'started' && occurrence.requestId !== row.latestRequestId)
+  ) {
+    return occurrence
+  }
+  return undefined
+}
+
+function stopSchedule(
+  db: LocalDb,
+  row: ScheduleRow,
+  state: 'suspended' | 'cancelled',
+  updatedAt: number,
+): void {
+  const pending = pendingOccurrence(db, row)
+  const started = pending?.state === 'started' ? pending : undefined
+  const executions = row.executions + (started === undefined ? 0 : 1)
+  updateWorkSchedule(db, row.workspaceId, row.scheduleId, {
+    state: state === 'suspended' && executions >= row.maxExecutions ? 'exhausted' : state,
+    executions,
+    ...(started === undefined
+      ? {}
+      : { latestRequestId: started.requestId, latestWorkId: started.workId }),
+    nextDue: null,
+    updatedAt,
+  })
+}
+
+function workspaceFileView(row: WorkspaceFileRecord): WorkspaceFileView {
+  return {
+    fileId: row.fileId,
+    workspaceId: row.workspaceId,
+    ...(row.authorAgentId === null ? {} : { authorAgentId: row.authorAgentId }),
+    ...(row.sourceWorkId === null ? {} : { sourceWorkId: row.sourceWorkId }),
+    ...(row.sourceMessageId === null ? {} : { sourceMessageId: row.sourceMessageId }),
+    sourceKind: row.sourceKind,
+    filename: row.filename,
+    mediaType: row.mediaType,
+    size: row.size,
+    state: row.state,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+  }
+}
+
 export class WorkspaceObject extends DurableObject<AgentEnv> {
   readonly #local: Promise<LocalDb>
   readonly #runningTurns = new Set<string>()
@@ -198,6 +306,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   readonly #subscribers = new Set<WorkspaceSubscriber>()
   #projection: Promise<void> = Promise.resolve()
   #extractionFlush: Promise<void> = Promise.resolve()
+  #scheduleRun: Promise<void> = Promise.resolve()
+  readonly #fileRequestLocks = new Map<string, Promise<void>>()
   /** The directory row could not be compared or repaired at startup, so the alarm projects again. */
   #directoryUnchecked = false
 
@@ -266,6 +376,10 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       { type: 'turn', workspaceId, turn: workspaceTurnViewOf(turn) },
       { audience: 'detail' },
     )
+  }
+
+  #publishSchedule(workspaceId: string, scheduleId: string): void {
+    this.#publish({ type: 'schedule', workspaceId, scheduleId }, { audience: 'detail' })
   }
 
   #publishRoute(workspaceId: string, messageId: string, active: boolean): void {
@@ -931,7 +1045,549 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         if (next !== undefined) this.ctx.waitUntil(this.#runTurn(next.turnId))
       }
     }
+    await this.#cleanupFiles(db)
+    await this.#runWorkSchedules(db)
     if (projectionFailed) await this.#scheduleRetry(Date.now() + PROJECTION_RETRY_MS)
+  }
+
+  async #scheduleView(row: ScheduleRow): Promise<WorkScheduleView> {
+    const work =
+      row.latestWorkId === undefined
+        ? undefined
+        : await getWork(managementDb(this.env.MANAGEMENT_DB), row.latestWorkId)
+    return {
+      scheduleId: row.scheduleId,
+      workspaceId: row.workspaceId,
+      sourceMessageId: row.sourceMessageId,
+      assigneeAgentId: row.assigneeAgentId,
+      title: row.title,
+      context: row.context,
+      inputIds: row.inputIds,
+      ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
+      everySeconds: row.everySeconds,
+      startAt: row.startAt,
+      maxExecutions: row.maxExecutions,
+      executions: row.executions,
+      state: row.state,
+      ...(row.state === 'active' && row.nextDue !== undefined ? { nextDue: row.nextDue } : {}),
+      ...(row.latestWorkId === undefined ? {} : { latestWorkId: row.latestWorkId }),
+      ...(row.latestRequestId === undefined ? {} : { latestRequestId: row.latestRequestId }),
+      ...(work === undefined ? {} : { latestWorkStatus: work.status }),
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    }
+  }
+
+  async #scheduleCall() {
+    return {
+      env: this.env,
+      db: managementDb(this.env.MANAGEMENT_DB),
+      models: createAgentModels(),
+      source: 'system' as const,
+      now: Date.now(),
+    }
+  }
+
+  async #scheduleAssignee(db: LocalDb, row: ScheduleRow) {
+    const state = workspaceState(db)
+    if (state === undefined || state.status !== 'active') return undefined
+    if (!state.memberIds.includes(row.assigneeAgentId)) return undefined
+    if ((state.memberGenerations[row.assigneeAgentId] ?? 1) !== row.memberGeneration) {
+      return undefined
+    }
+    const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), row.assigneeAgentId)
+    return agent?.kind === 'working' && agent.status === 'active' ? agent : undefined
+  }
+
+  async #scheduleEligible(db: LocalDb, row: ScheduleRow): Promise<boolean> {
+    return (await this.#scheduleAssignee(db, row)) !== undefined
+  }
+
+  async workspaceCreateWorkSchedule(request: WorkScheduleCreateRequest): Promise<WorkScheduleView> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    const now = Date.now()
+    if (state === undefined || state.status !== 'active')
+      throw new TypeError('workspace_unavailable')
+    const source = workspaceMessageById(db, request.sourceMessageId)
+    if (source === undefined || source.actorKind !== 'operator') {
+      throw new TypeError('work_source_not_operator')
+    }
+    if (!state.memberIds.includes(request.assigneeAgentId)) {
+      throw new TypeError('work_assignee_unavailable')
+    }
+    const generation = state.memberGenerations[request.assigneeAgentId] ?? 1
+    const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), request.assigneeAgentId)
+    if (agent === undefined || agent.kind !== 'working' || agent.status !== 'active') {
+      throw new TypeError('work_assignee_unavailable')
+    }
+    const allowedTools =
+      request.allowedTools === undefined ? undefined : [...new Set(request.allowedTools)].sort()
+    if (allowedTools?.some((tool) => !WORK_ALLOWED_TOOLS.has(tool))) {
+      throw new TypeError('work_tool_forbidden')
+    }
+    const inputIds = [...new Set(request.inputIds ?? [])]
+    const payloadHash = await sha256Hex(
+      stableArgsJson({
+        workspaceId: request.workspaceId,
+        sourceMessageId: request.sourceMessageId,
+        assigneeAgentId: request.assigneeAgentId,
+        title: request.title,
+        context: request.context ?? '',
+        inputIds,
+        allowedTools: allowedTools ?? null,
+        everySeconds: request.everySeconds,
+        startAt: request.startAt ?? 0,
+        maxExecutions: request.maxExecutions ?? MAX_WORK_SCHEDULE_EXECUTIONS,
+      }),
+    )
+    const latestState = workspaceState(db)
+    if (latestState === undefined || latestState.status !== 'active') {
+      throw new TypeError('workspace_unavailable')
+    }
+    if (
+      !latestState.memberIds.includes(request.assigneeAgentId) ||
+      (latestState.memberGenerations[request.assigneeAgentId] ?? 1) !== generation
+    ) {
+      throw new TypeError('work_assignee_unavailable')
+    }
+    const existing = getWorkScheduleByRequest(db, state.workspaceId, request.requestId)
+    if (existing !== undefined) {
+      if (existing.payloadHash !== payloadHash) throw new Error('work_schedule_conflict')
+      return this.#scheduleView(existing)
+    }
+    let resolvedInputs: Awaited<ReturnType<typeof this.workspaceResolveWorkInputs>> = []
+    if (inputIds.length > 0) {
+      try {
+        resolvedInputs = await this.workspaceResolveWorkInputs(inputIds)
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('workspace_file_unavailable')) {
+          throw new TypeError('work_inputs_unavailable')
+        }
+        throw error
+      }
+    }
+    const afterInputs = workspaceState(db)
+    if (afterInputs === undefined || afterInputs.status !== 'active') {
+      throw new TypeError('workspace_unavailable')
+    }
+    if (
+      !afterInputs.memberIds.includes(request.assigneeAgentId) ||
+      (afterInputs.memberGenerations[request.assigneeAgentId] ?? 1) !== generation
+    ) {
+      throw new TypeError('work_assignee_unavailable')
+    }
+    const raced = getWorkScheduleByRequest(db, state.workspaceId, request.requestId)
+    if (raced !== undefined) {
+      if (raced.payloadHash !== payloadHash) throw new Error('work_schedule_conflict')
+      return this.#scheduleView(raced)
+    }
+    if (request.startAt !== undefined && request.startAt <= now) {
+      throw new TypeError('work_schedule_start_expired')
+    }
+    const schedule = normalizeSchedule(
+      {
+        kind: 'interval',
+        every_seconds: request.everySeconds,
+        ...(request.startAt === undefined
+          ? {}
+          : { start_at: new Date(request.startAt).toISOString() }),
+      },
+      now,
+    )
+    const firstDue = nextAfter(schedule, now)
+    if (firstDue === undefined) throw new TypeError('schedule_empty')
+    if (resolvedInputs.some((file) => file.expiresAt <= firstDue)) {
+      throw new TypeError('work_inputs_unavailable')
+    }
+    const row: ScheduleRow = {
+      scheduleId: uuidv7(now),
+      workspaceId: state.workspaceId,
+      requestId: request.requestId,
+      payloadHash,
+      sourceMessageId: request.sourceMessageId,
+      assigneeAgentId: request.assigneeAgentId,
+      memberGeneration: generation,
+      title: request.title,
+      context: request.context ?? '',
+      inputIds,
+      ...(allowedTools === undefined ? {} : { allowedTools }),
+      everySeconds: request.everySeconds,
+      startAt: request.startAt ?? firstDue,
+      maxExecutions: request.maxExecutions ?? MAX_WORK_SCHEDULE_EXECUTIONS,
+      executions: 0,
+      state: 'active',
+      nextDue: firstDue,
+      createdAt: now,
+      updatedAt: now,
+    }
+    insertWorkSchedule(db, row)
+    await this.#scheduleRetry(firstDue)
+    this.#publishSchedule(state.workspaceId, row.scheduleId)
+    return this.#scheduleView(row)
+  }
+
+  async workspaceWorkSchedules(): Promise<WorkScheduleView[]> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined) return []
+    return Promise.all(
+      listWorkSchedules(db, state.workspaceId).map((row) => this.#scheduleView(row)),
+    )
+  }
+
+  async workspaceControlWorkSchedule(
+    scheduleId: string,
+    request: WorkScheduleControlRequest,
+  ): Promise<WorkScheduleView> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined) throw new TypeError('workspace_unavailable')
+    const row = getWorkSchedule(db, state.workspaceId, scheduleId)
+    if (row === undefined) throw new TypeError('work_schedule_unavailable')
+    const existingCommand = getWorkScheduleCommand(db, state.workspaceId, request.requestId)
+    if (existingCommand !== undefined) {
+      if (existingCommand.scheduleId !== scheduleId || existingCommand.action !== request.action) {
+        throw new Error('work_schedule_conflict')
+      }
+      return this.#scheduleView(row)
+    }
+    const now = Date.now()
+    if (request.action === 'cancel') {
+      insertWorkScheduleCommand(
+        db,
+        {
+          requestId: request.requestId,
+          workspaceId: state.workspaceId,
+          scheduleId,
+          action: request.action,
+        },
+        now,
+      )
+      stopSchedule(db, row, 'cancelled', now)
+    } else if (request.action === 'pause') {
+      if (row.state !== 'active' && row.state !== 'paused') {
+        throw new TypeError('work_schedule_unavailable')
+      }
+      insertWorkScheduleCommand(
+        db,
+        {
+          requestId: request.requestId,
+          workspaceId: state.workspaceId,
+          scheduleId,
+          action: request.action,
+        },
+        now,
+      )
+      updateWorkSchedule(db, state.workspaceId, scheduleId, {
+        state: 'paused',
+        nextDue: pendingOccurrence(db, row)?.dueAt ?? null,
+        updatedAt: now,
+      })
+    } else {
+      if (row.state !== 'paused' && row.state !== 'suspended') {
+        throw new TypeError('work_schedule_unavailable')
+      }
+      if (row.executions >= row.maxExecutions) throw new TypeError('work_schedule_exhausted')
+      if (!(await this.#scheduleEligible(db, row))) throw new TypeError('work_assignee_unavailable')
+      const racedCommand = getWorkScheduleCommand(db, state.workspaceId, request.requestId)
+      if (racedCommand !== undefined) {
+        if (racedCommand.scheduleId !== scheduleId || racedCommand.action !== request.action) {
+          throw new Error('work_schedule_conflict')
+        }
+        const current = getWorkSchedule(db, state.workspaceId, scheduleId)
+        if (current !== undefined) return this.#scheduleView(current)
+      }
+      const spec = normalizeSchedule(
+        {
+          kind: 'interval',
+          every_seconds: row.everySeconds,
+          start_at: new Date(row.startAt).toISOString(),
+        },
+        row.startAt - 1,
+      )
+      const next = pendingOccurrence(db, row)?.dueAt ?? nextAfter(spec, Date.now())
+      if (next === undefined) throw new TypeError('work_schedule_exhausted')
+      const fresh = getWorkSchedule(db, state.workspaceId, scheduleId)
+      if (fresh === undefined) throw new TypeError('work_schedule_unavailable')
+      insertWorkScheduleCommand(
+        db,
+        {
+          requestId: request.requestId,
+          workspaceId: state.workspaceId,
+          scheduleId,
+          action: request.action,
+        },
+        now,
+      )
+      if (fresh.state !== row.state || fresh.executions !== row.executions) {
+        return this.#scheduleView(fresh)
+      }
+      updateWorkSchedule(db, state.workspaceId, scheduleId, {
+        state: 'active',
+        nextDue: next,
+        updatedAt: now,
+      })
+      await this.#scheduleRetry(next)
+    }
+    this.#publishSchedule(state.workspaceId, scheduleId)
+    const updated = getWorkSchedule(db, state.workspaceId, scheduleId)
+    if (updated === undefined) throw new TypeError('work_schedule_unavailable')
+    return this.#scheduleView(updated)
+  }
+
+  #suspendIneligibleSchedules(db: LocalDb, state: WorkspaceState): void {
+    const now = Date.now()
+    for (const row of listWorkSchedules(db, state.workspaceId)) {
+      if (row.state !== 'active') continue
+      const eligible =
+        state.status === 'active' &&
+        state.memberIds.includes(row.assigneeAgentId) &&
+        (state.memberGenerations[row.assigneeAgentId] ?? 1) === row.memberGeneration
+      if (eligible) continue
+      stopSchedule(db, row, 'suspended', now)
+      this.#publishSchedule(state.workspaceId, row.scheduleId)
+    }
+  }
+
+  async #runWorkSchedules(db: LocalDb): Promise<void> {
+    const run = this.#scheduleRun.then(() => this.#runWorkSchedulesInner(db))
+    this.#scheduleRun = run.catch(() => undefined)
+    await run
+  }
+
+  async #runWorkSchedulesInner(db: LocalDb): Promise<void> {
+    const state = workspaceState(db)
+    if (state === undefined) return
+    const now = Date.now()
+    const suspend = (row: ScheduleRow) => {
+      const current = getWorkSchedule(db, state.workspaceId, row.scheduleId)
+      if (
+        current === undefined ||
+        current.state !== 'active' ||
+        current.nextDue !== row.nextDue ||
+        current.executions !== row.executions
+      ) {
+        return
+      }
+      stopSchedule(db, current, 'suspended', Date.now())
+      this.#publishSchedule(state.workspaceId, row.scheduleId)
+    }
+    if (state.status !== 'active') {
+      for (const row of listWorkSchedules(db, state.workspaceId)) {
+        if (row.state === 'active') suspend(row)
+      }
+      return
+    }
+    let wakeAt: number | undefined
+    let admitted = 0
+    const deferred = new Set<string>()
+    const defer = (row: ScheduleRow) => {
+      deferred.add(row.scheduleId)
+      wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, now + 60_000)
+    }
+    const dueRows = listDueWorkSchedules(db, state.workspaceId, now)
+    for (const row of dueRows) {
+      try {
+        if (admitted >= 20) {
+          wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, now + 1000)
+          break
+        }
+        const dueAt = row.nextDue
+        if (dueAt === undefined) continue
+        if (row.executions >= row.maxExecutions) {
+          updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
+            state: 'exhausted',
+            nextDue: null,
+            updatedAt: now,
+          })
+          this.#publishSchedule(state.workspaceId, row.scheduleId)
+          continue
+        }
+        if (row.latestWorkId !== undefined) {
+          const latest = await getWork(managementDb(this.env.MANAGEMENT_DB), row.latestWorkId)
+          if (
+            latest !== undefined &&
+            ['queued', 'running', 'waiting_input', 'waiting_approval', 'paused'].includes(
+              latest.status,
+            )
+          ) {
+            defer(row)
+            continue
+          }
+        }
+        const assignee = await this.#scheduleAssignee(db, row)
+        if (assignee === undefined) {
+          suspend(row)
+          continue
+        }
+        const requestId = `work-schedule-${row.scheduleId}-${dueAt}`
+        const existing = getScheduleOccurrenceByDue(db, row.scheduleId, dueAt)
+        // A pending agent update would fail the start, so wait instead of spending an execution.
+        if (existing?.workId === undefined && assignee.currentVersion !== assignee.appliedVersion) {
+          defer(row)
+          continue
+        }
+        const occurrence = existing ?? {
+          occurrenceId: uuidv7(now),
+          scheduleId: row.scheduleId,
+          workspaceId: state.workspaceId,
+          dueAt,
+          requestId,
+          state: 'queued' as const,
+        }
+        if (existing === undefined) insertScheduleOccurrence(db, occurrence, now)
+        const stillDue = (schedule: ScheduleRow | undefined) =>
+          schedule?.state === 'active' &&
+          schedule.nextDue === dueAt &&
+          schedule.executions === row.executions
+        const isDue = () => stillDue(getWorkSchedule(db, state.workspaceId, row.scheduleId))
+        if (!isDue()) continue
+        const start = async () =>
+          startWorkFlow(
+            await this.#scheduleCall(),
+            {
+              requestId,
+              workspaceId: state.workspaceId,
+              sourceMessageId: row.sourceMessageId,
+              assigneeAgentId: row.assigneeAgentId,
+              title: row.title,
+              context: row.context,
+              inputIds: row.inputIds,
+              ...(row.allowedTools === undefined ? {} : { allowedTools: row.allowedTools }),
+            },
+            {
+              memberGeneration: row.memberGeneration,
+              assertDue() {
+                if (!isDue()) throw new Error('work_schedule_unavailable')
+              },
+            },
+          )
+        let work: Awaited<ReturnType<typeof startWorkFlow>> | undefined
+        if (existing?.state === 'started' && existing.workId !== undefined) {
+          const existingWork = await getWork(managementDb(this.env.MANAGEMENT_DB), existing.workId)
+          if (
+            existingWork !== undefined &&
+            !(existingWork.status === 'running' && existingWork.submissionId === undefined)
+          ) {
+            work = existingWork
+          }
+        }
+        if (work === undefined)
+          try {
+            work = await start()
+          } catch (error) {
+            if (error instanceof Error && error.message === 'work_schedule_unavailable') continue
+            if (error instanceof Error && error.message.includes('work_conflict')) {
+              suspend(row)
+              continue
+            }
+            const recovered = await getWorkByRequest(
+              managementDb(this.env.MANAGEMENT_DB),
+              state.workspaceId,
+              requestId,
+            )
+            if (recovered === undefined) {
+              if (error instanceof TypeError) {
+                updateScheduleOccurrence(db, occurrence.occurrenceId, {
+                  state: 'failed',
+                  updatedAt: now,
+                })
+                suspend(row)
+              } else {
+                defer(row)
+              }
+              continue
+            }
+            if (
+              recovered.status === 'queued' ||
+              (recovered.status === 'running' && recovered.submissionId === undefined)
+            ) {
+              try {
+                work = await start()
+              } catch {
+                defer(row)
+                continue
+              }
+            } else {
+              work = recovered
+            }
+          }
+        // An agent update that began after the check above leaves the start for the next wake: queued,
+        // or running without a submission when an earlier attempt stopped partway.
+        if (
+          work.status === 'queued' ||
+          (work.status === 'running' && work.submissionId === undefined)
+        ) {
+          defer(row)
+          continue
+        }
+        admitted += 1
+        const after = getWorkSchedule(db, state.workspaceId, row.scheduleId)
+        if (after === undefined) continue
+        updateScheduleOccurrence(db, occurrence.occurrenceId, {
+          state: 'started',
+          workId: work.workId,
+          updatedAt: now,
+        })
+        const eligible = stillDue(after) && (await this.#scheduleEligible(db, row))
+        const latest = getWorkSchedule(db, state.workspaceId, row.scheduleId)
+        if (latest === undefined || latest.latestRequestId === requestId) continue
+        const executions = latest.executions + 1
+        const updatedAt = Date.now()
+        let status = latest.state
+        let next = latest.nextDue
+        if (status !== 'cancelled' && executions >= latest.maxExecutions) {
+          status = 'exhausted'
+          next = undefined
+        } else if (stillDue(latest)) {
+          if (eligible) {
+            const spec = normalizeSchedule(
+              {
+                kind: 'interval',
+                every_seconds: row.everySeconds,
+                start_at: new Date(row.startAt).toISOString(),
+              },
+              row.startAt - 1,
+            )
+            next = nextAfter(spec, Math.max(updatedAt, dueAt))
+            if (next === undefined) status = 'exhausted'
+          } else {
+            status = 'suspended'
+            next = undefined
+          }
+        } else if (next === dueAt) {
+          next = undefined
+        }
+        updateWorkSchedule(db, state.workspaceId, row.scheduleId, {
+          state: status,
+          executions,
+          latestWorkId: work.workId,
+          latestRequestId: requestId,
+          updatedAt,
+          nextDue: next ?? null,
+        })
+        this.#publishSchedule(state.workspaceId, row.scheduleId)
+      } catch (error) {
+        // The alarm must keep a wake even while D1 is unavailable; retries inside it run out.
+        console.warn('Work schedule deferred', row.scheduleId, errorText(error))
+        defer(row)
+      }
+    }
+    const rows = listWorkSchedules(db, state.workspaceId).filter(
+      (row) => row.state === 'active' && row.nextDue !== undefined,
+    )
+    const remainingDue = rows.some(
+      (row) => (row.nextDue ?? Infinity) <= Date.now() && !deferred.has(row.scheduleId),
+    )
+    if (remainingDue) wakeAt = Math.min(wakeAt ?? Number.MAX_SAFE_INTEGER, Date.now() + 1000)
+    const earliest = Math.min(
+      wakeAt ?? Number.MAX_SAFE_INTEGER,
+      ...rows
+        .filter((row) => (row.nextDue ?? Infinity) > Date.now())
+        .map((row) => row.nextDue ?? Number.MAX_SAFE_INTEGER),
+    )
+    if (earliest !== Number.MAX_SAFE_INTEGER) await this.#scheduleRetry(earliest)
   }
 
   async initializeWorkspace(input: InitializeWorkspaceInput): Promise<WorkspaceState> {
@@ -1224,6 +1880,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       await this.#abortMemberReply(turn.agentId, turn.turnId)
     }
     const finalState = cancelledOptional.length > 0 ? workspaceSnapshot(db) : state
+    this.#suspendIneligibleSchedules(db, finalState)
     await this.#project(finalState)
     return finalState
   }
@@ -1249,6 +1906,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       await this.#abortMemberReply(turn.agentId, turn.turnId)
     }
     for (const messageId of pendingRoutes) this.#publishRoute(state.workspaceId, messageId, false)
+    this.#suspendIneligibleSchedules(db, state)
     await this.#project(state)
     return state
   }
@@ -1445,6 +2103,448 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     await this.#project(state)
     await this.ctx.storage.setAlarm(Date.now())
     return created
+  }
+
+  #filePrefix(workspaceId: string): string {
+    return workspaceFilePrefix(workspaceId)
+  }
+
+  #fileDeps(db: LocalDb, state: WorkspaceState) {
+    return {
+      env: this.env,
+      db,
+      state,
+      scheduleRetry: (at: number) => this.#scheduleRetry(at),
+      scheduleCleanup: (target: LocalDb) => this.#scheduleFileCleanup(target),
+      publishFiles: (workspaceId: string, sourceWorkIds: string[]) =>
+        this.#publishFiles(workspaceId, sourceWorkIds),
+    }
+  }
+
+  #publishFiles(workspaceId: string, sourceWorkIds: string[]): void {
+    const revision = (this.ctx.storage.kv.get<number>('workspace:filesRevision') ?? 0) + 1
+    this.ctx.storage.kv.put('workspace:filesRevision', revision)
+    this.#publish({ type: 'files', workspaceId, revision, sourceWorkIds }, { audience: 'detail' })
+  }
+
+  async #activeFilesState() {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined || state.status !== 'active') throw new Error('workspace_unavailable')
+    return { db, state }
+  }
+
+  async workspaceFiles(query: WorkspaceFileListQuery = {}): Promise<WorkspaceFileView[]> {
+    const { db, state } = await this.#activeFilesState()
+    const before =
+      query.before === undefined
+        ? undefined
+        : (() => {
+            const cursor = getWorkspaceFile(db, state.workspaceId, query.before)
+            return cursor === undefined
+              ? undefined
+              : { createdAt: cursor.createdAt, fileId: cursor.fileId }
+          })()
+    if (query.before !== undefined && before === undefined) return []
+    return listWorkspaceFiles(db, state.workspaceId, Date.now(), query.limit ?? 50, before).map(
+      workspaceFileView,
+    )
+  }
+
+  async workspaceUploadFile(request: WorkspaceFileUploadRequest): Promise<WorkspaceFileView> {
+    return this.#withFileRequestLock('operator', request.requestId, () => this.#uploadFile(request))
+  }
+
+  async #uploadFile(request: WorkspaceFileUploadRequest): Promise<WorkspaceFileView> {
+    const { db, state } = await this.#activeFilesState()
+    if (request.bytes.byteLength > MAX_ARTIFACT_BYTES) throw new Error('workspace_file_too_large')
+    const payloadHash = await workspaceFilePayloadHash(
+      request.filename,
+      request.mediaType,
+      request.bytes,
+    )
+    const existing = getWorkspaceFileByRequest(db, state.workspaceId, 'operator', request.requestId)
+    if (existing !== undefined) {
+      if (existing.payloadHash !== payloadHash) throw new Error('workspace_file_conflict')
+      if (existing.state !== 'ready' || existing.expiresAt <= Date.now()) {
+        throw new Error('workspace_file_unavailable')
+      }
+      return workspaceFileView(existing)
+    }
+    const record = await storeWorkspaceFile(this.#fileDeps(db, state), {
+      fileId: uuidv7(),
+      requestId: request.requestId,
+      sourceKind: 'operator',
+      payloadHash,
+      filename: request.filename,
+      mediaType: request.mediaType,
+      bytes: request.bytes,
+    })
+    return workspaceFileView(record)
+  }
+
+  async workspaceFile(fileId: string): Promise<WorkspaceFileView> {
+    const { db, state } = await this.#activeFilesState()
+    const row = getWorkspaceFile(db, state.workspaceId, fileId)
+    if (row === undefined || row.state !== 'ready' || row.expiresAt <= Date.now()) {
+      throw new Error('workspace_file_unavailable')
+    }
+    return workspaceFileView(row)
+  }
+
+  async workspaceDownloadFile(fileId: string): Promise<WorkspaceFileDownload> {
+    const { db, state } = await this.#activeFilesState()
+    const row = getWorkspaceFile(db, state.workspaceId, fileId)
+    if (
+      row === undefined ||
+      row.state !== 'ready' ||
+      row.expiresAt <= Date.now() ||
+      !row.storageKey.startsWith(this.#filePrefix(state.workspaceId)) ||
+      row.size > MAX_ARTIFACT_BYTES
+    ) {
+      throw new Error('workspace_file_unavailable')
+    }
+    const object = await this.env.ARCHIVE.get(row.storageKey)
+    if (object === null || object.size !== row.size) throw new Error('workspace_file_unavailable')
+    const bytes = new Uint8Array(await object.arrayBuffer())
+    if (bytes.byteLength !== row.size) throw new Error('workspace_file_unavailable')
+    const finalState = workspaceState(db)
+    const finalRow = getWorkspaceFile(db, state.workspaceId, fileId)
+    if (
+      finalState === undefined ||
+      finalState.status !== 'active' ||
+      finalRow === undefined ||
+      finalRow.state !== 'ready' ||
+      finalRow.expiresAt <= Date.now() ||
+      finalRow.size !== row.size
+    ) {
+      throw new Error('workspace_file_unavailable')
+    }
+    return { file: workspaceFileView(finalRow), bytes }
+  }
+
+  async workspaceDeleteFile(request: WorkspaceFileDeleteRequest): Promise<void> {
+    const { db, state } = await this.#activeFilesState()
+    const row = getWorkspaceFile(db, state.workspaceId, request.fileId)
+    if (row === undefined || row.state === 'deleted') return
+    if (!row.storageKey.startsWith(this.#filePrefix(state.workspaceId))) {
+      throw new Error('workspace_file_unavailable')
+    }
+    setWorkspaceFileState(db, state.workspaceId, row.fileId, 'deleting', Date.now())
+    await this.#scheduleRetry(Date.now())
+    await this.env.ARCHIVE.delete(row.storageKey)
+    deleteWorkspaceFile(db, state.workspaceId, row.fileId, Date.now())
+    this.#publishFiles(state.workspaceId, row.sourceWorkId === null ? [] : [row.sourceWorkId])
+    await this.#scheduleFileCleanup(db)
+  }
+
+  async #withFileRequestLock<T>(
+    sourceKind: 'operator' | 'dm_import',
+    requestId: string,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const key = `${sourceKind}:${requestId}`
+    const previous = this.#fileRequestLocks.get(key) ?? Promise.resolve()
+    const runPromise = previous.then(run)
+    const tail = runPromise.then(
+      () => undefined,
+      () => undefined,
+    )
+    this.#fileRequestLocks.set(key, tail)
+    void tail.finally(() => {
+      if (this.#fileRequestLocks.get(key) === tail) this.#fileRequestLocks.delete(key)
+    })
+    return runPromise
+  }
+
+  async workspaceImportDmArtifact(request: WorkspaceDmImportRequest): Promise<WorkspaceFileView> {
+    return this.#withFileRequestLock('dm_import', request.requestId, () =>
+      this.#importDmArtifact(request),
+    )
+  }
+
+  async #importDmArtifact(request: WorkspaceDmImportRequest): Promise<WorkspaceFileView> {
+    const { db, state } = await this.#activeFilesState()
+    if (!state.memberIds.includes(request.agentId)) throw new Error('workspace_file_unauthorized')
+    const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), request.agentId)
+    if (
+      agent === undefined ||
+      agent.kind !== 'working' ||
+      agent.status !== 'active' ||
+      agent.currentVersion !== agent.appliedVersion
+    ) {
+      throw new Error('workspace_file_unauthorized')
+    }
+    const payloadHash = await sha256Hex(
+      stableArgsJson({ agentId: request.agentId, artifactId: request.artifactId }),
+    )
+    const existing = getWorkspaceFileByRequest(
+      db,
+      state.workspaceId,
+      'dm_import',
+      request.requestId,
+    )
+    if (existing !== undefined) {
+      if (existing.payloadHash !== payloadHash) throw new Error('workspace_file_conflict')
+      if (existing.state !== 'ready' || existing.expiresAt <= Date.now()) {
+        throw new Error('workspace_file_unavailable')
+      }
+      return workspaceFileView(existing)
+    }
+    const artifact = await this.env.AGENTS.getByName(agent.objectName).downloadArtifact(
+      request.artifactId,
+    )
+    if (artifact.bytes.byteLength > MAX_ARTIFACT_BYTES) throw new Error('workspace_file_too_large')
+    const record = await storeWorkspaceFile(this.#fileDeps(db, state), {
+      fileId: uuidv7(),
+      requestId: request.requestId,
+      sourceKind: 'dm_import',
+      payloadHash,
+      authorAgentId: request.agentId,
+      filename: artifact.filename,
+      mediaType: artifact.mediaType,
+      bytes: artifact.bytes,
+    })
+    return workspaceFileView(record)
+  }
+
+  async workspaceSaveWorkArtifact(input: {
+    workId: string
+    sourceMessageId: string
+    authorAgentId: string
+    memberGeneration: number
+    artifactId: string
+    filename: string
+    mediaType: string
+    bytes: Uint8Array
+  }): Promise<WorkspaceFileView> {
+    const { db, state } = await this.#activeFilesState()
+    if (input.bytes.byteLength > MAX_ARTIFACT_BYTES) throw new Error('workspace_file_too_large')
+    if (
+      !state.memberIds.includes(input.authorAgentId) ||
+      (state.memberGenerations[input.authorAgentId] ?? 1) !== input.memberGeneration
+    ) {
+      throw new Error('workspace_file_unauthorized')
+    }
+    const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), input.authorAgentId)
+    const work = await getWork(managementDb(this.env.MANAGEMENT_DB), input.workId)
+    if (
+      work === undefined ||
+      work.workspaceId !== state.workspaceId ||
+      work.assigneeAgentId !== input.authorAgentId ||
+      work.sourceMessageId !== input.sourceMessageId ||
+      work.memberGeneration !== input.memberGeneration ||
+      work.status === 'cancelled' ||
+      work.status === 'completed' ||
+      work.status === 'failed'
+    ) {
+      throw new Error('workspace_file_unauthorized')
+    }
+    if (
+      agent === undefined ||
+      agent.kind !== 'working' ||
+      agent.status !== 'active' ||
+      agent.currentVersion !== agent.appliedVersion
+    ) {
+      throw new Error('workspace_file_unauthorized')
+    }
+    const requestId = `work:${input.workId}:${input.artifactId}`
+    const payloadHash = await sha256Hex(
+      stableArgsJson({
+        workId: input.workId,
+        artifactId: input.artifactId,
+        filename: input.filename,
+        mediaType: input.mediaType,
+        size: input.bytes.byteLength,
+        digest: await sha256Hex(input.bytes),
+      }),
+    )
+    const existing = getWorkspaceFileByRequest(db, state.workspaceId, 'work', requestId)
+    if (existing !== undefined) {
+      if (existing.payloadHash !== payloadHash) throw new Error('workspace_file_conflict')
+      if (existing.state !== 'ready' || existing.expiresAt <= Date.now()) {
+        throw new Error('workspace_file_unavailable')
+      }
+      return workspaceFileView(existing)
+    }
+    const record = await storeWorkspaceFile(this.#fileDeps(db, state), {
+      fileId: uuidv7(),
+      requestId,
+      sourceKind: 'work',
+      payloadHash,
+      authorAgentId: input.authorAgentId,
+      sourceWorkId: input.workId,
+      sourceMessageId: input.sourceMessageId,
+      filename: input.filename,
+      mediaType: input.mediaType,
+      bytes: input.bytes,
+    })
+    return workspaceFileView(record)
+  }
+
+  async workspaceWorkFiles(workId: string): Promise<WorkspaceFileView[]> {
+    const { db, state } = await this.#activeFilesState()
+    return listWorkspaceFilesByWork(db, state.workspaceId, workId, Date.now()).map(
+      workspaceFileView,
+    )
+  }
+
+  async workspaceResolveWorkInputs(fileIds: readonly string[]): Promise<WorkspaceFileView[]> {
+    const { db, state } = await this.#activeFilesState()
+    const now = Date.now()
+    const views: WorkspaceFileView[] = []
+    for (const fileId of new Set(fileIds)) {
+      const row = getWorkspaceFile(db, state.workspaceId, fileId)
+      if (
+        row === undefined ||
+        row.state !== 'ready' ||
+        row.expiresAt <= now ||
+        row.size > MAX_ARTIFACT_BYTES ||
+        !row.storageKey.startsWith(this.#filePrefix(state.workspaceId))
+      ) {
+        throw new Error('workspace_file_unavailable')
+      }
+      views.push(workspaceFileView(row))
+    }
+    return views
+  }
+
+  async #cleanupFiles(db: LocalDb): Promise<void> {
+    const state = workspaceState(db)
+    if (state === undefined) return
+    const failed = await cleanupWorkspaceFiles(this.#fileDeps(db, state))
+    if (failed) await this.#scheduleRetry(Date.now() + 1000)
+  }
+
+  async #scheduleFileCleanup(db: LocalDb): Promise<void> {
+    await scheduleWorkspaceFileCleanup(db, (at) => this.#scheduleRetry(at))
+  }
+
+  async workspaceWorkReportReceipt(input: {
+    workId: string
+    receipt: string
+    payloadHash: string
+  }) {
+    return workspaceWorkReportReceipt(await this.#local, input)
+  }
+
+  async workspacePublishWorkReport(
+    input: WorkspaceWorkReportInput,
+  ): Promise<WorkspaceWorkReportResult> {
+    const db = await this.#local
+    const agent = await findAgentById(managementDb(this.env.MANAGEMENT_DB), input.authorAgentId)
+    const existing = workspaceWorkReportReceipt(db, input)
+    if (existing !== undefined) return { created: false, message: existing }
+    if (agent?.kind !== 'working' || agent.status !== 'active') {
+      throw new Error('work_report_unauthorized:owner_unavailable')
+    }
+    if (agent.currentVersion !== agent.appliedVersion) throw new Error('work_report_config_pending')
+    const result = publishWorkspaceReport(db, { ...input, authorDisplayName: agent.displayName })
+    if (!result.created) return result
+    this.#publish(
+      {
+        type: 'message',
+        workspaceId: input.workspaceId,
+        message: workspaceMessageViewOf(result.message),
+      },
+      { audience: 'detail' },
+    )
+    await this.#project(workspaceSnapshot(db))
+    return result
+  }
+
+  async workspaceLinkWork(link: WorkspaceWorkLink): Promise<void> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined || link.workspaceId !== state.workspaceId) {
+      throw new Error('workspace_work_link_mismatch')
+    }
+    if (!upsertWorkspaceWorkLink(db, link)) return
+    const next = workspaceState(db)
+    if (
+      next === undefined ||
+      next.status !== 'active' ||
+      !next.memberIds.includes(link.assigneeAgentId) ||
+      (next.memberGenerations[link.assigneeAgentId] ?? 1) !== link.memberGeneration
+    ) {
+      return
+    }
+    this.#publish(
+      {
+        type: 'work',
+        workspaceId: next.workspaceId,
+        workId: link.workId,
+        revision: link.revision,
+      },
+      { audience: 'detail' },
+    )
+  }
+
+  async workspaceInvalidateWork(workId: string): Promise<void> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined || state.status !== 'active') return
+    const link = listWorkspaceWorkLinks(db, state.workspaceId).find(
+      (item) => item.workId === workId,
+    )
+    if (
+      link === undefined ||
+      !state.memberIds.includes(link.assigneeAgentId) ||
+      (state.memberGenerations[link.assigneeAgentId] ?? 1) !== link.memberGeneration
+    ) {
+      return
+    }
+    this.#publish(
+      { type: 'work', workspaceId: state.workspaceId, workId, revision: link.revision },
+      { audience: 'detail' },
+    )
+  }
+
+  // Work created before the link table existed is only in D1, so copy it once per room.
+  async #backfillWorkLinks(db: LocalDb, workspaceId: string): Promise<void> {
+    if (this.ctx.storage.kv.get<boolean>(WORK_LINKS_BACKFILLED_KEY) === true) return
+    const works = await listWorkLinksByWorkspace(managementDb(this.env.MANAGEMENT_DB), workspaceId)
+    for (const work of works) upsertWorkspaceWorkLink(db, work)
+    this.ctx.storage.kv.put(WORK_LINKS_BACKFILLED_KEY, true)
+  }
+
+  async workspaceWorks(): Promise<WorkspaceWorkLink[]> {
+    const db = await this.#local
+    const room = workspaceState(db)
+    if (room === undefined || room.status !== 'active') return []
+    await this.#backfillWorkLinks(db, room.workspaceId)
+    const state = workspaceState(db)
+    if (state === undefined || state.status !== 'active') return []
+    return listWorkspaceWorkLinks(db, state.workspaceId).filter(
+      (link) =>
+        state.memberIds.includes(link.assigneeAgentId) &&
+        (state.memberGenerations[link.assigneeAgentId] ?? 1) === link.memberGeneration,
+    )
+  }
+
+  async workspaceWorkSource(request: {
+    messageId: string
+  }): Promise<WorkspaceWorkSource | undefined> {
+    const db = await this.#local
+    const state = workspaceState(db)
+    if (state === undefined) return undefined
+    const message = workspaceMessageById(db, request.messageId)
+    if (message === undefined) return undefined
+    return {
+      workspaceId: state.workspaceId,
+      status: state.status,
+      revision: state.revision,
+      membershipGeneration: state.membershipGeneration,
+      memberIds: state.memberIds,
+      memberGenerations: state.memberGenerations,
+      message: {
+        messageId: message.messageId,
+        content: message.content,
+        actorKind: message.actorKind,
+        actorAgentId: message.actorAgentId,
+        createdAt: message.createdAt,
+      },
+    }
   }
 
   async workspaceHistory(input: WorkspaceHistoryInput): Promise<WorkspaceHistoryState> {

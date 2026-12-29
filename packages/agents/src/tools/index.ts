@@ -39,6 +39,7 @@ export function createAgentTools(
   fleet?: FleetToolHandler,
   workspaceDiscovery?: WorkspaceDiscoveryHandler,
   handoff?: HandoffToolHandler,
+  outboxQuestionOnly = false,
 ): ToolRegistration[] {
   return [
     currentTimeTool,
@@ -50,7 +51,7 @@ export function createAgentTools(
     createWebSearchTool(web),
     createWebFetchTool(web),
     ...createScheduleTools(schedule),
-    createOutboxTool(outbox),
+    createOutboxTool(outbox, outboxQuestionOnly),
     createCreateAgentTool(createAgent),
     ...createFleetTools(fleet),
     ...createWorkspaceDiscoveryTools(workspaceDiscovery),

@@ -1,3 +1,15 @@
+import markWorkspaceFileReady from './mark_workspace_file_ready.sql'
+import insertWorkspaceFile from './insert_workspace_file.sql'
+import getWorkspaceFile from './get_workspace_file.sql'
+import getWorkspaceFileByRequest from './get_workspace_file_by_request.sql'
+import listWorkspaceFiles from './list_workspace_files.sql'
+import listWorkspaceFilesByWork from './list_workspace_files_by_work.sql'
+import updateWorkspaceFileState from './update_workspace_file_state.sql'
+import claimWorkspaceFileState from './claim_workspace_file_state.sql'
+import deleteWorkspaceFile from './delete_workspace_file.sql'
+import purgeWorkspaceFile from './purge_workspace_file.sql'
+import listWorkspaceFileCleanup from './list_workspace_file_cleanup.sql'
+import getWorkspaceFileCleanupBounds from './get_workspace_file_cleanup_bounds.sql'
 import cancelOptionalTurnsWithoutPrimary from './cancel_optional_turns_without_primary.sql'
 import cancelPendingOptionalWorkspaceTurnsForMessage from './cancel_pending_optional_workspace_turns_for_message.sql'
 import listPlanningWorkspaceRoutes from './list_planning_workspace_routes.sql'
@@ -205,6 +217,7 @@ import updateUsageCredential from './update_usage_credential.sql'
 import cancelWorkspaceTurns from './cancel_workspace_turns.sql'
 import cancelWorkspaceTurnsForAgents from './cancel_workspace_turns_for_agents.sql'
 import getWorkspaceMessageByRequest from './get_workspace_message_by_request.sql'
+import getWorkspaceWorkReportMessage from './get_workspace_work_report_message.sql'
 import getWorkspaceMessageById from './get_workspace_message_by_id.sql'
 import insertWorkspaceMessage from './insert_workspace_message.sql'
 import listWorkspaceMessages from './list_workspace_messages.sql'
@@ -218,9 +231,23 @@ import insertWorkspaceRequestResult from './insert_workspace_request_result.sql'
 import getWorkspaceRead from './get_workspace_read.sql'
 import getLatestWorkspaceSeq from './get_latest_workspace_seq.sql'
 import upsertWorkspaceRead from './upsert_workspace_read.sql'
+import listWorkspaceWorkLinks from './list_workspace_work_links.sql'
+import upsertWorkspaceWorkLink from './upsert_workspace_work_link.sql'
 import cancelWorkspaceTurn from './cancel_workspace_turn.sql'
 import listWorkspaceMessagesBefore from './list_workspace_messages_before.sql'
 
+import insertWorkSchedule from './insert_work_schedule.sql'
+import getWorkSchedule from './get_work_schedule.sql'
+import getWorkScheduleByRequest from './get_work_schedule_by_request.sql'
+import listWorkSchedules from './list_work_schedules.sql'
+import listDueWorkSchedules from './list_due_work_schedules.sql'
+import updateWorkSchedule from './update_work_schedule.sql'
+import getWorkScheduleOccurrenceByDue from './get_work_schedule_occurrence_by_due.sql'
+import getWorkScheduleOccurrence from './get_work_schedule_occurrence.sql'
+import insertWorkScheduleOccurrence from './insert_work_schedule_occurrence.sql'
+import updateWorkScheduleOccurrence from './update_work_schedule_occurrence.sql'
+import insertWorkScheduleCommand from './insert_work_schedule_command.sql'
+import getWorkScheduleCommand from './get_work_schedule_command.sql'
 export const queries = {
   cancelOptionalTurnsWithoutPrimary,
   cancelPendingOptionalWorkspaceTurnsForMessage,
@@ -258,6 +285,8 @@ export const queries = {
   listWorkspaceMessagesBefore,
   cancelWorkspaceTurn,
   upsertWorkspaceRead,
+  listWorkspaceWorkLinks,
+  upsertWorkspaceWorkLink,
   getLatestWorkspaceSeq,
   getWorkspaceRead,
   insertWorkspaceRequestResult,
@@ -271,6 +300,7 @@ export const queries = {
   insertWorkspaceMessage,
   getWorkspaceMessageById,
   getWorkspaceMessageByRequest,
+  getWorkspaceWorkReportMessage,
   cancelWorkspaceTurns,
   cancelWorkspaceTurnsForAgents,
   clearWorkspaceProjectionPending,
@@ -444,4 +474,28 @@ export const queries = {
   updateStartMemoryJob,
   updateSuppressOutboxBySeqs,
   updateUsageCredential,
+  insertWorkspaceFile,
+  getWorkspaceFile,
+  getWorkspaceFileByRequest,
+  listWorkspaceFiles,
+  listWorkspaceFilesByWork,
+  updateWorkspaceFileState,
+  claimWorkspaceFileState,
+  deleteWorkspaceFile,
+  purgeWorkspaceFile,
+  markWorkspaceFileReady,
+  listWorkspaceFileCleanup,
+  getWorkspaceFileCleanupBounds,
+  insertWorkSchedule,
+  getWorkSchedule,
+  getWorkScheduleByRequest,
+  listWorkSchedules,
+  listDueWorkSchedules,
+  updateWorkSchedule,
+  getWorkScheduleOccurrenceByDue,
+  getWorkScheduleOccurrence,
+  insertWorkScheduleOccurrence,
+  updateWorkScheduleOccurrence,
+  insertWorkScheduleCommand,
+  getWorkScheduleCommand,
 } as const

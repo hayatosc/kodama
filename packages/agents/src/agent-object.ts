@@ -4,11 +4,13 @@ import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { Agent } from './agent/agent.ts'
 import { MemoryAgent } from './agent/dedicated/memory/agent.ts'
 import { WorkspaceObject } from './agent/workspace/object.ts'
+import { WorkObject } from './agent/work/object.ts'
 import { WorkspaceDirectoryObject } from './agent/workspace/directory.ts'
 import {
   isWorkspaceObjectName,
   WORKSPACE_DIRECTORY_OBJECT_NAME,
 } from './lib/workspace-object-name.ts'
+import { isWorkObjectName } from './lib/work-object-name.ts'
 import type {
   ChangeWorkspaceMembersInput,
   InitializeWorkspaceInput,
@@ -23,12 +25,27 @@ import type {
   WorkspaceExtractionContext,
   WorkspaceExtractionPage,
   WorkspaceEvidenceSource,
+  WorkspaceWorkSource,
+  WorkspaceWorkLink,
+  WorkspaceWorkReportInput,
+  WorkspaceWorkReportResult,
   WorkspaceLifecycleInput,
   WorkspaceSendState,
   WorkspaceState,
   WorkspaceStopState,
   WorkspaceTurnRecord,
 } from './agent/workspace/types.ts'
+import type {
+  WorkScheduleCreateRequest,
+  WorkScheduleControlRequest,
+  WorkScheduleView,
+  WorkspaceDmImportRequest,
+  WorkspaceFileDeleteRequest,
+  WorkspaceFileDownload,
+  WorkspaceFileListQuery,
+  WorkspaceFileUploadRequest,
+  WorkspaceFileView,
+} from './protocol.ts'
 
 const DEDICATED_AGENTS: ReadonlyMap<string, typeof Agent> = new Map([
   [MEMORY_AGENT_NAME, MemoryAgent],
@@ -38,6 +55,7 @@ export class AgentObject extends DurableObject<AgentEnv> {
   readonly #agent: Agent | undefined
   readonly #workspace: WorkspaceObject | undefined
   readonly #directory: WorkspaceDirectoryObject | undefined
+  readonly #work: WorkObject | undefined
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
@@ -45,18 +63,28 @@ export class AgentObject extends DurableObject<AgentEnv> {
       this.#agent = undefined
       this.#workspace = undefined
       this.#directory = new WorkspaceDirectoryObject(ctx, env)
+      this.#work = undefined
       return
     }
     if (ctx.id.name !== undefined && isWorkspaceObjectName(ctx.id.name)) {
       this.#agent = undefined
       this.#workspace = new WorkspaceObject(ctx, env)
       this.#directory = undefined
+      this.#work = undefined
+      return
+    }
+    if (ctx.id.name !== undefined && isWorkObjectName(ctx.id.name)) {
+      this.#agent = undefined
+      this.#workspace = undefined
+      this.#directory = undefined
+      this.#work = new WorkObject(ctx, env)
       return
     }
     const Dedicated = ctx.id.name === undefined ? undefined : DEDICATED_AGENTS.get(ctx.id.name)
     this.#agent = Dedicated === undefined ? new Agent(ctx, env) : new Dedicated(ctx, env)
     this.#workspace = undefined
     this.#directory = undefined
+    this.#work = undefined
   }
 
   #requireAgent(): Agent {
@@ -64,6 +92,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
       throw new Error('object_role_mismatch: agent command on workspace object')
     }
     return this.#agent
+  }
+
+  #requireRuntime(): Agent {
+    if (this.#agent !== undefined) return this.#agent
+    if (this.#work !== undefined) return this.#work
+    throw new Error('object_role_mismatch: runtime command on non-agent object')
   }
 
   #requireWorkspace(): WorkspaceObject {
@@ -86,7 +120,85 @@ export class AgentObject extends DurableObject<AgentEnv> {
       await this.#workspace.alarm()
       return
     }
+    if (this.#work !== undefined) {
+      await this.#work.alarm()
+      return
+    }
     await this.#requireAgent().alarm()
+  }
+
+  startWork(...args: Parameters<WorkObject['startWork']>): ReturnType<WorkObject['startWork']> {
+    if (this.#work === undefined)
+      throw new Error('object_role_mismatch: work command on non-work object')
+    return this.#work.startWork(...args)
+  }
+
+  followUpWork(
+    ...args: Parameters<WorkObject['followUpWork']>
+  ): ReturnType<WorkObject['followUpWork']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.followUpWork(...args)
+  }
+
+  pauseWork(...args: Parameters<WorkObject['pauseWork']>): ReturnType<WorkObject['pauseWork']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.pauseWork(...args)
+  }
+
+  resumeWork(...args: Parameters<WorkObject['resumeWork']>): ReturnType<WorkObject['resumeWork']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.resumeWork(...args)
+  }
+
+  stopWork(...args: Parameters<WorkObject['stopWork']>): ReturnType<WorkObject['stopWork']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.stopWork(...args)
+  }
+
+  retryWork(...args: Parameters<WorkObject['retryWork']>): ReturnType<WorkObject['retryWork']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.retryWork(...args)
+  }
+
+  workDeferredCalls(
+    ...args: Parameters<WorkObject['workDeferredCalls']>
+  ): ReturnType<WorkObject['workDeferredCalls']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.workDeferredCalls(...args)
+  }
+
+  workHistory(
+    ...args: Parameters<WorkObject['workHistory']>
+  ): ReturnType<WorkObject['workHistory']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.workHistory(...args)
+  }
+
+  resolveWorkDeferredCall(
+    ...args: Parameters<WorkObject['resolveWorkDeferredCall']>
+  ): ReturnType<WorkObject['resolveWorkDeferredCall']> {
+    if (!this.#work) throw new Error('object_role_mismatch')
+    return this.#work.resolveWorkDeferredCall(...args)
+  }
+
+  fenceWork(...args: Parameters<WorkObject['fenceWork']>): Promise<boolean> {
+    if (this.#work === undefined)
+      throw new Error('object_role_mismatch: work command on non-work object')
+    return this.#work.fenceWork(...args)
+  }
+
+  purgeWorkStorage(
+    ...args: Parameters<WorkObject['purgeWorkStorage']>
+  ): ReturnType<WorkObject['purgeWorkStorage']> {
+    if (this.#work === undefined)
+      throw new Error('object_role_mismatch: work command on non-work object')
+    return this.#work.purgeWorkStorage(...args)
+  }
+
+  readWork(...args: Parameters<WorkObject['readWork']>): ReturnType<WorkObject['readWork']> {
+    if (this.#work === undefined)
+      throw new Error('object_role_mismatch: work command on non-work object')
+    return this.#work.readWork(...args)
   }
 
   invalidateCredentials(
@@ -139,6 +251,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireAgent().resolveDeferredCall(...args)
   }
 
+  #artifactOwner(): Agent {
+    if (this.#agent !== undefined) return this.#agent
+    if (this.#work !== undefined) return this.#work
+    throw new Error('object_role_mismatch: artifact command outside agent or work object')
+  }
+
   uploadArtifact(
     ...args: Parameters<Agent['uploadArtifact']>
   ): ReturnType<Agent['uploadArtifact']> {
@@ -146,13 +264,13 @@ export class AgentObject extends DurableObject<AgentEnv> {
   }
 
   listArtifacts(...args: Parameters<Agent['listArtifacts']>): ReturnType<Agent['listArtifacts']> {
-    return this.#requireAgent().listArtifacts(...args)
+    return this.#artifactOwner().listArtifacts(...args)
   }
 
   downloadArtifact(
     ...args: Parameters<Agent['downloadArtifact']>
   ): ReturnType<Agent['downloadArtifact']> {
-    return this.#requireAgent().downloadArtifact(...args)
+    return this.#artifactOwner().downloadArtifact(...args)
   }
 
   deleteArtifact(
@@ -246,13 +364,13 @@ export class AgentObject extends DurableObject<AgentEnv> {
   }
 
   usageSince(...args: Parameters<Agent['usageSince']>): ReturnType<Agent['usageSince']> {
-    return this.#requireAgent().usageSince(...args)
+    return this.#requireRuntime().usageSince(...args)
   }
 
   acknowledgeUsage(
     ...args: Parameters<Agent['acknowledgeUsage']>
   ): ReturnType<Agent['acknowledgeUsage']> {
-    return this.#requireAgent().acknowledgeUsage(...args)
+    return this.#requireRuntime().acknowledgeUsage(...args)
   }
 
   scheduledTasks(
@@ -418,6 +536,86 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceCurationAllowed(request)
   }
 
+  workspaceFiles(query: WorkspaceFileListQuery = {}): Promise<WorkspaceFileView[]> {
+    return this.#requireWorkspace().workspaceFiles(query)
+  }
+
+  workspaceUploadFile(request: WorkspaceFileUploadRequest): Promise<WorkspaceFileView> {
+    return this.#requireWorkspace().workspaceUploadFile(request)
+  }
+
+  workspaceFile(fileId: string): Promise<WorkspaceFileView> {
+    return this.#requireWorkspace().workspaceFile(fileId)
+  }
+
+  workspaceDownloadFile(fileId: string): Promise<WorkspaceFileDownload> {
+    return this.#requireWorkspace().workspaceDownloadFile(fileId)
+  }
+
+  workspaceDeleteFile(request: WorkspaceFileDeleteRequest): Promise<void> {
+    return this.#requireWorkspace().workspaceDeleteFile(request)
+  }
+
+  workspaceImportDmArtifact(request: WorkspaceDmImportRequest): Promise<WorkspaceFileView> {
+    return this.#requireWorkspace().workspaceImportDmArtifact(request)
+  }
+
+  workspaceSaveWorkArtifact(input: {
+    workId: string
+    sourceMessageId: string
+    authorAgentId: string
+    memberGeneration: number
+    artifactId: string
+    filename: string
+    mediaType: string
+    bytes: Uint8Array
+  }): Promise<WorkspaceFileView> {
+    return this.#requireWorkspace().workspaceSaveWorkArtifact(input)
+  }
+
+  workspaceWorkFiles(workId: string): Promise<WorkspaceFileView[]> {
+    return this.#requireWorkspace().workspaceWorkFiles(workId)
+  }
+
+  workspaceResolveWorkInputs(fileIds: readonly string[]): Promise<WorkspaceFileView[]> {
+    return this.#requireWorkspace().workspaceResolveWorkInputs(fileIds)
+  }
+
+  workspacePublishWorkReport(input: WorkspaceWorkReportInput): Promise<WorkspaceWorkReportResult> {
+    return this.#requireWorkspace().workspacePublishWorkReport(input)
+  }
+
+  workspaceWorkReportReceipt(input: { workId: string; receipt: string; payloadHash: string }) {
+    return this.#requireWorkspace().workspaceWorkReportReceipt(input)
+  }
+
+  workspaceLinkWork(link: WorkspaceWorkLink): Promise<void> {
+    return this.#requireWorkspace().workspaceLinkWork(link)
+  }
+
+  workspaceCreateWorkSchedule(request: WorkScheduleCreateRequest): Promise<WorkScheduleView> {
+    return this.#requireWorkspace().workspaceCreateWorkSchedule(request)
+  }
+
+  workspaceWorkSchedules(): Promise<WorkScheduleView[]> {
+    return this.#requireWorkspace().workspaceWorkSchedules()
+  }
+
+  workspaceControlWorkSchedule(
+    scheduleId: string,
+    request: WorkScheduleControlRequest,
+  ): Promise<WorkScheduleView> {
+    return this.#requireWorkspace().workspaceControlWorkSchedule(scheduleId, request)
+  }
+
+  workspaceWorks(): Promise<WorkspaceWorkLink[]> {
+    return this.#requireWorkspace().workspaceWorks()
+  }
+
+  workspaceWorkSource(request: { messageId: string }): Promise<WorkspaceWorkSource | undefined> {
+    return this.#requireWorkspace().workspaceWorkSource(request)
+  }
+
   workspaceEvidenceMeta(request: {
     from: number
     to: number
@@ -480,6 +678,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   workspaceMarkRead(input: MarkWorkspaceReadInput): Promise<number> {
     return this.#requireWorkspace().workspaceMarkRead(input)
+  }
+
+  workspaceInvalidateWork(
+    ...args: Parameters<WorkspaceObject['workspaceInvalidateWork']>
+  ): ReturnType<WorkspaceObject['workspaceInvalidateWork']> {
+    return this.#requireWorkspace().workspaceInvalidateWork(...args)
   }
 
   workspaceSubscribe(

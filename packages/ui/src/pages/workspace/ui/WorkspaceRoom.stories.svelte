@@ -67,7 +67,7 @@
     }
   }
 
-  function roomFor(status: 'active' | 'archived', instructions = '根拠を添えて簡潔に返す。') {
+  function roomFor(status: 'active' | 'archived') {
     const room = createWorkspaceRoomState()
     room.select(workspaceId)
     room.applyEvent({
@@ -97,7 +97,7 @@
         working: false,
         createdAt: 1,
         updatedAt: 2,
-        instructions,
+        instructions: '根拠を添えて簡潔に返す。',
       },
       messages: [
         {
@@ -165,7 +165,6 @@
       createdAt: 4,
     },
   })
-  const longInstructionsRoom = roomFor('active', '数字には出典を付けて、短く答える。\n'.repeat(20))
   const limitAgents = Array.from({ length: 11 }, (_, index) => ({
     agentId: `019abf00-0000-7000-8000-0000000001${String(index + 20)}`,
     kind: 'working' as const,
@@ -819,6 +818,7 @@
     const details = canvas.queryByRole('button', { name: 'メンバーと詳細' })
     if (details) await userEvent.click(details)
     const screen = within(document.body)
+    await userEvent.click(await screen.findByRole('tab', { name: '設定' }))
     await userEvent.click(await screen.findByRole('button', { name: '記憶' }))
     await expect(await screen.findByText('ワークスペースの記憶')).toBeVisible()
     await expect(screen.getByRole('searchbox', { name: '記憶を検索' })).not.toHaveFocus()
@@ -1065,30 +1065,6 @@
 </Story>
 
 <Story
-  name="Long instructions leave the members in view"
-  asChild
-  parameters={{ viewport: { value: 'desktop' } }}
-  play={async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: 'メンバーと詳細' }))
-    const drawer = within(
-      await within(document.body).findByRole('dialog', { name: 'メンバーと詳細' }),
-    )
-    const instructions = drawer.getByText(/数字には出典を付けて/)
-    const folded = instructions.clientHeight
-    const expand = await drawer.findByRole('button', { name: '指示をすべて表示' })
-    await expect(instructions.scrollHeight).toBeGreaterThan(folded)
-    await userEvent.click(expand)
-    await waitFor(() => expect(instructions.clientHeight).toBe(instructions.scrollHeight))
-    await userEvent.click(drawer.getByRole('button', { name: '指示を折りたたむ' }))
-    await waitFor(() => expect(instructions.clientHeight).toBe(folded))
-  }}
->
-  <div class="flex h-dvh">
-    <WorkspaceRoom {workspaceId} room={longInstructionsRoom} agents={storyAgents} />
-  </div>
-</Story>
-
-<Story
   name="Edit one field"
   asChild
   parameters={{ viewport: { value: 'desktop' } }}
@@ -1097,6 +1073,7 @@
     await userEvent.click(await canvas.findByRole('button', { name: 'メンバーと詳細' }))
     const body = within(document.body)
     const drawer = within(await body.findByRole('dialog', { name: 'メンバーと詳細' }))
+    await userEvent.click(drawer.getByRole('tab', { name: '設定' }))
     await userEvent.click(drawer.getByRole('button', { name: 'ワークスペースを編集' }))
     const dialog = within(await body.findByRole('dialog', { name: 'ワークスペースを編集' }))
     const name = dialog.getByLabelText('名前')
