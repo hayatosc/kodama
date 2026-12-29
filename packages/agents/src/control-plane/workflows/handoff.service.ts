@@ -345,6 +345,17 @@ export async function resolveHandoffNames(
   }
 }
 
+/** Only a card still as first proposed, so an edit by the operator is never undone. */
+function correctsNewWorkspace(existing: HandoffRecord, record: HandoffRecord): boolean {
+  return (
+    existing.state === 'proposed' &&
+    existing.revision === 1 &&
+    existing.mainGeneration === record.mainGeneration &&
+    existing.newWorkspace !== undefined &&
+    existing.newWorkspace.name === record.newWorkspace?.name
+  )
+}
+
 /** Agents named in the operator's message that a new workspace would leave out. */
 export async function agentsLeftOut(
   db: ManagementDb,
@@ -476,7 +487,11 @@ export async function proposeHandoff(
     return viewOf(record)
   }
   if (sameProposal(existing, record)) return viewOf(existing)
-  throw new Error('handoff_conflict')
+  if (!correctsNewWorkspace(existing, record)) throw new Error('handoff_conflict')
+  const corrected = { ...record, revision: existing.revision + 1, createdAt: existing.createdAt }
+  if (!(await updateHandoff(call.db, corrected, existing.revision)))
+    throw new Error('handoff_conflict')
+  return viewOf(corrected)
 }
 
 export async function handoffDestination(

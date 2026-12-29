@@ -270,6 +270,31 @@ describe('workspace handoff service', () => {
     ).rejects.toThrow('handoff_conflict')
   })
 
+  it('corrects a new workspace once in the same request, unless the operator edited the card', async () => {
+    const requestId = uuidv7()
+    const input = (memberIds: string[], name = '旅行先の相談') => ({
+      action: 'open' as const,
+      requestText: '話し合う場を作って',
+      newWorkspace: { name, memberIds },
+    })
+    const first = await propose(requestId, input([]))
+    await expect(Promise.resolve(propose(requestId, input([other], '別の部屋')))).rejects.toThrow(
+      'handoff_conflict',
+    )
+    const corrected = await propose(requestId, input([other]))
+    expect(corrected).toMatchObject({ handoffKey: first.handoffKey, revision: 2 })
+    expect(await getHandoff(management, first.handoffKey)).toMatchObject({
+      state: 'proposed',
+      newWorkspace: { memberIds: expect.arrayContaining([other]) },
+    })
+    await expect(
+      Promise.resolve(
+        exports.default.confirmHandoff(first.handoffKey, { expectedRevision: first.revision }),
+      ),
+    ).rejects.toThrow('handoff_conflict')
+    await expect(Promise.resolve(propose(requestId, input([])))).rejects.toThrow('handoff_conflict')
+  })
+
   it('creates a new workspace without joining the main agent and opens its link', async () => {
     const requestId = uuidv7()
     const proposal = await propose(requestId, {
