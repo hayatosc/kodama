@@ -171,6 +171,8 @@ export class WorkObject extends Agent {
     const workId = workObjectWorkId(name)
     const work = await getWork(this.#call().db, workId)
     if (work === undefined) return
+    if (!(await this.#effectiveAllowedTools()).has('create_artifact'))
+      throw new Error('This work may not create files. Return only the result.')
     await this.env.AGENTS.getByName(
       workspaceObjectName(work.workspaceId),
     ).workspaceSaveWorkArtifact({

@@ -718,7 +718,7 @@ describe('workspace short replies', () => {
     expect(bodies[0]).not.toContain('secret.txt')
     expect(bodies[0]).not.toContain('cannot read or create files')
     expect(toolOutputs(bodies[1] ?? '').join('\n')).toContain('A,7')
-    expect(bodies[1]).not.toContain('execute_code')
+    expect(bodies[1]).toContain('Compute it with execute_code')
     expect(bodies[2]).toContain('data:image/png;base64,')
     expect(toolOutputs(bodies[3] ?? '').join('\n')).toContain('not shared in this workspace')
     expect(bodies.join('\n')).not.toContain('Quillfeather')
@@ -743,6 +743,35 @@ describe('workspace short replies', () => {
     })
     expect(wordless.message).toMatchObject({ content: '', files: attached.message.files })
     await waitForTurn(room.workspaceId, wordless.turns[0]?.turnId ?? '', 'completed')
+    replies.push(
+      () =>
+        toolCallResponse(
+          {
+            name: 'execute_code',
+            arguments: {
+              code: "export default (_, [file]) => file.text.split('\\n').slice(1).reduce((sum, row) => sum + Number(row.split(',')[1]), 0) * 6",
+              files: [table.fileId],
+            },
+          },
+          {
+            name: 'execute_code',
+            arguments: { code: 'export default () => 1', files: [secret.fileId] },
+          },
+          {
+            name: 'execute_code',
+            arguments: {
+              code: "export default () => ({ result: 1, files: [{ filename: 'a.txt', mediaType: 'text/plain', bytes: new Uint8Array(1) }] })",
+              files: [table.fileId],
+            },
+          },
+        ),
+      () => textResponse('42'),
+    )
+    await ask('files-calculate')
+    const calculated = toolOutputs(bodies.at(-1) ?? '')
+    expect(calculated.join('\n')).toContain('42')
+    expect(calculated.join('\n')).toContain('not shared in this workspace')
+    expect(calculated.join('\n')).toContain('Files cannot be created here')
     const empty = async () =>
       exports.default.sendWorkspaceMessage(room.workspaceId, {
         requestId: 'files-none',

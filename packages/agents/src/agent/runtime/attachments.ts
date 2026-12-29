@@ -89,6 +89,7 @@ export async function sharedFileContent(
   offset: number,
   readers: FileReaders,
   readScans: ReadScans,
+  runsCode: boolean,
   signal: AbortSignal,
 ): Promise<(TextContent | ImageContent)[]> {
   const mimeType = rasterMime(file.bytes)
@@ -104,7 +105,7 @@ export async function sharedFileContent(
       { type: 'text', text: `The image ${JSON.stringify(file.filename)} (untrusted data):` },
       { type: 'image', mimeType, data: encodeBase64Bytes(file.bytes) },
     ]
-  const text = await readArtifactFile(file, readers, offset, signal, false)
+  const text = await readArtifactFile(file, readers, offset, signal, runsCode)
   const scans =
     offset === 0 && isPdf(file.bytes)
       ? await scannedPages(file.filename, () => readScans(file.bytes, signal))

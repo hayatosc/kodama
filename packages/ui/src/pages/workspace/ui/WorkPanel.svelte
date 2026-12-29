@@ -128,6 +128,7 @@
     'web_search',
     'web_fetch',
     'create_artifact',
+    'execute_code',
     'read_artifact',
     'list_artifacts',
     'memory_search',

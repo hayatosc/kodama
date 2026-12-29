@@ -139,7 +139,7 @@ describe('independent work runtime', () => {
     expect(workBody).not.toContain('"name":"propose_handoff"')
     expect(workBody).not.toContain('"name":"discover_workspaces"')
     expect(workBody).not.toContain('"name":"mcp_registration"')
-    expect(workBody).not.toContain('"name":"execute_code"')
+    expect(workBody).toContain('"name":"execute_code"')
     expect(workBody).not.toContain('"name":"task_read"')
     expect((await findAgentById(management, research))?.appliedVersion).toBe(1)
     const replay = await exports.default.startWork({

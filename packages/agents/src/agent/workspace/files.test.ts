@@ -11,6 +11,7 @@ import {
   requestBody,
   textResponse,
   toolCallResponse,
+  toolOutputs,
 } from '../../testing/model.ts'
 import { getWork } from '../../control-plane/work.repository.ts'
 import { updateAgentVersions } from '../../testing/test-db.repository.ts'
@@ -338,6 +339,71 @@ describe('workspace shared files', () => {
         }),
       ),
     ).rejects.toThrow()
+  }, 60_000)
+
+  it('calculates over the files of a work and saves what the code makes only when files are allowed', async () => {
+    const member = await newAgentId()
+    const room = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '集計の部屋',
+      instructions: '',
+      memberIds: [member],
+    })
+    const table = await exports.default.uploadWorkspaceFile(room.workspaceId, {
+      requestId: 'work-table',
+      filename: 'costs.csv',
+      mediaType: 'text/csv',
+      bytes: new TextEncoder().encode('item,cost\nA,7\nB,35'),
+    })
+    const code = `export default (_, [file]) => {
+      const total = file.text.split('\\n').slice(1).reduce((sum, row) => sum + Number(row.split(',')[1]), 0)
+      return { result: { total }, files: [{ filename: 'total.txt', mediaType: 'text/plain', bytes: new TextEncoder().encode(String(total)) }] }
+    }`
+    const outputs: string[] = []
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body) || !body.includes('Work: ')) return textResponse('Noted')
+      const seen = toolOutputs(body)
+      if (seen.length === 0)
+        return toolCallResponse({
+          name: 'execute_code',
+          arguments: { code, files: [table.fileId] },
+        })
+      outputs.push(seen.join('\n'))
+      return textResponse('Done')
+    })
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId: uuidv7(),
+        content: 'Add up the costs',
+      })
+      const run = async (requestId: string, allowedTools: string[]) => {
+        const work = await exports.default.startWork({
+          requestId,
+          workspaceId: room.workspaceId,
+          sourceMessageId: sent.message.messageId,
+          assigneeAgentId: member,
+          title: requestId,
+          context: '',
+          inputIds: [table.fileId],
+          allowedTools,
+        })
+        await expect
+          .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+          .toBe('completed')
+        return (await exports.default.listWorkspaceFiles(room.workspaceId)).filter(
+          (file) => file.sourceWorkId === work.workId,
+        )
+      }
+      expect(await run('work-total', ['execute_code', 'create_artifact'])).toMatchObject([
+        { filename: 'total.txt', sourceKind: 'work' },
+      ])
+      expect(outputs[0]).toContain('42')
+      expect(await run('work-no-files', ['execute_code'])).toEqual([])
+      expect(outputs[1]).toContain('may not create files')
+    } finally {
+      spy.mockRestore()
+    }
   }, 60_000)
 
   it('creates a workspace file through real work approval and reuses it for another member only when selected', async () => {

@@ -291,19 +291,20 @@ export class Agent extends DurableObject<AgentEnv> {
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
     this.#executeCode = createCodeExecutor(env.CODE_LOADER, this.#agentId(), {
-      read: (id) => this.downloadArtifact(id),
-      text: async (file, limit, signal) => {
-        const read = await fileText(
-          file,
-          fileReaders(env.CODE_LOADER, this.#agentId()),
-          limit,
-          signal,
-        )
-        return 'text' in read && read.complete ? read.text : undefined
-      },
+      read: async (id) => (await this.readWorkspaceArtifact(id)) ?? this.downloadArtifact(id),
+      text: (file, limit, signal) => this.#wholeText(file, limit, signal),
       check: (file, signal) =>
         assertOpens(file, createOfficeReader(env.CODE_LOADER, this.#agentId()), signal),
-      write: (file) => this.uploadArtifact(file),
+      write: async (file) => {
+        const saved = await this.uploadArtifact(file)
+        try {
+          await this.onArtifactCreated(file, saved)
+        } catch (error) {
+          await this.deleteArtifact(saved.artifactId)
+          throw error
+        }
+        return saved
+      },
       remove: (id) => this.deleteArtifact(id),
     })
     this.#refusal = anyRefusal(statusRefusal(ctx.storage))
@@ -1490,6 +1491,17 @@ export class Agent extends DurableObject<AgentEnv> {
     await this.#refreshRecovery(harness)
   }
 
+  /** The text code can calculate over, left out when the file has more than fits. */
+  async #wholeText(
+    file: Pick<ArtifactUpload, 'mediaType' | 'bytes'>,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<string | undefined> {
+    const readers = fileReaders(this.env.CODE_LOADER, this.#agentId())
+    const read = await fileText(file, readers, limit, signal)
+    return 'text' in read && read.complete ? read.text : undefined
+  }
+
   sendTo(agentId: string, request: SendMessageRequest): Promise<SendMessageResponse> {
     return this.onSendTo(agentId, request)
   }
@@ -1694,14 +1706,38 @@ export class Agent extends DurableObject<AgentEnv> {
             )
             return jobs.map((job) => rememberReceipt(job.jobId)).join('\n')
           },
-          readFile: (file, offset, signal) =>
+          readFile: (file, offset, runsCode, signal) =>
             sharedFileContent(
               file,
               offset,
               fileReaders(this.env.CODE_LOADER, this.#agentId()),
               createScanReader(this.env.CODE_LOADER, this.#agentId()),
+              runsCode,
               signal,
             ),
+          calculate: async (input, read, checkAllowed, signal) => {
+            const refuseFiles = async () => {
+              throw new Error('Files cannot be created here. Return only the result.')
+            }
+            const run = createCodeExecutor(this.env.CODE_LOADER, this.#agentId(), {
+              read,
+              text: (file, limit, reading) => this.#wholeText(file, limit, reading),
+              check: refuseFiles,
+              write: refuseFiles,
+              remove: refuseFiles,
+            })
+            const receipt = await run(
+              input,
+              async () => {
+                assertAllowed(this.#refusal)
+                await checkAllowed()
+              },
+              signal,
+              () => undefined,
+            )
+            if (receipt === undefined) throw new Error('code_output_invalid')
+            return receipt.text
+          },
           web: async ({ tool, argument, conversation, settings, signal }) =>
             executeWeb(
               await this.#local,
