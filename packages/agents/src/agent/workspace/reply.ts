@@ -68,6 +68,8 @@ const MAX_PICTURES = 20
 const MAX_PICTURE_CHARS = 2 * Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4
 type WebToolName = 'web_search' | 'web_fetch'
 
+const ADD_OR_DECLINE =
+  'Another member already answered this message. If your answer would give the owner the same facts, even in other words or with a source, respond exactly [[no_add]] and nothing else.'
 const ANSWER_NOW = 'No more tool calls are available. Answer now with what you already have.'
 const MODEL_TIMEOUT_MS = 120_000
 const TRANSCRIPT_CHAR_LIMIT = 16_000
@@ -900,6 +902,8 @@ export async function runWorkspaceReply(
       }
     })
     context.messages.push(...(await Promise.all(results)))
+    if (request.optional === true)
+      context.messages.push({ role: 'user', content: ADD_OR_DECLINE, timestamp: Date.now() })
   }
   return { text: '', stopReason: 'error', errorMessage: 'workspace_tool_loop_exceeded' }
 }
