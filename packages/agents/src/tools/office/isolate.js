@@ -333,10 +333,20 @@ function* workbookText(files) {
     const sheet = targets.get(attribute(attributes, '[\\w.-]+:id'))
     if (!sheet?.type.endsWith('/worksheet')) continue
     const hidden = (attribute(attributes, 'state') ?? 'visible') === 'visible' ? '' : ', hidden'
-    yield `[Sheet ${JSON.stringify(attribute(attributes, 'name') ?? '')}${hidden}; each line is a row number and its cells from column A]\n`
+    yield `[Sheet ${JSON.stringify(attribute(attributes, 'name') ?? '')}${hidden}${sheetCharts(files, sheet.target)}; each line is a row number and its cells from column A]\n`
     yield* sheetRows(files.read(sheet.target), strings, dates, since1904)
     yield '\n'
   }
+}
+
+/** Only the titles: the numbers are in the cells already, and rows of text are added up by code. */
+function sheetCharts(files, part) {
+  const titles = [...relations(files, part).values()]
+    .filter(({ type }) => type.endsWith('/drawing'))
+    .flatMap(({ target }) => [...relations(files, target).values()])
+    .filter(({ type }) => type.endsWith('/chart'))
+    .map(({ target }) => JSON.stringify(chartData(files.read(target)).title))
+  return titles.length > 0 ? `, charts: ${titles.join(', ')}` : ''
 }
 
 function* sheetRows(xml, strings, dates, since1904) {

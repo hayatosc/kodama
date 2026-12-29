@@ -84,6 +84,7 @@
         {
           title: '経費明細',
           hidden: false,
+          charts: ['担当別の合計'],
           rows: [
             ['日付', '担当', '項目', '金額'],
             ['2026-12-01', '佐藤', '交通費', '1240'],
@@ -107,6 +108,7 @@
     const dialog = within(await canvas.findByRole('dialog'))
     await expect(await dialog.findByRole('table', { name: '経費明細' })).toHaveTextContent('会議費')
     await expect(dialog.getByRole('heading', { name: /担当別集計/ })).toHaveTextContent('非表示')
+    await expect(dialog.getByText(/^グラフ「担当別の合計」は/)).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'ダウンロード' })).toBeVisible()
   }}
 />

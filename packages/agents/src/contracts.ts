@@ -25,6 +25,7 @@ export interface CompletionNotice extends CompletionReference {
 export interface OfficePreviewSection {
   title?: string
   hidden?: boolean
+  charts?: string[]
   rows?: string[][]
   blocks?: (string | string[][])[]
   notes?: string

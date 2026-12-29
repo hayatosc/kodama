@@ -1,3 +1,4 @@
+import * as v from 'valibot'
 import type { OfficePreview, OfficePreviewSection } from '../../contracts.ts'
 import type { ReadOffice } from './read.ts'
 
@@ -26,13 +27,15 @@ type Cut = (rows: string[][]) => string[][]
 function sectionsOf(kind: OfficePreview['kind'], text: string, cut: Cut): OfficePreviewSection[] {
   if (kind === 'document') return [{ blocks: blocksOf(text, cut) }]
   if (kind === 'workbook')
-    return split(text, /^\[Sheet ("(?:[^"\\]|\\.)*")(, hidden)?; each line .*\]$/).map(
-      ({ head: [, name = '""', hidden], lines }) => ({
-        title: String(JSON.parse(name)),
-        hidden: Boolean(hidden),
-        rows: cut(lines.map((line) => line.split('\t').slice(1))),
-      }),
-    )
+    return split(
+      text,
+      /^\[Sheet ("(?:[^"\\]|\\.)*")(, hidden)?(?:, charts: (.+))?; each line .*\]$/,
+    ).map(({ head: [, name = '""', hidden, charts], lines }) => ({
+      title: String(JSON.parse(name)),
+      hidden: Boolean(hidden),
+      ...(charts && { charts: v.parse(v.array(v.string()), JSON.parse(`[${charts}]`)) }),
+      rows: cut(lines.map((line) => line.split('\t').slice(1))),
+    }))
   return split(text, /^\[Slide (\d+)(, hidden)?\]$/).map(
     ({ head: [, title = '', hidden], lines }) => {
       const notesAt = lines.indexOf('[Notes]')

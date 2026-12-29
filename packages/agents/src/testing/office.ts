@@ -40,10 +40,14 @@ const relationships = (targets: Record<string, [type: string, target: string]>) 
     .join('')}</Relationships>`
 
 export const sampleDocument = (body: string) =>
-  zip({ 'word/document.xml': `<w:document><w:body>${body}</w:body></w:document>` })
+  zip({
+    '[Content_Types].xml': '<Types></Types>',
+    'word/document.xml': `<w:document><w:body>${body}</w:body></w:document>`,
+  })
 
 export const sampleWorkbook = (rows: string, strings = '', styles = '') =>
   zip({
+    '[Content_Types].xml': '<Types></Types>',
     'xl/workbook.xml':
       '<workbook><sheets><sheet name="売上" sheetId="1" state="visible" r:id="rId1"/><sheet name="控え" sheetId="2" state="hidden" r:id="rId2"/></sheets></workbook>',
     'xl/_rels/workbook.xml.rels': relationships({

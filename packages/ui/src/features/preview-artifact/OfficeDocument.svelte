@@ -25,7 +25,7 @@
     {#if empty}
       <p role="status">表示できる文字がありません</p>
     {/if}
-    {#each content.sections as { title, hidden, rows, blocks = [], notes }, i (i)}
+    {#each content.sections as { title, hidden, charts, rows, blocks = [], notes }, i (i)}
       <section
         class={cn('flex flex-col gap-3', content.kind === 'slides' && 'rounded-xl border p-5')}
       >
@@ -36,6 +36,17 @@
               <span class="text-sm font-normal text-muted-foreground">（非表示）</span>
             {/if}
           </h3>
+        {/if}
+        {#if charts}
+          {const names = $derived(
+            charts
+              .filter(Boolean)
+              .map((name) => `「${name}」`)
+              .join(''),
+          )}
+          <p class="text-sm text-muted-foreground">
+            グラフ{names || `${charts.length}件`}は、ダウンロードしてExcelなどで開くと表示されます。
+          </p>
         {/if}
         {#if rows?.length}
           <PreviewTable {rows} label={title} />
