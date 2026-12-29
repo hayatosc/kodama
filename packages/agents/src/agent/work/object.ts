@@ -54,6 +54,7 @@ function recoverDecisionRequest(
       requestId: value.requestId,
       approvalId: value.approvalId,
       decision: value.decision,
+      ...('scope' in value && value.scope === 'work' ? { scope: 'work' as const } : {}),
       ...('note' in value && typeof value.note === 'string' ? { note: value.note } : {}),
     }
   }
@@ -210,6 +211,10 @@ export class WorkObject extends Agent {
       expiresAt: download.file.expiresAt,
       bytes: download.bytes,
     }
+  }
+
+  protected override runApproved(): boolean {
+    return this.ctx.storage.kv.get<boolean>('work:approved') === true
   }
 
   protected override outboxQuestionOnly(): boolean {
@@ -1193,6 +1198,9 @@ export class WorkObject extends Agent {
           decision: 'decision' in request ? request.decision : 'approve',
           ...('decision' in request && request.note !== undefined ? { note: request.note } : {}),
         }
+    const approvesWork =
+      'decision' in request && request.decision === 'approve' && request.scope === 'work'
+    if (approvesWork) this.ctx.storage.kv.put('work:approved', true)
     let response: ResolveDeferredCallResponse
     try {
       response = await this.resolveDeferredCall(input)
@@ -1205,6 +1213,7 @@ export class WorkObject extends Agent {
         await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
         throw error
       }
+      if (approvesWork) this.ctx.storage.kv.delete('work:approved')
       await finishWorkOperation(db, workId, request.requestId, JSON.stringify({ error: message }))
       clearOwnPending()
       this.ctx.storage.kv.delete('work:resuming')
@@ -1229,6 +1238,7 @@ export class WorkObject extends Agent {
       throw error
     }
     if (response.state === 'expired') {
+      if (approvesWork) this.ctx.storage.kv.delete('work:approved')
       await finishWorkOperation(
         db,
         workId,

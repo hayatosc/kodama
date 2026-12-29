@@ -1345,6 +1345,8 @@ export interface WorkApprovalDecisionRequest {
   requestId: string
   approvalId: string
   decision: 'approve' | 'deny'
+  /** 'work' also skips confirmation for the rest of this work. */
+  scope?: 'work'
   note?: string
 }
 export interface WorkAnswerRequest {

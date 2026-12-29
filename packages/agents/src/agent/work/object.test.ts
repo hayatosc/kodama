@@ -1148,6 +1148,80 @@ describe('independent work runtime', () => {
     expect(stale.freshness.incomplete).toBe(true)
   }, 60_000)
 
+  it('asks once when the operator approves the whole work', async () => {
+    const research = await readyAgent()
+    await updateSettings(research, {
+      tools: ['create_artifact', 'current_time'],
+      toolPolicy: { create_artifact: 'ask', current_time: 'ask' },
+    })
+    await waitApplied(research)
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '一括承認',
+      instructions: '',
+      memberIds: [research],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: '一括承認を開始',
+    })
+    const first = () =>
+      toolCallResponse({
+        name: 'create_artifact',
+        arguments: { filename: 'one.txt', content: '1' },
+      })
+    const replies = [
+      first,
+      first,
+      () =>
+        toolCallResponse({
+          name: 'create_artifact',
+          arguments: { filename: 'two.txt', content: '2' },
+        }),
+      () => toolCallResponse({ name: 'current_time', arguments: {} }),
+      () => textResponse('すべて終わりました'),
+    ]
+    const original = vi.mocked(fetch).getMockImplementation()
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('')
+      if (body.includes('Work: 一括承認作業')) return replies.shift()?.() ?? textResponse('')
+      return textResponse('Room answer')
+    })
+    const status = async (workId: string) => (await getWork(management, workId))?.status
+    try {
+      const start = (requestId: string) =>
+        exports.default.startWork({
+          requestId,
+          workspaceId: workspace.workspaceId,
+          sourceMessageId: sent.message.messageId,
+          assigneeAgentId: research,
+          title: '一括承認作業',
+          context: '',
+        })
+      const work = await start('approve-all-1')
+      await expect.poll(() => status(work.workId), { timeout: 20_000 }).toBe('waiting_approval')
+      const [pending] = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
+      await exports.default.resolveWorkApproval(workspace.workspaceId, work.workId, {
+        requestId: 'approve-all',
+        approvalId: pending?.approvalId ?? '',
+        decision: 'approve',
+        scope: 'work',
+      })
+      await expect.poll(() => status(work.workId), { timeout: 20_000 }).toBe('completed')
+      expect(replies).toHaveLength(0)
+      expect(
+        await exports.default.workDeferredCalls(workspace.workspaceId, work.workId),
+      ).toHaveLength(1)
+
+      replies.push(() => toolCallResponse({ name: 'current_time', arguments: {} }))
+      const next = await start('approve-all-2')
+      await expect.poll(() => status(next.workId), { timeout: 20_000 }).toBe('waiting_approval')
+    } finally {
+      if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
+    }
+  }, 90_000)
+
   it('approves two rooms independently across eviction, pause/resume, replay, and deny', async () => {
     const research = await readyAgent()
     await updateSettings(research, {

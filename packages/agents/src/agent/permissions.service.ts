@@ -56,6 +56,8 @@ export interface PermissionDeps {
   recordChat?: RecordChat
   archivedEntry?: MutationResume['archivedEntry']
   configVersion?: () => number
+  /** The operator already approved every call of this run. */
+  runApproved?: () => boolean
   toolDigest?: string
   beforeTool?: (toolName: string, args?: unknown) => Promise<void>
   beforeConsume?: (toolName: string, args?: unknown) => Promise<void>
@@ -365,11 +367,13 @@ export function wrapToolWithPermissions(
         automaticMcpWrite = await deps.automaticMcpWrite(args)
       signal?.throwIfAborted()
       const prompt = choicePrompt(tool.name, args, '')
+      const runApproved = deps.runApproved?.() === true
       const automatic =
         !peerFleet &&
         !prompt &&
-        resumed?.toolName !== tool.name &&
-        !needsApproval(applied, tool.name, automaticMcpWrite)
+        (resumed?.toolName !== tool.name ||
+          (runApproved && resumed.argumentsJson !== stableArgsJson(args))) &&
+        (runApproved || !needsApproval(applied, tool.name, automaticMcpWrite))
       const fleetMutation = isFleetMutationTool(tool.name)
       const mandatoryApproval = tool.name === 'create_agent' || fleetMutation
       const ownerChecked = OWNER_CHECKED_TOOLS.has(tool.name)
@@ -397,7 +401,7 @@ export function wrapToolWithPermissions(
             break
           }
         }
-        return run(false)
+        return run(runApproved)
       }
       const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
       if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {

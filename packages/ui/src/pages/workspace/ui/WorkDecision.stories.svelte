@@ -109,7 +109,7 @@
       approvalId: 'approval-1',
       kind: 'approval',
       toolName: 'create_artifact',
-      target: 'filename: 2026年度第3四半期_地域別売上・粗利・解約率の集計_最終版.xlsx',
+      target: '2026年度第3四半期_地域別売上・粗利・解約率の集計_最終版.xlsx',
       reason: 'Tool create_artifact requires operator approval before execution',
       expiresAt: Date.now() + 86_400_000,
     },
@@ -117,10 +117,17 @@
   play={async ({ canvas }) => {
     await expect(await canvas.findByText('許可する操作: ファイルの作成')).toBeVisible()
     await expect(canvas.queryByText(/requires operator approval/)).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'この作業はすべて承認' }))
+    await waitFor(() =>
+      expect(resolveWorkApproval).toHaveBeenLastCalledWith(
+        expect.objectContaining({ decision: 'approve', scope: 'work' }),
+      ),
+    )
+    await waitFor(() => expect(canvas.getByRole('button', { name: '承認' })).toBeEnabled())
     await userEvent.click(canvas.getByRole('button', { name: '承認' }))
     await waitFor(() =>
-      expect(resolveWorkApproval).toHaveBeenCalledWith(
-        expect.objectContaining({ decision: 'approve' }),
+      expect(resolveWorkApproval).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ scope: 'work' }),
       ),
     )
   }}

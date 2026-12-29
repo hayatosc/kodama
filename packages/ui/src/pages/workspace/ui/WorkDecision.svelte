@@ -26,9 +26,10 @@
   const id = $props.id()
   const query = $derived(workProgress({ workspaceId: work.workspaceId, workId: work.workId }))
   const genericReason = /^Tool .+ requires operator approval before execution$/
+  type Decision = 'answer' | 'approve' | 'approve-all' | 'deny'
   const requests = new SvelteMap<string, string>()
   let selections = $state<Record<string, number[]>>({})
-  let deciding = $state<`${string}:${'answer' | 'approve' | 'deny'}`>()
+  let deciding = $state<`${string}:${Decision}`>()
   const busy = $derived(deciding !== undefined)
   let error = $state<string>()
   watch(
@@ -51,10 +52,7 @@
     return minimum > 1 ? `${minimum}〜${maximum}個選んでください` : '複数選択できます'
   }
 
-  async function respond(
-    approvalId: string,
-    decision: 'answer' | 'approve' | 'deny',
-  ): Promise<void> {
+  async function respond(approvalId: string, decision: Decision): Promise<void> {
     if (busy) return
     const selected = selections[approvalId] ?? []
     const key = `${approvalId}:${decision}:${selected.join(',')}`
@@ -65,6 +63,8 @@
     error = undefined
     try {
       if (decision === 'answer') await answerWork({ ...input, selected })
+      else if (decision === 'approve-all')
+        await resolveWorkApproval({ ...input, decision: 'approve', scope: 'work' })
       else await resolveWorkApproval({ ...input, decision })
     } catch (failure) {
       error = formatFailureReason(failure)
@@ -114,7 +114,7 @@
         <p>許可する操作: {formatToolDisplayName(call.toolName)}</p>
       {/if}
       {#if call.target && call.target !== call.toolName}
-        <p>対象: {call.target.replace(/^filename:\s*/, '')}</p>
+        <p>対象: {call.target}</p>
       {/if}
       {#if call.reason && !genericReason.test(call.reason)}
         <p class="text-muted-foreground">理由: {call.reason}</p>
@@ -155,7 +155,7 @@
       {/if}
       <div class="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
         {#if call.expiresAt}
-          <span class="me-auto text-xs text-muted-foreground">
+          <span class="me-auto text-xs text-muted-foreground max-sm:basis-full">
             期限
             <time datetime={new Date(call.expiresAt).toISOString()}>
               {formatDeadline(call.expiresAt)}
@@ -178,6 +178,14 @@
             onclick={() => void respond(call.approvalId, 'deny')}
           >
             {deciding === `${call.approvalId}:deny` ? '拒否中…' : '拒否'}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onclick={() => void respond(call.approvalId, 'approve-all')}
+          >
+            {deciding === `${call.approvalId}:approve-all` ? '承認中…' : 'この作業はすべて承認'}
           </Button>
           <Button
             size="sm"

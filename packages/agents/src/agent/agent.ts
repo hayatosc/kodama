@@ -549,6 +549,10 @@ export class Agent extends DurableObject<AgentEnv> {
     return false
   }
 
+  protected runApproved(): boolean {
+    return false
+  }
+
   #permissions(): PermissionDeps {
     const deps = createPermissionDeps({
       env: this.env,
@@ -562,6 +566,7 @@ export class Agent extends DurableObject<AgentEnv> {
     })
     return {
       ...deps,
+      runApproved: () => this.runApproved(),
       beforeTool: (toolName, args) => this.beforeToolCall(toolName, args),
       beforeConsume: (toolName, args) => this.beforeToolCall(toolName, args),
     }

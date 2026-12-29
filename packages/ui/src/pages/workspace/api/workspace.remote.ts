@@ -796,6 +796,7 @@ export const resolveWorkApproval = command(
     requestId: RequestId,
     approvalId: v.pipe(v.string(), v.minLength(1)),
     decision: v.picklist(['approve', 'deny']),
+    scope: v.optional(v.literal('work')),
     note: v.optional(v.string()),
   }),
   async ({ workspaceId, workId, ...request }) =>

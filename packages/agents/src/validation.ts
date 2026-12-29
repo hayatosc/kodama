@@ -667,6 +667,7 @@ export const WorkApprovalDecisionSchema = v.strictObject({
   requestId: v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.regex(/^[A-Za-z0-9_-]+$/)),
   approvalId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
   decision: v.picklist(['approve', 'deny']),
+  scope: v.optional(v.literal('work')),
   note: v.optional(v.pipe(v.string(), v.maxLength(1000))),
 }) satisfies v.GenericSchema<unknown, WorkApprovalDecisionRequest>
 

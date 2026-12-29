@@ -22,7 +22,7 @@ function safeApprovalTarget(call: DeferredCallView): string | undefined {
     for (const key of safeKeys) {
       const value = parsed[key]
       if (typeof value === 'string' && value.trim().length > 0) {
-        parts.push(`${key}: ${value.slice(0, 200)}`)
+        parts.push(value.slice(0, 200))
       }
     }
     if (parts.length > 0) return parts.join(' · ').slice(0, 500)
