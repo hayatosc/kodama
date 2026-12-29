@@ -124,24 +124,18 @@ it('adds to the charts of a workbook, or replaces them when asked', async () => 
 })
 
 const bar = { sheet: '売上', title: '棒', labels: 'A2:A3', series: [{ values: 'B2:B3' }] }
-it('refuses a workbook that lost its charts, and brings them over when asked', async () => {
+it('refuses a workbook that lost its charts', async () => {
   const first = new Uint8Array(await withCharts('addExcelCharts', workbook(), [bar]))
-  const written = (bytes: string) => `import { addExcelCharts } from 'office-charts'
-    export default async (plain, [file]) => {
-      const written = new Uint8Array(plain)
-      return { files: [{ filename: 'out.xlsx', mediaType: 'application/octet-stream', bytes: ${bytes} }] }
-    }`
-  const plain = Array.from(workbook())
-  await expect(runOn(first, written('written'), plain)).rejects.toThrow(
-    'The charts or images of sheet 売上 in in.xlsx are missing from out.xlsx',
-  )
-  const more = `[{ sheet: '売上', title: '追加', labels: 'A2:A3', series: [{ values: 'B2:B3' }] }]`
-  const kept = await runOn(
-    first,
-    written(`await addExcelCharts(written, ${more}, { keep: file.bytes })`),
-    plain,
-  )
-  expect(await textOf(kept)).toContain('[Sheet "売上", charts: "棒", "追加";')
+  await expect(
+    runOn(
+      first,
+      `import 'office-charts'
+        export default async (plain) => ({
+          files: [{ filename: 'out.xlsx', mediaType: 'application/octet-stream', bytes: new Uint8Array(plain) }],
+        })`,
+      Array.from(workbook()),
+    ),
+  ).rejects.toThrow('lost these parts of in.xlsx: charts or images')
 })
 
 it('removes the charts of a sheet only when told to', async () => {

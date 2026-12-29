@@ -1,0 +1,967 @@
+import {
+  columnLetters,
+  columnNumber,
+  deleted,
+  evaluate,
+  inserted,
+  matcher,
+  moveFormula,
+  moveRange,
+  quoteSheet,
+  renameInFormula,
+  shiftFormula,
+} from 'excel-formulas'
+import {
+  attribute,
+  CONTENT,
+  escapeXml,
+  OFFICE,
+  openPackage,
+  PACKAGE_RELS,
+  sheetsOf,
+  unescapeXml,
+  writeZip,
+  XML,
+} from 'office-package'
+
+const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+const WORKBOOK = 'xl/workbook.xml'
+const STYLES = 'xl/styles.xml'
+const TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
+const DAY_MS = 86_400_000
+const DATE = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/
+const HEADER_FORMAT = { bold: true, fill: 'DCE6F1', border: true }
+const PORTRAIT_WIDTH = 100
+const FONT = '<font><sz val="11"/><name val="游ゴシック"/></font>'
+
+const emptyWorkbook = () =>
+  writeZip(
+    new Map([
+      [
+        '[Content_Types].xml',
+        `${XML}<Types xmlns="${TYPES}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/${WORKBOOK}" ContentType="${CONTENT}.spreadsheetml.sheet.main+xml"/><Override PartName="/${STYLES}" ContentType="${CONTENT}.spreadsheetml.styles+xml"/></Types>`,
+      ],
+      [
+        '_rels/.rels',
+        `${XML}<Relationships xmlns="${PACKAGE_RELS}"><Relationship Id="rId1" Type="${OFFICE}/officeDocument" Target="${WORKBOOK}"/></Relationships>`,
+      ],
+      [
+        WORKBOOK,
+        `${XML}<workbook xmlns="${MAIN}" xmlns:r="${OFFICE}"><sheets></sheets></workbook>`,
+      ],
+      [
+        'xl/_rels/workbook.xml.rels',
+        `${XML}<Relationships xmlns="${PACKAGE_RELS}"><Relationship Id="rId1" Type="${OFFICE}/styles" Target="styles.xml"/></Relationships>`,
+      ],
+      [
+        STYLES,
+        `${XML}<styleSheet xmlns="${MAIN}"><fonts>${FONT}</fonts><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+      ],
+    ]),
+  )
+
+const cellAt = (name) => {
+  const found = /^([A-Z]{1,3})([1-9]\d*)$/.exec(name)
+  if (!found) throw new Error(`Write a cell such as B2, not ${name}`)
+  return { column: columnNumber(found[1]), row: Number(found[2]) }
+}
+function cellsIn(range, lastRow) {
+  const open = /^[A-Z]{1,3}([1-9]\d*)?:[A-Z]{1,3}$/.test(range)
+  const [from, to = from] = range
+    .split(':')
+    .map((end, i) => cellAt(/\d$/.test(end) || !open ? end : `${end}${i === 0 ? 1 : lastRow}`))
+  if (open && to.row < from.row) return []
+  if (to.row < from.row || to.column < from.column || to.row - from.row > 100_000)
+    throw new Error(`Write a range such as A2:D6, not ${range}`)
+  const cells = []
+  for (let row = from.row; row <= to.row; row++)
+    for (let column = from.column; column <= to.column; column++) cells.push({ row, column })
+  return cells
+}
+const without = (attributes, names) =>
+  attributes.replace(new RegExp(`\\s(?:${names})=(?:"[^"]*"|'[^']*')`, 'g'), '')
+const plainText = (xml) =>
+  [...xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)]
+    .map(([, value]) => unescapeXml(value))
+    .join('')
+
+const isLight = (rgb) =>
+  [0.299, 0.587, 0.114].reduce(
+    (sum, share, i) => sum + share * parseInt(rgb.slice(i * 2, i * 2 + 2), 16),
+    0,
+  ) > 140
+
+/** The index of a style made from another one, so that a format changes only what it names. */
+function styleBook(office) {
+  let xml = office.text(STYLES)
+  if (!xml) throw new Error('This workbook has no styles and cannot be changed')
+  const items = (name, item) => {
+    const body = new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`).exec(xml)?.[1] ?? ''
+    return body.match(new RegExp(`<${item}\\b[^>]*?(?:/>|>[\\s\\S]*?</${item}>)`, 'g')) ?? []
+  }
+  const parts = {
+    fonts: items('fonts', 'font'),
+    fills: items('fills', 'fill'),
+    borders: items('borders', 'border'),
+    cellXfs: items('cellXfs', 'xf'),
+    numFmts: items('numFmts', 'numFmt'),
+  }
+  const add = (name, item) => {
+    const known = parts[name].indexOf(item)
+    return known >= 0 ? known : parts[name].push(item) - 1
+  }
+  const codes = new Map(
+    parts.numFmts.map((tag) => [Number(attribute(tag, 'numFmtId')), attribute(tag, 'formatCode')]),
+  )
+  const numberFormat = (code) => {
+    for (const [id, known] of codes) if (known === code) return id
+    const id = Math.max(163, ...codes.keys()) + 1
+    codes.set(id, code)
+    parts.numFmts.push(`<numFmt numFmtId="${id}" formatCode="${escapeXml(code)}"/>`)
+    return id
+  }
+  const color = (value) => {
+    const found = /^#?([\dA-Fa-f]{6})$/.exec(value)
+    if (!found) throw new Error(`Write a color as 1F4E79, not ${value}`)
+    return `FF${found[1].toUpperCase()}`
+  }
+  const font = (base, { bold, italic, color: tone, size }) => {
+    const kept = (name) =>
+      new RegExp(`<${name}\\b[^>]*?(?:/>|>[\\s\\S]*?</${name}>)`).exec(base)?.[0] ?? ''
+    const flag = (name, value) => (value === undefined ? kept(name) : value ? `<${name}/>` : '')
+    return `<font>${flag('b', bold)}${flag('i', italic)}${kept('strike')}${size ? `<sz val="${Number(size)}"/>` : kept('sz')}${tone ? `<color rgb="${color(tone)}"/>` : kept('color')}${kept('u')}${kept('vertAlign')}${kept('name')}${kept('family')}${kept('charset')}${kept('scheme')}</font>`
+  }
+  const side = (name) => `<${name} style="thin"><color rgb="FFBFBFBF"/></${name}>`
+  const KNOWN = [
+    'bold',
+    'italic',
+    'color',
+    'size',
+    'fill',
+    'numberFormat',
+    'align',
+    'wrap',
+    'border',
+  ]
+  const isDate = (style) => {
+    const id = Number(attribute(parts.cellXfs[style] ?? '', 'numFmtId'))
+    const code = codes.get(id)
+    return code
+      ? /[ymd]/i.test(code.replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''))
+      : (id >= 14 && id <= 17) || id === 22 || (id >= 27 && id <= 36) || (id >= 50 && id <= 58)
+  }
+  return {
+    isDate,
+    with(base, given) {
+      const format = typeof given === 'string' ? { numberFormat: given } : { ...given }
+      const unknown = Object.keys(format).find((key) => !KNOWN.includes(key))
+      if (unknown) throw new Error(`No format named ${unknown}: ${KNOWN.join(', ')}`)
+      const xf = parts.cellXfs[base] ?? '<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>'
+      const { fill, numberFormat: code, align, wrap, border } = format
+      if (fill && !format.color) {
+        const tone = /<color\b[^>]*\srgb="..([\dA-Fa-f]{6})"/.exec(
+          parts.fonts[Number(attribute(xf, 'fontId') ?? 0)] ?? '',
+        )?.[1]
+        if (isLight(color(fill).slice(2)) === isLight(tone ?? '000000'))
+          format.color = isLight(color(fill).slice(2)) ? '000000' : 'FFFFFF'
+      }
+      const changed = {
+        numFmtId: code === undefined ? undefined : numberFormat(code),
+        fontId: ['bold', 'italic', 'color', 'size'].some((key) => key in format)
+          ? add('fonts', font(parts.fonts[Number(attribute(xf, 'fontId') ?? 0)] ?? FONT, format))
+          : undefined,
+        fillId: fill
+          ? add(
+              'fills',
+              `<fill><patternFill patternType="solid"><fgColor rgb="${color(fill)}"/><bgColor indexed="64"/></patternFill></fill>`,
+            )
+          : undefined,
+        borderId: border
+          ? add(
+              'borders',
+              `<border>${['left', 'right', 'top', 'bottom'].map(side).join('')}<diagonal/></border>`,
+            )
+          : undefined,
+      }
+      const applied = {
+        numFmtId: 'applyNumberFormat',
+        fontId: 'applyFont',
+        fillId: 'applyFill',
+        borderId: 'applyBorder',
+      }
+      let attributes = /^<xf\b([^>]*?)\/?>/.exec(xf)[1]
+      for (const [name, value] of Object.entries(changed)) {
+        if (value === undefined) continue
+        attributes = `${without(attributes, `${name}|${applied[name]}`)} ${name}="${value}" ${applied[name]}="1"`
+      }
+      let alignment = /<alignment\b([^>]*?)\/?>/.exec(xf)?.[1] ?? ''
+      if (align) alignment = `${without(alignment, 'horizontal')} horizontal="${escapeXml(align)}"`
+      if (wrap !== undefined)
+        alignment = `${without(alignment, 'wrapText|vertical')} vertical="top" wrapText="${wrap ? 1 : 0}"`
+      const protection = /<protection\b[^>]*\/>/.exec(xf)?.[0] ?? ''
+      if (align || wrap !== undefined)
+        attributes = `${without(attributes, 'applyAlignment')} applyAlignment="1"`
+      const inner = `${alignment.trim() ? `<alignment ${alignment.trim()}/>` : ''}${protection}`
+      return add('cellXfs', `<xf ${attributes.trim()}${inner ? `>${inner}</xf>` : '/>'}`)
+    },
+    save() {
+      for (const [name, list] of Object.entries(parts)) {
+        if (list.length === 0) continue
+        const section = `<${name} count="${list.length}">${list.join('')}</${name}>`
+        const found = new RegExp(`<${name}\\b[^>]*?(?:/>|>[\\s\\S]*?</${name}>)`)
+        xml = found.test(xml)
+          ? xml.replace(found, () => section)
+          : xml.replace(/<styleSheet\b[^>]*>/, (start) => start + section)
+      }
+      office.parts.set(STYLES, xml)
+    },
+  }
+}
+
+function readSheet(office, path, shared) {
+  const xml = office.text(path)
+  const data = /<sheetData\b[^>]*?(?:\/>|>([\s\S]*?)<\/sheetData>)/.exec(xml)
+  if (!data) throw new Error('This workbook has a sheet that cannot be changed')
+  const rows = new Map()
+  const masters = new Map()
+  let lastRow = 0
+  for (const [, rowTag, body = ''] of (data[1] ?? '').matchAll(
+    /<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g,
+  )) {
+    const row = Number(attribute(rowTag, 'r') ?? lastRow + 1)
+    lastRow = row
+    const cells = new Map()
+    let lastColumn = 0
+    for (const [, tag, inner = ''] of body.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const name = attribute(tag, 'r')
+      const column = name ? cellAt(name).column : lastColumn + 1
+      lastColumn = column
+      cells.set(column, readCell(tag, inner, row, column, shared, masters))
+    }
+    rows.set(row, { attributes: without(rowTag, 'r|spans'), cells })
+  }
+  return {
+    path,
+    rows,
+    head: xml.slice(0, data.index),
+    tail: xml.slice(data.index + data[0].length),
+  }
+}
+
+function readCell(tag, inner, row, column, shared, masters) {
+  const type = attribute(tag, 't')
+  const cell = {
+    style: Number(attribute(tag, 's') ?? 0),
+    attributes: without(tag, 'r|s|t'),
+    type,
+    body: inner,
+  }
+  const found = /<f\b([^>]*?)(?:\/>|>([\s\S]*?)<\/f>)/.exec(inner)
+  if (found && attribute(found[1], 't') !== 'dataTable') {
+    const id = attribute(found[1], 't') === 'shared' ? attribute(found[1], 'si') : undefined
+    const text = unescapeXml(found[2] ?? '')
+    if (id !== undefined && text) masters.set(id, { text, row, column })
+    const master = masters.get(id)
+    cell.formula =
+      text || !master ? text : shiftFormula(master.text, row - master.row, column - master.column)
+    cell.array = attribute(found[1], 't') === 'array' ? attribute(found[1], 'ref') : undefined
+    return cell
+  }
+  const stored = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(inner)?.[1]
+  cell.value =
+    type === 's'
+      ? shared[Number(stored)]
+      : type === 'inlineStr'
+        ? plainText(inner)
+        : stored === undefined
+          ? undefined
+          : type === 'str' || type === 'e'
+            ? unescapeXml(stored)
+            : type === 'b'
+              ? stored === '1'
+              : Number(stored)
+  return cell
+}
+
+const valueBody = (value) =>
+  typeof value === 'number'
+    ? { type: undefined, body: `<v>${value}</v>` }
+    : typeof value === 'boolean'
+      ? { type: 'b', body: `<v>${value ? 1 : 0}</v>` }
+      : {
+          type: 'inlineStr',
+          body: `<is><t xml:space="preserve">${escapeXml(value)}</t></is>`,
+        }
+
+function writeCell(cell, row, column) {
+  let { type, body } = cell
+  if (cell.formula !== undefined) {
+    const { value } = cell
+    type = typeof value === 'string' ? 'str' : typeof value === 'boolean' ? 'b' : undefined
+    const stored = typeof value === 'boolean' ? Number(value) : value
+    body = `<f${cell.array ? ` t="array" ref="${cell.array}"` : ''}>${escapeXml(cell.formula)}</f>${stored === undefined ? '' : `<v>${escapeXml(stored)}</v>`}`
+  }
+  const start = `<c r="${columnLetters(column)}${row}"${cell.style ? ` s="${cell.style}"` : ''}${type ? ` t="${type}"` : ''}${cell.attributes}`
+  return body ? `${start}>${body}</c>` : `${start}/>`
+}
+
+const inOrder = (map) => [...map].sort(([a], [b]) => a - b)
+
+function sheetXml({ head, rows, tail }) {
+  const data = inOrder(rows)
+    .map(
+      ([number, { attributes, cells }]) =>
+        `<row r="${number}"${attributes}>${inOrder(cells)
+          .map(([column, cell]) => writeCell(cell, number, column))
+          .join('')}</row>`,
+    )
+    .join('')
+  const columns = [...rows.values()].flatMap(({ cells }) => [...cells.keys()])
+  const [bottom, right] = [Math.max(1, ...rows.keys()), columns.reduce((a, b) => Math.max(a, b), 1)]
+  const dimension = `<dimension ref="A1:${columnLetters(right)}${bottom}"/>`
+  return `${head.replace(/<dimension\b[^>]*\/>/, dimension)}<sheetData>${data}</sheetData>${tail}`
+}
+
+function moveKeys(map, move) {
+  const entries = [...map]
+  map.clear()
+  for (const [key, value] of entries) {
+    const moved = move.map(key, key)
+    if (moved) map.set(moved[0], value)
+  }
+}
+
+const mapAttribute = (tag, name, change) => {
+  const value = attribute(tag, name)
+  if (value === undefined) return tag
+  const next = change(value)
+  return next === undefined
+    ? ''
+    : tag.replace(
+        new RegExp(`(\\s${name}=)(?:"[^"]*"|'[^']*')`),
+        (_, start) => `${start}"${escapeXml(next)}"`,
+      )
+}
+
+/** Moves everything that names cells, as a spreadsheet program does. */
+function moveCells(book, sheet, move) {
+  const { office } = book
+  const isRow = move.axis === 'row'
+  if (isRow) moveKeys(sheet.rows, move)
+  else for (const { cells } of sheet.rows.values()) moveKeys(cells, move)
+  const range = (value) => moveRange(value, move)
+  const ranges = (value) =>
+    value
+      .split(/\s+/)
+      .map(range)
+      .filter((one) => one !== undefined)
+      .join(' ') || undefined
+  book.eachFormula((formula, home) => moveFormula(formula, home, sheet.name, move))
+  for (const { cells } of sheet.rows.values())
+    for (const cell of cells.values()) if (cell.array) cell.array = range(cell.array) ?? cell.array
+  const drop = (pattern, name, change) => {
+    sheet.tail = sheet.tail.replace(pattern, (block) => {
+      const start = /^<[^>]*>/.exec(block)[0]
+      const next = mapAttribute(start, name, change)
+      return next === '' ? '' : next + block.slice(start.length)
+    })
+  }
+  drop(/<conditionalFormatting\b[\s\S]*?<\/conditionalFormatting>/g, 'sqref', ranges)
+  drop(/<dataValidation\b[^>]*?(?:\/>|>[\s\S]*?<\/dataValidation>)/g, 'sqref', ranges)
+  drop(/<autoFilter\b[^>]*?(?:\/>|>[\s\S]*?<\/autoFilter>)/g, 'ref', range)
+  drop(/<hyperlink\b[^>]*\/>/g, 'ref', range)
+  drop(/<mergeCell\b[^>]*\/>/g, 'ref', (value) => moveRange(value, move, false))
+  sheet.tail = sheet.tail
+    .replace(/<(mergeCells|dataValidations|hyperlinks)\b[^>]*>\s*<\/\1>/g, '')
+    .replace(/(<(?:mergeCells|dataValidations)\b[^>]*?)\scount="\d+"/g, '$1')
+    .replace(
+      /(<xm:sqref>)([^<]*)(<\/xm:sqref>)/g,
+      (_, a, value, b) => a + (ranges(value) ?? 'A1') + b,
+    )
+  if (!isRow)
+    sheet.head = sheet.head.replace(/<cols>([\s\S]*?)<\/cols>/, (_, body) => {
+      const cols = body.replace(/<col\b[^>]*\/>/g, (tag) => {
+        const moved = move.map(Number(attribute(tag, 'min')), Number(attribute(tag, 'max')), true)
+        return moved
+          ? mapAttribute(
+              mapAttribute(tag, 'min', () => moved[0]),
+              'max',
+              () => moved[1],
+            )
+          : ''
+      })
+      return cols ? `<cols>${cols}</cols>` : ''
+    })
+  const at = (zeroBased) => {
+    const place = Number(zeroBased) + 1
+    return (move.map(place, place)?.[0] ?? place) - 1
+  }
+  for (const part of office.targets(sheet.path).values()) {
+    const xml = office.text(part)
+    if (xml === undefined) continue
+    if (/\/tables\//.test(part))
+      office.parts.set(
+        part,
+        xml.replace(/<(?:table|autoFilter)\b[^>]*>/g, (tag) =>
+          mapAttribute(tag, 'ref', (value) => range(value) ?? value),
+        ),
+      )
+    else if (/comments[^/]*\.xml$/i.test(part))
+      office.parts.set(
+        part,
+        xml.replace(/<comment\b[^>]*>[\s\S]*?<\/comment>/g, (block) => {
+          const start = /^<[^>]*>/.exec(block)[0]
+          const next = mapAttribute(start, 'ref', range)
+          return next === '' ? '' : next + block.slice(start.length)
+        }),
+      )
+    else if (/\.vml$/i.test(part)) {
+      const name = isRow ? 'Row' : 'Column'
+      office.parts.set(
+        part,
+        xml.replace(
+          new RegExp(`(<x:${name}>)(\\d+)(</x:${name}>)`, 'g'),
+          (_, a, value, b) => a + at(value) + b,
+        ),
+      )
+    } else if (/\/drawings\//.test(part)) {
+      const name = isRow ? 'row' : 'col'
+      office.parts.set(
+        part,
+        xml.replace(
+          new RegExp(`(<(?:\\w+:)?${name}>)(\\d+)(</(?:\\w+:)?${name}>)`, 'g'),
+          (_, a, value, b) => a + at(value) + b,
+        ),
+      )
+    }
+  }
+}
+
+function openBook(bytes) {
+  const office = openPackage(bytes)
+  const styles = styleBook(office)
+  const shared = [
+    ...(office.text('xl/sharedStrings.xml') ?? '').matchAll(
+      /<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g,
+    ),
+  ].map(([, xml = '']) => plainText(xml))
+  const sheets = []
+  for (const [name, path] of sheetsOf(office))
+    if (/\/worksheets\//.test(path) && office.parts.has(path))
+      sheets.push({ name, ...readSheet(office, path, shared) })
+  const inTags = (xml, pattern, change) =>
+    xml.replace(pattern, (_, start, formula, end) =>
+      formula ? start + escapeXml(change(unescapeXml(formula))) + end : start + formula + end,
+    )
+  return {
+    office,
+    styles,
+    sheets,
+    find(name) {
+      return sheets.find((sheet) => sheet.name === name)
+    },
+    eachFormula(change) {
+      for (const sheet of sheets) {
+        for (const { cells } of sheet.rows.values())
+          for (const cell of cells.values())
+            if (cell.formula !== undefined) cell.formula = change(cell.formula, sheet.name)
+        sheet.tail = inTags(
+          sheet.tail,
+          /(<(?:formula[12]?|xm:f)>)([^<]*)(<\/(?:formula[12]?|xm:f)>)/g,
+          (formula) => change(formula, sheet.name),
+        )
+      }
+      for (const [part, content] of office.parts) {
+        if (part === WORKBOOK)
+          office.parts.set(
+            part,
+            inTags(
+              office.text(part),
+              /(<definedName\b[^>]*>)([^<]*)(<\/definedName>)/g,
+              (formula) => change(formula, undefined),
+            ),
+          )
+        else if (/\/charts\/chart[^/]*\.xml$/.test(part) && content)
+          office.parts.set(
+            part,
+            inTags(office.text(part), /(<(?:\w+:)?f>)([^<]*)(<\/(?:\w+:)?f>)/g, (formula) =>
+              change(formula, undefined),
+            ),
+          )
+      }
+    },
+  }
+}
+
+function setCell(book, sheet, { row, column }, value, style) {
+  if (value !== null && typeof value === 'object' && !(value instanceof Date))
+    throw new Error('A cell takes text, a number, true or false, a formula such as =A1*2, or null')
+  let line = sheet.rows.get(row)
+  if (!line) sheet.rows.set(row, (line = { attributes: '', cells: new Map() }))
+  const cell = { attributes: '', body: '', style: style ?? line.cells.get(column)?.style ?? 0 }
+  line.cells.set(column, cell)
+  if (value === null || value === undefined || value === '') return
+  if (typeof value === 'string' && /^=./.test(value)) {
+    cell.formula = value.slice(1)
+    cell.written = `${columnLetters(column)}${row}`
+    return
+  }
+  const date = value instanceof Date ? [value.toISOString().slice(0, 10)] : [value]
+  const found = typeof date[0] === 'string' ? DATE.exec(date[0]) : null
+  if (found) {
+    const [, year, month, day] = found.map(Number)
+    const time = Date.UTC(year, month - 1, day)
+    const real = new Date(time).getUTCDate() === day && year > 1900
+    if (real) {
+      cell.value = Math.round(time / DAY_MS) + 25_569
+      if (!book.styles.isDate(cell.style))
+        cell.style = book.styles.with(cell.style, {
+          numberFormat: date[0].includes('/') ? 'yyyy/mm/dd' : 'yyyy-mm-dd',
+        })
+    }
+  }
+  cell.value ??= date[0]
+  Object.assign(cell, valueBody(cell.value))
+}
+
+function setAttributes(head, name, before, xml) {
+  const found = new RegExp(`<${name}\\b[^>]*?(?:/>|>[\\s\\S]*?</${name}>)`)
+  return found.test(head)
+    ? head.replace(found, () => xml)
+    : head.replace(before, (next) => xml + next)
+}
+
+function setWidths(sheet, widths) {
+  const known = new Map()
+  for (const [tag] of (/<cols>([\s\S]*?)<\/cols>/.exec(sheet.head)?.[1] ?? '').matchAll(
+    /<col\b[^>]*\/>/g,
+  ))
+    for (
+      let column = Number(attribute(tag, 'min'));
+      column <= Math.min(Number(attribute(tag, 'max')), 16_384);
+      column++
+    )
+      known.set(column, without(tag.slice(4, -2), 'min|max'))
+  for (const [letters, width] of Object.entries(widths))
+    known.set(
+      columnNumber(letters),
+      `${without(known.get(columnNumber(letters)) ?? '', 'width|customWidth')} width="${Number(width)}" customWidth="1"`,
+    )
+  const cols = inOrder(known)
+    .map(([column, rest]) => `<col min="${column}" max="${column}"${rest}/>`)
+    .join('')
+  sheet.head = setAttributes(sheet.head, 'cols', /$/, `<cols>${cols}</cols>`)
+}
+
+function freezeRows(sheet, count) {
+  const pane = count
+    ? `<pane ySplit="${count}" topLeftCell="A${count + 1}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A${count + 1}" sqref="A${count + 1}"/>`
+    : ''
+  const view = /<sheetView\b([^>]*?)(?:\/>|>[\s\S]*?<\/sheetView>)/
+  if (view.test(sheet.head))
+    sheet.head = sheet.head.replace(view, (_, rest) => `<sheetView${rest}>${pane}</sheetView>`)
+  else
+    sheet.head = sheet.head.replace(
+      /<sheetFormatPr\b|<cols>|$/,
+      (next) => `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>${next}`,
+    )
+}
+
+const shownWidth = (value) =>
+  Array.from(typeof value === 'number' ? value.toLocaleString('en-US') : String(value)).reduce(
+    (sum, letter) => sum + (letter > '\u02ff' ? 2 : 1),
+    0,
+  )
+
+function repeatWhenPrinted(office, sheet, row, index) {
+  const title = `<definedName name="_xlnm.Print_Titles" localSheetId="${index}">${escapeXml(quoteSheet(sheet))}$${row}:$${row}</definedName>`
+  const workbook = office.text(WORKBOOK)
+  office.parts.set(
+    WORKBOOK,
+    workbook.includes('</definedNames>')
+      ? workbook.replace('</definedNames>', () => `${title}</definedNames>`)
+      : workbook.replace(
+          /<\/sheets>(?:\s*<(functionGroups|externalReferences)\b[\s\S]*?<\/\1>)*/,
+          (before) => `${before}<definedNames>${title}</definedNames>`,
+        ),
+  )
+}
+
+/** Runs last, when the widths of the columns are known. */
+function fitPrint(sheet) {
+  const total = [...sheet.head.matchAll(/<col\b[^>]*>/g)].reduce(
+    (sum, [tag]) => sum + Number(attribute(tag, 'width') ?? 0),
+    0,
+  )
+  const orientation = total > PORTRAIT_WIDTH ? ' orientation="landscape"' : ''
+  sheet.head = sheet.head.replace(
+    /<worksheet\b[^>]*>/,
+    (start) => `${start}<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>`,
+  )
+  sheet.tail = sheet.tail.replace(
+    '</worksheet>',
+    `<pageSetup paperSize="9" fitToWidth="1" fitToHeight="0"${orientation}/></worksheet>`,
+  )
+}
+
+function addSheet(book, name, { rows, headerRow = 1 }) {
+  if (typeof name !== 'string' || !name || name.length > 31 || /[[\]:*?/\\]/.test(name))
+    throw new Error('A sheet name has 1 to 31 characters and none of [ ] : * ? / \\')
+  const { office } = book
+  const path = office.free('xl/worksheets/sheet', '.xml')
+  office.parts.set(path, '')
+  office.declare(
+    `<Override PartName="/${path}" ContentType="${CONTENT}.spreadsheetml.worksheet+xml"/>`,
+  )
+  const id = office.relate(WORKBOOK, 'worksheet', `/${path}`)
+  const workbook = office.text(WORKBOOK)
+  const used = [...workbook.matchAll(/<sheet\b[^>]*>/g)].map(([tag]) =>
+    Number(attribute(tag, 'sheetId')),
+  )
+  const tag = `<sheet xmlns:r="${OFFICE}" name="${escapeXml(name)}" sheetId="${Math.max(0, ...used) + 1}" r:id="${id}"/>`
+  office.parts.set(
+    WORKBOOK,
+    workbook.replace('</sheets>', () => `${tag}</sheets>`),
+  )
+  const sheet = {
+    name,
+    path,
+    rows: new Map(),
+    head: `${XML}<worksheet xmlns="${MAIN}" xmlns:r="${OFFICE}"><dimension ref="A1"/><sheetFormatPr defaultRowHeight="18"/>`,
+    tail: '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>',
+  }
+  book.sheets.push(sheet)
+  const widths = []
+  const width = headerRow > 0 ? (rows[headerRow - 1]?.length ?? 0) : 0
+  const body = book.styles.with(0, { border: true })
+  for (const [r, given] of rows.entries()) {
+    const table = r + 1 >= headerRow && given.length > 0
+    const values = table
+      ? Array.from({ length: Math.max(given.length, width) }, (_, c) => given[c])
+      : given
+    for (const [c, value] of values.entries()) {
+      const header = r + 1 === headerRow && value !== null && value !== undefined && value !== ''
+      const style = header
+        ? book.styles.with(0, HEADER_FORMAT)
+        : table && c < width
+          ? body
+          : undefined
+      setCell(book, sheet, { row: r + 1, column: c + 1 }, value, style)
+      const formula = typeof value === 'string' && value.startsWith('=')
+      if (r + 1 >= headerRow)
+        widths[c] = Math.max(widths[c] ?? 8, formula ? 12 : shownWidth(value ?? '') + 3)
+    }
+  }
+  setWidths(
+    sheet,
+    Object.fromEntries(widths.map((width, c) => [columnLetters(c + 1), Math.min(width, 50)])),
+  )
+  if (headerRow > 0 && rows.length > headerRow) freezeRows(sheet, headerRow)
+  if (headerRow > 0) repeatWhenPrinted(office, name, headerRow, used.length)
+  return sheet
+}
+
+function addRows(book, sheet, rows, after) {
+  if (!Number.isInteger(after) || after < 0) throw new Error('after must be a row number')
+  const last = Math.max(0, ...sheet.rows.keys())
+  if (after > last)
+    throw new Error(`after is ${after}, but the last row of ${sheet.name} is ${last}`)
+  const first = Math.min(...sheet.rows.keys())
+  moveCells(book, sheet, inserted('row', after, rows.length))
+  const from =
+    after > first || !sheet.rows.has(after + rows.length + 1) ? after : after + rows.length + 1
+  const template = sheet.rows.get(from)
+  for (const [i, values] of rows.entries()) {
+    const row = after + 1 + i
+    const cells = new Map()
+    sheet.rows.set(row, { attributes: without(template?.attributes ?? '', 'hidden'), cells })
+    const columns = new Set([...(template?.cells.keys() ?? []), ...values.map((_, c) => c + 1)])
+    for (const column of columns) {
+      const model = template?.cells.get(column)
+      const given = values[column - 1]
+      const continued =
+        (given === undefined || given === null) && model?.formula !== undefined
+          ? `=${shiftFormula(model.formula, row - from, 0)}`
+          : given
+      setCell(book, sheet, { row, column }, continued, model?.style)
+    }
+  }
+}
+
+function addColumns(book, sheet, columns, afterColumn) {
+  const last = Math.max(0, ...[...sheet.rows.values()].flatMap(({ cells }) => [...cells.keys()]))
+  const after = afterColumn === undefined ? last : columnNumber(afterColumn)
+  if (!(after <= last))
+    throw new Error(
+      `afterColumn is ${afterColumn}, but the last column of ${sheet.name} is ${columnLetters(last)}. Leave it out to add on the right`,
+    )
+  moveCells(book, sheet, inserted('column', after, columns.length))
+  const rows = new Set(
+    [...sheet.rows].flatMap(([row, { cells }]) => (cells.has(after) ? [row] : [])),
+  )
+  for (const [i, values] of columns.entries())
+    for (const row of new Set([...values.map((_, r) => r + 1), ...rows])) {
+      const value = values[row - 1]
+      const model = sheet.rows.get(row)?.cells.get(after)
+      const plain = model && book.styles.isDate(model.style) && typeof value === 'number'
+      const style = plain
+        ? book.styles.with(model.style, { numberFormat: 'General' })
+        : model?.style
+      setCell(book, sheet, { row, column: after + 1 + i }, value, style)
+    }
+}
+
+function renameSheet(book, sheet, name) {
+  if (book.find(name)) throw new Error(`There is already a sheet named ${name}`)
+  book.eachFormula((formula) => renameInFormula(formula, sheet.name, name))
+  book.office.parts.set(
+    WORKBOOK,
+    book.office
+      .text(WORKBOOK)
+      .replace(/<sheet\b[^>]*>/g, (tag) =>
+        attribute(tag, 'name') === sheet.name ? mapAttribute(tag, 'name', () => name) : tag,
+      ),
+  )
+  sheet.name = name
+}
+
+function deleteSheet(book, sheet) {
+  if (book.sheets.length === 1) throw new Error('A workbook needs at least one sheet')
+  const { office } = book
+  const tags = office.text(WORKBOOK).match(/<sheet\b[^>]*>/g)
+  const index = tags.findIndex((tag) => attribute(tag, 'name') === sheet.name)
+  const quoted = quoteSheet(sheet.name)
+  book.sheets.splice(book.sheets.indexOf(sheet), 1)
+  book.eachFormula((formula) =>
+    renameInFormula(formula, sheet.name, sheet.name).replaceAll(quoted, '#REF!'),
+  )
+  office.parts.set(
+    WORKBOOK,
+    office
+      .text(WORKBOOK)
+      .replace(tags[index], '')
+      .replace(/<definedName\b[^>]*>[^<]*<\/definedName>/g, (block) => {
+        const local = attribute(/^<[^>]*>/.exec(block)[0], 'localSheetId')
+        if (local === undefined || Number(local) < index) return block
+        return Number(local) === index
+          ? ''
+          : block.replace(/localSheetId="\d+"/, `localSheetId="${Number(local) - 1}"`)
+      })
+      .replace(/\s(?:activeTab|firstSheet)="\d+"/g, ''),
+  )
+  office.remove(WORKBOOK, attribute(tags[index], 'r:id'), sheet.path)
+}
+
+function calculate(book) {
+  const pending = new Set()
+  const circular = new Set()
+  const views = new Map()
+  const view = (name) => {
+    const sheet = book.find(name)
+    if (!sheet) return undefined
+    if (!views.has(name))
+      views.set(name, {
+        lastRow: Math.max(1, ...sheet.rows.keys()),
+        lastColumn: [...sheet.rows.values()].reduce(
+          (last, { cells }) => [...cells.keys()].reduce((a, b) => Math.max(a, b), last),
+          1,
+        ),
+        value: (row, column) => {
+          const cell = sheet.rows.get(row)?.cells.get(column)
+          if (cell?.formula === undefined) return cell?.value
+          resolve(cell, name)
+          if (cell.value === undefined) throw new Error('unsupported')
+          return cell.value
+        },
+      })
+    return views.get(name)
+  }
+  const done = new Set()
+  function resolve(cell, home) {
+    if (done.has(cell)) return
+    if (pending.has(cell)) {
+      for (const one of pending) if (one.written) circular.add(one)
+      throw new Error('unsupported')
+    }
+    pending.add(cell)
+    cell.value = cell.array ? undefined : evaluate(cell.formula, home, view)
+    pending.delete(cell)
+    done.add(cell)
+  }
+  for (const sheet of book.sheets)
+    for (const { cells } of sheet.rows.values())
+      for (const cell of cells.values()) if (cell.formula !== undefined) resolve(cell, sheet.name)
+  const [wrong] = circular
+  if (wrong)
+    throw new Error(
+      `The formula =${wrong.formula} written to ${wrong.written} depends on its own cell. Check the row numbers: they count the rows added before it`,
+    )
+}
+
+function save(book) {
+  const { office } = book
+  calculate(book)
+  for (const sheet of book.sheets) office.parts.set(sheet.path, sheetXml(sheet))
+  book.styles.save()
+  for (const [id, part] of office.targets(WORKBOOK))
+    if (part.endsWith('calcChain.xml')) office.remove(WORKBOOK, id, part)
+  const calc = '<calcPr calcId="191029" fullCalcOnLoad="1"/>'
+  const later =
+    /<(?:oleSize|customWorkbookViews|pivotCaches|smartTagPr|smartTagTypes|webPublishing|fileRecoveryPr|webPublishObjects|extLst)\b|<\/workbook>/
+  const workbook = office.text(WORKBOOK)
+  office.parts.set(
+    WORKBOOK,
+    /<calcPr\b/.test(workbook)
+      ? workbook.replace(/<calcPr\b[^>]*?(?:\/>|>\s*<\/calcPr>)/, calc)
+      : workbook.replace(later, (next) => calc + next),
+  )
+  return writeZip(office.parts)
+}
+
+const TOTAL = /^(?:SUM|SUBTOTAL|AGGREGATE|AVERAGE|COUNTA?|MIN|MAX)\([^()]*\)$/
+
+/** Rows whose cells meet every condition. A total of the column is not one of its values. */
+function rowsWhere(book, sheet, where) {
+  const conditions = Object.entries(where ?? {}).map(([letters, criterion]) => {
+    if (!/^[A-Z]{1,3}$/.test(letters) || /[*?~]/.test(String(criterion)))
+      throw new Error('where takes columns and conditions such as { D: ">10000", B: "佐伯" }')
+    return [columnNumber(letters), matcher(criterion)]
+  })
+  if (conditions.length === 0) throw new Error('where needs a condition such as { D: ">10000" }')
+  calculate(book)
+  const found = inOrder(sheet.rows).flatMap(([row, { cells }]) =>
+    conditions.every(([column, test]) => {
+      const cell = cells.get(column)
+      return !TOTAL.test(cell?.formula ?? '') && test(cell?.value)
+    })
+      ? [row]
+      : [],
+  )
+  if (found.length === 0)
+    throw new Error(`No row of ${sheet.name} has ${JSON.stringify(where)}. Nothing was changed`)
+  return found
+}
+
+const STRUCTURE = ['rows', 'addRows', 'addColumns', 'deleteRows', 'deleteColumns', 'deleteSheet']
+const OPTIONS = [
+  'sheet',
+  'headerRow',
+  'after',
+  'afterColumn',
+  'set',
+  'copyFormat',
+  'format',
+  'formatRows',
+  'widths',
+  'freezeRows',
+  'merge',
+  'renameTo',
+]
+
+function apply(book, change) {
+  const unknown = Object.keys(change).find((key) => ![...STRUCTURE, ...OPTIONS].includes(key))
+  if (unknown)
+    throw new Error(`No change named ${unknown}: ${[...STRUCTURE, ...OPTIONS].join(', ')}`)
+  if (STRUCTURE.filter((key) => key in change).length > 1)
+    throw new Error(`Put each of ${STRUCTURE.join(', ')} in a change of its own`)
+  const list = (key) => {
+    const value = change[key]
+    if (!Array.isArray(value) || (/^(?:rows|add)/.test(key) && !value.every(Array.isArray)))
+      throw new Error(`${key} must be an array${/^(?:rows|add)/.test(key) ? ' of arrays' : ''}`)
+    return value
+  }
+  let sheet = book.find(change.sheet)
+  if (change.rows) {
+    if (sheet) throw new Error(`There is already a sheet named ${change.sheet}: use set or addRows`)
+    list('rows')
+    sheet = addSheet(book, change.sheet, change)
+  }
+  if (!sheet)
+    throw new Error(
+      `No sheet named ${change.sheet}: ${book.sheets.map(({ name }) => name).join(', ')}. To make one, give its rows`,
+    )
+  if (change.deleteSheet) return deleteSheet(book, sheet)
+  const descending = (values) => [...new Set(values)].sort((a, b) => b - a)
+  if (change.deleteRows)
+    for (const row of descending(
+      Array.isArray(change.deleteRows)
+        ? change.deleteRows
+        : rowsWhere(book, sheet, change.deleteRows),
+    ))
+      moveCells(book, sheet, deleted('row', row))
+  if (change.deleteColumns)
+    for (const column of descending(list('deleteColumns').map(columnNumber)))
+      moveCells(book, sheet, deleted('column', column))
+  const added = change.addRows && (change.after ?? Math.max(0, ...sheet.rows.keys()))
+  if (change.addRows) addRows(book, sheet, list('addRows'), added)
+  if (change.addColumns) addColumns(book, sheet, list('addColumns'), change.afterColumn)
+  for (const [name, value] of Object.entries(change.set ?? {})) {
+    const at = cellAt(name)
+    const given = added && change.addRows[at.row - added - 1]?.[at.column - 1]
+    if (given !== undefined && given !== null && given !== '')
+      throw new Error(
+        `set would overwrite ${JSON.stringify(given)} in ${name}, a row that this change adds. Rows below it have moved down by ${change.addRows.length}, and totals that ended at row ${added} already include it`,
+      )
+    setCell(book, sheet, at, value)
+  }
+  const styled = (range, style) => {
+    for (const at of cellsIn(range, Math.max(1, ...sheet.rows.keys()))) {
+      if (!sheet.rows.get(at.row)?.cells.has(at.column)) setCell(book, sheet, at, null)
+      const cell = sheet.rows.get(at.row).cells.get(at.column)
+      cell.style = style(cell.style)
+    }
+  }
+  for (const [range, source] of Object.entries(change.copyFormat ?? {})) {
+    const { row, column } = cellAt(source)
+    styled(range, () => sheet.rows.get(row)?.cells.get(column)?.style ?? 0)
+  }
+  for (const [range, format] of Object.entries(change.format ?? {}))
+    styled(range, (style) => book.styles.with(style, format))
+  if (change.formatRows)
+    for (const { where, format } of list('formatRows'))
+      for (const row of rowsWhere(book, sheet, where))
+        for (const cell of sheet.rows.get(row).cells.values())
+          cell.style = book.styles.with(cell.style, format ?? {})
+  if (change.merge) {
+    const known = /<mergeCells\b[^>]*>([\s\S]*?)<\/mergeCells>/.exec(sheet.tail)?.[1] ?? ''
+    const added = list('merge').map((range) => `<mergeCell ref="${escapeXml(range)}"/>`)
+    const later =
+      /<(?:phoneticPr|conditionalFormatting|dataValidations|hyperlinks|printOptions|pageMargins|pageSetup|headerFooter|rowBreaks|colBreaks|customProperties|cellWatches|ignoredErrors|smartTags|drawing|legacyDrawing|legacyDrawingHF|picture|oleObjects|controls|webPublishItems|tableParts|extLst)\b|<\/worksheet>/
+    sheet.tail = setAttributes(
+      sheet.tail,
+      'mergeCells',
+      later,
+      `<mergeCells>${known}${added.join('')}</mergeCells>`,
+    )
+  }
+  if (change.widths) setWidths(sheet, change.widths)
+  if (change.freezeRows !== undefined) freezeRows(sheet, change.freezeRows)
+  if (change.rows) fitPrint(sheet)
+  if (change.renameTo) renameSheet(book, sheet, change.renameTo)
+}
+
+/** Changes the cells of a workbook in place, or makes one from null, and keeps everything else. */
+export async function writeExcel(original, changes) {
+  const book = openBook(original ? new Uint8Array(original) : emptyWorkbook())
+  for (const change of changes) apply(book, change)
+  if (book.sheets.length === 0) throw new Error('A new workbook needs a sheet with rows')
+  return save(book)
+}
+
+/** What a reader sees of a sheet beyond its values. */
+export function looksOf(office, path) {
+  const xml = office.text(path) ?? ''
+  const xfs = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(office.text(STYLES) ?? '')?.[1] ?? ''
+  const plain = (tag) =>
+    ['fontId', 'fillId', 'borderId'].every((name) => Number(attribute(tag, name) ?? 0) === 0)
+  const styled = new Set(
+    [...xfs.matchAll(/<xf\b[^>]*>/g)].flatMap(([tag], i) => (plain(tag) ? [] : [String(i)])),
+  )
+  return [
+    [...xml.matchAll(/<c\b[^>]*>/g)].some(([tag]) => styled.has(attribute(tag, 's'))) &&
+      'colors, fonts and borders',
+    /<pane\b/.test(xml) && 'frozen rows',
+    /<conditionalFormatting\b/.test(xml) && 'conditional formatting',
+    /<dataValidation\b/.test(xml) && 'input lists',
+  ].filter(Boolean)
+}

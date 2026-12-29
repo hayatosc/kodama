@@ -1,149 +1,22 @@
-import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib'
+import { looksOf } from 'excel'
+import { columnLetters, columnNumber, quoteSheet } from 'excel-formulas'
+import {
+  attribute,
+  CONTENT,
+  DRAWING,
+  escapeXml,
+  OFFICE,
+  openPackage,
+  PACKAGE_RELS,
+  sheetsOf,
+  unescapeXml,
+  writeZip,
+  XML,
+} from 'office-package'
 
-const OFFICE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
-const PACKAGE_RELS = 'http://schemas.openxmlformats.org/package/2006/relationships'
-const DRAWING = 'http://schemas.openxmlformats.org/drawingml/2006'
-const CONTENT = 'application/vnd.openxmlformats-officedocument'
-const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 const COLORS = ['3478C5', 'E08A2E', '4A9D6E', 'C2514E', '7B68B5', '4FA3B8', 'B58B3B', '7F8C99']
 const TYPES = ['column', 'bar', 'line', 'pie']
 const EMU_PER_PIXEL = 9525
-
-const escapeXml = (value) =>
-  String(value).replace(
-    /[&<>"]/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c],
-  )
-const unescapeXml = (value) =>
-  value.replace(/&(?:#x([\da-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi, (_, hex, dec, name) =>
-    name
-      ? { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name.toLowerCase()]
-      : String.fromCodePoint(hex ? parseInt(hex, 16) : Number(dec)),
-  )
-const attribute = (tag, name) => {
-  const found = new RegExp(`(?:^|\\s)${name}=(?:"([^"]*)"|'([^']*)')`).exec(tag)
-  return found ? unescapeXml(found[1] ?? found[2]) : undefined
-}
-
-function readZip(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  let end = bytes.length - 22
-  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--
-  if (end < 0) throw new Error('The charts need the bytes of an .xlsx or .docx file')
-  const parts = new Map()
-  let at = view.getUint32(end + 16, true)
-  for (let left = view.getUint16(end + 10, true); left > 0; left--) {
-    const method = view.getUint16(at + 10, true)
-    const size = view.getUint32(at + 20, true)
-    const nameLength = view.getUint16(at + 28, true)
-    const local = view.getUint32(at + 42, true)
-    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength))
-    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true)
-    const data = bytes.subarray(start, start + size)
-    parts.set(name, method === 0 ? data : new Uint8Array(inflateRawSync(data)))
-    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true)
-  }
-  return parts
-}
-
-function writeZip(parts) {
-  const locals = []
-  const entries = []
-  let offset = 0
-  for (const [name, content] of parts) {
-    const data = typeof content === 'string' ? new TextEncoder().encode(content) : content
-    const packed = deflateRawSync(data)
-    const file = new TextEncoder().encode(name)
-    const fields = new DataView(new ArrayBuffer(26))
-    fields.setUint16(0, 20, true)
-    fields.setUint16(2, 0x0800, true)
-    fields.setUint16(4, 8, true)
-    fields.setUint16(8, 0x21, true)
-    fields.setUint32(10, crc32(data), true)
-    fields.setUint32(14, packed.length, true)
-    fields.setUint32(18, data.length, true)
-    fields.setUint16(22, file.length, true)
-    const shared = new Uint8Array(fields.buffer)
-    const tail = new DataView(new ArrayBuffer(14))
-    tail.setUint32(10, offset, true)
-    locals.push(Uint8Array.of(0x50, 0x4b, 3, 4), shared, file, packed)
-    entries.push(Uint8Array.of(0x50, 0x4b, 1, 2, 20, 0), shared, new Uint8Array(tail.buffer), file)
-    offset += 30 + file.length + packed.length
-  }
-  const end = new DataView(new ArrayBuffer(22))
-  end.setUint32(0, 0x06054b50, true)
-  end.setUint16(8, parts.size, true)
-  end.setUint16(10, parts.size, true)
-  end.setUint32(
-    12,
-    entries.reduce((sum, part) => sum + part.length, 0),
-    true,
-  )
-  end.setUint32(16, offset, true)
-  return new Uint8Array(Buffer.concat([...locals, ...entries, new Uint8Array(end.buffer)]))
-}
-
-function openPackage(bytes) {
-  const parts = readZip(bytes)
-  const text = (name) => {
-    const part = parts.get(name)
-    return part === undefined || typeof part === 'string' ? part : new TextDecoder().decode(part)
-  }
-  const relsOf = (name) => name.replace(/([^/]+)$/, '_rels/$1.rels')
-  return {
-    parts,
-    text,
-    relsOf,
-    free(prefix, suffix) {
-      let number = 1
-      while (parts.has(`${prefix}${number}${suffix}`)) number++
-      return `${prefix}${number}${suffix}`
-    },
-    declare(tag) {
-      const name = '[Content_Types].xml'
-      const types = text(name)
-      if (!types.includes(tag)) parts.set(name, types.replace(/<\/Types>\s*$/, `${tag}</Types>`))
-    },
-    targets(name) {
-      const rels = text(relsOf(name)) ?? ''
-      return new Map(
-        [...rels.matchAll(/<Relationship\b[^>]*>/g)].map(([tag]) => {
-          const target = attribute(tag, 'Target') ?? ''
-          return [
-            attribute(tag, 'Id'),
-            decodeURIComponent(new URL(target, `file:///${name}`).pathname.slice(1)),
-          ]
-        }),
-      )
-    },
-    remove(name, id, part) {
-      const drop = (file, pattern, value) =>
-        parts.set(
-          file,
-          text(file).replace(pattern, (tag) => (attribute(tag, value[0]) === value[1] ? '' : tag)),
-        )
-      drop(relsOf(name), /<Relationship\b[^>]*\/>/g, ['Id', id])
-      drop('[Content_Types].xml', /<Override\b[^>]*\/>/g, ['PartName', `/${part}`])
-      parts.delete(part)
-      parts.delete(relsOf(part))
-    },
-    relate(name, type, target) {
-      const rels =
-        text(relsOf(name)) ?? `${XML}<Relationships xmlns="${PACKAGE_RELS}"></Relationships>`
-      let number = 1
-      while (rels.includes(`"rIdChart${number}"`)) number++
-      const id = `rIdChart${number}`
-      const tag = `<Relationship Id="${id}" Type="${OFFICE}/${type}" Target="${target}"/>`
-      parts.set(
-        relsOf(name),
-        rels
-          .replace(/<Relationships\b([^>]*)\/>/, '<Relationships$1></Relationships>')
-          .replace(/<\/Relationships>\s*$/, `${tag}</Relationships>`),
-      )
-      return id
-    },
-  }
-}
 
 const solid = (color) => `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>`
 const textStyle = (size, bold = 0) =>
@@ -224,13 +97,6 @@ function addChartPart(office, folder, xml) {
   office.declare(`<Override PartName="/${path}" ContentType="${CONTENT}.drawingml.chart+xml"/>`)
   return path
 }
-
-const columnNumber = (letters) =>
-  [...letters].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0)
-const columnLetters = (number) =>
-  number === 0
-    ? ''
-    : columnLetters(Math.floor((number - 1) / 26)) + String.fromCharCode(65 + ((number - 1) % 26))
 
 function cellsOf(range) {
   const found = /^\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?$/.exec(String(range))
@@ -313,67 +179,20 @@ function attachDrawing(office, sheetPath, path) {
   )
 }
 
-function sheetsOf(office) {
-  const workbook = office.text('xl/workbook.xml')
-  if (!workbook) throw new Error('addExcelCharts needs the bytes of an .xlsx file')
-  const targets = office.targets('xl/workbook.xml')
-  return new Map(
-    [...workbook.matchAll(/<sheet\b[^>]*>/g)].map(([tag]) => [
-      attribute(tag, 'name'),
-      targets.get(attribute(tag, 'r:id')),
-    ]),
-  )
-}
-
-function copyPart(from, to, path, copied = new Map()) {
-  const done = copied.get(path)
-  if (done) return done
-  const [, prefix, suffix] = /^(.*?)\d*(\.\w+)$/.exec(path) ?? [undefined, path, '']
-  const next = to.free(prefix, suffix)
-  copied.set(path, next)
-  to.parts.set(next, from.parts.get(path))
-  const types = [...from.text('[Content_Types].xml').matchAll(/<(?:Override|Default)\b[^>]*>/g)]
-  const type = (name, value) =>
-    types
-      .map(([tag]) => tag)
-      .filter((tag) => attribute(tag, name)?.toLowerCase() === value.toLowerCase())
-      .map((tag) => attribute(tag, 'ContentType'))[0]
-  const found = type('PartName', `/${path}`) ?? type('Extension', suffix.slice(1))
-  to.declare(`<Override PartName="/${escapeXml(next)}" ContentType="${escapeXml(found)}"/>`)
-  const rels = from.text(from.relsOf(path))
-  if (rels === undefined) return next
-  const targets = from.targets(path)
-  to.parts.set(
-    to.relsOf(next),
-    rels.replace(/<Relationship\b[^>]*>/g, (tag) => {
-      const target = targets.get(attribute(tag, 'Id'))
-      if (attribute(tag, 'TargetMode') === 'External' || !from.parts.has(target)) return tag
-      const path = copyPart(from, to, target, copied)
-      return tag.replace(/(\sTarget=)(?:"[^"]*"|'[^']*')/, (_, name) => `${name}"/${path}"`)
-    }),
-  )
-  return next
-}
-
 /** Sheets whose charts the program removed on purpose. */
 const cleared = new Set()
 
-function keepDrawings(office, sheets, original) {
-  const from = openPackage(new Uint8Array(original))
-  for (const [name, path] of sheetsOf(from)) {
-    const sheetPath = sheets.get(name)
-    const drawing = from.parts.has(path) && existingDrawing(from, path)
-    if (!drawing || !sheetPath || existingDrawing(office, sheetPath)) continue
-    attachDrawing(office, sheetPath, copyPart(from, office, drawing))
-  }
-}
-
+/** The cells that a chart reads move with them, so they do not tell charts apart. */
 function drawnParts(office, sheetPath) {
   const drawing = office.parts.has(sheetPath) && existingDrawing(office, sheetPath)
   if (!drawing) return []
   return [...office.targets(drawing).values()]
     .filter((path) => office.parts.has(path))
-    .map((path) => Buffer.from(office.parts.get(path)).toString('base64'))
+    .map((path) =>
+      path.endsWith('.xml')
+        ? office.text(path).replace(/(<(?:\w+:)?f>)[^<]*/g, '$1')
+        : Buffer.from(office.parts.get(path)).toString('base64'),
+    )
 }
 
 /** Files that do not open are reported elsewhere. */
@@ -387,26 +206,25 @@ function openWorkbook(file) {
   }
 }
 
-/** The xlsx package leaves out charts and images without an error when it writes a workbook. */
-export function refuseLostDrawings(inputs, outputs) {
+/** The xlsx package leaves out most of a workbook without an error when it writes one. */
+export function refuseLostParts(inputs, outputs) {
   const books = (files) => files.map(openWorkbook).filter((book) => book !== undefined)
   const made = books(outputs)
   if (made.length === 0) return
-  for (const input of books(inputs)) {
-    const drawn = [...input.sheets]
-      .map(([name, path]) => [name, drawnParts(input.office, path)])
-      .filter(([name, parts]) => parts.length > 0 && !cleared.has(name))
-    for (const output of made) {
-      for (const [name, parts] of drawn) {
+  for (const input of books(inputs))
+    for (const output of made)
+      for (const [name, path] of input.sheets) {
         if (!output.sheets.has(name)) continue
-        const left = new Set(drawnParts(output.office, output.sheets.get(name)))
-        if (parts.some((part) => !left.has(part)))
+        const drawn = new Set(drawnParts(output.office, output.sheets.get(name)))
+        const looks = looksOf(output.office, output.sheets.get(name))
+        const lost = looksOf(input.office, path).filter((look) => !looks.includes(look))
+        if (!cleared.has(name) && drawnParts(input.office, path).some((part) => !drawn.has(part)))
+          lost.push('charts or images')
+        if (lost.length > 0)
           throw new Error(
-            `The charts or images of sheet ${name} in ${input.filename} are missing from ${output.filename}, because the xlsx package drops them. Keep them with addExcelCharts(bytes, charts, { keep: file.bytes }), where file is the input and charts may be []. Only if the user asked to remove them, pass { remove: [${JSON.stringify(name)}] }.`,
+            `Sheet ${name} of ${output.filename} lost these parts of ${input.filename}: ${lost.join(', ')}. The xlsx package drops them. Change the original with writeExcel(file.bytes, changes) from "excel" instead. If the user asked for a separate workbook, give its sheets other names. Only if the user asked to remove charts, pass { remove: [${JSON.stringify(name)}] } to addExcelCharts.`,
           )
       }
-    }
-  }
 }
 
 function removeCharts(office, sheetPath) {
@@ -435,12 +253,11 @@ function removeCharts(office, sheetPath) {
 
 /**
  * Adds native charts to the bytes of a workbook. Each chart reads the named cells, so it follows
- * later edits. `keep` takes the workbook that the bytes were made from and brings its drawings over.
+ * later edits.
  */
-export async function addExcelCharts(bytes, charts, { replace = false, remove = [], keep } = {}) {
+export async function addExcelCharts(bytes, charts, { replace = false, remove = [] } = {}) {
   const office = openPackage(new Uint8Array(bytes))
   const sheets = sheetsOf(office)
-  if (keep) keepDrawings(office, sheets, keep)
   const named = charts.map((chart) => chart?.sheet ?? [...sheets.keys()][0])
   for (const sheet of new Set([...remove, ...(replace ? named : [])])) {
     cleared.add(sheet)
@@ -452,7 +269,7 @@ export async function addExcelCharts(bytes, charts, { replace = false, remove = 
     if (!sheetPath || !office.parts.has(sheetPath))
       throw new Error(`No sheet named ${sheet}: ${[...sheets.keys()].join(', ')}`)
     const cells = sheetReader(office, sheetPath)
-    const quoted = `'${sheet.replaceAll("'", "''")}'!`
+    const quoted = quoteSheet(sheet)
     const labelRange = cellsOf(chart.labels)
     const labels = {
       ref: quoted + labelRange.absolute,
