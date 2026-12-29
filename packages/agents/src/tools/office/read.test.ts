@@ -37,6 +37,7 @@ it('reads sheets by name with dates, gaps, and formulas, but without furigana', 
   )
   const [title, first, second, , hidden, last] = text.split('\n')
   expect(title).toContain('[Sheet "売上";')
+  expect(title).toContain('its cells from column A to D]')
   expect(first).toBe('2\t青木\t\t2023-03-15\t2023-03-15 12:00')
   expect(second).toBe('4\t計\t12\t=B4*2\tTRUE')
   expect(hidden).toContain('[Sheet "控え", hidden;')

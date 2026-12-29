@@ -333,8 +333,9 @@ function* workbookText(files) {
     const sheet = targets.get(attribute(attributes, '[\\w.-]+:id'))
     if (!sheet?.type.endsWith('/worksheet')) continue
     const hidden = (attribute(attributes, 'state') ?? 'visible') === 'visible' ? '' : ', hidden'
-    yield `[Sheet ${JSON.stringify(attribute(attributes, 'name') ?? '')}${hidden}${sheetCharts(files, sheet.target)}; each line is a row number and its cells from column A]\n`
-    yield* sheetRows(files.read(sheet.target), strings, dates, since1904)
+    const xml = files.read(sheet.target)
+    yield `[Sheet ${JSON.stringify(attribute(attributes, 'name') ?? '')}${hidden}${sheetCharts(files, sheet.target)}; each line is a row number and its cells from column A${lastColumn(xml)}]\n`
+    yield* sheetRows(xml, strings, dates, since1904)
     yield '\n'
   }
 }
@@ -347,6 +348,15 @@ function sheetCharts(files, part) {
     .filter(({ type }) => type.endsWith('/chart'))
     .map(({ target }) => JSON.stringify(chartData(files.read(target)).title))
   return titles.length > 0 ? `, charts: ${titles.join(', ')}` : ''
+}
+
+/** Readers count the row number as a column when they are not told where the cells end. */
+function lastColumn(xml) {
+  let last = ''
+  for (const [, letters] of xml.matchAll(/<c\s(?:[^>]*?\s)?r="([A-Z]+)\d+"[^>]*(?<!\/)>/g))
+    if (letters.length > last.length || (letters.length === last.length && letters > last))
+      last = letters
+  return last && ` to ${last}`
 }
 
 function* sheetRows(xml, strings, dates, since1904) {
