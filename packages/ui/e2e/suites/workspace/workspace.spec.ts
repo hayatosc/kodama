@@ -1751,7 +1751,7 @@ test.describe.serial('Workspace acceptance', () => {
     const ask = '前回の比較を踏まえ、検索精度と長文要約の評価指標を査読してください。'
     const title = ask
     const card = (target: Page) =>
-      target.locator('article:visible').filter({ hasText: title }).filter({ hasText: '次回:' })
+      target.locator('article:visible').filter({ hasText: title }).filter({ hasText: '担当:' })
     const open = (target: Page) =>
       target
         .locator('li[data-message-id]')
@@ -1879,6 +1879,7 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 30_000,
     })
     await card(phone).getByRole('button', { name: '中止' }).click()
+    await phone.getByRole('alertdialog').getByRole('button', { name: '定期依頼を中止' }).click()
     await expect(card(phone).getByRole('button', { name: '中止' })).toHaveCount(0, {
       timeout: 30_000,
     })

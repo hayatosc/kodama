@@ -13,7 +13,8 @@
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { formatToolDisplayName } from '#shared/lib/mcp.js'
   import { preview } from '#shared/lib/preview.js'
-  import { Button } from '#shared/ui/button/index.js'
+  import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
+  import { Button, ExpandButton } from '#shared/ui/button/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -198,6 +199,29 @@
   let confirmStart = $state(false)
   const schedulesQuery = $derived(workSchedules({ workspaceId }))
   const schedules = $derived(schedulesQuery.current ?? [])
+  function scheduleEnded(schedule: WorkScheduleView): boolean {
+    return schedule.state === 'cancelled' || schedule.state === 'exhausted'
+  }
+  const openSchedules = $derived(schedules.filter((schedule) => !scheduleEnded(schedule)))
+  const ENDED_LIMIT = 5
+  let endedExpanded = $state(false)
+  const ended = $derived(
+    [
+      ...finished.map((work) => ({ key: work.workId, updatedAt: work.updatedAt, work })),
+      ...schedules.filter(scheduleEnded).map((schedule) => ({
+        key: schedule.scheduleId,
+        updatedAt: schedule.updatedAt,
+        schedule,
+      })),
+    ].sort((a, b) => b.updatedAt - a.updatedAt),
+  )
+  let cancelling = $state.raw<WorkScheduleView>()
+  let confirmingCancel = $state(false)
+  function cancelSchedule({ scheduleId, updatedAt }: WorkScheduleView): void {
+    void run(`schedule:${scheduleId}:${updatedAt}:cancel`, (requestId) =>
+      controlWorkSchedule({ workspaceId, scheduleId, requestId, action: 'cancel' }),
+    )
+  }
   const scheduleStates: Record<WorkScheduleView['state'], string> = {
     active: '定期実行中',
     paused: '一時停止',
@@ -466,9 +490,13 @@
     >
       <span class="min-w-0 flex-1">
         <span class="line-clamp-2 text-sm font-semibold wrap-anywhere">{work.title}</span>
-        <span class="text-xs text-muted-foreground">
-          {agents.find((agent) => agent.agentId === work.assigneeAgentId)?.displayName ?? '担当者'}
-          · {WORK_STATUS_LABELS[work.status]}
+        <span class="flex gap-1 text-xs text-muted-foreground">
+          <span class="shrink-0">{WORK_STATUS_LABELS[work.status]} ·</span>
+          <span class="truncate">
+            {agents.find((agent) => agent.agentId === work.assigneeAgentId)?.displayName ??
+              '担当者'}
+          </span>
+          <time class="ms-auto shrink-0 tabular-nums">{formatDayTime(work.updatedAt)}</time>
         </span>
         {#if work.reportState === 'rejected'}
           <span class="block text-xs text-destructive">報告を投稿できませんでした</span>
@@ -478,6 +506,117 @@
     </button>
   </li>
 {/snippet}
+
+{#snippet scheduleCard(schedule: WorkScheduleView)}
+  <article class="flex flex-col gap-1.5 rounded-lg border p-2.5 text-xs">
+    <div class="flex items-start justify-between gap-2">
+      <p class="min-w-0 font-semibold wrap-break-word">{schedule.title}</p>
+      <span class="shrink-0 text-muted-foreground">{scheduleStates[schedule.state]}</span>
+    </div>
+    <p class="text-muted-foreground">
+      担当:
+      {room.workspace?.members.find((member) => member.agentId === schedule.assigneeAgentId)
+        ?.displayName ?? 'メンバー'}
+      ・{scheduleFrequency(schedule.everySeconds)}
+    </p>
+    <p class="text-muted-foreground">
+      {#if schedule.nextDue !== undefined}次回: {formatDayTime(schedule.nextDue)}・{/if}{
+        schedule.executions
+      }/{schedule.maxExecutions}
+      回
+    </p>
+    {#if schedule.latestWorkId}
+      <a
+        class="self-start underline"
+        href={resolve(
+          `/(workspace)/workspaces/[workspaceId]?work=${encodeURIComponent(schedule.latestWorkId)}`,
+          { workspaceId },
+        )}
+        onclick={(event) =>
+          handlePlainLinkClick(event, () => openWork(schedule.latestWorkId ?? ''))
+        }
+      >
+        最新の結果:
+        {schedule.latestWorkStatus === undefined
+          ? '確認中'
+          : WORK_STATUS_LABELS[schedule.latestWorkStatus]}
+      </a>
+    {/if}
+    <div class="flex flex-wrap gap-2">
+      {#if schedule.state === 'active'}
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={busy}
+          onclick={() =>
+            void run(`schedule:${schedule.scheduleId}:${schedule.updatedAt}:pause`, (requestId) =>
+              controlWorkSchedule({
+                workspaceId,
+                scheduleId: schedule.scheduleId,
+                requestId,
+                action: 'pause',
+              }),
+            )
+          }
+        >
+          一時停止
+        </Button>
+      {:else if schedule.state === 'paused' || schedule.state === 'suspended'}
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={busy}
+          onclick={() =>
+            void run(`schedule:${schedule.scheduleId}:${schedule.updatedAt}:resume`, (requestId) =>
+              controlWorkSchedule({
+                workspaceId,
+                scheduleId: schedule.scheduleId,
+                requestId,
+                action: 'resume',
+              }),
+            )
+          }
+        >
+          再開
+        </Button>
+      {/if}
+      {#if !scheduleEnded(schedule)}
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          aria-haspopup="dialog"
+          onclick={() => {
+            cancelling = schedule
+            confirmingCancel = true
+          }}
+        >
+          中止
+        </Button>
+      {/if}
+    </div>
+  </article>
+{/snippet}
+
+<AlertDialog.Root bind:open={confirmingCancel}>
+  {#if cancelling}
+    {const schedule = $derived(cancelling)}
+    <AlertDialog.Content onclose={() => (cancelling = undefined)}>
+      <AlertDialog.Header>
+        <AlertDialog.Title>この定期依頼を中止しますか？</AlertDialog.Title>
+        <AlertDialog.Description class="wrap-anywhere">
+          「{preview(schedule.title, 60)}」は今後実行されません。中止した依頼は再開できません。
+        </AlertDialog.Description>
+      </AlertDialog.Header>
+      <AlertDialog.Footer>
+        <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
+        <AlertDialog.Action variant="destructive" onclick={() => cancelSchedule(schedule)}>
+          定期依頼を中止
+        </AlertDialog.Action>
+      </AlertDialog.Footer>
+    </AlertDialog.Content>
+  {/if}
+</AlertDialog.Root>
 
 {#if page.url.searchParams.get('file')}
   {@render requestDialog()}
@@ -756,113 +895,6 @@
           定期実行を読み込めませんでした。時間をおいて再読み込みしてください。
         </p>
       {/if}
-      {#if schedules.length > 0}
-        <section class="flex flex-col gap-2">
-          <h3 class="text-xs text-muted-foreground">定期実行</h3>
-          {#each schedules as schedule (schedule.scheduleId)}
-            <article class="flex flex-col gap-1.5 rounded-lg border p-2.5 text-xs">
-              <div class="flex items-start justify-between gap-2">
-                <p class="min-w-0 font-semibold wrap-break-word">{schedule.title}</p>
-                <span class="shrink-0 text-muted-foreground">{scheduleStates[schedule.state]}</span>
-              </div>
-              <p class="text-muted-foreground">
-                担当:
-                {room.workspace?.members.find(
-                  (member) => member.agentId === schedule.assigneeAgentId,
-                )?.displayName ?? 'メンバー'}
-                ・{scheduleFrequency(schedule.everySeconds)}
-              </p>
-              <p class="text-muted-foreground">
-                次回: {schedule.nextDue === undefined ? '—' : formatDayTime(schedule.nextDue)}・{
-                  schedule.executions
-                }/{schedule.maxExecutions}
-                回
-              </p>
-              {#if schedule.latestWorkId}
-                <a
-                  class="self-start underline"
-                  href={resolve(
-                    `/(workspace)/workspaces/[workspaceId]?work=${encodeURIComponent(schedule.latestWorkId)}`,
-                    { workspaceId },
-                  )}
-                  onclick={(event) =>
-                    handlePlainLinkClick(event, () => openWork(schedule.latestWorkId ?? ''))
-                  }
-                >
-                  最新の結果:
-                  {schedule.latestWorkStatus === undefined
-                    ? '確認中'
-                    : WORK_STATUS_LABELS[schedule.latestWorkStatus]}
-                </a>
-              {/if}
-              <div class="flex flex-wrap gap-2">
-                {#if schedule.state === 'active'}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={busy}
-                    onclick={() =>
-                      void run(
-                        `schedule:${schedule.scheduleId}:${schedule.updatedAt}:pause`,
-                        (requestId) =>
-                          controlWorkSchedule({
-                            workspaceId,
-                            scheduleId: schedule.scheduleId,
-                            requestId,
-                            action: 'pause',
-                          }),
-                      )
-                    }
-                  >
-                    一時停止
-                  </Button>
-                {:else if schedule.state === 'paused' || schedule.state === 'suspended'}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={busy}
-                    onclick={() =>
-                      void run(
-                        `schedule:${schedule.scheduleId}:${schedule.updatedAt}:resume`,
-                        (requestId) =>
-                          controlWorkSchedule({
-                            workspaceId,
-                            scheduleId: schedule.scheduleId,
-                            requestId,
-                            action: 'resume',
-                          }),
-                      )
-                    }
-                  >
-                    再開
-                  </Button>
-                {/if}
-                {#if schedule.state !== 'cancelled' && schedule.state !== 'exhausted'}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    onclick={() =>
-                      void run(
-                        `schedule:${schedule.scheduleId}:${schedule.updatedAt}:cancel`,
-                        (requestId) =>
-                          controlWorkSchedule({
-                            workspaceId,
-                            scheduleId: schedule.scheduleId,
-                            requestId,
-                            action: 'cancel',
-                          }),
-                      )
-                    }
-                  >
-                    中止
-                  </Button>
-                {/if}
-              </div>
-            </article>
-          {/each}
-        </section>
-      {/if}
       {#if
         listReady &&
         works.length === 0 &&
@@ -891,12 +923,36 @@
           </ul>
         </section>
       {/if}
-      {#if finished.length > 0}
+      {#if openSchedules.length > 0}
+        <section class="flex flex-col gap-2">
+          <h3 class="text-xs text-muted-foreground">定期実行</h3>
+          {#each openSchedules as schedule (schedule.scheduleId)}
+            {@render scheduleCard(schedule)}
+          {/each}
+        </section>
+      {/if}
+      {#if ended.length > 0}
         <section class="flex flex-col gap-2">
           <h3 class="text-xs text-muted-foreground">終了</h3>
           <ul class="flex flex-col gap-2">
-            {#each finished as work (work.workId)}{@render workRow(work)}{/each}
+            {#each endedExpanded ? ended : ended.slice(0, ENDED_LIMIT) as item (item.key)}
+              {#if 'work' in item}
+                {@render workRow(item.work)}
+              {:else}
+                <li>
+                  {@render scheduleCard(item.schedule)}
+                </li>
+              {/if}
+            {/each}
           </ul>
+          {#if ended.length > ENDED_LIMIT}
+            <ExpandButton
+              bind:expanded={endedExpanded}
+              class="w-full text-muted-foreground"
+              expandLabel={`ほか${ended.length - ENDED_LIMIT}件の終了した作業を表示`}
+              collapseLabel="終了した作業を折りたたむ"
+            />
+          {/if}
         </section>
       {/if}
     {/if}

@@ -5,6 +5,7 @@
   import { SvelteMap } from 'svelte/reactivity'
   import { loadStreamdown } from '#entities/message/index.js'
   import {
+    controlWorkSchedule,
     startWork,
     workProgress,
     workProgressView,
@@ -12,6 +13,7 @@
   } from '#testing/workspace-remote.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkPanel from './WorkPanel.svelte'
+  import type { WorkScheduleView, WorkspaceWorkSummary } from '@kodama/agents/protocol'
 
   const Streamdown = await loadStreamdown()
 
@@ -137,11 +139,36 @@
     createdAt: 1,
     updatedAt: 1,
   }
-  workSchedules.mockReturnValue({
-    current: [schedule],
-    refresh: fn(async () => undefined),
-    error: undefined,
+  const manySchedules: WorkScheduleView[] = [
+    { ...schedule, scheduleId: 'schedule-open', title: longAsk },
+    {
+      ...schedule,
+      scheduleId: 'schedule-ended',
+      title: '先月の週次確認',
+      state: 'exhausted',
+      nextDue: undefined,
+      executions: 100,
+      updatedAt: 1,
+    },
+  ]
+  const work = (index: number, status: WorkspaceWorkSummary['status'], title: string) => ({
+    workId: `work-${index}`,
+    workspaceId,
+    assigneeAgentId: researchId,
+    title,
+    status,
+    revision: 1,
+    updatedAt: Date.UTC(2026, 11, 28) - index * 3_600_000,
+    link: '/',
   })
+  const manyWorks: WorkspaceWorkSummary[] = [
+    ...Array.from({ length: 12 }, (_, index) =>
+      work(index + 1, index % 4 === 3 ? 'cancelled' : 'completed', `終わった集計 ${index + 1}`),
+    ),
+    work(20, 'waiting_approval', longAsk),
+    work(21, 'failed', '為替レートの更新'),
+    work(22, 'running', '競合製品の比較'),
+  ]
 </script>
 
 {#snippet prose(content: string)}
@@ -151,6 +178,14 @@
 <Story
   name="定期実行の一覧と操作"
   asChild
+  beforeEach={() => {
+    workSchedules.mockReturnValue({
+      current: [schedule],
+      refresh: fn(async () => undefined),
+      error: undefined,
+    })
+    return () => workSchedules.mockReset()
+  }}
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText('毎日の確認作業')).toBeVisible()
@@ -255,6 +290,55 @@
       {room}
       {agents}
       works={[]}
+      listReady
+      actionRequests={new SvelteMap<string, string>()}
+      onworksrefresh={() => undefined}
+      {prose}
+    />
+  </div>
+</Story>
+
+<Story
+  name="作業が多いときは対応が必要なものから並ぶ"
+  asChild
+  beforeEach={() => {
+    controlWorkSchedule.mockClear()
+    workSchedules.mockReturnValue({
+      current: manySchedules,
+      refresh: fn(async () => undefined),
+      error: undefined,
+    })
+    return () => workSchedules.mockReset()
+  }}
+  play={async ({ canvas }) => {
+    const headings = await canvas.findAllByRole('heading', { level: 3 })
+    await expect(headings.map((heading) => heading.textContent)).toEqual([
+      '対応が必要',
+      '進行中',
+      '定期実行',
+      '終了',
+    ])
+    await expect(canvas.queryByText('終わった集計 12')).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'ほか8件の終了した作業を表示' }))
+    await expect(canvas.getByText('終わった集計 12')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: '終了した作業を折りたたむ' }))
+    await userEvent.click(canvas.getByRole('button', { name: '中止' }))
+    const dialog = within(await screen.findByRole('alertdialog'))
+    await expect(controlWorkSchedule).not.toHaveBeenCalled()
+    await userEvent.click(dialog.getByRole('button', { name: '定期依頼を中止' }))
+    await waitFor(() =>
+      expect(controlWorkSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({ scheduleId: 'schedule-open', action: 'cancel' }),
+      ),
+    )
+  }}
+>
+  <div class="h-dvh overflow-y-auto p-4">
+    <WorkPanel
+      {workspaceId}
+      room={requestRoom}
+      agents={agents.map((agent) => ({ ...agent, displayName: longName }))}
+      works={manyWorks}
       listReady
       actionRequests={new SvelteMap<string, string>()}
       onworksrefresh={() => undefined}
