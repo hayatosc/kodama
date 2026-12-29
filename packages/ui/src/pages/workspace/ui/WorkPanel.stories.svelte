@@ -1,8 +1,8 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, fn, within } from 'storybook/test'
+  import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
   import { SvelteMap } from 'svelte/reactivity'
-  import { workSchedules } from '#testing/workspace-remote.js'
+  import { startWork, workSchedules } from '#testing/workspace-remote.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import WorkPanel from './WorkPanel.svelte'
 
@@ -46,6 +46,56 @@
     routingMessageIds: [],
     readPosition: 0,
   })
+  const longName = 'グローバルサプライチェーン最適化・需要予測アシスタント（関東第二営業部）'
+  const longAsk =
+    '来週の経営会議で使う資料として、四半期の売上・粗利・解約率を地域別に集計し、前年同期との差が大きい項目を三つ選んで理由を添えてください。\n数字の出典は必ず明記し、推測の部分は推測と分かるように書いてください。'
+  const requestRoom = createWorkspaceRoomState()
+  requestRoom.select(workspaceId)
+  requestRoom.applyEvent({
+    type: 'snapshot',
+    workspaceId,
+    workspace: {
+      workspaceId,
+      name: '研究メンバー',
+      status: 'active',
+      members: [
+        { agentId: researchId, displayName: longName, status: 'active', participation: 'normal' },
+      ],
+      revision: 1,
+      lastMessageSeq: 1,
+      unreadCount: 0,
+      working: false,
+      createdAt: 1,
+      updatedAt: 1,
+      instructions: '',
+    },
+    messages: [
+      {
+        messageId: 'ask-1',
+        requestId: 'request-ask-1',
+        mentions: [],
+        seq: 1,
+        actor: { kind: 'operator' },
+        content: longAsk,
+        everyone: false,
+        createdAt: 1,
+      },
+    ],
+    turns: [],
+    routingMessageIds: [],
+    readPosition: 1,
+  })
+  const sharedFile = {
+    fileId: 'file-story-1',
+    workspaceId,
+    sourceKind: 'operator' as const,
+    filename: '2026年度第3四半期_地域別売上・粗利・解約率の集計_最終版_v12（経営会議用）.xlsx',
+    mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    size: 48_000,
+    state: 'ready' as const,
+    createdAt: 1,
+    expiresAt: Date.now() + 86_400_000,
+  }
   const agents = [
     {
       agentId: researchId,
@@ -108,4 +158,45 @@
       onworksrefresh={() => undefined}
     />
   </div>
+</Story>
+
+<Story
+  name="作業の依頼は一度で送れる"
+  asChild
+  beforeEach={() => {
+    startWork.mockClear()
+  }}
+  play={async () => {
+    const dialog = within(await screen.findByRole('dialog', { name: '作業を依頼' }))
+    await expect(dialog.getByText(/推測の部分は推測と分かるように/)).toBeVisible()
+    await userEvent.click(dialog.getByRole('checkbox', { name: '使える操作を絞る' }))
+    const read = dialog.getByRole('checkbox', { name: 'ファイルの読み込み' })
+    await expect(read).toBeChecked()
+    await userEvent.click(read)
+    await expect(dialog.getByText(/担当メンバーは添付ファイルを読めません/)).toBeVisible()
+    await userEvent.click(read)
+    await userEvent.click(dialog.getByRole('button', { name: '依頼する' }))
+    await waitFor(() => expect(startWork).toHaveBeenCalledTimes(1))
+    await expect(startWork).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceMessageId: 'ask-1',
+        assigneeAgentId: researchId,
+        inputIds: ['file-story-1'],
+        allowedTools: expect.arrayContaining(['read_artifact', 'web_search']),
+      }),
+    )
+  }}
+>
+  <WorkPanel
+    {workspaceId}
+    room={requestRoom}
+    agents={agents.map((agent) => ({ ...agent, displayName: longName }))}
+    works={[]}
+    listReady
+    files={[sharedFile]}
+    startFiles={['file-story-1']}
+    startRequest="ask-1"
+    actionRequests={new SvelteMap<string, string>()}
+    onworksrefresh={() => undefined}
+  />
 </Story>

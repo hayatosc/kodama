@@ -57,3 +57,9 @@ export function officeFormat({ filename }: ArtifactMetadata) {
 export function previewLimit(format: ArtifactFormat | undefined) {
   return format === 'PDF' || isImage(format) ? 10 * 1024 * 1024 : 512 * 1024
 }
+
+export function formatFileSize(size: number): string {
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${Math.ceil(size / 1024)} KB`
+  return `${(size / 1024 / 1024).toFixed(1)} MB`
+}

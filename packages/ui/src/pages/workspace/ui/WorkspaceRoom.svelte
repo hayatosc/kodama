@@ -70,6 +70,7 @@
   } from '../model/member-selection.js'
   import { replyAnnouncement } from '../model/transcript.js'
   import { fileRequestSource } from '../model/work-request.js'
+  import { awaitsOperator, WORK_STATUS_LABELS } from '../model/work-view.js'
   import FilePanel from './FilePanel.svelte'
   import WorkDecision from './WorkDecision.svelte'
   import WorkFileLinks from './WorkFileLinks.svelte'
@@ -83,7 +84,6 @@
     AgentSummary,
     WorkspaceMemberView,
     WorkspaceFileView,
-    WorkspaceWorkSummary,
   } from '@kodama/agents/protocol'
   import type { Snippet } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
@@ -151,9 +151,7 @@
     selectedFileQuery?.error === undefined ? selectedFileQuery?.current : undefined,
   )
   let panel = $state('members')
-  const waiting = $derived(
-    works.filter((work) => work.status === 'waiting_input' || work.status === 'waiting_approval'),
-  )
+  const waiting = $derived(works.filter((work) => awaitsOperator(work.status)))
   function changePanel(next: string): void {
     panel = next
     if (!fileDetailOpen && workDetailOpen && next !== 'work') {
@@ -241,19 +239,6 @@
         reset: false,
       })
     }
-  }
-  function workStatusLabel(status: WorkspaceWorkSummary['status']): string {
-    const labels: Record<WorkspaceWorkSummary['status'], string> = {
-      queued: '待機中',
-      running: '進行中',
-      waiting_input: '質問あり',
-      waiting_approval: '承認待ち',
-      paused: '一時停止',
-      completed: '完了',
-      failed: '失敗',
-      cancelled: '中止',
-    }
-    return labels[status]
   }
   function openWorkDetail(workId: string): void {
     if (!desktop.current) detailsOpen = true
@@ -1243,7 +1228,7 @@
                           <span class="min-w-0 truncate">{work.title}</span>
                           <span class="shrink-0">{info.member.displayName}</span>
                           <span class="shrink-0 whitespace-nowrap">
-                            {workStatusLabel(work.status)}
+                            {WORK_STATUS_LABELS[work.status]}
                           </span>
                         </button>
                       </div>

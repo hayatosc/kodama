@@ -1,10 +1,15 @@
 <script lang="ts">
   import { SvelteMap } from 'svelte/reactivity'
+  import { formatDeadline } from '#features/resolve-tool-call/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { watch } from '#shared/lib/effects/index.js'
+  import { formatToolDisplayName } from '#shared/lib/mcp.js'
   import { Button } from '#shared/ui/button/index.js'
+  import { Checkbox } from '#shared/ui/checkbox/index.js'
+  import { ChoiceOption } from '#shared/ui/choice-option/index.js'
+  import * as RadioGroup from '#shared/ui/radio-group/index.js'
   import { answerWork, resolveWorkApproval, workProgress } from '../api/workspace.remote.js'
-  import { toolLabel } from './WorkPanel.svelte'
+  import { awaitsOperator } from '../model/work-view.js'
   import type { WorkspaceWorkSummary, WorkProgressCall } from '@kodama/agents/protocol'
 
   let {
@@ -18,11 +23,13 @@
     refresh: () => Promise<void>
     open: () => void
   } = $props()
+  const id = $props.id()
   const query = $derived(workProgress({ workspaceId: work.workspaceId, workId: work.workId }))
   const genericReason = /^Tool .+ requires operator approval before execution$/
   const requests = new SvelteMap<string, string>()
   let selections = $state<Record<string, number[]>>({})
-  let busy = $state(false)
+  let deciding = $state<`${string}:${'answer' | 'approve' | 'deny'}`>()
+  const busy = $derived(deciding !== undefined)
   let error = $state<string>()
   watch(
     () => work.revision,
@@ -33,12 +40,15 @@
 
   function toggle(call: WorkProgressCall, index: number): void {
     const current = selections[call.approvalId] ?? []
-    selections[call.approvalId] =
-      call.maxSelections === 1
-        ? [index]
-        : current.includes(index)
-          ? current.filter((value) => value !== index)
-          : [...current, index]
+    selections[call.approvalId] = current.includes(index)
+      ? current.filter((value) => value !== index)
+      : [...current, index]
+  }
+
+  function selectionHint(minimum: number, maximum: number): string {
+    if (maximum === 1) return '1つ選んでください'
+    if (minimum === maximum) return `${minimum}つ選んでください`
+    return minimum > 1 ? `${minimum}〜${maximum}個選んでください` : '複数選択できます'
   }
 
   async function respond(
@@ -51,7 +61,7 @@
     const requestId = requests.get(key) ?? crypto.randomUUID()
     requests.set(key, requestId)
     const input = { workspaceId: work.workspaceId, workId: work.workId, approvalId, requestId }
-    busy = true
+    deciding = `${approvalId}:${decision}`
     error = undefined
     try {
       if (decision === 'answer') await answerWork({ ...input, selected })
@@ -60,7 +70,7 @@
       error = formatFailureReason(failure)
     } finally {
       await Promise.allSettled([query.refresh(), refresh()])
-      busy = false
+      deciding = undefined
     }
   }
 </script>
@@ -76,104 +86,108 @@
       再読み込み
     </Button>
   </div>
-{:else if query.current?.status === 'waiting_input' || query.current?.status === 'waiting_approval'}
+{:else if query.current && awaitsOperator(query.current.status)}
   {#each query.current.pending as call (call.approvalId)}
     {const selected = $derived(selections[call.approvalId] ?? [])}
+    {const minimum = $derived(call.minSelections ?? 1)}
+    {const maximum = $derived(call.maxSelections ?? 1)}
+    {const choices = $derived(
+      (call.choices ?? []).map((choice, index) => ({ ...choice, value: choice.index ?? index })),
+    )}
     <section
-      class="flex w-full max-w-xl flex-col gap-3 self-start rounded-2xl border bg-card p-4 text-sm wrap-anywhere"
+      class="flex w-full max-w-message min-w-0 flex-col gap-2 self-start rounded-2xl border bg-card p-4 text-sm wrap-anywhere"
       aria-label={`${author} からの確認`}
     >
-      <div class="flex min-w-0 items-baseline gap-2">
-        <h3 class="shrink-0 font-semibold">
-          {author} からの{call.kind === 'question' ? '質問' : '承認依頼'}
-        </h3>
-        <button
-          type="button"
-          class="truncate text-xs text-muted-foreground hover:underline"
-          onclick={open}
-        >
-          {work.title}
-        </button>
-      </div>
+      <h3 class="font-semibold text-balance">
+        {author} からの{call.kind === 'question' ? '質問' : '承認依頼'}
+      </h3>
+      <button
+        type="button"
+        class="max-w-full self-start truncate p-0 text-xs text-muted-foreground hover:underline"
+        aria-label={`作業「${work.title}」を開く`}
+        onclick={open}
+      >
+        {work.title}
+      </button>
       {#if call.question}<p class="whitespace-pre-wrap">{call.question}</p>{/if}
       {#if call.kind === 'approval' && call.toolName}
-        <p>許可する操作: {toolLabel(call.toolName)}</p>
+        <p>許可する操作: {formatToolDisplayName(call.toolName)}</p>
       {/if}
       {#if call.target && call.target !== call.toolName}
         <p>対象: {call.target.replace(/^filename:\s*/, '')}</p>
       {/if}
-      {#if call.reason}
-        <p class="text-xs text-muted-foreground">
-          理由: {genericReason.test(call.reason) ? '実行前に確認が必要です' : call.reason}
-        </p>
-      {/if}
-      {#if call.expiresAt}
-        <p class="text-xs text-muted-foreground">
-          期限: {new Date(call.expiresAt).toLocaleString('ja-JP')}
-        </p>
+      {#if call.reason && !genericReason.test(call.reason)}
+        <p class="text-muted-foreground">理由: {call.reason}</p>
       {/if}
       {#if call.kind === 'question'}
-        <fieldset disabled={busy} class="flex flex-col gap-1">
-          <legend class="mb-1 text-xs text-muted-foreground">
-            {call.minSelections ?? 1}{(call.maxSelections ?? 1) !== (call.minSelections ?? 1)
-              ? `〜${call.maxSelections}`
-              : ''}件選択
-          </legend>
-          {#each call.choices ?? [] as choice, index (choice.index ?? index)}
-            {const value = $derived(choice.index ?? index)}
-            <label
-              class="flex items-start gap-3 rounded-lg p-2 hover:bg-muted has-checked:bg-muted"
-            >
-              <input
-                class="mt-1"
-                type={call.maxSelections === 1 ? 'radio' : 'checkbox'}
-                name={`question-${call.approvalId}`}
-                checked={selected.includes(value)}
-                disabled={
-                  call.maxSelections !== undefined &&
-                  call.maxSelections > 1 &&
-                  selected.length >= call.maxSelections &&
-                  !selected.includes(value)
-                }
-                onchange={() => toggle(call, value)}
-              />
-              <span>
-                {choice.label}<span class="block text-xs text-muted-foreground">
-                  {choice.detail}
-                </span>
-              </span>
-            </label>
-          {/each}
-        </fieldset>
-        <Button
-          class="self-start rounded-full"
-          size="sm"
-          disabled={busy || selected.length < (call.minSelections ?? 1)}
-          onclick={() => void respond(call.approvalId, 'answer')}
-        >
-          回答する
-        </Button>
-      {:else}
-        <div class="flex gap-2">
+        <p class="text-xs text-muted-foreground" id={`${id}-${call.approvalId}`}>
+          {selectionHint(minimum, maximum)}
+        </p>
+        {#if maximum === 1}
+          <RadioGroup.Root
+            aria-labelledby={`${id}-${call.approvalId}`}
+            disabled={busy}
+            bind:value={
+              () => String(selections[call.approvalId]?.[0] ?? ''),
+              (value) => (selections[call.approvalId] = [Number(value)])
+            }
+          >
+            {#each choices as choice (choice.value)}
+              <ChoiceOption label={choice.label} detail={choice.detail}>
+                <RadioGroup.Item class="mt-0.5" value={String(choice.value)} />
+              </ChoiceOption>
+            {/each}
+          </RadioGroup.Root>
+        {:else}
+          <fieldset disabled={busy} aria-labelledby={`${id}-${call.approvalId}`}>
+            {#each choices as choice (choice.value)}
+              <ChoiceOption label={choice.label} detail={choice.detail}>
+                <Checkbox
+                  class="mt-0.5"
+                  checked={selected.includes(choice.value)}
+                  disabled={selected.length >= maximum && !selected.includes(choice.value)}
+                  onchange={() => toggle(call, choice.value)}
+                />
+              </ChoiceOption>
+            {/each}
+          </fieldset>
+        {/if}
+      {/if}
+      <div class="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+        {#if call.expiresAt}
+          <span class="me-auto text-xs text-muted-foreground">
+            期限
+            <time datetime={new Date(call.expiresAt).toISOString()}>
+              {formatDeadline(call.expiresAt)}
+            </time>
+          </span>
+        {/if}
+        {#if call.kind === 'question'}
           <Button
             size="sm"
-            class="rounded-full"
+            disabled={busy || selected.length < minimum}
+            onclick={() => void respond(call.approvalId, 'answer')}
+          >
+            {deciding === `${call.approvalId}:answer` ? '回答中…' : '回答する'}
+          </Button>
+        {:else}
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onclick={() => void respond(call.approvalId, 'deny')}
+          >
+            {deciding === `${call.approvalId}:deny` ? '拒否中…' : '拒否'}
+          </Button>
+          <Button
+            size="sm"
             disabled={busy}
             onclick={() => void respond(call.approvalId, 'approve')}
           >
-            承認する
+            {deciding === `${call.approvalId}:approve` ? '承認中…' : '承認'}
           </Button>
-          <Button
-            size="sm"
-            class="rounded-full"
-            disabled={busy}
-            variant="secondary"
-            onclick={() => void respond(call.approvalId, 'deny')}
-          >
-            拒否する
-          </Button>
-        </div>
-      {/if}
+        {/if}
+      </div>
     </section>
   {/each}
 {/if}

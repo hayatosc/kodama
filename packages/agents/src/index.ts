@@ -700,6 +700,11 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     )
   }
 
+  async previewWorkspaceFile(workspaceId: string, fileId: string): Promise<OfficePreview | null> {
+    const { bytes } = await this.downloadWorkspaceFile(workspaceId, fileId)
+    return previewOffice(bytes, createOfficeReader(this.env.CODE_LOADER, workspaceId))
+  }
+
   async deleteWorkspaceFile(
     workspaceId: string,
     request: WorkspaceFileDeleteRequest,

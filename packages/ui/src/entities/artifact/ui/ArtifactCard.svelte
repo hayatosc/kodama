@@ -4,7 +4,7 @@
   import FileCode from '@lucide/svelte/icons/file-code'
   import FileText from '@lucide/svelte/icons/file-text'
   import { Button } from '#shared/ui/button/index.js'
-  import { officeFormat, type ArtifactFormat } from '../index.js'
+  import { formatFileSize, officeFormat, type ArtifactFormat } from '../index.js'
   import type { ArtifactMetadata } from '@kodama/agents/protocol'
 
   let {
@@ -30,13 +30,6 @@
       : format === 'Markdown' || format === 'PDF' || format === 'CSV' || format === 'テキスト'
         ? FileText
         : File,
-  )
-  const size = $derived(
-    file.size < 1024
-      ? `${file.size} B`
-      : file.size < 1024 * 1024
-        ? `${Math.ceil(file.size / 1024)} KB`
-        : `${(file.size / 1024 / 1024).toFixed(1)} MB`,
   )
 </script>
 
@@ -65,7 +58,7 @@
           {file.filename}
         </bdi>
         <span class="text-xs text-muted-foreground">
-          {format ?? officeFormat(file) ?? 'ファイル'} · {size}
+          {format ?? officeFormat(file) ?? 'ファイル'} · {formatFileSize(file.size)}
         </span>
         {#if notice}
           <span role="status" class="block text-xs text-muted-foreground">

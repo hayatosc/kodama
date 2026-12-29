@@ -667,6 +667,11 @@ export const downloadWorkspaceFile = command(
   },
 )
 
+export const previewWorkspaceFile = command(
+  v.object({ workspaceId: WorkspaceId, fileId: v.pipe(v.string(), v.minLength(1)) }),
+  ({ workspaceId, fileId }) => attempt(() => service().previewWorkspaceFile(workspaceId, fileId)),
+)
+
 export const deleteWorkspaceFile = command(
   v.object({
     workspaceId: WorkspaceId,

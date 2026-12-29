@@ -7,6 +7,7 @@
   import { readAgain } from '#shared/api/read-again.js'
   import { WORKSPACE_INSTRUCTIONS_MAX_LENGTH } from '#shared/config/message-limit.js'
   import { decodeAgentId } from '#shared/lib/agent-id-url.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { lengthIssue } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -133,14 +134,8 @@
   }
 
   function activity(item: HandoffDestination): string {
-    const date = new Date(item.updatedAt)
-    if (Number.isNaN(date.getTime())) return ''
-    return date.toLocaleString('ja-JP', {
-      month: 'numeric',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
+    const at = new Date(item.updatedAt).getTime()
+    return Number.isNaN(at) ? '' : formatDayTime(at)
   }
 
   function startEdit(item: HandoffView): void {

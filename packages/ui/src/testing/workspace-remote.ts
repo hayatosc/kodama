@@ -8,6 +8,7 @@ import type {
   WorkspaceSummary,
   WorkspaceTurnView,
   WorkspaceView,
+  WorkProgressView,
   WorkScheduleView,
 } from '@kodama/agents/protocol'
 
@@ -293,7 +294,7 @@ const workSummary = {
   updatedAt: 1,
   link: `/workspaces/${workspaceId}?work=019abf00-0000-7000-8000-000000000050`,
 }
-const workProgressView = {
+export const workProgressView: WorkProgressView = {
   workId: workSummary.workId,
   workspaceId,
   sourceAgentId: researchId,
@@ -303,12 +304,12 @@ const workProgressView = {
   title: workSummary.title,
   context: '比較の続き',
   inputIds: [],
-  status: 'running' as const,
+  status: 'running',
   revision: 1,
   createdAt: 1,
   updatedAt: 1,
   pending: [],
-  history: [{ role: 'user' as const, text: '比較の続き' }],
+  history: [{ role: 'user', text: '比較の続き' }],
 }
 export const workspaceWorks = fn(() => ({
   current: [workSummary],
@@ -316,6 +317,7 @@ export const workspaceWorks = fn(() => ({
 }))
 export const workProgress = fn(() => ({
   current: workProgressView,
+  error: undefined,
   refresh: fn(async () => undefined),
 }))
 const workView = {
@@ -388,6 +390,7 @@ export const workspaceFile = fn(() => ({
   current: null,
   refresh: fn(async () => undefined),
 }))
+export const previewWorkspaceFile = fn(async () => null)
 export const downloadWorkspaceFile = fn(async () => new TextEncoder().encode('file'))
 export const deleteWorkspaceFile = fn(async () => undefined)
 export const importWorkspaceDmArtifact = fn(async () => ({

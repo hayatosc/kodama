@@ -1,21 +1,3 @@
-<script module lang="ts">
-  const allowedTools = [
-    ['current_time', '現在時刻'],
-    ['create_artifact', '成果物の作成'],
-    ['read_artifact', '成果物の参照'],
-    ['list_artifacts', '成果物の一覧'],
-    ['web_search', 'Web 検索'],
-    ['web_fetch', 'Web ページの取得'],
-    ['skill_read', 'スキルの参照'],
-    ['list_skills', 'スキルの一覧'],
-    ['memory_search', 'メモリの検索'],
-    ['send_outbox', '確認の依頼'],
-  ] as const
-  export function toolLabel(tool: string): string {
-    return allowedTools.find(([name]) => name === tool)?.[1] ?? '操作'
-  }
-</script>
-
 <script lang="ts">
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
@@ -27,10 +9,17 @@
   import CircleCheck from '@lucide/svelte/icons/circle-check'
   import MessageSquare from '@lucide/svelte/icons/message-square'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
+  import { formatToolDisplayName } from '#shared/lib/mcp.js'
+  import { preview } from '#shared/lib/preview.js'
   import { Button } from '#shared/ui/button/index.js'
+  import { Checkbox } from '#shared/ui/checkbox/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
+  import * as Field from '#shared/ui/field/index.js'
+  import { Folded } from '#shared/ui/folded/index.js'
   import { Input } from '#shared/ui/input/index.js'
+  import * as Select from '#shared/ui/select/index.js'
   import {
     controlWorkSchedule,
     createWorkSchedule,
@@ -45,6 +34,7 @@
     workspaceFile,
   } from '../api/workspace.remote.js'
   import { handlePlainLinkClick } from '../model/link-click.js'
+  import { awaitsOperator, WORK_STATUS_LABELS } from '../model/work-view.js'
   import WorkFileLinks from './WorkFileLinks.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type {
@@ -53,7 +43,6 @@
     WorkspaceMessageView,
     WorkspaceWorkSummary,
     WorkScheduleView,
-    WorkStatus,
   } from '@kodama/agents/protocol'
   import type { Snippet } from 'svelte'
   import type { SvelteMap } from 'svelte/reactivity'
@@ -109,6 +98,7 @@
       query.current !== undefined && !fileGone(query.error) ? [query.current] : [],
     ),
   ])
+  const usableFiles = $derived(availableFiles.filter(fileUsable))
   const unnamedFiles = $derived(
     unlistedFiles.filter(({ query }) => query.current === undefined && !fileGone(query.error)),
   )
@@ -128,15 +118,33 @@
     if (file !== undefined) return !fileUsable(file)
     return unlistedFiles.some((item) => item.fileId === fileId && fileGone(item.query.error))
   }
-  const statusLabels: Record<WorkStatus, string> = {
-    queued: '待機中',
-    running: '進行中',
-    waiting_input: '質問あり',
-    waiting_approval: '承認待ち',
-    paused: '一時停止',
-    completed: '完了',
-    failed: '失敗',
-    cancelled: '中止',
+  const MAX_INPUTS = 50
+  const workTools = [
+    'web_search',
+    'web_fetch',
+    'create_artifact',
+    'read_artifact',
+    'list_artifacts',
+    'memory_search',
+    'list_skills',
+    'skill_read',
+    'send_outbox',
+    'current_time',
+  ]
+  const frequencies = [
+    [60, '1時間ごと'],
+    [360, '6時間ごと'],
+    [1440, '毎日'],
+    [10080, '毎週'],
+  ] as const
+  const firstRuns = [
+    [1, '1分後'],
+    [60, '1時間後'],
+    [1440, '明日'],
+    [10080, '1週間後'],
+  ] as const
+  function minutesLabel(options: readonly (readonly [number, string])[], minutes: number): string {
+    return options.find(([value]) => value === minutes)?.[1] ?? `${minutes}分`
   }
   const selectedId = $derived(page.url.searchParams.get('work') ?? undefined)
   const detailQuery = $derived(
@@ -144,12 +152,7 @@
   )
   const detail = $derived(detailQuery?.current)
   const needsAction = $derived(
-    works.filter(
-      (work) =>
-        work.status === 'waiting_input' ||
-        work.status === 'waiting_approval' ||
-        work.status === 'failed',
-    ),
+    works.filter((work) => awaitsOperator(work.status) || work.status === 'failed'),
   )
   const active = $derived(
     works.filter(
@@ -183,7 +186,7 @@
     operatorMessages.find((message) => message.messageId === startSourceId),
   )
   const startTitle = $derived(defaultTitle(sourceMessage))
-  let startTools = $state<string[]>([])
+  let startTools = $state<string[]>([...workTools])
   let startFilterTools = $state(false)
   let startRecurring = $state(false)
   let startEveryMinutes = $state(1440)
@@ -209,16 +212,6 @@
     if (seconds % 3600 === 0) return `${seconds / 3600}時間ごと`
     if (seconds % 60 === 0) return `${seconds / 60}分ごと`
     return `${seconds}秒ごと`
-  }
-  function scheduleDate(value: number | undefined): string {
-    return value === undefined
-      ? '—'
-      : new Date(value).toLocaleString('ja-JP', {
-          month: 'numeric',
-          day: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
   }
   const startValid = $derived(
     startTitle !== '' && activeMembers.some((member) => member.agentId === startMemberId),
@@ -246,9 +239,6 @@
         selectedInstruction = undefined
     })
   }
-  function selectSource(id: string): void {
-    startSourceId = id
-  }
   function closeDetail(): void {
     const target = detail?.sourceMessageId ?? detail?.reportMessageId
     if (target !== undefined) openMessage(target)
@@ -271,7 +261,7 @@
     const message = operatorMessages.find((item) => item.messageId === messageId)
     startSourceId = message?.messageId ?? ''
     startMemberId = activeMembers[0]?.agentId ?? ''
-    startTools = []
+    startTools = [...workTools]
     startFilterTools = false
     startRecurring = false
     startEveryMinutes = 1440
@@ -384,8 +374,8 @@
     if (source === undefined || !startValid || filesLoading) return
     const submitted = session
     const toolsKey = startFilterTools ? [...startTools].sort().join(',') : 'default'
-    if (startFiles.length > 50) {
-      error = '添付できるファイルは50件までです。選択済みのファイルを外してください。'
+    if (startFiles.length > MAX_INPUTS) {
+      error = `添付できるファイルは${MAX_INPUTS}件までです。選択済みのファイルを外してください。`
       confirmStart = false
       return
     }
@@ -469,7 +459,7 @@
         <span class="line-clamp-2 text-sm font-semibold wrap-anywhere">{work.title}</span>
         <span class="text-xs text-muted-foreground">
           {agents.find((agent) => agent.agentId === work.assigneeAgentId)?.displayName ?? '担当者'}
-          · {statusLabels[work.status]}
+          · {WORK_STATUS_LABELS[work.status]}
         </span>
         {#if work.reportState === 'rejected'}
           <span class="block text-xs text-destructive">報告を投稿できませんでした</span>
@@ -537,18 +527,13 @@
             <h2 class="text-lg/6 font-semibold tracking-tight">{detail.title}</h2>
             {#if summary}<p class="line-clamp-4 text-sm/6 whitespace-pre-wrap">{summary}</p>{/if}
             <p class="flex flex-wrap items-baseline gap-x-2 text-xs/5 text-muted-foreground">
-              <span class="font-semibold text-foreground">{statusLabels[detail.status]}</span>
+              <span class="font-semibold text-foreground">{WORK_STATUS_LABELS[detail.status]}</span>
               <span>
                 {agents.find((agent) => agent.agentId === detail.assigneeAgentId)?.displayName ??
                   '担当者'}
               </span>
               <span>
-                {new Date(detail.updatedAt).toLocaleString('ja-JP', {
-                  month: 'numeric',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
+                {formatDayTime(detail.updatedAt)}
                 更新
               </span>
             </p>
@@ -684,7 +669,7 @@
                   ? '会話で回答待ち'
                   : detail.status === 'waiting_approval'
                     ? '会話で承認待ち'
-                    : statusLabels[detail.status]}
+                    : WORK_STATUS_LABELS[detail.status]}
               </li>
             </ol>
           </details>
@@ -692,8 +677,8 @@
         {#if detail.status === 'running' || detail.status === 'waiting_input'}
           <details class="min-w-0 border-t px-1 pt-3 text-sm">
             <summary class="cursor-pointer">会話から追加で指示</summary>
-            <select
-              class="my-3 h-9 w-full rounded-md border bg-background px-2"
+            <Select.Root
+              class="my-3 w-full"
               aria-label="追加する発言"
               value={instruction?.messageId ?? ''}
               onchange={(event) =>
@@ -703,13 +688,13 @@
                 })
               }
             >
-              <option value="">発言を選択</option>
+              <Select.Item value="">発言を選択</Select.Item>
               {#each instructions as message (message.messageId)}
-                <option value={message.messageId}>
-                  {message.content.slice(0, 80)}
-                </option>
+                <Select.Item value={message.messageId}>
+                  {preview(message.content)}
+                </Select.Item>
               {/each}
-            </select>
+            </Select.Root>
             <div class="flex flex-wrap gap-2">
               <Button size="sm" disabled={busy || !instruction} onclick={() => forward('followUp')}>
                 追加で指示
@@ -773,9 +758,9 @@
                 ・{scheduleFrequency(schedule.everySeconds)}
               </p>
               <p class="text-muted-foreground">
-                次回: {scheduleDate(schedule.nextDue)}・{schedule.executions}/{
-                  schedule.maxExecutions
-                }
+                次回: {schedule.nextDue === undefined ? '—' : formatDayTime(schedule.nextDue)}・{
+                  schedule.executions
+                }/{schedule.maxExecutions}
                 回
               </p>
               {#if schedule.latestWorkId}
@@ -792,7 +777,7 @@
                   最新の結果:
                   {schedule.latestWorkStatus === undefined
                     ? '確認中'
-                    : statusLabels[schedule.latestWorkStatus]}
+                    : WORK_STATUS_LABELS[schedule.latestWorkStatus]}
                 </a>
               {/if}
               <div class="flex flex-wrap gap-2">
@@ -905,81 +890,102 @@
   {@render requestDialog()}
 {/snippet}
 
+{#snippet removableFile(fileId: string, label: string)}
+  <Field.Root orientation="horizontal">
+    <Checkbox
+      checked
+      onchange={() => (startFiles = startFiles.filter((value) => value !== fileId))}
+    />
+    <Field.Label class="text-muted-foreground">{label}</Field.Label>
+  </Field.Root>
+{/snippet}
+
 {#snippet requestDialog()}
   <Dialog.Root bind:open={() => startOpen, setStartOpen}>
     <Dialog.Content closedby={submitting ? 'none' : 'any'} showCloseButton={!submitting}>
       <Dialog.Header><Dialog.Title>作業を依頼</Dialog.Title></Dialog.Header>
       {#if !confirmStart}
-        <div class="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
-          <label class="flex flex-col gap-1 text-xs">
-            元の発言<select
-              class="h-9 rounded-md border bg-background px-2"
-              value={startSourceId}
-              onchange={(event) => selectSource(event.currentTarget.value)}
-            >
-              {#each operatorMessages as message (message.messageId)}
-                <option value={message.messageId}>{message.content.slice(0, 80)}</option>
-              {/each}
-            </select>
-          </label>
-          <label class="flex flex-col gap-1 text-xs">
-            担当メンバー<select
-              class="h-9 rounded-md border bg-background px-2"
-              bind:value={startMemberId}
-            >
-              {#each activeMembers as member (member.agentId)}
-                <option value={member.agentId}>{member.displayName}</option>
-              {/each}
-            </select>
-          </label>
-          <label class="flex items-center gap-2 text-xs">
-            <input type="checkbox" bind:checked={startFilterTools} />
-            許可する操作を絞る（未チェックは既定の範囲）
-          </label>
-          {#if startFilterTools}
-            <fieldset>
-              <legend class="text-xs">許可する操作（すべて外すと操作なし）</legend>
-              {#each allowedTools as [tool, label] (tool)}
-                <label class="flex items-center gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={startTools.includes(tool)}
-                    onchange={() => toggleTool(tool)}
-                  />{label}
-                </label>
-              {/each}
-            </fieldset>
-          {/if}
-          <label class="flex items-center gap-2 text-xs">
-            <input type="checkbox" bind:checked={startRecurring} />
-            繰り返し依頼する
-          </label>
+        <div class="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1">
+          <Field.Group class="gap-4">
+            <Field.Root>
+              <Field.Label>元の発言</Field.Label>
+              <Select.Root class="w-full" bind:value={startSourceId}>
+                {#each operatorMessages as message (message.messageId)}
+                  <Select.Item value={message.messageId}>{preview(message.content)}</Select.Item>
+                {/each}
+              </Select.Root>
+              {#if startSourceId === ''}
+                <Field.Description>
+                  元の発言がありません。先に会話で依頼内容を送信してください。
+                </Field.Description>
+              {/if}
+            </Field.Root>
+            {#if sourceMessage && preview(sourceMessage.content) !== sourceMessage.content}
+              <div class="rounded-lg bg-muted px-3 py-2 text-sm">
+                <Folded class="max-h-30 wrap-anywhere whitespace-pre-wrap">
+                  {sourceMessage.content}
+                </Folded>
+              </div>
+            {/if}
+            <Field.Root>
+              <Field.Label>担当メンバー</Field.Label>
+              <Select.Root class="w-full" bind:value={startMemberId}>
+                {#each activeMembers as member (member.agentId)}
+                  <Select.Item value={member.agentId}>{member.displayName}</Select.Item>
+                {/each}
+              </Select.Root>
+            </Field.Root>
+          </Field.Group>
+          <div class="flex flex-col">
+            <Field.Root orientation="horizontal">
+              <Checkbox bind:checked={startFilterTools} />
+              <Field.Content>
+                <Field.Label>使える操作を絞る</Field.Label>
+                <Field.Description>
+                  オフのときは、作業で使える操作をすべて許可します
+                </Field.Description>
+              </Field.Content>
+            </Field.Root>
+            {#if startFilterTools}
+              <Field.Set class="gap-0 ps-7">
+                <Field.Legend class="sr-only">許可する操作</Field.Legend>
+                {#each workTools as tool (tool)}
+                  <Field.Root orientation="horizontal">
+                    <Checkbox
+                      checked={startTools.includes(tool)}
+                      onchange={() => toggleTool(tool)}
+                    />
+                    <Field.Label>{formatToolDisplayName(tool)}</Field.Label>
+                  </Field.Root>
+                {/each}
+              </Field.Set>
+            {/if}
+            <Field.Root orientation="horizontal">
+              <Checkbox bind:checked={startRecurring} />
+              <Field.Label>繰り返し依頼する</Field.Label>
+            </Field.Root>
+          </div>
           {#if startRecurring}
-            <div class="grid grid-cols-2 gap-2 text-xs">
-              <label class="flex flex-col gap-1">
-                頻度<select
-                  class="h-9 rounded-md border bg-background px-2"
-                  bind:value={startEveryMinutes}
-                >
-                  <option value={60}>1時間ごと</option>
-                  <option value={360}>6時間ごと</option>
-                  <option value={1440}>毎日</option>
-                  <option value={10080}>毎週</option>
-                </select>
-              </label>
-              <label class="flex flex-col gap-1">
-                初回<select
-                  class="h-9 rounded-md border bg-background px-2"
-                  bind:value={startFirstOffsetMinutes}
-                >
-                  <option value={1}>1分後</option>
-                  <option value={60}>1時間後</option>
-                  <option value={1440}>明日</option>
-                  <option value={10080}>1週間後</option>
-                </select>
-              </label>
-              <label class="flex flex-col gap-1">
-                実行上限<Input
+            <div class="grid grid-cols-2 gap-3">
+              <Field.Root>
+                <Field.Label>頻度</Field.Label>
+                <Select.Root class="w-full" bind:value={startEveryMinutes}>
+                  {#each frequencies as [value, label] (value)}
+                    <Select.Item {value}>{label}</Select.Item>
+                  {/each}
+                </Select.Root>
+              </Field.Root>
+              <Field.Root>
+                <Field.Label>初回</Field.Label>
+                <Select.Root class="w-full" bind:value={startFirstOffsetMinutes}>
+                  {#each firstRuns as [value, label] (value)}
+                    <Select.Item {value}>{label}</Select.Item>
+                  {/each}
+                </Select.Root>
+              </Field.Root>
+              <Field.Root>
+                <Field.Label>実行上限</Field.Label>
+                <Input
                   type="number"
                   min={1}
                   max={100}
@@ -991,87 +997,84 @@
                     ))
                   }
                 />
-              </label>
+              </Field.Root>
             </div>
           {/if}
-          <div class="flex flex-col gap-1">
-            <span class="text-xs text-muted-foreground">
-              既存のファイルを添付（任意・最大50件・選択中 {startFiles.length}/50）
-            </span>
-            {#if startFiles.length >= 50}
-              <span class="text-xs text-muted-foreground" role="status">
-                上限に達しました。追加するには選択済みのファイルを外してください。
-              </span>
-            {/if}
-            {#each availableFiles.filter(fileUsable) as file (file.fileId)}
-              <label class="flex items-center gap-2 text-xs">
-                <input
-                  type="checkbox"
-                  checked={startFiles.includes(file.fileId)}
-                  disabled={!startFiles.includes(file.fileId) && startFiles.length >= 50}
-                  onchange={() =>
-                    (startFiles = startFiles.includes(file.fileId)
-                      ? startFiles.filter((id) => id !== file.fileId)
-                      : [...startFiles, file.fileId])
-                  }
-                />
-                <span class="truncate">{file.filename}</span>
-              </label>
-            {/each}
-            {#each unnamedFiles as { fileId, query } (fileId)}
-              <label class="flex items-center gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked
-                  onchange={() => (startFiles = startFiles.filter((value) => value !== fileId))}
-                />{query.error === undefined
-                  ? 'ファイル名を確認しています'
-                  : 'ファイル名を取得できませんでした'}（外す）
-              </label>
-            {/each}
-            {#if unnamedFiles.some(({ query }) => query.error !== undefined)}
-              <Button size="sm" variant="ghost" onclick={refreshUnlistedFiles}>
-                ファイル名を再取得
-              </Button>
-            {/if}
-            {#each startFiles.filter(fileUnavailable) as id, index (id)}
-              <label class="flex items-center gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked
-                  onchange={() => (startFiles = startFiles.filter((value) => value !== id))}
-                />利用できないファイル {index + 1}（削除または期限切れ・外す）
-              </label>
-            {/each}
-            {#if availableFiles.length === 0 && unnamedFiles.length === 0}
-              <span class="text-xs text-muted-foreground">添付できるファイルはありません</span>
-            {/if}
-            {#if startFiles.length > 0 && startFilterTools && !startTools.includes('read_artifact')}
-              <span class="text-xs text-destructive" role="status">
-                「成果物の参照」を許可しないと、担当メンバーは添付ファイルを読めません。
-              </span>
-            {/if}
-          </div>
-          {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
-          {#if startSourceId === ''}
-            <p class="text-xs text-muted-foreground" role="status">
-              元の発言がありません。先に会話で依頼内容を送信してください。
-            </p>
-          {/if}
-          <Button
-            disabled={!startValid || startFiles.length > 50 || filesLoading}
-            onclick={() => {
-              if (startRecurring && startScheduledAt === undefined) {
-                startScheduledAt = Date.now() + startFirstOffsetMinutes * 60_000
+          {#if usableFiles.length > 0 || startFiles.length > 0}
+            <Field.Set class="gap-0">
+              <Field.Legend>ファイルを添付</Field.Legend>
+              {#if startFiles.length >= MAX_INPUTS}
+                <p class="text-xs text-muted-foreground" role="status">
+                  添付できるのは{MAX_INPUTS}件までです。追加するには、どれかを外してください。
+                </p>
+              {/if}
+              {#each usableFiles as file (file.fileId)}
+                <Field.Root orientation="horizontal">
+                  <Checkbox
+                    checked={startFiles.includes(file.fileId)}
+                    disabled={!startFiles.includes(file.fileId) && startFiles.length >= MAX_INPUTS}
+                    onchange={() =>
+                      (startFiles = startFiles.includes(file.fileId)
+                        ? startFiles.filter((id) => id !== file.fileId)
+                        : [...startFiles, file.fileId])
+                    }
+                  />
+                  <Field.Label class="min-w-0 wrap-anywhere">{file.filename}</Field.Label>
+                </Field.Root>
+              {/each}
+              {#each unnamedFiles as { fileId, query } (fileId)}
+                {@render removableFile(
+                  fileId,
+                  query.error === undefined
+                    ? 'ファイル名を確認しています'
+                    : 'ファイル名を取得できませんでした',
+                )}
+              {/each}
+              {#if unnamedFiles.some(({ query }) => query.error !== undefined)}
+                <Button size="sm" variant="ghost" class="self-start" onclick={refreshUnlistedFiles}>
+                  ファイル名を再取得
+                </Button>
+              {/if}
+              {#each startFiles.filter(fileUnavailable) as fileId, index (fileId)}
+                {@render removableFile(
+                  fileId,
+                  `利用できないファイル ${index + 1}（削除または期限切れ）`,
+                )}
+              {/each}
+              {#if
+                startFiles.length > 0 && startFilterTools && !startTools.includes('read_artifact')
               }
-              if (!startRecurring) startScheduledAt = undefined
-              error = undefined
-              confirmStart = true
-            }}
-          >
-            確認へ
-          </Button>
+                <p class="text-xs text-destructive" role="status">
+                  「{formatToolDisplayName(
+                    'read_artifact',
+                  )}」を許可しないと、担当メンバーは添付ファイルを読めません。
+                </p>
+              {/if}
+            </Field.Set>
+          {/if}
         </div>
+        {#if error}<p class="text-sm text-destructive" role="alert">{error}</p>{/if}
+        <Dialog.Footer>
+          {#if startRecurring}
+            <Button
+              disabled={!startValid || filesLoading}
+              onclick={() => {
+                startScheduledAt ??= Date.now() + startFirstOffsetMinutes * 60_000
+                error = undefined
+                confirmStart = true
+              }}
+            >
+              確認へ
+            </Button>
+          {:else}
+            <Button
+              disabled={busy || !startValid || filesLoading}
+              onclick={() => void submitStart()}
+            >
+              {submitting ? '依頼中…' : '依頼する'}
+            </Button>
+          {/if}
+        </Dialog.Footer>
       {:else}
         <div class="flex flex-col gap-3 text-sm">
           <p class="font-semibold">次の内容で依頼しますか？</p>
@@ -1085,10 +1088,14 @@
           {#if sourceMessage?.content !== startTitle}
             <p class="wrap-anywhere">作業名: {startTitle}</p>
           {/if}
-          <p class="max-h-48 overflow-y-auto wrap-anywhere whitespace-pre-wrap">
-            元の依頼:
-            {sourceMessage?.content}
-          </p>
+          <div class="flex flex-col gap-1">
+            <p>元の依頼:</p>
+            <div class="rounded-lg bg-muted px-3 py-2">
+              <Folded class="max-h-40 wrap-anywhere whitespace-pre-wrap">
+                {sourceMessage?.content}
+              </Folded>
+            </div>
+          </div>
           <p>
             添付ファイル:
             {startFiles.length === 0
@@ -1106,44 +1113,25 @@
             {startFilterTools
               ? startTools.length === 0
                 ? 'なし'
-                : startTools.map(toolLabel).join('、')
+                : startTools.map((tool) => formatToolDisplayName(tool)).join('、')
               : '既定の範囲'}
           </p>
-          {#if startRecurring}
-            <p>
-              繰り返し:
-              {startEveryMinutes === 60
-                ? '1時間ごと'
-                : startEveryMinutes === 360
-                  ? '6時間ごと'
-                  : startEveryMinutes === 1440
-                    ? '毎日'
-                    : '毎週'}
-              （初回
-              {startFirstOffsetMinutes === 1
-                ? '1分後'
-                : startFirstOffsetMinutes === 60
-                  ? '1時間後'
-                  : startFirstOffsetMinutes === 1440
-                    ? '明日'
-                    : '1週間後'}
-              {startScheduledAt === undefined
-                ? ''
-                : `（${new Date(startScheduledAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`}
-              、上限 {startMaxExecutions} 回）
-            </p>
+          <p>
+            繰り返し:
+            {minutesLabel(frequencies, startEveryMinutes)}
+            （初回
+            {minutesLabel(firstRuns, startFirstOffsetMinutes)}
+            {startScheduledAt === undefined ? '' : `（${formatDayTime(startScheduledAt)}）`}
+            、上限 {startMaxExecutions} 回）
+          </p>
+          {#if startFiles.length > 0}
             <p class="text-xs text-muted-foreground">
               初回実行までに期限切れになるファイルは添付できません。
             </p>
           {/if}
           {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
-          <div class="flex gap-2">
+          <Dialog.Footer>
             <Button
-              disabled={busy || !startValid || filesLoading}
-              onclick={() => void submitStart()}
-            >
-              {startRecurring ? '定期依頼を送る' : '依頼する'}
-            </Button><Button
               variant="ghost"
               disabled={busy}
               onclick={() => {
@@ -1153,7 +1141,13 @@
             >
               戻る
             </Button>
-          </div>
+            <Button
+              disabled={busy || !startValid || filesLoading}
+              onclick={() => void submitStart()}
+            >
+              {submitting ? '依頼中…' : '定期依頼を送る'}
+            </Button>
+          </Dialog.Footer>
         </div>
       {/if}
     </Dialog.Content>

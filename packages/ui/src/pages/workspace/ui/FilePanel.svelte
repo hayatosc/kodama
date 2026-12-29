@@ -2,10 +2,13 @@
   import FileText from '@lucide/svelte/icons/file-text'
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import Upload from '@lucide/svelte/icons/upload'
+  import { formatFileSize } from '#entities/artifact/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
   import { useMount } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
+  import * as Select from '#shared/ui/select/index.js'
   import {
     agentArtifacts,
     deleteWorkspaceFile,
@@ -39,6 +42,7 @@
   } = $props()
 
   let busy = $state(false)
+  let uploading = $state(false)
   let error = $state<string | undefined>()
   let confirmDelete = $state<string | undefined>()
   let importing = $state(false)
@@ -49,8 +53,6 @@
   let uploadKey = ''
   let importRequestId = $state(crypto.randomUUID())
   let importKey = ''
-  let expanded = $state(false)
-  const visibleFiles = $derived(expanded ? files : files.slice(0, 3))
   let artifactCursor = $state<string | undefined>()
   let olderArtifacts = $state<ArtifactMetadata[]>([])
   const artifactsQuery = $derived(
@@ -81,19 +83,6 @@
     }),
   )
 
-  function sizeText(size: number): string {
-    if (size < 1024) return `${size} B`
-    if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`
-    return `${(size / (1024 * 1024)).toFixed(1)} MB`
-  }
-  function expiryText(at: number): string {
-    return new Date(at).toLocaleString('ja-JP', {
-      month: 'numeric',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
   function authorName(file: WorkspaceFileView): string {
     if (file.sourceKind === 'operator') return 'あなた'
     const agent = agents.find((item) => item.agentId === file.authorAgentId)
@@ -126,6 +115,7 @@
       return
     }
     busy = true
+    uploading = true
     error = undefined
     try {
       const bytes = new Uint8Array(await file.arrayBuffer())
@@ -150,6 +140,7 @@
       error = formatFailureReason(failure)
     } finally {
       busy = false
+      uploading = false
     }
   }
   async function remove(file: WorkspaceFileView): Promise<void> {
@@ -210,7 +201,7 @@
       )}
     >
       <Upload class="size-3.5" aria-hidden="true" />
-      アップロード
+      {uploading ? 'アップロード中…' : 'アップロード'}
       <input
         class="sr-only"
         type="file"
@@ -236,7 +227,7 @@
   {/if}
   {#if files.length > 0}
     <ul class="flex flex-col gap-2">
-      {#each visibleFiles as file (file.fileId)}
+      {#each files as file (file.fileId)}
         <li class="flex min-w-0 flex-col gap-1 rounded-lg border p-2">
           <div class="flex items-start gap-2">
             <FileText class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -245,8 +236,8 @@
                 {file.filename}
               </span>
               <span class="block truncate text-xs text-muted-foreground">
-                {sourceText(file)} · {authorName(file)} · {sizeText(file.size)} · 期限
-                {expiryText(file.expiresAt)}
+                {sourceText(file)} · {authorName(file)} · {formatFileSize(file.size)} · 期限
+                {formatDayTime(file.expiresAt)}
               </span>
             </button>
             <Button
@@ -278,11 +269,6 @@
         </li>
       {/each}
     </ul>
-    {#if files.length > 3}
-      <Button variant="ghost" size="sm" class="self-start" onclick={() => (expanded = !expanded)}>
-        {expanded ? '折りたたむ' : 'すべて表示'}
-      </Button>
-    {/if}
     {#if hasMore && onloadmore}
       <Button variant="ghost" size="sm" class="self-start" onclick={() => void onloadmore()}>
         もっと読み込む
@@ -304,8 +290,8 @@
       <p class="text-xs text-muted-foreground">
         DMの成果物は独立したコピーとしてこの部屋に保存されます。
       </p>
-      <select
-        class="h-8 w-full rounded-md border bg-background px-2 text-xs"
+      <Select.Root
+        class="w-full"
         aria-label="共有するメンバー"
         value={memberId}
         onchange={(event) => {
@@ -315,11 +301,11 @@
           olderArtifacts = []
         }}
       >
-        <option value="">メンバーを選択</option>
+        <Select.Item value="">メンバーを選択</Select.Item>
         {#each activeMembers as member (member.agentId)}
-          <option value={member.agentId}>{member.displayName}</option>
+          <Select.Item value={member.agentId}>{member.displayName}</Select.Item>
         {/each}
-      </select>
+      </Select.Root>
       {#if artifactsQuery?.error}
         <div role="alert" class="flex flex-wrap items-center gap-2 text-sm">
           DMの成果物を読み込めませんでした
@@ -337,15 +323,15 @@
         <p class="text-xs text-muted-foreground">共有できる成果物はありません。</p>
       {/if}
       {#if memberId !== '' && artifacts.length > 0}
-        <select
-          class="h-8 w-full rounded-md border bg-background px-2 text-xs"
+        <Select.Root
+          class="w-full"
           aria-label="共有する成果物"
           value={artifactId}
           onchange={(event) => (artifactId = event.currentTarget.value)}
         >
-          <option value="">成果物を選択</option>
+          <Select.Item value="">成果物を選択</Select.Item>
           {#each artifacts as artifact (artifact.artifactId)}
-            <option value={artifact.artifactId}>
+            <Select.Item value={artifact.artifactId}>
               {artifact.filename} ·
               {new Date(artifact.createdAt).toLocaleString('ja-JP', {
                 year: 'numeric',
@@ -356,10 +342,10 @@
                 second: '2-digit',
               })}
               ·
-              {sizeText(artifact.size)}
-            </option>
+              {formatFileSize(artifact.size)}
+            </Select.Item>
           {/each}
-        </select>
+        </Select.Root>
         {#if artifactsQuery?.current && artifactsQuery.current.length >= 50}
           <Button size="sm" variant="ghost" onclick={loadMoreArtifacts}>もっと見る</Button>
         {/if}

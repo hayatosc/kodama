@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { saveFile } from '#shared/lib/save-file.js'
   import { toast } from '#shared/ui/toast/index.js'
   import type { Snippet } from 'svelte'
 
@@ -33,12 +34,7 @@
         })
         return
       }
-      const url = URL.createObjectURL(await response.blob())
-      const target = document.createElement('a')
-      target.href = url
-      target.download = file.filename
-      target.click()
-      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      saveFile(await response.blob(), file.filename)
     } catch {
       toast(`「${file.filename}」をダウンロードできませんでした`, {
         description: formatFailureReason('offline'),

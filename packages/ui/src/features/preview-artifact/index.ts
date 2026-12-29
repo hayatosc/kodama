@@ -6,6 +6,8 @@ export type LoadArtifact = (request: {
   artifactId: string
 }) => Promise<Uint8Array | null>
 export { default as ArtifactPreview } from './ArtifactPreview.svelte'
+export { documentLimit, documentText, isOfficeDocument } from './document.js'
+export { default as PreviewControls } from './PreviewControls.svelte'
 export type PreviewOffice = (request: {
   agentId: string
   artifactId: string

@@ -15,6 +15,7 @@ import {
 import { getWork } from '../../control-plane/work.repository.ts'
 import { updateAgentVersions } from '../../testing/test-db.repository.ts'
 import { openLocalDb } from '../local-db/local.ts'
+import { sampleSlides } from '../../testing/office.ts'
 
 beforeAll(seedOnce)
 
@@ -27,6 +28,31 @@ async function waitApplied(agentId: string): Promise<void> {
 }
 
 describe('workspace shared files', () => {
+  it('previews shared slides only from its own room', async () => {
+    const member = await newAgentId()
+    const createRoom = (name: string) =>
+      exports.default.createWorkspace({
+        requestId: uuidv7(),
+        name,
+        instructions: '',
+        memberIds: [member],
+      })
+    const room = await createRoom('発表の部屋')
+    const other = await createRoom('ほかの部屋')
+    const file = await exports.default.uploadWorkspaceFile(room.workspaceId, {
+      requestId: 'slides-1',
+      filename: 'plan.pptx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      bytes: sampleSlides(),
+    })
+    expect(await exports.default.previewWorkspaceFile(room.workspaceId, file.fileId)).toMatchObject(
+      { kind: 'slides' },
+    )
+    await expect(
+      Promise.resolve(exports.default.previewWorkspaceFile(other.workspaceId, file.fileId)),
+    ).rejects.toThrow('workspace_file_unavailable')
+  })
+
   it('uploads idempotently, downloads, rejects other rooms, imports DM artifacts and deletes', async () => {
     const research = await newAgentId()
     const room = await exports.default.createWorkspace({

@@ -225,6 +225,7 @@ export interface AgentServiceRpc {
   ): Promise<WorkspaceFileView>
   workspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileView>
   downloadWorkspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileDownload>
+  previewWorkspaceFile(workspaceId: string, fileId: string): Promise<OfficePreview | null>
   deleteWorkspaceFile(workspaceId: string, request: WorkspaceFileDeleteRequest): Promise<void>
   importWorkspaceDmArtifact(
     workspaceId: string,
