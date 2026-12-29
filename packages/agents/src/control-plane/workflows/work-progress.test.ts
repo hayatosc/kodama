@@ -38,7 +38,7 @@ const approval = (overrides: Partial<DeferredCallView>): DeferredCallView => ({
 describe('safe work progress', () => {
   it('does not repeat the tool name and exposes safe target material', () => {
     const progress = safeWorkProgress(work, [approval({})], [])
-    expect(progress.pending[0]?.target).toBe('filename: report.md · url: https://example.test')
+    expect(progress.pending[0]?.target).toBe('report.md · https://example.test')
   })
 
   it('prefers an explicit grant target distinct from the tool name', () => {

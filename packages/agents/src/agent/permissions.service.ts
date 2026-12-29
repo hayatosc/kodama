@@ -30,6 +30,7 @@ import {
   contactTargetId,
   getDeferredCall,
   createDeferredCall,
+  wasDenied,
 } from './local-db/deferred.repository.ts'
 import type { LocalDb } from './local-db/local.ts'
 import { contactReplay, contactView } from './local-db/contacts.repository.ts'
@@ -367,12 +368,14 @@ export function wrapToolWithPermissions(
         automaticMcpWrite = await deps.automaticMcpWrite(args)
       signal?.throwIfAborted()
       const prompt = choicePrompt(tool.name, args, '')
-      const runApproved = deps.runApproved?.() === true
+      const argumentsJson = stableArgsJson(args)
+      const runApproved =
+        deps.runApproved?.() === true && !wasDenied(await deps.local(), tool.name, argumentsJson)
       const automatic =
         !peerFleet &&
         !prompt &&
         (resumed?.toolName !== tool.name ||
-          (runApproved && resumed.argumentsJson !== stableArgsJson(args))) &&
+          (runApproved && resumed.argumentsJson !== argumentsJson)) &&
         (runApproved || !needsApproval(applied, tool.name, automaticMcpWrite))
       const fleetMutation = isFleetMutationTool(tool.name)
       const mandatoryApproval = tool.name === 'create_agent' || fleetMutation
@@ -426,7 +429,6 @@ export function wrapToolWithPermissions(
         const receipt = await deps.taskWriteReceipt?.(slug, String(api.taskId))
         if (receipt !== undefined) return { output: [{ type: 'text', text: receipt }] }
       }
-      const argumentsJson = stableArgsJson(args)
       const approvedContact =
         tool.name === 'contact_agent'
           ? decisions.find(

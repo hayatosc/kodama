@@ -1214,9 +1214,27 @@ describe('independent work runtime', () => {
         await exports.default.workDeferredCalls(workspace.workspaceId, work.workId),
       ).toHaveLength(1)
 
-      replies.push(() => toolCallResponse({ name: 'current_time', arguments: {} }))
+      const second = () =>
+        toolCallResponse({
+          name: 'create_artifact',
+          arguments: { filename: 'two.txt', content: '2' },
+        })
+      replies.push(first, second, second, first, () => textResponse('一つだけ作りました'))
       const next = await start('approve-all-2')
-      await expect.poll(() => status(next.workId), { timeout: 20_000 }).toBe('waiting_approval')
+      const decide = async (request: { decision: 'approve' | 'deny'; scope?: 'work' }) => {
+        await expect.poll(() => status(next.workId), { timeout: 20_000 }).toBe('waiting_approval')
+        const calls = await exports.default.workDeferredCalls(workspace.workspaceId, next.workId)
+        await exports.default.resolveWorkApproval(workspace.workspaceId, next.workId, {
+          requestId: uuidv7(),
+          approvalId: calls.find((call) => call.state === 'pending')?.approvalId ?? '',
+          ...request,
+        })
+      }
+      await decide({ decision: 'deny' })
+      await decide({ decision: 'approve', scope: 'work' })
+      await expect.poll(() => replies.length, { timeout: 20_000 }).toBeLessThanOrEqual(1)
+      const files = await exports.default.listWorkspaceWorkFiles(workspace.workspaceId, next.workId)
+      expect(files.map((file) => file.filename)).toEqual(['two.txt'])
     } finally {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)
     }

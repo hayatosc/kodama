@@ -74,6 +74,7 @@ import getActiveFollowupTasksCount from './get_active_followup_tasks_count.sql'
 import getAlwaysLoaded from './get_always_loaded.sql'
 import getApprovedCallNullDigest from './get_approved_call_null_digest.sql'
 import getApprovedCallWithDigest from './get_approved_call_with_digest.sql'
+import getDeniedCall from './get_denied_call.sql'
 import getBackgroundRetained from './get_background_retained.sql'
 import getArtifactById from './get_artifact_by_id.sql'
 import getArtifactCleanupBounds from './get_artifact_cleanup_bounds.sql'
@@ -334,6 +335,7 @@ export const queries = {
   getAlwaysLoaded,
   getApprovedCallNullDigest,
   getApprovedCallWithDigest,
+  getDeniedCall,
   getBackgroundRetained,
   getArtifactById,
   getArtifactCleanupBounds,

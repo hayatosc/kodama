@@ -156,6 +156,10 @@ export function approvedCall(
   return match === null ? undefined : parseDeferredCallRow(match)
 }
 
+export function wasDenied(db: LocalDb, toolName: string, argumentsJson: string): boolean {
+  return queries.getDeniedCall.runSync(db.sql, { toolName, argumentsJson }) !== null
+}
+
 export function consumeApprovedCall(
   db: LocalDb,
   toolName: string,

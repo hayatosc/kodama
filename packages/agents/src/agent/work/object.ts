@@ -40,6 +40,7 @@ import { choicePrompt, selectionNote } from '../choices.ts'
 import type { Context } from '@earendil-works/pi-ai'
 import type { ResolveDeferredCallResponse, WorkView } from '../../protocol.ts'
 import type { ArtifactMetadata, ArtifactUpload } from '../../contracts.ts'
+import { CONFIG_VERSION_KEY } from '../runtime/config-apply.ts'
 import { toolRefusal } from '../runtime/restrictions.ts'
 import { parseSavedWorkInput, sameWorkSettings, workExecutionSettings } from './config.ts'
 
@@ -213,8 +214,12 @@ export class WorkObject extends Agent {
     }
   }
 
+  #configVersion(): number {
+    return this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0
+  }
+
   protected override runApproved(): boolean {
-    return this.ctx.storage.kv.get<boolean>('work:approved') === true
+    return this.ctx.storage.kv.get<number>('work:approvedVersion') === this.#configVersion()
   }
 
   protected override outboxQuestionOnly(): boolean {
@@ -1200,7 +1205,8 @@ export class WorkObject extends Agent {
         }
     const approvesWork =
       'decision' in request && request.decision === 'approve' && request.scope === 'work'
-    if (approvesWork) this.ctx.storage.kv.put('work:approved', true)
+    if (approvesWork) this.ctx.storage.kv.put('work:approvedVersion', this.#configVersion())
+    else if (input.decision === 'deny') this.ctx.storage.kv.delete('work:approvedVersion')
     let response: ResolveDeferredCallResponse
     try {
       response = await this.resolveDeferredCall(input)
@@ -1213,7 +1219,7 @@ export class WorkObject extends Agent {
         await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
         throw error
       }
-      if (approvesWork) this.ctx.storage.kv.delete('work:approved')
+      if (approvesWork) this.ctx.storage.kv.delete('work:approvedVersion')
       await finishWorkOperation(db, workId, request.requestId, JSON.stringify({ error: message }))
       clearOwnPending()
       this.ctx.storage.kv.delete('work:resuming')
@@ -1238,7 +1244,7 @@ export class WorkObject extends Agent {
       throw error
     }
     if (response.state === 'expired') {
-      if (approvesWork) this.ctx.storage.kv.delete('work:approved')
+      if (approvesWork) this.ctx.storage.kv.delete('work:approvedVersion')
       await finishWorkOperation(
         db,
         workId,
