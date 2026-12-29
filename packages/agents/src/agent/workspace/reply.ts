@@ -44,7 +44,7 @@ import { MAX_ATTACHMENT_BYTES } from '../../attachments.ts'
 import { MAX_ARTIFACT_BYTES, type ArtifactMetadata } from '../../contracts.ts'
 import type { AgentSettings } from '../../protocol.ts'
 import { appliedSettings, toolSettings } from '../runtime/config-apply.ts'
-import { assertAllowed, guardedModels, toolRefusal } from '../runtime/restrictions.ts'
+import { allowedWithoutApproval, assertAllowed, guardedModels } from '../runtime/restrictions.ts'
 import type { Refusal } from '../runtime/restrictions.ts'
 import { usageModels } from '../runtime/usage.ts'
 import { userTimezone } from '../runtime/user-timezone.ts'
@@ -125,13 +125,6 @@ export interface WorkspaceWebCall {
 
 function usageActorKind(kind: WorkspaceActorKind): 'user' | 'agent' | 'system' {
   return kind === 'operator' ? 'user' : kind
-}
-
-function shortReplyToolAllowed(settings: AgentSettings, name: string): boolean {
-  const policy = settings.toolPolicy?.[name]
-  return (
-    policy !== 'ask' && policy !== 'deny' && toolRefusal(settings, name, 'working') === undefined
-  )
 }
 
 function memorySearchToolDefinition(): Tool {
@@ -235,7 +228,7 @@ const Calculation = v.object({ code: v.string(), files: v.array(v.string()) })
 
 function rememberToolDefinitions(settings: AgentSettings, request: WorkspaceReplyRequest): Tool[] {
   if (request.actorKind !== 'operator' || request.optional === true) return []
-  if (!shortReplyToolAllowed(settings, 'remember')) return []
+  if (!allowedWithoutApproval(settings, 'remember')) return []
   return [
     {
       name: 'remember',
@@ -275,9 +268,9 @@ const SCHEDULE_OPERATIONS = new Map([
 function scheduleToolDefinitions(settings: AgentSettings, request: WorkspaceReplyRequest): Tool[] {
   if (request.actorKind !== 'operator' || request.optional === true) return []
   if ((request.answeredBy ?? []).length > 0) return []
-  if (!shortReplyToolAllowed(settings, 'list_scheduled_tasks')) return []
+  if (!allowedWithoutApproval(settings, 'list_scheduled_tasks')) return []
   return createScheduleTools()
-    .filter(({ name }) => shortReplyToolAllowed(settings, name))
+    .filter(({ name }) => allowedWithoutApproval(settings, name))
     .map(({ name, description, parameters }) => ({
       name,
       description: `${description} ${SCHEDULE_NOTE}`,
@@ -664,7 +657,7 @@ async function executeShortReplyTool(
     return { artifactId: fileId, filename, mediaType, size, createdAt, expiresAt, bytes }
   }
   if (call.name === 'web_search' || call.name === 'web_fetch') {
-    if (!shortReplyToolAllowed(current, call.name)) throw new Error('tool_disabled')
+    if (!allowedWithoutApproval(current, call.name)) throw new Error('tool_disabled')
     return deps.web({
       tool: call.name,
       argument: stringArgument(call.arguments, call.name === 'web_search' ? 'query' : 'url'),
@@ -683,7 +676,7 @@ async function executeShortReplyTool(
   }
   if (SCHEDULE_OPERATIONS.has(call.name)) return scheduleTool(deps, settings, request, call, signal)
   if (call.name === 'memory_search') {
-    if (!shortReplyToolAllowed(current, 'memory_search')) throw new Error('tool_disabled')
+    if (!allowedWithoutApproval(current, 'memory_search')) throw new Error('tool_disabled')
     const query = stringArgument(call.arguments, 'query')
     const records = (
       await searchMemory(memoryDb(deps.env.MEMORY_DB), {
@@ -710,13 +703,13 @@ async function executeShortReplyTool(
     )
   }
   if (call.name === 'read_artifact') {
-    if (!shortReplyToolAllowed(current, 'read_artifact')) throw new Error('tool_disabled')
+    if (!allowedWithoutApproval(current, 'read_artifact')) throw new Error('tool_disabled')
     const artifactId = stringArgument(call.arguments, 'artifactId')
     const content = await pictures.limit(artifactId, async () =>
       deps.readFile(
         await sharedFile(artifactId),
         offsetArgument(call.arguments),
-        shortReplyToolAllowed(current, 'execute_code'),
+        allowedWithoutApproval(current, 'execute_code'),
         signal,
       ),
     )
@@ -727,7 +720,8 @@ async function executeShortReplyTool(
   }
   if (call.name === 'execute_code') {
     const checkAllowed = async () => {
-      if (!shortReplyToolAllowed(toolSettings(deps.storage) ?? settings, 'execute_code'))
+      const latest = toolSettings(deps.storage) ?? settings
+      if (!['execute_code', 'read_artifact'].every((name) => allowedWithoutApproval(latest, name)))
         throw new Error('tool_disabled')
       if (!(await workspace.workspaceTurnEligible(request.turnId, agentId)))
         throw new Error('workspace_turn_inactive')
@@ -737,7 +731,7 @@ async function executeShortReplyTool(
     return boundedToolResult(await deps.calculate(input.output, sharedFile, checkAllowed, signal))
   }
   if (call.name === 'skill_read') {
-    if (!shortReplyToolAllowed(current, 'skill_read')) throw new Error('tool_disabled')
+    if (!allowedWithoutApproval(current, 'skill_read')) throw new Error('tool_disabled')
     const name = stringArgument(call.arguments, 'name')
     const body = isSkillName(name)
       ? await useSkill(memoryDb(deps.env.MEMORY_DB), agentId, name, Date.now())
@@ -843,21 +837,21 @@ export async function runWorkspaceReply(
     settings.sharedSpaces,
     request.workspaceId,
   )
-  const memorySearchAllowed = shortReplyToolAllowed(settings, 'memory_search')
-  const skillReadAllowed = shortReplyToolAllowed(settings, 'skill_read')
+  const memorySearchAllowed = allowedWithoutApproval(settings, 'memory_search')
+  const skillReadAllowed = allowedWithoutApproval(settings, 'skill_read')
   const tools: Tool[] = []
   if (memorySearchAllowed) tools.push(memorySearchToolDefinition())
   if (skillReadAllowed) tools.push(skillReadToolDefinition())
-  if (shortReplyToolAllowed(settings, 'web_search')) tools.push(webSearchToolDefinition())
-  if (shortReplyToolAllowed(settings, 'web_fetch')) {
+  if (allowedWithoutApproval(settings, 'web_search')) tools.push(webSearchToolDefinition())
+  if (allowedWithoutApproval(settings, 'web_fetch')) {
     tools.push(webFetchToolDefinition())
     grantUrls(local, webRoot(request.workspaceId), 'owner', request.ownerUrls ?? [])
   }
-  const readsFiles = shortReplyToolAllowed(settings, 'read_artifact')
+  const readsFiles = allowedWithoutApproval(settings, 'read_artifact')
   const files = request.files ?? []
   if (readsFiles && files.length > 0) {
     tools.push(readFileToolDefinition())
-    if (shortReplyToolAllowed(settings, 'execute_code')) tools.push(calculateToolDefinition())
+    if (allowedWithoutApproval(settings, 'execute_code')) tools.push(calculateToolDefinition())
   }
   tools.push(...rememberToolDefinitions(settings, request))
   const scheduleTools = scheduleToolDefinitions(settings, request)

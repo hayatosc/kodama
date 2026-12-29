@@ -33,7 +33,7 @@ import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { WORK_ALLOWED_TOOLS } from '../../lib/work-tools.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { workObjectAgentId, workObjectWorkId } from '../../lib/work-object-name.ts'
-import { appliedSettings, appliedVersion } from '../runtime/config-apply.ts'
+import { appliedSettings, appliedVersion, toolSettings } from '../runtime/config-apply.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { sha256Hex } from '../../lib/hash.ts'
 import { choicePrompt, selectionNote } from '../choices.ts'
@@ -41,7 +41,7 @@ import type { Context } from '@earendil-works/pi-ai'
 import type { ResolveDeferredCallResponse, WorkView } from '../../protocol.ts'
 import type { ArtifactMetadata, ArtifactUpload } from '../../contracts.ts'
 import { CONFIG_VERSION_KEY } from '../runtime/config-apply.ts'
-import { toolRefusal } from '../runtime/restrictions.ts'
+import { allowedWithoutApproval, toolRefusal } from '../runtime/restrictions.ts'
 import { parseSavedWorkInput, sameWorkSettings, workExecutionSettings } from './config.ts'
 
 function recoverDecisionRequest(
@@ -171,8 +171,6 @@ export class WorkObject extends Agent {
     const workId = workObjectWorkId(name)
     const work = await getWork(this.#call().db, workId)
     if (work === undefined) return
-    if (!(await this.#effectiveAllowedTools()).has('create_artifact'))
-      throw new Error('This work may not create files. Return only the result.')
     await this.env.AGENTS.getByName(
       workspaceObjectName(work.workspaceId),
     ).workspaceSaveWorkArtifact({
@@ -185,6 +183,11 @@ export class WorkObject extends Agent {
       mediaType: file.mediaType,
       bytes: upload.bytes,
     })
+  }
+
+  protected override assertCodeFileAccess(tool: 'read_artifact' | 'create_artifact'): void {
+    if (!allowedWithoutApproval(toolSettings(this.ctx.storage), tool))
+      throw new Error(`Code may not use files here: ${tool} is off or needs approval in this work`)
   }
 
   protected override workspaceArtifactReader() {

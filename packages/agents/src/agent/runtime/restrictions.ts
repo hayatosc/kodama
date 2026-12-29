@@ -69,6 +69,13 @@ export function guardedModels(models: Models, refusal: Refusal): Models {
 
 export type ReadToolSettings = () => Promise<AgentSettings | undefined>
 
+/** Whether a tool may act without a call of its own, such as through code that is already running. */
+export function allowedWithoutApproval(settings: AgentSettings | undefined, name: string): boolean {
+  return (
+    settings?.toolPolicy?.[name] !== 'ask' && toolRefusal(settings, name, 'working') === undefined
+  )
+}
+
 export function toolRefusal(
   settings: AgentSettings | undefined,
   name: string,

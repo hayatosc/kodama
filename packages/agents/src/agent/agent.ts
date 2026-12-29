@@ -291,11 +291,15 @@ export class Agent extends DurableObject<AgentEnv> {
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
     this.#executeCode = createCodeExecutor(env.CODE_LOADER, this.#agentId(), {
-      read: async (id) => (await this.readWorkspaceArtifact(id)) ?? this.downloadArtifact(id),
+      read: async (id) => {
+        this.assertCodeFileAccess('read_artifact')
+        return (await this.readWorkspaceArtifact(id)) ?? this.downloadArtifact(id)
+      },
       text: (file, limit, signal) => this.#wholeText(file, limit, signal),
       check: (file, signal) =>
         assertOpens(file, createOfficeReader(env.CODE_LOADER, this.#agentId()), signal),
       write: async (file) => {
+        this.assertCodeFileAccess('create_artifact')
         const saved = await this.uploadArtifact(file)
         try {
           await this.onArtifactCreated(file, saved)
@@ -529,6 +533,9 @@ export class Agent extends DurableObject<AgentEnv> {
     _upload: ArtifactUpload,
     _file: ArtifactMetadata,
   ): Promise<void> {}
+
+  /** A direct chat gives execute_code the agent's own files; other threads may be narrower. */
+  protected assertCodeFileAccess(_tool: 'read_artifact' | 'create_artifact'): void {}
 
   protected async readWorkspaceArtifact(
     _artifactId: string,

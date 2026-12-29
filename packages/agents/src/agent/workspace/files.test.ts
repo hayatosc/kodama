@@ -343,6 +343,8 @@ describe('workspace shared files', () => {
 
   it('calculates over the files of a work and saves what the code makes only when files are allowed', async () => {
     const member = await newAgentId()
+    await updateSettings(member, { toolPolicy: {} })
+    await waitApplied(member)
     const room = await exports.default.createWorkspace({
       requestId: uuidv7(),
       name: '集計の部屋',
@@ -395,12 +397,20 @@ describe('workspace shared files', () => {
           (file) => file.sourceWorkId === work.workId,
         )
       }
-      expect(await run('work-total', ['execute_code', 'create_artifact'])).toMatchObject([
-        { filename: 'total.txt', sourceKind: 'work' },
-      ])
+      expect(
+        await run('work-total', ['execute_code', 'read_artifact', 'create_artifact']),
+      ).toMatchObject([{ filename: 'total.txt', sourceKind: 'work' }])
       expect(outputs[0]).toContain('42')
-      expect(await run('work-no-files', ['execute_code'])).toEqual([])
-      expect(outputs[1]).toContain('may not create files')
+      expect(await run('work-no-files', ['execute_code', 'read_artifact'])).toEqual([])
+      expect(outputs[1]).toContain('create_artifact is off')
+      expect(await run('work-no-read', ['execute_code', 'create_artifact'])).toEqual([])
+      expect(outputs[2]).toContain('read_artifact is off')
+      await updateSettings(member, { toolPolicy: { create_artifact: 'ask' } })
+      await waitApplied(member)
+      expect(await run('work-asks', ['execute_code', 'read_artifact', 'create_artifact'])).toEqual(
+        [],
+      )
+      expect(outputs[3]).toContain('needs approval')
     } finally {
       spy.mockRestore()
     }
