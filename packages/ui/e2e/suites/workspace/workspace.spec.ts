@@ -812,8 +812,11 @@ test.describe.serial('Workspace acceptance', () => {
           await expect(current).toBeVisible()
           const visible = await current
             .getByText(/企業向け専用製品/)
-            .isVisible()
-            .catch(() => false)
+            .waitFor({ timeout: 5_000 })
+            .then(
+              () => true,
+              () => false,
+            )
           if (!visible) await current.getByLabel('閉じる').click()
           return visible
         },
