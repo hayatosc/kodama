@@ -657,6 +657,66 @@ describe('workspace short replies', () => {
     expect(usage).toHaveLength(3)
   })
 
+  it('reads the files shared in its room, and no other file', async () => {
+    const member = await newAgentId()
+    const room = await exports.default.createWorkspace({
+      requestId: 'files-create',
+      name: 'Files Room',
+      memberIds: [member],
+    })
+    const other = await exports.default.createWorkspace({
+      requestId: 'files-other',
+      name: 'Other Room',
+      memberIds: [member],
+    })
+    const upload = (workspaceId: string, filename: string, mediaType: string, bytes: Uint8Array) =>
+      exports.default.uploadWorkspaceFile(workspaceId, {
+        requestId: `files-${filename.replace('.', '-')}`,
+        filename,
+        mediaType,
+        bytes,
+      })
+    const text = (value: string) => new TextEncoder().encode(value)
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])
+    const table = await upload(room.workspaceId, 'sales.csv', 'text/csv', text('store,sales\nA,7'))
+    const image = await upload(room.workspaceId, 'plan.png', 'image/png', png)
+    const secret = await upload(other.workspaceId, 'secret.txt', 'text/plain', text('Quillfeather'))
+    const bodies: string[] = []
+    const read = (artifactId: string) => () =>
+      toolCallResponse({ name: 'read_artifact', arguments: { artifactId } })
+    const replies = [
+      read(table.fileId),
+      read(image.fileId),
+      read(secret.fileId),
+      () => textResponse('A sold 7.'),
+    ]
+    mockReplies(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return replies.shift()?.() ?? textResponse('Done')
+    })
+    const ask = async (requestId: string) => {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId,
+        content: 'What did store A sell?',
+      })
+      await waitForTurn(room.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+    }
+    await ask('files-ask')
+    expect(bodies[0]).toContain('sales.csv')
+    expect(bodies[0]).not.toContain('secret.txt')
+    expect(bodies[0]).not.toContain('cannot read or create files')
+    expect(toolOutputs(bodies[1] ?? '').join('\n')).toContain('A,7')
+    expect(bodies[1]).not.toContain('execute_code')
+    expect(bodies[2]).toContain('data:image/png;base64,')
+    expect(toolOutputs(bodies[3] ?? '').join('\n')).toContain('not shared in this workspace')
+    expect(bodies.join('\n')).not.toContain('Quillfeather')
+
+    await updateSettings(member, { toolPolicy: { read_artifact: 'ask' } })
+    await ask('files-denied')
+    expect(bodies.at(-1)).not.toContain('sales.csv')
+    expect(bodies.at(-1)).toContain('cannot read or create files')
+  })
+
   it('searches the web and answers from what it found once its lookups run out', async () => {
     const member = await newAgentId()
     const source = 'https://source.example.org/launch'

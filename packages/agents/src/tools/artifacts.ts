@@ -12,6 +12,8 @@ const TEXT_BYTES = 32 * 1024
 const TEXT_LINES = 1000
 const CALCULATION =
   'Do not total, count, average or compare rows in your head; the result is often wrong. Compute it with execute_code: pass this artifact ID in files and work from files[0].text, which holds this text in full.'
+const NO_CALCULATION =
+  'A total, count or average that you work out over many rows is often wrong, and you cannot compute it here. When you give one, say that you added it up by reading.'
 
 export type ArtifactReceipt = { text: string; artifacts?: ArtifactMetadata[] }
 
@@ -131,11 +133,12 @@ export async function readArtifactFile(
   readers: FileReaders,
   offset = 0,
   signal?: AbortSignal,
+  runsCode = true,
 ): Promise<string> {
   const { bytes: _bytes, ...artifact } = file
   const read = await fileText(file, readers, offset + TEXT_BYTES, signal)
-  if ('status' in read) return withoutText(artifact, read.status)
-  return textEnvelope(artifact, read, offset)
+  if ('status' in read) return withoutText(artifact, read.status, runsCode)
+  return textEnvelope(artifact, read, offset, runsCode)
 }
 
 /** The text of a stored file, up to the end of the part that passes `minimumBytes`. */
@@ -208,6 +211,7 @@ function textEnvelope(
   artifact: ArtifactMetadata,
   { text, complete, table }: Extract<FileText, { text: string }>,
   offset: number,
+  runsCode: boolean,
 ): string {
   const bytes = new TextEncoder().encode(text)
   let start = Math.min(offset, bytes.byteLength)
@@ -225,7 +229,7 @@ function textEnvelope(
     byteLimit: TEXT_BYTES,
     lineLimit: TEXT_LINES,
     outputByteLimit: TOOL_OUTPUT_BYTES,
-    ...(table && { calculation: CALCULATION }),
+    ...(table && { calculation: runsCode ? CALCULATION : NO_CALCULATION }),
   }
   const envelope = { type: 'untrusted_artifact_data', artifact, content }
   const jsonBudget = TOOL_OUTPUT_BYTES - encoder.encode(JSON.stringify(envelope)).byteLength
@@ -264,7 +268,7 @@ const GUIDANCE: Partial<Record<string, string>> = {
     'The Office file has no text; it may contain only pictures or charts. Ask the user for a PDF or images of it.',
 }
 
-function withoutText(artifact: ArtifactMetadata, status: string): string {
+function withoutText(artifact: ArtifactMetadata, status: string, runsCode: boolean): string {
   return JSON.stringify({
     type: 'untrusted_artifact_data',
     artifact,
@@ -272,7 +276,9 @@ function withoutText(artifact: ArtifactMetadata, status: string): string {
       status,
       guidance:
         GUIDANCE[status] ??
-        'Use execute_code with this artifact ID explicitly selected, or download the artifact. No text was returned.',
+        (runsCode
+          ? 'Use execute_code with this artifact ID explicitly selected, or download the artifact. No text was returned.'
+          : 'No text could be read from this file. Unless its pages follow as images, tell the owner that you cannot read it.'),
     },
   })
 }

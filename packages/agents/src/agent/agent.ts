@@ -1,5 +1,5 @@
 import type { Context } from '@earendil-works/pi-ai'
-import { attachFiles } from './runtime/attachments.ts'
+import { attachFiles, sharedFileContent } from './runtime/attachments.ts'
 import { fileReaders, fileText } from '../tools/artifacts.ts'
 import { createCodeExecutor } from '../tools/code/execute.ts'
 import { assertOpens } from '../tools/created-file.ts'
@@ -13,7 +13,7 @@ import {
   uploadArtifact,
 } from './artifacts.service.ts'
 import type { ArtifactMetadata, ArtifactUpload } from '../contracts.ts'
-import { createPdfReader } from '../tools/pdf/read.ts'
+import { createPdfReader, createScanReader } from '../tools/pdf/read.ts'
 import { createWebState, executeWeb } from '../tools/web/execute.ts'
 import { reconcileOwnerUrls, submitOwnerInput } from './owner-urls.service.ts'
 import type { MemoryJob } from '../memory/jobs.ts'
@@ -1694,6 +1694,14 @@ export class Agent extends DurableObject<AgentEnv> {
             )
             return jobs.map((job) => rememberReceipt(job.jobId)).join('\n')
           },
+          readFile: (file, offset, signal) =>
+            sharedFileContent(
+              file,
+              offset,
+              fileReaders(this.env.CODE_LOADER, this.#agentId()),
+              createScanReader(this.env.CODE_LOADER, this.#agentId()),
+              signal,
+            ),
           web: async ({ tool, argument, conversation, settings, signal }) =>
             executeWeb(
               await this.#local,

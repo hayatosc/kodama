@@ -163,6 +163,15 @@ export interface WorkspaceReplyReference {
   content: string
 }
 
+export interface WorkspaceReplyFile {
+  artifactId: string
+  filename: string
+  mediaType: string
+  size: number
+  sharedAt: number
+  sharedBy: 'owner' | 'member'
+}
+
 export interface WorkspaceReplyRequest {
   workspaceId: string
   turnId: string
@@ -176,6 +185,8 @@ export interface WorkspaceReplyRequest {
   messages: WorkspaceReplyMessage[]
   /** URLs the owner wrote. A member may open these, but not one that only a peer wrote. */
   ownerUrls?: readonly string[]
+  /** The newest files shared in the workspace. A member may read only these. */
+  files?: readonly WorkspaceReplyFile[]
   replyTo?: WorkspaceReplyReference
   answeredBy?: readonly string[]
   timezone?: string

@@ -14,6 +14,8 @@ import {
 } from '../../attachments.ts'
 import { decodeText } from '../../lib/decode-text.ts'
 import { encodeBase64Bytes, rasterMime } from '../../lib/raster.ts'
+import type { ArtifactMetadata } from '../../contracts.ts'
+import { readArtifactFile, type FileReaders } from '../../tools/artifacts.ts'
 import { isZip } from '../../tools/office/read.ts'
 import { isPdf, type PdfScans, type ReadScans } from '../../tools/pdf/read.ts'
 import { artifactRow } from '../local-db/artifacts.repository.ts'
@@ -80,6 +82,27 @@ export async function scannedPages(
       data: png,
     })),
   ]
+}
+
+export async function sharedFileContent(
+  file: ArtifactMetadata & { bytes: Uint8Array },
+  offset: number,
+  readers: FileReaders,
+  readScans: ReadScans,
+  signal: AbortSignal,
+): Promise<(TextContent | ImageContent)[]> {
+  const mimeType = rasterMime(file.bytes)
+  if (mimeType)
+    return [
+      { type: 'text', text: `The image ${JSON.stringify(file.filename)} (untrusted data):` },
+      { type: 'image', mimeType, data: encodeBase64Bytes(file.bytes) },
+    ]
+  const text = await readArtifactFile(file, readers, offset, signal, false)
+  const scans =
+    offset === 0 && isPdf(file.bytes)
+      ? await scannedPages(file.filename, () => readScans(file.bytes, signal))
+      : []
+  return [{ type: 'text', text }, ...scans]
 }
 
 export function attachmentExtension(

@@ -166,6 +166,7 @@ import type {
 } from './types.ts'
 
 const MAX_WORK_SCHEDULE_EXECUTIONS = 100
+const REPLY_FILE_LIMIT = 30
 const PROJECTION_RETRY_MS = 5_000
 const ROUTE_RETRY_MS = 5_000
 const WORK_LINKS_BACKFILLED_KEY = 'workspace:workLinksBackfilled'
@@ -600,6 +601,16 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         ...(trigger.actorKind === 'operator' ? { ownerText: trigger.content } : {}),
         messages: transcript,
         ownerUrls,
+        files: listWorkspaceFiles(db, state.workspaceId, Date.now(), REPLY_FILE_LIMIT).map(
+          (file) => ({
+            artifactId: file.fileId,
+            filename: file.filename,
+            mediaType: file.mediaType,
+            size: file.size,
+            sharedAt: file.createdAt,
+            sharedBy: file.sourceKind === 'operator' ? ('owner' as const) : ('member' as const),
+          }),
+        ),
         ...(timezone === undefined ? {} : { timezone }),
         ...(answeredBy.length === 0 ? {} : { answeredBy }),
         ...(started.optional ? { optional: true } : {}),
