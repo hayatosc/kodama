@@ -626,7 +626,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           if (leftOut.length && proposal.revision === 1)
             return {
               ...proposal,
-              note: `The message of the operator contains the names of agents who are not members of this new Workspace: ${leftOut.join(', ')}. If the operator meant them, call propose_handoff again now with the same newWorkspaceName and with them in newWorkspaceMemberIds; it replaces this proposal.`,
+              note: `The message of the operator contains the names of agents who are not members of this new Workspace: ${leftOut.join(', ')}. If the operator meant them, call propose_handoff again now with the same newWorkspaceName and with them in newWorkspaceMembers; it replaces this proposal.`,
             }
         }
         return confirms ? confirmDirectedHandoff(callInput, proposal, operatorMessage) : proposal

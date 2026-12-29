@@ -54,11 +54,11 @@ export function createHandoffTools(handler?: HandoffToolHandler): ToolRegistrati
           }),
         ),
         newWorkspaceInstructions: opt(str({ maxLength: 4000 })),
-        newWorkspaceMemberIds: opt(
+        newWorkspaceMembers: opt(
           str({
             maxLength: 2000,
             description:
-              'Names or IDs of the agents to add, separated by commas. Include everyone the operator wants to add or ask; an agent name can be an ordinary word such as a role, so look it up with discover_agents when unsure.',
+              'Names of the agents to add, separated by commas; names in newWorkspaceInstructions add nobody. Include everyone the operator wants to add or ask; an agent name can be an ordinary word such as a role, so look it up with discover_agents when unsure.',
           }),
         ),
       }),
@@ -67,7 +67,7 @@ export function createHandoffTools(handler?: HandoffToolHandler): ToolRegistrati
           ?.split(',')
           .map((id) => id.trim())
           .filter(Boolean)
-        const memberIds = args.newWorkspaceMemberIds
+        const memberIds = args.newWorkspaceMembers
           ?.split(',')
           .map((id) => id.trim())
           .filter(Boolean)

@@ -213,7 +213,7 @@ describe('workspace handoff tools', () => {
   it('points out agents the operator named but the proposal leaves out', async () => {
     const helper = `助っ人${crypto.randomUUID().slice(0, 8)}`
     await exports.default.renameAgent(other, { displayName: helper })
-    const ask = async (content: string, members: { newWorkspaceMemberIds?: string }) => {
+    const ask = async (content: string, members: { newWorkspaceMembers?: string }) => {
       const requestId = crypto.randomUUID()
       mockToolCall(content, {
         name: 'propose_handoff',
@@ -226,7 +226,7 @@ describe('workspace handoff tools', () => {
     expect(await ask(`新居を作って。${helper}も入れて`, {})).toContain(
       `not members of this new Workspace: ${helper}.`,
     )
-    expect(await ask(`${helper}と新居を作って`, { newWorkspaceMemberIds: helper })).not.toContain(
+    expect(await ask(`${helper}と新居を作って`, { newWorkspaceMembers: helper })).not.toContain(
       'not members',
     )
   })
