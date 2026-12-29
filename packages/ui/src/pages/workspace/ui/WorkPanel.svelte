@@ -45,6 +45,11 @@
     workspaceFile,
   } from '../api/workspace.remote.js'
   import { handlePlainLinkClick } from '../model/link-click.js'
+  import {
+    initialWorkAssignee,
+    isWorkAssigneeAvailable,
+    workAssigneeOnSourceChange,
+  } from '../model/work-assignee.js'
   import WorkFileLinks from './WorkFileLinks.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type {
@@ -179,6 +184,7 @@
   let startOpen = $state(false)
   let startSourceId = $state('')
   let startMemberId = $state('')
+  let startAssigneeManual = $state(false)
   const sourceMessage = $derived(
     operatorMessages.find((message) => message.messageId === startSourceId),
   )
@@ -220,9 +226,8 @@
           minute: '2-digit',
         })
   }
-  const startValid = $derived(
-    startTitle !== '' && activeMembers.some((member) => member.agentId === startMemberId),
-  )
+  const startMemberValid = $derived(isWorkAssigneeAvailable(startMemberId, activeMembers))
+  const startValid = $derived(startTitle !== '' && startMemberValid)
   const position = $derived(works.findIndex((work) => work.workId === selectedId))
   const summary = $derived(
     detail?.history.findLast((entry) => entry.role === 'assistant')?.text ?? detail?.context,
@@ -247,6 +252,12 @@
     })
   }
   function selectSource(id: string): void {
+    startMemberId = workAssigneeOnSourceChange({
+      manual: startAssigneeManual,
+      current: startMemberId,
+      source: operatorMessages.find((message) => message.messageId === id),
+      activeMembers,
+    })
     startSourceId = id
   }
   function closeDetail(): void {
@@ -270,7 +281,8 @@
     session += 1
     const message = operatorMessages.find((item) => item.messageId === messageId)
     startSourceId = message?.messageId ?? ''
-    startMemberId = activeMembers[0]?.agentId ?? ''
+    startMemberId = initialWorkAssignee(message, activeMembers)
+    startAssigneeManual = false
     startTools = []
     startFilterTools = false
     startRecurring = false
@@ -917,6 +929,9 @@
               value={startSourceId}
               onchange={(event) => selectSource(event.currentTarget.value)}
             >
+              {#if !sourceMessage && startSourceId !== ''}
+                <option value={startSourceId} disabled>元の発言を選び直してください</option>
+              {/if}
               {#each operatorMessages as message (message.messageId)}
                 <option value={message.messageId}>{message.content.slice(0, 80)}</option>
               {/each}
@@ -925,8 +940,13 @@
           <label class="flex flex-col gap-1 text-xs">
             担当メンバー<select
               class="h-9 rounded-md border bg-background px-2"
-              bind:value={startMemberId}
+              value={startMemberValid ? startMemberId : ''}
+              onchange={(event) => {
+                startMemberId = event.currentTarget.value
+                startAssigneeManual = true
+              }}
             >
+              <option value="" disabled>担当を選択してください</option>
               {#each activeMembers as member (member.agentId)}
                 <option value={member.agentId}>{member.displayName}</option>
               {/each}
@@ -1057,6 +1077,14 @@
             <p class="text-xs text-muted-foreground" role="status">
               元の発言がありません。先に会話で依頼内容を送信してください。
             </p>
+          {:else if !sourceMessage}
+            <p class="text-xs text-destructive" role="alert">
+              元の発言が候補から外れました。別の発言を選んでください。
+            </p>
+          {:else if startMemberId !== '' && !startMemberValid}
+            <p class="text-xs text-destructive" role="alert">
+              担当メンバーが参加していないため選び直してください。
+            </p>
           {/if}
           <Button
             disabled={!startValid || startFiles.length > 50 || filesLoading}
@@ -1072,6 +1100,20 @@
             確認へ
           </Button>
         </div>
+      {:else if !startValid}
+        <p class="text-sm text-destructive" role="alert">
+          元の発言または担当メンバーが利用できなくなったため、確認をやり直してください。
+        </p>
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onclick={() => {
+            startScheduledAt = undefined
+            confirmStart = false
+          }}
+        >
+          戻る
+        </Button>
       {:else}
         <div class="flex flex-col gap-3 text-sm">
           <p class="font-semibold">次の内容で依頼しますか？</p>
