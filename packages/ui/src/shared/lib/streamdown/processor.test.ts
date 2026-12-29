@@ -23,6 +23,21 @@ describe('markdownToHast', () => {
     expect(JSON.stringify(tree)).toContain('secret')
   })
 
+  test('renders bold text that ends in a symbol right before Japanese text', () => {
+    for (const markdown of [
+      '気温は**4.8℃**です',
+      'これは**「重要」**です',
+      '**注意：**次に',
+      '値段は**1,000円（税込）**です',
+    ])
+      expect(find(markdownToHast(markdown, new Set()), 'strong')).toHaveLength(1)
+    const pair = find(markdownToHast('**「東京」**と**「大阪」**の差', new Set()), 'strong')
+    expect(pair.map(({ children }) => children)).toMatchObject([
+      [{ value: '「東京」' }],
+      [{ value: '「大阪」' }],
+    ])
+  })
+
   test('renders GFM: tables, task lists, strikethrough, and autolinks', () => {
     const tree = markdownToHast(
       '| a |\n| - |\n| 1 |\n\n- [x] 済み\n\n~~古い~~ https://example.com',
