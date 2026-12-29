@@ -598,26 +598,6 @@
   </article>
 {/snippet}
 
-<AlertDialog.Root bind:open={confirmingCancel}>
-  {#if cancelling}
-    {const schedule = $derived(cancelling)}
-    <AlertDialog.Content onclose={() => (cancelling = undefined)}>
-      <AlertDialog.Header>
-        <AlertDialog.Title>この定期依頼を中止しますか？</AlertDialog.Title>
-        <AlertDialog.Description class="wrap-anywhere">
-          「{preview(schedule.title, 60)}」は今後実行されません。中止した依頼は再開できません。
-        </AlertDialog.Description>
-      </AlertDialog.Header>
-      <AlertDialog.Footer>
-        <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-        <AlertDialog.Action variant="destructive" onclick={() => cancelSchedule(schedule)}>
-          定期依頼を中止
-        </AlertDialog.Action>
-      </AlertDialog.Footer>
-    </AlertDialog.Content>
-  {/if}
-</AlertDialog.Root>
-
 {#if page.url.searchParams.get('file')}
   {@render requestDialog()}
 {:else if layout}
@@ -957,6 +937,26 @@
       {/if}
     {/if}
   </div>
+
+  <AlertDialog.Root bind:open={confirmingCancel}>
+    {#if cancelling}
+      {const schedule = $derived(cancelling)}
+      <AlertDialog.Content onclose={() => (cancelling = undefined)}>
+        <AlertDialog.Header>
+          <AlertDialog.Title>この定期依頼を中止しますか？</AlertDialog.Title>
+          <AlertDialog.Description class="wrap-anywhere">
+            「{preview(schedule.title, 60)}」は今後実行されません。中止した依頼は再開できません。
+          </AlertDialog.Description>
+        </AlertDialog.Header>
+        <AlertDialog.Footer>
+          <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
+          <AlertDialog.Action variant="destructive" onclick={() => cancelSchedule(schedule)}>
+            定期依頼を中止
+          </AlertDialog.Action>
+        </AlertDialog.Footer>
+      </AlertDialog.Content>
+    {/if}
+  </AlertDialog.Root>
 
   {@render requestDialog()}
 {/snippet}
