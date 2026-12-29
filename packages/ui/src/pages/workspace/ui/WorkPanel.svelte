@@ -37,6 +37,11 @@
   } from '../api/workspace.remote.js'
   import { hasRequestText } from '../model/direct-request.js'
   import { handlePlainLinkClick } from '../model/link-click.js'
+  import {
+    initialWorkAssignee,
+    isWorkAssigneeAvailable,
+    workAssigneeOnSourceChange,
+  } from '../model/work-assignee.js'
   import { awaitsOperator, WORK_STATUS_LABELS } from '../model/work-view.js'
   import WorkFileLinks from './WorkFileLinks.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
@@ -188,6 +193,7 @@
   let startOpen = $state(false)
   let startSourceId = $state('')
   let startMemberId = $state('')
+  let startAssigneeManual = $state(false)
   const sourceMessage = $derived(
     operatorMessages.find((message) => message.messageId === startSourceId),
   )
@@ -242,9 +248,16 @@
     if (seconds % 60 === 0) return `${seconds / 60}分ごと`
     return `${seconds}秒ごと`
   }
-  const startValid = $derived(
-    startTitle !== '' && activeMembers.some((member) => member.agentId === startMemberId),
-  )
+  const startMemberValid = $derived(isWorkAssigneeAvailable(startMemberId, activeMembers))
+  const startValid = $derived(startTitle !== '' && startMemberValid)
+  function followSource(): void {
+    startMemberId = workAssigneeOnSourceChange({
+      manual: startAssigneeManual,
+      current: startMemberId,
+      source: sourceMessage,
+      activeMembers,
+    })
+  }
   const position = $derived(works.findIndex((work) => work.workId === selectedId))
   const report = $derived(detail?.history.findLast((entry) => entry.role === 'assistant'))
   let selectedInstruction = $state<{ workId: string; messageId: string }>()
@@ -295,8 +308,8 @@
     startSourceId = message?.messageId ?? ''
     startMemberId =
       activeMembers.find((member) => member.agentId === memberId)?.agentId ??
-      activeMembers[0]?.agentId ??
-      ''
+      initialWorkAssignee(message, activeMembers)
+    startAssigneeManual = false
     startTools = [...workTools]
     startFilterTools = false
     startRecurring = false
@@ -987,7 +1000,7 @@
           <Field.Group class="gap-4">
             <Field.Root>
               <Field.Label>元の発言</Field.Label>
-              <Select.Root class="w-full" bind:value={startSourceId}>
+              <Select.Root class="w-full" bind:value={startSourceId} onchange={followSource}>
                 {#each operatorMessages as message (message.messageId)}
                   <Select.Item value={message.messageId}>{preview(message.content)}</Select.Item>
                 {/each}
@@ -1007,7 +1020,14 @@
             {/if}
             <Field.Root>
               <Field.Label>担当メンバー</Field.Label>
-              <Select.Root class="w-full" bind:value={startMemberId}>
+              <Select.Root
+                class="w-full"
+                bind:value={startMemberId}
+                onchange={() => (startAssigneeManual = true)}
+              >
+                {#if !startMemberValid}
+                  <Select.Item value={startMemberId} disabled>担当を選んでください</Select.Item>
+                {/if}
                 {#each activeMembers as member (member.agentId)}
                   <Select.Item value={member.agentId}>{member.displayName}</Select.Item>
                 {/each}
@@ -1208,6 +1228,11 @@
             </p>
           {/if}
           {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+          {#if !startValid}
+            <p class="text-xs text-destructive" role="alert">
+              元の発言か担当メンバーが使えなくなりました。戻って選び直してください。
+            </p>
+          {/if}
           <Dialog.Footer>
             <Button
               variant="ghost"
