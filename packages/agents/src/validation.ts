@@ -517,7 +517,6 @@ export const WorkspaceSendSchema = v.pipe(
       requestId: RequestIdSchema,
       content: v.pipe(
         v.string(contentMessage),
-        v.check((content) => content.trim().length > 0, contentMessage),
         v.maxLength(MESSAGE_CONTENT_MAX_LENGTH, contentMessage),
       ),
       context: v.optional(v.pipe(v.string(), v.maxLength(4000))),
@@ -528,6 +527,10 @@ export const WorkspaceSendSchema = v.pipe(
       timezone: v.optional(TimezoneSchema),
     },
     'Expected requestId and content',
+  ),
+  v.check(
+    (input) => input.content.trim().length > 0 || (input.fileIds?.length ?? 0) > 0,
+    contentMessage,
   ),
   v.check(
     (input) => !(input.everyone === true && (input.mentions?.length ?? 0) > 0),

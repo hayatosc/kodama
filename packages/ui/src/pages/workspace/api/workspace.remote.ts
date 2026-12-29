@@ -454,7 +454,7 @@ export const sendWorkspaceMessage = command(
   v.object({
     workspaceId: WorkspaceId,
     requestId: RequestId,
-    content: MessageContent,
+    content: v.union([MessageContent, v.literal('')]),
     mentions: v.optional(v.array(AgentId)),
     everyone: v.optional(v.boolean()),
     replyToMessageId: v.optional(v.string()),

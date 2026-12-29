@@ -736,6 +736,19 @@ describe('workspace short replies', () => {
     expect(attached.message.files).toEqual([{ fileId: table.fileId, filename: 'sales.csv' }])
     await waitForTurn(room.workspaceId, attached.turns[0]?.turnId ?? '', 'completed')
     expect(bodies.at(-1)).toContain('Files the owner attached to this message')
+    const wordless = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+      requestId: 'files-only',
+      content: '',
+      fileIds: [table.fileId],
+    })
+    expect(wordless.message).toMatchObject({ content: '', files: attached.message.files })
+    await waitForTurn(room.workspaceId, wordless.turns[0]?.turnId ?? '', 'completed')
+    const empty = async () =>
+      exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId: 'files-none',
+        content: ' ',
+      })
+    await expect(empty()).rejects.toThrow('content')
     await exports.default.deleteWorkspaceFile(room.workspaceId, {
       requestId: 'files-delete',
       fileId: table.fileId,

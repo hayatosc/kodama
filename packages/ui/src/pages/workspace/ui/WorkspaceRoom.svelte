@@ -261,6 +261,12 @@
       { reset: false },
     )
   }
+  function quoted(message: (typeof messages)[number]): string {
+    return (
+      preview(message.content, 48) ||
+      (message.files ?? []).map(({ filename }) => filename).join('、')
+    )
+  }
   function requestWorkFrom(messageId: string, memberId?: string): void {
     startFiles = messageById(messageId)?.files?.map((file) => file.fileId) ?? []
     changePanel('work')
@@ -608,7 +614,7 @@
     const id = workspaceId
     if (sending || archived || room.workspaceId !== id) return
     const content = draft.trim()
-    if (content.length === 0 || tooLong) return
+    if ((content.length === 0 && room.files(id).length === 0) || tooLong) return
     const draftBefore = room.draft(id)
     const draftFilesBefore = room.files(id)
     const everyoneBefore = everyoneEpoch
@@ -1036,7 +1042,12 @@
       picker === 'send',
   )
   const tooLong = $derived(draft.trim() !== '' && !v.is(MessageContent, draft.trim()))
-  const canSend = $derived(draft.trim().length > 0 && !tooLong && !sending && !archived)
+  const canSend = $derived(
+    (draft.trim().length > 0 || room.files(workspaceId).length > 0) &&
+      !tooLong &&
+      !sending &&
+      !archived,
+  )
   const optionClass = 'w-full justify-start px-2 text-sm aria-pressed:bg-muted'
 </script>
 
@@ -1061,7 +1072,7 @@
 {/snippet}
 
 {#snippet ownText(text: string, files: readonly { fileId?: string; filename: string }[])}
-  <UserText {text} />{#each files as file (file)}
+  {#if text !== ''}<UserText {text} />{/if}{#each files as file (file)}
     {const { fileId, filename } = $derived(file)}
     {#if fileId === undefined}
       <span class="flex items-center gap-1.5 text-sm">
@@ -1240,7 +1251,7 @@
                           onclick={() => showReplied(target.messageId)}
                         >
                           <span class="truncate">
-                            返信先: {authorName(target.messageId)} — {preview(target.content, 48)}
+                            返信先: {authorName(target.messageId)} — {quoted(target)}
                           </span>
                         </Button>
                       {/if}
@@ -1471,7 +1482,7 @@
                 strokeWidth={1.75}
               />
               <span class="min-w-0 flex-1 truncate">
-                {authorName(replyTarget.messageId)}: {preview(replyTarget.content, 48)}
+                {authorName(replyTarget.messageId)}: {quoted(replyTarget)}
               </span>
               <Button
                 variant="ghost"

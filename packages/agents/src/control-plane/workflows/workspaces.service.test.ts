@@ -1984,9 +1984,16 @@ describe('workspace messages and turns RPC', () => {
       memberIds: [first, second, third],
     })
     try {
+      const file = await exports.default.uploadWorkspaceFile(workspace.workspaceId, {
+        requestId: 'selector-file',
+        filename: 'budget.csv',
+        mediaType: 'text/csv',
+        bytes: new TextEncoder().encode('item,cost'),
+      })
       await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'selector-send',
         content: 'What should we research next?',
+        fileIds: [file.fileId],
       })
       await expect
         .poll(
@@ -2006,6 +2013,7 @@ describe('workspace messages and turns RPC', () => {
       expect(selectorBody).toContain('Research specialist')
       expect(selectorBody).toContain('Reviewer')
       expect(selectorBody).toContain('What should we research next?')
+      expect(selectorBody).toContain('budget.csv')
       expect(selectorBody).toContain('Selector Room')
       expect(selectorBody).toContain('Weight participation')
       expect(selectorBody).toContain('\\"participation\\":\\"normal\\"')

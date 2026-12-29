@@ -14,6 +14,10 @@ describe('requestBehind', () => {
     expect(requestBehind(messages, followUp)).toBe(asked)
   })
 
+  it('finds nothing when the owner only sent files', () => {
+    expect(requestBehind([{ ...asked, content: '' }, answer], answer)).toBeUndefined()
+  })
+
   it('finds nothing when the request is not loaded or the replies loop', () => {
     expect(requestBehind([answer], answer)).toBeUndefined()
     const looping = { ...answer, replyToMessageId: 'm2' }

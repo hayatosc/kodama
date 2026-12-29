@@ -35,6 +35,7 @@
     workSchedules,
     workspaceFile,
   } from '../api/workspace.remote.js'
+  import { hasRequestText } from '../model/direct-request.js'
   import { handlePlainLinkClick } from '../model/link-click.js'
   import { awaitsOperator, WORK_STATUS_LABELS } from '../model/work-view.js'
   import WorkFileLinks from './WorkFileLinks.svelte'
@@ -167,7 +168,7 @@
     works.filter((work) => work.status === 'completed' || work.status === 'cancelled'),
   )
   const operatorMessages = $derived(
-    room.messages.filter((message) => message.actor.kind === 'operator'),
+    room.messages.filter((message) => message.actor.kind === 'operator' && hasRequestText(message)),
   )
   const activeMembers = $derived(
     (room.workspace?.members ?? []).filter((member) => {

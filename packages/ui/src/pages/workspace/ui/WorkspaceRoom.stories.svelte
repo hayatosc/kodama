@@ -563,6 +563,7 @@
   }
   const instantRoom = roomFor('active')
   const attachingRoom = roomFor('active')
+  const fileOnlyRoom = roomFor('active')
   attachingRoom.applyEvent({
     type: 'message',
     workspaceId,
@@ -1198,6 +1199,30 @@
 >
   <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={attachingRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="A file can be sent without any text"
+  asChild
+  play={async ({ canvas, canvasElement }) => {
+    sendWorkspaceMessage.mockClear()
+    const send = await canvas.findByRole('button', { name: '送信' })
+    await expect(send).toBeDisabled()
+    const picker = canvasElement.querySelector('form input[type="file"]')
+    if (!(picker instanceof HTMLInputElement)) throw new Error('Missing file input')
+    await userEvent.upload(picker, new File(['a'], '見積.csv', { type: 'text/csv' }))
+    await waitFor(() => expect(send).toBeEnabled())
+    await userEvent.click(send)
+    await waitFor(() =>
+      expect(sendWorkspaceMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ content: '', fileIds: ['file-1'] }),
+      ),
+    )
+  }}
+>
+  <div class="flex h-dvh">
+    <WorkspaceRoom {workspaceId} room={fileOnlyRoom} agents={storyAgents} />
   </div>
 </Story>
 
