@@ -341,6 +341,49 @@ describe('workspace shared files', () => {
     ).rejects.toThrow()
   }, 60_000)
 
+  it('waits for the settings of a member that was just changed before it starts a work', async () => {
+    const member = await newAgentId()
+    await updateSettings(member, { tools: ['current_time'] })
+    await waitApplied(member)
+    const room = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: '変更直後の部屋',
+      instructions: '',
+      memberIds: [member],
+    })
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Done'))
+    try {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId: uuidv7(),
+        content: 'Write a note',
+      })
+      const version = (await findAgentById(management, member))?.currentVersion ?? 1
+      const applied = (appliedVersion: number) =>
+        updateAgentVersions(management, {
+          agentId: member,
+          currentVersion: version,
+          appliedVersion,
+        })
+      await applied(version - 1)
+      const starting = exports.default.startWork({
+        requestId: 'work-just-changed',
+        workspaceId: room.workspaceId,
+        sourceMessageId: sent.message.messageId,
+        assigneeAgentId: member,
+        title: 'Note',
+        context: '',
+      })
+      await new Promise((resolve) => setTimeout(resolve, 700))
+      await applied(version)
+      const work = await starting
+      await expect
+        .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
+        .toBe('completed')
+    } finally {
+      spy.mockRestore()
+    }
+  }, 60_000)
+
   it('calculates over the files of a work and saves what the code makes only when files are allowed', async () => {
     const member = await newAgentId()
     await updateSettings(member, { toolPolicy: {} })

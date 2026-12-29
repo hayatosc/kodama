@@ -44,6 +44,10 @@ import { CONFIG_VERSION_KEY } from '../runtime/config-apply.ts'
 import { allowedWithoutApproval, toolRefusal } from '../runtime/restrictions.ts'
 import { parseSavedWorkInput, sameWorkSettings, workExecutionSettings } from './config.ts'
 
+// A new or just changed agent applies its settings shortly after they are saved.
+const CONFIG_WAIT_MS = 5_000
+const CONFIG_POLL_MS = 200
+
 function recoverDecisionRequest(
   value: unknown,
 ): WorkApprovalDecisionRequest | WorkAnswerRequest | undefined {
@@ -811,9 +815,12 @@ export class WorkObject extends Agent {
   ): Promise<{ ok: true } | { ok: false; error: string }> {
     const call = this.#call()
     const agentId = workObjectAgentId(this.ctx.id.name ?? '')
-    const { row, config } = await currentConfig(call, agentId)
-    if (deferPending && row.status === 'active' && row.currentVersion !== row.appliedVersion) {
-      return { ok: false, error: 'work_config_pending' }
+    let { row, config } = await currentConfig(call, agentId)
+    const pending = () => row.status === 'active' && row.currentVersion !== row.appliedVersion
+    if (deferPending && pending()) return { ok: false, error: 'work_config_pending' }
+    for (let waited = 0; pending() && waited < CONFIG_WAIT_MS; waited += CONFIG_POLL_MS) {
+      await new Promise((resolve) => setTimeout(resolve, CONFIG_POLL_MS))
+      ;({ row, config } = await currentConfig(call, agentId))
     }
     if (row.status !== 'active' || row.currentVersion !== row.appliedVersion) {
       await this.#failWorkConfig(work.workId, 'work_agent_unavailable')
