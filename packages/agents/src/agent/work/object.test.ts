@@ -1233,6 +1233,7 @@ describe('independent work runtime', () => {
       await decide({ decision: 'deny' })
       await decide({ decision: 'approve', scope: 'work' })
       await expect.poll(() => replies.length, { timeout: 20_000 }).toBeLessThanOrEqual(1)
+      await expect.poll(() => status(next.workId), { timeout: 20_000 }).not.toBe('running')
       const files = await exports.default.listWorkspaceWorkFiles(workspace.workspaceId, next.workId)
       expect(files.map((file) => file.filename)).toEqual(['two.txt'])
     } finally {
