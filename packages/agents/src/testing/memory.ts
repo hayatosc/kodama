@@ -127,6 +127,7 @@ export async function runScriptedJob(job: MemoryJob, calls: readonly ToolCall[])
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
     const body = requestBody(init)
     if (!isMemoryAgentRequest(body)) return textResponse('OK')
+    if (!body.includes(`Job: ${job.kind}`)) return textResponse('Finished.')
     last = body
     const call = calls[toolResults(body)]
     return call === undefined ? textResponse('Finished.') : toolCallResponse(call)
