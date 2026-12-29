@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import {
+  sampleChartDocument,
   sampleChartSlides,
   sampleDocument,
   sampleSlides,
@@ -51,6 +52,9 @@ it('reads slides in the order they are shown, with their notes', async () => {
 it('reads the numbers behind a chart and the text of a diagram', async () => {
   expect(await textOf(sampleChartSlides())).toBe(
     '[Slide 1]\n見込み\n[Chart] 来場者\n\t大人\t子ども\n2023-03-15\t120\t40\n2023-03-16\t310\t95\n受付から案内へ\n\n',
+  )
+  expect(await textOf(sampleChartDocument())).toBe(
+    '報告\n[Chart] 来場者\n\t大人\t子ども\n2023-03-15\t120\t40\n2023-03-16\t310\t95\n',
   )
 })
 
