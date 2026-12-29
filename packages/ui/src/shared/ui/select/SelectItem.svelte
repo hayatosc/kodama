@@ -10,7 +10,7 @@
   }: WithElementRef<HTMLOptionAttributes, HTMLOptionElement> = $props()
 
   const option = cn(
-    'flex min-h-9 items-center gap-2 rounded-lg px-2 py-1.5 text-sm',
+    'flex min-h-9 items-center gap-2 rounded-lg px-2 py-1.5 text-sm wrap-anywhere whitespace-normal',
     'hover:bg-accent focus-visible:bg-accent focus-visible:-outline-offset-2',
     'checked:bg-accent checked:font-semibold',
     'disabled:cursor-not-allowed disabled:text-muted-foreground',

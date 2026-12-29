@@ -39,6 +39,7 @@
   const selectVariants = variants({
     base: [
       'peer col-start-1 row-start-1 inline-flex w-full items-center justify-between gap-2',
+      'overflow-clip whitespace-nowrap [overflow-clip-margin:content-box]',
       'border border-input bg-background text-base md:text-sm pointer-coarse:h-12',
       'invalid:border-destructive base-select:select-base',
       controlDisabled,
