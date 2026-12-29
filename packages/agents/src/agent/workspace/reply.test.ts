@@ -828,7 +828,8 @@ describe('workspace short replies', () => {
         asked,
         each: '',
         title: '売上の表',
-        context: '対象はA店だけ https://example.org/owner https://example.org/peer',
+        context:
+          'Work: 売上の表 対象はA店だけ https://example.org/owner Work: 売上の表 https://example.org/peer',
         files,
       },
     })
@@ -848,7 +849,7 @@ describe('workspace short replies', () => {
     ]
     mockReplies(async (_input, init) => {
       const body = requestBody(init)
-      if (body.includes('Work: ')) {
+      if (body.includes('Source message (operator request):')) {
         works.push(body)
         return textResponse('Made it.')
       }
