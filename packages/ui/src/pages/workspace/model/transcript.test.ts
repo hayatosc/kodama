@@ -25,6 +25,7 @@ import {
   pendingFollowUps,
   reconcileRestored,
   replayed,
+  isSuperseded,
   replyAnnouncement,
   settleSends,
   unansweredInput,
@@ -308,6 +309,22 @@ describe('applyEvent', () => {
     const done = play([event.messageEnd(reply), event.entry(reply)], 2000, streaming)
     expect(done.draft).toBeUndefined()
     expect(done.items.map((item) => item.kind)).toEqual(['user', 'thinking', 'assistant'])
+  })
+
+  test('shows a working remark until the final answer of the same message follows', () => {
+    const signed = (text: string, phase: string) => ({
+      ...block.text(text),
+      textSignature: JSON.stringify({ v: 1, id: phase, phase }),
+    })
+    const remark = signed('確認しますね。', 'commentary')
+    const answer = signed('土曜日です。', 'final_answer')
+    const entries = (content: Parameters<typeof assistantEntry>[1]) =>
+      play([event.entry(assistantEntry(1, content))]).items.map((item) => item.key)
+    expect(entries([remark])).toEqual(['e1.0'])
+    expect(entries([remark, answer])).toEqual(['e1.1'])
+    const draft = play([event.snapshot([], { partial: assistantMessage([remark, answer]) })]).draft
+    expect(isSuperseded(draft, 0)).toBe(true)
+    expect(isSuperseded(draft, 1)).toBe(false)
   })
 
   test('folds a nonempty start and positional edits exactly like the equivalent partial snapshot', () => {

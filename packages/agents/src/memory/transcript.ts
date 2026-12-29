@@ -1,6 +1,7 @@
 import type { EntryRecord, EntryId, Harness } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ResetEntry, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { withoutInterimText } from '../lib/interim-text.ts'
 import { isRecord } from '../lib/record.ts'
 import { sliceCodePoints } from '../lib/slice-code-points.ts'
 import { archivedEntryById, readArchivedText } from './archive/reader.ts'
@@ -77,7 +78,7 @@ export function entryAssistantProse(entry: EntryRecord): string | undefined {
       continue
     }
     if (!Array.isArray(content)) continue
-    for (const block of content) {
+    for (const block of withoutInterimText<unknown>(content)) {
       if (!isRecord(block)) continue
       if (block['type'] === 'text' && typeof block['text'] === 'string') parts.push(block['text'])
     }

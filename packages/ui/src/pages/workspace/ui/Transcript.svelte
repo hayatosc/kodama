@@ -61,6 +61,7 @@
     approvalSlots,
     type ApprovalDecision,
     assistantReplyKeys,
+    isSuperseded,
     replyAnnouncement,
     resultObject,
     unansweredInput,
@@ -756,7 +757,7 @@
   {#each live.draft ?? [] as block, index (index)}
     {#if block?.type === 'thinking' && block.text}
       <Message role="thinking" typing>{lastLine(block.text)}</Message>
-    {:else if block?.type === 'text' && block.text}
+    {:else if block?.type === 'text' && block.text && !isSuperseded(live.draft, index)}
       <Message role="assistant" streaming>{@render prose(block.text, true)}</Message>
     {/if}
   {/each}

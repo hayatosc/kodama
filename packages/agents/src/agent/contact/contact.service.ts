@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { InboxDoc, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Cursor, EntryRecord, Harness, ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
+import { withoutInterimText } from '../../lib/interim-text.ts'
 import type { LocalDb } from '../local-db/local.ts'
 import { hasDeferredInput } from '../local-db/deferred.repository.ts'
 import {
@@ -341,7 +342,7 @@ export async function reconcileContactReceipts(
           .map((message) =>
             typeof message.content === 'string'
               ? message.content
-              : message.content
+              : withoutInterimText(message.content)
                   .filter((part) => part.type === 'text')
                   .map((part) => part.text)
                   .join('\n'),

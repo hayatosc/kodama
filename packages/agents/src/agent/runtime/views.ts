@@ -4,6 +4,7 @@ import {
   type Harness,
   type SubmissionRecord,
 } from '@earendil-works/pi-durable'
+import { withoutInterimText } from '../../lib/interim-text.ts'
 import { attachedInput } from '../../attachments.ts'
 import { readSnapshot, type SnapshotEvent } from './agent-events.ts'
 import type {
@@ -90,7 +91,8 @@ type PiModelMessage = PiEntry['model'] extends readonly (infer M)[] | undefined 
 
 function messageText(content: Extract<PiModelMessage, { role: 'user' | 'assistant' }>['content']) {
   if (typeof content === 'string') return content
-  return content
+  const parts: readonly (typeof content)[number][] = content
+  return withoutInterimText(parts)
     .filter((part) => part.type === 'text')
     .map((part) => part.text)
     .join('\n')

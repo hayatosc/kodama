@@ -1,8 +1,10 @@
 import {
   attachedInput,
   HandoffRewriteSchema,
+  isInterimText,
   outputArtifacts,
   type AttachmentRef,
+  withoutInterimText,
 } from '@kodama/agents/events'
 import * as v from 'valibot'
 import { formatToolActivity } from '#shared/lib/mcp.js'
@@ -23,7 +25,7 @@ type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
 type SnapshotEvent = Extract<AgentEvent, { type: 'snapshot' }>
 type MessageChange = Extract<AgentEvent, { type: 'message_update' }>['changes'][number]
 type Block = Extract<MessageChange, { type: 'block' }>['block']
-type DraftBlock = { type: 'text' | 'thinking'; text: string } | undefined
+type DraftBlock = { type: 'text' | 'thinking'; text: string; interim?: true } | undefined
 type ToolArgs = Extract<AgentEvent, { type: 'tool_execution_start' }>['args']
 
 export type TurnItem =
@@ -264,8 +266,9 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
               },
             ]
           : []
-      const blocks = content.flatMap((block, index): TurnItem[] => {
-        if (!isRecord(block)) return []
+      const shown = new Set(withoutInterimText<unknown>(content))
+      const blocks = content.flatMap((block: unknown, index): TurnItem[] => {
+        if (!isRecord(block) || !shown.has(block)) return []
         const blockKey = `${key}.${index}`
         if (block['type'] === 'thinking' && typeof block['thinking'] === 'string') {
           return [{ kind: 'thinking', key: blockKey, text: block['thinking'] }]
@@ -509,8 +512,17 @@ export function withEarlier(live: AgentLive, earlier: AgentLive | undefined): Ag
 
 function draftBlock(block: Block): DraftBlock {
   if (block.type === 'thinking') return { type: 'thinking', text: block.thinking }
-  if (block.type === 'text') return { type: 'text', text: block.text }
+  if (block.type === 'text')
+    return { type: 'text', text: block.text, ...(isInterimText(block) && { interim: true }) }
   return undefined
+}
+
+/** A working remark gives way to the text that follows it in the same message. */
+export function isSuperseded(draft: readonly DraftBlock[] | undefined, index: number): boolean {
+  return (
+    draft?.[index]?.interim === true &&
+    draft.slice(index + 1).some((block) => block?.type === 'text' && block.text !== '')
+  )
 }
 
 function updateDraft(before: DraftBlock[], changes: readonly MessageChange[]): DraftBlock[] {
