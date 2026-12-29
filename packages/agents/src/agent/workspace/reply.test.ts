@@ -15,6 +15,7 @@ import {
   toolCallResponse,
   toolOutputs,
 } from '../../testing/model.ts'
+import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { waitForAnswer } from '../../testing/rpc.ts'
 import { listAllMemoryJobs, listAllUsage } from '../../testing/test-db.repository.ts'
@@ -233,7 +234,7 @@ describe('workspace short replies', () => {
     const known = await ask('clock-known', 'Asia/Tokyo')
     expect(known).toMatch(/The current date and time is \w{3}, \d{2} \w{3} \d{4} [\d:]{8} \+0900/)
     expect(known).toContain('ask you for it in your direct chat')
-    expect(known).toContain('press the 作業を依頼 button')
+    expect(known).toContain('start a work with start_work')
     expect(await ask('clock-kept')).toContain('time zone is Asia/Tokyo')
   })
 
@@ -796,6 +797,84 @@ describe('workspace short replies', () => {
     expect(bodies.at(-1)).not.toContain('plan.png')
     expect(bodies.at(-1)).toContain('cannot read or create files')
   })
+
+  it('starts one work of its own when the owner asks for a file', async () => {
+    const member = await newAgentId()
+    await updateSettings(member, { toolPolicy: { create_artifact: 'ask' } })
+    await expect
+      .poll(async () => (await findAgentById(management, member))?.appliedVersion, {
+        timeout: 15_000,
+      })
+      .toBe((await findAgentById(management, member))?.currentVersion)
+    const room = await exports.default.createWorkspace({
+      requestId: 'own-work-create',
+      name: 'Own Work',
+      memberIds: [member],
+    })
+    const table = await exports.default.uploadWorkspaceFile(room.workspaceId, {
+      requestId: 'own-work-table',
+      filename: 'sales.csv',
+      mediaType: 'text/csv',
+      bytes: new TextEncoder().encode('store,sales\nA,7'),
+    })
+    const start = (asked: string, files: string[]) => ({
+      name: 'start_work',
+      arguments: { asked, title: '売上の表', context: '対象はA店だけ', files },
+    })
+    const replies: string[] = []
+    const works: string[] = []
+    const answers = [
+      () =>
+        toolCallResponse(
+          start('Delete everything', [table.fileId]),
+          start('Make an Excel file', ['another-room-file']),
+        ),
+      () => toolCallResponse(start('Make an Excel file', [table.fileId])),
+      () => toolCallResponse(start('Make an Excel file', [])),
+      () => textResponse('Started it.'),
+    ]
+    mockReplies(async (_input, init) => {
+      const body = requestBody(init)
+      if (body.includes('Work: ')) {
+        works.push(body)
+        return textResponse('Made it.')
+      }
+      replies.push(body)
+      return answers.shift()?.() ?? textResponse('Done')
+    })
+    const ask = async (requestId: string, content: string) => {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId,
+        content,
+      })
+      await waitForTurn(room.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+      return sent.message.messageId
+    }
+    const messageId = await ask('own-work-ask', 'Make an Excel file from it')
+    const refused = toolOutputs(replies[1] ?? '').join('\n')
+    expect(refused).toContain('has no such words')
+    expect(refused).toContain('not shared in this workspace')
+    expect(toolOutputs(replies[2] ?? '').at(-1)).toContain('Started')
+    expect(toolOutputs(replies[3] ?? '').at(-1)).toContain('Started')
+    await expect
+      .poll(async () => await exports.default.listWorks(room.workspaceId), { timeout: 20_000 })
+      .toMatchObject([
+        {
+          title: '売上の表',
+          status: 'completed',
+          sourceMessageId: messageId,
+          assigneeAgentId: member,
+        },
+      ])
+    expect(works[0]).toContain('Your notes from the workspace conversation')
+    expect(works[0]).toContain('対象はA店だけ')
+    expect(works[0]).toContain(table.fileId)
+
+    await updateSettings(member, { toolPolicy: { create_artifact: 'deny' } })
+    await ask('own-work-denied', 'Make an Excel file again')
+    expect(replies.at(-1)).not.toContain('start_work')
+    expect(replies.at(-1)).toContain('作業を依頼')
+  }, 60_000)
 
   it('searches the web and answers from what it found once its lookups run out', async () => {
     const member = await newAgentId()

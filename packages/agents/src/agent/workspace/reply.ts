@@ -44,7 +44,12 @@ import { MAX_ATTACHMENT_BYTES } from '../../attachments.ts'
 import { MAX_ARTIFACT_BYTES, type ArtifactMetadata } from '../../contracts.ts'
 import type { AgentSettings } from '../../protocol.ts'
 import { appliedSettings, toolSettings } from '../runtime/config-apply.ts'
-import { allowedWithoutApproval, assertAllowed, guardedModels } from '../runtime/restrictions.ts'
+import {
+  allowedWithoutApproval,
+  assertAllowed,
+  guardedModels,
+  toolRefusal,
+} from '../runtime/restrictions.ts'
 import type { Refusal } from '../runtime/restrictions.ts'
 import { usageModels } from '../runtime/usage.ts'
 import { userTimezone } from '../runtime/user-timezone.ts'
@@ -107,6 +112,10 @@ export interface WorkspaceReplyDeps {
     signal: AbortSignal,
   ) => Promise<string>
   remember: (facts: string[], checkAllowed: () => void) => Promise<string>
+  startWork: (
+    work: { title: string; context: string; inputIds: string[] },
+    checkAllowed: () => Promise<void>,
+  ) => Promise<string>
   schedule: (
     messageId: string,
     call: unknown,
@@ -223,6 +232,56 @@ function calculateToolDefinition(): Tool {
     },
   }
 }
+
+function startWorkToolDefinitions(settings: AgentSettings, request: WorkspaceReplyRequest): Tool[] {
+  if (request.actorKind !== 'operator' || request.optional === true) return []
+  if (toolRefusal(settings, 'create_artifact', 'working') !== undefined) return []
+  return [
+    {
+      name: 'start_work',
+      description:
+        "Start a work of your own for the owner's current message. In it you can read the files you list, calculate, and create and save files such as Excel, Word, PDF, CSV or text; the result is posted in this workspace by itself. Use it whenever the current message asks for a file to be made or changed, and not for what you can answer here. Do not do the task here as well: afterwards say in one short sentence that you started it, not that it is finished.",
+      parameters: {
+        type: 'object',
+        properties: {
+          asked: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200,
+            description: "The words of the owner's current message that ask for the file.",
+          },
+          title: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 60,
+            description: "A short name of the work, in the owner's language.",
+          },
+          context: {
+            type: 'string',
+            maxLength: 4_000,
+            description:
+              'What the work needs from earlier in this conversation, which it cannot see, e.g. what "that" means and the figures or decisions to use. The current message is passed on by itself. Leave it empty when nothing is needed.',
+          },
+          files: {
+            type: 'array',
+            items: { type: 'string', minLength: 1, maxLength: 128 },
+            maxItems: 10,
+            description: 'The artifactIds of the shared files the work needs.',
+          },
+        },
+        required: ['asked', 'title', 'context', 'files'],
+        additionalProperties: false,
+      },
+    },
+  ]
+}
+
+const NewWork = v.object({
+  asked: v.string(),
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
+  context: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(8_000)), ''),
+  files: v.optional(v.pipe(v.array(v.string()), v.maxLength(10)), []),
+})
 
 const Calculation = v.object({ code: v.string(), files: v.array(v.string()) })
 
@@ -365,8 +424,11 @@ function limitsSection(toolNames: readonly string[], readsFiles: boolean): strin
   const reservations = reserves
     ? 'You can make, list, change and cancel your own reservations and reminders here. Never say one was made, changed or cancelled unless the tool succeeded. A reminder arrives in your direct chat; say so when you make one. The list also holds reservations made elsewhere: mention only what the owner asks about. '
     : ''
+  const creatingFiles = toolNames.includes('start_work')
+    ? 'To create a file, start a work with start_work; do not ask the owner to do it.'
+    : `For ${readsFiles ? '' : 'reading or '}creating files, tell the owner to press the 作業を依頼 button beside this reply: it gives you the same request as a work thread in this workspace, where you can read the shared files the owner attaches and save new ones.`
   const unavailable = `${canSearch ? '' : 'search the web, '}${toolNames.includes('web_fetch') ? '' : 'open links, '}`
-  return `${search}${reservations}In a workspace reply you cannot ${unavailable}${readsFiles ? '' : 'read or '}create files, ${toolNames.includes('execute_code') ? '' : 'run code, '}${reserves ? '' : 'make reservations or reminders, '}${remembers ? '' : 'save new memories, '}or change agents. When asked for one of these, do not claim or imply that it was or will be done, and do not answer facts that need a search from memory as if they were current. For ${readsFiles ? '' : 'reading or '}creating files, tell the owner to press the 作業を依頼 button beside this reply: it gives you the same request as a work thread in this workspace, where you can read the shared files the owner attaches and save new ones. For anything else, say what you cannot do here and tell the owner to ask you for it in your direct chat, which opens from your name above this reply (in Japanese: この返信の自分の名前から開く個別の会話), or through the 個別の会話で頼む button beside this reply, which also carries the owner's message over.${remembers ? ' When the owner asks you to remember something, save it with remember; never promise to remember it without saving it.' : ''}`
+  return `${search}${reservations}In a workspace reply you cannot ${unavailable}${readsFiles ? '' : 'read or '}create files, ${toolNames.includes('execute_code') ? '' : 'run code, '}${reserves ? '' : 'make reservations or reminders, '}${remembers ? '' : 'save new memories, '}or change agents. When asked for one of these, do not claim or imply that it was or will be done, and do not answer facts that need a search from memory as if they were current. ${creatingFiles} For anything else, say what you cannot do here and tell the owner to ask you for it in your direct chat, which opens from your name above this reply (in Japanese: この返信の自分の名前から開く個別の会話), or through the 個別の会話で頼む button beside this reply, which also carries the owner's message over.${remembers ? ' When the owner asks you to remember something, save it with remember; never promise to remember it without saving it.' : ''}`
 }
 
 function filesSection(files: readonly WorkspaceReplyFile[], timezone: string | undefined): string {
@@ -730,6 +792,25 @@ async function executeShortReplyTool(
     if (!input.success) throw new TypeError('code must be text and files a list of artifactIds')
     return boundedToolResult(await deps.calculate(input.output, sharedFile, checkAllowed, signal))
   }
+  if (call.name === 'start_work') {
+    const checkAllowed = async () => {
+      signal.throwIfAborted()
+      const latest = toolSettings(deps.storage) ?? settings
+      if (startWorkToolDefinitions(latest, request).length === 0) throw new Error('tool_disabled')
+      if (!(await workspace.workspaceTurnEligible(request.turnId, agentId)))
+        throw new Error('workspace_turn_inactive')
+    }
+    const input = v.safeParse(NewWork, call.arguments)
+    if (!input.success) throw new TypeError('asked and title must be text and files a list')
+    const { asked, title, context, files } = input.output
+    if (!saidByOwner(request, asked))
+      throw new Error(
+        "Not started: the owner's current message has no such words. Copy the words that ask for the file, or do not start a work. Never tell the owner that it was started.",
+      )
+    if (files.some((id) => !request.files?.some((file) => file.artifactId === id)))
+      throw new Error('Not started: a listed file is not shared in this workspace')
+    return deps.startWork({ title, context, inputIds: files }, checkAllowed)
+  }
   if (call.name === 'skill_read') {
     if (!allowedWithoutApproval(current, 'skill_read')) throw new Error('tool_disabled')
     const name = stringArgument(call.arguments, 'name')
@@ -854,6 +935,7 @@ export async function runWorkspaceReply(
     if (allowedWithoutApproval(settings, 'execute_code')) tools.push(calculateToolDefinition())
   }
   tools.push(...rememberToolDefinitions(settings, request))
+  tools.push(...startWorkToolDefinitions(settings, request))
   const scheduleTools = scheduleToolDefinitions(settings, request)
   tools.push(...scheduleTools)
   const timezone = request.timezone ?? userTimezone(deps.storage)

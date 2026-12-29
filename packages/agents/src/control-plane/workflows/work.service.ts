@@ -159,6 +159,27 @@ export async function startWork(
   return startExisting(call, input.assigneeAgentId, workId, deferPendingConfig)
 }
 
+const REPLY_REQUEST = 'reply-'
+
+/** Whether a member started the work from its reply, so that its context is the member's words. */
+export function startedFromReply(work: WorkRecord): boolean {
+  return work.sourceRequestId.startsWith(REPLY_REQUEST)
+}
+
+/** Starts one work per reply, also when the reply runs again and words it differently. */
+export async function startWorkFromReply(
+  call: ManagementCall,
+  { turnId, ...work }: Omit<WorkStartRequest, 'requestId'> & { turnId: string },
+): Promise<WorkView> {
+  const requestId = `${REPLY_REQUEST}${turnId}`
+  const existing = await getWorkByRequest(call.db, work.workspaceId, requestId)
+  if (existing === undefined) return startWork(call, { ...work, requestId })
+  if (existing.assigneeAgentId !== work.assigneeAgentId) throw new Error('work_conflict')
+  return existing.status === 'queued'
+    ? startExisting(call, existing.assigneeAgentId, existing.workId, false)
+    : existing
+}
+
 export async function readWork(
   call: ManagementCall,
   workspaceId: string,

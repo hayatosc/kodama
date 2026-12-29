@@ -115,6 +115,7 @@ import { MEMORY_AGENT_NAME } from '../memory/jobs.ts'
 import type { DeclinedJobs, JobStatus } from '../memory/jobs.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import { createAgentModels } from '../control-plane/models.ts'
+import { startWorkFromReply } from '../control-plane/workflows/work.service.ts'
 import { agentCredentialStore } from '../credentials/runtime.service.ts'
 import type {
   AgentConfig,
@@ -1693,6 +1694,28 @@ export class Agent extends DurableObject<AgentEnv> {
                 ),
               )
             }),
+          startWork: async (work, checkAllowed) => {
+            assertAllowed(this.#refusal)
+            await checkAllowed()
+            const started = await startWorkFromReply(
+              {
+                env: this.env,
+                db: managementDb(this.env.MANAGEMENT_DB),
+                models: createAgentModels(),
+                source: 'operator',
+                now: Date.now(),
+              },
+              {
+                ...work,
+                turnId: request.turnId,
+                workspaceId: request.workspaceId,
+                sourceMessageId: request.messageId,
+                assigneeAgentId: this.#agentId(),
+              },
+            )
+            if (started.status === 'failed') throw new Error('The work could not be started')
+            return 'Started. Its result will be posted in this workspace.'
+          },
           remember: async (facts, checkAllowed) => {
             if (facts.length === 0) throw new Error('Not saved: list at least one fact')
             if (remembered + facts.length > WORKSPACE_FACTS_PER_TURN)

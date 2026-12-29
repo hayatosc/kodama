@@ -613,6 +613,7 @@ const TOOL_LABELS = new Map(
     manage_agent_schedule: 'エージェントの予約管理',
     delete_agent: 'エージェントの削除',
     create_artifact: 'ファイルの作成',
+    start_work: '作業の開始',
     read_artifact: 'ファイルの読み込み',
     list_artifacts: 'ファイル一覧の確認',
     delete_artifact: 'ファイルの削除',
