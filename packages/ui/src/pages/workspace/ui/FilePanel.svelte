@@ -9,6 +9,7 @@
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Select from '#shared/ui/select/index.js'
+  import { toast } from '#shared/ui/toast/index.js'
   import {
     agentArtifacts,
     deleteWorkspaceFile,
@@ -97,6 +98,11 @@
   useMount(() => () => {
     destroyed = true
   })
+  function fail(title: string, failure: unknown): void {
+    const reason = formatFailureReason(failure)
+    if (destroyed) toast(title, { description: reason, variant: 'destructive' })
+    else error = reason
+  }
   function open(file: WorkspaceFileView): void {
     if (!destroyed && file.workspaceId === workspaceId) onselect(file)
   }
@@ -137,7 +143,7 @@
       open(uploaded)
       await refreshFiles()
     } catch (failure) {
-      error = formatFailureReason(failure)
+      fail(`${file.name}をアップロードできませんでした`, failure)
     } finally {
       busy = false
       uploading = false
@@ -157,7 +163,7 @@
       if (destroyed || file.workspaceId !== workspaceId) return
       await refreshFiles()
     } catch (failure) {
-      error = formatFailureReason(failure)
+      fail(`${file.filename}を削除できませんでした`, failure)
     } finally {
       busy = false
     }
@@ -184,7 +190,7 @@
       open(imported)
       await refreshFiles()
     } catch (failure) {
-      error = formatFailureReason(failure)
+      fail('DMのファイルを共有できませんでした', failure)
     } finally {
       busy = false
     }

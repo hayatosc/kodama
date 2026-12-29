@@ -21,6 +21,7 @@
   import { Folded } from '#shared/ui/folded/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import * as Select from '#shared/ui/select/index.js'
+  import { toast } from '#shared/ui/toast/index.js'
   import {
     controlWorkSchedule,
     createWorkSchedule,
@@ -360,7 +361,11 @@
       await action(requestId(key))
       actionRequests.delete(key)
     } catch (failure) {
-      if (key.startsWith('start:') && (!startOpen || activeSession !== session)) {
+      if (activeSession !== session) {
+        toast(
+          key.startsWith('start:') ? '作業を依頼できませんでした' : '作業を操作できませんでした',
+          { description: formatFailureReason(failure), variant: 'destructive' },
+        )
         pendingAction = undefined
         return false
       }
