@@ -688,6 +688,18 @@ describe('workspace short replies', () => {
       read(table.fileId),
       read(image.fileId),
       read(secret.fileId),
+      () =>
+        toolCallResponse(
+          { name: 'read_artifact', arguments: { artifactId: image.fileId } },
+          {
+            name: 'schedule_task',
+            arguments: {
+              asked: 'Remind me every day',
+              instruction: 'Send the plan',
+              schedule: { kind: 'once', delay_seconds: 3600 },
+            },
+          },
+        ),
       () => textResponse('A sold 7.'),
     ]
     mockReplies(async (_input, init) => {
@@ -710,10 +722,36 @@ describe('workspace short replies', () => {
     expect(bodies[2]).toContain('data:image/png;base64,')
     expect(toolOutputs(bodies[3] ?? '').join('\n')).toContain('not shared in this workspace')
     expect(bodies.join('\n')).not.toContain('Quillfeather')
+    const refused = toolOutputs(bodies[4] ?? '').join('\n')
+    expect(refused).toContain('already shown above')
+    expect(refused).toContain('Nothing changed')
+    expect((await exports.default.scheduledTasks(member)).tasks).toEqual([])
+
+    const request = {
+      requestId: 'files-attach',
+      content: 'OK',
+      fileIds: [table.fileId],
+    }
+    const attached = await exports.default.sendWorkspaceMessage(room.workspaceId, request)
+    expect(attached.message.files).toEqual([{ fileId: table.fileId, filename: 'sales.csv' }])
+    await waitForTurn(room.workspaceId, attached.turns[0]?.turnId ?? '', 'completed')
+    expect(bodies.at(-1)).toContain('Files the owner attached to this message')
+    await exports.default.deleteWorkspaceFile(room.workspaceId, {
+      requestId: 'files-delete',
+      fileId: table.fileId,
+    })
+    const replay = await exports.default.sendWorkspaceMessage(room.workspaceId, request)
+    expect(replay.message.messageId).toBe(attached.message.messageId)
+    const gone = async () =>
+      exports.default.sendWorkspaceMessage(room.workspaceId, {
+        ...request,
+        requestId: 'files-gone',
+      })
+    await expect(gone()).rejects.toThrow('workspace_file_unavailable')
 
     await updateSettings(member, { toolPolicy: { read_artifact: 'ask' } })
     await ask('files-denied')
-    expect(bodies.at(-1)).not.toContain('sales.csv')
+    expect(bodies.at(-1)).not.toContain('plan.png')
     expect(bodies.at(-1)).toContain('cannot read or create files')
   })
 
@@ -876,6 +914,7 @@ describe('workspace short replies', () => {
     const call = {
       name: 'schedule_task',
       arguments: {
+        asked: 'Remind me about the form',
         instruction: 'Remind the owner to submit the form',
         schedule: { kind: 'once', delay_seconds: 3600 },
       },
@@ -892,7 +931,10 @@ describe('workspace short replies', () => {
       firstBodies.push(body)
       if (firstBodies.length === 1) return toolCallResponse(call, call)
       if (firstBodies.length === 3)
-        return toolCallResponse({ name: 'cancel_scheduled_task', arguments: { task_id: taskId } })
+        return toolCallResponse({
+          name: 'cancel_scheduled_task',
+          arguments: { task_id: taskId, asked: 'drop that reminder' },
+        })
       return textResponse('Done')
     })
     const workspace = await exports.default.createWorkspace({
@@ -1071,7 +1113,11 @@ describe('workspace short replies', () => {
         { name: 'web_fetch', arguments: { url: 'https://slow.example.org/' } },
         {
           name: 'schedule_task',
-          arguments: { instruction: 'Late', schedule: { kind: 'once', delay_seconds: 3600 } },
+          arguments: {
+            asked: 'x',
+            instruction: 'Late',
+            schedule: { kind: 'once', delay_seconds: 3600 },
+          },
         },
       )
     })

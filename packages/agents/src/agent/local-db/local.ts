@@ -24,6 +24,7 @@ import m0023 from '../../../sql/durable-object/migrations/0023_workspace_files.s
 import m0024 from '../../../sql/durable-object/migrations/0024_workspace_file_ever_ready.sql?raw'
 import m0025 from '../../../sql/durable-object/migrations/0025_work_schedules.sql?raw'
 import m0026 from '../../../sql/durable-object/migrations/0026_daily_schedule_budget.sql?raw'
+import m0027 from '../../../sql/durable-object/migrations/0027_workspace_message_files.sql?raw'
 
 export type LocalDb = DurableObjectStorage
 
@@ -54,6 +55,7 @@ export const localMigrations = [
   { name: '0024_workspace_file_ever_ready.sql', sql: m0024 },
   { name: '0025_work_schedules.sql', sql: m0025 },
   { name: '0026_daily_schedule_budget.sql', sql: m0026 },
+  { name: '0027_workspace_message_files.sql', sql: m0027 },
 ] as const
 
 export const LOCAL_MIGRATIONS_TABLE = '_kodama_migrations'

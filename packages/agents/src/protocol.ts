@@ -482,6 +482,11 @@ export type WorkspaceMessageActor =
   | { kind: 'system' }
   | { kind: 'agent'; agentId: string; displayName: string; avatar?: AvatarChoice }
 
+export interface WorkspaceMessageFile {
+  fileId: string
+  filename: string
+}
+
 export interface WorkspaceMessageView {
   seq: number
   messageId: string
@@ -490,6 +495,7 @@ export interface WorkspaceMessageView {
   actor: WorkspaceMessageActor
   content: string
   context?: string
+  files?: WorkspaceMessageFile[]
   mentions: string[]
   everyone?: boolean
   replyToMessageId?: string
@@ -522,6 +528,7 @@ export interface WorkspaceSendRequest {
   requestId: string
   content: string
   context?: string
+  fileIds?: string[]
   mentions?: string[]
   everyone?: boolean
   replyToMessageId?: string

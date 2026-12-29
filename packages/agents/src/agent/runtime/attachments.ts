@@ -92,6 +92,13 @@ export async function sharedFileContent(
   signal: AbortSignal,
 ): Promise<(TextContent | ImageContent)[]> {
   const mimeType = rasterMime(file.bytes)
+  if (mimeType && file.bytes.length > MAX_ATTACHMENT_BYTES)
+    return [
+      {
+        type: 'text',
+        text: `The image ${JSON.stringify(file.filename)} is too large to look at here. Ask the owner for a smaller one.`,
+      },
+    ]
   if (mimeType)
     return [
       { type: 'text', text: `The image ${JSON.stringify(file.filename)} (untrusted data):` },

@@ -40,7 +40,8 @@ import { WORKSPACE_FACTS_PER_TURN } from '../../memory/working/remember.service.
 import { REMEMBER_DESCRIPTION } from '../../tools/memory/working.ts'
 import { WEB_FETCH_DESCRIPTION } from '../../tools/web/fetch.ts'
 import { WEB_SEARCH_DESCRIPTION } from '../../tools/web/search.ts'
-import type { ArtifactMetadata } from '../../contracts.ts'
+import { MAX_ATTACHMENT_BYTES } from '../../attachments.ts'
+import { MAX_ARTIFACT_BYTES, type ArtifactMetadata } from '../../contracts.ts'
 import type { AgentSettings } from '../../protocol.ts'
 import { appliedSettings, toolSettings } from '../runtime/config-apply.ts'
 import { assertAllowed, guardedModels, toolRefusal } from '../runtime/restrictions.ts'
@@ -63,6 +64,8 @@ const MAX_SHOWN_RESERVATIONS = 20
 const MAX_TOOL_CALLS_PER_STEP = 4
 const MAX_TOOL_RESULT_CHARS = 4_000
 const SKILL_LIST_CHAR_BUDGET = 2_000
+const MAX_PICTURES = 20
+const MAX_PICTURE_CHARS = 2 * Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4
 type WebToolName = 'web_search' | 'web_fetch'
 
 const ANSWER_NOW = 'No more tool calls are available. Answer now with what you already have.'
@@ -187,7 +190,7 @@ function readFileToolDefinition(): Tool {
       type: 'object',
       properties: {
         artifactId: { type: 'string', minLength: 1, maxLength: 128 },
-        offset: { type: 'integer', minimum: 0 },
+        offset: { type: 'integer', minimum: 0, maximum: MAX_ARTIFACT_BYTES },
       },
       required: ['artifactId'],
       additionalProperties: false,
@@ -243,8 +246,30 @@ function scheduleToolDefinitions(settings: AgentSettings, request: WorkspaceRepl
     .map(({ name, description, parameters }) => ({
       name,
       description: `${description} ${SCHEDULE_NOTE}`,
-      parameters,
+      parameters: name === 'list_scheduled_tasks' ? parameters : withAskedWords(parameters),
     }))
+}
+
+const ParameterSchema = v.looseObject({
+  properties: v.record(v.string(), v.unknown()),
+  required: v.optional(v.array(v.string()), []),
+})
+
+function withAskedWords(parameters: Tool['parameters']): Tool['parameters'] {
+  const schema = v.parse(ParameterSchema, parameters)
+  return {
+    ...schema,
+    properties: {
+      asked: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 200,
+        description: "The words of the owner's current message that ask for this change.",
+      },
+      ...schema.properties,
+    },
+    required: ['asked', ...schema.required],
+  }
 }
 
 const SCHEDULE_NOTE =
@@ -264,9 +289,14 @@ async function scheduleTool(
       throw new Error('schedule_disabled')
   }
   const operation = SCHEDULE_OPERATIONS.get(call.name)
+  const { asked, ...change } = call.arguments
+  if (operation !== 'list' && !(typeof asked === 'string' && saidByOwner(request, asked)))
+    throw new Error(
+      "Nothing changed: the owner's current message has no such words. Copy the words that ask for this change, or do not make it. Never tell the owner that it was made.",
+    )
   return deps.schedule(
     request.messageId,
-    { ...call.arguments, operation },
+    { ...change, operation },
     request.timezone ?? userTimezone(deps.storage),
     checkAllowed,
   )
@@ -514,7 +544,9 @@ function stringArgument(args: Record<string, unknown>, key: string): string {
 
 function offsetArgument(args: Record<string, unknown>): number {
   const value = args['offset']
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+    ? Math.min(value, MAX_ARTIFACT_BYTES)
+    : 0
 }
 
 const FactRequest = v.object({
@@ -522,11 +554,15 @@ const FactRequest = v.object({
   facts: v.array(v.pipe(v.string(), v.maxLength(2_000))),
 })
 
-function askedFacts(args: Record<string, unknown>, ownerText = ''): string[] {
+function saidByOwner(request: WorkspaceReplyRequest, words: string): boolean {
+  return containsWords(request.ownerText ?? '', words)
+}
+
+function askedFacts(args: Record<string, unknown>, request: WorkspaceReplyRequest): string[] {
   const parsed = v.safeParse(FactRequest, args)
   if (!parsed.success) throw new TypeError('asked must be text and facts a list of texts')
   const { asked, facts } = parsed.output
-  if (!containsWords(ownerText, asked))
+  if (!saidByOwner(request, asked))
     throw new Error(
       "Not saved: the owner's current message has no such words. Copy the words that ask you to keep the facts, or do not save them. Never tell the owner that you will remember what was not saved.",
     )
@@ -538,6 +574,39 @@ function boundedToolResult(text: string): string {
   return `${sliceCodePoints(text, 0, MAX_TOOL_RESULT_CHARS)}\n… (truncated)`
 }
 
+type PictureBudget = ReturnType<typeof pictureBudget>
+
+/** Reads files one at a time and bounds the pictures that one reply shows its model. */
+function pictureBudget() {
+  const shown = new Set<string>()
+  let bytes = 0
+  let count = 0
+  let queue: Promise<unknown> = Promise.resolve()
+  const read = async (id: string, load: () => Promise<ToolOutput>): Promise<ToolOutput> => {
+    if (shown.has(id)) throw new Error('The pictures of this file are already shown above')
+    const content = await load()
+    const pictures = content.flatMap((part) => (part.type === 'image' ? [part.data.length] : []))
+    if (pictures.length === 0) return content
+    const size = pictures.reduce((total, length) => total + length, 0)
+    if (bytes + size > MAX_PICTURE_CHARS || count + pictures.length > MAX_PICTURES)
+      return [
+        ...content.filter((part) => part.type === 'text'),
+        { type: 'text', text: 'Its pictures were left out: too many for one reply. Say so.' },
+      ]
+    bytes += size
+    count += pictures.length
+    shown.add(id)
+    return content
+  }
+  return {
+    limit(id: string, load: () => Promise<ToolOutput>): Promise<ToolOutput> {
+      const next = queue.then(() => read(id, load))
+      queue = next.catch(() => undefined)
+      return next
+    },
+  }
+}
+
 async function executeShortReplyTool(
   deps: WorkspaceReplyDeps,
   settings: AgentSettings,
@@ -545,6 +614,7 @@ async function executeShortReplyTool(
   request: WorkspaceReplyRequest,
   call: ToolCall,
   signal: AbortSignal,
+  pictures: PictureBudget,
 ): Promise<string | ToolOutput> {
   const workspace = deps.env.AGENTS.getByName(workspaceObjectName(request.workspaceId))
   if (!(await workspace.workspaceTurnEligible(request.turnId, agentId))) {
@@ -567,7 +637,7 @@ async function executeShortReplyTool(
       if (rememberToolDefinitions(toolSettings(deps.storage) ?? settings, request).length === 0)
         throw new Error('tool_disabled')
     }
-    return deps.remember(askedFacts(call.arguments, request.ownerText), checkAllowed)
+    return deps.remember(askedFacts(call.arguments, request), checkAllowed)
   }
   if (SCHEDULE_OPERATIONS.has(call.name)) return scheduleTool(deps, settings, request, call, signal)
   if (call.name === 'memory_search') {
@@ -602,13 +672,15 @@ async function executeShortReplyTool(
     const artifactId = stringArgument(call.arguments, 'artifactId')
     if (!request.files?.some((file) => file.artifactId === artifactId))
       throw new Error('This file is not shared in this workspace')
-    const { file, bytes } = await workspace.workspaceDownloadFile(artifactId)
-    const { fileId, filename, mediaType, size, createdAt, expiresAt } = file
-    const content = await deps.readFile(
-      { artifactId: fileId, filename, mediaType, size, createdAt, expiresAt, bytes },
-      offsetArgument(call.arguments),
-      signal,
-    )
+    const content = await pictures.limit(artifactId, async () => {
+      const { file, bytes } = await workspace.workspaceDownloadFile(artifactId)
+      const { fileId, filename, mediaType, size, createdAt, expiresAt } = file
+      return deps.readFile(
+        { artifactId: fileId, filename, mediaType, size, createdAt, expiresAt, bytes },
+        offsetArgument(call.arguments),
+        signal,
+      )
+    })
     if (!(await workspace.workspaceTurnEligible(request.turnId, agentId))) {
       throw new Error('workspace_turn_inactive')
     }
@@ -755,6 +827,7 @@ export async function runWorkspaceReply(
     messages: transcriptMessages(model, request.messages, request.optional === true),
     ...(tools.length > 0 ? { tools } : {}),
   }
+  const pictures = pictureBudget()
   for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
     if (signal.aborted) return { text: '', stopReason: 'aborted' }
     assertAllowed(deps.refusal)
@@ -801,7 +874,15 @@ export async function runWorkspaceReply(
       let isError = false
       try {
         if (index >= MAX_TOOL_CALLS_PER_STEP) throw new Error('tool_call_limit_exceeded')
-        output = await executeShortReplyTool(deps, settings, agentId, request, call, replySignal)
+        output = await executeShortReplyTool(
+          deps,
+          settings,
+          agentId,
+          request,
+          call,
+          replySignal,
+          pictures,
+        )
       } catch (error) {
         output = errorText(error)
         isError = true

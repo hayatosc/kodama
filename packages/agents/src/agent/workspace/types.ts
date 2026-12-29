@@ -1,4 +1,8 @@
-import type { WorkspaceParticipation, WorkspaceStatus } from '../../protocol.ts'
+import type {
+  WorkspaceMessageFile,
+  WorkspaceParticipation,
+  WorkspaceStatus,
+} from '../../protocol.ts'
 
 export interface WorkspaceState {
   workspaceId: string
@@ -66,6 +70,7 @@ export interface WorkspaceMessageRecord {
   actorAvatarJson: string | null
   content: string
   context: string | null
+  files: WorkspaceMessageFile[]
   mentions: string[]
   everyone: boolean
   silence: boolean
@@ -124,6 +129,7 @@ export interface SendWorkspaceMessageInput {
   content: string
   context?: string
   previousContext?: string
+  fileIds?: string[]
   mentions?: string[]
   everyone?: boolean
   replyToMessageId?: string
