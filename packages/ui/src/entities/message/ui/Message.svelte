@@ -15,7 +15,7 @@
     | {
         role: 'user'
         entryKey?: string
-        delivery?: 'sending' | 'failed'
+        sending?: boolean
       }
     | {
         role: 'thinking'
@@ -53,15 +53,15 @@
 {#if props.role === 'user'}
   <div
     data-slot="message"
-    data-role={props.delivery ? 'outgoing' : 'user'}
+    data-role={props.sending ? 'outgoing' : 'user'}
     data-entry-key={props.entryKey}
-    data-delivery={props.delivery}
-    aria-busy={props.delivery === 'sending' ? true : undefined}
+    data-delivery={props.sending ? 'sending' : undefined}
+    aria-busy={props.sending ? true : undefined}
     class={cn(
       'ms-auto w-fit max-w-17/20 px-3.5 py-2 lg:max-w-3/4',
       'rounded-3xl bg-primary text-primary-foreground',
       'leading-7 font-semibold wrap-anywhere whitespace-pre-wrap',
-      props.delivery === 'sending' && 'opacity-80',
+      props.sending && 'opacity-80',
       props.class,
     )}
   >

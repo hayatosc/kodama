@@ -58,6 +58,7 @@
       id: string
       text: string
       sending: boolean
+      failure?: string | undefined
       missing?: string | undefined
     }[]
     onreselect?: (requestId: string, file: File) => void

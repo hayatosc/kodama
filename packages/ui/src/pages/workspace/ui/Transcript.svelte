@@ -123,7 +123,6 @@
     optimistic?: readonly {
       requestId: string
       text: string
-      phase: 'sending' | 'failed'
       attachments?: { filename: string }[]
     }[]
     readOnly?: boolean
@@ -237,8 +236,7 @@
   }
 
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
-  const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
-  const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
+  const awaitingEcho = $derived(optimistic.length > 0)
   const unanswered = $derived(awaitingEcho ? undefined : unansweredInput(live))
   const untold = $derived(awaitingEcho ? undefined : untoldFailure(live))
   const stopped = $derived(
@@ -714,7 +712,7 @@
           応答を停止しました
         </p>
       {/if}
-      {#if onretry && !failedEcho}
+      {#if onretry}
         <Button
           type="button"
           size="sm"
@@ -763,10 +761,8 @@
   {/each}
   {#each optimistic as echo (echo.requestId)}
     <div class="flex flex-col items-end gap-1">
-      <Message role="user" delivery={echo.phase}>{@render userContent(echo)}</Message>
-      <p class="px-1 text-xs text-muted-foreground" role="status">
-        {echo.phase === 'failed' ? '送信に失敗しました' : '送信中'}
-      </p>
+      <Message role="user" sending>{@render userContent(echo)}</Message>
+      <p class="px-1 text-xs text-muted-foreground" role="status">送信中</p>
     </div>
   {/each}
   {#if cue === 'pill'}

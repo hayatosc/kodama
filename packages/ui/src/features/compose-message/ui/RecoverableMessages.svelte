@@ -18,6 +18,7 @@
       id: string
       text: string
       sending?: boolean
+      failure?: string | undefined
       missing?: string | undefined
     }[]
     disabled: boolean
@@ -57,6 +58,7 @@
       {#each messages as item (item.id)}
         <PendingMessage
           text={item.missing ? `${item.text}\n${item.missing}を再選択してください` : item.text}
+          problem={item.sending ? undefined : item.failure}
         >
           <Button
             variant="secondary"

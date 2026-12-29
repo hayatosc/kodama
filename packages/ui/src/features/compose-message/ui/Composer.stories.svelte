@@ -238,8 +238,13 @@
     <Composer
       agentName="assistant"
       failed={[
-        { id: 'a', text: 'Durable Objects のアラームについてまとめて', sending: false },
-        { id: 'b', text: '出典のURLも添えて', sending: true },
+        {
+          id: 'a',
+          text: 'Durable Objects のアラームについてまとめて',
+          sending: false,
+          failure: 'サーバーに接続できません。通信状態を確認してから、もう一度お試しください。',
+        },
+        { id: 'b', text: '出典のURLも添えて', sending: true, failure: '表示されない理由' },
       ]}
       onretry={noop}
       ondiscard={noop}

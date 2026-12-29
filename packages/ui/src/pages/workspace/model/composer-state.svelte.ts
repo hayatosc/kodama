@@ -24,6 +24,7 @@ import type { AttachmentRef } from '@kodama/agents/events'
 
 export interface WorkspaceComposerDeps {
   getCurrentAgentId: () => string | undefined
+  nameOf: (agentId: string) => string | undefined
   live: ReturnType<typeof createLiveWorkspace>
   beforeSend: (agentId: string) => Promise<number | 'stale' | 'unapplied' | 'unsaved'>
   onStale: (agentId: string) => void
@@ -247,8 +248,12 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   )
 
   async function failIfWithdrawn(agentId: string, requestId: string): Promise<void> {
-    if (await wasWithdrawn({ agentId, requestId }).catch(() => true))
-      outgoing.patch(requestId, { phase: 'failed' })
+    const withdrawn = await wasWithdrawn({ agentId, requestId }).catch(() => undefined)
+    if (withdrawn === false) return
+    outgoing.patch(requestId, {
+      phase: 'failed',
+      failure: withdrawn ? '応答を停止したため、読まれる前に取り消されました。' : undefined,
+    })
   }
 
   function caughtUp(): void {
@@ -268,6 +273,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
         id: send.requestId,
         text: messageLabel(send.text, send.attachments),
         sending: retrying.includes(send.requestId),
+        failure: send.failure,
         missing: send.attachments?.find((file) => 'missing' in file)?.filename,
       }))
   })
@@ -296,6 +302,20 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
           : status === 'stale'
             ? '設定が更新されました。最新の設定を確認してから再送してください'
             : '設定がまだエージェントに反映されていません',
+      variant: 'destructive',
+    })
+  }
+
+  /** Shown beside the message; a notice is only for someone who has moved to another chat. */
+  function failed(agentId: string, requestId: string, error: unknown): void {
+    const failure = formatFailureReason(error)
+    outgoing.patch(requestId, { phase: 'failed', failure })
+    caughtUp()
+    deps.onFailed()
+    if (agentId === deps.getCurrentAgentId()) return
+    const name = deps.nameOf(agentId)
+    toast(name ? `${name}への送信に失敗しました` : '送信に失敗しました', {
+      description: failure,
       variant: 'destructive',
     })
   }
@@ -336,13 +356,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       return
     }
     if (outcome.status === 'failed') {
-      outgoing.patch(requestId, { phase: 'failed' })
-      caughtUp()
-      deps.onFailed()
-      toast('送信に失敗しました', {
-        description: formatFailureReason(outcome.error),
-        variant: 'destructive',
-      })
+      failed(agentId, requestId, outcome.error)
       return
     }
     if (outcome.status === 'sending') return
@@ -432,18 +446,14 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     if (outcome.status === 'accepted') {
       outgoing.patch(requestId, {
         phase: 'sending',
+        failure: undefined,
         submissionId: outcome.submissionId,
         seenQueued: false,
       })
       caughtUp()
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
-    } else if (outcome.status === 'failed') {
-      deps.onFailed()
-      toast('再送に失敗しました', {
-        description: formatFailureReason(outcome.error),
-        variant: 'destructive',
-      })
-    } else if (outcome.status !== 'sending' && outcome.status !== 'stopped')
+    } else if (outcome.status === 'failed') failed(message.agentId, requestId, outcome.error)
+    else if (outcome.status !== 'sending' && outcome.status !== 'stopped')
       stopped(message.agentId, outcome.status)
   }
 
@@ -472,11 +482,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       requestId: echo.requestId,
       text: echo.text,
       attachments: echo.attachments,
-      phase: retrying.includes(echo.requestId) ? ('sending' as const) : echo.phase,
     })),
   )
 
-  const starting = $derived(transcriptOptimistic.some((echo) => echo.phase === 'sending'))
+  const starting = $derived(optimistic.length > 0 || failedNow.some(({ sending }) => sending))
 
   return {
     get starting() {

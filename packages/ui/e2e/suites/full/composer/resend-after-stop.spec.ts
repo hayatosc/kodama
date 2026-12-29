@@ -82,6 +82,7 @@ for (const [kind, key] of [
         .getByRole('region', { name: '送信に失敗したメッセージ' })
         .getByRole('listitem')
         .filter({ hasText: marker })
+      await expect(row).toContainText('読まれる前に取り消されました')
       await row.getByRole('button', { name: '再送' }).click()
       await expect.poll(() => userPillCount(page, marker)).toBe(1)
       await expect(row).toHaveCount(0)

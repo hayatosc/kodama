@@ -842,6 +842,7 @@
 
   const composerState = createWorkspaceComposer({
     getCurrentAgentId: () => currentAgentId,
+    nameOf: (agentId) => summaries.find((agent) => agent.agentId === agentId)?.displayName,
     live,
     beforeSend: async (agentId) => {
       const summary = () => summaries.find((agent) => agent.agentId === agentId)
@@ -1297,7 +1298,11 @@
         onundo={(change) => reportUndo(change, agentChanged)}
         starters={!readable ? [] : readable === mainAgentId ? STARTERS : STARTERS.slice(0, 1)}
         onstart={startWith}
-        onretry={retryAvailable ? (message) => void composerState.resend(message) : undefined}
+        onretry={
+          retryAvailable && composerState.failed.length === 0
+            ? (message) => void composerState.resend(message)
+            : undefined
+        }
       />
       {#if reports?.current && !reports.error && reportHistory.items.length === 0}
         <p class="text-sm text-muted-foreground">記憶を整理すると、ここに結果が表示されます。</p>

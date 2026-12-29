@@ -1032,6 +1032,7 @@ export type OptimisticSend = {
   text: string
   whenBusy: 'steer' | 'followUp'
   phase: 'sending' | 'failed'
+  failure?: string | undefined
   seenKeys: readonly string[]
   submissionId?: number
   seenQueued?: boolean
@@ -1085,7 +1086,9 @@ export function pendingEchoes<T extends OptimisticSend>(
   echoes: readonly T[],
 ): T[] {
   const landed = landedRequestIds(items, echoes)
-  return echoes.filter((echo) => echo.whenBusy === 'steer' && !landed.has(echo.requestId))
+  return echoes.filter(
+    (echo) => echo.whenBusy === 'steer' && echo.phase === 'sending' && !landed.has(echo.requestId),
+  )
 }
 
 export function pendingFollowUps<T extends OptimisticSend>(

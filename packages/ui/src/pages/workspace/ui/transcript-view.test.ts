@@ -143,7 +143,7 @@ test('an optimistic send is not a committed user pill', () => {
     props: {
       live: applyEvent(emptyLive(), event.snapshot([]), 1000),
       agents: [],
-      optimistic: [{ requestId: '1', text: 'すぐ届く', phase: 'sending' }],
+      optimistic: [{ requestId: '1', text: 'すぐ届く' }],
     },
   }).body
   expect(html).toContain('data-role="outgoing"')

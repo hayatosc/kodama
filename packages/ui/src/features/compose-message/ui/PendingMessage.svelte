@@ -6,9 +6,15 @@
 
   let {
     text,
+    problem,
     position,
     children,
-  }: { text: string; position?: number | '割り込み'; children?: Snippet } = $props()
+  }: {
+    text: string
+    problem?: string | undefined
+    position?: number | '割り込み'
+    children?: Snippet
+  } = $props()
   const id = $props.id()
   const body = useClampedText()
 </script>
@@ -29,16 +35,21 @@
     {#if position !== undefined}
       <span class="me-1 shrink-0 font-mono text-xs text-muted-foreground">{position}</span>
     {/if}
-    <span
-      {id}
-      class={cn(
-        'min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap',
-        !body.expanded && (position === undefined ? 'line-clamp-2' : 'line-clamp-1'),
-      )}
-      {@attach body.measure}
-    >
-      {text}
-    </span>
+    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span
+        {id}
+        class={cn(
+          'wrap-anywhere whitespace-pre-wrap',
+          !body.expanded && (position === undefined ? 'line-clamp-2' : 'line-clamp-1'),
+        )}
+        {@attach body.measure}
+      >
+        {text}
+      </span>
+      {#if problem}
+        <p role="alert" class="text-xs wrap-anywhere text-destructive">{problem}</p>
+      {/if}
+    </div>
     {#if body.clipped}
       <ExpandButton
         bind:expanded={body.expanded}
