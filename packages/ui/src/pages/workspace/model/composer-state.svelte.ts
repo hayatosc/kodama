@@ -1,7 +1,7 @@
 import { untrack } from 'svelte'
 import { on } from 'svelte/events'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
-import { messageLabel, type DraftFile } from '#features/compose-message/index.js'
+import { attachmentError, messageLabel, type DraftFile } from '#features/compose-message/index.js'
 import { formatFailureReason, isRefused } from '#shared/api/failure.js'
 import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
@@ -46,11 +46,20 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     drafts.set(agentId, text)
   }
 
-  function addToDraft(agentId: string, request: string): void {
+  const files = new SvelteMap<string, DraftFile[]>()
+  function addToDraft(agentId: string, request: string, added: readonly DraftFile[]): void {
     drafts.set(agentId, draftWithRequest(drafts.of(agentId), request))
+    if (added.length === 0) return
+    const kept = (files.get(agentId) ?? []).filter(
+      (file) =>
+        !added.some(({ filename, size }) => file.filename === filename && file.size === size),
+    )
+    const next = [...kept, ...added]
+    const problem = attachmentError(next)
+    if (problem === undefined) files.set(agentId, next)
+    else toast('ファイルを添付できませんでした', { description: problem, variant: 'destructive' })
   }
 
-  const files = new SvelteMap<string, DraftFile[]>()
   const attachments = $derived(files.get(deps.getCurrentAgentId() ?? '') ?? [])
 
   function setAttachments(next: DraftFile[]): void {

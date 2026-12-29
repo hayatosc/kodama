@@ -6,7 +6,7 @@
   import { untrack } from 'svelte'
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
-  import { Composer } from '#features/compose-message/index.js'
+  import { Composer, type DraftFile } from '#features/compose-message/index.js'
   import { reportRename, reportUndo } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
   import { formatFailureReason, isRefused } from '#shared/api/failure.js'
@@ -841,8 +841,8 @@
 
   let askedDirectly = $state<string>()
 
-  function askDirectly(agentId: string, request: string): void {
-    composerState.addToDraft(agentId, request)
+  function askDirectly(agentId: string, request: string, files: readonly DraftFile[]): void {
+    composerState.addToDraft(agentId, request, files)
     askedDirectly = agentId
     choose(agentId)
   }

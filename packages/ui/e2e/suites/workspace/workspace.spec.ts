@@ -953,16 +953,29 @@ test.describe.serial('Workspace acceptance', () => {
 
   test('carries a request from the workspace into the direct chat', async () => {
     test.setTimeout(300_000)
+    await page.locator('form input[type="file"]').setInputFiles({
+      name: '持ち物.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('水筒と帽子'),
+    })
+    await page
+      .getByRole('textbox', { name: 'メッセージ', exact: true })
+      .fill('持ち物を確認してください。')
+    await page.getByRole('button', { name: '送信', exact: true }).click()
     const reply = page
       .getByRole('listitem')
-      .filter({ hasText: /調査担当です。[\s\S]*スマホからの確認です/ })
+      .filter({ has: page.getByRole('button', { name: '個別の会話で頼む' }) })
+      .filter({ hasText: '持ち物を確認してください。' })
       .last()
     await reply.getByRole('button', { name: '個別の会話で頼む' }).click()
     await expect(page).toHaveURL(/\/agents\//)
     const composer = page.getByRole('textbox').first()
-    await expect(composer).toHaveValue('スマホからの確認です。', { timeout: 60_000 })
+    await expect(composer).toHaveValue('持ち物を確認してください。', { timeout: 60_000 })
     await expect(composer).toBeFocused()
     await page.screenshot({ path: test.info().outputPath('direct-request.png') })
+    const attached = page.getByRole('button', { name: '持ち物.txtを取り消す' })
+    await expect(attached).toBeVisible()
+    await attached.click()
     await composer.fill('')
     await page
       .getByRole('link', { name: new RegExp(workspaceName) })

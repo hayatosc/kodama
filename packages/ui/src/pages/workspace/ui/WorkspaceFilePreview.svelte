@@ -120,7 +120,7 @@
       office.catch(() => undefined)
     }
     try {
-      bytes = await downloadWorkspaceFile({ workspaceId, fileId })
+      bytes = (await downloadWorkspaceFile({ workspaceId, fileId }))?.bytes ?? null
       if (bytes === null) error = 'ファイルを利用できません'
     } catch {
       error = 'ファイルを読み込めませんでした'
@@ -138,7 +138,8 @@
     saving = true
     saveFailed = false
     try {
-      const data = bytes ?? (await downloadWorkspaceFile({ workspaceId, fileId: current.fileId }))
+      const data =
+        bytes ?? (await downloadWorkspaceFile({ workspaceId, fileId: current.fileId }))?.bytes
       if (!data) {
         saveFailed = true
         return

@@ -659,7 +659,8 @@ export const downloadWorkspaceFile = command(
   v.object({ workspaceId: WorkspaceId, fileId: v.pipe(v.string(), v.minLength(1)) }),
   async ({ workspaceId, fileId }) => {
     try {
-      return (await service().downloadWorkspaceFile(workspaceId, fileId)).bytes
+      const { file, bytes } = await service().downloadWorkspaceFile(workspaceId, fileId)
+      return { bytes, mediaType: file.mediaType }
     } catch (failure) {
       if (failure instanceof Error && failure.message.includes('workspace_file_unavailable'))
         return null

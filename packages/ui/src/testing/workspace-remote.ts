@@ -391,7 +391,10 @@ export const workspaceFile = fn(() => ({
   refresh: fn(async () => undefined),
 }))
 export const previewWorkspaceFile = fn(async () => null)
-export const downloadWorkspaceFile = fn(async () => new TextEncoder().encode('file'))
+export const downloadWorkspaceFile = fn(async () => ({
+  bytes: new TextEncoder().encode('file'),
+  mediaType: 'text/plain',
+}))
 export const deleteWorkspaceFile = fn(async () => undefined)
 export const importWorkspaceDmArtifact = fn(async () => ({
   fileId: 'file-2',

@@ -14,10 +14,6 @@ describe('requestBehind', () => {
     expect(requestBehind(messages, followUp)).toBe(asked)
   })
 
-  it('finds nothing when the owner only sent files', () => {
-    expect(requestBehind([{ ...asked, content: '' }, answer], answer)).toBeUndefined()
-  })
-
   it('finds nothing when the request is not loaded or the replies loop', () => {
     expect(requestBehind([answer], answer)).toBeUndefined()
     const looping = { ...answer, replyToMessageId: 'm2' }
@@ -28,6 +24,7 @@ describe('requestBehind', () => {
 describe('draftWithRequest', () => {
   it('keeps what was already being written and adds the request only once', () => {
     expect(draftWithRequest(' ', '頼み')).toBe('頼み')
+    expect(draftWithRequest('書きかけ', '')).toBe('書きかけ')
     expect(draftWithRequest('書きかけ\n', '頼み')).toBe('書きかけ\n\n頼み')
     expect(draftWithRequest('書きかけ\n\n頼み', '頼み')).toBe('書きかけ\n\n頼み')
   })

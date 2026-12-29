@@ -627,7 +627,9 @@
     const [ask] = within(canvasElement).getAllByRole('button', { name: '個別の会話で頼む' })
     if (!ask) throw new Error('No hand-over button')
     await userEvent.click(ask)
-    await expect(ondirect).toHaveBeenCalledWith(researchId, 'この計画の弱点を挙げてください。')
+    await waitFor(() =>
+      expect(ondirect).toHaveBeenCalledWith(researchId, 'この計画の弱点を挙げてください。', []),
+    )
   }}
 >
   <div class="flex h-dvh">
@@ -1219,10 +1221,48 @@
         expect.objectContaining({ content: '', fileIds: ['file-1'] }),
       ),
     )
+    ondirect.mockClear()
+    fileOnlyRoom.applyEvent({
+      type: 'message',
+      workspaceId,
+      message: {
+        messageId: 'file-only',
+        requestId: 'file-only',
+        seq: 90,
+        actor: { kind: 'operator' },
+        content: '',
+        files: [{ fileId: 'file-1', filename: '見積.csv' }],
+        mentions: [],
+        createdAt: 90,
+      },
+    })
+    fileOnlyRoom.applyEvent({
+      type: 'message',
+      workspaceId,
+      message: {
+        messageId: 'file-only-answer',
+        requestId: 'file-only-answer',
+        seq: 91,
+        actor: { kind: 'agent', agentId: researchId, displayName: 'research' },
+        content: '見積を確認しました。',
+        replyToMessageId: 'file-only',
+        mentions: [],
+        createdAt: 91,
+      },
+    })
+    const answer = (await canvas.findByText('見積を確認しました。')).closest('li')
+    if (answer === null) throw new Error('Missing answer')
+    await expect(within(answer).queryByRole('button', { name: '作業を依頼' })).toBeNull()
+    await userEvent.click(within(answer).getByRole('button', { name: '個別の会話で頼む' }))
+    await waitFor(() =>
+      expect(ondirect).toHaveBeenCalledWith(researchId, '', [
+        expect.objectContaining({ filename: '見積.csv', size: 4 }),
+      ]),
+    )
   }}
 >
   <div class="flex h-dvh">
-    <WorkspaceRoom {workspaceId} room={fileOnlyRoom} agents={storyAgents} />
+    <WorkspaceRoom {workspaceId} room={fileOnlyRoom} agents={storyAgents} {ondirect} />
   </div>
 </Story>
 

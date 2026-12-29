@@ -68,7 +68,7 @@
     workspaceFile,
     workspaceWorks,
   } from '../api/workspace.remote.js'
-  import { requestBehind } from '../model/direct-request.js'
+  import { hasRequestText, requestBehind } from '../model/direct-request.js'
   import {
     memberActive,
     recipientProblem,
@@ -76,7 +76,7 @@
     singleMemberReplacementNeeded,
     type PendingSend,
   } from '../model/member-selection.js'
-  import { shareRoomFiles, sharedFileIds } from '../model/room-files.js'
+  import { roomFilesAsDrafts, shareRoomFiles, sharedFileIds } from '../model/room-files.js'
   import { replyAnnouncement } from '../model/transcript.js'
   import { fileRequestSource } from '../model/work-request.js'
   import { awaitsOperator, WORK_STATUS_LABELS } from '../model/work-view.js'
@@ -117,7 +117,7 @@
     mainAgentId?: string
     onback?: () => void
     onupdated?: () => void
-    ondirect?: (agentId: string, request: string) => void
+    ondirect?: (agentId: string, request: string, files: readonly DraftFile[]) => void
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
@@ -266,6 +266,26 @@
       preview(message.content, 48) ||
       (message.files ?? []).map(({ filename }) => filename).join('、')
     )
+  }
+  let handingOver = $state(false)
+  async function handOver(
+    agentId: string,
+    request: NonNullable<ReturnType<typeof requestBehind>>,
+  ): Promise<void> {
+    handingOver = true
+    let files: DraftFile[] = []
+    try {
+      files = await roomFilesAsDrafts(workspaceId, request.files ?? [])
+    } catch (error) {
+      toast('添付ファイルを引き継げませんでした', {
+        description: formatFailureReason(error),
+        variant: 'destructive',
+      })
+      if (!hasRequestText(request)) return
+    } finally {
+      handingOver = false
+    }
+    if (!disposed) ondirect?.(agentId, request.content, files)
   }
   function requestWorkFrom(messageId: string, memberId?: string): void {
     startFiles = messageById(messageId)?.files?.map((file) => file.fileId) ?? []
@@ -1111,7 +1131,8 @@
       class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100 focus-visible:opacity-100"
       aria-label="個別の会話で頼む"
       title="個別の会話で頼む"
-      onclick={() => ondirect(agentId, request.content)}
+      disabled={handingOver}
+      onclick={() => void handOver(agentId, request)}
     >
       <Forward class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
     </Button>
@@ -1120,7 +1141,7 @@
 
 {#snippet workButton(message: (typeof messages)[number], memberId?: string)}
   {const request = $derived(requestBehind(messages, message))}
-  {#if request !== undefined}
+  {#if request !== undefined && hasRequestText(request)}
     <Button
       variant="ghost"
       size="icon-sm"

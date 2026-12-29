@@ -1,5 +1,6 @@
-import { uploadWorkspaceFile } from '../api/workspace.remote.js'
+import { downloadWorkspaceFile, uploadWorkspaceFile } from '../api/workspace.remote.js'
 import type { DraftFile } from '#features/compose-message/index.js'
+import type { WorkspaceMessageView } from '@kodama/agents/protocol'
 
 const requestIds = new WeakMap<File, string>()
 
@@ -29,6 +30,21 @@ export async function shareRoomFiles(
         bytes: new Uint8Array(await file.arrayBuffer()),
       })
       return { artifactId: shared.fileId, filename, size }
+    }),
+  )
+}
+
+/** Copies files shared in the room into drafts for a direct chat, which cannot open them there. */
+export async function roomFilesAsDrafts(
+  workspaceId: string,
+  files: NonNullable<WorkspaceMessageView['files']>,
+): Promise<DraftFile[]> {
+  return Promise.all(
+    files.map(async ({ fileId, filename }) => {
+      const found = await downloadWorkspaceFile({ workspaceId, fileId })
+      if (found === null) throw new Error('workspace_file_unavailable')
+      const file = new File([new Uint8Array(found.bytes)], filename, { type: found.mediaType })
+      return { filename, size: file.size, file }
     }),
   )
 }
