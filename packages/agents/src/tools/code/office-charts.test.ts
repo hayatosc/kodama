@@ -1,3 +1,4 @@
+import { inflateRawSync } from 'node:zlib'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import { sampleDocument, sampleWorkbook } from '../../testing/office.ts'
@@ -9,15 +10,29 @@ import type { ArtifactUpload } from '../../contracts.ts'
 const read = createOfficeReader(env.CODE_LOADER, 'reader')
 const textOf = async (bytes: Uint8Array) => (await read(bytes, Number.MAX_SAFE_INTEGER)).text
 
-async function withCharts(
+const withCharts = (
   add: 'addExcelCharts' | 'addWordCharts',
   bytes: Uint8Array<ArrayBuffer>,
   charts: unknown[],
-  options: { replace?: boolean } = {},
+  options: { replace?: boolean; remove?: string[] } = {},
+) =>
+  runOn(
+    bytes,
+    `import { ${add} } from 'office-charts'
+      export default async (charts, [file]) => ({
+        files: [{ filename: 'out.xlsx', mediaType: 'application/octet-stream', bytes: await ${add}(file.bytes, charts, ${JSON.stringify(options)}) }],
+      })`,
+    charts,
+  )
+
+async function runOn(
+  bytes: Uint8Array<ArrayBuffer>,
+  code: string,
+  input: unknown = [],
 ): Promise<Uint8Array> {
   const made: ArtifactUpload[] = []
   const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), {
-    read: async () => ({ filename: 'in', mediaType: 'application/octet-stream', bytes }),
+    read: async () => ({ filename: 'in.xlsx', mediaType: 'application/octet-stream', bytes }),
     text: async () => undefined,
     check: async () => undefined,
     write: async (file) => {
@@ -35,11 +50,8 @@ async function withCharts(
   })
   await execute(
     {
-      code: `import { ${add} } from 'office-charts'
-        export default async (charts, [file]) => ({
-          files: [{ filename: 'out', mediaType: 'application/octet-stream', bytes: await ${add}(file.bytes, charts, ${JSON.stringify(options)}) }],
-        })`,
-      input: charts,
+      code,
+      input,
       files: ['in'],
     },
     async () => undefined,
@@ -80,6 +92,24 @@ it('adds charts to a sheet that read its cells', async () => {
   })
 })
 
+function partOf(file: Uint8Array, name: string): string {
+  const packed = Buffer.from(file)
+  const central = packed.lastIndexOf(name)
+  const header = packed.readUInt32LE(central - 4)
+  const start = header + 30 + packed.readUInt16LE(header + 26) + packed.readUInt16LE(header + 28)
+  return inflateRawSync(packed.subarray(start)).toString()
+}
+
+it('prints a sheet and its charts on the width of one page', async () => {
+  const chart = { sheet: '売上', labels: 'A2:A3', series: [{ values: 'B2:B3' }] }
+  const xml = partOf(
+    await withCharts('addExcelCharts', workbook(), [chart]),
+    'xl/worksheets/sheet1.xml',
+  )
+  expect(xml).toMatch(/<worksheet[^>]*><sheetPr><pageSetUpPr fitToPage="1"\/><\/sheetPr>/)
+  expect(xml).toMatch(/<\/sheetData><pageSetup [^>]*fitToWidth="1" fitToHeight="0"\/><drawing /)
+})
+
 it('adds to the charts of a workbook, or replaces them when asked', async () => {
   const named = (title: string) => [
     { sheet: '売上', title, labels: 'A2:A3', series: [{ values: 'B2:B3' }] },
@@ -91,6 +121,33 @@ it('adds to the charts of a workbook, or replaces them when asked', async () => 
   expect(
     await textOf(await withCharts('addExcelCharts', first, named('後'), { replace: true })),
   ).toContain('charts: "後";')
+})
+
+const bar = { sheet: '売上', title: '棒', labels: 'A2:A3', series: [{ values: 'B2:B3' }] }
+it('refuses a workbook that lost its charts, and brings them over when asked', async () => {
+  const first = new Uint8Array(await withCharts('addExcelCharts', workbook(), [bar]))
+  const written = (bytes: string) => `import { addExcelCharts } from 'office-charts'
+    export default async (plain, [file]) => {
+      const written = new Uint8Array(plain)
+      return { files: [{ filename: 'out.xlsx', mediaType: 'application/octet-stream', bytes: ${bytes} }] }
+    }`
+  const plain = Array.from(workbook())
+  await expect(runOn(first, written('written'), plain)).rejects.toThrow(
+    'The charts or images of sheet 売上 in in.xlsx are missing from out.xlsx',
+  )
+  const more = `[{ sheet: '売上', title: '追加', labels: 'A2:A3', series: [{ values: 'B2:B3' }] }]`
+  const kept = await runOn(
+    first,
+    written(`await addExcelCharts(written, ${more}, { keep: file.bytes })`),
+    plain,
+  )
+  expect(await textOf(kept)).toContain('[Sheet "売上", charts: "棒", "追加";')
+})
+
+it('removes the charts of a sheet only when told to', async () => {
+  const first = new Uint8Array(await withCharts('addExcelCharts', workbook(), [bar]))
+  const cleared = await withCharts('addExcelCharts', first, [], { remove: ['売上'] })
+  expect(await textOf(cleared)).not.toContain('charts:')
 })
 
 it.each([

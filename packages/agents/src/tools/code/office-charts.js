@@ -93,6 +93,7 @@ function openPackage(bytes) {
   return {
     parts,
     text,
+    relsOf,
     free(prefix, suffix) {
       let number = 1
       while (parts.has(`${prefix}${number}${suffix}`)) number++
@@ -110,7 +111,7 @@ function openPackage(bytes) {
           const target = attribute(tag, 'Target') ?? ''
           return [
             attribute(tag, 'Id'),
-            target.startsWith('/') ? target.slice(1) : name.replace(/[^/]+$/, target),
+            decodeURIComponent(new URL(target, `file:///${name}`).pathname.slice(1)),
           ]
         }),
       )
@@ -278,21 +279,134 @@ function existingDrawing(office, sheetPath) {
   return tag && office.targets(sheetPath).get(attribute(tag, 'r:id'))
 }
 
+/** A chart beside its table is wider than a page, and would be cut in two when printed. */
+function fitToPageWidth(xml) {
+  if (/<(?:sheetPr|pageSetup)\b/.test(xml)) return xml
+  const later =
+    /<(?:headerFooter|rowBreaks|colBreaks|customProperties|cellWatches|ignoredErrors|smartTags|drawing|legacyDrawing|legacyDrawingHF|picture|oleObjects|controls|webPublishItems|tableParts|extLst)\b|<\/worksheet>/
+  return xml
+    .replace(
+      /<worksheet\b[^>]*>/,
+      (start) => `${start}<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>`,
+    )
+    .replace(later, (next) => `<pageSetup paperSize="9" fitToWidth="1" fitToHeight="0"/>${next}`)
+}
+
 function drawingOf(office, sheetPath) {
   const existing = existingDrawing(office, sheetPath)
   if (existing) return existing
   const path = office.free('xl/drawings/drawing', '.xml')
   office.parts.set(path, `${XML}<xdr:wsDr xmlns:xdr="${DRAWING}/spreadsheetDrawing"></xdr:wsDr>`)
   office.declare(`<Override PartName="/${path}" ContentType="${CONTENT}.drawing+xml"/>`)
+  attachDrawing(office, sheetPath, path)
+  return path
+}
+
+function attachDrawing(office, sheetPath, path) {
   const id = office.relate(sheetPath, 'drawing', `/${path}`)
   const tag = `<drawing xmlns:r="${OFFICE}" r:id="${id}"/>`
   const later =
     /<(?:legacyDrawing|legacyDrawingHF|picture|oleObjects|controls|webPublishItems|tableParts|extLst)\b|<\/worksheet>/
   office.parts.set(
     sheetPath,
-    office.text(sheetPath).replace(later, (next) => tag + next),
+    fitToPageWidth(office.text(sheetPath)).replace(later, (next) => tag + next),
   )
-  return path
+}
+
+function sheetsOf(office) {
+  const workbook = office.text('xl/workbook.xml')
+  if (!workbook) throw new Error('addExcelCharts needs the bytes of an .xlsx file')
+  const targets = office.targets('xl/workbook.xml')
+  return new Map(
+    [...workbook.matchAll(/<sheet\b[^>]*>/g)].map(([tag]) => [
+      attribute(tag, 'name'),
+      targets.get(attribute(tag, 'r:id')),
+    ]),
+  )
+}
+
+function copyPart(from, to, path, copied = new Map()) {
+  const done = copied.get(path)
+  if (done) return done
+  const [, prefix, suffix] = /^(.*?)\d*(\.\w+)$/.exec(path) ?? [undefined, path, '']
+  const next = to.free(prefix, suffix)
+  copied.set(path, next)
+  to.parts.set(next, from.parts.get(path))
+  const types = [...from.text('[Content_Types].xml').matchAll(/<(?:Override|Default)\b[^>]*>/g)]
+  const type = (name, value) =>
+    types
+      .map(([tag]) => tag)
+      .filter((tag) => attribute(tag, name)?.toLowerCase() === value.toLowerCase())
+      .map((tag) => attribute(tag, 'ContentType'))[0]
+  const found = type('PartName', `/${path}`) ?? type('Extension', suffix.slice(1))
+  to.declare(`<Override PartName="/${escapeXml(next)}" ContentType="${escapeXml(found)}"/>`)
+  const rels = from.text(from.relsOf(path))
+  if (rels === undefined) return next
+  const targets = from.targets(path)
+  to.parts.set(
+    to.relsOf(next),
+    rels.replace(/<Relationship\b[^>]*>/g, (tag) => {
+      const target = targets.get(attribute(tag, 'Id'))
+      if (attribute(tag, 'TargetMode') === 'External' || !from.parts.has(target)) return tag
+      const path = copyPart(from, to, target, copied)
+      return tag.replace(/(\sTarget=)(?:"[^"]*"|'[^']*')/, (_, name) => `${name}"/${path}"`)
+    }),
+  )
+  return next
+}
+
+/** Sheets whose charts the program removed on purpose. */
+const cleared = new Set()
+
+function keepDrawings(office, sheets, original) {
+  const from = openPackage(new Uint8Array(original))
+  for (const [name, path] of sheetsOf(from)) {
+    const sheetPath = sheets.get(name)
+    const drawing = from.parts.has(path) && existingDrawing(from, path)
+    if (!drawing || !sheetPath || existingDrawing(office, sheetPath)) continue
+    attachDrawing(office, sheetPath, copyPart(from, office, drawing))
+  }
+}
+
+function drawnParts(office, sheetPath) {
+  const drawing = office.parts.has(sheetPath) && existingDrawing(office, sheetPath)
+  if (!drawing) return []
+  return [...office.targets(drawing).values()]
+    .filter((path) => office.parts.has(path))
+    .map((path) => Buffer.from(office.parts.get(path)).toString('base64'))
+}
+
+/** Files that do not open are reported elsewhere. */
+function openWorkbook(file) {
+  if (!/\.xlsx$/i.test(file?.filename) || !(file.bytes instanceof Uint8Array)) return undefined
+  try {
+    const office = openPackage(file.bytes)
+    return { filename: file.filename, office, sheets: sheetsOf(office) }
+  } catch {
+    return undefined
+  }
+}
+
+/** The xlsx package leaves out charts and images without an error when it writes a workbook. */
+export function refuseLostDrawings(inputs, outputs) {
+  const books = (files) => files.map(openWorkbook).filter((book) => book !== undefined)
+  const made = books(outputs)
+  if (made.length === 0) return
+  for (const input of books(inputs)) {
+    const drawn = [...input.sheets]
+      .map(([name, path]) => [name, drawnParts(input.office, path)])
+      .filter(([name, parts]) => parts.length > 0 && !cleared.has(name))
+    for (const output of made) {
+      for (const [name, parts] of drawn) {
+        if (!output.sheets.has(name)) continue
+        const left = new Set(drawnParts(output.office, output.sheets.get(name)))
+        if (parts.some((part) => !left.has(part)))
+          throw new Error(
+            `The charts or images of sheet ${name} in ${input.filename} are missing from ${output.filename}, because the xlsx package drops them. Keep them with addExcelCharts(bytes, charts, { keep: file.bytes }), where file is the input and charts may be []. Only if the user asked to remove them, pass { remove: [${JSON.stringify(name)}] }.`,
+          )
+      }
+    }
+  }
 }
 
 function removeCharts(office, sheetPath) {
@@ -321,27 +435,22 @@ function removeCharts(office, sheetPath) {
 
 /**
  * Adds native charts to the bytes of a workbook. Each chart reads the named cells, so it follows
- * later edits.
+ * later edits. `keep` takes the workbook that the bytes were made from and brings its drawings over.
  */
-export async function addExcelCharts(bytes, charts, { replace = false } = {}) {
+export async function addExcelCharts(bytes, charts, { replace = false, remove = [], keep } = {}) {
   const office = openPackage(new Uint8Array(bytes))
-  const workbook = office.text('xl/workbook.xml')
-  if (!workbook) throw new Error('addExcelCharts needs the bytes of an .xlsx file')
-  const targets = office.targets('xl/workbook.xml')
-  const sheets = new Map(
-    [...workbook.matchAll(/<sheet\b[^>]*>/g)].map(([tag]) => [
-      attribute(tag, 'name'),
-      targets.get(attribute(tag, 'r:id')),
-    ]),
-  )
-  const cleared = new Set()
+  const sheets = sheetsOf(office)
+  if (keep) keepDrawings(office, sheets, keep)
+  const named = charts.map((chart) => chart?.sheet ?? [...sheets.keys()][0])
+  for (const sheet of new Set([...remove, ...(replace ? named : [])])) {
+    cleared.add(sheet)
+    if (office.parts.has(sheets.get(sheet))) removeCharts(office, sheets.get(sheet))
+  }
   for (const chart of charts.map(checked)) {
     const sheet = chart.sheet ?? [...sheets.keys()][0]
     const sheetPath = sheets.get(sheet)
     if (!sheetPath || !office.parts.has(sheetPath))
       throw new Error(`No sheet named ${sheet}: ${[...sheets.keys()].join(', ')}`)
-    if (replace && !cleared.has(sheetPath)) removeCharts(office, sheetPath)
-    cleared.add(sheetPath)
     const cells = sheetReader(office, sheetPath)
     const quoted = `'${sheet.replaceAll("'", "''")}'!`
     const labelRange = cellsOf(chart.labels)
@@ -369,6 +478,7 @@ export async function addExcelCharts(bytes, charts, { replace = false } = {}) {
       'xl',
       chartXml({ ...chart, labels, series, format: formatFor(chart, series) }),
     )
+    office.parts.set(sheetPath, fitToPageWidth(office.text(sheetPath)))
     const drawing = drawingOf(office, sheetPath)
     const id = office.relate(drawing, 'chart', `/${path}`)
     const from = /^([A-Z]{1,3})(\d+)$/.exec(chart.at ?? 'E2')

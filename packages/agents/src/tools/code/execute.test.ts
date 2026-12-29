@@ -563,7 +563,7 @@ describe('binary file execution', () => {
     await expect(
       execute(
         {
-          code: 'export default () => ({files:Array.from({length:2},()=>({filename:"x",mediaType:"text/plain",bytes:new Uint8Array()}))})',
+          code: 'export default () => ({files:["x","y"].map((filename)=>({filename,mediaType:"text/plain",bytes:new Uint8Array()}))})',
           files: [],
         },
         allow,
@@ -985,6 +985,16 @@ it('saves none of the files when one of them would not open', async () => {
       allow,
     ),
   ).rejects.toThrow('file_does_not_open')
+  expect(store.write).not.toHaveBeenCalled()
+})
+
+it('refuses two output files with one name, which would replace each other in a workspace', async () => {
+  const store = fileStore()
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const file = `{ filename: 'a.txt', mediaType: 'text/plain', bytes: new Uint8Array(1) }`
+  await expect(
+    execute({ code: `export default () => ({ files: [${file}, ${file}] })` }, allow),
+  ).rejects.toThrow('Give each output file its own filename')
   expect(store.write).not.toHaveBeenCalled()
 })
 
