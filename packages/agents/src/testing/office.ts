@@ -57,6 +57,34 @@ export const sampleWorkbook = (rows: string, strings = '', styles = '') =>
       '<worksheet><sheetData><row r="1"><c r="A1"><v>9</v></c></row></sheetData></worksheet>',
   })
 
+const points = (values: readonly (string | number)[]) =>
+  values.map((value, index) => `<c:pt idx="${index}"><c:v>${value}</c:v></c:pt>`).join('')
+
+export const sampleChartSlides = () =>
+  zip({
+    'ppt/presentation.xml':
+      '<p:presentation><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>',
+    'ppt/_rels/presentation.xml.rels': relationships({ rId1: ['slide', 'slides/slide1.xml'] }),
+    'ppt/slides/slide1.xml': '<p:sld><a:p><a:r><a:t>見込み</a:t></a:r></a:p></p:sld>',
+    'ppt/slides/_rels/slide1.xml.rels': relationships({
+      rId1: ['chart', '../charts/chart1.xml'],
+      rId2: ['diagramData', '../diagrams/data1.xml'],
+    }),
+    'ppt/charts/chart1.xml': `<c:chartSpace><c:chart><c:title><a:p><a:r><a:t>来場者</a:t></a:r></a:p></c:title><c:plotArea>${[
+      ['大人', [120, 310]],
+      ['子ども', [40, 95]],
+    ]
+      .map(
+        ([name, values]) =>
+          `<c:ser><c:tx><c:strRef><c:f>Sheet1!B1</c:f><c:strCache>${points([String(name)])}</c:strCache></c:strRef></c:tx><c:cat><c:numRef><c:numCache><c:formatCode>m/d</c:formatCode>${points([45000, 45001])}</c:numCache></c:numRef></c:cat><c:val><c:numRef><c:numCache><c:formatCode>General</c:formatCode>${points(Array.isArray(values) ? values : [])}</c:numCache></c:numRef></c:val></c:ser>`,
+      )
+      .join(
+        '',
+      )}<c:catAx><c:title><a:p><a:r><a:t>日付</a:t></a:r></a:p></c:title></c:catAx></c:plotArea></c:chart></c:chartSpace>`,
+    'ppt/diagrams/data1.xml':
+      '<dgm:dataModel><dgm:pt><dgm:t><a:p><a:r><a:t>受付から案内へ</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:dataModel>',
+  })
+
 export const sampleSlides = () =>
   zip({
     'ppt/presentation.xml':

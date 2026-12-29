@@ -101,7 +101,7 @@ function blocksOf(text: string, cut: Cut): (string | string[][])[] {
     if (line.includes('\t')) table.push(line.split('\t'))
     else {
       endTable()
-      plain.push(line)
+      plain.push(line.replace(/^\[Chart\] ?/, ''))
     }
   }
   endTable()

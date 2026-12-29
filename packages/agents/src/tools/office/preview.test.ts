@@ -1,6 +1,11 @@
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
-import { sampleDocument, sampleSlides, sampleWorkbook } from '../../testing/office.ts'
+import {
+  sampleChartSlides,
+  sampleDocument,
+  sampleSlides,
+  sampleWorkbook,
+} from '../../testing/office.ts'
 import { previewOffice } from './preview.ts'
 import { createOfficeReader } from './read.ts'
 
@@ -62,6 +67,18 @@ it('separates slides from their notes', async () => {
       { title: '2', hidden: true, blocks: ['Second'] },
     ],
   })
+})
+
+it('shows the numbers of a chart as a table', async () => {
+  expect((await preview(sampleChartSlides()))?.sections[0]?.blocks).toEqual([
+    '見込み\n来場者',
+    [
+      ['', '大人', '子ども'],
+      ['2023-03-15', '120', '40'],
+      ['2023-03-16', '310', '95'],
+    ],
+    '受付から案内へ',
+  ])
 })
 
 it('has nothing to show for a damaged file or another format', async () => {

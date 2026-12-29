@@ -3,6 +3,8 @@ import { inflateRawSync } from 'node:zlib'
 // The most characters a cell can hold in Excel.
 const MAX_CELL_CHARACTERS = 32_767
 const MAX_COLUMNS = 256
+const MAX_CHART_POINTS = 2_000
+const CHART_FIELDS = { tx: 'name', cat: 'labels', xVal: 'labels', val: 'values', yVal: 'values' }
 const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }
 const DATE_FORMATS = [
   [14, 22],
@@ -165,6 +167,76 @@ function* documentText(files) {
     const notes = [...paragraphs(files.read(part))].filter((note) => note.trim())
     if (notes.length > 0) yield `\n[${title}]\n${notes.join('')}`
   }
+  yield* drawnData(files, 'word/document.xml')
+}
+
+/** Charts and diagrams are kept in parts of their own; the text they are placed in only names them. */
+function* drawnData(files, part) {
+  for (const { type, target } of relations(files, part).values()) {
+    if (type.endsWith('/chart')) yield* chartText(files.read(target))
+    else if (type.endsWith('/diagramData'))
+      for (const line of paragraphs(files.read(target))) if (line.trim()) yield line
+  }
+}
+
+function* chartText(xml) {
+  const { title, series } = chartData(xml)
+  if (series.length === 0) return
+  yield `[Chart] ${title}\n`
+  const labelsOf = ({ labels }) => labels.join('\t')
+  const groups = []
+  for (const one of series) {
+    const group = groups.at(-1)
+    if (group && labelsOf(group[0]) === labelsOf(one)) group.push(one)
+    else groups.push([one])
+  }
+  for (const group of groups) {
+    const rows = Math.max(
+      ...group.map(({ labels, values }) => Math.max(labels.length, values.length)),
+    )
+    yield `\t${group.map(({ name }) => name.join(' ')).join('\t')}\n`
+    for (let row = 0; row < rows; row++)
+      yield `${[group[0].labels[row] ?? row + 1, ...group.map(({ values }) => values[row] ?? '')].join('\t')}\n`
+  }
+}
+
+function chartData(xml) {
+  const series = []
+  const title = []
+  let one
+  let field
+  let point = 0
+  let part
+  let plotted = false
+  let isDate = false
+  let format = ''
+  for (const token of tokens(xml)) {
+    const { name, text } = token
+    if (text !== undefined) {
+      if (part === 't' && !plotted) title.push(text)
+      else if (part === 'formatCode') format += text
+      else if (part === 'v' && field && point < MAX_CHART_POINTS) {
+        const value = ((isDate && dateText(Number(text), false)) || text).replaceAll(/\s+/g, ' ')
+        // The levels of a grouped label share an index, the innermost first.
+        one[field][point] =
+          one[field][point] === undefined ? value : `${value} ${one[field][point]}`
+      }
+    } else if (name === 'plotArea') plotted = true
+    else if (name === 'ser') {
+      if (token.open) series.push((one = { name: [], labels: [], values: [] }))
+      if (token.close) one = undefined
+    } else if (one && name in CHART_FIELDS) {
+      field = token.close ? undefined : CHART_FIELDS[name]
+      isDate = false
+      format = ''
+      point = 0
+    } else if (name === 'pt' && token.open) point = Number(attribute(token.attributes, 'idx'))
+    else if (name === 't' || name === 'v' || name === 'formatCode') {
+      part = token.close ? undefined : name
+      if (name === 'formatCode' && token.close) isDate = isDateFormat(format)
+    }
+  }
+  return { title: title.join('').replaceAll(/\s+/g, ' ').trim(), series }
 }
 
 function* slidesText(files) {
@@ -177,6 +249,7 @@ function* slidesText(files) {
     const hidden = /<(?:[\w.-]+:)?sld\s[^>]*\bshow="0"/.test(xml) ? ', hidden' : ''
     yield `[Slide ${++number}${hidden}]\n`
     for (const line of paragraphs(xml)) if (line.trim()) yield line
+    yield* drawnData(files, slide.target)
     for (const { type, target } of relations(files, slide.target).values()) {
       if (!type.endsWith('/notesSlide')) continue
       const notes = [...paragraphs(files.read(target))].filter((line) => line.trim())
@@ -203,6 +276,15 @@ function sharedStrings(xml) {
   return strings
 }
 
+function isDateFormat(code) {
+  return /[ymdhs]/i.test(
+    code.replaceAll(
+      /"[^"]*"|\\.|\[(?:\$[^\]]*|black|blue|cyan|green|magenta|red|white|yellow)\]|general/gi,
+      '',
+    ),
+  )
+}
+
 function dateStyles(xml) {
   const custom = new Map(
     elements(xml, 'numFmt').map((attributes) => [
@@ -213,12 +295,7 @@ function dateStyles(xml) {
   const isDate = (id) => {
     const code = custom.get(id)
     if (code === undefined) return DATE_FORMATS.some(([from, to]) => id >= from && id <= to)
-    return /[ymdhs]/i.test(
-      code.replaceAll(
-        /"[^"]*"|\\.|\[(?:\$[^\]]*|black|blue|cyan|green|magenta|red|white|yellow)\]|general/gi,
-        '',
-      ),
-    )
+    return isDateFormat(code)
   }
   const formats = /<(?:[\w.-]+:)?cellXfs[\s\S]*?<\/(?:[\w.-]+:)?cellXfs>/.exec(xml)?.[0] ?? ''
   return elements(formats, 'xf').map((attributes) =>
