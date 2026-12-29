@@ -467,6 +467,16 @@ describe('binary file execution', () => {
     expect(store.write).not.toHaveBeenCalled()
   })
 
+  it('refuses the bytes of a file as a result, which would fill the conversation', async () => {
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), fileStore())
+    await expect(
+      execute(
+        { code: 'export default () => ({ result: new Uint8Array([1, 2]) })', files: [] },
+        allow,
+      ),
+    ).rejects.toThrow('not its bytes alone')
+  })
+
   it('accepts four outputs and exactly 10 MiB of aggregate output bytes', async () => {
     const store = fileStore()
     const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)

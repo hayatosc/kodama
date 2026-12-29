@@ -1,0 +1,218 @@
+import { inflateRawSync } from 'node:zlib'
+import { env } from 'cloudflare:workers'
+import { expect, it } from 'vite-plus/test'
+import { zip } from '../../testing/office.ts'
+import { createOfficeReader } from '../office/read.ts'
+import { createCodeExecutor } from './execute.ts'
+
+const read = createOfficeReader(env.CODE_LOADER, 'reader')
+const textOf = async (bytes: Uint8Array) => (await read(bytes, Number.MAX_SAFE_INTEGER)).text
+
+async function run(filename: string, bytes: Uint8Array<ArrayBuffer>, code: string, input: unknown) {
+  const made: Uint8Array[] = []
+  const execute = createCodeExecutor(env.CODE_LOADER, 'office-edit', {
+    read: async () => ({ filename, mediaType: 'application/octet-stream', bytes }),
+    text: async () => undefined,
+    check: async () => undefined,
+    write: async (file) => {
+      made.push(file.bytes)
+      return {
+        artifactId: 'made',
+        filename: file.filename,
+        mediaType: file.mediaType,
+        size: file.bytes.byteLength,
+        createdAt: 1,
+        expiresAt: 2,
+      }
+    },
+    remove: async () => undefined,
+  })
+  const result = await execute(
+    { code, input, files: ['in'] },
+    async () => undefined,
+    undefined,
+    () => undefined,
+  )
+  const [file] = made
+  if (!file) throw new Error('No file was made')
+  return { file, result: JSON.stringify(result) }
+}
+
+const edit = (kind: 'docx' | 'pptx', changes: unknown[]) =>
+  run(
+    `in.${kind}`,
+    kind === 'docx' ? letter() : deck(),
+    `import { editWord, editSlides } from 'office-edit'
+      export default async (changes, [file]) => ({
+        files: [{ filename: 'out.${kind}', mediaType: 'application/octet-stream', bytes: await ${kind === 'docx' ? 'editWord' : 'editSlides'}(file.bytes, changes) }],
+      })`,
+    changes,
+  )
+
+function partOf(file: Uint8Array, name: string): string {
+  const packed = Buffer.from(file)
+  const header = packed.readUInt32LE(packed.lastIndexOf(name) - 4)
+  const start = header + 30 + packed.readUInt16LE(header + 26) + packed.readUInt16LE(header + 28)
+  return inflateRawSync(packed.subarray(start)).toString()
+}
+const bodyOf = (file: Uint8Array) => partOf(file, 'word/document.xml')
+
+const line = (text: string, style = '') =>
+  `<w:p>${style && `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>`}<w:r><w:t>${text}</w:t></w:r></w:p>`
+const wordRow = (cells: string[]) =>
+  `<w:tr>${cells.map((text) => `<w:tc><w:tcPr><w:shd w:fill="EEEEEE"/></w:tcPr>${line(text)}</w:tc>`).join('')}</w:tr>`
+
+const letter = () =>
+  zip({
+    '[Content_Types].xml': '<Types></Types>',
+    'word/document.xml': `<w:document><w:body>${line('ご案内', 'T')}${line('1. 日程', 'H')}<w:p><w:r><w:t>出発は</w:t></w:r><w:r><w:rPr><w:color w:val="C00000"/></w:rPr><w:t>11月13日</w:t></w:r><w:r><w:t>（金）です</w:t></w:r></w:p><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>${wordRow(['項目', '金額'])}${wordRow(['宿泊費', '18,000円'])}</w:tbl>${line('2. 持ち物', 'H')}${line('保険証', 'L')}${line('雨具', 'L')}<w:sectPr/></w:body></w:document>`,
+    'word/header1.xml': `<w:hdr>${line('総務部')}</w:hdr>`,
+    'word/styles.xml':
+      '<w:styles><w:style w:styleId="T"><w:name w:val="Title"/></w:style><w:style w:styleId="H"><w:name w:val="heading 1"/></w:style><w:style w:styleId="B"><w:name w:val="Base"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style><w:style w:styleId="L"><w:name w:val="List"/><w:basedOn w:val="B"/></w:style></w:styles>',
+  })
+
+const shape = (type: string, lines: string[]) =>
+  `<p:sp><p:nvSpPr><p:nvPr><p:ph type="${type}"/></p:nvPr></p:nvSpPr><p:txBody><a:bodyPr/>${lines
+    .map((text) => `<a:p><a:r><a:rPr b="1"/><a:t>${text}</a:t></a:r></a:p>`)
+    .join('')}</p:txBody></p:sp>`
+const slide = (shapes: string) =>
+  `<p:sld><p:cSld><p:spTree><p:nvGrpSpPr/><p:grpSpPr/>${shapes}</p:spTree></p:cSld></p:sld>`
+const cells = (texts: string[]) =>
+  `<a:tr h="100">${texts.map((text) => `<a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>${text}</a:t></a:r></a:p></a:txBody></a:tc>`).join('')}</a:tr>`
+
+const deck = () =>
+  zip({
+    '[Content_Types].xml': '<Types></Types>',
+    'ppt/presentation.xml':
+      '<p:presentation><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst></p:presentation>',
+    'ppt/_rels/presentation.xml.rels':
+      '<Relationships><Relationship Id="rId1" Type="http://x/slide" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="http://x/slide" Target="slides/slide2.xml"/></Relationships>',
+    'ppt/slides/slide1.xml': slide(
+      shape('title', ['日程']) + shape('body', ['13日 出発', '14日 帰着']),
+    ),
+    'ppt/slides/_rels/slide1.xml.rels':
+      '<Relationships><Relationship Id="rId1" Type="http://x/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://x/notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>',
+    'ppt/notesSlides/notesSlide1.xml':
+      '<p:notes><a:p><a:r><a:t>13日と伝える</a:t></a:r></a:p></p:notes>',
+    'ppt/slides/slide2.xml': slide(
+      `${shape('title', ['費用'])}<p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="500" cy="200"/></p:xfrm><a:graphic><a:graphicData><a:tbl>${cells(['項目', '金額'])}${cells(['宿泊費', '18,000円'])}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`,
+    ),
+    'ppt/slides/_rels/slide2.xml.rels': '<Relationships></Relationships>',
+  })
+
+it('replaces only the part of a text that differs, across its formats', async () => {
+  const { file, result } = await edit('docx', [
+    { replace: '出発は11月13日（金）', with: '出発は11月20日（金）' },
+  ])
+  expect(bodyOf(file)).toContain(
+    '<w:rPr><w:color w:val="C00000"/></w:rPr><w:t xml:space="preserve">11月20日</w:t>',
+  )
+  expect(bodyOf(file)).toContain('<w:t>（金）です</w:t>')
+  expect(result).toContain('出発は11月20日（金）です')
+})
+
+it('adds a chapter at the end with the looks the document has, and tells where', async () => {
+  const { file, result } = await edit('docx', [
+    { add: [{ heading: '3. 連絡先' }, { text: '内線210' }, { bullet: '受付' }] },
+  ])
+  const added = bodyOf(file).slice(bodyOf(file).indexOf('雨具'))
+  expect(added).toMatch(/"H"\/>.*3\. 連絡先.*内線210.*"L"\/>.*受付.*<w:sectPr\/>/)
+  expect(added.slice(added.indexOf('連絡先'), added.indexOf('内線210'))).not.toContain('pStyle')
+  expect(result).toMatch(/雨具.*3\. 連絡先.*the end/)
+})
+
+it('adds rows and tables that look like those of the document', async () => {
+  const { file } = await edit('docx', [
+    { addRows: [['会費', '5,000円']], afterRow: '宿泊費' },
+    { add: [{ table: [['係', '内線', '階']] }] },
+    { deleteRow: '項目' },
+  ])
+  expect(await textOf(file)).toContain('宿泊費\t18,000円\n会費\t5,000円\n2. 持ち物')
+  expect(bodyOf(file).match(/EEEEEE/g)).toHaveLength(7)
+  expect(bodyOf(file)).toContain('<w:gridCol w:w="2666"/>')
+})
+
+it('changes headers and formats, and deletes paragraphs', async () => {
+  const { file } = await edit('docx', [
+    { replace: '総務部', with: '人事部' },
+    { format: '雨具', bold: true, color: '#1f4e79', size: 12 },
+    { delete: '保険証' },
+  ])
+  expect(partOf(file, 'word/header1.xml')).toContain('人事部')
+  expect(bodyOf(file)).toContain(
+    '<w:rPr><w:b/><w:color w:val="1F4E79"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>',
+  )
+  expect(bodyOf(file)).not.toContain('保険証')
+})
+
+it('changes the text, notes and tables of slides', async () => {
+  const { file } = await edit('pptx', [
+    { replace: '13日', with: '20日', slide: 1 },
+    { addRows: [['会費', '5,000円']], afterRow: '宿泊費' },
+  ])
+  expect(await textOf(file)).toMatch(/20日 出発\n14日 帰着[^]*20日と伝える[^]*会費\t5,000円/)
+  expect(partOf(file, 'ppt/slides/slide2.xml')).toContain('cx="500" cy="300"')
+})
+
+it('adds, moves and deletes slides', async () => {
+  const { file, result } = await edit('pptx', [
+    { addSlide: { title: '持ち物', body: ['雨具', '靴'] }, like: 2 },
+    { moveSlide: 3, to: 1 },
+    { deleteSlide: 2 },
+  ])
+  expect(await textOf(file)).toMatch(/持ち物\n雨具\n靴[^]*費用/)
+  expect(await textOf(file)).not.toMatch(/日程|伝える/)
+  expect(partOf(file, 'ppt/slides/slide3.xml').match(/<a:rPr b="1"\/>/g)).toHaveLength(3)
+  expect(result.replaceAll('\\', '')).toContain('["持ち物","費用"]')
+})
+
+it.each([
+  ['docx', { replace: 'ない', with: 'x' }, 'Nothing has the text "ない"'],
+  ['docx', { addRows: [['会費']], afterRow: '宿泊費' }, 'needs 2 texts'],
+  ['docx', { add: [{ heading: '3. 連絡先' }], after: '保険証' }, 'would split a list'],
+  ['docx', { replace: '保険証', add: 'x' }, 'Each change needs one of'],
+  ['docx', { delete: '保険証', color: 'FF0000' }, 'delete takes nothing else, not color'],
+  ['pptx', { deleteSlide: 9 }, 'a slide number from 1 to 2'],
+] as const)('refuses a change to a %s that would be wrong: %o', async (kind, change, reason) => {
+  await expect(Promise.resolve(edit(kind, [change]))).rejects.toThrow(reason)
+})
+
+it('does not report the changes of a run that failed', async () => {
+  await expect(
+    Promise.resolve(edit('docx', [{ delete: '保険証' }, { delete: 'ない' }])),
+  ).rejects.toThrow('ない')
+  const { result } = await edit('docx', [{ delete: '雨具' }])
+  expect(result.replaceAll('\\', '')).not.toContain('["保険証"]')
+})
+
+it('tells the changes next to a result of the code itself', async () => {
+  const { result } = await run(
+    'in.docx',
+    letter(),
+    `import { editWord } from 'office-edit'
+      export default async (_, [file]) => ({
+        result: { done: true },
+        files: [{ filename: 'out.docx', mediaType: 'application/octet-stream', bytes: await editWord(file.bytes, [{ delete: '雨具' }]) }],
+      })`,
+    null,
+  )
+  expect(result.replaceAll('\\', '')).toMatch(/"done":true,"changes":.*雨具/)
+})
+
+it('refuses a document made again without its design unless that was asked', async () => {
+  const again = (more: string) =>
+    run(
+      'in.docx',
+      letter(),
+      `import { editWord } from 'office-edit'
+        import { openPackage, writeZip } from 'office-package'
+        export default async (_, [file]) => {
+          const office = openPackage(file.bytes)
+          office.parts.delete('word/header1.xml')
+          return { files: [{ filename: 'out.docx', mediaType: 'application/octet-stream', bytes: await writeZip(office.parts)${more} }] }
+        }`,
+      null,
+    )
+  await expect(Promise.resolve(again(''))).rejects.toThrow('lost these parts of in.docx: headers')
+  expect((await again(', redesigned: true')).file.byteLength).toBeGreaterThan(0)
+})
