@@ -590,6 +590,7 @@ test.describe.serial('Workspace acceptance', () => {
         .click()
       await expect(page.getByRole('heading', { name: secondWorkspaceName, level: 1 })).toBeVisible()
       await expect(page.getByText(/fake-stream\[WSROOM1\]/)).toHaveCount(0)
+      await expect(page).toHaveTitle(new RegExp(`${secondWorkspaceName} · Kodama$`))
       await page
         .getByRole('link', { name: new RegExp(workspaceName) })
         .first()

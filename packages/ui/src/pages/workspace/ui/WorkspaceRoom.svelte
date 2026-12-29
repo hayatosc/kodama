@@ -102,6 +102,7 @@
 
   let {
     workspaceId,
+    name,
     room,
     agents,
     mainAgentId,
@@ -112,6 +113,8 @@
   }: {
     disconnected?: boolean
     workspaceId: string
+    /** Known from the list before the room itself has loaded. */
+    name?: string | undefined
     room: ReturnType<typeof createWorkspaceRoomState>
     agents: readonly AgentSummary[]
     mainAgentId?: string
@@ -1183,7 +1186,7 @@
     {/if}
     <div class="flex min-w-0 flex-1 items-baseline gap-2">
       <h1 class="min-w-0 truncate text-lg/6 font-semibold tracking-tight">
-        {workspace?.name ?? 'ワークスペース'}
+        {workspace?.name ?? name ?? 'ワークスペース'}
       </h1>
       {#if workspace?.status === 'archived'}
         <span class="shrink-0 text-xs text-muted-foreground">アーカイブ済み</span>

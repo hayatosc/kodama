@@ -121,6 +121,7 @@
   const MAX_MEMORY_PAGES = 40
   const MAX_HISTORY_PAGES = 40
   const TRANSITION_REFRESH_MS = 2_000
+  const FAILED_READ_RETRY_MS = 5_000
   const SAVE_DELAY_MS = 600
   const STARTERS = [
     'できることを教えて',
@@ -209,6 +210,9 @@
       members: workspace.members,
       pinned: pinnedWorkspaces[workspace.workspaceId] === true,
     })),
+  )
+  const routeWorkspaceName = $derived(
+    sidebarWorkspaces.find((workspace) => workspace.workspaceId === routeWorkspaceId)?.name,
   )
   const routeWorkspaceFound = $derived(
     routeWorkspaceId !== undefined &&
@@ -568,6 +572,29 @@
     () => REGISTRY_REFRESH_MS,
   )
 
+  const readsFailed = $derived(
+    Boolean(
+      details?.error ||
+      tools.error ||
+      reports?.error ||
+      approvals?.error ||
+      operations?.error ||
+      memory?.error,
+    ),
+  )
+  function retryFailedReads(): void {
+    if (currentAgentId && details?.error) void detailReads.refresh(currentAgentId)
+    if (tools.error) void catalogReads.refresh()
+    for (const read of [reports, approvals, operations, memory])
+      if (read?.error && !read.loading) void readAgain(read)
+  }
+  useInterval(
+    () => {
+      if (!document.hidden) retryFailedReads()
+    },
+    () => (readsFailed ? FAILED_READ_RETRY_MS : null),
+  )
+
   const changing = $derived(
     summaries.filter((agent) => agent.status === 'provisioning' || agent.status === 'pausing'),
   )
@@ -853,7 +880,9 @@
   const title = $derived(
     [
       attentionCount > 0 && `(${attentionCount})`,
-      current && current.displayName !== 'Kodama' && `${current.displayName} ·`,
+      routeWorkspaceId === undefined
+        ? current && current.displayName !== 'Kodama' && `${current.displayName} ·`
+        : routeWorkspaceName && `${routeWorkspaceName} ·`,
       'Kodama',
     ]
       .filter(Boolean)
@@ -1173,6 +1202,7 @@
         {#key routeWorkspaceId}
           <WorkspaceRoom
             workspaceId={routeWorkspaceId}
+            name={routeWorkspaceName}
             {room}
             agents={summaries}
             {mainAgentId}
@@ -1282,16 +1312,7 @@
         settingsError={Boolean(details?.error || tools.error)}
         approvalsError={approvals?.error}
         reportsError={reports?.error}
-        onreloadreports={() => {
-          if (reports) void readAgain(reports)
-        }}
-        onreloadsettings={() => {
-          if (currentAgentId && details?.error) void detailReads.refresh(currentAgentId)
-          if (tools.error) void catalogReads.refresh()
-        }}
-        onreloadapprovals={() => {
-          if (approvals) void readAgain(approvals)
-        }}
+        onreload={retryFailedReads}
       />
     {/if}
   </Workspace>

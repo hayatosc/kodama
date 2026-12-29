@@ -691,6 +691,16 @@
 </Story>
 
 <Story
+  name="Named before it loads"
+  asChild
+  play={async ({ canvas }) => {
+    await expect(canvas.getByRole('heading', { level: 1, name: '別室' })).toBeVisible()
+  }}
+>
+  <WorkspaceRoom {workspaceId} name="別室" room={createWorkspaceRoomState()} agents={storyAgents} />
+</Story>
+
+<Story
   name="Archived"
   asChild
   play={async ({ canvas }) => {

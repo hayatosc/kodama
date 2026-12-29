@@ -97,6 +97,21 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
     }
   })
 
+  test('Settings that failed to load come back without a click', async () => {
+    test.setTimeout(120_000)
+    const failed = page.getByText('設定を読み込めませんでした', { exact: true })
+    await page.route(/\/catalog(\?|$)/, (route) => route.abort())
+    try {
+      await page.getByRole('button', { name: '設定', exact: true }).click()
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(failed).toBeVisible({ timeout: 30_000 })
+    } finally {
+      await page.unrouteAll({ behavior: 'wait' })
+    }
+    await expect(failed).toHaveCount(0, { timeout: 15_000 })
+  })
+
   test('Coming back online reconnects without waiting out the backoff', async () => {
     test.setTimeout(120_000)
     const cutCallout = page
