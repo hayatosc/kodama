@@ -1081,7 +1081,7 @@ export interface AgentCatalog {
   tools: {
     name: string
     description: string
-    policy: 'allow' | 'ask'
+    policy: 'allow' | 'ask' | 'auto'
     standardPolicy?: 'allow' | 'ask' | 'auto'
   }[]
   models: { provider: string; modelId: string; name: string }[]

@@ -3,11 +3,9 @@ import { FLEET_MUTATION_TOOL_NAMES, isFleetMutationTool } from '../../tools/flee
 
 export type ToolPermissions = Pick<AgentSettings, 'tools' | 'toolPolicy' | 'mcp' | 'memoryPolicy'>
 
-export function defaultToolPolicy(name: string): 'ask' | 'allow' {
-  return name === 'create_agent' ||
-    name === 'delete_artifact' ||
-    name === 'read_agent_transcript' ||
-    isFleetMutationTool(name)
+export function defaultToolPolicy(name: string): 'ask' | 'auto' | 'allow' {
+  if (name === 'read_agent_transcript') return 'auto'
+  return name === 'create_agent' || name === 'delete_artifact' || isFleetMutationTool(name)
     ? 'ask'
     : 'allow'
 }
@@ -37,15 +35,20 @@ export const highRiskTools = new Set([
   ...FLEET_MUTATION_TOOL_NAMES,
 ])
 
-const REVERSIBLE_FLEET_TOOLS = new Set(['update_agent_config', 'manage_agent_schedule'])
+/** Tools that run without an approval only when the operator asked for exactly that. */
+const REQUESTABLE_TOOLS = new Set([
+  'update_agent_config',
+  'manage_agent_schedule',
+  'read_agent_transcript',
+])
 
 function effectivePriority(settings: AgentSettings, name: string) {
   const policy = settings.toolPolicy?.[name] ?? defaultToolPolicy(name)
   return policy === 'auto'
-    ? highRiskTools.has(name) && !REVERSIBLE_FLEET_TOOLS.has(name)
-      ? priority.ask
-      : REVERSIBLE_FLEET_TOOLS.has(name)
-        ? priority.auto
+    ? REQUESTABLE_TOOLS.has(name)
+      ? priority.auto
+      : highRiskTools.has(name)
+        ? priority.ask
         : priority.allow
     : priority[policy]
 }

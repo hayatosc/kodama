@@ -66,7 +66,7 @@ import {
 import { createAgentOptions } from './config.ts'
 import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
 import { isFleetMutationTool } from '../tools/fleet.ts'
-import { checkFleetMutation, executeFleetTool } from './fleet.service.ts'
+import { checkFleetMutation, executeFleetTool, requestableByName } from './fleet.service.ts'
 import type { LocalDb } from './local-db/local.ts'
 import type { UsageAttribution } from './local-db/usage.repository.ts'
 import { createWorkingMemoryExtension } from './memory-extension.ts'
@@ -179,7 +179,12 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
         typeof args.target === 'string'
       ) {
         const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), args.target)
+        const requestable =
+          toolName === 'read_agent_transcript'
+            ? await requestableByName(deps.env, target.displayName)
+            : undefined
         return {
+          ...(requestable && { requestable }),
           binding: target.agentId,
           detail:
             toolName === 'inspect_agent'

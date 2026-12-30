@@ -35,7 +35,7 @@ describe('fleet tools', () => {
       expect(classifyToolRisk(tool, {})).toBe('high')
     }
     expect(defaultToolPolicy('inspect_agent')).toBe('allow')
-    expect(defaultToolPolicy('read_agent_transcript')).toBe('ask')
+    expect(defaultToolPolicy('read_agent_transcript')).toBe('auto')
   })
 
   it('inspects another agent and reads its recent transcript as untrusted data', async () => {
@@ -267,6 +267,69 @@ describe('fleet tools', () => {
       ).toEqual([])
       expect((await exports.default.scheduledTasks(target)).tasks[0]?.state).toBe(state)
     }
+  })
+
+  it.each([
+    ['at once when the operator names the agent', (name: string) => `${name}の予約を足して`],
+    ['after asking when no agent is named', () => '予約を足して'],
+    [
+      'after asking when the message is as long as a pasted document',
+      (name: string) => `${name}の予約を足して${'。資料'.repeat(200)}`,
+    ],
+  ])('adds and cancels a reservation of another agent %s', async (when, content) => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const { displayName } = await exports.default.getAgent(target)
+    const applied = when.startsWith('at once')
+    const asked = applied ? [] : ['manage_agent_schedule']
+    const request = (args: Record<string, unknown>) =>
+      requestChange(
+        agentId,
+        'manage_agent_schedule',
+        { target, reason: 'Requested', ...args },
+        content(displayName),
+      )
+    expect(
+      await request({
+        operation: 'create',
+        schedule: { kind: 'interval', every_seconds: 3600 },
+        instruction: '新着をまとめる',
+      }),
+    ).toEqual(asked)
+    const { tasks } = await exports.default.scheduledTasks(target)
+    expect(tasks).toHaveLength(applied ? 1 : 0)
+    const [task] = tasks
+    if (!task) return
+    expect(await request({ operation: 'cancel', taskId: task.taskId })).toEqual([])
+    expect((await exports.default.scheduledTasks(target)).tasks[0]?.state).not.toBe('active')
+  })
+
+  it('asks to cancel a reservation that the named agent does not have', async () => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const { displayName } = await exports.default.getAgent(target)
+    expect(
+      await requestChange(
+        agentId,
+        'manage_agent_schedule',
+        { target, operation: 'cancel', taskId: 'missing', reason: 'Requested' },
+        `${displayName}の予約をやめて`,
+      ),
+    ).toEqual(['manage_agent_schedule'])
+  })
+
+  it('reads the conversation of an agent that the operator names without asking', async () => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const { displayName } = await exports.default.getAgent(target)
+    expect(
+      await requestChange(
+        agentId,
+        'read_agent_transcript',
+        { target },
+        `${displayName}は最近どんな話をしてる？`,
+      ),
+    ).toEqual([])
   })
 
   const quoted = '出典を必ず付ける。'

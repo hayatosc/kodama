@@ -256,7 +256,9 @@ function buildUpdatedSettings(
   return { next, changedFields }
 }
 
-export type UndoableChange =
+/** What the operator must have written for the action to run without another approval. */
+export type RequestableAction =
+  | { named: string }
   | { stated: readonly string[] }
   | { addedTo: string; lines: readonly string[] }
 
@@ -264,7 +266,7 @@ function undoableUpdate(
   input: UpdateAgentConfigInput,
   name: string,
   prompt: string,
-): UndoableChange | undefined {
+): RequestableAction | undefined {
   const { displayName, systemPrompt } = input
   const others = [input.description, input.labels, input.tools, input.toolPolicy, input.choices]
   if (others.some((value) => value !== undefined)) return undefined
@@ -280,13 +282,22 @@ function undoableUpdate(
   return lines.length > 0 ? { addedTo: name, lines } : undefined
 }
 
-function onlyPausesOrResumes(input: v.InferOutput<typeof ManageScheduleToolSchema>): boolean {
-  return (
-    (input.operation === 'pause' || input.operation === 'resume') &&
-    input.schedule === undefined &&
-    input.instruction === undefined &&
-    input.sessionMode === undefined
-  )
+export async function requestableByName(
+  env: Pick<FleetEnv, 'MANAGEMENT_DB'>,
+  name: string,
+): Promise<RequestableAction | undefined> {
+  const namesakes = await agentsNamed(managementDb(env.MANAGEMENT_DB), name)
+  return namesakes.length === 1 ? { named: name } : undefined
+}
+
+async function requestableSchedule(
+  env: FleetEnv,
+  { operation, schedule, instruction, sessionMode }: v.InferOutput<typeof ManageScheduleToolSchema>,
+  name: string,
+): Promise<RequestableAction | undefined> {
+  if (operation !== 'pause' && operation !== 'resume') return requestableByName(env, name)
+  const alone = [schedule, instruction, sessionMode].every((value) => value === undefined)
+  return alone ? { stated: [] } : undefined
 }
 
 async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown, taskId: string) {
@@ -347,7 +358,7 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     expectedVersion: current.version,
     reason: input.reason,
     choices: input.choices,
-    undoable:
+    requestable:
       (await agentsNamed(managementDb(env.MANAGEMENT_DB), row.displayName)).length === 1
         ? undoableUpdate(input, row.displayName, current.settings.systemPrompt)
         : undefined,
@@ -516,7 +527,7 @@ export async function checkFleetMutation(
   binding: string
   committed: boolean
   elevation?: boolean
-  undoable?: UndoableChange
+  requestable?: RequestableAction
   targetId?: string
 }> {
   if (toolName === 'update_agent_config') {
@@ -531,7 +542,7 @@ export async function checkFleetMutation(
       targetId: plan.row.agentId,
       committed: false,
       elevation: true,
-      ...(plan.undoable && { undoable: plan.undoable }),
+      ...(plan.requestable && { requestable: plan.requestable }),
     }
   }
   if (toolName === 'write_agent_skill') {
@@ -550,21 +561,26 @@ export async function checkFleetMutation(
   if (toolName === 'manage_agent_schedule') {
     const plan = await planManageSchedule(env, callerId, args, taskId)
     const managedId = plan.input.taskId
+    let found = managedId === undefined
     if (managedId !== undefined) {
       const { tasks } = await env.AGENTS.getByName(plan.row.objectName).scheduledTasks({
         state: 'open',
       })
       const task = tasks.find((item) => item.taskId === managedId)
+      found = task !== undefined
       plan.detail += task
         ? `（対象の予約「${shortTitle(task.instruction)}」）`
         : '（対象の予約が見つかりません）'
     }
+    const requestable = found
+      ? await requestableSchedule(env, plan.input, plan.row.displayName)
+      : undefined
     return {
       detail: plan.detail,
       binding: plan.binding,
       committed: false,
       elevation: true,
-      ...(onlyPausesOrResumes(plan.input) && { undoable: { stated: [] } }),
+      ...(requestable && { requestable }),
     }
   }
   if (toolName === 'delete_agent') {

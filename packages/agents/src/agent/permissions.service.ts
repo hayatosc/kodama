@@ -38,8 +38,8 @@ import { cancellationReplay } from './local-db/scheduled-tasks.repository.ts'
 import { scheduledCreationReplay } from './scheduling/scheduling.service.ts'
 import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
-import type { UndoableChange } from './fleet.service.ts'
-import { quotedAdditions } from './quoted-request.ts'
+import type { RequestableAction } from './fleet.service.ts'
+import { quotedAdditions, REQUEST_CHARACTERS } from './quoted-request.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../lib/workspace-discovery-tools.ts'
 import { HANDOFF_TOOLS } from '../lib/handoff-tools.ts'
@@ -75,7 +75,7 @@ export interface PermissionDeps {
         binding: string
         committed?: boolean
         elevation?: boolean
-        undoable?: UndoableChange
+        requestable?: RequestableAction
         targetId?: string
       }
     | undefined
@@ -180,7 +180,12 @@ export function classifyToolRisk(
   return 'high'
 }
 
-function operatorWrote(change: UndoableChange, asked: readonly string[]): boolean {
+function operatorWrote(change: RequestableAction, asked: readonly string[]): boolean {
+  if ('named' in change)
+    return (
+      asked.length === 1 &&
+      asked.every((text) => text.length <= REQUEST_CHARACTERS && text.includes(change.named))
+    )
   if ('stated' in change)
     return change.stated.every((value) => asked.some((text) => text.includes(value)))
   const [message, ...others] = asked
@@ -206,7 +211,7 @@ const execution = new AsyncLocalStorage<{
   name: string
   approved: boolean
   automaticMcpWrite: boolean
-  undoable: boolean
+  requestable: boolean
   signal?: AbortSignal
   overrides?: CreateAgentOverrides
 }>()
@@ -233,7 +238,7 @@ export function assertExecutionPermission(
   const policy = settings?.toolPolicy?.[name] ?? defaultToolPolicy(name)
   if (
     needsApproval(settings, name, call?.name === name && call.automaticMcpWrite) &&
-    !(call?.name === name && (call.approved || (call.undoable && policy !== 'ask')))
+    !(call?.name === name && (call.approved || (call.requestable && policy !== 'ask')))
   )
     throw new Error('approval_required')
 }
@@ -319,14 +324,14 @@ export function wrapToolWithPermissions(
       await deps.beforeTool?.(tool.name, args)
       signal?.throwIfAborted()
       let automaticMcpWrite = false
-      let undoable = false
+      let requestable = false
       const run = (approved: boolean, overrides?: CreateAgentOverrides, consume?: () => void) =>
         execution.run(
           {
             name: tool.name,
             approved,
             automaticMcpWrite,
-            undoable,
+            requestable,
             signal,
             trace: { taskId: api.taskId, submissionIds: provenance?.submissionIds ?? [] },
             ...(overrides && { overrides }),
@@ -465,14 +470,14 @@ export function wrapToolWithPermissions(
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
       const asked = provenance?.entries.map((entry) => operatorInput(entry)?.content ?? '') ?? []
       if (
-        check?.undoable &&
+        check?.requestable &&
         owner &&
         !peerFleet &&
         policy !== 'ask' &&
-        operatorWrote(check.undoable, asked)
+        operatorWrote(check.requestable, asked)
       ) {
         approvedBindings.set(api, check.binding)
-        undoable = true
+        requestable = true
         return run(false)
       }
       const continuation = resumed?.state === 'consumed' ? resumed.approvalId : undefined

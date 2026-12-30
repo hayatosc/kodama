@@ -1,5 +1,5 @@
 // A pasted document may hold the same form; the operator's own request is short.
-const REQUEST_CHARACTERS = 500
+export const REQUEST_CHARACTERS = 500
 
 const DESTINATION =
   /^(?<name>[^、。\n]+?)(?:さん)?(?:エージェント)?(?:への?指示|の指示)?(?:に|へ)[はも]?、?\s*$/u
