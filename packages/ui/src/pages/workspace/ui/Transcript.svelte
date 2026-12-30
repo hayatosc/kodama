@@ -526,7 +526,7 @@
     size="sm"
     variant="secondary"
     class="self-start"
-    aria-label={kind === '変更' ? `${name}の変更を元に戻す` : `${kind}「${name}」を元に戻す`}
+    aria-label={`「${name}」の${kind}を元に戻す`}
     disabled={undoing}
     onclick={() => void undo(action)}
   >

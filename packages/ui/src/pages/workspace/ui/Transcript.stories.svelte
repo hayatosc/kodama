@@ -568,7 +568,7 @@
     restore.mockClear()
     await expect(canvas.queryByRole('link', { name: /買い物リスト/ })).toBeNull()
     await userEvent.click(
-      canvas.getByRole('button', { name: 'ファイル「買い物リスト.txt」を元に戻す' }),
+      canvas.getByRole('button', { name: '「買い物リスト.txt」のファイルを元に戻す' }),
     )
     await expect(restore).toHaveBeenCalledExactlyOnceWith({
       artifactId: noteFile,
@@ -597,7 +597,7 @@
   play={async ({ canvas }) => {
     reserve.mockClear()
     await userEvent.click(
-      canvas.getByRole('button', { name: '予約「朝のニュースをまとめて送る」を元に戻す' }),
+      canvas.getByRole('button', { name: '「朝のニュースをまとめて送る」の予約を元に戻す' }),
     )
     await expect(reserve).toHaveBeenCalledExactlyOnceWith({
       taskId: 'task-morning',
@@ -613,7 +613,7 @@
   play={async ({ canvas }) => {
     undo.mockClear()
     await expect(canvas.getByText(/追加：結論を最初の1行に書く/)).toBeInTheDocument()
-    await userEvent.click(canvas.getByRole('button', { name: 'writerの変更を元に戻す' }))
+    await userEvent.click(canvas.getByRole('button', { name: '「writer」の変更を元に戻す' }))
     await expect(undo).toHaveBeenCalledExactlyOnceWith({
       agentId: ids.writer,
       version: 3,
