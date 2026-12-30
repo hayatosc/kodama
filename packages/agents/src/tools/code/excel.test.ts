@@ -1,6 +1,6 @@
 import { inflateRawSync } from 'node:zlib'
 import { env } from 'cloudflare:workers'
-import { expect, it } from 'vite-plus/test'
+import { describe, expect, it } from 'vite-plus/test'
 import { sampleCommentedWorkbook, sampleWorkbook } from '../../testing/office.ts'
 import { createOfficeReader } from '../office/read.ts'
 import { createCodeExecutor } from './execute.ts'
@@ -332,17 +332,116 @@ it('tells what a change replaced, between the rows around it', async () => {
   )
 })
 
-it('refuses a change that breaks a rota in which nobody works two days in a row', async () => {
+describe('a rota', () => {
+  const names = ['佐藤', '田中', '鈴木']
+  const january = Array.from({ length: 31 }, (_, i) => `2027-01-${String(i + 1).padStart(2, '0')}`)
+  const isOff = (date: string) =>
+    new Date(date).getUTCDay() % 6 === 0 || ['2027-01-01', '2027-01-11'].includes(date)
+  const working = january.filter((date) => !isOff(date))
+  const sheet = {
+    sheet: '勤務',
+    rows: [
+      ['日付', '曜日', '勤務者', '備考'],
+      ...january.map((date) => [
+        date,
+        '日月火水木金土'[new Date(date).getUTCDay()],
+        isOff(date) ? '休み' : names[working.indexOf(date) % 3],
+        isOff(date) ? '休み' : '',
+      ]),
+    ],
+  }
+  const filled = async (rota: object) => {
+    const file = await change([sheet, { sheet: '勤務', rota }])
+    const rows = (await textOf(file)).split('\n').map((line) => line.split('\t'))
+    return new Map(
+      rows.flatMap(([, date = '', , person = '']) =>
+        date.startsWith('2027') ? [[date, person]] : [],
+      ),
+    )
+  }
+  const check = (rota: Map<string, string>, absent: Record<string, string[]>) => {
+    for (const [i, date] of january.entries()) {
+      expect(rota.get(date) === '休み').toBe(isOff(date))
+      expect(absent[rota.get(date) ?? ''] ?? []).not.toContain(date)
+      if (!isOff(date) && i > 0) expect(rota.get(date)).not.toBe(rota.get(january[i - 1] ?? ''))
+    }
+  }
+  const turns = (rota: Map<string, string>) =>
+    [
+      ...Map.groupBy(
+        [...rota.values()].filter((one) => one !== '休み'),
+        (one) => one,
+      ).values(),
+    ].map(({ length }) => length)
+
+  it('fills again with nobody on two days in a row and few changes', async () => {
+    const absent = {
+      田中: ['2027-01-15', '2027-01-27'],
+      佐藤: ['2027-01-18', '2027-01-19'],
+      鈴木: ['2027-01-20', '2027-01-28'],
+    }
+    const rota = await filled({ absent })
+    check(rota, absent)
+    const changed = working.filter((date, i) => rota.get(date) !== names[i % 3])
+    expect(changed.length).toBeLessThanOrEqual(6)
+  })
+
+  it('takes who must work, and new people with equal turns', async () => {
+    const absent = { 高橋: ['2027-01-04'] }
+    const rota = await filled({
+      absent,
+      assign: { '2027-01-20': '佐藤' },
+      people: ['高橋'],
+      balance: true,
+    })
+    check(rota, absent)
+    expect(rota.get('2027-01-20')).toBe('佐藤')
+    expect(turns(rota)).toHaveLength(4)
+    expect(Math.max(...turns(rota)) - Math.min(...turns(rota))).toBeLessThanOrEqual(1)
+  })
+
+  it('tells what it changed, also when nothing had to', async () => {
+    expect(
+      await receiptOf([sheet, { sheet: '勤務', rota: { absent: { 田中さん: ['2027-01-04'] } } }]),
+    ).toContain('"rota":"already met everything, so nothing changed"')
+    expect(
+      await receiptOf([
+        sheet,
+        { sheet: '勤務', rota: { absent: {}, assign: { '2027-01-04': '鈴木' } } },
+      ]),
+    ).toContain('2027-01-04: 佐藤 → 鈴木')
+  })
+
+  it.each([
+    [{ set: { C5: '鈴木' } }, 'C5 belongs to a rota'],
+    [{ rota: {} }, 'rota needs absent'],
+    [{ rota: { absent: { 山田: ['2027-01-04'] } } }, 'Nobody named 山田'],
+    [{ rota: { absent: { 佐藤: ['1/4'] } } }, 'not 1/4'],
+    [
+      { rota: { absent: { 佐藤: ['2027-01-04'] }, assign: { '2027-01-04': '佐藤' } } },
+      '佐藤 is absent on 2027-01-04',
+    ],
+    [
+      { rota: { absent: Object.fromEntries(names.map((name) => [name, ['2027-01-04']])) } },
+      'Nobody is left for some day',
+    ],
+  ])('refuses %o', async (wrong, reason) => {
+    await expect(change([sheet, { sheet: '勤務', ...wrong }])).rejects.toThrow(reason)
+  })
+})
+
+it('refuses work on holidays in a rota whose weekends are free, unless it is meant', async () => {
   const people = ['佐藤', '田中', '鈴木']
-  const rows = Array.from({ length: 12 }, (_, i) => [`${i + 1}日`, people[i % 3]])
-  const after = (set: object, options?: object) =>
-    receiptOf([
-      { sheet: '勤務', rows },
-      { sheet: '勤務', set, ...options },
+  const rota = (weekends: boolean) =>
+    Array.from({ length: 14 }, (_, i) => [
+      `2027-01-${String(i + 5).padStart(2, '0')}`,
+      !weekends && [4, 5, 11, 12].includes(i) ? '休み' : people[i % 3],
     ])
-  await expect(after({ B5: '佐藤' })).rejects.toThrow('佐藤 is now in both B4 and B5')
-  expect(await after({ B5: '佐藤', B4: '田中' })).toContain('"replaced"')
-  expect(await after({ B5: '佐藤' }, { repeats: true })).toContain('"replaced"')
+  const table = (weekends: boolean, options?: object) =>
+    receiptOf([{ sheet: '勤務', rows: rota(weekends), ...options }])
+  await expect(table(false)).rejects.toThrow('2027-01-11 (成人の日, row 7)')
+  expect(await table(true)).toContain('a.xlsx')
+  expect(await table(false, { worksOnHolidays: true })).toContain('a.xlsx')
 })
 
 it('refuses a weekday that is not that of the date beside it', async () => {
