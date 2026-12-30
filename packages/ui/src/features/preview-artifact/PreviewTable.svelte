@@ -1,6 +1,6 @@
 <script lang="ts" module>
   const SHORT_CELL = 12
-  const NUMBER = /^[-+△▲(]?[¥$€£]?[-△▲]?(?:0|[1-9][\d,]*)(?:\.\d+)?[%円]?\)?$/
+  const NUMBER = /^[-+△▲(]?[¥$€£]?[-△▲]?(?:0|[1-9][\d,]*)(?:\.\d+)?(?:E[-+]\d+)?[%円]?\)?$/
 
   /** The name Excel gives a column: A to Z, then AA. */
   function columnName(index: number): string {
@@ -16,10 +16,22 @@
     $props()
   const columns = $derived(rows.reduce((widest, row) => Math.max(widest, row.length), 0))
 
+  /** The first row with a name for more than one column; a title above it fills a single cell. */
+  const header = $derived(
+    Math.max(
+      0,
+      rows.findIndex((row) => row.filter(Boolean).length > 1),
+    ),
+  )
+
+  /** A title above the header would be left behind, and the header would cover it. */
+  const pinned = $derived(header === 0)
+
   function isNumber(row: number, column: number): boolean {
     return NUMBER.test(rows[row]?.[column] ?? '')
   }
-  const coordinate = 'border bg-muted px-2 text-xs font-normal text-muted-foreground'
+  const coordinate =
+    'border bg-muted px-2 text-xs font-normal whitespace-nowrap text-muted-foreground'
 </script>
 
 <table class="w-full border-collapse text-start text-sm tabular-nums" aria-label={label}>
@@ -44,7 +56,7 @@
             class={cn(
               coordinate,
               'sticky start-0 w-0 text-end',
-              i === 0 ? 'top-6.75 z-20' : 'z-10',
+              i === header && pinned ? 'top-6.75 z-20' : 'z-10',
             )}
           >
             {rowNumbers[i]}
@@ -57,9 +69,9 @@
               (row[j]?.length ?? 0) <= SHORT_CELL
                 ? 'whitespace-pre'
                 : 'min-w-40 wrap-anywhere whitespace-pre-wrap',
-              (isNumber(i, j) || (i === 0 && isNumber(1, j))) && 'text-end',
-              i === 0 && 'sticky bg-muted font-semibold',
-              i === 0 && (rowNumbers ? 'top-6.75' : 'top-0'),
+              (isNumber(i, j) || (i === header && isNumber(i + 1, j))) && 'text-end',
+              i === header && 'bg-muted font-semibold',
+              i === header && pinned && ['sticky', rowNumbers ? 'top-6.75' : 'top-0'],
             )}
           >
             {row[j]}

@@ -91,7 +91,7 @@
             ['2026-12-03', '鈴木', '会議費', '¥5,800', '82.4%', '0901234567'],
             ['', '', '合計', '¥7,040', '100.0%'],
           ],
-          rowNumbers: [1, 2, 3, 5],
+          rowNumbers: [1, 2, 3, 1048576],
         },
         {
           title: '担当別集計',
@@ -112,13 +112,15 @@
     await expect(await dialog.findByRole('table', { name: '経費明細' })).toHaveTextContent('会議費')
     const sheet = within(dialog.getByRole('table', { name: '経費明細' }))
     await expect(sheet.getByRole('columnheader', { name: 'D' })).toBeVisible()
-    await expect(sheet.getByRole('row', { name: /^5 / })).toHaveTextContent('¥7,040')
+    await expect(sheet.getByRole('row', { name: /^1048576 / })).toHaveTextContent('¥7,040')
     for (const cell of ['金額', '¥1,240', '82.4%'])
       await expect(sheet.getByRole('cell', { name: cell })).toHaveStyle({ textAlign: 'end' })
     for (const cell of ['交通費', '0901234567'])
       await expect(sheet.getByRole('cell', { name: cell })).not.toHaveStyle({ textAlign: 'end' })
-    await expect(dialog.getByRole('heading', { name: /担当別集計/ })).toHaveTextContent('非表示')
     await expect(dialog.getByText(/^グラフ「担当別の合計」は/)).toBeVisible()
+    await userEvent.click(dialog.getByRole('tab', { name: '担当別集計（非表示）' }))
+    await expect(await dialog.findByRole('table', { name: '担当別集計' })).toBeVisible()
+    await expect(dialog.queryByRole('table', { name: '経費明細' })).toBeNull()
     await expect(dialog.getByRole('button', { name: 'ダウンロード' })).toBeVisible()
   }}
 />
