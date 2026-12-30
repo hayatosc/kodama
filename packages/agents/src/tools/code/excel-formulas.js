@@ -65,6 +65,23 @@ export const moveFormula = (formula, home, sheet, move) =>
     name === sheet ? moveEnds(ends, move, true) : ends,
   )
 
+/** The ends of each reference in a formula, and the sheet it names. */
+export function referencesOf(formula) {
+  const found = []
+  mapReferences(formula, (ends, name) => {
+    found.push([ends[0], ends[1], name])
+    return ends
+  })
+  return found
+}
+
+/** Functions newer than the file format; Excel shows #NAME? for them without this prefix. */
+const NEWER = /(?<![\p{L}\p{N}_.])(XLOOKUP|XMATCH|IFS|SWITCH|TEXTJOIN|CONCAT|MAXIFS|MINIFS)\(/gu
+export const storedFormula = (formula) =>
+  formula.replace(/"(?:[^"]|"")*"|[^"]+/g, (part) =>
+    part.startsWith('"') ? part : part.replace(NEWER, '_xlfn.$1('),
+  )
+
 export function shiftFormula(formula, rows, columns) {
   return mapReferences(formula, (ends) => {
     const shifted = ends.map((end) => ({
@@ -144,11 +161,26 @@ const COMPARISONS = {
   '<=': (order) => order <= 0,
   '>=': (order) => order >= 0,
 }
+function pattern(text) {
+  const source = text.replace(/~([*?~])|([*?])|[^*?~]+|~/g, (part, literal, wild) =>
+    wild
+      ? wild === '*'
+        ? '[^]*'
+        : '[^]'
+      : (literal ?? part).replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&'),
+  )
+  const test = new RegExp(`^${source}$`, 'iu')
+  return (value) => typeof value === 'string' && test.test(value)
+}
 export function matcher(criterion) {
   const one = single(criterion)
   if (typeof one !== 'string') return (value) => value === one
   const [, operator = '=', rest] = /^(<=|>=|<>|[=<>])?([\s\S]*)$/.exec(one)
-  if (/[*?~]/.test(rest)) throw new Error('unsupported')
+  if (/[*?~]/.test(rest)) {
+    if (!['=', '<>'].includes(operator)) throw new Error('unsupported')
+    const test = pattern(rest)
+    return operator === '=' ? test : (value) => !test(value)
+  }
   const wanted = rest !== '' && !Number.isNaN(Number(rest)) ? Number(rest) : rest
   return (value) =>
     typeof value === typeof wanted
@@ -165,7 +197,173 @@ const average = (values) => {
   if (values.length === 0) throw new FormulaError()
   return sum(values) / values.length
 }
+const blankAsZero = (value) => value ?? 0
+const text = (value) => {
+  const one = single(value) ?? ''
+  return typeof one === 'boolean' ? String(one).toUpperCase() : String(one)
+}
+const EPOCH_DAYS = 25_569
+const DAY = 86_400_000
+const serial = (year, month, day) => Math.round(Date.UTC(year, month - 1, day) / DAY) + EPOCH_DAYS
+function dateOf(value) {
+  const one = single(value)
+  const [, year, month, day] =
+    (typeof one === 'string' && /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(one)) || []
+  const days = year ? serial(Number(year), Number(month), Number(day)) : number(value)
+  const date = new Date((Math.floor(days) - EPOCH_DAYS) * DAY)
+  return [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), date.getUTCDay()]
+}
+function shiftMonths(value, months) {
+  const [year, month, day] = dateOf(value)
+  const target = month + Math.trunc(number(months))
+  const last = new Date(Date.UTC(year, target, 0)).getUTCDate()
+  return serial(year, target, Math.min(day, last))
+}
+/** The place of a value: the exact one, or in sorted values the last that is not greater. */
+function placeOf(wanted, values, sorted) {
+  const key = single(wanted)
+  const exact =
+    typeof key === 'string' && /[*?~]/.test(key)
+      ? pattern(key)
+      : (value) => compare(value, key) === 0
+  if (
+    sorted &&
+    !values
+      .filter((value) => typeof value === typeof key)
+      .every((value, i, all) => i === 0 || compare(all[i - 1], value) <= 0)
+  )
+    throw new Error('unsupported')
+  const found = sorted
+    ? values.findLastIndex((value) => typeof value === typeof key && compare(value, key) <= 0)
+    : values.findIndex((value) => value !== undefined && exact(value))
+  if (found < 0) throw new FormulaError()
+  return found
+}
+function lookUp(wanted, table, at, sorted, isRow) {
+  const cells = list(table)
+  const width = table.width ?? 1
+  const height = cells.length / width
+  const index = Math.trunc(number(at)) - 1
+  if (index < 0 || index >= (isRow ? height : width)) throw new FormulaError()
+  const keys = isRow ? cells.slice(0, width) : cells.filter((_, i) => i % width === 0)
+  const found = placeOf(wanted, keys, sorted === undefined || Boolean(single(sorted)))
+  return blankAsZero(cells[isRow ? index * width + found : found * width + index])
+}
+const FORMATS = { yyyy: 0, yy: 0, mm: 1, m: 1, dd: 2, d: 2 }
+function shownText(value, format) {
+  const code = text(format)
+  if (/^(?:yyyy|yy|mm|m|dd|d|[-/. 年月日])+$/.test(code)) {
+    const date = dateOf(value)
+    return code.replace(/yyyy|yy|mm|m|dd|d/g, (part) =>
+      String(date[FORMATS[part]])
+        .padStart(part.length, '0')
+        .slice(part === 'yy' ? -2 : 0),
+    )
+  }
+  const [, grouped, decimals] = /^(#,##)?0(?:\.(0+))?$/.exec(code) ?? []
+  if (!/^(?:#,##)?0(?:\.0+)?$/.test(code)) throw new Error('unsupported')
+  const digits = decimals?.length ?? 0
+  return rounded(Math.round)(value, digits).toLocaleString('en-US', {
+    useGrouping: Boolean(grouped),
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })
+}
+const ordered = (values, place, order) => {
+  const found = numbers([values]).sort(order)[Math.trunc(number(place)) - 1]
+  if (found === undefined) throw new FormulaError()
+  return found
+}
+
 const FUNCTIONS = {
+  VLOOKUP: (wanted, table, column, sorted) => lookUp(wanted, table, column, sorted, false),
+  HLOOKUP: (wanted, table, row, sorted) => lookUp(wanted, table, row, sorted, true),
+  XLOOKUP: (wanted, keys, values, missing, ...rest) => {
+    if (rest.length > 0 || list(keys).length !== list(values).length) throw new Error('unsupported')
+    try {
+      return blankAsZero(list(values)[placeOf(wanted, list(keys), false)])
+    } catch (error) {
+      if (error instanceof FormulaError && missing !== undefined) return single(missing)
+      throw error
+    }
+  },
+  MATCH: (wanted, values, kind = 1) => {
+    if (number(kind) < 0) throw new Error('unsupported')
+    return placeOf(wanted, list(values), number(kind) === 1) + 1
+  },
+  INDEX: (table, row, column) => {
+    const cells = list(table)
+    const width = table.width ?? 1
+    const alone = column === undefined && width === cells.length
+    const [y, x] = alone
+      ? [1, number(row)]
+      : [number(row), column === undefined ? 1 : number(column)]
+    if (y < 1 || x < 1) throw new Error('unsupported')
+    if (x > width || y > cells.length / width) throw new FormulaError()
+    return blankAsZero(cells[(y - 1) * width + x - 1])
+  },
+  DATE: (year, month, day) => serial(number(year), number(month), number(day)),
+  YEAR: (value) => dateOf(value)[0],
+  MONTH: (value) => dateOf(value)[1],
+  DAY: (value) => dateOf(value)[2],
+  WEEKDAY: (value, kind = 1) => {
+    const day = dateOf(value)[3]
+    if (number(kind) === 1) return day + 1
+    if (number(kind) === 2) return ((day + 6) % 7) + 1
+    throw new Error('unsupported')
+  },
+  EDATE: shiftMonths,
+  EOMONTH: (value, months) => {
+    const [year, month] = dateOf(value)
+    return serial(year, month + Math.trunc(number(months)) + 1, 0)
+  },
+  TEXT: shownText,
+  VALUE: number,
+  LEFT: (value, count = 1) => text(value).slice(0, number(count)),
+  RIGHT: (value, count = 1) => (number(count) > 0 ? text(value).slice(-number(count)) : ''),
+  MID: (value, start, count) =>
+    text(value).slice(number(start) - 1, number(start) - 1 + number(count)),
+  LEN: (value) => text(value).length,
+  TRIM: (value) => text(value).trim().replace(/ +/g, ' '),
+  CONCATENATE: (...args) => args.map(text).join(''),
+  CONCAT: (...args) => flat(args).map(text).join(''),
+  TEXTJOIN: (between, skipBlank, ...args) =>
+    flat(args)
+      .filter((value) => !single(skipBlank) || (value ?? '') !== '')
+      .map(text)
+      .join(text(between)),
+  MOD: (value, by) => {
+    if (number(by) === 0) throw new FormulaError()
+    return number(value) - number(by) * Math.floor(number(value) / number(by))
+  },
+  LARGE: (values, place) => ordered(values, place, (a, b) => b - a),
+  SMALL: (values, place) => ordered(values, place, (a, b) => a - b),
+  MEDIAN: (...args) => {
+    const all = numbers(args).sort((a, b) => a - b)
+    return average([all[Math.floor((all.length - 1) / 2)], all[Math.ceil((all.length - 1) / 2)]])
+  },
+  RANK: (value, values, ascending = 0) => {
+    const own = number(value)
+    return numbers([values]).filter((one) => (number(ascending) ? one < own : one > own)).length + 1
+  },
+  SUMPRODUCT: (...args) => {
+    const columns = args.map(list)
+    if (columns.some((column) => column.length !== columns[0].length))
+      throw new Error('unsupported')
+    return sum(
+      columns[0].map((_, i) =>
+        columns.reduce(
+          (total, column) => total * (typeof column[i] === 'number' ? column[i] : 0),
+          1,
+        ),
+      ),
+    )
+  },
+  AVERAGEIFS: (values, ...pairs) => average(numbers([matching(list(values), pairs)])),
+  MAXIFS: (values, ...pairs) =>
+    numbers([matching(list(values), pairs)]).reduce((a, b) => Math.max(a, b), -Infinity),
+  MINIFS: (values, ...pairs) =>
+    numbers([matching(list(values), pairs)]).reduce((a, b) => Math.min(a, b), Infinity),
   SUM: (...args) => sum(numbers(args)),
   AVERAGE: (...args) => average(numbers(args)),
   COUNT: (...args) => numbers(args).length,
@@ -211,6 +409,7 @@ export function evaluate(formula, home, sheets) {
     const values = []
     for (let row = top; row <= bottom; row++)
       for (let column = left; column <= right; column++) values.push(source.value(row, column))
+    values.width = right - left + 1
     return values
   }
   /** Skipped branches are parsed too, so an error in them must wait until they are used. */
@@ -249,9 +448,13 @@ export function evaluate(formula, home, sheets) {
         throw error
       }
     }
+    if (name === 'IFS') {
+      for (let i = 0; i + 1 < args.length; i += 2) if (single(args[i]())) return args[i + 1]()
+      throw new FormulaError()
+    }
     if (!Object.hasOwn(FUNCTIONS, name)) throw new Error('unsupported')
     const result = FUNCTIONS[name](...args.map((arg) => arg()))
-    return Number.isFinite(result) || typeof result === 'boolean' ? result : 0
+    return typeof result === 'number' && !Number.isFinite(result) ? 0 : result
   }
   function atom() {
     const token = all[at++]
@@ -292,7 +495,7 @@ export function evaluate(formula, home, sheets) {
     return left
   }
   try {
-    all = tokens(formula)
+    all = tokens(formula.replaceAll('_xlfn.', ''))
     const value = single(binary(0))
     if (at < all.length) return undefined
     return typeof value === 'number' ? Number(value.toPrecision(15)) : (value ?? 0)

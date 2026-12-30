@@ -208,6 +208,96 @@ it('refuses a workbook that lost its looks', async () => {
   ).rejects.toThrow('lost these parts of in.xlsx: colors, fonts and borders, frozen rows')
 })
 
+const sales = () =>
+  change([
+    {
+      sheet: '売上',
+      headerRow: 2,
+      rows: [
+        ['7月の売上'],
+        ['担当', '商品', '数量', '状態'],
+        ['佐伯', 'ペン', 3, '済'],
+        ['三輪', '手帳', 2, '未'],
+        ['本多', 'ペン', 9, '未'],
+        ['合計', null, '=SUM(C3:C5)'],
+      ],
+      comments: { A4: '確認' },
+    },
+    {
+      sheet: '単価',
+      rows: [
+        ['商品', '単価'],
+        ['ペン', 100],
+        ['手帳', 900],
+      ],
+    },
+  ])
+
+it('continues a formula down the table, and sorts whole rows by its result', async () => {
+  const priced = await change(
+    [
+      {
+        sheet: '売上',
+        addColumns: [[null, '金額', '=C3*VLOOKUP(B3,単価!A:B,2,FALSE)']],
+        afterColumn: 'C',
+      },
+      { sheet: '売上', rules: [{ where: { 状態: '未' }, format: { bold: true } }] },
+      { sheet: '売上', sort: { by: '金額', descending: true } },
+    ],
+    await sales(),
+  )
+  expect(partOf(priced, 'xl/worksheets/sheet1.xml')).toContain('<formula>$E3=&quot;未&quot;')
+  const text = await textOf(priced)
+  expect(text).toContain(
+    '2\t担当\t商品\t数量\t金額\t状態\n3\t三輪\t手帳\t2\t1800\t未\n4\t本多\tペン\t9\t900\t未\n5\t佐伯\tペン\t3\t300\t済\n6\t合計\t\t14\n',
+  )
+  expect(text).toContain('Kodama on "A3": 確認')
+  expect(partOf(priced, 'xl/worksheets/sheet1.xml')).toContain(
+    '<f>C3*VLOOKUP(B3,単価!A:B,2,FALSE)</f><v>1800</v>',
+  )
+})
+
+it('adds dropdowns and rules that follow the values', async () => {
+  const file = await change(
+    [
+      {
+        sheet: '売上',
+        dropdowns: { 'D3:D5': ['済', '未'] },
+        rules: [{ where: { 状態: '未', C: '>=2' }, format: { fill: 'FFC7CE' } }],
+      },
+    ],
+    await sales(),
+  )
+  const sheet = partOf(file, 'xl/worksheets/sheet1.xml')
+  expect(sheet).toMatch(
+    /<conditionalFormatting sqref="A3:D5">.*dxfId="0".*AND\(\$D3=&quot;未&quot;,AND\(ISNUMBER\(\$C3\),\$C3&gt;=2\)\).*<dataValidations><dataValidation type="list".*sqref="D3:D5"><formula1>&quot;済,未&quot;/,
+  )
+  expect(partOf(file, 'xl/styles.xml')).toContain('<dxfs count="1"><dxf><fill>')
+})
+
+it('names functions newer than the format as Excel stores them', async () => {
+  const file = await change(
+    [{ sheet: '売上', set: { F3: '=XLOOKUP(B3,単価!A2:A3,単価!B2:B3)&"IFS("' } }],
+    await sales(),
+  )
+  expect(partOf(file, 'xl/worksheets/sheet1.xml')).toContain(
+    '<f>_xlfn.XLOOKUP(B3,単価!A2:A3,単価!B2:B3)&amp;&quot;IFS(&quot;</f><v>100IFS(</v>',
+  )
+})
+
+it.each([
+  [{ set: { E4: '=C3' }, sort: { by: 'C' } }, 'uses other rows of the table'],
+  [{ sort: { by: '粗利' } }, '売上 has no column 粗利'],
+  [{ dropdowns: { 'D3:D5': ['a,b'] } }, 'Write them into cells'],
+  [{ rules: [{ where: { D: '未' }, format: { size: 9 } }] }, 'The format of a rule takes'],
+])(
+  'refuses what would be wrong in a table: %o',
+  async ({ set, ...wrong }: object & { set?: object }, reason) => {
+    const file = await change([{ sheet: '売上', ...(set && { set }) }], await sales())
+    await expect(change([{ sheet: '売上', ...wrong }], file)).rejects.toThrow(reason)
+  },
+)
+
 it.each([
   [{ sheet: '粗利', set: { A1: 1 } }, 'No sheet named 粗利: 経費, 控え'],
   [{ sheet: '経費', rows: [['x']] }, 'There is already a sheet named 経費'],
@@ -248,6 +338,19 @@ it.each([
   ['IF(B9=0,0,B1/B9)', 0],
   ['B1/B9', undefined],
   ['VLOOKUP(A1,A:B,2)', undefined],
+  ['VLOOKUP("小暮",A:B,2,FALSE)*2', 501],
+  ['IFERROR(VLOOKUP("本多",A:B,2,FALSE),"なし")', 'なし'],
+  ['_xlfn.XLOOKUP("小暮",A1:A3,B1:B3)', 250.5],
+  ['INDEX(B1:B3,MATCH("小暮",A1:A3,0))', 250.5],
+  ['LOOKUP(1,B1:B3)', undefined],
+  ['SUMIFS(B:B,A:A,"佐*",B:B,">=100")', 100],
+  ['TEXT(DATE(2026,1,31),"yyyy年m月")&LEFT("abc")', '2026年1月a'],
+  ['MONTH(EDATE("2026-01-31",1))*100+DAY(EDATE("2026-01-31",1))', 228],
+  ['DAY(EOMONTH(DATE(2026,2,1),0))', 28],
+  ['TEXT(1234.5,"#,##0")', '1,235'],
+  ['SUMPRODUCT(B1:B3,B1:B3)', 75250.25],
+  ['RANK(B1,B$1:B$3)', 2],
+  ['IFS(B1>200,"大",B1>50,"中")', '中'],
 ])('calculates %s', (formula, value) => {
   expect(evaluate(formula, '経費', sheet)).toBe(value)
 })

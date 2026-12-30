@@ -11,7 +11,9 @@ import {
   quoteSheet,
   renameInFormula,
   shiftFormula,
+  storedFormula,
 } from 'excel-formulas'
+import { addDropdown, addRule, isTotalRow, sortMove, tableOf } from 'excel-rules'
 import {
   attribute,
   CONTENT,
@@ -151,8 +153,18 @@ function styleBook(office) {
       ? /[ymd]/i.test(code.replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''))
       : (id >= 14 && id <= 17) || id === 22 || (id >= 27 && id <= 36) || (id >= 50 && id <= 58)
   }
+  const rules = items('dxfs', 'dxf')
   return {
     isDate,
+    rule({ fill, color: tone, bold, italic, ...unknown } = {}) {
+      const [wrong] = Object.keys(unknown)
+      if (wrong || (!fill && !tone && !bold && !italic))
+        throw new Error('The format of a rule takes fill, color, bold and italic')
+      const look = `${bold ? '<b/>' : ''}${italic ? '<i/>' : ''}${tone ? `<color rgb="${color(tone)}"/>` : ''}`
+      const made = `<dxf>${look && `<font>${look}</font>`}${fill ? `<fill><patternFill patternType="solid"><fgColor rgb="${color(fill)}"/><bgColor rgb="${color(fill)}"/></patternFill></fill>` : ''}</dxf>`
+      const known = rules.indexOf(made)
+      return known >= 0 ? known : rules.push(made) - 1
+    },
     with(base, given) {
       const format = typeof given === 'string' ? { numberFormat: given } : { ...given }
       const unknown = Object.keys(format).find((key) => !KNOWN.includes(key))
@@ -213,6 +225,13 @@ function styleBook(office) {
         xml = found.test(xml)
           ? xml.replace(found, () => section)
           : xml.replace(/<styleSheet\b[^>]*>/, (start) => start + section)
+      }
+      if (rules.length > 0) {
+        const section = `<dxfs count="${rules.length}">${rules.join('')}</dxfs>`
+        const found = /<dxfs\b[^>]*?(?:\/>|>[\s\S]*?<\/dxfs>)/
+        xml = found.test(xml)
+          ? xml.replace(found, () => section)
+          : xml.replace(/<(?:tableStyles|colors|extLst)\b|<\/styleSheet>/, (next) => section + next)
       }
       office.parts.set(STYLES, xml)
     },
@@ -300,7 +319,7 @@ function writeCell(cell, row, column) {
     const { value } = cell
     type = typeof value === 'string' ? 'str' : typeof value === 'boolean' ? 'b' : undefined
     const stored = typeof value === 'boolean' ? Number(value) : value
-    body = `<f${cell.array ? ` t="array" ref="${cell.array}"` : ''}>${escapeXml(cell.formula)}</f>${stored === undefined ? '' : `<v>${escapeXml(stored)}</v>`}`
+    body = `<f${cell.array ? ` t="array" ref="${cell.array}"` : ''}>${escapeXml(storedFormula(cell.formula))}</f>${stored === undefined ? '' : `<v>${escapeXml(stored)}</v>`}`
   }
   const start = `<c r="${columnLetters(column)}${row}"${cell.style ? ` s="${cell.style}"` : ''}${type ? ` t="${type}"` : ''}${cell.attributes}`
   return body ? `${start}>${body}</c>` : `${start}/>`
@@ -357,7 +376,9 @@ function moveCells(book, sheet, move) {
       .map(range)
       .filter((one) => one !== undefined)
       .join(' ') || undefined
-  book.eachFormula((formula, home) => moveFormula(formula, home, sheet.name, move))
+  const follow = (formula, home) => moveFormula(formula, home, sheet.name, move)
+  if (move.sorts) book.eachCellFormula(follow)
+  else book.eachFormula(follow)
   for (const { cells } of sheet.rows.values())
     for (const cell of cells.values()) if (cell.array) cell.array = range(cell.array) ?? cell.array
   const drop = (pattern, name, change) => {
@@ -367,8 +388,10 @@ function moveCells(book, sheet, move) {
       return next === '' ? '' : next + block.slice(start.length)
     })
   }
-  drop(/<conditionalFormatting\b[\s\S]*?<\/conditionalFormatting>/g, 'sqref', ranges)
-  drop(/<dataValidation\b[^>]*?(?:\/>|>[\s\S]*?<\/dataValidation>)/g, 'sqref', ranges)
+  if (!move.sorts) {
+    drop(/<conditionalFormatting\b[\s\S]*?<\/conditionalFormatting>/g, 'sqref', ranges)
+    drop(/<dataValidation\b[^>]*?(?:\/>|>[\s\S]*?<\/dataValidation>)/g, 'sqref', ranges)
+  }
   drop(/<autoFilter\b[^>]*?(?:\/>|>[\s\S]*?<\/autoFilter>)/g, 'ref', range)
   drop(/<hyperlink\b[^>]*\/>/g, 'ref', range)
   drop(/<mergeCell\b[^>]*\/>/g, 'ref', (value) => moveRange(value, move, false))
@@ -399,7 +422,7 @@ function moveCells(book, sheet, move) {
   }
   for (const part of office.targets(sheet.path).values()) {
     const xml = office.text(part)
-    if (xml === undefined) continue
+    if (xml === undefined || (move.sorts && /\/drawings\/[^/]*\.xml$/.test(part))) continue
     if (/\/tables\//.test(part))
       office.parts.set(
         part,
@@ -466,11 +489,15 @@ function openBook(bytes) {
     find(name) {
       return sheets.find((sheet) => sheet.name === name)
     },
-    eachFormula(change) {
-      for (const sheet of sheets) {
+    eachCellFormula(change) {
+      for (const sheet of sheets)
         for (const { cells } of sheet.rows.values())
           for (const cell of cells.values())
             if (cell.formula !== undefined) cell.formula = change(cell.formula, sheet.name)
+    },
+    eachFormula(change) {
+      this.eachCellFormula(change)
+      for (const sheet of sheets) {
         sheet.tail = inTags(
           sheet.tail,
           /(<(?:formula[12]?|xm:f)>)([^<]*)(<\/(?:formula[12]?|xm:f)>)/g,
@@ -694,6 +721,16 @@ function addRows(book, sheet, rows, after) {
   }
 }
 
+const notes = []
+
+/** What the changes did, for the result of the code, whose author otherwise only assumes it. */
+export function withNotes(result) {
+  const changes = notes.splice(0)
+  if (changes.length === 0) return result
+  const named = result !== null && typeof result === 'object' && !Array.isArray(result)
+  return { ...(named ? result : result === undefined ? {} : { result }), changes }
+}
+
 function addColumns(book, sheet, columns, afterColumn) {
   const last = Math.max(0, ...[...sheet.rows.values()].flatMap(({ cells }) => [...cells.keys()]))
   const after = afterColumn === undefined ? last : columnNumber(afterColumn)
@@ -705,9 +742,16 @@ function addColumns(book, sheet, columns, afterColumn) {
   const rows = new Set(
     [...sheet.rows].flatMap(([row, { cells }]) => (cells.has(after) ? [row] : [])),
   )
-  for (const [i, values] of columns.entries())
+  for (const [i, values] of columns.entries()) {
+    const last = values.at(-1)
+    const continues = typeof last === 'string' && /^=./.test(last)
+    const filled = []
     for (const row of new Set([...values.map((_, r) => r + 1), ...rows])) {
-      const value = values[row - 1]
+      const goesOn = continues && row > values.length && !isTotalRow(sheet, row)
+      if (goesOn) filled.push(row)
+      const value = goesOn
+        ? `=${shiftFormula(last.slice(1), row - values.length, 0)}`
+        : values[row - 1]
       const model = sheet.rows.get(row)?.cells.get(after)
       const plain = model && book.styles.isDate(model.style) && typeof value === 'number'
       const style = plain
@@ -715,6 +759,26 @@ function addColumns(book, sheet, columns, afterColumn) {
         : model?.style
       setCell(book, sheet, { row, column: after + 1 + i }, value, style)
     }
+    if (filled.length > 0)
+      notes.push({
+        column: columnLetters(after + 1 + i),
+        formulaContinuedToRow: Math.max(...filled),
+      })
+  }
+}
+
+function sortRows(book, sheet, given) {
+  calculate(book)
+  const move = sortMove(sheet, given)
+  moveCells(book, sheet, move)
+  const { left, right } = tableOf(sheet)
+  const shown = (row) =>
+    Array.from({ length: right - left + 1 }, (_, i) => {
+      const cell = sheet.rows.get(row)?.cells.get(left + i)
+      return cell?.value ?? ''
+    })
+  const [from, to] = move.rows
+  notes.push({ sorted: `rows ${from} to ${to}`, first: shown(from), last: shown(to) })
 }
 
 function renameSheet(book, sheet, name) {
@@ -848,7 +912,15 @@ function rowsWhere(book, sheet, where) {
   return found
 }
 
-const STRUCTURE = ['rows', 'addRows', 'addColumns', 'deleteRows', 'deleteColumns', 'deleteSheet']
+const STRUCTURE = [
+  'rows',
+  'addRows',
+  'addColumns',
+  'deleteRows',
+  'deleteColumns',
+  'sort',
+  'deleteSheet',
+]
 const OPTIONS = [
   'sheet',
   'headerRow',
@@ -863,6 +935,8 @@ const OPTIONS = [
   'merge',
   'comments',
   'deleteComments',
+  'dropdowns',
+  'rules',
   'renameTo',
 ]
 
@@ -903,6 +977,7 @@ function apply(book, change) {
   const added = change.addRows && (change.after ?? Math.max(0, ...sheet.rows.keys()))
   if (change.addRows) addRows(book, sheet, list('addRows'), added)
   if (change.addColumns) addColumns(book, sheet, list('addColumns'), change.afterColumn)
+  if (change.sort) sortRows(book, sheet, change.sort)
   for (const [name, value] of Object.entries(change.set ?? {})) {
     const at = cellAt(name)
     const given = added && change.addRows[at.row - added - 1]?.[at.column - 1]
@@ -942,6 +1017,26 @@ function apply(book, change) {
       `<mergeCells>${known}${added.join('')}</mergeCells>`,
     )
   }
+  const lastRow = Math.max(1, ...sheet.rows.keys())
+  for (const [given, choices] of Object.entries(change.dropdowns ?? {})) {
+    const cells = cellsIn(given, lastRow)
+    const range = [cells[0], cells.at(-1)]
+      .map(({ row, column }) => `${columnLetters(column)}${row}`)
+      .join(':')
+    addDropdown(sheet, range, choices)
+    const others = Array.isArray(choices)
+      ? cells
+          .map(({ row, column }) => sheet.rows.get(row)?.cells.get(column)?.value ?? '')
+          .filter((value) => value !== '' && !choices.map(String).includes(String(value)))
+      : []
+    notes.push({
+      dropdown: range,
+      ...(others.length > 0 && { valuesNotInTheList: [...new Set(others)].slice(0, 5) }),
+    })
+  }
+  if (change.rules)
+    for (const { format, ...rule } of list('rules'))
+      notes.push({ rule: addRule(sheet, rule, book.styles.rule(format)), where: rule.where })
   if (change.deleteComments) deleteComments(book.office, sheet, change.deleteComments)
   if (change.comments) addComments(book.office, sheet, change.comments)
   if (change.widths) setWidths(sheet, change.widths)
