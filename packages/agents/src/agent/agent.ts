@@ -1721,7 +1721,7 @@ export class Agent extends DurableObject<AgentEnv> {
               },
             )
             if (started.status === 'failed') throw new Error('The work could not be started')
-            return 'Started. Its result will be posted in this workspace.'
+            return 'Started, but the file is not made yet: say that you started it. Its result will be posted in this workspace by itself.'
           },
           remember: async (facts, checkAllowed) => {
             if (facts.length === 0) throw new Error('Not saved: list at least one fact')

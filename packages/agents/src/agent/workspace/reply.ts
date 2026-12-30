@@ -77,9 +77,11 @@ type WebToolName = 'web_search' | 'web_fetch'
 const DECLINE = '[[no_add]]'
 const ADD_OR_DECLINE = `Another member already answered this message. If your answer would give the owner the same facts, even in other words or with a source, respond exactly ${DECLINE} and nothing else.`
 const OWN_PART =
-  'The owner asked every member of the workspace for one of their own. The others make theirs in works of their own: make only yours, from your own ideas, and do not ask for theirs or who takes part.'
+  'The owner asked every member of the workspace for one of their own. The others make theirs in works of their own: make only yours, from your own ideas, and do not ask for theirs or who takes part. It is not a form for them to fill in.'
 const NOTHING_RAN =
   'Nothing ran: you wrote the arguments of a tool call as text. Call the tool now, or tell the owner that it was not done.'
+const NOTHING_STARTED =
+  'You have not started any work for this message. If it asks you for a file, or your answer says that you are making one, call start_work now. Otherwise give your answer again, without saying that you are making anything.'
 const EMPTY_ANSWER =
   'Your answer was empty. Answer the owner now. If your tools already did what was asked, say so in one short sentence.'
 const ANSWER_NOW = 'No more tool calls are available. Answer now with what you already have.'
@@ -439,11 +441,20 @@ function limitsSection(toolNames: readonly string[], readsFiles: boolean): strin
   const reservations = reserves
     ? 'You can make, list, change and cancel your own reservations and reminders here. Never say one was made, changed or cancelled unless the tool succeeded. A reminder arrives in your direct chat; say so when you make one. The list also holds reservations made elsewhere: mention only what the owner asks about. '
     : ''
-  const creatingFiles = toolNames.includes('start_work')
-    ? 'To create a file, start a work with start_work; do not ask the owner to do it.'
+  const startsWork = toolNames.includes('start_work')
+  const creatingFiles = startsWork
+    ? 'You create files here by starting a work with start_work; do not ask the owner to do it, and once it has started never say that you cannot make the file or that you need to be asked elsewhere.'
     : `For ${readsFiles ? '' : 'reading or '}creating files, tell the owner to press the 作業を依頼 button beside this reply: it gives you the same request as a work thread in this workspace, where you can read the shared files the owner attaches and save new ones.`
-  const unavailable = `${canSearch ? '' : 'search the web, '}${toolNames.includes('web_fetch') ? '' : 'open links, '}`
-  return `${search}${reservations}In a workspace reply you cannot ${unavailable}${readsFiles ? '' : 'read or '}create files, ${toolNames.includes('execute_code') ? '' : 'run code, '}${reserves ? '' : 'make reservations or reminders, '}${remembers ? '' : 'save new memories, '}or change agents. When asked for one of these, do not claim or imply that it was or will be done, and do not answer facts that need a search from memory as if they were current. ${creatingFiles} For anything else, say what you cannot do here and tell the owner to ask you for it in your direct chat, which opens from your name above this reply (in Japanese: この返信の自分の名前から開く個別の会話), or through the 個別の会話で頼む button beside this reply, which also carries the owner's message over.${remembers ? ' When the owner asks you to remember something, save it with remember; never promise to remember it without saving it.' : ''}`
+  const files = [...(readsFiles ? [] : ['read']), ...(startsWork ? [] : ['create'])].join(' or ')
+  const unavailable = [
+    ...(canSearch ? [] : ['search the web']),
+    ...(toolNames.includes('web_fetch') ? [] : ['open links']),
+    ...(files === '' ? [] : [`${files} files`]),
+    ...(toolNames.includes('execute_code') ? [] : ['run code']),
+    ...(reserves ? [] : ['make reservations or reminders']),
+    ...(remembers ? [] : ['save new memories']),
+  ]
+  return `${search}${reservations}In a workspace reply you cannot ${[...unavailable, 'change agents'].join(', or ')}. When asked for one of these, do not claim or imply that it was or will be done, and do not answer facts that need a search from memory as if they were current. ${creatingFiles} For anything else, say what you cannot do here and tell the owner to ask you for it in your direct chat, which opens from your name above this reply (in Japanese: この返信の自分の名前から開く個別の会話), or through the 個別の会話で頼む button beside this reply, which also carries the owner's message over.${remembers ? ' When the owner asks you to remember something, save it with remember; never promise to remember it without saving it.' : ''}`
 }
 
 function filesSection(files: readonly WorkspaceReplyFile[], timezone: string | undefined): string {
@@ -531,6 +542,10 @@ function systemPromptFor(
       `The owner asked several members, and has already read the answers to the current message from ${JSON.stringify(request.answeredBy)}. Repeating a reason they gave is useless to the owner. Give only what is new: a reason, risk, condition or next step they did not mention, or a different choice and why. If you agree, say whom you agree with in a few words and then add the new point; do not restate their choice's reasons.${toolNames.includes('remember') ? ' Remembering is different: nobody can save a memory for you. If the current message asks you to remember something, save exactly what it states, with nothing from earlier messages, and confirm it in one short sentence.' : ''}${toolNames.includes('start_work') ? sharedFileText(mayLeaveFile) : ''}`,
     )
   }
+  if (toolNames.includes('start_work') && EACH.test(request.ownerText ?? ''))
+    sections.push(
+      'When the current message asks each member for a file of their own (それぞれ, 各自, 1つずつ), you are one of them: make yours with your own idea or answer in it, not a form or template for the others to fill in.',
+    )
   if (memoryText.length > 0) sections.push(memoryText)
   if (skillReadAllowed && skills.length > 0) sections.push(skillsText(skills))
   if (toolNames.length > 0) {
@@ -690,6 +705,8 @@ function saidByOwner(request: WorkspaceReplyRequest, words: string): boolean {
 
 const EACH =
   /各自|各々|おのおの|めいめい|それぞれ(?!の)|[一1１](?:人|つ|個|枚|案)ずつ|\beach of you\b|\bone each\b/iu
+const SAYS_MAKING =
+  /(?:作成|作業|用意|準備|まとめ)[^。、\n]{0,8}(?:開始しま|始めまし|始めます|中です|ています)|(?:作成|用意)します(?!か)|\b(?:started|am|'m) (?:making|creating|preparing|working on)\b/iu
 const EVERYONE = /^(?:みんな|みなさん|皆|皆さん|全員|everyone|everybody|all)$/iu
 
 function asksEach(request: WorkspaceReplyRequest, words: string): boolean {
@@ -1009,10 +1026,9 @@ export async function runWorkspaceReply(
   const scheduleTools = scheduleToolDefinitions(settings, request)
   tools.push(...scheduleTools)
   const timezone = request.timezone ?? userTimezone(deps.storage)
-  const mayLeaveFile =
-    !request.mentioned &&
-    !EACH.test(request.ownerText ?? '') &&
-    (await madeByAnother(deps, request, agentId))
+  const asksOneEach = EACH.test(request.ownerText ?? '')
+  const othersMake = await madeByAnother(deps, request, agentId)
+  const mayLeaveFile = othersMake && !request.mentioned && !asksOneEach
   const mayDecline = request.optional === true || mayLeaveFile
   const systemPrompt = systemPromptFor(
     settings,
@@ -1034,6 +1050,7 @@ export async function runWorkspaceReply(
   }
   const pictures = pictureBudget()
   let corrected = false
+  let startedWork = false
   for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
     if (signal.aborted) return { text: '', stopReason: 'aborted' }
     assertAllowed(deps.refusal)
@@ -1093,6 +1110,23 @@ export async function runWorkspaceReply(
         context.messages.push({ role: 'user', content: EMPTY_ANSWER, timestamp: Date.now() })
         continue
       }
+      const claimsWork = othersMake ? asksOneEach : SAYS_MAKING.test(text)
+      if (
+        claimsWork &&
+        !startedWork &&
+        !corrected &&
+        step < MAX_TOOL_STEPS &&
+        tools.some((tool) => tool.name === 'start_work')
+      ) {
+        corrected = true
+        await onReset?.()
+        context.messages.push(response, {
+          role: 'user',
+          content: NOTHING_STARTED,
+          timestamp: Date.now(),
+        })
+        continue
+      }
       return {
         text,
         stopReason: response.stopReason,
@@ -1118,6 +1152,7 @@ export async function runWorkspaceReply(
           replySignal,
           pictures,
         )
+        startedWork ||= call.name === 'start_work'
       } catch (error) {
         output = errorText(error)
         isError = true

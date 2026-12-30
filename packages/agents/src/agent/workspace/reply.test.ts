@@ -239,7 +239,7 @@ describe('workspace short replies', () => {
     const known = await ask('clock-known', 'Asia/Tokyo')
     expect(known).toMatch(/The current date and time is \w{3}, \d{2} \w{3} \d{4} [\d:]{8} \+0900/)
     expect(known).toContain('ask you for it in your direct chat')
-    expect(known).toContain('start a work with start_work')
+    expect(known).toContain('starting a work with start_work')
     expect(await ask('clock-kept')).toContain('time zone is Asia/Tokyo')
   })
 
@@ -722,7 +722,7 @@ describe('workspace short replies', () => {
     await ask('files-ask')
     expect(bodies[0]).toContain('sales.csv')
     expect(bodies[0]).not.toContain('secret.txt')
-    expect(bodies[0]).not.toContain('cannot read or create files')
+    expect(bodies[0]).not.toMatch(/cannot[^.]*files/)
     expect(toolOutputs(bodies[1] ?? '').join('\n')).toContain('A,7')
     expect(bodies[1]).toContain('Compute it with execute_code')
     expect(bodies[2]).toContain('data:image/png;base64,')
@@ -800,7 +800,7 @@ describe('workspace short replies', () => {
     await updateSettings(member, { toolPolicy: { read_artifact: 'ask' } })
     await ask('files-denied')
     expect(bodies.at(-1)).not.toContain('plan.png')
-    expect(bodies.at(-1)).toContain('cannot read or create files')
+    expect(bodies.at(-1)).toContain('cannot read files')
   }, 60_000)
 
   it('starts one work of its own when the owner asks for a file', async () => {
@@ -1036,6 +1036,52 @@ describe('workspace short replies', () => {
     expect(bodies).toHaveLength(4)
     expect(bodies[1]).toContain('Your answer was empty')
   })
+
+  it('has a member who only says that it is making a file start it', async () => {
+    const members = [await newAgentId(), await newAgentId()]
+    const start = () =>
+      toolCallResponse({
+        name: 'start_work',
+        arguments: { asked: 'リストを作って', each: '', title: 'リスト', context: '', files: [] },
+      })
+    const replies: string[] = []
+    const answers = [
+      () => textResponse('リストの作成を始めました。'),
+      start,
+      () => textResponse('作成を始めました。'),
+      () => textResponse('私の案をまとめておきました。'),
+      start,
+      () => textResponse('作成を始めました。'),
+      () => textResponse('資料の準備ができています。'),
+      () => textResponse('はい、できています。'),
+    ]
+    mockReplies(async (_input, init) => {
+      const body = requestBody(init)
+      if (body.includes('Source message (operator request):')) return textResponse('できました。')
+      replies.push(body)
+      return answers.shift()?.() ?? textResponse('Done')
+    })
+    const room = await exports.default.createWorkspace({
+      requestId: 'claims-create',
+      name: 'Claims Room',
+      memberIds: members,
+    })
+    const ask = async (requestId: string, content: string, everyone: boolean) => {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId,
+        content,
+        ...(everyone ? { everyone } : { mentions: members.slice(0, 1) }),
+      })
+      for (const turn of sent.turns) await waitForTurn(room.workspaceId, turn.turnId, 'completed')
+    }
+    await ask('claims-each', '各自、リストを作って', true)
+    expect(await exports.default.listWorks(room.workspaceId)).toHaveLength(2)
+    expect(replies).toHaveLength(6)
+    expect(replies[1]).toContain('have not started any work')
+    await ask('claims-question', '準備はどう？', false)
+    expect(replies).toHaveLength(8)
+    expect(await exports.default.listWorks(room.workspaceId)).toHaveLength(2)
+  }, 60_000)
 
   it('posts only the final answer when the model also remarks on its work', async () => {
     const member = await newAgentId()
