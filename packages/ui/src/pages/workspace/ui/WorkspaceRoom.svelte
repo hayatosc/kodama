@@ -1318,7 +1318,7 @@
       {#if workspace?.status === 'archived'}
         <span class="shrink-0 text-xs text-muted-foreground">アーカイブ済み</span>
       {:else if workspace?.working}
-        <span class="shrink-0 text-xs text-live">返信中</span>
+        <span class="shrink-0 text-xs text-muted-foreground">返信中</span>
       {/if}
     </div>
     <Button
@@ -1398,15 +1398,10 @@
                       {/if}
                       {#if message.actor.kind === 'operator'}
                         {#if message.everyone}
-                          <p class="max-w-3/4 truncate text-xs text-muted-foreground">
-                            宛先: <span class="text-live">全員</span>
-                          </p>
+                          <p class="max-w-3/4 truncate text-xs text-muted-foreground">宛先: 全員</p>
                         {:else if message.mentions.length > 0}
                           <p class="max-w-3/4 truncate text-xs text-muted-foreground">
-                            宛先:
-                            <span class="text-live">
-                              {mentionNames(message.mentions)}
-                            </span>
+                            宛先: {mentionNames(message.mentions)}
                           </p>
                         {/if}
                         <div class="flex w-full items-end justify-end gap-1">
@@ -1487,7 +1482,7 @@
                       />
                     {/if}
                     {#if room.routingMessageIds.includes(message.messageId)}
-                      <div class="flex items-center gap-1.5 text-sm text-live">
+                      <div class="flex items-center gap-1.5 text-sm text-muted-foreground">
                         <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
                         <span>宛先を検討中…</span>
                       </div>
@@ -1506,7 +1501,11 @@
                               {@render prose(turn.partialText, true)}
                             </Message>
                           {:else if turn.state === 'running'}
-                            <Message role="thinking" class="min-w-0 wrap-anywhere text-live" typing>
+                            <Message
+                              role="thinking"
+                              class="min-w-0 wrap-anywhere text-muted-foreground"
+                              typing
+                            >
                               {turn.optional
                                 ? `${info.member.displayName} が補足を検討中…`
                                 : `${info.member.displayName} が返信中…`}
@@ -1524,7 +1523,7 @@
                               ),
                             )}
                             <Button
-                              variant="destructive"
+                              variant="ghost"
                               size="icon-sm"
                               class="rounded-full"
                               aria-label={
@@ -1610,8 +1609,7 @@
             size="sm"
             class={cn(
               'absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm',
-              waiting.length > 0 &&
-                'border border-attention/40 bg-attention-soft text-attention hover:bg-attention-soft',
+              waiting.length > 0 && 'border-live/40 text-live hover:bg-live-soft',
             )}
             onclick={jumpToLatest}
           >
@@ -1757,7 +1755,7 @@
               {#if activeTurns.length > 0 || room.routingMessageIds.length > 0}
                 <Button
                   type="button"
-                  variant="destructive"
+                  variant="secondary"
                   size="icon"
                   class="shrink-0 rounded-full"
                   aria-label="返信を停止"

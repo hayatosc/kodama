@@ -9,7 +9,7 @@
       docs: {
         description: {
           component:
-            'Every color token in the design system, grouped by job. The screen itself stays black and white; color is reserved for agents (their birds) and for status. Switch the theme in the toolbar to compare light and dark.',
+            'Every color token in the design system, grouped by job. Neutral surfaces frame the content. Blue marks primary actions and focus; color also identifies agents and exceptions. Switch the theme in the toolbar to compare light and dark.',
         },
       },
     },
@@ -80,23 +80,15 @@
     },
     {
       title: 'Status',
-      rule: 'Pair status colors with a label or icon. Reserve attention for decisions that need a response.',
+      rule: 'Keep routine states neutral. Pair status colors with a label or icon.',
       swatches: [
         {
           token: 'live',
           usage: 'text-live',
           use: 'Primary actions, active agents, new replies, work in progress and links.',
         },
-        { token: 'attention', usage: 'text-attention', use: 'Questions and approvals.' },
-        { token: 'attention-soft', usage: 'bg-attention-soft', use: 'Pending decisions.' },
-        { token: 'success', usage: 'text-success', use: 'Approvals and completed work.' },
-        { token: 'live-soft', usage: 'bg-live-soft', use: 'Background of the live badge.' },
+        { token: 'live-soft', usage: 'bg-live-soft', use: 'Selected choices and recipients.' },
         { token: 'running', usage: 'text-running', use: 'Work in progress; its dot blinks.' },
-        {
-          token: 'running-soft',
-          usage: 'bg-running-soft',
-          use: 'Background of the running badge.',
-        },
         {
           token: 'destructive',
           usage: 'text-destructive',
@@ -105,7 +97,7 @@
         {
           token: 'destructive-soft',
           usage: 'bg-destructive-soft',
-          use: 'Background of error badges and destructive buttons.',
+          use: 'Error details and destructive hover states.',
         },
       ],
     },

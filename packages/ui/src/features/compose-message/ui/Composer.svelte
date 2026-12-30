@@ -420,7 +420,7 @@
         type="button"
         size="icon-sm"
         class="rounded-full"
-        variant="destructive"
+        variant="secondary"
         aria-label="停止"
         onclick={() => {
           oncancel()

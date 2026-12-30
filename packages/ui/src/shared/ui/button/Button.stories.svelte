@@ -16,7 +16,7 @@
     argTypes: {
       variant: {
         control: 'inline-radio',
-        options: ['primary', 'approve', 'secondary', 'ghost', 'destructive'],
+        options: ['primary', 'secondary', 'ghost', 'destructive'],
       },
       size: { control: 'inline-radio', options: ['default', 'sm', 'icon', 'icon-sm'] },
       disabled: { control: 'boolean' },
@@ -25,7 +25,7 @@
       docs: {
         description: {
           component:
-            'A native `<button>` that starts an action; use a link for navigation. **primary** is the main action. Use **approve** for explicit permission, **destructive** for denial, stopping or deletion, and **secondary** or **ghost** for other actions. Labels end with a verb. Hover changes the fill, a press scales the button down (it dims instead under reduced motion), and keyboard focus draws the outline ring.',
+            'A native `<button>` that starts an action; use a link for navigation. **primary** is the main action. Use **destructive** for destructive actions and **secondary** or **ghost** for alternatives. Labels end with a verb. Hover changes the fill, a press scales the button down (it dims instead under reduced motion), and keyboard focus draws the outline ring.',
         },
       },
     },
@@ -47,7 +47,6 @@
 >
   <div class="flex flex-wrap items-center gap-3">
     <Button>保存</Button>
-    <Button variant="approve">承認</Button>
     <Button variant="secondary">キャンセル</Button>
     <Button variant="ghost">あとで</Button>
     <Button variant="destructive">削除</Button>

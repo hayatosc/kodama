@@ -69,8 +69,7 @@
   )
   const action = 'rounded-full text-muted-foreground hover:text-foreground'
   const heading = 'flex-1 text-xs font-normal text-muted-foreground'
-  const tabStyle =
-    'shrink-0 px-2 data-[state=active]:bg-live-soft data-[state=active]:text-live data-[state=active]:after:border-live/40'
+  const tabStyle = 'shrink-0 px-2 data-[state=active]:after:border-border'
 </script>
 
 {#snippet memberRow(member: WorkspaceMemberView | AgentSummary, joined: boolean)}
@@ -175,7 +174,7 @@
         >
           作業
           {#if pendingWorkCount > 0}
-            <span class="font-semibold text-attention tabular-nums" aria-hidden="true">
+            <span class="font-semibold text-live tabular-nums" aria-hidden="true">
               {pendingWorkCount}
             </span>
           {/if}

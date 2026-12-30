@@ -182,7 +182,9 @@
                 {#each movesOf(agent, rows) as action (action)}
                   {#if confirms(action)}
                     <AlertDialog.Root>
-                      <AlertDialog.Trigger>{MOVE_WORDS[action]}</AlertDialog.Trigger>
+                      <AlertDialog.Trigger variant="ghost" size="sm">
+                        {MOVE_WORDS[action]}
+                      </AlertDialog.Trigger>
                       <AlertDialog.Content>
                         <AlertDialog.Header>
                           <AlertDialog.Title>
@@ -195,6 +197,7 @@
                         <AlertDialog.Footer>
                           <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
                           <AlertDialog.Action
+                            variant={action === 'delete' ? 'destructive' : 'primary'}
                             onclick={() => void reportMove(agent, action, onchanged)}
                           >
                             {MOVE_WORDS[action]}
@@ -205,7 +208,7 @@
                   {:else}
                     <Button
                       size="sm"
-                      variant="secondary"
+                      variant="ghost"
                       onclick={() => void reportMove(agent, action, onchanged)}
                     >
                       {MOVE_WORDS[action]}

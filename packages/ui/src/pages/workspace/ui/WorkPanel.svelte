@@ -12,11 +12,19 @@
 
   const statuses = {
     queued: { label: '待機中', icon: Clock, color: 'text-muted-foreground' },
-    running: { label: '進行中', icon: LoaderCircle, color: 'text-live' },
-    waiting_input: { label: '質問あり', icon: MessageCircleQuestionMark, color: 'text-attention' },
-    waiting_approval: { label: '承認待ち', icon: ShieldQuestionMark, color: 'text-attention' },
+    running: { label: '進行中', icon: LoaderCircle, color: 'text-muted-foreground icon:text-live' },
+    waiting_input: {
+      label: '質問あり',
+      icon: MessageCircleQuestionMark,
+      color: 'text-foreground icon:text-live',
+    },
+    waiting_approval: {
+      label: '承認待ち',
+      icon: ShieldQuestionMark,
+      color: 'text-foreground icon:text-live',
+    },
     paused: { label: '一時停止', icon: CirclePause, color: 'text-muted-foreground' },
-    completed: { label: '完了', icon: CircleCheck, color: 'text-success' },
+    completed: { label: '完了', icon: CircleCheck, color: 'text-muted-foreground' },
     failed: { label: '失敗', icon: CircleAlert, color: 'text-destructive' },
     cancelled: { label: '中止', icon: CircleSlash, color: 'text-muted-foreground' },
   } satisfies Record<WorkStatus, { label: string; icon: typeof Clock; color: string }>
@@ -494,7 +502,7 @@
   {const current = $derived(statuses[status])}
   <span
     class={cn(
-      'inline-flex shrink-0 items-center gap-1 font-semibold whitespace-nowrap',
+      'inline-flex shrink-0 items-center gap-1 font-normal whitespace-nowrap',
       current.color,
     )}
   >
@@ -787,7 +795,8 @@
         <h2 class="text-xs font-normal text-muted-foreground">作業</h2>
         <Button
           size="sm"
-          class="rounded-full px-3 text-xs"
+          variant="secondary"
+          class="rounded-full border-border px-3 text-xs"
           disabled={room.workspace?.status !== 'active'}
           onclick={() => {
             startFiles = []
@@ -823,11 +832,7 @@
                 <span
                   class={cn(
                     'shrink-0',
-                    schedule.state === 'active'
-                      ? 'text-live'
-                      : schedule.state === 'suspended'
-                        ? 'text-attention'
-                        : 'text-muted-foreground',
+                    schedule.state === 'suspended' ? 'text-running' : 'text-muted-foreground',
                   )}
                 >
                   {scheduleStates[schedule.state]}
@@ -889,6 +894,7 @@
                 {:else if schedule.state === 'paused' || schedule.state === 'suspended'}
                   <Button
                     size="sm"
+                    variant="secondary"
                     disabled={busy}
                     onclick={() =>
                       void run(

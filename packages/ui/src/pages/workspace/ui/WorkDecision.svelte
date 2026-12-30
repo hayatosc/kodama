@@ -85,11 +85,11 @@
   {#each query.current.pending as call (call.approvalId)}
     {const selected = $derived(selections[call.approvalId] ?? [])}
     <section
-      class="flex w-full max-w-xl min-w-0 flex-col gap-3 self-start rounded-2xl border border-attention/35 bg-attention-soft p-4 text-sm wrap-anywhere"
+      class="flex w-full max-w-xl min-w-0 flex-col gap-3 self-start rounded-2xl border bg-card p-4 text-sm wrap-anywhere"
       aria-label={`${author} からの確認`}
     >
       <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <h3 class="flex min-w-0 items-center gap-1.5 font-semibold text-attention">
+        <h3 class="flex min-w-0 items-center gap-1.5 font-semibold icon:text-live">
           {#if call.kind === 'question'}
             <MessageCircleQuestionMark class="size-4 shrink-0" aria-hidden="true" />
           {:else}
@@ -133,7 +133,9 @@
           </legend>
           {#each call.choices ?? [] as choice, index (choice.index ?? index)}
             {const value = $derived(choice.index ?? index)}
-            <label class="flex items-start gap-3 rounded-lg p-2 hover:bg-card has-checked:bg-card">
+            <label
+              class="flex items-start gap-3 rounded-lg p-2 hover:bg-muted has-checked:bg-live-soft"
+            >
               <input
                 class="mt-1 shrink-0 accent-live"
                 type={call.maxSelections === 1 ? 'radio' : 'checkbox'}
@@ -169,7 +171,6 @@
             size="sm"
             class="rounded-full"
             disabled={busy}
-            variant="approve"
             onclick={() => void respond(call.approvalId, 'approve')}
           >
             承認する
@@ -178,7 +179,7 @@
             size="sm"
             class="rounded-full"
             disabled={busy}
-            variant="destructive"
+            variant="secondary"
             onclick={() => void respond(call.approvalId, 'deny')}
           >
             拒否する
