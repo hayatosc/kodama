@@ -31,7 +31,7 @@
     close,
     children,
     tab = $bindable('members'),
-    pendingDecisions = 0,
+    pendingWorkCount = 0,
     onedit,
     onmemory,
     onarchive,
@@ -46,7 +46,7 @@
     close?: Snippet
     children?: Snippet
     tab?: string
-    pendingDecisions?: number
+    pendingWorkCount?: number
     onedit: () => void
     onmemory: () => void
     onarchive: () => void
@@ -171,20 +171,20 @@
         <Tabs.Trigger
           class={tabStyle}
           value="work"
-          aria-describedby={pendingDecisions ? `${panelId}-pending` : undefined}
+          aria-describedby={pendingWorkCount ? `${panelId}-pending` : undefined}
         >
           作業
-          {#if pendingDecisions > 0}
+          {#if pendingWorkCount > 0}
             <span class="font-semibold text-attention tabular-nums" aria-hidden="true">
-              {pendingDecisions}
+              {pendingWorkCount}
             </span>
           {/if}
         </Tabs.Trigger>
         <Tabs.Trigger class={tabStyle} value="files">資料</Tabs.Trigger>
         <Tabs.Trigger class={tabStyle} value="settings">設定</Tabs.Trigger>
       </Tabs.List>
-      {#if pendingDecisions > 0}
-        <span hidden id={`${panelId}-pending`}>確認待ち {pendingDecisions}件</span>
+      {#if pendingWorkCount > 0}
+        <span hidden id={`${panelId}-pending`}>確認待ちの作業 {pendingWorkCount}件</span>
       {/if}
       {@render close?.()}
     </div>

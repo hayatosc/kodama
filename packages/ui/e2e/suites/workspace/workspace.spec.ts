@@ -1374,7 +1374,7 @@ test.describe.serial('Workspace acceptance', () => {
       document.documentElement.dataset.theme = theme
     }, theme)
     await expect(page.getByText(/確認: 確認の依頼/)).toHaveCount(0)
-    const pending = page.getByRole('button', { name: /確認待ち .*件を見る/ })
+    const pending = page.getByRole('button', { name: /確認待ちの作業 .*件を見る/ })
     if (await pending.isVisible()) await pending.click()
     await expect(page.getByRole('button', { name: '回答する' })).toBeInViewport()
     await page.screenshot({ path: shot('work-question-desktop.png') })
@@ -1418,7 +1418,7 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 60_000,
     })
     await expect(page.getByRole('tab', { name: '作業', exact: true })).toHaveAccessibleDescription(
-      '確認待ち 1件',
+      '確認待ちの作業 1件',
     )
     await expect(page.getByText('許可する操作: 成果物の作成')).toBeVisible()
     await expect(page.getByText('対象: work-report.txt')).toBeVisible()

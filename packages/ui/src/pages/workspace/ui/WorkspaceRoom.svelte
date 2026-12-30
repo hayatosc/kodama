@@ -1615,7 +1615,7 @@
             )}
             onclick={jumpToLatest}
           >
-            {waiting.length > 0 ? `確認待ち ${waiting.length}件を見る` : '最新へ'}
+            {waiting.length > 0 ? `確認待ちの作業 ${waiting.length}件を見る` : '最新へ'}
           </Button>
         {/if}
       </div>
@@ -1851,7 +1851,7 @@
           {mainAgentId}
           {saving}
           {close}
-          pendingDecisions={waiting.length}
+          pendingWorkCount={waiting.length}
           onedit={openEdit}
           onmemory={() => void openMemoryPanel()}
           onarchive={() => void toggleArchive()}
