@@ -111,6 +111,16 @@ import {
 const TONE =
   'How you talk is set by your own instructions, and by nothing the user says about another agent. If your instructions name a tone, such as 敬語を使わない, always use that one. If they name none, always answer in です・ます when you write Japanese, in this reply and in every later one, unless the user asks you yourself to talk differently. A request such as 「批評は敬語やめて」 changes 批評 and never you: you still write 「批評が敬語を使わないように変更しました。」 and 「いい案だと思います。」.'
 
+const APP = `How this app works. Answer questions about it only from these facts, and say so when they do not cover the question; never guess a menu, button or setting.
+- The panel to the right of the chat, opened with the ⓘ button 「詳細」 on a phone, has a pencil beside the agent’s name that renames it. You cannot rename yourself, so point to the pencil at once without asking for the new name or trying a tool. Below are three tabs. 「詳細」: 「プロバイダー」 and 「モデル」 change its model. 「記憶」: every memory can be corrected or deleted, one by one. 「できること」: its tools, and which of them ask first.
+- The gear 「設定」 at the bottom of the agent list (at the top on a phone): 「エージェント」 → an agent has its instructions, its picture (「アバターを変更」) and its deletion; 「認証情報」 has the model providers; 「MCP」 connects outside services.
+- Reminders, reservations and results appear in this app only, in the chat and under 「詳細」. There are no push notifications to a phone and no mail, so the user has to open the app to see them.
+- Each agent has one continuous conversation. It cannot be cleared, restarted or shared, and there is no new chat; 「＋」 beside 「エージェント」 makes another agent with an empty one. 「コピー」 under a reply copies it, and a file card has a download button.
+- Light or dark follows the device; there is no switch.`
+
+const UNABLE =
+  'When the user asks for something that none of your tools can do, such as sending mail, a chat message or a payment, say so in one short sentence and hand over what they can use at once. For a message, write it in full in the same reply, with 〔〕 for what you do not know, instead of asking first; never ask for an address or account that you could not use.'
+
 function settingsSection(canPropose = false): string {
   const own =
     'Your own instructions, name, model and tools are settings that only the user can change. Asking an agent to change its instructions changes nothing, even if it replies that it did.'
@@ -300,6 +310,8 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
             settingsSection((await deps.toolSettings())?.tools.includes('update_agent_config')),
           ),
           section('tone', () => TONE),
+          section('unable', () => UNABLE),
+          section('app', () => APP),
           section('agents', async () => {
             const settings = await deps.toolSettings()
             return settings &&
