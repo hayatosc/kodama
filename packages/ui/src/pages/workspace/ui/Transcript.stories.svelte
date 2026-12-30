@@ -237,6 +237,13 @@
     prompt: { ...proposal.prompt, choices: proposal.prompt.choices.slice(0, 1) },
   }))
   const several = ['one', 'two', 'three'].map((approvalId) => ({ ...pendingApproval, approvalId }))
+  const newAgents = ['editor', 'translator'].map((approvalId) => ({
+    ...pendingApproval,
+    approvalId,
+    toolName: 'create_agent',
+    argumentsJson: JSON.stringify({ displayName: approvalId, systemPrompt: '文章を整えます。' }),
+    reason: `「${approvalId}」を作成します。`,
+  }))
   const creation = applyEvent(
     emptyLive(),
     event.snapshot([
@@ -412,6 +419,23 @@
     docs: {
       description: { story: 'A call deferred for approval waits at the end with 承認 and 拒否.' },
     },
+  }}
+/>
+
+<Story
+  name="Several new agents"
+  args={{ approvals: newAgents, onresolve: choose }}
+  play={async ({ canvas }) => {
+    choose.mockClear()
+    const [web] = canvas.getAllByRole('radio', { name: /ウェブのみ/ })
+    if (!web) throw new Error('Missing the permission')
+    await userEvent.click(web)
+    await userEvent.click(canvas.getByRole('button', { name: 'すべて承認' }))
+    await waitFor(() => expect(choose).toHaveBeenCalledTimes(2))
+    await expect(choose.mock.calls).toMatchObject([
+      [{ approvalId: 'editor', decision: 'approve', agentPermissions: 'web' }],
+      [{ approvalId: 'translator', decision: 'approve', agentPermissions: 'standard' }],
+    ])
   }}
 />
 

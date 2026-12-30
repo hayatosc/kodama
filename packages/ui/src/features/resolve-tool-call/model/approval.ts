@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { ACTIVITY_STATUS_WORDS } from '#entities/activity/index.js'
-import { AvatarChoiceSchema } from '#entities/agent/index.js'
+import { avatarFrom, AvatarChoiceSchema } from '#entities/agent/index.js'
 import { formatToolDisplayName, isBuiltinTool, type McpToolDisplayMap } from '#shared/lib/mcp.js'
 import { isRecord } from '#shared/lib/record.js'
 import { formatRule } from '#shared/lib/schedule.js'
@@ -335,14 +335,37 @@ export function isSingleInstruction(prompt: ChoicePrompt | undefined): boolean {
   return prompt?.kind === 'instructions' && prompt.choices.length === 1
 }
 
+/** What the owner changed on the card of a new agent, instead of what was proposed. */
+export interface CreationChoice {
+  permissions?: AgentPermissions
+  avatar?: AvatarChoice
+}
+
+export function creationOptions(
+  { approvalId, argumentsJson }: Pick<DeferredCallView, 'approvalId' | 'argumentsJson'>,
+  chosen: CreationChoice = {},
+) {
+  return {
+    agentPermissions: chosen.permissions ?? creationProposal(argumentsJson).permissions,
+    agentAvatar: {
+      ...avatarFrom(approvalId),
+      ...proposedAvatar(argumentsJson),
+      ...chosen.avatar,
+    },
+  }
+}
+
 export function bulkDecision(
-  { approvalId, prompt }: DeferredCallView,
+  call: DeferredCallView,
   decision: ResolveDeferredCallRequest['decision'],
+  chosen?: CreationChoice,
 ): ResolveDeferredCallRequest {
+  const { approvalId, prompt, toolName } = call
   return {
     approvalId,
     decision,
     ...(decision === 'approve' && isSingleInstruction(prompt) && { selected: [0] }),
+    ...(decision === 'approve' && toolName === 'create_agent' && creationOptions(call, chosen)),
   }
 }
 
@@ -351,7 +374,6 @@ export function bulkApprovable(calls: readonly DeferredCallView[]): DeferredCall
     (call) =>
       call.state === 'pending' &&
       (!call.prompt || isSingleInstruction(call.prompt)) &&
-      call.toolName !== 'create_agent' &&
       call.toolName !== 'delete_agent',
   )
   return plain.length > 1 ? plain : []

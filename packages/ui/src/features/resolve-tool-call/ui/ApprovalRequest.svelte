@@ -1,7 +1,7 @@
 <script lang="ts">
   import Shield from '@lucide/svelte/icons/shield'
   import ShieldQuestionMark from '@lucide/svelte/icons/shield-question-mark'
-  import { AvatarPicker, avatarFrom } from '#entities/agent/index.js'
+  import { AvatarPicker } from '#entities/agent/index.js'
   import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -14,19 +14,15 @@
     formatArguments,
     formatDeadline,
     PERMISSIONS,
+    creationOptions,
     creationProposal,
     contactMessage,
     CONVERSATION_WORDS,
-    proposedAvatar,
     reasonParts,
     scheduleText,
+    type CreationChoice,
   } from '../model/approval.js'
-  import type {
-    AgentPermissions,
-    AvatarChoice,
-    DeferredCallView,
-    ResolveDeferredCallRequest,
-  } from '@kodama/agents/protocol'
+  import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let {
     call,
@@ -34,6 +30,7 @@
     recipientName,
     mcpTools,
     readOnly = false,
+    chosen = $bindable({}),
     onresolve,
     class: className,
   }: {
@@ -42,6 +39,7 @@
     recipientName?: string
     mcpTools?: McpToolDisplayMap | undefined
     readOnly?: boolean
+    chosen?: CreationChoice
     onresolve: (
       decision: ResolveDeferredCallRequest['decision'],
       options?: Pick<ResolveDeferredCallRequest, 'agentPermissions' | 'agentAvatar' | 'scope'>,
@@ -80,16 +78,9 @@
       deciding = undefined
     }
   }
-  let selectedPermissions = $state<AgentPermissions>()
   const proposal = $derived(creating ? creationProposal(call.argumentsJson) : undefined)
-  const permissions = $derived(selectedPermissions ?? proposal?.permissions ?? 'standard')
+  const creation = $derived(creationOptions(call, chosen))
   let pickingAvatar = $state(false)
-  let pickedAvatar = $state.raw<AvatarChoice>({})
-  const agentAvatar = $derived({
-    ...avatarFrom(call.approvalId),
-    ...proposedAvatar(call.argumentsJson),
-    ...pickedAvatar,
-  })
 </script>
 
 <div
@@ -206,19 +197,19 @@
       <AvatarPicker
         label="新しいエージェントのアバター"
         bind:expanded={pickingAvatar}
-        identity={agentAvatar}
+        identity={creation.agentAvatar}
         disabled={locked}
-        onpick={(choice) => (pickedAvatar = { ...pickedAvatar, ...choice })}
+        onpick={(choice) => (chosen = { ...chosen, avatar: { ...chosen.avatar, ...choice } })}
       />
       <h4 class="text-sm font-semibold" id={`${id}-permissions`}>新しいエージェントの権限</h4>
       <RadioGroup.Root
         aria-labelledby={`${id}-permissions`}
         disabled={locked}
         bind:value={
-          () => permissions,
+          () => creation.agentPermissions,
           (value) => {
             const selected = PERMISSIONS.find((item) => item.value === value)
-            if (selected) selectedPermissions = selected.value
+            if (selected) chosen = { ...chosen, permissions: selected.value }
           }
         }
       >
@@ -259,7 +250,7 @@
         disabled={locked}
         onclick={() =>
           void decide('approve', {
-            ...(creating && { agentPermissions: permissions, agentAvatar }),
+            ...(creating && creation),
             ...(call.grantTarget && { scope }),
           })
         }

@@ -6,4 +6,5 @@ export {
   bulkDecision,
   formatArguments,
   formatDeadline,
+  type CreationChoice,
 } from './model/approval.js'

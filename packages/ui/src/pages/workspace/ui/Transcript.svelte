@@ -41,6 +41,7 @@
     bulkApprovable,
     bulkDecision,
     ChoiceRequest,
+    type CreationChoice,
   } from '#features/resolve-tool-call/index.js'
   import { formatFailureCause, formatFailureReason } from '#shared/api/failure.js'
   import { announce } from '#shared/lib/announce.js'
@@ -139,6 +140,7 @@
   const id = $props.id()
   const live = $derived(withEarlier(current, earlier?.live))
   let resolvingAll = $state(false)
+  let creations = $state.raw<Record<string, CreationChoice>>({})
   const bulk = $derived(bulkApprovable(approvals))
 
   async function resolveAll(decision: 'approve' | 'deny'): Promise<void> {
@@ -148,7 +150,7 @@
     try {
       for (const call of bulk) {
         if (agentId !== target) return
-        await onresolve?.(bulkDecision(call, decision))
+        await onresolve?.(bulkDecision(call, decision, creations[call.approvalId]))
       }
     } finally {
       resolvingAll = false
@@ -499,6 +501,10 @@
         toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
         recipientName={resolveTarget(agents, call.targetAgentId)?.displayName}
         {readOnly}
+        bind:chosen={
+          () => creations[call.approvalId] ?? {},
+          (chosen) => (creations = { ...creations, [call.approvalId]: chosen })
+        }
         onresolve={(decision, options) => {
           return onresolve?.({ approvalId: call.approvalId, decision, ...options })
         }}

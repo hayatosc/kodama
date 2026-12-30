@@ -168,11 +168,24 @@ test('groups only pending calls that need no individual choice', () => {
   })
   const plain = [call('a'), call('b')]
   const choosing = call('c', { prompt: { kind: 'question', question: '?', choices: [] } })
-  const creating = call('d', { toolName: 'create_agent' })
-  expect(bulkApprovable([...plain, choosing, creating, call('e', { state: 'denied' })])).toEqual(
-    plain,
-  )
-  expect(bulkApprovable([call('a'), creating])).toEqual([])
+  const creating = call('d', {
+    toolName: 'create_agent',
+    argumentsJson: '{"avatar":{"color":"red"}}',
+  })
+  expect(bulkApprovable([...plain, choosing, creating, call('e', { state: 'denied' })])).toEqual([
+    ...plain,
+    creating,
+  ])
+  const proposed = bulkDecision(creating, 'approve')
+  expect(proposed).toMatchObject({ agentPermissions: 'standard', agentAvatar: { color: 'red' } })
+  expect(
+    bulkDecision(creating, 'approve', { permissions: 'web', avatar: { color: 'blue' } }),
+  ).toEqual({
+    ...proposed,
+    agentPermissions: 'web',
+    agentAvatar: { ...proposed.agentAvatar, color: 'blue' },
+  })
+  expect(bulkDecision(creating, 'deny')).toEqual({ approvalId: 'd', decision: 'deny' })
   expect(bulkApprovable([call('a'), call('d', { toolName: 'delete_agent' })])).toEqual([])
   const choices = [{ label: '短く', detail: '3行以内で答えます。' }]
   const adding = call('f', { prompt: { kind: 'instructions', question: '?', choices } })
