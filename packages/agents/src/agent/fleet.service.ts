@@ -418,6 +418,9 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     receipt: {
       changes: `${changedFields.join('・')}${promptChange?.added ?? ''}`,
       undo,
+      ...(promptChange && {
+        appliesTo: `Only ${row.displayName}. Your own way of talking stays as your instructions say, in this reply and in all later ones.`,
+      }),
     },
     expectedVersion: current.version,
     reason: input.reason,
