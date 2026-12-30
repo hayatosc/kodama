@@ -252,3 +252,37 @@ describe('formatDeadline', () => {
     expect(formatDeadline(new Date(2026, 10, 26, 9, 5).getTime())).toBe('11/26 09:05')
   })
 })
+
+test('names the arguments of a question, a count of days and a new workspace in Japanese', () => {
+  expect(
+    shown('send_outbox', {
+      summary: 'どちらにしますか',
+      choices: [
+        { label: 'A案', detail: '早い' },
+        { label: 'B案', detail: '安い' },
+      ],
+      pickOne: true,
+    }).fields,
+  ).toEqual([
+    { name: '要約', value: 'どちらにしますか' },
+    { name: '選択肢', value: 'A案: 早い\nB案: 安い' },
+    { name: '選び方', value: 'どれか1つ' },
+  ])
+  expect(shown('current_time', { count: { to: '2027-03-31' } }).fields).toEqual([
+    { name: '日数を数える期間', value: '今日〜2027-03-31' },
+  ])
+  expect(shown('discover_workspaces', { waiting: true }).fields).toEqual([
+    { name: '新着か返信中のものだけ', value: 'はい' },
+  ])
+  const proposal = shown('propose_handoff', {
+    requestText: '旅行の相談',
+    newWorkspaceName: '社員旅行',
+    newWorkspaceMembers: '企画, 批評',
+  })
+  expect(proposal.fields.map(({ name }) => name)).toEqual([
+    '依頼内容',
+    '新しいワークスペースの名前',
+    '新しいワークスペースのメンバー',
+  ])
+  expect(shown('confirm_handoff', { handoffKey: 'k1' })).toEqual({ fields: [], refers: true })
+})

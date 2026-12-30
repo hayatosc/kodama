@@ -90,6 +90,7 @@ const REFERENCES = new Set([
   'artifactId',
   'contact_id',
   'proposalId',
+  'selectedWorkspaceId',
   'serverId',
   'target',
   'taskId',
@@ -100,6 +101,7 @@ const INTERNAL = new Set([
   'cursor',
   'expectedRevision',
   'expectedVersion',
+  'handoffKey',
   'offset',
   'page',
   'revision',
@@ -108,9 +110,13 @@ const INTERNAL = new Set([
 const FIELD_LABELS: Record<string, string> = {
   action: '操作',
   artifactIds: '添付するファイル',
+  asked: '頼まれた言葉',
   body: '内容',
   code: 'コード',
+  choices: '選択肢',
   content: '内容',
+  count: '日数を数える期間',
+  dates: '調べる日付',
   dependencies: '使用するパッケージ',
   description: '説明',
   details: '詳細',
@@ -130,10 +136,15 @@ const FIELD_LABELS: Record<string, string> = {
   message: '依頼内容',
   mode: '読み方',
   name: '名前',
+  newWorkspaceInstructions: '新しいワークスペースの指示文',
+  newWorkspaceMembers: '新しいワークスペースのメンバー',
+  newWorkspaceName: '新しいワークスペースの名前',
   operation: '操作',
+  pickOne: '選び方',
   query: '検索する言葉',
   more_queries: '同時に検索する言葉',
   reason: '理由',
+  requestText: '依頼内容',
   schedule: '日時',
   sessionMode: '会話',
   session_mode: '会話',
@@ -150,6 +161,8 @@ const FIELD_LABELS: Record<string, string> = {
   url: 'URL',
   more_urls: '同時に開く URL',
   virtualModules: '追加のコード',
+  waiting: '新着か返信中のものだけ',
+  workspaceIds: 'ワークスペース',
 }
 
 export const CONVERSATION_WORDS = { new: '毎回新しい会話で実行', resume: '前回の会話を続けて実行' }
@@ -187,6 +200,9 @@ const POLICY_WORDS: Record<string, string> = {
   ask: '毎回確認',
   deny: '使わない',
 }
+
+const ChoiceList = v.array(v.object({ label: v.string(), detail: v.string() }))
+const Period = v.object({ from: v.optional(v.string()), to: v.string() })
 
 const Bounds = { start_at: v.optional(v.string()), end_at: v.optional(v.string()) }
 const ProposedSchedule = v.variant('kind', [
@@ -264,6 +280,13 @@ function builtinText(name: string, value: unknown, mcpTools?: McpToolDisplayMap)
       .join('\n')
   if ((name === 'artifactIds' || name === 'files' || name === 'toolIds') && Array.isArray(value))
     return `${value.length}件`
+  if (name === 'pickOne') return value === true ? 'どれか1つ' : 'いくつでも'
+  if (typeof value === 'boolean') return value ? 'はい' : 'いいえ'
+  const choices = name === 'choices' ? v.safeParse(ChoiceList, value) : undefined
+  if (choices?.success)
+    return choices.output.map(({ label, detail }) => `${label}: ${detail}`).join('\n')
+  const period = name === 'count' ? v.safeParse(Period, value) : undefined
+  if (period?.success) return `${period.output.from ?? '今日'}〜${period.output.to}`
   const word = typeof value === 'string' ? VALUE_WORDS[name]?.[value] : undefined
   return word ?? argumentText(value)
 }

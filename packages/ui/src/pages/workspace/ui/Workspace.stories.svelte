@@ -248,7 +248,7 @@
     async approval() {
       ensureRun()
       const callId = `x${nextEntry}`
-      const args = { language: 'python', code: 'print(sum(range(10)))' }
+      const args = { code: 'export default () => 45' }
       emit(
         ids.kodama,
         event.messageEnd(

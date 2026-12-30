@@ -276,7 +276,7 @@ export const models: ComboboxOption[] = [
 export const pendingApproval: DeferredCallView = {
   approvalId: 'approval-1',
   toolName: 'execute_code',
-  argumentsJson: JSON.stringify({ language: 'python', code: 'print(sum(range(10)))' }),
+  argumentsJson: JSON.stringify({ code: 'export default () => 45' }),
   reason: 'コードを実行する前に確認が必要です。',
   state: 'pending',
   createdAt: minutesAgo(2),
