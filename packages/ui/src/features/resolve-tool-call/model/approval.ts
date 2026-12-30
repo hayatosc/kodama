@@ -165,6 +165,35 @@ const FIELD_LABELS: Record<string, string> = {
   workspaceIds: 'ワークスペース',
 }
 
+/** Names that mean the same in every service. Others are shown as the service calls them. */
+const EXTERNAL_LABELS: Record<string, string> = {
+  to: '宛先',
+  cc: 'CC',
+  bcc: 'BCC',
+  recipients: '宛先',
+  subject: '件名',
+  title: 'タイトル',
+  body: '本文',
+  message: 'メッセージ',
+  description: '説明',
+  comment: 'コメント',
+  url: 'URL',
+  filename: 'ファイル名',
+  fileName: 'ファイル名',
+  attendees: '参加者',
+  email: 'メールアドレス',
+  location: '場所',
+  dateTime: '日時',
+  start: '開始',
+  startTime: '開始',
+  start_time: '開始',
+  end: '終了',
+  endTime: '終了',
+  end_time: '終了',
+  timeZone: 'タイムゾーン',
+  timezone: 'タイムゾーン',
+}
+
 export const CONVERSATION_WORDS = { new: '毎回新しい会話で実行', resume: '前回の会話を続けて実行' }
 const OPERATION_WORDS = {
   create: '追加',
@@ -295,7 +324,7 @@ export function approvalFields(
   call: Pick<DeferredCallView, 'toolName' | 'argumentsJson' | 'reason'>,
   mcpTools?: McpToolDisplayMap,
 ): {
-  fields: { name: string; value: string; code?: boolean }[]
+  fields: { name: string; value: string; code?: boolean; whole?: boolean }[]
   refers: boolean
 } {
   let input: unknown
@@ -308,7 +337,10 @@ export function approvalFields(
   const entries = Object.entries(input)
   if (!isBuiltinTool(call.toolName))
     return {
-      fields: entries.map(([name, value]) => ({ name, value: argumentText(value) })),
+      fields: entries.map(([name, value]) => ({
+        name: externalLabel(name, input),
+        value: argumentText(value),
+      })),
       refers: false,
     }
   return {
@@ -323,6 +355,7 @@ export function approvalFields(
         name: FIELD_LABELS[name] ?? name,
         value: builtinText(name, value, mcpTools),
         ...(name === 'code' && { code: true }),
+        ...(name === 'systemPrompt' && { whole: true }),
       })),
     refers: entries.some(([name]) => REFERENCES.has(name) || INTERNAL.has(name)),
   }
@@ -343,15 +376,65 @@ export function reasonParts({ toolName, reason }: Pick<DeferredCallView, 'toolNa
     : { statement: reason, changes: [] }
 }
 
-function argumentText(value: unknown): string {
-  if (typeof value === 'string') return value
-  if (
-    Array.isArray(value) &&
-    value.length > 0 &&
-    value.every((item) => typeof item === 'string' && item !== '' && !item.includes('\n'))
+/** Two names of one request never get the same word. */
+function externalLabel(name: string, siblings: Record<string, unknown>): string {
+  const label = Object.hasOwn(EXTERNAL_LABELS, name) ? EXTERNAL_LABELS[name] : undefined
+  const shared = Object.keys(siblings).some(
+    (other) => other !== name && (other === label || EXTERNAL_LABELS[other] === label),
   )
-    return value.join('\n')
-  return JSON.stringify(value, null, 2)
+  return label && !shared ? label : name
+}
+
+const ZONED_MOMENT =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|([+-])(\d{2}):(\d{2}))$/
+
+/** The clock of the time zone in the text, which is named when the reader lives in another one. */
+function writtenMoment(value: string): string {
+  const at = new Date(value)
+  const [, sign, hours, minutes] = ZONED_MOMENT.exec(value) ?? []
+  if (Number.isNaN(at.getTime())) return value
+  const local = -at.getTimezoneOffset()
+  const offset = sign ? Number(`${sign}1`) * (Number(hours) * 60 + Number(minutes)) : local
+  const clock = new Date(at.getTime() + offset * 60_000).toISOString()
+  const [year, month, day] = clock.slice(0, 10).split('-').map(Number)
+  const weekday = '日月火水木金土'[new Date(clock).getUTCDay()]
+  const zone = offset === local ? '' : `（UTC${sign}${hours}:${minutes}）`
+  return `${year}/${month}/${day}(${weekday}) ${clock.slice(11, 16)}${zone}`
+}
+
+function scalarText(value: unknown): string | undefined {
+  if (value === null) return '（なし）'
+  if (typeof value === 'boolean') return value ? 'はい' : 'いいえ'
+  if (typeof value === 'number') return String(value)
+  if (typeof value !== 'string') return undefined
+  return ZONED_MOMENT.test(value) ? writtenMoment(value) : value
+}
+
+/** Lines of names and values, or nothing when a text could pass for a line of its own. */
+function nestedLines(value: unknown): string[] | undefined {
+  const text = scalarText(value)
+  if (text !== undefined) return text.includes('\n') ? undefined : [text || '（空）']
+  if (Array.isArray(value)) {
+    const items = value.map(nestedLines)
+    if (items.length === 0) return ['（なし）']
+    if (!items.every((lines) => lines !== undefined)) return undefined
+    if (items.every((lines) => lines.length === 1)) return items.flat()
+    return items.flatMap((lines) => lines.map((line, i) => `${i === 0 ? '・' : '　'}${line}`))
+  }
+  if (!isRecord(value)) return undefined
+  const lines: string[] = []
+  for (const [name, inner] of Object.entries(value)) {
+    const shown = nestedLines(inner)
+    if (!shown || name.includes('\n')) return undefined
+    const label = externalLabel(name, value)
+    if (shown.length === 1) lines.push(`${label}: ${shown[0]}`)
+    else lines.push(`${label}:`, ...shown.map((line) => `　${line}`))
+  }
+  return lines.length > 0 ? lines : ['（なし）']
+}
+
+function argumentText(value: unknown): string {
+  return scalarText(value) ?? nestedLines(value)?.join('\n') ?? JSON.stringify(value, null, 2)
 }
 
 export function isSingleInstruction(prompt: ChoicePrompt | undefined): boolean {

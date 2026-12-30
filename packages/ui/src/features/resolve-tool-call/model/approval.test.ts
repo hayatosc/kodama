@@ -14,7 +14,7 @@ import type { DeferredCallView } from '@kodama/agents/protocol'
 const shown = (toolName: string, input: unknown) =>
   approvalFields({ toolName, argumentsJson: JSON.stringify(input), reason: '' })
 
-test('lists every argument of an external tool, keeping names and values as sent', () => {
+test('lists every argument of an external tool, in words where they are clear', () => {
   expect(
     shown('mcp_docs_update', {
       title: '一行目\n二行目',
@@ -27,11 +27,11 @@ test('lists every argument of an external tool, keeping names and values as sent
     }),
   ).toEqual({
     fields: [
-      { name: 'title', value: '一行目\n二行目' },
-      { name: 'draft', value: 'false' },
+      { name: 'タイトル', value: '一行目\n二行目' },
+      { name: 'draft', value: 'いいえ' },
       { name: 'tags', value: 'a\nb' },
-      { name: 'mixed', value: '[\n  "a",\n  1\n]' },
-      { name: 'note', value: 'null' },
+      { name: 'mixed', value: 'a\n1' },
+      { name: 'note', value: '（なし）' },
       { name: 'target', value: 'main' },
       { name: 'revision', value: '3' },
     ],
@@ -41,6 +41,34 @@ test('lists every argument of an external tool, keeping names and values as sent
     expect(approvalFields({ toolName: 'execute_code', argumentsJson, reason: '' }).fields).toEqual(
       [],
     )
+})
+
+test('writes nested arguments as lines, unless a text could pass for one', () => {
+  const { fields } = shown('mcp_calendar_create', {
+    subject: '打ち合わせ',
+    start: { dateTime: '2027-01-05T10:00:00+05:45', timeZone: 'Asia/Tokyo' },
+    attendees: [{ email: 'jo@a.co', optional: true }, { email: 'aki@a.co' }],
+    reminders: [],
+  })
+  expect(fields).toEqual([
+    { name: '件名', value: '打ち合わせ' },
+    {
+      name: '開始',
+      value: '日時: 2027/1/5(火) 10:00（UTC+05:45）\nタイムゾーン: Asia/Tokyo',
+    },
+    {
+      name: '参加者',
+      value: '・メールアドレス: jo@a.co\n　optional: はい\n・メールアドレス: aki@a.co',
+    },
+    { name: 'reminders', value: '（なし）' },
+  ])
+  expect(shown('mcp_mail_send', { a: { text: 'x\nto: y' } }).fields[0]?.value).toBe(
+    '{\n  "text": "x\\nto: y"\n}',
+  )
+  expect(shown('mcp_mail_send', { to: 'a', recipients: ['b'] }).fields).toEqual([
+    { name: 'to', value: 'a' },
+    { name: 'recipients', value: 'b' },
+  ])
 })
 
 test('separates the sentences that change from the statement', () => {
@@ -112,7 +140,7 @@ test('writes a built-in tool in words, without internal references', () => {
   expect(when({ kind: 'cron', expression: '0 9 * * 1-5', timezone })).toBe('平日 09:00')
   expect(when({ kind: 'once', delay_seconds: 3600 })).toBe('1時間後に1回')
   expect(when({ kind: 'interval', every_seconds: 1800 })).toBe('30分ごと')
-  expect(when({ kind: 'interval', every_seconds: 60, extra: 1 })).toContain('"extra": 1')
+  expect(when({ kind: 'interval', every_seconds: 60, extra: 1 })).toContain('extra: 1')
 })
 
 test('never shows two different external tools, or the task being written, as the same text', () => {
@@ -148,7 +176,7 @@ test('never shows two different external tools, or the task being written, as th
 test('keeps built-in arguments it has no words for', () => {
   expect(shown('remember', { content: '本文', later: { a: 1 } }).fields).toEqual([
     { name: '内容', value: '本文' },
-    { name: 'later', value: '{\n  "a": 1\n}' },
+    { name: 'later', value: 'a: 1' },
   ])
   expect(shown('manage_agent_schedule', { operation: 'explode' }).fields).toEqual([
     { name: '操作', value: 'explode' },

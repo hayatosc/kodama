@@ -4,6 +4,7 @@
   import { AvatarPicker } from '#entities/agent/index.js'
   import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
   import { cn } from '#shared/lib/utils.js'
+  import * as Accordion from '#shared/ui/accordion/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { ChoiceOption } from '#shared/ui/choice-option/index.js'
   import { Folded } from '#shared/ui/folded/index.js'
@@ -114,13 +115,15 @@
         {#each explained.changes as change (change.label)}
           <div class="min-w-0">
             <dt class="text-xs font-semibold">{change.label}</dt>
-            <dd
-              class={cn(
-                'm-0 wrap-anywhere',
-                change.label === '削除' && 'text-muted-foreground line-through',
-              )}
-            >
-              <Folded class="max-h-[4lh]">{change.text}</Folded>
+            <dd class="m-0 wrap-anywhere">
+              <Folded
+                class={cn(
+                  'max-h-[4lh]',
+                  change.label === '削除' && 'text-muted-foreground line-through',
+                )}
+              >
+                {change.text}
+              </Folded>
             </dd>
           </div>
         {/each}
@@ -176,11 +179,18 @@
         <div class="min-w-0">
           <dt class="text-xs wrap-anywhere text-muted-foreground">{field.name}</dt>
           <dd class="m-0">
-            <Folded
-              class={cn('max-h-40 wrap-anywhere whitespace-pre-wrap', field.code && 'mono-sm')}
-            >
-              {field.value || '（空）'}
-            </Folded>
+            {#if field.whole && explained.changes.length}
+              <Accordion.Item class="border-b-0">
+                <Accordion.Trigger class="cursor-pointer">変更後の全文</Accordion.Trigger>
+                <p class="m-0 wrap-anywhere whitespace-pre-wrap">{field.value}</p>
+              </Accordion.Item>
+            {:else}
+              <Folded
+                class={cn('max-h-40 wrap-anywhere whitespace-pre-wrap', field.code && 'mono-sm')}
+              >
+                {field.value || '（空）'}
+              </Folded>
+            {/if}
           </dd>
         </div>
       {/each}

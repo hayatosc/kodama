@@ -180,11 +180,39 @@
   }}
   play={async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('dry_run')).toBeInTheDocument()
-    await expect(canvas.getByText('false')).toBeVisible()
+    await expect(canvas.getByText('いいえ')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: '全文を表示' }))
     await expect(canvas.getByRole('button', { name: '本文を折りたたむ' })).toBeVisible()
     const card = canvasElement.querySelector('[data-slot="approval-request"]')
     await expect(card?.scrollWidth).toBe(card?.clientWidth)
+  }}
+/>
+
+<Story
+  name="Calendar invitation"
+  args={{
+    toolLabel: 'Google カレンダー · 予定を作成',
+    call: {
+      ...pendingApproval,
+      toolName: 'mcp_calendar_create_event',
+      grantTarget: 'mcp_calendar_create_event',
+      argumentsJson: JSON.stringify({
+        title: '四半期の振り返り',
+        start: { dateTime: '2027-01-05T10:00:00+09:00', timeZone: 'Asia/Tokyo' },
+        end: { dateTime: '2027-01-05T11:00:00+09:00', timeZone: 'Asia/Tokyo' },
+        attendees: [
+          { email: 'jo@a.co', optional: true },
+          { email: 'bartholomew.fitzgerald@northwind-industries-holdings.example.com' },
+        ],
+        sendUpdates: 'all',
+        description: '',
+      }),
+    },
+  }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('参加者')).toBeVisible()
+    await expect(canvas.getByText(/optional: はい/)).toBeVisible()
+    await expect(canvas.queryByText(/[{}]/)).toBeNull()
   }}
 />
 
@@ -255,8 +283,12 @@
     await expect(
       removed.getBoundingClientRect().top - added.getBoundingClientRect().top,
     ).toBeLessThan(160)
-    await expect(canvas.getByRole('group').getBoundingClientRect().height).toBeLessThan(800)
+    await expect(
+      canvas.getByRole('group', { name: /には承認が必要です/ }).getBoundingClientRect().height,
+    ).toBeLessThan(800)
     await expect(canvas.queryByText('理由')).toBeNull()
+    await userEvent.click(canvas.getByText('変更後の全文'))
+    await expect(canvas.getAllByText(/出典を添えて答えてください。/).at(-1)).toBeVisible()
   }}
 />
 
