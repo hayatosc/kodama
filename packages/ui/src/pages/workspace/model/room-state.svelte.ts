@@ -116,6 +116,7 @@ export function createWorkspaceRoomState(
   // What the operator last chose; members that became unavailable are removed from mentionMap only.
   let chosenMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
+  let sendProblems = $state<Record<string, string | undefined>>({})
   let pendingSends = $state<Record<string, PendingSend | undefined>>({})
   let draftFiles = $state.raw<Record<string, readonly DraftFile[]>>({})
   let outgoingSends = $state<Record<string, OutgoingSend | undefined>>({})
@@ -544,7 +545,14 @@ export function createWorkspaceRoomState(
     outgoing(id: string): OutgoingSend | undefined {
       return outgoingSends[id]
     },
+    sendProblem(id: string): string | undefined {
+      return sendProblems[id]
+    },
+    setSendProblem(id: string, reason: string): void {
+      sendProblems = { ...sendProblems, [id]: reason }
+    },
     startSending(id: string, message: Omit<OutgoingSend, 'typed'>): void {
+      sendProblems = { ...sendProblems, [id]: undefined }
       outgoingSends = { ...outgoingSends, [id]: { ...message, typed: '' } }
     },
     typeWhileSending(id: string, typed: string): void {

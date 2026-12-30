@@ -54,7 +54,7 @@
   import * as Popover from '#shared/ui/popover/index.js'
   import * as Tabs from '#shared/ui/tabs/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
-  import { dismissToast, toast } from '#shared/ui/toast/index.js'
+  import { toast } from '#shared/ui/toast/index.js'
   import {
     archiveWorkspace,
     changeWorkspaceMembers,
@@ -371,6 +371,9 @@
   const outgoing = $derived(room.outgoing(workspaceId))
   const sending = $derived(outgoing !== undefined)
   const draftFiles = $derived(sending ? [] : room.files(workspaceId))
+  const sendProblem = $derived(
+    draft.trim() || draftFiles.length > 0 ? room.sendProblem(workspaceId) : undefined,
+  )
   let filePicker = $state<HTMLInputElement>()
   let fileError = $state<string>()
   const drop = createFileDrop(() => !archived && !sending, addFiles)
@@ -628,9 +631,15 @@
     )
   }
 
-  let sendProblem: string | undefined
-  function reportSend(title: string, description: string): void {
-    sendProblem = toast(title, { description, variant: 'destructive' })
+  let sentIn = ''
+  /** Shown above the input; a notice is only for someone who has left this workspace. */
+  function reportSend(id: string, reason: string, what = ''): void {
+    room.setSendProblem(id, what + reason)
+    if (disposed)
+      toast(`「${sentIn}」でメッセージを送信できませんでした`, {
+        description: reason,
+        variant: 'destructive',
+      })
   }
 
   async function send(forcedMention?: string): Promise<void> {
@@ -656,7 +665,7 @@
     const pendingQueues = room.participationSaves(id)
     const addressed =
       sendEveryone || mentions.length > 0 || replyAgentId !== undefined || choiceRequired
-    if (sendProblem !== undefined) dismissToast(sendProblem)
+    sentIn = workspace?.name ?? name ?? 'ワークスペース'
     fileError = undefined
     room.startSending(id, { content, mentions, everyone: sendEveryone, files: draftFilesBefore })
     void tick().then(() => jumpToLatest())
@@ -690,7 +699,7 @@
         }
         if (problem !== undefined) {
           reportSend(
-            'メッセージを送信できません',
+            id,
             problem === 'mention'
               ? '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。'
               : problem === 'reply'
@@ -708,7 +717,7 @@
         room.setFiles(id, shared)
         fileIds = sharedFileIds(shared)
       } catch (error) {
-        reportSend('ファイルを添付できませんでした', formatFailureReason(error))
+        reportSend(id, formatFailureReason(error), 'ファイルを添付できませんでした。')
         return
       }
       const request: PendingSend = {
@@ -804,7 +813,7 @@
         picker = 'send'
         return
       }
-      reportSend('メッセージを送信できませんでした', formatFailureReason(error))
+      reportSend(id, formatFailureReason(error), '送信できませんでした。')
     }
   }
 
@@ -1166,7 +1175,10 @@
   </Button>
 {/snippet}
 
-<div class={cn('flex min-h-0 min-w-0 flex-col bg-background', fileOnly ? 'w-0' : 'flex-1')}>
+<main
+  aria-label={`${workspace?.name ?? name ?? 'ワークスペース'}の会話`}
+  class={cn('flex min-h-0 min-w-0 flex-col bg-background', fileOnly ? 'w-0' : 'flex-1')}
+>
   <header
     class={cn(
       'shrink-0 items-center gap-2 border-b px-4 py-2 sm:px-6',
@@ -1530,6 +1542,11 @@
             {#if fileError !== undefined}
               <p role="alert" class="px-3 pb-2 text-xs text-destructive">{fileError}</p>
             {/if}
+            {#if sendProblem !== undefined}
+              <p role="alert" class="px-3 pb-2 text-xs wrap-anywhere text-destructive">
+                {sendProblem}
+              </p>
+            {/if}
             {#if draftFiles.length > 0}
               <div class="px-3 pb-2">
                 <AttachmentChips files={draftFiles} onremove={removeFile} />
@@ -1725,7 +1742,7 @@
       layout={details}
     />
   </div>
-</div>
+</main>
 
 {#if selectedFileId !== undefined}
   {#key selectedFileId}

@@ -1191,11 +1191,8 @@
     await userEvent.type(composer, '合計は？{Enter}')
     await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(1))
     await expect(await canvas.findByRole('button', { name: '見積.csvを取り消す' })).toBeVisible()
-    const problems = () =>
-      listToasts().filter(
-        (item) => item.title === 'メッセージを送信できませんでした' && !item.closing,
-      )
-    await expect(problems()).toHaveLength(1)
+    await expect(canvas.getByRole('alert')).toHaveTextContent('送信できませんでした。')
+    await expect(listToasts()).toHaveLength(0)
     await userEvent.type(composer, '{Enter}')
     await waitFor(() => expect(sendWorkspaceMessage).toHaveBeenCalledTimes(2))
     await expect(uploadWorkspaceFile).toHaveBeenCalledTimes(1)
@@ -1206,7 +1203,7 @@
     await waitFor(() =>
       expect(canvas.queryByRole('button', { name: '見積.csvを取り消す' })).toBeNull(),
     )
-    await expect(problems()).toHaveLength(0)
+    await expect(canvas.queryByRole('alert')).toBeNull()
   }}
 >
   <div class="flex h-dvh">

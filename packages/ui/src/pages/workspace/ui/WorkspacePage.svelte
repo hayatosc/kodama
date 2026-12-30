@@ -1193,12 +1193,12 @@
     {/if}
     {#if !phone.current || workspacePane === 'conversation'}
       {#if workspaceNotFound}
-        <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <main class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
           <p class="text-sm text-muted-foreground">ワークスペースが見つかりません。</p>
           <Button variant="secondary" onclick={() => choose(mainAgentId)}>
             メインエージェントへ
           </Button>
-        </div>
+        </main>
       {:else}
         {#key routeWorkspaceId}
           <WorkspaceRoom
