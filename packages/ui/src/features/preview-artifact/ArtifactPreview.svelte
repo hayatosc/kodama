@@ -59,9 +59,7 @@
   {#await import('./PdfPreview.svelte')}
     <Skeleton class="m-6 flex-1" />
   {:then pdf}
-    <div class="min-h-0 flex-1 overflow-auto">
-      <pdf.default {bytes} zoom={1} />
-    </div>
+    <pdf.default {bytes} zoom={1} />
   {:catch}
     <p role="alert" class="text-xs text-destructive">PDFを表示できませんでした</p>
   {/await}

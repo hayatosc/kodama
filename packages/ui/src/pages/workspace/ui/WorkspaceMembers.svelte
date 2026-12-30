@@ -31,6 +31,7 @@
     close,
     children,
     tab = $bindable('members'),
+    pendingDecisions = 0,
     onedit,
     onmemory,
     onarchive,
@@ -45,6 +46,7 @@
     close?: Snippet
     children?: Snippet
     tab?: string
+    pendingDecisions?: number
     onedit: () => void
     onmemory: () => void
     onarchive: () => void
@@ -67,6 +69,8 @@
   )
   const action = 'rounded-full text-muted-foreground hover:text-foreground'
   const heading = 'flex-1 text-xs font-normal text-muted-foreground'
+  const tabStyle =
+    'shrink-0 px-2 data-[state=active]:bg-live-soft data-[state=active]:text-live data-[state=active]:after:border-live/40'
 </script>
 
 {#snippet memberRow(member: WorkspaceMemberView | AgentSummary, joined: boolean)}
@@ -153,20 +157,35 @@
 <aside
   aria-label="メンバーと詳細"
   class={cn(
-    'flex min-h-0 flex-col bg-background px-3 pb-4',
-    !close && 'hidden w-[clamp(22rem,28vw,28rem)] shrink-0 overflow-y-auto border-s xl:flex',
+    'flex min-h-0 flex-col bg-background',
+    !close && 'hidden w-[clamp(22rem,28vw,28rem)] shrink-0 border-s xl:flex',
   )}
 >
-  <Tabs.Root bind:value={tab} class="min-w-0">
-    <div
-      class="sticky top-0 z-10 flex items-center justify-between gap-1 border-b bg-background py-2"
-    >
-      <Tabs.List aria-label="ワークスペースの詳細" class="min-w-0 gap-0">
-        <Tabs.Trigger class="px-2" value="members">メンバー</Tabs.Trigger>
-        <Tabs.Trigger class="px-2" value="work">作業</Tabs.Trigger>
-        <Tabs.Trigger class="px-2" value="files">資料</Tabs.Trigger>
-        <Tabs.Trigger class="px-2" value="settings">設定</Tabs.Trigger>
+  <Tabs.Root
+    bind:value={tab}
+    class="min-h-0 min-w-0 *:[[role=tabpanel]]:overflow-y-auto *:[[role=tabpanel]]:overscroll-y-contain *:[[role=tabpanel]]:px-3 *:[[role=tabpanel]]:pb-4"
+  >
+    <div class="mx-3 flex shrink-0 items-center justify-between gap-1 border-b py-2">
+      <Tabs.List aria-label="ワークスペースの詳細" class="min-w-0 flex-wrap gap-0">
+        <Tabs.Trigger class={tabStyle} value="members">メンバー</Tabs.Trigger>
+        <Tabs.Trigger
+          class={tabStyle}
+          value="work"
+          aria-describedby={pendingDecisions ? `${panelId}-pending` : undefined}
+        >
+          作業
+          {#if pendingDecisions > 0}
+            <span class="font-semibold text-attention tabular-nums" aria-hidden="true">
+              {pendingDecisions}
+            </span>
+          {/if}
+        </Tabs.Trigger>
+        <Tabs.Trigger class={tabStyle} value="files">資料</Tabs.Trigger>
+        <Tabs.Trigger class={tabStyle} value="settings">設定</Tabs.Trigger>
       </Tabs.List>
+      {#if pendingDecisions > 0}
+        <span hidden id={`${panelId}-pending`}>確認待ち {pendingDecisions}件</span>
+      {/if}
       {@render close?.()}
     </div>
     <Tabs.Content value="settings">

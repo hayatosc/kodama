@@ -6,7 +6,6 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import AtSign from '@lucide/svelte/icons/at-sign'
   import Check from '@lucide/svelte/icons/check'
-  import ClipboardList from '@lucide/svelte/icons/clipboard-list'
   import ClipboardPlus from '@lucide/svelte/icons/clipboard-plus'
   import Info from '@lucide/svelte/icons/info'
   import Reply from '@lucide/svelte/icons/reply'
@@ -64,7 +63,7 @@
   import FilePanel from './FilePanel.svelte'
   import WorkDecision from './WorkDecision.svelte'
   import WorkFileLinks from './WorkFileLinks.svelte'
-  import WorkPanel from './WorkPanel.svelte'
+  import WorkPanel, { workStatus } from './WorkPanel.svelte'
   import WorkspaceFilePreview from './WorkspaceFilePreview.svelte'
   import WorkspaceMembers from './WorkspaceMembers.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
@@ -74,7 +73,6 @@
     WorkspaceMemberView,
     WorkspaceFileView,
     WorkspaceMemoryView,
-    WorkspaceWorkSummary,
   } from '@kodama/agents/protocol'
   import type { Snippet } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
@@ -230,19 +228,6 @@
         reset: false,
       })
     }
-  }
-  function workStatusLabel(status: WorkspaceWorkSummary['status']): string {
-    const labels: Record<WorkspaceWorkSummary['status'], string> = {
-      queued: '待機中',
-      running: '進行中',
-      waiting_input: '質問あり',
-      waiting_approval: '承認待ち',
-      paused: '一時停止',
-      completed: '完了',
-      failed: '失敗',
-      cancelled: '中止',
-    }
-    return labels[status]
   }
   function openWorkDetail(workId: string): void {
     if (!desktop.current) detailsOpen = true
@@ -682,6 +667,29 @@
       stopScroll()
       observer.disconnect()
     }
+  }
+
+  async function loadEarlierMessages(): Promise<void> {
+    const viewport = scroller
+    const anchor = viewport?.querySelector('[data-message-id]')
+    if (!viewport || !anchor) return
+    const generation = followGeneration
+    const scrollTop = viewport.scrollTop
+    const anchorOffset = () =>
+      anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+    const offset = anchorOffset()
+    await room.loadOlder()
+    await tick()
+    if (
+      generation !== followGeneration ||
+      viewport !== scroller ||
+      fileOnly ||
+      followingLatest ||
+      !anchor.isConnected ||
+      viewport.scrollTop !== scrollTop
+    )
+      return
+    viewport.scrollTop += anchorOffset() - offset
   }
 
   function jumpToLatest(): void {
@@ -1260,7 +1268,8 @@
       room.lostRecipients(workspaceId).length > 0 ||
       picker === 'send',
   )
-  const optionClass = 'w-full justify-start px-2 text-sm aria-pressed:bg-muted'
+  const optionClass =
+    'w-full justify-start px-2 text-sm aria-pressed:bg-live-soft aria-pressed:text-live'
   const canSend = $derived(draft.trim().length > 0 && !sending && !archived)
 </script>
 
@@ -1309,7 +1318,7 @@
       {#if workspace?.status === 'archived'}
         <span class="shrink-0 text-xs text-muted-foreground">アーカイブ済み</span>
       {:else if workspace?.working}
-        <span class="shrink-0 text-xs text-muted-foreground">返信中</span>
+        <span class="shrink-0 text-xs text-live">返信中</span>
       {/if}
     </div>
     <Button
@@ -1327,7 +1336,14 @@
   <div class="flex min-h-0 flex-1">
     <div class={cn('min-w-0 flex-1 flex-col', fileOnly ? 'hidden' : 'flex')}>
       <div class="relative flex min-h-0 flex-1 flex-col">
-        <div class="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+        <div
+          role="region"
+          aria-label="ワークスペースの会話"
+          class={cn(
+            'min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 py-5 sm:scrollbar-gutter-stable sm:px-6',
+            followingLatest && '[overflow-anchor:none]',
+          )}
+        >
           <div {@attach followLatest} class="flex min-h-full flex-col gap-4">
             {#if !room.loaded}
               <p class="py-10 text-center text-sm text-muted-foreground">読み込み中…</p>
@@ -1348,7 +1364,7 @@
                     size="sm"
                     class="rounded-full"
                     disabled={room.loadingOlder}
-                    onclick={() => void room.loadOlder()}
+                    onclick={() => void loadEarlierMessages()}
                   >
                     {room.loadingOlder ? '読み込み中…' : '以前のメッセージを読み込む'}
                   </Button>
@@ -1363,7 +1379,7 @@
                     class={cn(
                       'flex flex-col gap-2',
                       highlightedMessageId === message.messageId &&
-                        'rounded-2xl ring-2 ring-primary/40',
+                        'rounded-2xl ring-2 ring-live/60',
                     )}
                   >
                     <div
@@ -1382,10 +1398,15 @@
                       {/if}
                       {#if message.actor.kind === 'operator'}
                         {#if message.everyone}
-                          <p class="max-w-3/4 truncate text-xs text-muted-foreground">宛先: 全員</p>
+                          <p class="max-w-3/4 truncate text-xs text-muted-foreground">
+                            宛先: <span class="text-live">全員</span>
+                          </p>
                         {:else if message.mentions.length > 0}
                           <p class="max-w-3/4 truncate text-xs text-muted-foreground">
-                            宛先: {mentionNames(message.mentions)}
+                            宛先:
+                            <span class="text-live">
+                              {mentionNames(message.mentions)}
+                            </span>
                           </p>
                         {/if}
                         <div class="flex w-full items-end justify-end gap-1">
@@ -1415,7 +1436,9 @@
                           {@render replyButton(message)}
                         </div>
                       {:else}
-                        <p class="rounded-2xl bg-muted px-3.5 py-2 text-sm text-muted-foreground">
+                        <p
+                          class="max-w-full rounded-2xl bg-muted px-3.5 py-2 text-sm wrap-anywhere text-muted-foreground"
+                        >
                           {message.content}
                         </p>
                       {/if}
@@ -1445,20 +1468,13 @@
                       >
                         <button
                           type="button"
-                          class="flex w-fit max-w-full min-w-0 items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:bg-accent"
+                          class="flex w-fit max-w-full min-w-0 items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted"
                           onclick={() => openWorkDetail(work.workId)}
                         >
-                          <ClipboardList
-                            class="size-3.5 shrink-0"
-                            aria-hidden="true"
-                            strokeWidth={1.75}
-                          />
                           <span class="shrink-0 font-semibold text-foreground">作業</span>
                           <span class="min-w-0 truncate">{work.title}</span>
-                          <span class="shrink-0">{info.member.displayName}</span>
-                          <span class="shrink-0 whitespace-nowrap">
-                            {workStatusLabel(work.status)}
-                          </span>
+                          <span class="max-w-[25%] truncate">{info.member.displayName}</span>
+                          {@render workStatus(work.status)}
                         </button>
                       </div>
                     {/each}
@@ -1471,7 +1487,7 @@
                       />
                     {/if}
                     {#if room.routingMessageIds.includes(message.messageId)}
-                      <div class="flex items-center gap-1.5 text-sm text-muted-foreground">
+                      <div class="flex items-center gap-1.5 text-sm text-live">
                         <UsersRound class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
                         <span>宛先を検討中…</span>
                       </div>
@@ -1490,7 +1506,7 @@
                               {@render prose(turn.partialText, true)}
                             </Message>
                           {:else if turn.state === 'running'}
-                            <Message role="thinking" typing>
+                            <Message role="thinking" class="min-w-0 wrap-anywhere text-live" typing>
                               {turn.optional
                                 ? `${info.member.displayName} が補足を検討中…`
                                 : `${info.member.displayName} が返信中…`}
@@ -1529,7 +1545,7 @@
                         </div>
                       {:else if turn.state === 'failed'}
                         <div
-                          class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+                          class="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-destructive"
                         >
                           <span>{info.member.displayName} の返信に失敗しました。</span>
                           {#if retryable(turn)}
@@ -1549,7 +1565,9 @@
                           {/if}
                         </div>
                       {:else if turn.state === 'cancelled' && retryable(turn)}
-                        <div class="flex items-center gap-2 text-sm text-muted-foreground">
+                        <div
+                          class="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-muted-foreground"
+                        >
                           <span>{info.member.displayName} の返信を停止しました。</span>
                           <Button
                             variant="secondary"
@@ -1591,7 +1609,11 @@
           <Button
             variant="secondary"
             size="sm"
-            class="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm"
+            class={cn(
+              'absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm',
+              waiting.length > 0 &&
+                'border border-attention/40 bg-attention-soft text-attention hover:bg-attention-soft',
+            )}
             onclick={jumpToLatest}
           >
             {waiting.length > 0 ? `確認待ち ${waiting.length}件を見る` : '最新へ'}
@@ -1627,7 +1649,7 @@
           {/if}
           <div class="mx-auto w-full max-w-composer">
             <form
-              class="flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-lg transition-colors focus-within:border-input"
+              class="flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-lg transition-colors focus-within:border-live"
               onsubmit={(event) => {
                 event.preventDefault()
                 void send()
@@ -1647,7 +1669,9 @@
                     aria-label={recipient ? `宛先を変更: ${recipient}` : '宛先を選択'}
                     class={cn(
                       'self-start rounded-full',
-                      recipient ? 'max-w-1/3 bg-muted px-2.5 text-sm' : 'text-muted-foreground',
+                      recipient
+                        ? 'max-w-1/3 bg-live-soft px-2.5 text-sm text-live hover:bg-live-soft'
+                        : 'text-muted-foreground',
                     )}
                   >
                     {#if recipient}
@@ -1664,12 +1688,7 @@
                         <p class="py-1.5">誰に送信しますか？</p>
                       {:else}
                         宛先を選択
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          class="text-primary"
-                          onclick={finishPicking}
-                        >
+                        <Button variant="ghost" size="sm" class="text-live" onclick={finishPicking}>
                           完了
                         </Button>
                       {/if}
@@ -1727,7 +1746,7 @@
                 rows={1}
                 placeholder="メッセージを入力…"
                 aria-label="メッセージ"
-                class="max-h-32 min-h-8 flex-1 resize-none self-center border-0 bg-transparent px-2 py-1 text-base/6 shadow-none outline-none"
+                class="max-h-32 min-h-8 flex-1 resize-none self-center overscroll-y-contain border-0 bg-transparent px-2 py-1 text-base/6 shadow-none outline-none"
                 oninput={(event) => setDraft(event.currentTarget.value)}
                 onkeydown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -1833,6 +1852,7 @@
           {mainAgentId}
           {saving}
           {close}
+          pendingDecisions={waiting.length}
           onedit={openEdit}
           onmemory={() => void openMemoryPanel()}
           onarchive={() => void toggleArchive()}
@@ -1861,10 +1881,12 @@
               disabled={workspace.status !== 'active'}
             />
           </Tabs.Content>
-          <Tabs.Content value="work">
-            {#if !workDetailOpen}{@render workLoadError()}{/if}
-            {@render content()}
-          </Tabs.Content>
+          {#key page.url.searchParams.get('work')}
+            <Tabs.Content value="work">
+              {#if !workDetailOpen}{@render workLoadError()}{/if}
+              {@render content()}
+            </Tabs.Content>
+          {/key}
         </WorkspaceMembers>
         {@render memoryDialog()}
         {@render editDialog()}

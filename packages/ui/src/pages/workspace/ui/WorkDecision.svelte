@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MessageCircleQuestionMark from '@lucide/svelte/icons/message-circle-question-mark'
+  import ShieldQuestionMark from '@lucide/svelte/icons/shield-question-mark'
   import { SvelteMap } from 'svelte/reactivity'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { watch } from '#shared/lib/effects/index.js'
@@ -66,7 +68,10 @@
 </script>
 
 {#if query.error !== undefined}
-  <div role="alert" class="flex items-center gap-2 text-sm">
+  <div
+    role="alert"
+    class="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-destructive"
+  >
     {author} からの確認を読み込めませんでした
     <Button
       size="sm"
@@ -80,16 +85,23 @@
   {#each query.current.pending as call (call.approvalId)}
     {const selected = $derived(selections[call.approvalId] ?? [])}
     <section
-      class="flex w-full max-w-xl flex-col gap-3 self-start rounded-2xl border bg-card p-4 text-sm wrap-anywhere"
+      class="flex w-full max-w-xl min-w-0 flex-col gap-3 self-start rounded-2xl border border-attention/35 bg-attention-soft p-4 text-sm wrap-anywhere"
       aria-label={`${author} からの確認`}
     >
-      <div class="flex min-w-0 items-baseline gap-2">
-        <h3 class="shrink-0 font-semibold">
-          {author} からの{call.kind === 'question' ? '質問' : '承認依頼'}
+      <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <h3 class="flex min-w-0 items-center gap-1.5 font-semibold text-attention">
+          {#if call.kind === 'question'}
+            <MessageCircleQuestionMark class="size-4 shrink-0" aria-hidden="true" />
+          {:else}
+            <ShieldQuestionMark class="size-4 shrink-0" aria-hidden="true" />
+          {/if}
+          <span class="truncate">{author}</span><span class="shrink-0">
+            からの{call.kind === 'question' ? '質問' : '承認依頼'}
+          </span>
         </h3>
         <button
           type="button"
-          class="truncate text-xs text-muted-foreground hover:underline"
+          class="min-w-0 truncate text-xs text-muted-foreground hover:underline"
           onclick={open}
         >
           {work.title}
@@ -113,7 +125,7 @@
         </p>
       {/if}
       {#if call.kind === 'question'}
-        <fieldset disabled={busy} class="flex flex-col gap-1">
+        <fieldset disabled={busy} class="flex min-w-0 flex-col gap-1">
           <legend class="mb-1 text-xs text-muted-foreground">
             {call.minSelections ?? 1}{(call.maxSelections ?? 1) !== (call.minSelections ?? 1)
               ? `〜${call.maxSelections}`
@@ -121,11 +133,9 @@
           </legend>
           {#each call.choices ?? [] as choice, index (choice.index ?? index)}
             {const value = $derived(choice.index ?? index)}
-            <label
-              class="flex items-start gap-3 rounded-lg p-2 hover:bg-muted has-checked:bg-muted"
-            >
+            <label class="flex items-start gap-3 rounded-lg p-2 hover:bg-card has-checked:bg-card">
               <input
-                class="mt-1"
+                class="mt-1 shrink-0 accent-live"
                 type={call.maxSelections === 1 ? 'radio' : 'checkbox'}
                 name={`question-${call.approvalId}`}
                 checked={selected.includes(value)}
@@ -154,7 +164,7 @@
           回答する
         </Button>
       {:else}
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <Button
             size="sm"
             class="rounded-full"

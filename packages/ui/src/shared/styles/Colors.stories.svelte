@@ -80,9 +80,16 @@
     },
     {
       title: 'Status',
-      rule: 'Only three status colors exist, and each always comes with a word or an icon. Success stays uncolored on purpose.',
+      rule: 'Pair status colors with a label or icon. Reserve attention for decisions that need a response.',
       swatches: [
-        { token: 'live', usage: 'text-live', use: 'Active agent, new replies, links.' },
+        {
+          token: 'live',
+          usage: 'text-live',
+          use: 'Active agent, new replies, work in progress, links.',
+        },
+        { token: 'attention', usage: 'text-attention', use: 'Questions and approvals.' },
+        { token: 'attention-soft', usage: 'bg-attention-soft', use: 'Pending decisions.' },
+        { token: 'success', usage: 'text-success', use: 'Completed work.' },
         { token: 'live-soft', usage: 'bg-live-soft', use: 'Background of the live badge.' },
         { token: 'running', usage: 'text-running', use: 'Work in progress; its dot blinks.' },
         {
