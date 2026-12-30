@@ -255,6 +255,8 @@
   const startMemberValid = $derived(isWorkAssigneeAvailable(startMemberId, activeMembers))
   const startValid = $derived(startTitle !== '' && startMemberValid)
   const position = $derived(works.findIndex((work) => work.workId === selectedId))
+  const previousWork = $derived(works[position - 1])
+  const nextWork = $derived(position < 0 ? undefined : works[position + 1])
   const summary = $derived(
     detail?.history.findLast((entry) => entry.role === 'assistant')?.text ?? detail?.context,
   )
@@ -563,8 +565,8 @@
           variant="ghost"
           size="icon-sm"
           aria-label="前の作業"
-          disabled={position <= 0}
-          onclick={() => openWork(works[position - 1]?.workId)}
+          aria-disabled={!previousWork}
+          onclick={() => previousWork && openWork(previousWork.workId)}
         >
           <ChevronLeft aria-hidden="true" />
         </Button>
@@ -572,8 +574,8 @@
           variant="ghost"
           size="icon-sm"
           aria-label="次の作業"
-          disabled={position < 0 || position + 1 >= works.length}
-          onclick={() => openWork(works[position + 1]?.workId)}
+          aria-disabled={!nextWork}
+          onclick={() => nextWork && openWork(nextWork.workId)}
         >
           <ChevronRight aria-hidden="true" />
         </Button>

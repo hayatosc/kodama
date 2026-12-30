@@ -108,7 +108,8 @@
       filesBefore === undefined ? { workspaceId } : { workspaceId, before: filesBefore },
     ),
   )
-  const workDetailOpen = $derived((page.url.searchParams.get('work') ?? '') !== '')
+  const openWorkId = $derived(page.url.searchParams.get('work') || undefined)
+  const workDetailOpen = $derived(openWorkId !== undefined)
   const openFileId = $derived(page.url.searchParams.get('file') || undefined)
   const fileDetailOpen = $derived(openFileId !== undefined)
   const narrowViewer = new MediaQuery('(width < 56rem)', false)
@@ -138,6 +139,11 @@
     selectedFileQuery?.error === undefined ? selectedFileQuery?.current : undefined,
   )
   let panel = $state('members')
+  let workPanel = $state<HTMLElement | null>(null)
+  watch(
+    () => openWorkId,
+    () => workPanel?.scrollTo({ top: 0 }),
+  )
   const waiting = $derived(
     works.filter((work) => work.status === 'waiting_input' || work.status === 'waiting_approval'),
   )
@@ -167,9 +173,9 @@
     },
   )
   watch(
-    () => ({ workId: page.url.searchParams.get('work'), wide: desktop.current }),
+    () => ({ workId: openWorkId, wide: desktop.current }),
     ({ workId, wide }) => {
-      if (workId !== null && workId !== '') {
+      if (workId !== undefined) {
         queueMicrotask(() => {
           panel = 'work'
           detailsOpen = !wide
@@ -1878,12 +1884,10 @@
               disabled={workspace.status !== 'active'}
             />
           </Tabs.Content>
-          {#key page.url.searchParams.get('work')}
-            <Tabs.Content value="work">
-              {#if !workDetailOpen}{@render workLoadError()}{/if}
-              {@render content()}
-            </Tabs.Content>
-          {/key}
+          <Tabs.Content value="work" bind:ref={workPanel}>
+            {#if !workDetailOpen}{@render workLoadError()}{/if}
+            {@render content()}
+          </Tabs.Content>
         </WorkspaceMembers>
         {@render memoryDialog()}
         {@render editDialog()}

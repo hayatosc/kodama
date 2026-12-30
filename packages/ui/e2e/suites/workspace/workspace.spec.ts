@@ -1442,6 +1442,18 @@ test.describe.serial('Workspace acceptance', () => {
         .getByText('完了', { exact: true }),
     ).toBeVisible({ timeout: 60_000 })
 
+    const next = page.getByRole('button', { name: '次の作業' })
+    const previous = page.getByRole('button', { name: '前の作業' })
+    const latestWork = page.url()
+    await next.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).not.toHaveURL(latestWork)
+    await expect(next).toBeFocused()
+    await previous.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(latestWork)
+    await expect(previous).toBeFocused()
+    await expect(previous).toBeDisabled()
     await phone.goto(`/workspaces/${workspaceId}?work=${firstWork}`)
     const drawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
     await expect(drawer).toBeVisible({ timeout: 60_000 })
