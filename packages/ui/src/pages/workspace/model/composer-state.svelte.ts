@@ -266,7 +266,9 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   )
 
   async function failIfWithdrawn(agentId: string, requestId: string): Promise<void> {
-    const withdrawn = await wasWithdrawn({ agentId, requestId }).catch(() => undefined)
+    const withdrawn = await answerWithin(wasWithdrawn({ agentId, requestId })).catch(
+      () => undefined,
+    )
     if (withdrawn === false) return
     outgoing.patch(requestId, {
       phase: 'failed',

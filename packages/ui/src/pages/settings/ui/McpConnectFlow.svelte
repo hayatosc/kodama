@@ -26,7 +26,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import { Spinner } from '#shared/ui/spinner/index.js'
-  import { Toaster, toast } from '#shared/ui/toast/index.js'
+  import { toast } from '#shared/ui/toast/index.js'
   import {
     addMcpServer,
     attachMcpCredential,
@@ -1059,5 +1059,4 @@
       />
     {/if}
   </div>
-  <Toaster />
 </Dialog.Content>

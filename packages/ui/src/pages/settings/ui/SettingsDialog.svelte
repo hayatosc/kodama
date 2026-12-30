@@ -24,7 +24,6 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
-  import { Toaster } from '#shared/ui/toast/index.js'
   import { createConfigDrafts } from '../model/config-drafts.svelte.js'
   import { createListNavigation } from '../model/list-navigation.svelte.js'
   import { createServerDrafts } from '../model/mcp-server-edits.js'
@@ -408,6 +407,5 @@
         {/if}
       </div>
     </section>
-    <Toaster />
   </Dialog.Content>
 </Dialog.Root>

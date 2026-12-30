@@ -10,7 +10,7 @@
   import { reportRename, reportUndo } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
   import { answerWithin } from '#shared/api/answer-within.js'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatFailureReason, isRefused } from '#shared/api/failure.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
   import {
@@ -336,35 +336,53 @@
     loadedMemory.current?.agentId === readable ? loadedMemory.current?.page : undefined,
   )
 
+  async function memoriesNow(agentId: string): Promise<readonly MemoryView[] | undefined> {
+    if (!memory || readable !== agentId) return undefined
+    return answerWithin(readAgain(memory)).then(
+      () => (readable === agentId ? memory?.current?.memories : undefined),
+      () => undefined,
+    )
+  }
+
   async function revise(agentId: string, revision: MemoryRevision): Promise<boolean> {
-    let saved = false
+    const revised = () => toast('記憶を直しました', { variant: 'success', duration: 4000 })
     try {
-      saved = await reviseMemory({ agentId, ...revision })
-      toast(saved ? '記憶を直しました' : 'この記憶はもうありません', {
-        variant: saved ? 'success' : 'destructive',
-        duration: 4000,
-      })
+      const saved = await answerWithin(reviseMemory({ agentId, ...revision }))
+      if (saved) revised()
+      else toast('この記憶はもうありません', { variant: 'destructive', duration: 4000 })
+      await memoriesNow(agentId)
+      return saved
     } catch (failure) {
+      const listed = (await memoriesNow(agentId))?.find(
+        ({ memoryId }) => memoryId === revision.memoryId,
+      )
+      if (!isRefused(failure) && listed?.content === revision.content) {
+        revised()
+        return true
+      }
       toastFailure(
         { refused: '記憶を直せませんでした', unknown: '記憶を直せたか分かりません' },
         failure,
       )
+      return false
     }
-    if (memory && readable === agentId) await readAgain(memory)
-    return saved
   }
 
   async function forget(agentId: string, memoryId: string): Promise<void> {
+    const forgotten = () => toast('記憶を削除しました', { variant: 'success' })
     try {
-      await forgetMemory({ agentId, memoryId })
-      toast('記憶を削除しました', { variant: 'success' })
+      await answerWithin(forgetMemory({ agentId, memoryId }))
+      forgotten()
+      await memoriesNow(agentId)
     } catch (failure) {
-      toastFailure(
-        { refused: '記憶を削除できませんでした', unknown: '記憶を削除できたか分かりません' },
-        failure,
-      )
+      const listed = await memoriesNow(agentId)
+      if (!isRefused(failure) && listed?.every((item) => item.memoryId !== memoryId)) forgotten()
+      else
+        toastFailure(
+          { refused: '記憶を削除できませんでした', unknown: '記憶を削除できたか分かりません' },
+          failure,
+        )
     }
-    if (memory && readable === agentId) await readAgain(memory)
   }
 
   useInterval(
@@ -1109,7 +1127,7 @@
     { taskId, undo }: Pick<CancelledReservation, 'taskId' | 'undo'>,
   ): Promise<void> {
     try {
-      const { status } = await manageReservation({ agentId, taskId, operation: undo })
+      const { status } = await answerWithin(manageReservation({ agentId, taskId, operation: undo }))
       if (status === 'updated') toast('予約を元に戻しました', { variant: 'success' })
       else toast('この予約はもう元に戻せません')
     } catch (failure) {
@@ -1128,7 +1146,7 @@
     const words = RESERVATION_WORDS[operation]
     const task = operationsNow?.tasks.find((row) => row.taskId === taskId)
     try {
-      const { status } = await manageReservation({ agentId, taskId, operation })
+      const { status } = await answerWithin(manageReservation({ agentId, taskId, operation }))
       const undo = status === 'cancelled' && task && undoOfCancel(task, Date.now())
       if (undo)
         toast(words.done, {

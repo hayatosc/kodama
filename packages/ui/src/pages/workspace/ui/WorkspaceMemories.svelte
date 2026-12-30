@@ -2,9 +2,12 @@
   import { tick } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { ForgetMemoryDialog, MemoryActions, MemoryEditor } from '#entities/memory/index.js'
+  import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { createRepeatable } from '#shared/api/request-ids.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { MEMORY_KIND_WORDS } from '#shared/lib/memory.js'
+  import { toastFailure } from '#shared/lib/toast-failure.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Loading } from '#shared/ui/loading/index.js'
@@ -55,6 +58,7 @@
   const memories = $derived([...(listed.current?.memories ?? []), ...more])
   const shown = $derived(filterMemories(memories, query))
   const epoch = createMemoryListEpoch()
+  const repeatable = createRepeatable()
 
   let draft = $state<
     { memoryId: string; content: string; scope: string; expected: string } | undefined
@@ -79,7 +83,7 @@
   async function refresh(): Promise<void> {
     epoch.invalidate()
     loadingMore = false
-    await listed.refresh()
+    await answerWithin(listed.refresh())
     more = []
     next = listed.current?.nextBefore
   }
@@ -102,7 +106,7 @@
     loadingMore = true
     error = undefined
     try {
-      const page = await loadWorkspaceMemories({ workspaceId, before: next })
+      const page = await answerWithin(loadWorkspaceMemories({ workspaceId, before: next }))
       if (!epoch.current(token)) return
       more = [...more, ...page.memories]
       next = page.nextBefore
@@ -152,7 +156,7 @@
     }
     source = { memoryId }
     try {
-      const result = await openWorkspaceMemorySource({ workspaceId, memoryId })
+      const result = await answerWithin(openWorkspaceMemorySource({ workspaceId, memoryId }))
       if (sourceRequest !== request) return
       if (result.available && result.quote !== undefined) {
         source = {
@@ -199,13 +203,10 @@
     const verb = change.action === 'delete' ? '削除' : '更新'
     saving = true
     try {
-      const result = await mutateWorkspaceMemory({
-        workspaceId,
-        requestId: crypto.randomUUID(),
-        memoryId: memory.memoryId,
-        revision: memory.revision,
-        ...change,
-      })
+      const inputs = { memoryId: memory.memoryId, revision: memory.revision, ...change }
+      const result = await repeatable(inputs, (requestId) =>
+        mutateWorkspaceMemory({ workspaceId, requestId, ...inputs }),
+      )
       const applied = result.status === 'applied'
       if (applied) toast(`記憶を${verb}しました`)
       else {
@@ -217,13 +218,16 @@
           variant: 'destructive',
         })
       }
-      await refresh()
+      await load()
       return applied
-    } catch (reason) {
-      toast(`記憶を${verb}できませんでした`, {
-        description: formatFailureReason(reason),
-        variant: 'destructive',
-      })
+    } catch (failure) {
+      toastFailure(
+        {
+          refused: `記憶を${verb}できませんでした`,
+          unknown: `記憶を${verb}できたか分かりません`,
+        },
+        failure,
+      )
       return false
     } finally {
       saving = false
