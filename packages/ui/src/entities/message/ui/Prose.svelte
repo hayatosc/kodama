@@ -134,8 +134,15 @@
 
   .prose :global(th) {
     font-weight: 400;
-    text-align: start;
     color: var(--muted-foreground);
+  }
+
+  .prose :global(th[align='right']) {
+    text-align: right;
+  }
+
+  .prose :global(th[align='center']) {
+    text-align: center;
   }
 
   .prose :global(:is(th, td)) {

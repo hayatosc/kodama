@@ -3,11 +3,11 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
-  import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import CircleCheck from '@lucide/svelte/icons/circle-check'
   import MessageSquare from '@lucide/svelte/icons/message-square'
+  import { Prose } from '#entities/message/index.js'
   import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
@@ -16,6 +16,7 @@
   import { formatToolDisplayName } from '#shared/lib/mcp.js'
   import { preview } from '#shared/lib/preview.js'
   import { cn } from '#shared/lib/utils.js'
+  import * as Accordion from '#shared/ui/accordion/index.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Button, ExpandButton } from '#shared/ui/button/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
@@ -565,8 +566,7 @@
     <p class="text-muted-foreground">
       {#if schedule.nextDue !== undefined}次回: {formatDayTime(schedule.nextDue)}・{/if}{
         schedule.executions
-      }/{schedule.maxExecutions}
-      回
+      }回実行（最大{schedule.maxExecutions}回）
     </p>
     {#if schedule.latestWorkId}
       <a
@@ -702,7 +702,9 @@
           <div class="flex flex-col gap-2">
             <h2 class="text-lg/6 font-semibold tracking-tight">{detail.title}</h2>
             {#if report}
-              <Folded class="max-h-80 text-sm/6">{@render prose(report.text)}</Folded>
+              <Folded class="max-h-80">
+                <Prose class="text-sm/6">{@render prose(report.text)}</Prose>
+              </Folded>
             {:else if detail.context && detail.context !== detail.title}
               <p class="line-clamp-4 text-sm/6 whitespace-pre-wrap">{detail.context}</p>
             {/if}
@@ -805,16 +807,9 @@
         </section>
 
         {#key detail.workId}
-          <details open class="group min-w-0 px-1 text-sm">
-            <summary
-              class="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden"
-            >
-              <ChevronDown
-                class="size-4 -rotate-90 group-open:rotate-0"
-                aria-hidden="true"
-              />作業の流れ
-            </summary>
-            <ol class="mt-4 flex flex-col gap-4">
+          <Accordion.Item open class="min-w-0 border-b-0 px-1 text-sm">
+            <Accordion.Trigger class="cursor-pointer">作業の流れ</Accordion.Trigger>
+            <ol class="mt-2 flex flex-col gap-4">
               {#each detail.history as step, index (index)}
                 <li
                   class="relative flex gap-3 not-last:before:absolute not-last:before:inset-s-2 not-last:before:top-5 not-last:before:-bottom-3 not-last:before:border-s"
@@ -834,7 +829,7 @@
                     {#if step.text !== detail.title && step !== report}
                       <div class="mt-1 text-sm/6 text-muted-foreground">
                         {#if step.role === 'assistant'}
-                          {@render prose(step.text)}
+                          <Prose class="text-sm/6">{@render prose(step.text)}</Prose>
                         {:else}
                           <p class="whitespace-pre-wrap">{step.text}</p>
                         {/if}
@@ -856,11 +851,11 @@
                 />
               </li>
             </ol>
-          </details>
+          </Accordion.Item>
         {/key}
         {#if detail.status === 'running' || detail.status === 'waiting_input'}
-          <details class="min-w-0 border-t px-1 pt-3 text-sm">
-            <summary class="cursor-pointer">会話から追加で指示</summary>
+          <Accordion.Item class="min-w-0 border-t border-b-0 px-1 pt-1 text-sm">
+            <Accordion.Trigger class="cursor-pointer">会話から追加で指示</Accordion.Trigger>
             <Select.Root
               class="my-3 w-full"
               aria-label="追加する発言"
@@ -892,7 +887,7 @@
                 方針を変更
               </Button>
             </div>
-          </details>
+          </Accordion.Item>
         {/if}
 
         <WorkFileLinks

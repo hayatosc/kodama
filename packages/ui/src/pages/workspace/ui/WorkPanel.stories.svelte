@@ -308,7 +308,7 @@
           { role: 'assistant', text: 'まず表を**確認**しています。' },
           {
             role: 'assistant',
-            text: '**合計**は次のとおりです。\n\n| 部署 | 会費 |\n|---|---:|\n| 営業 | 13,000円 |\n| 開発 | 16,000円 |',
+            text: '**合計**は次のとおりです。\n\n| 部署 | 会費 |\n|---|---:|\n| 営業 | 13,000円 |\n| 開発 | 16,000円 |\n\n- 未入金は2人\n- 締め切りは金曜日',
           },
         ],
       },
@@ -322,6 +322,10 @@
   }}
   play={async ({ canvas }) => {
     await expect(await canvas.findAllByRole('table')).toHaveLength(1)
+    const cell = getComputedStyle(canvas.getByRole('cell', { name: '営業' }))
+    await expect(cell.borderBlockEndWidth).toBe('1px')
+    const amounts = getComputedStyle(canvas.getByRole('columnheader', { name: '会費' }))
+    await expect(amounts.textAlign).toMatch(/right|end/)
     await expect(canvas.getByText('合計')).toBeVisible()
     await expect(canvas.queryByText(/\*\*/)).toBeNull()
   }}
