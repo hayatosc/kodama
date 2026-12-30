@@ -115,3 +115,13 @@ it('keeps the paragraphs of a page laid out with tables', async () => {
   expect(text).toContain('x | 1\n')
   expect(text).toContain('Tail end here')
 })
+
+it('leaves out the list of other languages but keeps its links', async () => {
+  const page = await extractHtml(
+    '<main><h1>東京タワー</h1><ul><li><a hreflang="en" href="/en">English</a></li><li><a hreflang="fr" href="/fr">Français</a></li></ul><div role="navigation">関連項目</div><p>高さは333メートル。</p></main>',
+    1_000,
+    AbortSignal.timeout(5_000),
+  )
+  expect(page.text).toBe('東京タワー\n\n高さは333メートル。')
+  expect(page.hrefs).toEqual(['/en', '/fr'])
+})

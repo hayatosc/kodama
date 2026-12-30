@@ -122,13 +122,18 @@ export async function extractHtml(html: string, maximum: number, signal: AbortSi
   signal.throwIfAborted()
   const clean = await new HTMLRewriter()
     .on(
-      'script,style,noscript,template,form,nav,iframe,object,embed,svg,[hidden],[aria-hidden="true"]',
+      'script,style,noscript,template,form,nav,[role="navigation"],iframe,object,embed,svg,[hidden],[aria-hidden="true"]',
       {
         element(element) {
           element.remove()
         },
       },
     )
+    .on('a[hreflang]', {
+      element(element) {
+        element.setInnerContent('')
+      },
+    })
     .on('[style]', {
       element(element) {
         if (

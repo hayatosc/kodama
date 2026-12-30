@@ -198,3 +198,12 @@ it.each([
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status }))
   await expect(fetchPage('https://example.org/news')).rejects.toThrow(reason)
 })
+
+it('names itself, because sites such as Wikipedia refuse a client without a name', async () => {
+  const fetched = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(new Response('Hello', { headers: { 'content-type': 'text/plain' } }))
+  await fetchPage('https://example.org/')
+  const headers = new Headers(fetched.mock.calls[0]?.[1]?.headers)
+  expect(headers.get('user-agent')).toMatch(/^kodama\//)
+})

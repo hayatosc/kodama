@@ -205,7 +205,7 @@ const hints: Partial<Record<string, string>> = {
   unverified_url:
     'Use an exact URL from the owner, web_search sources or homepages, or fetched links. For a domain, start at its listed HTTPS homepage and follow its links.',
   page_refused:
-    'This site does not let automated readers in. Do not try its other pages: answer from the search results or use another site.',
+    'This site does not let automated readers in. Do not try its other pages: answer from the search results or use another site. When the owner gave you this page, say that you could not open it and what your answer is based on.',
   query_contains_url:
     'A search query may not contain a URL. Search with words instead, or fetch a URL from earlier results.',
 }

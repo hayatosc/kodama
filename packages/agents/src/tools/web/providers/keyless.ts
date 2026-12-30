@@ -173,10 +173,13 @@ export function cooldown(
   return resets.length ? Math.max(now + 60_000, ...resets) : now + fallback
 }
 
+/** Several public sites, Wikipedia among them, refuse a client that does not name itself. */
+export const WEB_USER_AGENT = 'kodama/0.0.0'
+
 export function keylessRequest(provider: KeylessProvider, query: string, sessionId?: string) {
   const headers = new Headers({
     'content-type': 'application/json',
-    'user-agent': 'kodama/0.0.0',
+    'user-agent': WEB_USER_AGENT,
     accept: 'application/json, text/event-stream',
   })
   let body: unknown
