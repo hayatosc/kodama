@@ -8,6 +8,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import CircleCheck from '@lucide/svelte/icons/circle-check'
   import MessageSquare from '@lucide/svelte/icons/message-square'
+  import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { formatDayTime } from '#shared/lib/dates.js'
@@ -386,7 +387,7 @@
     const activeSession = session
     error = undefined
     try {
-      await action(requestId(key))
+      await answerWithin(action(requestId(key)))
       actionRequests.delete(key)
     } catch (failure) {
       if (activeSession !== session) {

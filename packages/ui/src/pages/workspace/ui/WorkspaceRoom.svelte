@@ -30,6 +30,7 @@
     pasteFiles,
     type DraftFile,
   } from '#features/compose-message/index.js'
+  import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureCause, formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import {
     MESSAGE_CONTENT_MAX_LENGTH,
@@ -764,18 +765,34 @@
     } = request
     const { draftBefore, mentionsBefore, everyoneBefore } = composer
     const routeEpoch = room.snapshotEpoch
+    const emptyComposer = () => {
+      if (room.draft(id) === draftBefore) room.setDraft(id, '')
+      if (everyoneEpoch === everyoneBefore) everyoneEpoch = null
+      const currentMentions = room.mentions(id)
+      if (
+        currentMentions.length === mentionsBefore.length &&
+        currentMentions.every((item, index) => item === mentionsBefore[index])
+      ) {
+        room.setMentions(id, [])
+      }
+      if (room.replyTarget(id)?.messageId === replyToMessageId) {
+        room.setReplyTarget(id, undefined)
+      }
+    }
     picker = undefined
     try {
-      const result = await sendWorkspaceMessage({
-        workspaceId: id,
-        requestId,
-        content,
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        ...(mentions.length > 0 ? { mentions } : {}),
-        ...(sendEveryone ? { everyone: true } : {}),
-        ...(fileIds.length > 0 ? { fileIds } : {}),
-        ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
-      })
+      const result = await answerWithin(
+        sendWorkspaceMessage({
+          workspaceId: id,
+          requestId,
+          content,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ...(mentions.length > 0 ? { mentions } : {}),
+          ...(sendEveryone ? { everyone: true } : {}),
+          ...(fileIds.length > 0 ? { fileIds } : {}),
+          ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
+        }),
+      )
       const ownsRequest = room.pendingSend(id)?.requestId === requestId
       room.clearPendingSend(id, requestId)
       if (sharedFileIds(room.files(id)).join() === fileIds.join()) room.setFiles(id, [])
@@ -801,20 +818,14 @@
         })
         return
       }
-      if (!ownsRequest) return
-      if (room.draft(id) === draftBefore) room.setDraft(id, '')
-      if (everyoneEpoch === everyoneBefore) everyoneEpoch = null
-      const currentMentions = room.mentions(id)
-      if (
-        currentMentions.length === mentionsBefore.length &&
-        currentMentions.every((item, index) => item === mentionsBefore[index])
-      ) {
-        room.setMentions(id, [])
-      }
-      if (room.replyTarget(id)?.messageId === replyToMessageId) {
-        room.setReplyTarget(id, undefined)
-      }
+      if (ownsRequest) emptyComposer()
     } catch (error) {
+      if (room.workspaceId === id && messages.some((message) => message.requestId === requestId)) {
+        room.clearPendingSend(id, requestId)
+        if (sharedFileIds(room.files(id)).join() === fileIds.join()) room.setFiles(id, [])
+        emptyComposer()
+        return
+      }
       // The service looks up the request before it checks anything else, so a refusal means the
       // message was never saved and the next attempt may choose recipients again.
       if (isHttpError(error, 400)) room.clearPendingSend(id, requestId)
@@ -822,14 +833,18 @@
         picker = 'send'
         return
       }
-      reportSend(id, formatFailureReason(error), '送信できませんでした。')
+      reportSend(
+        id,
+        formatFailureReason(error),
+        reasonOf(error).includes('no_answer') ? '' : '送信できませんでした。',
+      )
     }
   }
 
   async function stopTurn(turnId: string): Promise<void> {
     const id = workspaceId
     try {
-      const stopped = await stopWorkspace({ workspaceId: id, turnId })
+      const stopped = await answerWithin(stopWorkspace({ workspaceId: id, turnId }))
       for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
       for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
         room.applyEvent({ type: 'route', workspaceId: id, messageId, active: false })
@@ -845,7 +860,7 @@
   async function stopAll(): Promise<void> {
     const id = workspaceId
     try {
-      const stopped = await stopWorkspace({ workspaceId: id })
+      const stopped = await answerWithin(stopWorkspace({ workspaceId: id }))
       for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
       for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
         room.applyEvent({ type: 'route', workspaceId: id, messageId, active: false })

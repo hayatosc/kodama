@@ -19,6 +19,7 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   forbidden: 'この操作を行う権限がありません。',
   unauthorized: '認証が必要です。ログインし直してください。',
   rate_limited: 'リクエストが集中しています。しばらく待ってからやり直してください。',
+  no_answer: 'サーバーから応答がありません。もう一度操作しても、二重には実行されません。',
   timeout: '処理がタイムアウトしました。時間をおいてやり直してください。',
   service_unavailable: 'サービスに接続できませんでした。時間をおいてやり直してください。',
   internal_error: 'サーバー側でエラーが発生しました。時間をおいてやり直してください。',

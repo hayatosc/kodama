@@ -9,6 +9,7 @@
   import { Composer, type DraftFile } from '#features/compose-message/index.js'
   import { reportRename, reportUndo } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
+  import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureReason, isRefused } from '#shared/api/failure.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
@@ -1034,15 +1035,17 @@
     if (!currentAgentId || selected?.status !== 'active') return
     const page = approvals
     try {
-      const result = await resolveApproval({
-        agentId: currentAgentId,
-        approvalId,
-        decision,
-        ...(indices && { selected: indices }),
-        ...(agentPermissions && { agentPermissions }),
-        ...(agentAvatar && { agentAvatar }),
-        ...(scope && { scope }),
-      })
+      const result = await answerWithin(
+        resolveApproval({
+          agentId: currentAgentId,
+          approvalId,
+          decision,
+          ...(indices && { selected: indices }),
+          ...(agentPermissions && { agentPermissions }),
+          ...(agentAvatar && { agentAvatar }),
+          ...(scope && { scope }),
+        }),
+      )
       if (page) void readAgain(page)
       void refreshRegistry()
       if (result.state === 'expired') toast('期限切れのため操作は反映されませんでした')

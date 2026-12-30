@@ -2,6 +2,7 @@ import { untrack } from 'svelte'
 import { on } from 'svelte/events'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { attachmentError, messageLabel, type DraftFile } from '#features/compose-message/index.js'
+import { answerWithin } from '#shared/api/answer-within.js'
 import { formatFailureReason, isRefused } from '#shared/api/failure.js'
 import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
@@ -163,7 +164,9 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       // The agent answers a known request ID with its first submission, even one that was withdrawn.
       if (
         retrying.includes(message.requestId) &&
-        (await wasWithdrawn({ agentId: message.agentId, requestId: message.requestId }))
+        (await answerWithin(
+          wasWithdrawn({ agentId: message.agentId, requestId: message.requestId }),
+        ))
       )
         message.requestId = renew(message.requestId)
       const attachmentIds = attachments.map((item) => item.artifactId)
@@ -171,11 +174,13 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
         unknownLabels.get(message.requestId) ??
         deps.live.labelOnAck(message.agentId, messageLabel(message.content, attachments))
       try {
-        const ack = await sendInput({
-          ...message,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          ...(attachmentIds.length && { attachmentIds }),
-        })
+        const ack = await answerWithin(
+          sendInput({
+            ...message,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            ...(attachmentIds.length && { attachmentIds }),
+          }),
+        )
         if (ack !== 'stale' && 'unavailable' in ack) {
           outgoing.patch(message.requestId, {
             attachments: attachments.map(({ artifactId, filename, size }) =>
@@ -467,7 +472,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const agentId = deps.getCurrentAgentId()
     if (!agentId) return
     try {
-      await outbox.stop(agentId, cancelRun)
+      await outbox.stop(agentId, (id) => answerWithin(cancelRun(id)))
     } catch (error) {
       deps.onFailed()
       toast(isRefused(error) ? '停止できませんでした' : '停止できたか分かりません', {

@@ -3,6 +3,7 @@
   import ShieldQuestionMark from '@lucide/svelte/icons/shield-question-mark'
   import { SvelteMap } from 'svelte/reactivity'
   import { formatDeadline } from '#features/resolve-tool-call/index.js'
+  import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { formatToolDisplayName } from '#shared/lib/mcp.js'
@@ -64,14 +65,14 @@
     deciding = `${approvalId}:${decision}`
     error = undefined
     try {
-      if (decision === 'answer') await answerWork({ ...input, selected })
+      if (decision === 'answer') await answerWithin(answerWork({ ...input, selected }))
       else if (decision === 'approve-all')
-        await resolveWorkApproval({ ...input, decision: 'approve', scope: 'work' })
-      else await resolveWorkApproval({ ...input, decision })
+        await answerWithin(resolveWorkApproval({ ...input, decision: 'approve', scope: 'work' }))
+      else await answerWithin(resolveWorkApproval({ ...input, decision }))
     } catch (failure) {
       error = formatFailureReason(failure)
     } finally {
-      await Promise.allSettled([query.refresh(), refresh()])
+      await Promise.allSettled([query.refresh(), refresh()].map((read) => answerWithin(read)))
       deciding = undefined
     }
   }
