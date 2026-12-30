@@ -206,7 +206,9 @@ export async function readAgentTranscriptForFleet(
     displayName: row.displayName,
     mode: 'recent',
     entries,
-    through: page.through,
+    ...(entries.length > 0
+      ? { through: page.through }
+      : { note: `${row.displayName} has had no conversation yet.` }),
   })
 }
 
@@ -579,6 +581,16 @@ async function planDeleteAgent(env: FleetEnv, callerId: string, value: unknown) 
   }
 }
 
+function unknownReservation(
+  displayName: string,
+  tasks: readonly { taskId: string; instruction: string }[],
+): TypeError {
+  const open = tasks.map(({ taskId, instruction }) => ({ taskId, title: shortTitle(instruction) }))
+  return new TypeError(
+    `${displayName} has no reservation with this taskId. Copy the taskId of the one the user means and call again. Open reservations: ${JSON.stringify(open)}`,
+  )
+}
+
 export async function checkFleetMutation(
   env: FleetEnv,
   callerId: string,
@@ -630,16 +642,14 @@ export async function checkFleetMutation(
     if (managedId !== undefined) {
       const target = env.AGENTS.getByName(plan.row.objectName)
       const { tasks } = await target.scheduledTasks({ state: 'open' })
-      const restorable =
-        plan.input.operation === 'resume' && !tasks.some((item) => item.taskId === managedId)
-          ? (await target.scheduledTasks({ state: 'cancelled' })).tasks
-          : []
-      const task = [...tasks, ...restorable].find((item) => item.taskId === managedId)
-      found = task !== undefined
+      const open = tasks.find((item) => item.taskId === managedId)
+      const task =
+        open ?? (await target.scheduledTasks()).tasks.find((item) => item.taskId === managedId)
+      if (!task) throw unknownReservation(plan.row.displayName, tasks)
+      found =
+        open !== undefined || (plan.input.operation === 'resume' && task.state === 'cancelled')
       openTasks = tasks.length
-      plan.detail += task
-        ? `（対象の予約「${shortTitle(task.instruction)}」）`
-        : '（対象の予約が見つかりません）'
+      plan.detail += `（対象の予約「${shortTitle(task.instruction)}」）`
     }
     const requestable = found
       ? await requestableSchedule(env, plan.input, plan.row, openTasks)

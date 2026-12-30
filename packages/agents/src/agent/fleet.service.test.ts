@@ -345,7 +345,7 @@ describe('fleet tools', () => {
     ])
   })
 
-  it('asks to cancel a reservation that the named agent does not have', async () => {
+  it('does not ask about a reservation that the named agent does not have', async () => {
     const target = await newAgentId()
     const agentId = await newAgentId()
     const { displayName } = await exports.default.getAgent(target)
@@ -356,7 +356,7 @@ describe('fleet tools', () => {
         { target, operation: 'cancel', taskId: 'missing', reason: 'Requested' },
         `${displayName}の予約をやめて`,
       ),
-    ).toEqual(['manage_agent_schedule'])
+    ).toEqual([])
   })
 
   it('reads the conversation of an agent that the operator names without asking', async () => {
