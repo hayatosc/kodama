@@ -79,10 +79,11 @@ export function createAgentOptions(
   const registry = suppliedRegistry ?? createRegistry()
   registry.install(extension)
   for (const extra of always) registry.install(extra)
+  const models = createAgentModels(credentials, openaiBaseUrl(env))
   return {
-    models: guardedModels(createAgentModels(credentials, openaiBaseUrl(env)), refusal),
+    models: guardedModels(models, refusal),
     registry,
-    settings: harnessSettings([extension, ...always]),
+    settings: harnessSettings([extension, ...always], models.getModels()),
     conversationCreated: (tx, conversation) =>
       conversation.owner === undefined && conversation.parent === undefined
         ? configure(tx, conversation.id, agentChange(defaultAgentConfig(env)))

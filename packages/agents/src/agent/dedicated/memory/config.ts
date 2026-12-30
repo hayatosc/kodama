@@ -80,10 +80,11 @@ export function memoryHarnessOptions(
   const registry = createRegistry()
   registry.install(extension)
   registry.install(guard)
+  const models = createAgentModels(credentials, openaiBaseUrl(env))
   return {
-    models: guardedModels(createAgentModels(credentials, openaiBaseUrl(env)), refusal),
+    models: guardedModels(models, refusal),
     registry,
-    settings: harnessSettings([extension, guard]),
+    settings: harnessSettings([extension, guard], models.getModels()),
     conversationCreated: (tx, conversation) =>
       conversation.owner === undefined && conversation.parent === undefined
         ? configure(tx, conversation.id, memoryAgentChange(memoryAgentConfig(env)))

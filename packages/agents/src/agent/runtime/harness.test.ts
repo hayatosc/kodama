@@ -4,6 +4,7 @@ import type { Harness } from '@earendil-works/pi-durable'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { withHarness } from '../../testing/harness.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
+import { compactionSettings, LONG_CONVERSATION_TOKENS } from './harness.ts'
 
 const context = BACKGROUND_CONTEXT
 
@@ -103,4 +104,18 @@ it('runs input submitted after an idle reset without the earlier context', async
   const last = bodies.at(-1) ?? ''
   expect(last).toContain('second-job-marker')
   expect(last).not.toContain('first-job-marker')
+})
+
+it('summarizes long conversations before they fill a large model', () => {
+  const size = (id: string, contextWindow: number) => ({ provider: 'test', id, contextWindow })
+  const { modelOverrides } = compactionSettings([
+    size('small', 128_000),
+    size('medium', 200_000),
+    size('large', 1_000_000),
+  ])
+  expect(Object.keys(modelOverrides)).toEqual(['test/medium', 'test/large'])
+  const reserveTokens = 16_384
+  expect(modelOverrides['test/large']).toEqual({
+    backgroundTokens: 1_000_000 - reserveTokens - LONG_CONVERSATION_TOKENS,
+  })
 })
