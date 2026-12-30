@@ -126,6 +126,9 @@ it('keeps the links of a menu whole in a new page, below every rule of the page'
   expect(styled('@media (max-width:9px){.a{height:100svh}}')).toBe(
     '@media (max-width:9px){.a{min-height:100svh}}',
   )
+  expect(styled('.a{min-height:$`$&;height:80vh}')).toBe('.a{;min-height:80vh}')
+  const unclosed = `<head></head>${'<style '.repeat(30_000)}`
+  expect(page(unclosed)).toContain(unclosed.slice(13))
   for (const css of ['.a{max-height:80vh}', '.a{height:80vh;overflow:auto}', '.a{height:40px}'])
     expect(styled(css)).toBe(css)
   expect(page('<p>1</p>')).toBe('<p>1</p>')

@@ -23,21 +23,39 @@ const LINE_BREAKS =
 
 const FIXED_TO_SCREEN = /(^|;)\s*height:\s*(\d+[sdl]?vh)\s*(?=;|$)/
 
+const MOST_STYLED_BYTES = 256 * 1024
+
 /** A part as tall as a share of the screen spills its text on a low one, so it may grow instead. */
-const growing = (page: string) =>
-  page.replace(/<style\b[^>]*>[^]*?<\/style>/gi, (style) =>
-    style.replace(/\{([^{}]*)\}/g, (rule, body: string) => {
-      const height = FIXED_TO_SCREEN.exec(body)?.[2]
-      if (!height || /overflow|position:\s*(?:fixed|absolute)/.test(body)) return rule
-      const least = /(?:^|;)\s*min-height:\s*([^;]+)/.exec(body)?.[1]?.trim()
-      const free = body.replace(/(^|;)\s*min-height:[^;]*(?=;|$)/, '$1')
-      return `{${free.replace(FIXED_TO_SCREEN, `$1min-height:${least ? `max(${least},${height})` : height}`)}}`
-    }),
+const growingRule = (rule: string, body: string) => {
+  const height = FIXED_TO_SCREEN.exec(body)?.[2]
+  if (!height || /overflow|position:\s*(?:fixed|absolute)/.test(body)) return rule
+  const least = /(?:^|;)\s*min-height:\s*(\d+(?:\.\d+)?[a-z]+)\s*(?:;|$)/.exec(body)?.[1]
+  const free = body.replace(/(^|;)\s*min-height:[^;]*(?=;|$)/, '$1')
+  const grown = free.replace(
+    FIXED_TO_SCREEN,
+    (_, start: string) => `${start}min-height:${least ? `max(${least},${height})` : height}`,
   )
+  return `{${grown}}`
+}
+
+function growing(page: string): string {
+  const lower = page.toLowerCase()
+  let made = ''
+  let done = 0
+  for (;;) {
+    const start = lower.indexOf('<style', done)
+    const end = start < 0 ? -1 : lower.indexOf('</style>', start)
+    if (end < 0) return made + page.slice(done)
+    made += page.slice(done, start)
+    made += page.slice(start, end).replace(/\{([^{}]*)\}/g, growingRule)
+    done = end
+  }
+}
 
 /** Adds what a page made from nothing needs on a phone; the pages of the user stay as they are. */
 export function asNewPage(file: ArtifactUpload): ArtifactUpload {
-  if (!file.mediaType.startsWith('text/html')) return file
+  if (!file.mediaType.startsWith('text/html') || file.bytes.byteLength > MOST_STYLED_BYTES)
+    return file
   const given = literalUtf8(file.bytes)
   if (given === undefined || given.includes(LINE_BREAKS)) return file
   const text = growing(given)
