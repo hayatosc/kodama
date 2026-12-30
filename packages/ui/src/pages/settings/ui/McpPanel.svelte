@@ -1,5 +1,6 @@
 <script lang="ts">
   import Plus from '@lucide/svelte/icons/plus'
+  import { answerWithin } from '#shared/api/answer-within.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { findMcpPreset, MCP_PRESETS, type McpServer } from '#shared/lib/mcp.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -49,7 +50,9 @@
     if (registeringId) return
     registeringId = preset.id
     try {
-      const server = await addMcpServer({ name: preset.name, endpoint: preset.endpoint })
+      const server = await answerWithin(
+        addMcpServer({ name: preset.name, endpoint: preset.endpoint }),
+      )
       await mcpCatalogReads.refresh()
       if (!connectOpen) openServerConnect(server)
     } catch (error) {
@@ -60,6 +63,7 @@
         },
         error,
       )
+      void mcpCatalogReads.refresh()
     } finally {
       registeringId = undefined
     }

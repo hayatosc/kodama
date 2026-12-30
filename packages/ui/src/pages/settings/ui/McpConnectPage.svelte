@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { validate } from 'uuid'
+  import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { settingsHash } from '#shared/config/settings-route.js'
   import {
@@ -14,7 +15,8 @@
   import { Loading } from '#shared/ui/loading/index.js'
   import { Toaster, toast } from '#shared/ui/toast/index.js'
   import { attachMcpCredential, mcpCatalog, mcpServerDetail } from '../api/settings.remote.js'
-  import { refreshServer, toastAttachFailure, toastAttached } from '../model/mcp-actions.js'
+  import { toastMcpFailure } from '../model/feedback.js'
+  import { refreshServer, ATTACH_FAILURE, toastAttached } from '../model/mcp-actions.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpConnectDialog from './McpConnectDialog.svelte'
   import McpCredentialPicker from './McpCredentialPicker.svelte'
@@ -48,12 +50,15 @@
     if (!requestId || attaching) return
     attaching = true
     try {
-      const attached = await attachMcpCredential({ requestId, credentialId })
+      const attached = await answerWithin(
+        attachMcpCredential({ requestId, credentialId }),
+        LONG_ANSWER_MS,
+      )
       attachedDiscovery = attached.discovery
       await refresh()
       toastAttached()
     } catch (error) {
-      toastAttachFailure(error)
+      toastMcpFailure(ATTACH_FAILURE, error)
     } finally {
       attaching = false
     }

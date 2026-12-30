@@ -1,3 +1,4 @@
+import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
 import { reasonOf } from '#shared/api/failure.js'
 import { toastFailure } from '#shared/lib/toast-failure.js'
 import { registerCredential } from '../api/settings.remote.js'
@@ -25,11 +26,14 @@ export async function submitCredentialRegistration({
   try {
     const inputs = { provider, secret }
     attempt = await registrationId(provider, secret)
-    const receipt = await registerCredential({
-      requestId: attempt.requestId,
-      expectedCredentialId,
-      ...inputs,
-    })
+    const receipt = await answerWithin(
+      registerCredential({
+        requestId: attempt.requestId,
+        expectedCredentialId,
+        ...inputs,
+      }),
+      LONG_ANSWER_MS,
+    )
     attempt.done()
     onRegistered()
     reportRegistration(receipt, '認証情報を登録しました')

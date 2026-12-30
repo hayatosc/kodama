@@ -1,5 +1,6 @@
 <script lang="ts">
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
+  import { answerWithin } from '#shared/api/answer-within.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
@@ -152,7 +153,7 @@
     view.loading = true
     view.error = undefined
     try {
-      const page = await readUsagePage({ ...query, cursor })
+      const page = await answerWithin(readUsagePage({ ...query, cursor }))
       view.pages.push(page)
     } catch (error) {
       view.error = error

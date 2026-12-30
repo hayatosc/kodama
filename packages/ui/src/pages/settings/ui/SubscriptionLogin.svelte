@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
   import { isRefused, reasonOf } from '#shared/api/failure.js'
   import { useInterval } from '#shared/lib/effects/index.js'
   import { issueOf } from '#shared/lib/validation.js'
@@ -80,11 +81,14 @@
     const run = ++session.starts
     session.starting = true
     try {
-      const start = await startSubscriptionLogin({
-        provider,
-        ...options,
-        expectedCredentialId: current?.credentialId ?? null,
-      })
+      const start = await answerWithin(
+        startSubscriptionLogin({
+          provider,
+          ...options,
+          expectedCredentialId: current?.credentialId ?? null,
+        }),
+        LONG_ANSWER_MS,
+      )
       if (run !== session.starts) return
       session.pending = start
       card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -128,12 +132,15 @@
     checking = quiet
     session.finishing = true
     try {
-      const step = await finishSubscriptionLogin({
-        login: pending.login,
-        callbackUrl:
-          answer ?? (pending.mode === 'device' && !pending.prompt ? 'device' : callbackUrl),
-        expectedCredentialId,
-      })
+      const step = await answerWithin(
+        finishSubscriptionLogin({
+          login: pending.login,
+          callbackUrl:
+            answer ?? (pending.mode === 'device' && !pending.prompt ? 'device' : callbackUrl),
+          expectedCredentialId,
+        }),
+        LONG_ANSWER_MS,
+      )
       if (isCredential(step)) {
         if (session.pending === pending) {
           session.pending = undefined

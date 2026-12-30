@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
+  import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { searchKey } from '#shared/lib/search.js'
@@ -107,7 +108,7 @@
       const status = await review.confirm(credential.credentialId, revokeReviewedCredential)
       if (status === 'revoked') toast('失効させました', { variant: 'success' })
     } catch (error) {
-      const now = await readCredentials().then(
+      const now = await answerWithin(readCredentials()).then(
         (rows) =>
           rows.find((credentialRow) => credentialRow.credentialId === credential.credentialId),
         () => undefined,

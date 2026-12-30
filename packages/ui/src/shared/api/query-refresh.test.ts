@@ -76,3 +76,21 @@ test('a caller waits only for the read that follows its call, however many come 
   await later
   expect(reads.pending()).toBe(false)
 })
+
+test('does not wait for ever on a read that hangs', async () => {
+  vi.useFakeTimers()
+  try {
+    const hung = new Promise<void>(() => undefined)
+    const refresh = vi.fn(() => Promise.resolve()).mockReturnValueOnce(hung)
+    const reads = createQueryRefresh(() => ({ loading: true, refresh, catch: () => hung }))
+    const first = reads.refresh()
+    const second = reads.refresh()
+    await vi.advanceTimersByTimeAsync(40_000)
+    await first
+    await second
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(reads.pending()).toBe(false)
+  } finally {
+    vi.useRealTimers()
+  }
+})

@@ -1,6 +1,7 @@
 <script lang="ts">
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import { untrack } from 'svelte'
+  import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
   import { readAgain } from '#shared/api/read-again.js'
   import {
     formatMcpRejection,
@@ -144,7 +145,7 @@
     if (removing || savingMeta) return
     removing = true
     try {
-      await deleteMcpServer({ serverId, expectedRevision })
+      await answerWithin(deleteMcpServer({ serverId, expectedRevision }), LONG_ANSWER_MS)
       ondeleted()
     } catch (error) {
       toastMcpFailure(
@@ -175,12 +176,15 @@
     const targetServerId = serverId
     savingMeta = true
     try {
-      const updated = await updateMcpServer({
-        serverId: targetServerId,
-        expectedRevision: saved.server.revision,
-        name: meta.name.trim(),
-        endpoint: meta.endpoint.trim(),
-      })
+      const updated = await answerWithin(
+        updateMcpServer({
+          serverId: targetServerId,
+          expectedRevision: saved.server.revision,
+          name: meta.name.trim(),
+          endpoint: meta.endpoint.trim(),
+        }),
+        LONG_ANSWER_MS,
+      )
       if (serverId === targetServerId && edits.current) {
         const value = { name: updated.name, endpoint: updated.endpoint }
         edits.current = { ...edits.current, meta: { base: value, value } }
@@ -208,7 +212,7 @@
     if (discovering || syncingSelection) return
     discovering = true
     try {
-      const result = await syncMcpServer({ serverId, discover: true })
+      const result = await answerWithin(syncMcpServer({ serverId, discover: true }), LONG_ANSWER_MS)
       await refreshAll()
       await onchanged()
       if (result.failedAgents > 0) {
@@ -258,12 +262,15 @@
     syncingSelection = true
     toolSyncFailed = true
     try {
-      const result = await syncMcpServer({
-        serverId: targetServerId,
-        discover: false,
-        toolIds: selection.ids,
-        readOnly: !selection.write,
-      })
+      const result = await answerWithin(
+        syncMcpServer({
+          serverId: targetServerId,
+          discover: false,
+          toolIds: selection.ids,
+          readOnly: !selection.write,
+        }),
+        LONG_ANSWER_MS,
+      )
       if (serverId === targetServerId && edits.current) {
         const value = { ids: [...result.enabledToolIds], write: !result.readOnly }
         edits.current = { ...edits.current, tools: { base: value, value } }
@@ -313,10 +320,13 @@
     if (disconnectingId) return
     disconnectingId = credential.credentialId
     try {
-      const result = await disconnectMcpCredential({
-        serverId,
-        credentialId: credential.credentialId,
-      })
+      const result = await answerWithin(
+        disconnectMcpCredential({
+          serverId,
+          credentialId: credential.credentialId,
+        }),
+        LONG_ANSWER_MS,
+      )
       await refreshAll()
       await onchanged()
       toast('認証情報を切断しました', {

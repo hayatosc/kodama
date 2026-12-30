@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { on } from 'svelte/events'
   import * as v from 'valibot'
+  import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
   import { watch } from '#shared/lib/effects/index.js'
   import {
     findMcpPreset,
@@ -37,8 +38,8 @@
     saveMcpInitialToken,
     syncMcpServer,
   } from '../api/settings.remote.js'
-  import { mcpFailureMessage, toastMcpFailure } from '../model/feedback.js'
-  import { toastAttachFailure, toastAttached } from '../model/mcp-actions.js'
+  import { mcpFailureMessage } from '../model/feedback.js'
+  import { ATTACH_FAILURE, toastAttached } from '../model/mcp-actions.js'
   import { launchMcpAuthorization } from '../model/mcp-authorization.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpCredentialPicker from './McpCredentialPicker.svelte'
@@ -133,10 +134,12 @@
 
   async function cancelAuthorization(started: McpOAuthStart) {
     try {
-      return await cancelMcpOAuth({
-        authorizationUrl: started.authorizationUrl,
-        issuer: started.consent.issuer,
-      })
+      return await answerWithin(
+        cancelMcpOAuth({
+          authorizationUrl: started.authorizationUrl,
+          issuer: started.consent.issuer,
+        }),
+      )
     } catch (error) {
       const { title, description } = mcpFailureMessage(
         {
@@ -225,14 +228,17 @@
         await cancelAuthorization(previousPending)
         if (!isCurrent(targetServerId, attempt)) return
       }
-      const started = await beginMcpOAuth({
-        serverId: targetServerId,
-        expectedRevision,
-        issuer: (issuer ?? issuerInput.trim()) || undefined,
-        scope: scopeInput.trim() || undefined,
-        initialTokenId: initialTokenIdInput.trim() || undefined,
-        requestId: targetRequestId,
-      })
+      const started = await answerWithin(
+        beginMcpOAuth({
+          serverId: targetServerId,
+          expectedRevision,
+          issuer: (issuer ?? issuerInput.trim()) || undefined,
+          scope: scopeInput.trim() || undefined,
+          initialTokenId: initialTokenIdInput.trim() || undefined,
+          requestId: targetRequestId,
+        }),
+        LONG_ANSWER_MS,
+      )
       if (!isCurrent(targetServerId, attempt)) {
         if (!('setup' in started)) await cancelAuthorization(started)
         return
@@ -274,7 +280,7 @@
     syncRetryCredentialId = undefined
     syncRetryTransactionId = undefined
     try {
-      const created = await addMcpServer({ name, endpoint })
+      const created = await answerWithin(addMcpServer({ name, endpoint }))
       await mcpCatalogReads.refresh()
       if (ended || !open || activeServer) return
       activeServer = created
@@ -306,13 +312,16 @@
     syncRetryCredentialId = retryTarget?.credentialId
     syncRetryTransactionId = retryTarget?.transactionId
     try {
-      const synced = await syncMcpServer({
-        serverId: targetServerId,
-        ...(retryTarget?.credentialId ? { credentialId: retryTarget.credentialId } : {}),
-        ...(retryTarget?.transactionId ? { transactionId: retryTarget.transactionId } : {}),
-        discover: true,
-        optIn: true,
-      })
+      const synced = await answerWithin(
+        syncMcpServer({
+          serverId: targetServerId,
+          ...(retryTarget?.credentialId ? { credentialId: retryTarget.credentialId } : {}),
+          ...(retryTarget?.transactionId ? { transactionId: retryTarget.transactionId } : {}),
+          discover: true,
+          optIn: true,
+        }),
+        LONG_ANSWER_MS,
+      )
       await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
       if (!isCurrent(targetServerId)) return
       activeServer = synced.server
@@ -486,21 +495,23 @@
     const secret = method === 'none' ? undefined : clientSecret
     savingClient = true
     try {
-      await configureMcpClient({
-        serverId: targetServerId,
-        expectedRevision: activeServer.revision,
-        issuer,
-        clientId: id,
-        method,
-        secret,
-      })
+      await answerWithin(
+        configureMcpClient({
+          serverId: targetServerId,
+          expectedRevision: activeServer.revision,
+          issuer,
+          clientId: id,
+          method,
+          secret,
+        }),
+      )
       if (!isCurrent(targetServerId)) return
       clientSecret = ''
       toast('事前登録 OAuth クライアントを保存しました', { variant: 'success' })
       await startOAuth(targetServerId, issuer)
     } catch (error) {
       if (!isCurrent(targetServerId)) return
-      toastMcpFailure(
+      startError = mcpFailureMessage(
         {
           refused: '事前登録クライアントを保存できませんでした',
           unknown: '事前登録クライアントを保存できたか分かりません',
@@ -521,13 +532,15 @@
     const secret = initSecret
     savingInitialToken = true
     try {
-      const saved = await saveMcpInitialToken({
-        serverId: targetServerId,
-        expectedRevision: activeServer.revision,
-        issuer,
-        registrationEndpoint,
-        secret,
-      })
+      const saved = await answerWithin(
+        saveMcpInitialToken({
+          serverId: targetServerId,
+          expectedRevision: activeServer.revision,
+          issuer,
+          registrationEndpoint,
+          secret,
+        }),
+      )
       if (!isCurrent(targetServerId)) return
       initSecret = ''
       initialTokenIdInput = saved.credentialId
@@ -535,7 +548,7 @@
       await startOAuth(targetServerId, issuer)
     } catch (error) {
       if (!isCurrent(targetServerId)) return
-      toastMcpFailure(
+      startError = mcpFailureMessage(
         {
           refused: '初期登録トークンを保存できませんでした',
           unknown: '初期登録トークンを保存できたか分かりません',
@@ -559,11 +572,11 @@
       try {
         saved =
           mode === 'public'
-            ? await connectPublicMcpServer(binding)
-            : await saveMcpBearer({ ...binding, secret })
+            ? await answerWithin(connectPublicMcpServer(binding))
+            : await answerWithin(saveMcpBearer({ ...binding, secret }))
       } catch (error) {
         if (!isCurrent(targetServerId)) return
-        toastMcpFailure(
+        startError = mcpFailureMessage(
           {
             refused: '接続設定を保存できませんでした',
             unknown: '接続設定を保存できたか分かりません',
@@ -578,10 +591,13 @@
         selectedAttachId = saved.credentialId
         try {
           // Bind the new credential to the chat request so discovery resumes for that request.
-          const attached = await attachMcpCredential({
-            requestId: targetRequestId,
-            credentialId: saved.credentialId,
-          })
+          const attached = await answerWithin(
+            attachMcpCredential({
+              requestId: targetRequestId,
+              credentialId: saved.credentialId,
+            }),
+            LONG_ANSWER_MS,
+          )
           await Promise.allSettled([
             mcpCatalogReads.refresh(),
             mcpDetailReads.refresh(targetServerId),
@@ -597,7 +613,7 @@
             mcpDetailReads.refresh(targetServerId),
           ])
           if (!isCurrent(targetServerId)) return
-          toastMcpFailure(
+          startError = mcpFailureMessage(
             {
               refused:
                 '接続設定は保存されましたがチャット依頼に紐付けられませんでした（保存済み一覧から再試行できます）',
@@ -620,10 +636,13 @@
     const targetRequestId = requestId
     attaching = true
     try {
-      const attached = await attachMcpCredential({
-        requestId: targetRequestId,
-        credentialId,
-      })
+      const attached = await answerWithin(
+        attachMcpCredential({
+          requestId: targetRequestId,
+          credentialId,
+        }),
+        LONG_ANSWER_MS,
+      )
       await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
       if (!isCurrent(targetServerId)) return
       open = false
@@ -632,7 +651,7 @@
       await onconnected?.(targetServerId)
     } catch (error) {
       if (!isCurrent(targetServerId)) return
-      toastAttachFailure(error)
+      startError = mcpFailureMessage(ATTACH_FAILURE, error)
     } finally {
       attaching = false
     }
@@ -671,10 +690,14 @@
 
   <div class="@container relative shrink-0 space-y-4">
     {#if startError}
-      <Callout.Root role="alert" variant={startError.tone ?? 'destructive'}>
-        <Callout.Title>{startError.title}</Callout.Title>
-        <Callout.Description>{startError.description}</Callout.Description>
-      </Callout.Root>
+      {#key startError}
+        <div {@attach (element) => element.scrollIntoView({ block: 'nearest' })}>
+          <Callout.Root role="alert" variant={startError.tone ?? 'destructive'}>
+            <Callout.Title>{startError.title}</Callout.Title>
+            <Callout.Description>{startError.description}</Callout.Description>
+          </Callout.Root>
+        </div>
+      {/key}
       {#if syncRetryNeeded && activeServer && !requestId}
         <div>
           <Button

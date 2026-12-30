@@ -1,4 +1,6 @@
 const ANSWER_MS = 20_000
+/** For a command that waits for another service, or that reaches every agent. */
+export const LONG_ANSWER_MS = 60_000
 
 /**
  * Gives the control back when a command gets no answer. The command may still have run, so use it

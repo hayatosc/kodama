@@ -1,5 +1,6 @@
 <script lang="ts">
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
+  import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -39,7 +40,7 @@
           refused: 'チェックできませんでした',
           unknown: 'チェックが完了したか分かりません',
         },
-        () => runConsistency(),
+        () => answerWithin(runConsistency(), LONG_ANSWER_MS),
       )
       await onsettled()
     } finally {

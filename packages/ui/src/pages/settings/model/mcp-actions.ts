@@ -1,3 +1,4 @@
+import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
 import { toast } from '#shared/ui/toast/index.js'
 import { updateMcpServer } from '../api/settings.remote.js'
 import { toastMcpFailure } from './feedback.js'
@@ -14,11 +15,14 @@ export async function toggleServer(
 ): Promise<void> {
   const { serverId, name } = server
   try {
-    const updated = await updateMcpServer({
-      serverId,
-      expectedRevision: server.revision,
-      enabled: !server.enabled,
-    })
+    const updated = await answerWithin(
+      updateMcpServer({
+        serverId,
+        expectedRevision: server.revision,
+        enabled: !server.enabled,
+      }),
+      LONG_ANSWER_MS,
+    )
     await refreshServer(serverId)
     await changed()
     toast(`「${updated.name}」を${updated.enabled ? '有効にしました' : '無効にしました'}`, {
@@ -40,12 +44,7 @@ export function toastAttached(): void {
   toast('認証情報をチャット依頼に紐付けました', { variant: 'success' })
 }
 
-export function toastAttachFailure(error: unknown): void {
-  toastMcpFailure(
-    {
-      refused: '既存の認証情報を紐付けられませんでした',
-      unknown: '既存の認証情報を紐付けられたか分かりません',
-    },
-    error,
-  )
+export const ATTACH_FAILURE = {
+  refused: '既存の認証情報を紐付けられませんでした',
+  unknown: '既存の認証情報を紐付けられたか分かりません',
 }

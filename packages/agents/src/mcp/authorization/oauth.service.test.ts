@@ -2210,6 +2210,17 @@ describe('MCP OAuth transactions', () => {
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)
   })
 
+  it('keeps one credential when the same token is saved again, until it is revoked', async () => {
+    const { server } = await setup()
+    const save = (secret: string | null) => putMcpBearer(management, kek, server.serverId, secret)
+    const first = await save('repeated')
+    expect(await save('repeated')).toEqual(first)
+    expect((await save('another')).credentialId).not.toBe(first.credentialId)
+    expect(await save(null)).toEqual(await save(null))
+    await disconnectMcp(management, kek, server.serverId, first.credentialId)
+    expect((await save('repeated')).credentialId).not.toBe(first.credentialId)
+  })
+
   it('isolates bearer credentials by server and endpoint, and revokes locally', async () => {
     const { server } = await setup()
     const other = await setup()

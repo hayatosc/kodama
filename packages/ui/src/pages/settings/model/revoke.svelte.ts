@@ -1,3 +1,4 @@
+import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
 import { latestOnly } from './admin.js'
 import type { CredentialCoverage, ReviewedCredentialRevocation } from '@kodama/agents/protocol'
 
@@ -31,7 +32,7 @@ export function createRevokeReview(reads: RevokeReads, onrevoked: () => void) {
       changed = false
       failure = undefined
       try {
-        const coverage = await reads.coverage(id)
+        const coverage = await answerWithin(reads.coverage(id))
         if (!runs.isLatest(run)) return
         if (coverage.credential.status === 'revoked') {
           credentialId = undefined
@@ -54,7 +55,10 @@ export function createRevokeReview(reads: RevokeReads, onrevoked: () => void) {
       if (credentialId !== id || agents === undefined) return
       const run = runs.start()
       try {
-        const result = await revoke({ credentialId: id, reviewedAgents: [...agents] })
+        const result = await answerWithin(
+          revoke({ credentialId: id, reviewedAgents: [...agents] }),
+          LONG_ANSWER_MS,
+        )
         if (runs.isLatest(run)) {
           if (result.status === 'coverage_changed') {
             agents = result.affectedAgents
