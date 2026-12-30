@@ -158,6 +158,7 @@ import listPendingOccurrences from './list_pending_occurrences.sql'
 import listPiEntriesBetween from './list_pi_entries_between.sql'
 import listPiEntriesRange from './list_pi_entries_range.sql'
 import listReadyArtifacts from './list_ready_artifacts.sql'
+import listRecentArtifacts from './list_recent_artifacts.sql'
 import listRecentOutboxSummaries from './list_recent_outbox_summaries.sql'
 import listRecentDecisions from './list_recent_decisions.sql'
 import listReservedInboxRows from './list_reserved_inbox_rows.sql'
@@ -419,6 +420,7 @@ export const queries = {
   listPiEntriesBetween,
   listPiEntriesRange,
   listReadyArtifacts,
+  listRecentArtifacts,
   listRecentOutboxSummaries,
   listRecentDecisions,
   listReservedInboxRows,

@@ -17,8 +17,11 @@ import {
   listArtifacts,
   nextArtifactCleanup,
   readyArtifact,
+  recentArtifacts,
   reserveArtifact,
 } from './local-db/artifacts.repository.ts'
+
+const NAMED_FILES = 5
 
 type ArtifactWake = (at: number | undefined) => Promise<void>
 
@@ -76,6 +79,18 @@ export async function downloadArtifact(db: LocalDb, bucket: R2Bucket, owner: str
   const bytes = new Uint8Array(await object.arrayBuffer())
   if (bytes.byteLength !== row.size) throw new Error('artifact_unavailable')
   return { ...artifactMetadata(row), bytes }
+}
+
+/** An ID copied wrongly is unknown, so the files that do exist are named, newest first. */
+export async function downloadInputFile(db: LocalDb, bucket: R2Bucket, owner: string, id: string) {
+  if (artifactRow(db, parseInput(ExtensionIdSchema, id)))
+    return downloadArtifact(db, bucket, owner, id)
+  const files = recentArtifacts(db, NAMED_FILES, Date.now()).map(
+    (file) => `${file.id} ${JSON.stringify(file.filename)}`,
+  )
+  throw new Error(
+    `artifact_unavailable: No file has the ID ${id}. ${files.length > 0 ? `Your files, newest first: ${files.join(', ')}` : 'You have no files.'}`,
+  )
 }
 
 export async function deleteArtifact(

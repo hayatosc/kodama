@@ -8,6 +8,7 @@ import {
   cleanupArtifacts,
   deleteArtifact,
   downloadArtifact,
+  downloadInputFile,
   readArtifacts,
   rearmArtifacts,
   uploadArtifact,
@@ -294,7 +295,7 @@ export class Agent extends DurableObject<AgentEnv> {
     this.#executeCode = createCodeExecutor(env.CODE_LOADER, this.#agentId(), {
       read: async (id) => {
         this.assertCodeFileAccess('read_artifact')
-        return (await this.readWorkspaceArtifact(id)) ?? this.downloadArtifact(id)
+        return (await this.readWorkspaceArtifact(id)) ?? this.#downloadInputFile(id)
       },
       text: (file, limit, signal) => this.#wholeText(file, limit, signal),
       check: (file, signal) =>
@@ -1423,6 +1424,13 @@ export class Agent extends DurableObject<AgentEnv> {
     await this.#harness
     return this.#serial(async () =>
       downloadArtifact(await this.#local, this.env.ARCHIVE, this.#agentId(), id),
+    )
+  }
+
+  async #downloadInputFile(id: string) {
+    await this.#harness
+    return this.#serial(async () =>
+      downloadInputFile(await this.#local, this.env.ARCHIVE, this.#agentId(), id),
     )
   }
 

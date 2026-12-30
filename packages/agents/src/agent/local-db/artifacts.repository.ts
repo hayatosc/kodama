@@ -80,6 +80,10 @@ export function listArtifacts(db: LocalDb, page: { cursor?: string; limit: numbe
     .map((row) => artifactMetadata(parseArtifactRow(row)))
 }
 
+export function recentArtifacts(db: LocalDb, limit: number, now: number) {
+  return queries.listRecentArtifacts.runSync(db.sql, { now, limit })
+}
+
 export function artifactCleanupRows(db: LocalDb, now: number): ArtifactRow[] {
   return queries.listArtifactCleanupRows
     .runSync(db.sql, {
