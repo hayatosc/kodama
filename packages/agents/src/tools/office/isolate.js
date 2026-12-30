@@ -100,6 +100,8 @@ function* paragraphs(xml, markOf) {
   let start = 0
   let look = {}
   let past = false
+  let spanned = 1
+  const cellStarts = []
   for (const token of tokens(xml)) {
     if (token.name === 'Fallback') skipped += token.open ? (token.close ? 0 : 1) : -1
     if (skipped > 0) continue
@@ -115,9 +117,18 @@ function* paragraphs(xml, markOf) {
       if (token.open && !past) look[token.name] ??= attribute(token.attributes, 'w:val')
     } else if (token.name === 'tc') {
       cells += token.open ? 1 : -1
-      if (token.close) line = `${line.trimEnd()}\t`
-    } else if (token.name === 'tr' && token.close) {
-      yield `${line.trimEnd()}\n`
+      if (token.open) {
+        cellStarts.push(line.length)
+        spanned = 1
+      } else {
+        const from = cellStarts.pop()
+        line = line.slice(0, from) + line.slice(from).trimEnd() + '\t'.repeat(spanned)
+        spanned = 1
+      }
+    } else if (token.name === 'gridSpan' && token.open)
+      spanned = Number(attribute(token.attributes, 'w:val') ?? 1)
+    else if (token.name === 'tr' && token.close) {
+      yield `${line.replace(/\t$/, '')}\n`
       line = ''
     } else if (token.name === 'p') {
       if (token.open) {
@@ -164,6 +175,21 @@ function* documentText(files, formatted) {
   if (notes.length > 0) yield `\n[Footnotes]\n${notes.join('')}`
   yield* reviewText(files)
   yield* drawnData(files, 'word/document.xml')
+  if (!formatted) yield* marginText(files)
+}
+
+function* marginText(files) {
+  const told = new Set()
+  for (const { type, target } of relations(files, 'word/document.xml').values()) {
+    const kind = /\/(header|footer)$/.exec(type)?.[1]
+    if (!kind) continue
+    const xml = files.read(target)
+    const text = [...paragraphs(xml)].filter((line) => line.trim()).join('')
+    const numbered = /\bPAGE\b/.test(xml) ? ', with page numbers' : ''
+    const shown = `\n[${kind === 'header' ? 'Header' : 'Footer'}${numbered}]\n${text}`
+    if ((text || numbered) && !told.has(shown)) yield shown
+    told.add(shown)
+  }
 }
 
 const CHANGED = { ins: 'inserted', moveTo: 'inserted', del: 'deleted', moveFrom: 'deleted' }
