@@ -252,13 +252,14 @@ function lookUp(wanted, table, at, sorted, isRow) {
 const FORMATS = { yyyy: 0, yy: 0, mm: 1, m: 1, dd: 2, d: 2 }
 function shownText(value, format) {
   const code = text(format)
-  if (/^(?:yyyy|yy|mm|m|dd|d|[-/. 年月日])+$/.test(code)) {
+  if (/^[-/. 年月日ymd]+$/.test(code)) {
     const date = dateOf(value)
-    return code.replace(/yyyy|yy|mm|m|dd|d/g, (part) =>
-      String(date[FORMATS[part]])
+    return code.replace(/y+|m+|d+/g, (part) => {
+      if (!Object.hasOwn(FORMATS, part)) throw new Error('unsupported')
+      return String(date[FORMATS[part]])
         .padStart(part.length, '0')
-        .slice(part === 'yy' ? -2 : 0),
-    )
+        .slice(part === 'yy' ? -2 : 0)
+    })
   }
   const [, grouped, decimals] = /^(#,##)?0(?:\.(0+))?$/.exec(code) ?? []
   if (!/^(?:#,##)?0(?:\.0+)?$/.test(code)) throw new Error('unsupported')
