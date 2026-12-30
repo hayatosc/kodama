@@ -871,6 +871,7 @@ function calculate(book) {
 function save(book) {
   const { office } = book
   calculate(book)
+  tellTotals(book)
   for (const sheet of book.sheets) office.parts.set(sheet.path, sheetXml(sheet))
   book.styles.save()
   for (const [id, part] of office.targets(WORKBOOK))
@@ -886,6 +887,29 @@ function save(book) {
       : workbook.replace(later, (next) => calc + next),
   )
   return writeZip(office.parts)
+}
+
+const MOST_TOTALS = 12
+
+/** The author answers with these, and would otherwise add the values up without code. */
+function tellTotals(book) {
+  const totals = book.sheets.flatMap((sheet) =>
+    inOrder(sheet.rows)
+      .filter(
+        ([row, { cells }]) =>
+          [...cells.values()].some(({ formula }) => formula !== undefined) &&
+          isTotalRow(sheet, row),
+      )
+      .map(([row, { cells }]) => ({
+        total: `${sheet.name} row ${row}`,
+        cells: Object.fromEntries(
+          inOrder(cells)
+            .filter(([, { value, formula }]) => value !== undefined || formula !== undefined)
+            .map(([column, { value, formula }]) => [columnLetters(column), value ?? `=${formula}`]),
+        ),
+      })),
+  )
+  notes.push(...totals.slice(0, MOST_TOTALS))
 }
 
 const TOTAL = /^(?:SUM|SUBTOTAL|AGGREGATE|AVERAGE|COUNTA?|MIN|MAX)\([^()]*\)$/

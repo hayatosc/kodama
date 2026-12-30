@@ -275,6 +275,34 @@ it('adds dropdowns and rules that follow the values', async () => {
   expect(partOf(file, 'xl/styles.xml')).toContain('<dxfs count="1"><dxf><fill>')
 })
 
+it('tells the totals it calculated, also for a file made without input', async () => {
+  const execute = createCodeExecutor(env.CODE_LOADER, 'excel-totals', {
+    read: async () => Promise.reject(new Error('none')),
+    text: async () => undefined,
+    check: async () => undefined,
+    write: async (file) => ({
+      artifactId: 'made',
+      filename: file.filename,
+      mediaType: file.mediaType,
+      size: file.bytes.byteLength,
+      createdAt: 1,
+      expiresAt: 2,
+    }),
+    remove: async () => undefined,
+  })
+  const receipt = await execute(
+    {
+      code: `import { writeExcel } from 'excel'
+        export default async () => ({ files: [{ filename: 'a.xlsx', mediaType: 'application/octet-stream',
+          bytes: await writeExcel(null, [{ sheet: '店', rows: [['品', '額'], ['茶', 10800], ['器', 117600], ['小計', '=SUM(B2:B3)']] }]) }] })`,
+    },
+    async () => undefined,
+    undefined,
+    () => undefined,
+  )
+  expect(receipt?.text).toContain('{"total":"店 row 4","cells":{"A":"小計","B":128400}}')
+})
+
 it('names functions newer than the format as Excel stores them', async () => {
   const file = await change(
     [{ sheet: '売上', set: { F3: '=XLOOKUP(B3,単価!A2:A3,単価!B2:B3)&"IFS("' } }],
