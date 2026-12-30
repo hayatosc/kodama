@@ -1008,6 +1008,46 @@ test.describe.serial('Workspace acceptance', () => {
     })
   })
 
+  test('notifies the device of an answer while the user looks elsewhere', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await context.addInitScript(() => {
+      const shown: string[] = []
+      class DeviceNotification extends EventTarget {
+        static permission = 'default'
+        static async requestPermission(): Promise<string> {
+          DeviceNotification.permission = 'granted'
+          return 'granted'
+        }
+        constructor(title: string, options: NotificationOptions) {
+          super()
+          shown.push(`${title}: ${options.body}`)
+        }
+      }
+      Object.assign(window, { Notification: DeviceNotification, shown })
+    })
+    const desk = await context.newPage()
+    watch(desk, 'notified')
+    const shown = () => desk.evaluate<string[]>('window.shown')
+    const ask = async (text: string): Promise<void> => {
+      await desk.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true }).fill(text)
+      await desk.getByRole('button', { name: '送信', exact: true }).click()
+      await expect(desk.locator('[data-role="assistant"]').last()).toContainText(text)
+      await waitIdle(desk)
+    }
+    await desk.goto('/')
+    await waitTranscriptLoaded(desk)
+    await desk.getByRole('button', { name: 'この端末で通知を受け取る' }).click()
+    await expect(desk.getByRole('button', { name: 'この端末で通知を受け取る' })).toHaveCount(0)
+    await ask('見ている間の質問')
+    expect(await shown()).toEqual([])
+    await desk.evaluate(() => {
+      document.hasFocus = () => false
+    })
+    await ask('離れている間の質問')
+    await expect.poll(shown).toEqual([expect.stringMatching(/^Kodama: .*離れている間の質問/)])
+    await context.close()
+  })
+
   test('shows a DM-origin memory source with natural Japanese conversation', async () => {
     test.setTimeout(300_000)
     await page

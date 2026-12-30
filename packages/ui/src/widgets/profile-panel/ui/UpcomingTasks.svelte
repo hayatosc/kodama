@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Bell from '@lucide/svelte/icons/bell'
   import CalendarClock from '@lucide/svelte/icons/calendar-clock'
   import Pause from '@lucide/svelte/icons/pause'
   import Play from '@lucide/svelte/icons/play'
@@ -13,11 +14,13 @@
     tasks,
     now,
     onmanage,
+    onallownotices,
     expanded = $bindable(false),
   }: {
     tasks: readonly ScheduledTaskView[]
     now: Date
     onmanage?: ((taskId: string, operation: ReservationMove) => Promise<void>) | undefined
+    onallownotices?: (() => void) | undefined
     expanded?: boolean
   } = $props()
   const id = $props.id()
@@ -139,5 +142,11 @@
     {/if}
   {:else}
     <p class="text-sm text-muted-foreground">予約はありません</p>
+  {/if}
+  {#if onallownotices}
+    <Button variant="ghost" size="sm" class="-ms-2 self-start" onclick={onallownotices}>
+      <Bell class="size-4" aria-hidden="true" strokeWidth={1.75} />
+      この端末で通知を受け取る
+    </Button>
   {/if}
 </section>

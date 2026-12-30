@@ -4,6 +4,7 @@
   import { tasks, now } from '#testing/workspace.js'
   import UpcomingTasks from './UpcomingTasks.svelte'
   const manage = fn(async () => {})
+  const allow = fn()
   const { Story } = defineMeta({
     title: 'Kodama/UpcomingTasks',
     component: UpcomingTasks,
@@ -50,3 +51,12 @@
   }}
 />
 <Story name="Empty" args={{ tasks: [] }} />
+<Story
+  name="Offer notifications"
+  args={{ onallownotices: allow }}
+  play={async ({ canvas }) => {
+    allow.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: 'この端末で通知を受け取る' }))
+    await expect(allow).toHaveBeenCalledOnce()
+  }}
+/>

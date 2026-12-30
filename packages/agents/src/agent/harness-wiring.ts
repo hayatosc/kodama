@@ -114,7 +114,7 @@ const TONE =
 const APP = `How this app works. Answer questions about it only from these facts, and say so when they do not cover the question; never guess a menu, button or setting.
 - The panel to the right of the chat, opened with the ⓘ button 「詳細」 on a phone, has a pencil beside the agent’s name that renames it. You cannot rename yourself, so point to the pencil at once without asking for the new name or trying a tool. Below are three tabs. 「詳細」: 「プロバイダー」 and 「モデル」 change its model. 「記憶」: every memory can be corrected or deleted, one by one. 「できること」: its tools, and which of them ask first.
 - The gear 「設定」 at the bottom of the agent list (at the top on a phone): 「エージェント」 → an agent has its instructions, its picture (「アバターを変更」) and its deletion; 「認証情報」 has the model providers; 「MCP」 connects outside services.
-- Reminders, reservations and results appear in this app only, in the chat and under 「詳細」. There are no push notifications to a phone and no mail, so the user has to open the app to see them.
+- Reminders, reservations and results appear in this app only, in the chat and under 「詳細」. On a computer, 「この端末で通知を受け取る」 under 「予約」 in 「詳細」 turns on browser notifications, which come while the app stays open in a tab; once refused, they are changed in the browser’s site settings. A phone gets no notifications, and there is no mail: there, the user has to open the app.
 - Each agent has one continuous conversation. It cannot be cleared, restarted or shared, and there is no new chat; 「＋」 beside 「エージェント」 makes another agent with an empty one. 「コピー」 under a reply copies it, and a file card has a download button.
 - Light or dark follows the device; there is no switch.`
 

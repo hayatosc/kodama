@@ -54,6 +54,7 @@
     onresolveconflict,
     onrename,
     onmanagetask,
+    onallownotices,
     onrequest,
     retrySave,
     tab = $bindable('details'),
@@ -88,6 +89,7 @@
     onrequest?: (key: string) => void
     onrename?: (displayName: string) => Promise<boolean>
     onmanagetask?: ((taskId: string, operation: ReservationMove) => Promise<void>) | undefined
+    onallownotices?: (() => void) | undefined
     retrySave?: (() => void) | undefined
     tab?: 'details' | 'memory' | 'tools'
     presentation?: 'inline' | 'drawer' | 'sheet'
@@ -381,7 +383,13 @@
               </section>
             {/if}
             {#if operationsState === 'ready'}
-              <UpcomingTasks {tasks} {now} onmanage={onmanagetask} bind:expanded={allTasks} />
+              <UpcomingTasks
+                {tasks}
+                {now}
+                onmanage={onmanagetask}
+                {onallownotices}
+                bind:expanded={allTasks}
+              />
             {/if}
             {@render modelSettings()}
           </Tabs.Content>

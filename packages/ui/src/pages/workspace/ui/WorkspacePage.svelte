@@ -18,6 +18,7 @@
     type SettingsRoute,
   } from '#shared/config/settings-route.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
+  import { createDeviceNotices } from '#shared/lib/device-notices.svelte.js'
   import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
   import { held } from '#shared/lib/held.svelte.js'
   import { createMinuteClock } from '#shared/lib/minute-clock.svelte.js'
@@ -53,6 +54,7 @@
   } from '../api/workspace.remote.js'
   import { workActivity } from '../model/activity.js'
   import { resolveAgentRoute } from '../model/agent-route.js'
+  import { createNewsWatch } from '../model/away-news.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
   import {
     isSavable,
@@ -401,11 +403,43 @@
     },
   )
 
+  const deviceNotices = createDeviceNotices()
+  function notifyAway(agentId: string, text: string, tag: string): void {
+    const agent = summaries.find((agent) => agent.agentId === agentId)
+    if (agent?.kind === 'working')
+      deviceNotices.show(agent.displayName, text, `${agentId} ${tag}`, () => choose(agentId))
+  }
+  const watchNews = createNewsWatch((agentId, news) => notifyAway(agentId, news.text, news.key))
+  let waitingBefore: readonly string[] | undefined
+  watch(
+    () => unread.current?.waiting,
+    (waiting) => {
+      if (!waiting) return
+      for (const agentId of waiting)
+        if (waitingBefore && !waitingBefore.includes(agentId))
+          notifyAway(agentId, '確認を待っています', 'waiting')
+      waitingBefore = waiting
+    },
+  )
+
+  async function allowNotices(): Promise<void> {
+    if ((await deviceNotices.ask()) === 'granted')
+      toast('通知をオンにしました', {
+        description: 'Kodama を開いたままにしておくと、ほかの画面を見ている間に届きます。',
+        variant: 'success',
+      })
+    else
+      toast('通知はオフのままです', {
+        description: 'ブラウザのサイト設定から変更できます。',
+      })
+  }
+
   const streamKey = $derived(streamKeyOf(summaries))
   const stream = createAgentEventStream(
     () => streamKey,
     (agentId, event) => {
       live.dispatch(agentId, event)
+      watchNews(agentId, live.live(agentId))
       if (
         event.type === 'tool_execution_end' &&
         ['create_agent', 'update_agent_config', 'delete_agent'].includes(event.toolName)
@@ -1137,6 +1171,7 @@
     saveConflict: editing?.conflict ?? false,
     retrySave: editing?.retryNeeded ? () => editing?.retry() : undefined,
     onresolveconflict: (keep: boolean) => editing?.resolve(keep),
+    onallownotices: deviceNotices.askable ? () => void allowNotices() : undefined,
     onmanagetask: readable
       ? (taskId: string, operation: ReservationMove) => moveReservation(readable, taskId, operation)
       : undefined,
