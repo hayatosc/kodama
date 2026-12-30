@@ -189,7 +189,6 @@
     {#if file && !expired}
       {#if !disabled}
         <Button
-          variant="secondary"
           size="sm"
           class="rounded-full"
           aria-label="このファイルについて依頼"

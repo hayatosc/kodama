@@ -169,6 +169,7 @@
             size="sm"
             class="rounded-full"
             disabled={busy}
+            variant="approve"
             onclick={() => void respond(call.approvalId, 'approve')}
           >
             承認する
@@ -177,7 +178,7 @@
             size="sm"
             class="rounded-full"
             disabled={busy}
-            variant="secondary"
+            variant="destructive"
             onclick={() => void respond(call.approvalId, 'deny')}
           >
             拒否する

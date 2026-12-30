@@ -74,7 +74,7 @@
         {
           token: 'primary',
           usage: 'bg-primary',
-          use: 'Alias of foreground. Primary buttons and the user’s message pill invert per theme.',
+          use: 'Alias of foreground. The user’s message pill inverts per theme.',
         },
       ],
     },
@@ -85,11 +85,11 @@
         {
           token: 'live',
           usage: 'text-live',
-          use: 'Active agent, new replies, work in progress, links.',
+          use: 'Primary actions, active agents, new replies, work in progress and links.',
         },
         { token: 'attention', usage: 'text-attention', use: 'Questions and approvals.' },
         { token: 'attention-soft', usage: 'bg-attention-soft', use: 'Pending decisions.' },
-        { token: 'success', usage: 'text-success', use: 'Completed work.' },
+        { token: 'success', usage: 'text-success', use: 'Approvals and completed work.' },
         { token: 'live-soft', usage: 'bg-live-soft', use: 'Background of the live badge.' },
         { token: 'running', usage: 'text-running', use: 'Work in progress; its dot blinks.' },
         {

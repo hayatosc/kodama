@@ -1,6 +1,8 @@
 import { variants, type VariantProps, type WithElementRef } from '#shared/lib/utils.js'
 import type { HTMLButtonAttributes } from 'svelte/elements'
 
+const solid = 'text-primary-foreground shadow-sm hover:brightness-95 dark:hover:brightness-110'
+
 export const buttonVariants = variants({
   base: [
     'inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-transparent',
@@ -12,10 +14,11 @@ export const buttonVariants = variants({
   ],
   variants: {
     variant: {
-      primary: 'bg-primary text-primary-foreground shadow-sm hover:opacity-90',
+      primary: [solid, 'bg-live'],
+      approve: [solid, 'bg-success'],
       secondary: 'border-input bg-background shadow-sm hover:bg-accent',
       ghost: 'bg-transparent hover:bg-accent',
-      destructive: 'bg-destructive-soft text-destructive hover:opacity-90',
+      destructive: 'bg-destructive-soft text-destructive hover:border-destructive',
     },
     size: {
       default: 'h-9 px-3',

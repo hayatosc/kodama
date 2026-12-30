@@ -640,7 +640,6 @@
             {#if detail.status === 'paused'}
               <Button
                 size="sm"
-                variant="secondary"
                 disabled={busy}
                 onclick={() =>
                   void run(
@@ -655,7 +654,6 @@
             {#if detail.status === 'failed' && detail.retryable !== false}
               <Button
                 size="sm"
-                variant="secondary"
                 disabled={busy}
                 onclick={() =>
                   void run(
@@ -674,7 +672,7 @@
             }
               <Button
                 size="sm"
-                variant="ghost"
+                variant="destructive"
                 disabled={busy}
                 onclick={() =>
                   void run(`stop:${workspaceId}:${detail.workId}`, (requestId) =>
@@ -789,8 +787,7 @@
         <h2 class="text-xs font-normal text-muted-foreground">作業</h2>
         <Button
           size="sm"
-          variant="ghost"
-          class="h-7 rounded-full px-2 text-xs"
+          class="rounded-full px-3 text-xs"
           disabled={room.workspace?.status !== 'active'}
           onclick={() => {
             startFiles = []
@@ -892,7 +889,6 @@
                 {:else if schedule.state === 'paused' || schedule.state === 'suspended'}
                   <Button
                     size="sm"
-                    variant="secondary"
                     disabled={busy}
                     onclick={() =>
                       void run(
@@ -913,7 +909,7 @@
                 {#if schedule.state !== 'cancelled' && schedule.state !== 'exhausted'}
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="destructive"
                     disabled={busy}
                     onclick={() =>
                       void run(

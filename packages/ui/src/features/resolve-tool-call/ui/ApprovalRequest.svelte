@@ -147,10 +147,11 @@
           {formatDeadline(call.expiresAt)}
         </time>
       </span>
-      <Button variant="secondary" size="sm" disabled={readOnly} onclick={() => onresolve('deny')}>
+      <Button variant="destructive" size="sm" disabled={readOnly} onclick={() => onresolve('deny')}>
         拒否
       </Button>
       <Button
+        variant="approve"
         size="sm"
         disabled={readOnly}
         onclick={() =>

@@ -1524,9 +1524,9 @@
                               ),
                             )}
                             <Button
-                              variant="ghost"
+                              variant="destructive"
                               size="icon-sm"
-                              class="rounded-full text-muted-foreground"
+                              class="rounded-full"
                               aria-label={
                                 stopsRound
                                   ? 'このラウンドの返信を停止'
@@ -1550,7 +1550,6 @@
                           <span>{info.member.displayName} の返信に失敗しました。</span>
                           {#if retryable(turn)}
                             <Button
-                              variant="secondary"
                               size="sm"
                               class="rounded-full"
                               onclick={() => void retry(turn.turnId)}
@@ -1758,7 +1757,7 @@
               {#if activeTurns.length > 0 || room.routingMessageIds.length > 0}
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant="destructive"
                   size="icon"
                   class="shrink-0 rounded-full"
                   aria-label="返信を停止"
