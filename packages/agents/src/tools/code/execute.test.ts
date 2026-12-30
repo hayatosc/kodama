@@ -1,3 +1,4 @@
+import { rasterMime } from '../../lib/raster.ts'
 import { env } from 'cloudflare:workers'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import * as bundler from '@cloudflare/worker-bundler'
@@ -912,6 +913,20 @@ it.skipIf(!inject('codeNpmSmoke'))(
   },
   180_000,
 )
+
+it('makes a QR code as a picture, even when its import was forgotten', async () => {
+  const store = fileStore()
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const code = `export default () => ({ files: [
+    { filename: 'qr.png', mediaType: 'image/png', bytes: createQrCode('https://example.com') },
+  ] })`
+  await execute({ code }, allow)
+  const bytes = store.outputs[0]?.bytes ?? new Uint8Array()
+  expect(rasterMime(bytes)).toBe('image/png')
+  const view = new DataView(bytes.buffer, bytes.byteOffset)
+  expect(view.getUint32(16)).toBe(view.getUint32(20))
+  expect(view.getUint32(16)).toBeGreaterThan(700)
+})
 
 it('stops before running when a file for making PDFs is not the expected one', async () => {
   vi.spyOn(bundler, 'createWorker').mockResolvedValue({

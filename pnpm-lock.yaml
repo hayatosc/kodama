@@ -194,6 +194,9 @@ catalogs:
     unpdf:
       specifier: 3.1.0
       version: 3.1.0
+    uqr:
+      specifier: 0.1.3
+      version: 0.1.3
     vaul-svelte:
       specifier: 1.0.0-next.7
       version: 1.0.0-next.7
@@ -276,6 +279,9 @@ importers:
       unpdf:
         specifier: 'catalog:'
         version: 3.1.0(@napi-rs/canvas@1.2.1)(pdfjs-dist@6.5.438)
+      uqr:
+        specifier: 'catalog:'
+        version: 0.1.3
       uuid:
         specifier: ^14.0.3
         version: 14.0.3
@@ -4373,6 +4379,9 @@ packages:
   unplugin@2.3.11:
     resolution: {integrity: sha512-5uKD0nqiYVzlmCRs01Fhs2BdkEgBS3SAVP6ndrBsuK42iC2+JHyxM05Rm9G8+5mkmRtzMZGY8Ct5+mliZxU/Ww==}
     engines: {node: '>=18.12.0'}
+
+  uqr@0.1.3:
+    resolution: {integrity: sha512-0rjE8iEJe4YmT9TOhwsZtqCMRLc5DXZUI2UEYUUg63ikBkqqE5EYWaI0etFe/5KUcmcYwLih2RND1kq+hrUJXA==}
 
   uuid@14.0.3:
     resolution: {integrity: sha512-Sc5u1VVln93y1Xnz4R+CunOZc7R9LUcTmhj7Rc7Eg3HVcf7rVn2FOoa812fe0W8p3jD7xeoGSYbfqCGGH2B6xw==}
@@ -8834,6 +8843,8 @@ snapshots:
       acorn: 8.19.2
       picomatch: 4.0.7
       webpack-virtual-modules: 0.6.2
+
+  uqr@0.1.3: {}
 
   uuid@14.0.3: {}
 
