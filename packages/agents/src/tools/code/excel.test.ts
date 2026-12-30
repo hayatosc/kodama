@@ -511,6 +511,129 @@ describe('a rota with two shifts', () => {
   })
 })
 
+it('does not give anybody two days in a row in a new rota, unless too few can work', async () => {
+  const namesIn = async (absent: Record<string, string[]>) => {
+    const rota = {
+      from: '2027-01-01',
+      to: '2027-01-31',
+      people: ['佐藤', '田中', '鈴木'],
+      closed: [],
+      absent,
+    }
+    return (await textOf(await change([{ sheet: '当番', rota }])))
+      .split('\n')
+      .flatMap((line) => /\t2027-01-\d\d\t.\t(..)/.exec(line)?.[1] ?? [])
+  }
+  const usual = await namesIn({})
+  expect(usual).toHaveLength(31)
+  expect(usual.filter((name, i) => name === usual[i - 1])).toEqual([])
+  const away = ['2027-01-05', '2027-01-06']
+  const few = await namesIn({ 佐藤: away, 田中: away })
+  expect(few.slice(4, 6)).toEqual(['鈴木', '鈴木'])
+})
+
+describe('a rota with a row per person', () => {
+  const people = ['佐藤', '田中', '鈴木', '高橋', '伊藤']
+  const made = {
+    sheet: '1月',
+    rota: {
+      from: '2027-01-01',
+      to: '2027-01-31',
+      shifts: ['早番', '遅番'],
+      people,
+      closed: [],
+      notNextDay: [['遅番', '早番']],
+      maxInRow: 5,
+      rowPer: 'person',
+    },
+  }
+  const gridOf = async (changes: unknown[]) => {
+    const lines = (await textOf(await change(changes)))
+      .split('\n')
+      .map((line) => line.split('\t').slice(1))
+    const head = lines.find((line) => line.length > 20) ?? []
+    const rows = lines.filter(([name = '']) => /^[佐田鈴高伊林]/.test(name))
+    return { head, rows: new Map(rows.map(([name = '', ...marks]) => [name, marks.slice(0, 31)])) }
+  }
+  const check = (rows: Map<string, string[]>, early = '早', late = '遅') => {
+    for (let day = 0; day < 31; day++) {
+      const marks = [...rows.values()].map((one) => one[day])
+      expect(marks.filter((mark) => mark === early)).toHaveLength(1)
+      expect(marks.filter((mark) => mark === late)).toHaveLength(1)
+      for (const one of rows.values()) expect([one[day], one[day + 1]]).not.toEqual([late, early])
+    }
+    for (const one of rows.values())
+      expect(
+        one.map((mark) => (mark === early || mark === late ? 'o' : ' ')).join(''),
+      ).not.toContain('oooooo')
+  }
+
+  it('is made with marks, days and counts', async () => {
+    const { head, rows } = await gridOf([made])
+    expect(head.slice(0, 2)).toEqual(['名前', '2027-01-01'])
+    expect([...rows.keys()]).toEqual(people)
+    check(rows)
+    const file = await change([made])
+    expect(partOf(file, 'xl/worksheets/sheet1.xml')).toContain('COUNTIF(B3:AF3,&quot;早&quot;)')
+    expect(partOf(file, 'xl/worksheets/sheet1.xml')).toContain('orientation="landscape"')
+  })
+
+  it('works on holidays unless they are named as days off', async () => {
+    const closing = (closed: string[]) => [{ ...made, rota: { ...made.rota, closed } }]
+    await expect(change(closing(['2027-01-01', '2027-01-11']))).rejects.toThrow(
+      'closed lists every national holiday by its date: 2027-01-01, 2027-01-11',
+    )
+    const restingOn = async (closed: string[]) => {
+      const marks = [...(await gridOf(closing(closed))).rows.values()]
+      return marks[0]?.flatMap((_, day) =>
+        marks.every((one) => one[day] === '休') ? [day + 1] : [],
+      )
+    }
+    expect(await restingOn(['2027-01-01'])).toEqual([1])
+    expect(await restingOn(['祝'])).toEqual([1, 11])
+  })
+
+  it('changes for absences, and for people who come and go', async () => {
+    const rota = {
+      absent: { 佐藤: ['2027-01-18', '2027-01-19'] },
+      without: ['高橋'],
+      people: ['林'],
+    }
+    const { rows } = await gridOf([made, { sheet: '1月', rota }])
+    expect([...rows.keys()]).toEqual(['佐藤', '田中', '鈴木', '伊藤', '林'])
+    check(rows)
+    expect(rows.get('佐藤')?.slice(17, 19)).toEqual(['休', '休'])
+  })
+
+  it('reads one that the user made, with the numbers of the days and leave', async () => {
+    const { rows } = await gridOf([made])
+    const marks = [...rows].map(([name, one]) => [
+      name,
+      ...one.map((mark, day) =>
+        name === '伊藤' && day === 9 ? '有休' : ({ 早: 'A', 遅: 'B' }[mark] ?? ''),
+      ),
+    ])
+    const own = {
+      sheet: 'シフト',
+      headerRow: 2,
+      rows: [
+        ['2027年1月 シフト表'],
+        ['氏名', ...Array.from({ length: 31 }, (_, i) => i + 1)],
+        ...marks,
+      ],
+    }
+    const changed = await gridOf([
+      own,
+      { sheet: 'シフト', rota: { absent: { 田中: ['2027-01-04', '2027-01-05'] } } },
+    ])
+    expect(changed.rows.get('伊藤')?.[9]).toBe('有休')
+    expect(changed.rows.get('田中')?.slice(3, 5)).toEqual(['', ''])
+    await expect(change([own, { sheet: 'シフト', set: { E5: 'A' } }])).rejects.toThrow(
+      'E5 belongs to a rota',
+    )
+  })
+})
+
 it('refuses work on holidays in a rota whose weekends are free, unless it is meant', async () => {
   const people = ['佐藤', '田中', '鈴木']
   const rota = (weekends: boolean) =>

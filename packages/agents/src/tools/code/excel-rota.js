@@ -1,7 +1,7 @@
 const DAY_MS = 86_400_000
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const REST = /^(?:休|公休|定休|祝|[-ー–—/×]+$)/
-const WEEKDAY_OR_NUMBER = /^(?:[(（]?[日月火水木金土](?:曜日?)?[)）]?|[\d.,:%¥円-]+)$/
+const WEEKDAY_OR_NUMBER = /^(?:[(（]?[日月火水木金土](?:曜日?)?[)）]?|(?=.*\d)[\d.,:%¥円-]+)$/
 const FEWEST_TURNS = 3
 const FEWEST_PEOPLE = 2
 /** With fewer days between them, a pattern that never occurs may be mere chance. */
@@ -10,6 +10,14 @@ const MOST_DAYS = 400
 const STEPS = 60_000
 const ATTEMPTS = 3
 const BROKEN = 1_000
+
+/** Days off that a person has asked for, which nobody may fill again. */
+const LEAVE = /^(?:有|年休|代休|特休|欠|希)/
+const TOTAL = /合計|小計|人数|回数|^計$/
+const MOST_MARKS = 8
+const LONGEST_MARK = 6
+const FEWEST_DATES = 7
+const USUAL_DAYS_IN_ROW = 5
 
 export const weekdayOf = (date) => '日月火水木金土'[new Date(date).getUTCDay()]
 const follows = (earlier, later) => Date.parse(later) - Date.parse(earlier) === DAY_MS
@@ -59,6 +67,69 @@ export function rotaColumns(days) {
   return single < 0 ? [] : [single]
 }
 
+/**
+ * A table with a row per person and a column per date, whose cells hold marks such as 早 or 休.
+ * `rows` are the texts of its cells, and dates are written as 2027-01-18.
+ */
+export function rotaGrid(rows, monthText) {
+  const [, year, month] = /(\d{4})\s*年\s*(\d{1,2})\s*月/.exec(monthText) ?? []
+  const dayOf = (text) =>
+    DATE.test(text)
+      ? text
+      : year && /^\d{1,2}日?$/.test(text)
+        ? `${year}-${month.padStart(2, '0')}-${String(parseInt(text, 10)).padStart(2, '0')}`
+        : undefined
+  for (const [headRow, head] of rows) {
+    const dates = [...head].flatMap(([column, text]) => {
+      const date = dayOf(text)
+      return date && !Number.isNaN(Date.parse(date)) ? [{ column, date }] : []
+    })
+    const isRun = dates.every(({ date }, i) => i === 0 || follows(dates[i - 1].date, date))
+    if (dates.length < FEWEST_DATES || !isRun) continue
+    const people = [...rows].flatMap(([row, cells]) => {
+      if (row <= headRow) return []
+      const name = [...cells].find(([column, text]) => column < dates[0].column && text !== '')?.[1]
+      const marks = dates.map(({ column }) => cells.get(column) ?? '')
+      const isMarked =
+        marks.some((mark) => mark !== '') && !marks.some((mark) => WEEKDAY_OR_NUMBER.test(mark))
+      return name && isMarked && !TOTAL.test(name) ? [{ row, name, marks }] : []
+    })
+    const used = [...new Set(people.flatMap(({ marks }) => marks))].filter((mark) => mark !== '')
+    const shifts = used.filter((mark) => !REST.test(mark) && !LEAVE.test(mark))
+    if (
+      people.length < FEWEST_PEOPLE ||
+      shifts.length === 0 ||
+      used.length > MOST_MARKS ||
+      used.some((mark) => mark.length > LONGEST_MARK) ||
+      new Set(people.map(({ name }) => name)).size !== people.length
+    )
+      continue
+    const rests = Map.groupBy(
+      people.flatMap(({ marks }) => marks).filter((mark) => mark === '' || REST.test(mark)),
+      (mark) => mark,
+    )
+    return {
+      people,
+      shifts,
+      rest: [...rests].sort(([, a], [, b]) => b.length - a.length)[0]?.[0] ?? '',
+      leave: Object.fromEntries(
+        people.map(({ name, marks }) => [
+          name,
+          dates.flatMap(({ date }, i) => (LEAVE.test(marks[i]) ? [date] : [])),
+        ]),
+      ),
+      days: dates.map(({ column, date }, i) => ({
+        column,
+        date,
+        cells: shifts.map((shift) =>
+          people.flatMap(({ name, marks }) => (marks[i] === shift ? [name] : [])),
+        ),
+      })),
+    }
+  }
+  return undefined
+}
+
 function pick(all, name, what) {
   const found =
     all.find((one) => one === name) ?? all.find((one) => one.includes(name) || name.includes(one))
@@ -78,11 +149,15 @@ const entries = (given) => Object.entries(given ?? {})
 function habits(days, shifts, people) {
   const works = (day, person, shift) => day.cells[shift].includes(person)
   const next = days.flatMap((day, i) => (i > 0 && follows(days[i - 1].date, day.date) ? [i] : []))
-  const inRow = next.some((i) =>
-    people.some((person) =>
-      [days[i - 1], days[i]].every(({ cells }) => cells.flat().includes(person)),
-    ),
-  )
+  let longest = 1
+  for (const person of people) {
+    let run = 0
+    for (const [i, { date, cells }] of days.entries()) {
+      const linked = i > 0 && follows(days[i - 1].date, date)
+      run = cells.flat().includes(person) ? (linked ? run : 0) + 1 : 0
+      longest = Math.max(longest, run)
+    }
+  }
   const turns = (person, shift) => days.filter((day) => works(day, person, shift)).length
   const notNextDay = shifts.flatMap((_, first) =>
     shifts.flatMap((_, second) =>
@@ -103,7 +178,11 @@ function habits(days, shifts, people) {
     const never = shifts.filter((_, shift) => counts[shift] === 0)
     return never.length > 0 ? [[person, never]] : []
   })
-  return { ...(!inRow && { maxInRow: 1 }), notNextDay, cannot: Object.fromEntries(cannot) }
+  return {
+    maxInRow: longest === 1 ? 1 : Math.max(longest, USUAL_DAYS_IN_ROW),
+    notNextDay,
+    cannot: Object.fromEntries(cannot),
+  }
 }
 
 /** The same request gives the same rota. */
@@ -118,6 +197,18 @@ function randomFrom(seed) {
 }
 
 /** Conditions weigh far more than changes and even turns, so a cost below BROKEN meets them all. */
+/** Who waited longest comes next, a start that is often as good as it gets. */
+function longestWaiting(slots, people) {
+  const latest = people.map(() => -1)
+  return slots.map(({ allowed, now }, i) => {
+    const next = allowed.includes(now)
+      ? now
+      : allowed.reduce((one, other) => (latest[other] < latest[one] ? other : one))
+    latest[next] = i
+    return next
+  })
+}
+
 function solve({ slots, dates, shifts, people, maxInRow, pairs, weights }) {
   const width = shifts.length
   const linked = dates.map((date, i) => i > 0 && follows(dates[i - 1], date))
@@ -149,9 +240,12 @@ function solve({ slots, dates, shifts, people, maxInRow, pairs, weights }) {
   let best
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const random = randomFrom(attempt + 1)
-    const chosen = slots.map(({ allowed, now }) =>
-      allowed.includes(now) ? now : allowed[Math.floor(random(allowed.length))],
-    )
+    const chosen =
+      attempt === 0
+        ? longestWaiting(slots, people)
+        : slots.map(({ allowed, now }) =>
+            allowed.includes(now) ? now : allowed[Math.floor(random(allowed.length))],
+          )
     const grids = people.map(() => new Uint8Array(dates.length * width))
     const put = (slot, person, by) => {
       grids[person][slots[slot].day * width + slots[slot].shift] += by
@@ -236,8 +330,26 @@ function broken(days, shifts, people, { maxInRow, notNextDay }) {
   return found
 }
 
+class Unmet extends Error {}
+
+/** Turns that everybody takes alone come one day at a time, and shifts in weeks of work. */
+const usualDaysInRow = (shifts) =>
+  shifts.length === 1 ? [1, 2, 3, USUAL_DAYS_IN_ROW] : [USUAL_DAYS_IN_ROW]
+
 /** Fills the days again under every condition: evenly for a new rota, else with as few changes as it can. */
 export function planRota(days, shifts, given) {
+  const isNew = days.every(({ cells }) => cells.flat().length === 0)
+  if (isNew && given.maxInRow === undefined)
+    for (const maxInRow of usualDaysInRow(shifts))
+      try {
+        return planWithin(days, shifts, { ...given, maxInRow })
+      } catch (error) {
+        if (!(error instanceof Unmet)) throw error
+      }
+  return planWithin(days, shifts, given)
+}
+
+function planWithin(days, shifts, given) {
   if (given.absent === null || typeof given.absent !== 'object' || Array.isArray(given.absent))
     throw new Error(
       'rota needs absent: everybody who cannot work on a date by all that the user has said so far, such as { "佐藤": ["2027-01-18", "2027-01-19"] }, or {}',
@@ -341,7 +453,7 @@ export function planRota(days, shifts, given) {
     ),
   })
   if (problems.length > 0)
-    throw new Error(
+    throw new Unmet(
       `No rota was found that meets every condition. The closest one still has: ${problems.slice(0, 5).join('; ')}. Tell the user which condition to relax. The conditions were ${JSON.stringify(conditions)}; one that the user did not ask for may be given again, looser`,
     )
   const turns = Object.fromEntries(
@@ -372,8 +484,15 @@ export function newRotaDays({ from, to, shifts, need, closed }, holidayOf) {
   datesOf([from, to])
   const count = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1
   if (!(count >= 1 && count <= MOST_DAYS)) throw new Error(`from ${from} to ${to} is no period`)
-  return Array.from({ length: count }, (_, i) => {
-    const date = new Date(Date.parse(from) + i * DAY_MS).toISOString().slice(0, 10)
+  const dates = Array.from({ length: count }, (_, i) =>
+    new Date(Date.parse(from) + i * DAY_MS).toISOString().slice(0, 10),
+  )
+  const holidays = dates.filter((date) => holidayOf(date) !== undefined)
+  if (holidays.length > 0 && holidays.every((date) => closed.includes(date)))
+    throw new Error(
+      `closed lists every national holiday by its date: ${holidays.join(', ')}. A place that is open all year (年中無休) works on them, so leave them out. When the user did say that holidays are off, write "祝" instead of the dates`,
+    )
+  return dates.map((date) => {
     const holiday = holidayOf(date)
     const isClosed =
       closed.includes(date) ||

@@ -356,6 +356,7 @@ function failureWords(name: string, result: string): string {
   if (known === 'file_does_not_open')
     return '作成したファイルが正しく開けない状態だったため、保存しませんでした。'
   if (known === 'wrong_weekday') return '日付と曜日が合っていなかったため、保存しませんでした。'
+  if (known === 'failed_value') return '計算に失敗した値が入っていたため、保存しませんでした。'
   if (known === 'csv_leading_zero')
     return 'Excelで開くと番号の先頭の0が消える書き方だったため、保存しませんでした。'
   if (name === 'execute_code' && (!known || known === 'code_build_failed'))

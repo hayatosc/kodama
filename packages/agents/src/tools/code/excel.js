@@ -13,7 +13,7 @@ import {
   shiftFormula,
   storedFormula,
 } from 'excel-formulas'
-import { namesIn, newRotaDays, planRota, rotaColumns, weekdayOf } from 'excel-rota'
+import { namesIn, newRotaDays, planRota, rotaColumns, rotaGrid, weekdayOf } from 'excel-rota'
 import { addDropdown, addRule, isTotalRow, sortMove, tableOf } from 'excel-rules'
 import {
   attribute,
@@ -796,12 +796,78 @@ function rotaOf(book, sheet) {
   const found = rotaColumns(days)
   if (found.length === 0) return undefined
   const above = Math.min(...days.map(({ row }) => row)) - 1
+  const shifts = found.map((i) => textAt(sheet, above, i + 1) || columnLetters(i + 1))
+  const kept = days.map((day) => ({ ...day, cells: found.map((i) => day.cells[i]) }))
   return {
-    columns: found.map((i) => i + 1),
-    shifts: found.map((i) => textAt(sheet, above, i + 1) || columnLetters(i + 1)),
-    days: days.map((day) => ({ ...day, cells: found.map((i) => day.cells[i]) })),
+    shifts,
+    days: kept,
+    leave: {},
+    owns: ({ row, column }) => found.includes(column - 1) && days.some((day) => day.row === row),
+    put: (filled) =>
+      filled.flatMap(({ date, cells }, i) =>
+        cells.flatMap((names, shift) => {
+          const before = kept[i].cells[shift]
+          if (names.length === before.length && names.every((name) => before.includes(name)))
+            return []
+          const [from, to] = [before, names].map((one) => one.join('、') || '休み')
+          setCell(book, sheet, { row: kept[i].row, column: found[shift] + 1 }, to)
+          return [`${date}${shifts.length > 1 ? ` ${shifts[shift]}` : ''}: ${from} → ${to}`]
+        }),
+      ),
   }
 }
+
+/** The table with a row per person and a column per date, if the sheet has one. */
+function gridOf(book, sheet) {
+  const rows = new Map(
+    inOrder(sheet.rows).map(([row, { cells }]) => [
+      row,
+      new Map(inOrder(cells).map(([column, cell]) => [column, String(shownValue(book, cell))])),
+    ]),
+  )
+  const titles = [...rows.values()].slice(0, 3).flatMap((cells) => [...cells.values()])
+  const grid = rotaGrid(rows, [sheet.name, ...titles].join(' '))
+  if (!grid) return undefined
+  const { people, shifts, days, rest, leave } = grid
+  const nameColumn = [...rows.get(people[0].row)].find(([, text]) => text === people[0].name)[0]
+  const markOf = (cells, name) => shifts.filter((_, shift) => cells[shift].includes(name)).join('')
+  return {
+    shifts,
+    days,
+    leave,
+    owns: ({ row, column }) =>
+      people.some((person) => person.row === row) && days.some((day) => day.column === column),
+    put: (filled, names) => {
+      const last = Math.max(...people.map(({ row }) => row))
+      const added = names.filter((name) => !people.some((person) => person.name === name))
+      if (added.length > 0)
+        addRows(
+          book,
+          sheet,
+          added.map((name) => [...Array(nameColumn - 1).fill(null), name]),
+          last,
+        )
+      const rowOf = new Map([
+        ...people.map(({ name, row }) => [name, row]),
+        ...added.map((name, i) => [name, last + 1 + i]),
+      ])
+      const changed = filled.flatMap(({ date, cells }, i) =>
+        [...rowOf].flatMap(([name, row]) => {
+          const [from, to] = [markOf(days[i].cells, name), markOf(cells, name)]
+          const isNew = added.includes(name)
+          if (from === to && !isNew) return []
+          setCell(book, sheet, { row, column: days[i].column }, to || rest)
+          return from === to ? [] : [`${date} ${name}: ${from || '休み'} → ${to || '休み'}`]
+        }),
+      )
+      const gone = people.filter(({ name }) => !names.includes(name)).map(({ row }) => row)
+      for (const row of gone.sort((a, b) => b - a)) moveCells(book, sheet, deleted('row', row))
+      return changed
+    },
+  }
+}
+
+const anyRota = (book, sheet) => rotaOf(book, sheet) ?? gridOf(book, sheet)
 
 let holidayOf = () => undefined
 
@@ -836,34 +902,28 @@ function refuseWrongRota(book, sheet, worksOnHolidays) {
 /** Authors who pick the cells themselves take the wrong row or forget a condition. */
 function refuseRotaCells(book, sheet, change) {
   if (change.rows || Object.keys(change.set ?? {}).length === 0) return
-  const rota = rotaOf(book, sheet)
-  const name = Object.keys(change.set).find((one) => {
-    const at = cellAt(one)
-    return rota?.columns.includes(at.column) && rota.days.some(({ row }) => row === at.row)
-  })
+  const rota = anyRota(book, sheet)
+  const name = Object.keys(change.set).find((one) => rota?.owns(cellAt(one)))
   if (name)
     throw new Error(
-      `Nothing was saved: ${name} belongs to a rota. Leave ${rota.columns.map(columnLetters).join(', ')} out of set and give rota: { absent: { "佐藤": ["2027-01-18", "2027-01-19"] } }, with everybody who cannot work on a date by all that the user has said so far. It fills the days again under the conditions of the rota and changes as few as it can. To name who works on a date, add assign: { "2027-01-20": ${rota.shifts.length > 1 ? `{ "${rota.shifts[0]}": "田中" }` : '"田中"'} }`,
+      `Nothing was saved: ${name} belongs to a rota. Leave its people out of set and give rota: { absent: { "佐藤": ["2027-01-18", "2027-01-19"] } }, with everybody who cannot work on a date by all that the user has said so far. It fills the days again under the conditions of the rota and changes as few as it can. To name who works on a date, add assign: { "2027-01-20": ${rota.shifts.length > 1 ? `{ "${rota.shifts[0]}": "田中" }` : '"田中"'} }`,
     )
 }
 
 function fillRota(book, sheet, given) {
-  const rota = rotaOf(book, sheet)
+  const rota = anyRota(book, sheet)
   if (!rota)
     throw new Error(
-      `${sheet.name} has no columns in which people take turns, with a row per date. Make a new rota with from, to, shifts and people, or use set`,
+      `${sheet.name} has no table in which people take turns, with a row or column per date. Make a new rota with from, to, shifts, people and closed, or use set`,
     )
-  const { days, turns, conditions } = planRota(rota.days, rota.shifts, given)
-  const changed = days.flatMap(({ date, cells }, i) =>
-    cells.flatMap((names, shift) => {
-      const before = rota.days[i].cells[shift]
-      if (names.length === before.length && names.every((name) => before.includes(name))) return []
-      const at = { row: rota.days[i].row, column: rota.columns[shift] }
-      const [from, to] = [before, names].map((one) => one.join('、') || '休み')
-      setCell(book, sheet, at, to)
-      return [`${date}${rota.shifts.length > 1 ? ` ${rota.shifts[shift]}` : ''}: ${from} → ${to}`]
-    }),
-  )
+  const absent = { ...given.absent }
+  for (const [name, dates] of Object.entries(rota.leave))
+    if (dates.length > 0) absent[name] = [...dates, ...[absent[name] ?? []].flat()]
+  const { days, turns, conditions } = planRota(rota.days, rota.shifts, {
+    ...given,
+    ...(given.absent && { absent }),
+  })
+  const changed = rota.put(days, Object.keys(turns))
   notes.push({
     rota: changed.length > 0 ? 'changed' : 'already met everything, so nothing changed',
     changed,
@@ -893,6 +953,53 @@ export function makeRota(rota) {
     closedRows: days.flatMap(({ isClosed }, i) => (isClosed ? [i + 1] : [])),
     turns,
     conditions,
+  }
+}
+
+/** The usual form of a shift table in Japan: a row per person with a mark for each date. */
+function newGrid({ rota, format, widths, ...change }) {
+  const { rows, closedRows, turns, conditions } = makeRota(rota)
+  const [, , ...columns] = rows[0].slice(0, -1)
+  const short = columns.map((shift) => shift.slice(0, 1))
+  const marks = rota.shifts ? (new Set(short).size === short.length ? short : columns) : ['○']
+  const days = rows.slice(1)
+  const end = columnLetters(days.length + 1)
+  const people = Object.keys(turns)
+  const all = `A1:${columnLetters(days.length + 1 + marks.length)}${people.length + 2}`
+  notes.push({ rota: 'made', turns, conditions, daysOff: closedRows.length, marks })
+  return {
+    ...change,
+    worksOnHolidays: true,
+    rows: [
+      ['名前', ...days.map(([date]) => date), ...marks],
+      ['曜日', ...days.map(([date, weekday]) => (holidayOf(date) ? '祝' : weekday))],
+      ...people.map((name, i) => [
+        name,
+        ...days.map((day) => {
+          const shift = columns.findIndex((_, one) => namesIn(day[one + 2]).includes(name))
+          return shift < 0 ? '休' : marks[shift]
+        }),
+        ...marks.map((mark) => `=COUNTIF(B${i + 3}:${end}${i + 3},"${mark}")`),
+      ]),
+    ],
+    format: {
+      [all]: { align: 'center' },
+      [`B1:${end}1`]: { numberFormat: 'd' },
+      ...Object.fromEntries(
+        closedRows.map((i) => {
+          const column = columnLetters(i + 1)
+          return [`${column}2:${column}${people.length + 2}`, { fill: CLOSED_FILL }]
+        }),
+      ),
+      ...format,
+    },
+    widths: {
+      A: 12,
+      ...Object.fromEntries(
+        Array.from({ length: days.length + marks.length }, (_, i) => [columnLetters(i + 2), 4.5]),
+      ),
+      ...widths,
+    },
   }
 }
 
@@ -1173,7 +1280,11 @@ const OPTIONS = [
 ]
 
 function apply(book, given) {
-  const change = given.rota?.from ? newRota(given) : given
+  const change = given.rota?.from
+    ? given.rota.rowPer === 'person'
+      ? newGrid(given)
+      : newRota(given)
+    : given
   const unknown = Object.keys(change).find((key) => ![...STRUCTURE, ...OPTIONS].includes(key))
   if (unknown)
     throw new Error(`No change named ${unknown}: ${[...STRUCTURE, ...OPTIONS].join(', ')}`)
