@@ -1,4 +1,5 @@
 <script lang="ts" generics="T">
+  import { SlowLoad } from '#shared/ui/loading/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { Snippet } from 'svelte'
@@ -18,9 +19,11 @@
   {#await load()}
     <div role="status" class="flex flex-col gap-3">
       <span class="sr-only">読み込み中…</span>
-      <Skeleton class="h-9 w-full" />
-      <Skeleton class="h-20 w-full" />
-      <Skeleton class="h-20 w-full" />
+      <SlowLoad onretry={() => location.reload()}>
+        <Skeleton class="h-9 w-full" />
+        <Skeleton class="h-20 w-full" />
+        <Skeleton class="h-20 w-full" />
+      </SlowLoad>
     </div>
   {:then view}
     {@render children(view.default)}

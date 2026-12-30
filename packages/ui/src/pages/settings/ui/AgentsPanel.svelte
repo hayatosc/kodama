@@ -4,9 +4,11 @@
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { AgentActions, AgentCreateMenu } from '#features/manage-agent/index.js'
   import { LIFECYCLE_WORDS } from '#features/manage-agent/model/agent.js'
+  import { readAgain } from '#shared/api/read-again.js'
   import { settingsHash } from '#shared/config/settings-route.js'
   import { searchKey } from '#shared/lib/search.js'
   import { Badge } from '#shared/ui/badge/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { formatTime, orderedAgents } from '../model/admin.js'
@@ -74,7 +76,7 @@
   </div>
 
   {#if !agents.error && rows.length === 0 && (!agents.current || refreshing)}
-    <p role="status" class="text-sm text-muted-foreground">エージェントを読み込んでいます…</p>
+    <Loading label="エージェントを読み込んでいます…" onretry={() => readAgain(agents)} />
   {:else if !agents.error}
     <Table.Records
       label="エージェント一覧"

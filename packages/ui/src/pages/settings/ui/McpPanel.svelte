@@ -1,9 +1,11 @@
 <script lang="ts">
   import Plus from '@lucide/svelte/icons/plus'
+  import { readAgain } from '#shared/api/read-again.js'
   import { findMcpPreset, MCP_PRESETS, type McpServer } from '#shared/lib/mcp.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { addMcpServer, mcpCatalog } from '../api/settings.remote.js'
   import { toastMcpFailure } from '../model/feedback.js'
@@ -247,7 +249,7 @@
       </ul>
     </section>
   {:else}
-    <p class="text-sm text-muted-foreground">MCP サーバー一覧を読み込んでいます…</p>
+    <Loading label="MCP サーバー一覧を読み込んでいます…" onretry={() => readAgain(catalog)} />
   {/if}
 </div>
 

@@ -8,6 +8,7 @@
   import * as Field from '#shared/ui/field/index.js'
   import { FilterPanel } from '#shared/ui/filter-panel/index.js'
   import { Folded } from '#shared/ui/folded/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
@@ -272,6 +273,8 @@
       error={failed.error}
       onretry={() => (failed === first ? firstReads.refresh(filter) : readAgain(failed))}
     />
+  {:else if last && !last.current}
+    <Loading label="監査ログを読み込んでいます…" onretry={() => readAgain(last)} />
   {:else if last?.current?.nextCursor}
     {const next = $derived(last.current.nextCursor)}
     <div>

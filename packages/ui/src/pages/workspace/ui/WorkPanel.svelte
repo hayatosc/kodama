@@ -9,6 +9,7 @@
   import CircleCheck from '@lucide/svelte/icons/circle-check'
   import MessageSquare from '@lucide/svelte/icons/message-square'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
+  import { readAgain } from '#shared/api/read-again.js'
   import { formatDayTime } from '#shared/lib/dates.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { formatToolDisplayName } from '#shared/lib/mcp.js'
@@ -21,6 +22,7 @@
   import * as Field from '#shared/ui/field/index.js'
   import { Folded } from '#shared/ui/folded/index.js'
   import { Input } from '#shared/ui/input/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -690,7 +692,10 @@
           この作業は表示できません。会話へ戻って状態を確認してください。
         </p>
       {:else if detail === undefined}
-        <p class="text-sm text-muted-foreground">作業を読み込んでいます…</p>
+        <Loading
+          label="作業を読み込んでいます…"
+          onretry={() => detailQuery && readAgain(detailQuery)}
+        />
       {:else}
         <section class="flex min-w-0 flex-col gap-3 px-1 wrap-anywhere">
           <div class="flex flex-col gap-2">

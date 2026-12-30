@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { readAgain } from '#shared/api/read-again.js'
   import { issueOf } from '#shared/lib/validation.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import { credentials, providerCatalog } from '../api/settings.remote.js'
   import { reauthCommand } from '../model/admin.js'
   import { LoginOption } from '../model/inputs.js'
@@ -105,6 +107,10 @@
       error={list.error}
       onretry={() => credentialReads.refresh()}
     />
+  {/if}
+
+  {#if !catalog.current && !catalog.error}
+    <Loading label="プロバイダーを読み込んでいます…" onretry={() => readAgain(catalog)} />
   {/if}
 
   {#if entry?.apiKey || (catalog.current && !entry)}

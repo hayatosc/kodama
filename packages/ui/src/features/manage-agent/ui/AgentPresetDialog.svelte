@@ -1,9 +1,11 @@
 <script lang="ts">
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { readAgain } from '#shared/api/read-again.js'
   import { held } from '#shared/lib/held.svelte.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import { agentPresets } from '../api/agent-management.remote.js'
   import { useAgentCreation, type AgentCreated } from '../model/creation.svelte.js'
   import { reportCreateFromPreset } from '../model/lifecycle.js'
@@ -56,7 +58,10 @@
         </Button>
       </div>
     {:else if presetQuery?.loading && presets.length === 0}
-      <p class="text-sm text-muted-foreground">読み込み中…</p>
+      <Loading
+        label="プリセットを読み込んでいます…"
+        onretry={() => presetQuery && readAgain(presetQuery)}
+      />
     {:else if presets.length === 0}
       <p class="text-sm text-muted-foreground">利用できるプリセットはありません。</p>
     {:else}

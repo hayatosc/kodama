@@ -1,9 +1,11 @@
 <script lang="ts">
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
+  import { readAgain } from '#shared/api/read-again.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { consistency, providerCatalog, runConsistency } from '../api/settings.remote.js'
   import { CHECKS, CHECK_WORDS, findingWords, formatTime, namesOf } from '../model/admin.js'
@@ -70,7 +72,7 @@
       onretry={() => consistencyReads.refresh()}
     />
   {:else if latest.current === undefined}
-    <p class="text-sm text-muted-foreground">読み込み中…</p>
+    <Loading label="チェック結果を読み込んでいます…" onretry={() => readAgain(latest)} />
   {:else if latest.current}
     {const current = $derived(latest.current)}
     {#if !current.complete}

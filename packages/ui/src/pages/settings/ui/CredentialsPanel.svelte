@@ -2,11 +2,13 @@
   import { tick } from 'svelte'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { readAgain } from '#shared/api/read-again.js'
   import { searchKey } from '#shared/lib/search.js'
   import * as Accordion from '#shared/ui/accordion/index.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { toast } from '#shared/ui/toast/index.js'
@@ -179,7 +181,7 @@
       onretry={() => catalog.refresh()}
     />
   {:else if !catalog.current}
-    <p role="status" class="text-sm text-muted-foreground">プロバイダーを読み込み中…</p>
+    <Loading label="プロバイダーを読み込んでいます…" onretry={() => readAgain(catalog)} />
   {:else}
     <div class="grid w-full min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-2">
       {#each visible as entry (entry.id)}

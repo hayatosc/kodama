@@ -17,6 +17,7 @@
   import { saveBytes } from '#shared/lib/save-file.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
+  import { Loading, SlowLoad } from '#shared/ui/loading/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
   import { downloadWorkspaceFile, previewWorkspaceFile } from '../api/workspace.remote.js'
   import type { OfficePreview, WorkspaceFileView } from '@kodama/agents/protocol'
@@ -268,10 +269,13 @@
           onretry={() => file && void load(file)}
         />
       {:else}
-        <Skeleton class="m-6 flex-1" />
+        <div role="status" class="m-6 flex flex-1 flex-col">
+          <span class="sr-only">ファイルを読み込んでいます…</span>
+          <SlowLoad onretry={() => file && load(file)}><Skeleton class="flex-1" /></SlowLoad>
+        </div>
       {/if}
     </section>
   {:else}
-    <p role="status" class="m-auto text-sm text-muted-foreground">ファイルを読み込んでいます…</p>
+    <Loading class="m-auto" label="ファイルを読み込んでいます…" {onretry} />
   {/if}
 </section>

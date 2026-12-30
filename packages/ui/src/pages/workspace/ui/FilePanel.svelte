@@ -4,9 +4,11 @@
   import Upload from '@lucide/svelte/icons/upload'
   import { formatFileSize } from '#entities/artifact/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { readAgain } from '#shared/api/read-again.js'
   import { formatDayTime } from '#shared/lib/dates.js'
   import { useMount } from '#shared/lib/effects/index.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -228,7 +230,7 @@
       <Button size="sm" variant="secondary" onclick={() => void refreshFiles()}>再読み込み</Button>
     </div>
   {:else if listState === 'loading'}
-    <p role="status" class="text-xs text-muted-foreground">ファイル一覧を読み込んでいます…</p>
+    <Loading class="text-xs" label="ファイル一覧を読み込んでいます…" onretry={refreshFiles} />
   {:else if files.length === 0}
     <p class="text-xs text-muted-foreground">共有ファイルはまだありません。</p>
   {/if}
@@ -326,7 +328,11 @@
           </Button>
         </div>
       {:else if artifactsQuery && artifactsQuery.current === undefined}
-        <p role="status" class="text-xs text-muted-foreground">DMの成果物を読み込んでいます…</p>
+        <Loading
+          class="text-xs"
+          label="DMの成果物を読み込んでいます…"
+          onretry={() => artifactsQuery && readAgain(artifactsQuery)}
+        />
       {:else if artifactsQuery && artifacts.length === 0}
         <p class="text-xs text-muted-foreground">共有できる成果物はありません。</p>
       {/if}

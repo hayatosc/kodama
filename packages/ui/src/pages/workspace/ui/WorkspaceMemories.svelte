@@ -7,6 +7,7 @@
   import { MEMORY_KIND_WORDS } from '#shared/lib/memory.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import { toast } from '#shared/ui/toast/index.js'
@@ -361,7 +362,7 @@
           : '表示中の記憶に一致するものがありません'}
       </p>
     {:else if error === undefined}
-      <p role="status" class="text-sm text-muted-foreground">記憶を読み込んでいます…</p>
+      <Loading label="記憶を読み込んでいます…" onretry={load} />
     {/if}
     {#if next !== undefined}
       <div class="flex flex-col items-center gap-2 py-2">

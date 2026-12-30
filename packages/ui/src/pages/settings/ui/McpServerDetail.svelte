@@ -1,6 +1,7 @@
 <script lang="ts">
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import { untrack } from 'svelte'
+  import { readAgain } from '#shared/api/read-again.js'
   import {
     formatMcpRejection,
     mcpConnectionStatus,
@@ -17,6 +18,7 @@
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import * as SettingsList from '#shared/ui/settings-list/index.js'
   import * as Table from '#shared/ui/table/index.js'
@@ -703,6 +705,6 @@
       onconnected={handleConnected}
     />
   {:else}
-    <p class="text-sm text-muted-foreground">MCP サーバー詳細を読み込んでいます…</p>
+    <Loading label="MCP サーバー詳細を読み込んでいます…" onretry={() => readAgain(detail)} />
   {/if}
 </div>

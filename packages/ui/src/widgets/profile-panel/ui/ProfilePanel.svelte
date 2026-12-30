@@ -14,6 +14,7 @@
   import { Combobox, type ComboboxOption } from '#shared/ui/combobox/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
   import { Input } from '#shared/ui/input/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import * as SettingsList from '#shared/ui/settings-list/index.js'
   import * as Tabs from '#shared/ui/tabs/index.js'
   import { toggleTool } from '../model/capabilities.js'
@@ -363,7 +364,11 @@
         <div bind:this={content} class={contentClass}>
           {@render notices()}
           {#if tabState === 'loading'}
-            <p role="status" class="px-1 pt-3 text-sm text-muted-foreground">読み込んでいます…</p>
+            <Loading
+              class="px-1 pt-3"
+              label="読み込んでいます…"
+              onretry={() => (tab === 'memory' ? retryMemory?.() : retryOperations?.())}
+            />
           {/if}
           <Tabs.Content value="details" class="gap-4">
             {#if operationsState === 'ready' || activity.length}

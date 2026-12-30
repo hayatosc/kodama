@@ -27,6 +27,7 @@
   import * as Field from '#shared/ui/field/index.js'
   import { Folded } from '#shared/ui/folded/index.js'
   import { Input } from '#shared/ui/input/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { configHistoryPage, writeConfig } from '../api/settings.remote.js'
@@ -682,5 +683,8 @@
         </div>
       {/if}
     {/if}
+  {/if}
+  {#if !loaded.error && loaded.current === undefined}
+    <Loading label="エージェントを読み込んでいます…" onretry={() => readAgain(loaded)} />
   {/if}
 </div>

@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { validate } from 'uuid'
+  import { readAgain } from '#shared/api/read-again.js'
   import { settingsHash } from '#shared/config/settings-route.js'
   import {
     mcpConnectionStatus,
@@ -10,6 +11,7 @@
   } from '#shared/lib/mcp.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import { Toaster, toast } from '#shared/ui/toast/index.js'
   import { attachMcpCredential, mcpCatalog, mcpServerDetail } from '../api/settings.remote.js'
   import { refreshServer, toastAttachFailure, toastAttached } from '../model/mcp-actions.js'
@@ -154,7 +156,10 @@
       />
     {/if}
   {:else}
-    <p class="text-sm text-muted-foreground">サーバー情報を読み込んでいます…</p>
+    <Loading
+      label="サーバー情報を読み込んでいます…"
+      onretry={() => Promise.all([catalog, ...(detail ? [detail] : [])].map(readAgain))}
+    />
   {/if}
 
   <nav aria-label="移動先" class="flex flex-wrap gap-2">

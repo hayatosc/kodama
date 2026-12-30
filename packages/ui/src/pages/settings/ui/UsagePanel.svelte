@@ -1,12 +1,14 @@
 <script lang="ts">
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
+  import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { FilterPanel } from '#shared/ui/filter-panel/index.js'
   import { Input } from '#shared/ui/input/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { SegmentedControl } from '#shared/ui/toggle-group/index.js'
@@ -299,7 +301,7 @@
         onretry={() => query && firstReads.refresh(query)}
       />
     {:else if !first.current}
-      <p role="status" class="text-sm text-muted-foreground">使用量を読み込んでいます…</p>
+      <Loading label="使用量を読み込んでいます…" onretry={() => first && readAgain(first)} />
     {:else if last?.nextCursor}
       {const next = $derived(last.nextCursor)}
       {#if continuation.error !== undefined}
