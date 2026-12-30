@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import type { OfficePreview, OfficePreviewSection } from '../../contracts.ts'
+import type { OfficePreview, OfficePreviewBlock, OfficePreviewSection } from '../../contracts.ts'
 import type { ReadOffice } from './read.ts'
 
 const PREVIEW_BYTES = 512 * 1024
@@ -102,6 +102,10 @@ function tableLimit() {
 
 const UNREAD = { text: '', kind: undefined, complete: true }
 
+/** XML cannot hold this character, so it never comes from the text of a file. */
+const MARK = '\uFFFE'
+const MARKED = /^\uFFFE(\d*)\|(\d+)\|([^\uFFFE]*)\uFFFE(.*)$/
+
 function split(text: string, heading: RegExp) {
   const parts: { head: RegExpExecArray; lines: string[] }[] = []
   for (const line of text.split('\n')) {
@@ -113,8 +117,8 @@ function split(text: string, heading: RegExp) {
 }
 
 /** Tables arrive as consecutive tab-separated lines; a single such line is ordinary text. */
-function blocksOf(text: string, cut: Cut): (string | string[][])[] {
-  const blocks: (string | string[][])[] = []
+function blocksOf(text: string, cut: Cut): OfficePreviewBlock[] {
+  const blocks: OfficePreviewBlock[] = []
   let table: string[][] = []
   const plain: string[] = []
   const endText = () => {
@@ -130,7 +134,19 @@ function blocksOf(text: string, cut: Cut): (string | string[][])[] {
     table = []
   }
   for (const line of text.split('\n')) {
-    if (line.includes('\t')) table.push(line.split('\t'))
+    const marked = MARKED.exec(line)
+    if (marked) {
+      endTable()
+      endText()
+      const [, heading, depth, label = '', text = ''] = marked
+      const shown = text.replaceAll('\t', ' ')
+      blocks.push(
+        heading
+          ? { heading: Number(heading), text: `${label} ${shown}`.trim() }
+          : { label, depth: Number(depth), text: shown },
+      )
+    } else if (line.startsWith(MARK)) continue
+    else if (line.includes('\t')) table.push(line.split('\t'))
     else {
       endTable()
       plain.push(line.replace(/^\[Chart\] ?/, ''))

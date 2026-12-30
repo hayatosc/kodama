@@ -1,7 +1,7 @@
 import { inflateRawSync } from 'node:zlib'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
-import { zip } from '../../testing/office.ts'
+import { sampleNumberedDocument, zip } from '../../testing/office.ts'
 import { createOfficeReader } from '../office/read.ts'
 import { createCodeExecutor } from './execute.ts'
 
@@ -38,10 +38,14 @@ async function run(filename: string, bytes: Uint8Array<ArrayBuffer>, code: strin
   return { file, result: JSON.stringify(result) }
 }
 
-const edit = (kind: 'docx' | 'pptx', changes: unknown[]) =>
+const edit = (
+  kind: 'docx' | 'pptx',
+  changes: unknown[],
+  bytes = kind === 'docx' ? letter() : deck(),
+) =>
   run(
     `in.${kind}`,
-    kind === 'docx' ? letter() : deck(),
+    bytes,
     `import { editWord, editSlides } from 'office-edit'
       export default async (changes, [file]) => ({
         files: [{ filename: 'out.${kind}', mediaType: 'application/octet-stream', bytes: await ${kind === 'docx' ? 'editWord' : 'editSlides'}(file.bytes, changes) }],
@@ -119,6 +123,30 @@ it('adds a chapter at the end with the looks the document has, and tells where',
   expect(added).toMatch(/"H"\/>.*3\. 連絡先.*内線210.*"L"\/>.*受付.*<w:sectPr\/>/)
   expect(added.slice(added.indexOf('連絡先'), added.indexOf('内線210'))).not.toContain('pStyle')
   expect(result).toMatch(/雨具.*3\. 連絡先.*the end/)
+})
+
+it.each([
+  ['第2条 秘密保持', '（ア）外部に出さない', '⟨第2条⟩ 秘密保持', '⟨(ア)⟩ 外部に出さない'],
+  ['第9条 1.5倍の規定', '（ア）1.5倍とする', '⟨第2条⟩ 1.5倍の規定', '⟨(ア)⟩ 1.5倍とする'],
+  ['秘密保持', '第三者に出さない', '⟨第2条⟩ 秘密保持', '⟨(ア)⟩ 第三者に出さない'],
+])('leaves the numbers of %s to Word', async (heading, bullet, ...expected) => {
+  const { file } = await edit(
+    'docx',
+    [{ add: [{ heading }, { bullet }], before: '委託料' }],
+    sampleNumberedDocument(),
+  )
+  expect(await textOf(file)).toContain(`⟨(イ)⟩ 開発\n${expected.join('\n')}\n⟨第3条⟩ 委託料`)
+})
+
+it('makes a text with a typed number an item of the list, and tells the numbers', async () => {
+  const { result } = await edit(
+    'docx',
+    [{ add: [{ heading: '第9条 秘密保持' }, { text: '(ア) 外部に出さない' }], before: '委託料' }],
+    sampleNumberedDocument(),
+  )
+  expect(result).toContain('⟨第2条⟩ 秘密保持')
+  expect(result).toContain('⟨(ア)⟩ 外部に出さない')
+  expect(result).toContain('⟨第3条⟩ 委託料')
 })
 
 it('adds rows and tables that look like those of the document', async () => {

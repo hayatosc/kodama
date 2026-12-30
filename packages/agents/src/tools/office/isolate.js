@@ -1,12 +1,13 @@
 import { inflateRawSync } from 'node:zlib'
 import { builtInFormat, formatNumber } from './number-format.js'
+import { outlineOf } from './outline.js'
+import { attribute, elements, tokens } from './xml.js'
 
 // The most characters a cell can hold in Excel.
 const MAX_CELL_CHARACTERS = 32_767
 const MAX_COLUMNS = 256
 const MAX_CHART_POINTS = 2_000
 const CHART_FIELDS = { tx: 'name', cat: 'labels', xVal: 'labels', val: 'values', yVal: 'values' }
-const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }
 const DATE_FORMATS = [
   [14, 22],
   [27, 36],
@@ -25,7 +26,8 @@ export default {
     let kind
     try {
       const files = archive(data, budget)
-      if (files.has('word/document.xml')) [kind, parts] = ['document', documentText(files)]
+      if (files.has('word/document.xml'))
+        [kind, parts] = ['document', documentText(files, formatted)]
       else if (files.has('xl/workbook.xml'))
         [kind, parts] = ['workbook', workbookText(files, formatted)]
       else if (files.has('ppt/presentation.xml')) [kind, parts] = ['slides', slidesText(files)]
@@ -86,34 +88,6 @@ function archive(data, budget) {
   }
 }
 
-function unescape(text) {
-  return text.replaceAll(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (whole, hex, decimal, name) => {
-    if (name) return ENTITIES[name] ?? whole
-    return String.fromCodePoint(hex ? parseInt(hex, 16) : Number(decimal))
-  })
-}
-
-function* tokens(xml) {
-  for (const [, close, name, attributes, empty, text] of xml.matchAll(
-    /<(\/?)(?:[\w.-]+:)?([\w.-]+)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>|([^<]+)/g,
-  )) {
-    if (text === undefined) yield { name, open: !close, close: Boolean(close || empty), attributes }
-    else yield { text: unescape(text) }
-  }
-}
-
-function attribute(attributes, name) {
-  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(attributes)
-  return match ? unescape(match[1] ?? match[2]) : undefined
-}
-
-function elements(xml, wanted) {
-  const found = []
-  for (const token of tokens(xml))
-    if (token.open && token.name === wanted) found.push(token.attributes)
-  return found
-}
-
 function relations(files, part) {
   const [, folder, file] = /^(.*\/)([^/]+)$/.exec(part)
   return new Map(
@@ -129,12 +103,17 @@ function relations(files, part) {
   )
 }
 
+const PARAGRAPH_LOOK = new Set(['pStyle', 'numId', 'ilvl', 'outlineLvl'])
+
 /** Paragraphs as lines and table rows as tab-separated lines. */
-function* paragraphs(xml) {
+function* paragraphs(xml, markOf) {
   let line = ''
   let reading = false
   let skipped = 0
   let cells = 0
+  let start = 0
+  let look = {}
+  let past = false
   for (const token of tokens(xml)) {
     if (token.name === 'Fallback') skipped += token.open ? (token.close ? 0 : 1) : -1
     if (skipped > 0) continue
@@ -145,13 +124,25 @@ function* paragraphs(xml) {
     if (token.name === 't') reading = token.open && !token.close
     else if (token.name === 'tab' && token.open && !token.attributes.includes('val=')) line += '\t'
     else if ((token.name === 'br' || token.name === 'cr') && token.open) line += cells ? ' ' : '\n'
-    else if (token.name === 'tc') {
+    else if (token.name === 'pPrChange') past = token.open && !token.close
+    else if (PARAGRAPH_LOOK.has(token.name)) {
+      if (token.open && !past) look[token.name] ??= attribute(token.attributes, 'w:val')
+    } else if (token.name === 'tc') {
       cells += token.open ? 1 : -1
       if (token.close) line = `${line.trimEnd()}\t`
     } else if (token.name === 'tr' && token.close) {
       yield `${line.trimEnd()}\n`
       line = ''
-    } else if (token.name === 'p' && token.close) {
+    } else if (token.name === 'p') {
+      if (token.open) {
+        start = line.length
+        look = {}
+      }
+      if (!token.close) continue
+      if (markOf) {
+        const mark = markOf(look, cells > 0)
+        if (line.length > start) line = line.slice(0, start) + mark + line.slice(start)
+      }
       if (cells) line += ' '
       else {
         yield `${line}\n`
@@ -161,8 +152,28 @@ function* paragraphs(xml) {
   }
 }
 
-function* documentText(files) {
-  yield* paragraphs(files.read('word/document.xml'))
+/** `formatted` marks headings and lists; otherwise only the numbers that Word adds are told. */
+function* documentText(files, formatted) {
+  const outlineOfNext = outlineOf(files).counter()
+  let numbered = false
+  let told = false
+  const lines = paragraphs(files.read('word/document.xml'), (look, inCell) => {
+    const { heading, depth, label, bullet } = outlineOfNext(look)
+    if (!formatted) {
+      if (!label || bullet) return ''
+      numbered = true
+      return `⟨${label}⟩ `
+    }
+    if (inCell || (!heading && !label)) return label ? `${label} ` : ''
+    return `\uFFFE${heading ?? ''}|${depth}|${label}\uFFFE`
+  })
+  for (const line of lines) {
+    if (numbered && !told) {
+      told = true
+      yield '[Numbers in ⟨ ⟩ are added by Word. They are not part of the text and continue by themselves, so leave them out when you search, replace or add text.]\n'
+    }
+    yield line
+  }
   const notes = [...paragraphs(files.read('word/footnotes.xml'))].filter((note) => note.trim())
   if (notes.length > 0) yield `\n[Footnotes]\n${notes.join('')}`
   yield* reviewText(files)

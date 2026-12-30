@@ -136,7 +136,10 @@
       sections: [
         {
           blocks: [
-            '業務委託契約書\n第2条（委託料）\n委託料は月額280,000円とし、翌々月10日までに支払う。',
+            { heading: 1, text: '業務委託契約書' },
+            { heading: 2, text: '第2条 委託料' },
+            '委託料は月額280,000円とし、翌々月10日までに支払う。',
+            { label: '(1)', depth: 1, text: '振込手数料は、委託者の負担とする。' },
           ],
           footnotes: '消費税は別途とする。',
           comments: [
@@ -161,6 +164,7 @@
     const dialog = within(await canvas.findByRole('dialog'))
     const comments = await dialog.findByRole('heading', { name: 'コメント（2件）' })
     await waitFor(() => expect(comments).toBeVisible())
+    await expect(dialog.getByRole('heading', { name: '第2条 委託料', level: 4 })).toBeVisible()
     await expect(dialog.getByText('翌月末日').tagName).toBe('DEL')
   }}
 />

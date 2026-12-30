@@ -3,6 +3,7 @@ import { expect, it } from 'vite-plus/test'
 import {
   sampleChartSlides,
   sampleDocument,
+  sampleNumberedDocument,
   sampleSlides,
   sampleWorkbook,
   zip,
@@ -39,6 +40,24 @@ it('separates the tables of a document from its text', async () => {
       },
     ],
   })
+})
+
+it('gives headings, lists and the numbers that Word adds', async () => {
+  expect((await preview(sampleNumberedDocument()))?.sections[0]?.blocks).toEqual([
+    { heading: 1, text: '業務委託契約書' },
+    { heading: 2, text: '第1条 目的' },
+    '前文',
+    { label: '(ア)', depth: 1, text: '設計' },
+    { label: '(イ)', depth: 1, text: '開発' },
+    { heading: 2, text: '第2条 委託料' },
+    { label: '(ア)', depth: 1, text: '月額' },
+    { label: '•', depth: 0, text: '税別' },
+    { label: '五', depth: 0, text: '別の番号' },
+    [
+      ['① 項目', '金額'],
+      ['② 会場費', '10'],
+    ],
+  ])
 })
 
 it('separates comments and tracked changes from the text of a document', async () => {
@@ -145,7 +164,7 @@ it('limits the cells drawn for the tables of a document, however wide one row is
   const table = `<w:tbl>${wide}${`<w:tr>${cell.repeat(2)}</w:tr>`.repeat(300)}</w:tbl><w:p/>`
   const shown = await preview(sampleDocument(table.repeat(4)))
   const drawn = (shown?.sections[0]?.blocks ?? []).map((block) =>
-    typeof block === 'string' ? 0 : block.length * Math.max(...block.map((row) => row.length)),
+    Array.isArray(block) ? block.length * Math.max(...block.map((row) => row.length)) : 0,
   )
   expect(drawn).toEqual([10_000, 10_000])
   expect(shown?.complete).toBe(false)

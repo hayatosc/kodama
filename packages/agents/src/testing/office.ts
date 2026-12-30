@@ -45,6 +45,49 @@ export const sampleDocument = (body: string) =>
     'word/document.xml': `<w:document><w:body>${body}</w:body></w:document>`,
   })
 
+export function sampleNumberedDocument() {
+  const p = (text: string, look = '') =>
+    `<w:p><w:pPr>${look}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`
+  const list = (id: number, level = 0) =>
+    `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${id}"/></w:numPr>`
+  const level = (at: number, format: string, text: string, style = '') =>
+    `<w:lvl w:ilvl="${at}"><w:start w:val="1"/><w:numFmt w:val="${format}"/>${style}<w:lvlText w:val="${text}"/></w:lvl>`
+  const abstracts = [
+    level(0, 'decimal', '第%1条', '<w:pStyle w:val="Clause"/>') +
+      level(1, 'aiueoFullWidth', '(%2)'),
+    level(0, 'bullet', ''),
+    level(0, 'japaneseCounting', '%1'),
+    level(0, 'decimalEnclosedCircle', '%1'),
+  ]
+  const cell = (text: string, look = '') => `<w:tc>${p(text, look)}</w:tc>`
+  const old = `<w:pPrChange><w:pPr>${list(2)}</w:pPr></w:pPrChange>`
+  return zip({
+    '[Content_Types].xml': '<Types></Types>',
+    'word/document.xml': `<w:document><w:body>${[
+      p('業務委託契約書', '<w:pStyle w:val="Title"/>'),
+      p('目的', '<w:pStyle w:val="Clause"/>'),
+      p('前文', old),
+      p('設計', list(1, 1)),
+      p('開発', list(1, 1)),
+      p('委託料', '<w:pStyle w:val="Clause"/>'),
+      p('月額', list(1, 1)),
+      p('税別', list(2)),
+      p('別の番号', list(3)),
+      `<w:tbl><w:tr>${cell('項目', list(4))}${cell('金額')}</w:tr><w:tr>${cell('会場費', list(4))}${cell('10')}</w:tr></w:tbl>`,
+    ].join('')}</w:body></w:document>`,
+    'word/styles.xml':
+      '<w:styles><w:style w:styleId="Title"><w:name w:val="Title"/></w:style><w:style w:styleId="Heading2"><w:name w:val="heading 2"/></w:style><w:style w:styleId="Clause"><w:name w:val="条"/><w:basedOn w:val="Heading2"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style></w:styles>',
+    'word/numbering.xml': `<w:numbering>${abstracts
+      .map((levels, id) => `<w:abstractNum w:abstractNumId="${id}">${levels}</w:abstractNum>`)
+      .join('')}${abstracts
+      .map(
+        (_, id) =>
+          `<w:num w:numId="${id + 1}"><w:abstractNumId w:val="${id}"/>${id === 2 ? '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride>' : ''}</w:num>`,
+      )
+      .join('')}</w:numbering>`,
+  })
+}
+
 export const sampleWorkbook = (rows: string, strings = '', styles = '') =>
   zip({
     '[Content_Types].xml': '<Types></Types>',

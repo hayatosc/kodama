@@ -22,13 +22,20 @@ export interface CompletionNotice extends CompletionReference {
   deliverAfter?: number
 }
 
+/** Text, a table, a heading, or an item of a list with the number or bullet Word gives it. */
+export type OfficePreviewBlock =
+  | string
+  | string[][]
+  | { heading: number; text: string }
+  | { label: string; depth: number; text: string }
+
 export interface OfficePreviewSection {
   title?: string
   hidden?: boolean
   charts?: string[]
   rows?: string[][]
   rowNumbers?: number[]
-  blocks?: (string | string[][])[]
+  blocks?: OfficePreviewBlock[]
   notes?: string
   footnotes?: string
   comments?: { author: string; on?: string; text: string; resolved: boolean }[]

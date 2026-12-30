@@ -4,6 +4,7 @@ import {
   sampleChartDocument,
   sampleChartSlides,
   sampleDocument,
+  sampleNumberedDocument,
   sampleSlides,
   sampleWorkbook,
   zip,
@@ -26,6 +27,12 @@ it('reads the paragraphs and tables of a document, telling deleted text apart', 
   ).toBe(
     '会場は川辺ホール。\nA\tB <1>\n項目\t金額\n会場費\t320,000円\nBox\n\n[Tracked changes]\n佐伯 deleted "gone"\n',
   )
+})
+
+it('tells the numbers that Word adds apart from the text', async () => {
+  const [title, note, first, , item] = (await textOf(sampleNumberedDocument())).split('\n')
+  expect(note).toContain('not part of the text')
+  expect([title, first, item]).toEqual(['業務委託契約書', '⟨第1条⟩ 目的', '⟨(ア)⟩ 設計'])
 })
 
 it('reads sheets by name with dates, gaps, and formulas, but without furigana', async () => {

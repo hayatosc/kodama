@@ -6,6 +6,12 @@
   import type { OfficePreview } from '@kodama/agents/protocol'
 
   let { content }: { content: OfficePreview } = $props()
+  const DEEPEST = { tag: 'h5', look: 'text-sm' }
+  const HEADINGS = [
+    { tag: 'h3', look: 'pt-2 text-lg' },
+    { tag: 'h4', look: 'pt-2' },
+  ]
+  const INDENTS = ['', 'ps-6', 'ps-12', 'ps-18']
   const wide = $derived(content.kind === 'workbook')
   const tabbed = $derived(wide && content.sections.length > 1)
   const firstSheet = $derived(
@@ -81,10 +87,25 @@
           {#each blocks as block, j (j)}
             {#if typeof block === 'string'}
               <p class="leading-relaxed wrap-anywhere whitespace-pre-wrap">{block}</p>
-            {:else}
+            {:else if Array.isArray(block)}
               <div {@attach focusableWhileScrolling} class="overflow-x-auto">
                 <PreviewTable rows={block} />
               </div>
+            {:else if 'heading' in block}
+              {const { tag, look } = $derived(HEADINGS[block.heading - 1] ?? DEEPEST)}
+              <svelte:element this={tag} class={cn('font-semibold wrap-anywhere', look)}>
+                {block.text}
+              </svelte:element>
+            {:else}
+              <p
+                class={cn(
+                  'flex gap-2 leading-relaxed',
+                  INDENTS[Math.min(block.depth, INDENTS.length - 1)],
+                )}
+              >
+                <span class="shrink-0">{block.label}</span>
+                <span class="min-w-0 wrap-anywhere">{block.text}</span>
+              </p>
             {/if}
           {/each}
           {#if notes}
@@ -107,7 +128,9 @@
               {#each comments as { author, on, text, resolved }, j (j)}
                 <li class="text-sm wrap-anywhere">
                   <p class="text-muted-foreground">
-                    {author}{on ? `：「${on}」について` : ''}{resolved ? '（解決済み）' : ''}
+                    {[author, on && `「${on}」について`].filter(Boolean).join('：')}{resolved
+                      ? '（解決済み）'
+                      : ''}
                   </p>
                   <p>{text}</p>
                 </li>

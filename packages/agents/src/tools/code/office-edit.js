@@ -16,6 +16,7 @@ import {
   allText,
   setText,
 } from 'office-tree'
+import { outlineOf } from 'office-outline'
 import { acceptChanges, addComment, deleteComments, tracker, withoutHistory } from 'word-review'
 
 /** How much of the start, and of the rest of the end, two texts share. */
@@ -311,13 +312,14 @@ function tableLike(roots, rows, like) {
   ])
 }
 
+const value = (node, name) => attribute(child(node, name)?.attributes ?? '', 'w:val')
+
 /** What each paragraph of a Word file is, by its own settings or those of its styles. */
 function rolesOf(office) {
   const styles = new Map()
   if (office.parts.has('word/styles.xml'))
     for (const { node } of find(parse(office.text('word/styles.xml')), 'w:style'))
       styles.set(attribute(node.attributes, 'w:styleId'), node)
-  const value = (node, name) => attribute(child(node, name)?.attributes ?? '', 'w:val')
   return (paragraph) => {
     let look = child(paragraph, 'w:pPr')
     let style = styles.get(value(look, 'w:pStyle'))
@@ -336,21 +338,40 @@ function rolesOf(office) {
   }
 }
 
+function numberLookOf(paragraph) {
+  const look = child(paragraph, 'w:pPr')
+  const list = child(look, 'w:numPr')
+  return {
+    pStyle: value(look, 'w:pStyle'),
+    outlineLvl: value(look, 'w:outlineLvl'),
+    numId: value(list, 'w:numId'),
+    ilvl: value(list, 'w:ilvl'),
+  }
+}
+
 const numbering = (text) => /^[^\p{L}]*/u.exec(text)[0].replace(/\d+/g, '0')
 
-/** The nearest paragraph above of the same role, and with the same kind of number if there is one. */
-function modelFor(role, text, body, end, roleOf) {
+/** The paragraphs of a role, the nearest above first. */
+function nearest(role, body, end, roleOf) {
   const fits = (node) =>
     node.name === 'w:p' && textOf(node, WORD).trim() !== '' && roleOf(node) === role
   const above = body.children.slice(0, end).filter(fits).toReversed()
-  const all = [...above, ...body.children.slice(end).filter(fits)]
-  return (
-    (role === 'heading' && all.find((node) => numbering(textOf(node, WORD)) === numbering(text))) ||
-    all[0]
-  )
+  return [...above, ...body.children.slice(end).filter(fits)]
 }
 
-function add(roots, { add: given, after, before }, kind, { roleOf, track } = {}) {
+/** The nearest paragraph of the same role, and with the same kind of number if there is one. */
+function modelFor(role, text, body, end, { roleOf, untyped }) {
+  const all = nearest(role, body, end, roleOf)
+  if (role === 'heading')
+    return all.find((node) => numbering(textOf(node, WORD)) === numbering(text)) ?? all[0]
+  const item =
+    role === 'text' &&
+    nearest('bullet', body, end, roleOf).find((node) => untyped(node, text) !== text)
+  return item || all[0]
+}
+
+function add(roots, { add: given, after, before }, kind, word = {}) {
+  const { roleOf, untyped, track } = word
   if (after !== undefined && before !== undefined) throw new Error('Give after or before, not both')
   const list = Array.isArray(given) ? given : [given]
   const anchor =
@@ -381,19 +402,25 @@ function add(roots, { add: given, after, before }, kind, { roleOf, track } = {})
       throw new Error('add takes { heading }, { text }, { bullet } or { table }, each with a text')
     let model = like === undefined ? undefined : paragraphNamed(roots, like, kind).node
     if (!model && kind === SLIDES) model = anchor?.node
-    if (!model) model = modelFor(role, text, body, end, roleOf)
+    if (!model) model = modelFor(role, text, body, end, word)
     let mark = ''
     if (!model && role === 'heading')
       throw new Error(
         'No paragraph is set as a heading in this file. Name one that looks like a heading with like',
       )
     if (!model && role === 'bullet') {
-      model = modelFor('text', text, body, end, roleOf)
+      model = modelFor('text', text, body, end, word)
       mark = '・'
     }
     const lines = text
       .split('\n')
-      .map((line) => paragraphLike(model ?? element('w:p'), mark + line, kind))
+      .map((line) =>
+        paragraphLike(
+          model ?? element('w:p'),
+          mark + (kind === WORD && model ? untyped(model, line) : line),
+          kind,
+        ),
+      )
     if (kind === WORD && (role === 'heading' || roleOf(model ?? lines[0]) === 'heading'))
       for (const line of lines) headings.add(line)
     return lines
@@ -468,20 +495,20 @@ const notes = []
 const MOST_LINES = 12
 
 /** Tells the author of a change where it went, who otherwise only assumes it. */
-function note(before, after) {
+function note(before, after, shown = after) {
   if (before.length === after.length) {
-    const lines = after.filter((line, i) => line !== before[i])
+    const lines = shown.filter((_, i) => after[i] !== before[i])
     if (lines.length > 0) notes.push({ changed: lines.length, lines: lines.slice(0, MOST_LINES) })
     return
   }
   const [start, end] = shared(before, after)
-  const lines = after.slice(start, after.length - end)
+  const lines = shown.slice(start, after.length - end)
   const removed = before.slice(start, before.length - end)
   notes.push({
-    below: after[start - 1] ?? 'the start',
+    below: shown[start - 1] ?? 'the start',
     ...(removed.length > 0 && { removed: removed.slice(0, MOST_LINES) }),
     ...(lines.length > 0 && { added: lines.slice(0, MOST_LINES) }),
-    above: after[after.length - end] ?? 'the end',
+    above: shown[after.length - end] ?? 'the end',
   })
 }
 const linesOf = (root, kind) =>
@@ -500,7 +527,7 @@ export function withNotes(result) {
 function editText(roots, change, kind, word) {
   const before = roots.map((root) => linesOf(root, kind))
   applyText(roots, change, kind, word)
-  for (const [i, root] of roots.entries()) note(before[i], linesOf(root, kind))
+  for (const [i, root] of roots.entries()) note(before[i], linesOf(root, kind), word?.shown(root))
 }
 
 function applyText(roots, change, kind, word) {
@@ -555,8 +582,19 @@ export async function editWord(bytes, changes, { track, ...unknown } = {}) {
     ),
   ]
   const roots = names.map((name) => parse(office.text(name)))
+  const outline = outlineOf({ read: (name) => (office.parts.has(name) ? office.text(name) : '') })
   const word = {
     roleOf: rolesOf(office),
+    untyped: (paragraph, text) => outline.untyped(numberLookOf(paragraph), text),
+    shown(root) {
+      const next = outline.counter()
+      return paragraphsOf(root, WORD).flatMap(({ node }) => {
+        const text = textOf(node, WORD)
+        const { label, bullet } = next(numberLookOf(node))
+        if (!text.trim()) return []
+        return [label && !bullet ? `⟨${label}⟩ ${text}` : text]
+      })
+    },
     track: (track ?? tracksChanges(office)) ? tracker(roots) : undefined,
   }
   for (const change of changes) {

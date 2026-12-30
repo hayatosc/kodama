@@ -2,6 +2,8 @@ import * as v from 'valibot'
 import { type IsolateLoader, READ_MS, readInIsolate } from '../read-isolate.ts'
 import isolate from './isolate.js?raw'
 import numberFormat from './number-format.js?raw'
+import outline from './outline.js?raw'
+import xml from './xml.js?raw'
 
 const MAX_INFLATED_BYTES = 48 * 1024 * 1024
 
@@ -26,7 +28,7 @@ export const isZip = (bytes: Uint8Array) => startsWith(bytes, [0x50, 0x4b, 0x03,
 export const isLegacyOffice = (bytes: Uint8Array) =>
   startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
 
-/** `formatted` gives the numbers of a workbook as its cells show them, instead of their values. */
+/** `formatted` gives numbers as the cells of a workbook show them, and marks headings and lists. */
 export function createOfficeReader(
   loader: IsolateLoader,
   agentId: string,
@@ -50,7 +52,12 @@ export function createOfficeReader(
 function workerCode(): WorkerLoaderWorkerCode {
   return {
     mainModule: 'isolate.js',
-    modules: { 'isolate.js': isolate, 'number-format.js': numberFormat },
+    modules: {
+      'isolate.js': isolate,
+      'number-format.js': numberFormat,
+      'outline.js': outline,
+      'xml.js': xml,
+    },
     compatibilityDate: '2026-10-01',
     compatibilityFlags: ['nodejs_compat'],
     globalOutbound: null,
