@@ -1,6 +1,7 @@
 export function preview(text: string, limit = 100): string {
   let fence = ''
   let containsCode = false
+  let heading = ''
   for (const row of text.trim().slice(0, 512).split('\n')) {
     const line = row.trim()
     if (fence) {
@@ -28,8 +29,16 @@ export function preview(text: string, limit = 100): string {
       .replaceAll('`', '')
       .trim()
     if (!plain) continue
-    const characters = Array.from(plain)
-    return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : plain
+    if (/^#{1,6}\s/u.test(line)) {
+      heading ||= plain
+      continue
+    }
+    return shortened(plain, limit)
   }
-  return containsCode ? 'コード' : ''
+  return heading ? shortened(heading, limit) : containsCode ? 'コード' : ''
+}
+
+function shortened(text: string, limit: number): string {
+  const characters = Array.from(text)
+  return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : text
 }

@@ -330,7 +330,7 @@
           <AgentAvatar {...agent.avatar} size={56} />
           <div class="flex min-w-0 flex-1 flex-col items-start gap-0.5">
             {@render nameDisplay(false)}
-            <StatusBadge status={agent.status} />
+            {#if agent.status !== 'live'}<StatusBadge status={agent.status} />{/if}
           </div>
           {#if presentation !== 'inline'}{@render close()}{/if}
         {/if}
@@ -342,7 +342,7 @@
         {/if}
         <AgentAvatar {...agent.avatar} size={72} />
         {@render nameDisplay(true)}
-        <StatusBadge status={agent.status} />
+        {#if agent.status !== 'live'}<StatusBadge status={agent.status} />{/if}
       </div>
     {/if}
 
