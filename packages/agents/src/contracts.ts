@@ -27,6 +27,7 @@ export interface OfficePreviewSection {
   hidden?: boolean
   charts?: string[]
   rows?: string[][]
+  rowNumbers?: number[]
   blocks?: (string | string[][])[]
   notes?: string
   footnotes?: string

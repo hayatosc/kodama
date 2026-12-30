@@ -31,16 +31,16 @@ it('reads the paragraphs and tables of a document, telling deleted text apart', 
 it('reads sheets by name with dates, gaps, and formulas, but without furigana', async () => {
   const text = await textOf(
     sampleWorkbook(
-      '<row r="2"><c r="A2" t="s"><v>0</v></c><c r="C2" s="1"><v>45000</v></c><c r="D2" s="2"><v>45000.5</v></c></row>' +
+      '<row r="2"><c r="A2" t="s"><v>0</v></c><c r="C2" s="1"><v>45000</v></c><c r="D2" s="2"><v>45000.5</v></c><c r="E2" s="3"><v>1.5</v></c><c r="F2" s="4"><v>1234.5</v></c></row>' +
         '<row r="4"><c r="A4" t="inlineStr"><is><t>計</t></is></c><c r="B4"><f>SUM(B1:B3)</f><v>12</v></c><c r="C4"><f>B4*2</f></c><c r="D4" t="b"><v>1</v></c><c r="E4" s="1"/></row>',
       '<si><r><t>青</t></r><r><t>木</t></r><rPh sb="0" eb="1"><t>アオキ</t></rPh></si>',
-      '<numFmts><numFmt numFmtId="164" formatCode="yyyy&quot;年&quot;m&quot;月&quot;"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/></cellXfs>',
+      '<numFmts><numFmt numFmtId="164" formatCode="yyyy&quot;年&quot;m&quot;月&quot;"/><numFmt numFmtId="165" formatCode="[h]:mm"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="3"/></cellXfs>',
     ),
   )
   const [title, first, second, , hidden, last] = text.split('\n')
   expect(title).toContain('[Sheet "売上";')
-  expect(title).toContain('its cells from column A to D]')
-  expect(first).toBe('2\t青木\t\t2023-03-15\t2023-03-15 12:00')
+  expect(title).toContain('its cells from column A to F]')
+  expect(first).toBe('2\t青木\t\t2023-03-15\t2023-03-15 12:00\t36:00\t1234.5')
   expect(second).toBe('4\t計\t12\t=B4*2\tTRUE')
   expect(hidden).toContain('[Sheet "控え", hidden;')
   expect(last).toBe('1\t9')

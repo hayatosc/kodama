@@ -14,8 +14,8 @@
   )
 </script>
 
-<div {@attach focusableWhileScrolling} class="min-h-0 flex-1 overflow-auto p-5 md:p-8">
-  <div class={cn('flex flex-col gap-8', !wide && 'mx-auto max-w-3xl')}>
+<div {@attach focusableWhileScrolling} class="min-h-0 flex-1 overflow-auto">
+  <div class={cn('flex flex-col gap-8 p-5 md:p-8', !wide && 'mx-auto max-w-3xl')}>
     <p class="text-sm text-muted-foreground">
       {content.complete
         ? '文字と表だけを表示しています。見た目はダウンロードして確認できます。'
@@ -31,6 +31,7 @@
         hidden,
         charts,
         rows,
+        rowNumbers,
         blocks = [],
         notes,
         footnotes,
@@ -61,7 +62,7 @@
           </p>
         {/if}
         {#if rows?.length}
-          <PreviewTable {rows} label={title} />
+          <PreviewTable {rows} {rowNumbers} label={title} />
         {:else if rows}
           <p class="text-sm text-muted-foreground">空のシート</p>
         {/if}

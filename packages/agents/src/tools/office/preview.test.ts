@@ -11,7 +11,7 @@ import { previewOffice } from './preview.ts'
 import { createOfficeReader } from './read.ts'
 
 const preview = (bytes: Uint8Array) =>
-  previewOffice(bytes, createOfficeReader(env.CODE_LOADER, 'preview'))
+  previewOffice(bytes, createOfficeReader(env.CODE_LOADER, 'preview', { formatted: true }))
 
 it('separates the tables of a document from its text', async () => {
   const run = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
@@ -82,6 +82,33 @@ it('lists the sheets of a workbook, stopping after the rows a preview shows', as
   })
   expect(shown?.sections[0]?.rows).toHaveLength(200)
   expect(shown?.sections[0]?.rows?.[3]).toEqual(['', '3'])
+})
+
+it.each([
+  ['#,##0', 1234567.5, '1,234,568'],
+  ['"¥"#,##0;[Red]"¥"-#,##0', -1500, '¥-1,500'],
+  ['[$¥-411]#,##0.00', 1234.5, '¥1,234.50'],
+  ['#,##0"円"', -980, '-980円'],
+  ['_ * #,##0_ ;_ * -#,##0_ ;_ * "-"_ ;_ @_ ', 0, '-'],
+  ['0.0%', 0.1234, '12.3%'],
+  ['0.00', 1.005, '1.01'],
+  ['0.0##', 2.5, '2.5'],
+  ['0', -0.2, '0'],
+  ['#,##0,"千円"', 1234567, '1,235千円'],
+  ['000\\-0000', 600001, '060-0001'],
+  ['0.00E+00', 12345, '1.23E+04'],
+  ['# ?/?', 0.5, '0.5'],
+  ['[>=100]"多い";0', 3, '3'],
+  ['General', 0.1 + 0.2, '0.3'],
+  ['General"個"', 12, '12個'],
+  ['[h]:mm', 26.5 / 24, '26:30'],
+])('shows a number as the format %s does: %d as %s', async (code, value, shown) => {
+  const file = sampleWorkbook(
+    `<row r="3"><c r="B3" s="1"><v>${value}</v></c></row>`,
+    '',
+    `<numFmts><numFmt numFmtId="164" formatCode="${code.replaceAll('"', '&quot;')}"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs>`,
+  )
+  expect((await preview(file))?.sections[0]).toMatchObject({ rows: [['', shown]], rowNumbers: [3] })
 })
 
 it('separates slides from their notes', async () => {

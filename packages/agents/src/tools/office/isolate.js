@@ -1,4 +1,5 @@
 import { inflateRawSync } from 'node:zlib'
+import { builtInFormat, formatNumber } from './number-format.js'
 
 // The most characters a cell can hold in Excel.
 const MAX_CELL_CHARACTERS = 32_767
@@ -18,13 +19,15 @@ export default {
     const { searchParams } = new URL(request.url)
     const limits = { bytes: Number(searchParams.get('bytes')) }
     const budget = { inflated: Number(searchParams.get('inflated')) }
+    const formatted = searchParams.get('formatted') === '1'
     const data = Buffer.from(await request.arrayBuffer())
     let parts
     let kind
     try {
       const files = archive(data, budget)
       if (files.has('word/document.xml')) [kind, parts] = ['document', documentText(files)]
-      else if (files.has('xl/workbook.xml')) [kind, parts] = ['workbook', workbookText(files)]
+      else if (files.has('xl/workbook.xml'))
+        [kind, parts] = ['workbook', workbookText(files, formatted)]
       else if (files.has('ppt/presentation.xml')) [kind, parts] = ['slides', slidesText(files)]
       else return Response.json({ text: '', complete: true })
       return Response.json({ ...collect(parts, limits.bytes), kind })
@@ -332,21 +335,28 @@ function isDateFormat(code) {
   )
 }
 
-function dateStyles(xml) {
+const isElapsedFormat = (code) => /\[[hms]+\]/i.test(code)
+
+function cellStyles(xml) {
   const custom = new Map(
     elements(xml, 'numFmt').map((attributes) => [
       Number(attribute(attributes, 'numFmtId')),
       attribute(attributes, 'formatCode') ?? '',
     ]),
   )
-  const isDate = (id) => {
+  const styleOf = (id) => {
     const code = custom.get(id)
-    if (code === undefined) return DATE_FORMATS.some(([from, to]) => id >= from && id <= to)
-    return isDateFormat(code)
+    if (code === undefined)
+      return {
+        code: builtInFormat(id),
+        elapsed: id === 46,
+        date: DATE_FORMATS.some(([from, to]) => id >= from && id <= to),
+      }
+    return { code, elapsed: isElapsedFormat(code), date: isDateFormat(code) }
   }
   const formats = /<(?:[\w.-]+:)?cellXfs[\s\S]*?<\/(?:[\w.-]+:)?cellXfs>/.exec(xml)?.[0] ?? ''
   return elements(formats, 'xf').map((attributes) =>
-    isDate(Number(attribute(attributes, 'numFmtId'))),
+    styleOf(Number(attribute(attributes, 'numFmtId'))),
   )
 }
 
@@ -362,6 +372,15 @@ function dateText(serial, since1904) {
   return time % 86_400_000 === 0 ? day : `${day} ${hours}`
 }
 
+/** Hours can pass 24 here, as in the total of a time sheet. */
+function elapsedText(days) {
+  if (!Number.isFinite(days)) return undefined
+  const seconds = Math.round(Math.abs(days) * 86_400)
+  const pair = (value) => String(value).padStart(2, '0')
+  const clock = `${Math.floor(seconds / 3600)}:${pair(Math.floor(seconds / 60) % 60)}`
+  return `${days < 0 ? '-' : ''}${clock}${seconds % 60 ? `:${pair(seconds % 60)}` : ''}`
+}
+
 function columnOf(reference) {
   let column = 0
   for (const letter of /^[A-Z]*/.exec(reference)[0])
@@ -369,20 +388,21 @@ function columnOf(reference) {
   return column - 1
 }
 
-function* workbookText(files) {
+function* workbookText(files, formatted) {
   const workbook = files.read('xl/workbook.xml')
   const targets = relations(files, 'xl/workbook.xml')
   const strings = sharedStrings(files.read('xl/sharedStrings.xml'))
-  const dates = dateStyles(files.read('xl/styles.xml'))
+  const styles = cellStyles(files.read('xl/styles.xml'))
   const [properties = ''] = elements(workbook, 'workbookPr')
   const since1904 = ['1', 'true'].includes(attribute(properties, 'date1904'))
+  const numberText = (text, style) => valueText(text, styles[style], since1904, formatted)
   for (const attributes of elements(workbook, 'sheet')) {
     const sheet = targets.get(attribute(attributes, '[\\w.-]+:id'))
     if (!sheet?.type.endsWith('/worksheet')) continue
     const hidden = (attribute(attributes, 'state') ?? 'visible') === 'visible' ? '' : ', hidden'
     const xml = files.read(sheet.target)
     yield `[Sheet ${JSON.stringify(attribute(attributes, 'name') ?? '')}${hidden}${sheetCharts(files, sheet.target)}; each line is a row number and its cells from column A${lastColumn(xml)}]\n`
-    yield* sheetRows(xml, strings, dates, since1904)
+    yield* sheetRows(xml, strings, numberText)
     yield '\n'
   }
 }
@@ -406,7 +426,7 @@ function lastColumn(xml) {
   return last && ` to ${last}`
 }
 
-function* sheetRows(xml, strings, dates, since1904) {
+function* sheetRows(xml, strings, numberText) {
   let number = 0
   let cells = []
   let cell
@@ -435,7 +455,7 @@ function* sheetRows(xml, strings, dates, since1904) {
         }
       }
       if (token.close) {
-        const text = cellText(cell, strings, dates, since1904)
+        const text = cellText(cell, strings, numberText)
           .slice(0, MAX_CELL_CHARACTERS)
           .replaceAll(/\s+/g, ' ')
         if (text && cell.column < MAX_COLUMNS) cells[cell.column] = text
@@ -446,12 +466,17 @@ function* sheetRows(xml, strings, dates, since1904) {
   }
 }
 
-function cellText({ type, style, v, f, t }, strings, dates, since1904) {
+function cellText({ type, style, v, f, t }, strings, numberText) {
   if (type === 's') return strings[Number(v)] ?? ''
   if (type === 'inlineStr') return t
   if (type === 'b') return v === '1' ? 'TRUE' : 'FALSE'
   if (v === '') return f ? `=${f}` : ''
-  if (type === undefined || type === 'n')
-    return (dates[style] && dateText(Number(v), since1904)) || v
-  return v
+  return type === undefined || type === 'n' ? numberText(v, style) : v
+}
+
+function valueText(text, style, since1904, formatted) {
+  const value = Number(text)
+  const time = style?.elapsed ? elapsedText(value) : style?.date && dateText(value, since1904)
+  if (time) return time
+  return formatted && Number.isFinite(value) ? formatNumber(value, style?.code) : text
 }

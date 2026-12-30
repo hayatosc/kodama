@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import { type IsolateLoader, READ_MS, readInIsolate } from '../read-isolate.ts'
 import isolate from './isolate.js?raw'
+import numberFormat from './number-format.js?raw'
 
 const MAX_INFLATED_BYTES = 48 * 1024 * 1024
 
@@ -25,7 +26,12 @@ export const isZip = (bytes: Uint8Array) => startsWith(bytes, [0x50, 0x4b, 0x03,
 export const isLegacyOffice = (bytes: Uint8Array) =>
   startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
 
-export function createOfficeReader(loader: IsolateLoader, agentId: string): ReadOffice {
+/** `formatted` gives the numbers of a workbook as its cells show them, instead of their values. */
+export function createOfficeReader(
+  loader: IsolateLoader,
+  agentId: string,
+  { formatted = false } = {},
+): ReadOffice {
   return async (bytes, minimumBytes, signal) =>
     v.parse(
       OfficeTextSchema,
@@ -35,7 +41,7 @@ export function createOfficeReader(loader: IsolateLoader, agentId: string): Read
         workerCode,
         'text',
         bytes,
-        { bytes: minimumBytes, inflated: MAX_INFLATED_BYTES },
+        { bytes: minimumBytes, inflated: MAX_INFLATED_BYTES, formatted: Number(formatted) },
         signal,
       ),
     )
@@ -44,7 +50,7 @@ export function createOfficeReader(loader: IsolateLoader, agentId: string): Read
 function workerCode(): WorkerLoaderWorkerCode {
   return {
     mainModule: 'isolate.js',
-    modules: { 'isolate.js': isolate },
+    modules: { 'isolate.js': isolate, 'number-format.js': numberFormat },
     compatibilityDate: '2026-10-01',
     compatibilityFlags: ['nodejs_compat'],
     globalOutbound: null,

@@ -30,12 +30,17 @@ function sectionsOf(kind: OfficePreview['kind'], text: string, cut: Cut): Office
     return split(
       text,
       /^\[Sheet ("(?:[^"\\]|\\.)*")(, hidden)?(?:, charts: (.+))?; each line .*\]$/,
-    ).map(({ head: [, name = '""', hidden, charts], lines }) => ({
-      title: String(JSON.parse(name)),
-      hidden: Boolean(hidden),
-      ...(charts && { charts: v.parse(v.array(v.string()), JSON.parse(`[${charts}]`)) }),
-      rows: cut(lines.map((line) => line.split('\t').slice(1))),
-    }))
+    ).map(({ head: [, name = '""', hidden, charts], lines }) => {
+      const cells = lines.map((line) => line.split('\t'))
+      const rows = cut(cells.map((row) => row.slice(1)))
+      return {
+        title: String(JSON.parse(name)),
+        hidden: Boolean(hidden),
+        ...(charts && { charts: v.parse(v.array(v.string()), JSON.parse(`[${charts}]`)) }),
+        rows,
+        rowNumbers: cells.slice(0, rows.length).map(([number]) => Number(number)),
+      }
+    })
   return split(text, /^\[Slide (\d+)(, hidden)?\]$/).map(
     ({ head: [, title = '', hidden], lines }) => {
       const notesAt = lines.indexOf('[Notes]')
