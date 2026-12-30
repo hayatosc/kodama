@@ -9,10 +9,13 @@
   }: { status: RunState; latest: string; compact?: boolean } = $props()
   const word = $derived(STATUS_WORDS[status])
   const redundant = $derived(latest.startsWith(word))
+  const isUsual = $derived(status === 'live' && latest !== '')
 </script>
 
 <span class="block truncate text-muted-foreground">
-  {#if redundant || !latest}
+  {#if isUsual}
+    {latest}
+  {:else if redundant || !latest}
     <span class={statusTextVariants({ status }) || undefined}>{latest || word}</span>
   {:else}
     <span class={cn(statusTextVariants({ status }), compact && 'sr-only')}>{word} ·</span>
