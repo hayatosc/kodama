@@ -3,11 +3,13 @@ import { harden } from 'rehype-harden'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema, type Options as Schema } from 'rehype-sanitize'
 import remarkCjkFriendly from 'remark-cjk-friendly'
+import remarkCjkStrikethrough from 'remark-cjk-friendly-gfm-strikethrough'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
 import { unified, type Plugin } from 'unified'
 import { visit } from 'unist-util-visit'
+import { parseBareUrls } from './bare-url.js'
 import type { Element, ElementContent, Root } from 'hast'
 import type { Root as MarkdownRoot } from 'mdast'
 
@@ -119,8 +121,9 @@ function rehypeAccessibleText() {
 
 const processor = unified()
   .use(remarkParse)
-  .use(remarkGfm)
+  .use(remarkGfm, { singleTilde: false })
   .use(remarkCjkFriendly)
+  .use(remarkCjkStrikethrough, { singleTilde: false })
   .use(remarkCodeMeta)
   .use(remarkRehype, { allowDangerousHtml: true, clobberPrefix: '' })
   .use(rehypeFootnoteTargets)
@@ -189,7 +192,8 @@ function scopeReferences(
 }
 
 export function markdownToHast(markdown: string, rawIds: ReadonlySet<string>, scope = ''): Root {
-  const tree = processor.runSync(processor.parse(markdown), markdown)
+  const closed = parseBareUrls(markdown, (text) => processor.parse(text))
+  const tree = processor.runSync(closed.tree, closed.markdown)
   const prefixed = new Set<string>()
   visit(tree, 'element', ({ properties }) => {
     const id = properties['id']

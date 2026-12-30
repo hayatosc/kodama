@@ -38,6 +38,33 @@ describe('markdownToHast', () => {
     ])
   })
 
+  test('strikes through text that ends in a symbol, but not a range written with a tilde', () => {
+    for (const markdown of ['~~旧価格（税込）~~新価格', '価格は~~「1,000円」~~900円です'])
+      expect(find(markdownToHast(markdown, new Set()), 'del')).toHaveLength(1)
+    expect(find(markdownToHast('10~20分、30~40分', new Set()), 'del')).toEqual([])
+  })
+
+  test.each([
+    ['詳しくはhttps://a.com/bをご覧ください。', ['https://a.com/b']],
+    ['（https://a.com/b）と「https://a.com/」', ['https://a.com/b', 'https://a.com/']],
+    ['https://a.com/を開く、https://a.com/c。', ['https://a.com/', 'https://a.com/c']],
+    ['**https://a.com/bの説明**です', ['https://a.com/b']],
+    ['www.a.com/b_c_dです、www.a.com/eの順', ['www.a.com/b_c_d', 'www.a.com/e']],
+    [
+      'https://a.com/wiki/日本 と https://a.com/wiki/さくら',
+      ['https://a.com/wiki/日本', 'https://a.com/wiki/さくら'],
+    ],
+    ['https://a.com/2026-報告書.pdfです', ['https://a.com/2026-報告書.pdf']],
+    ['[https://a.com/を](https://a.com/を)', ['https://a.com/を']],
+    ['`https://a.com/を`', []],
+  ])('a bare URL ends before the Japanese that follows it: %s', (markdown, urls) => {
+    const links = find(markdownToHast(markdown, new Set()), 'a')
+    expect(links.map(({ children }) => children)).toMatchObject(urls.map((value) => [{ value }]))
+    expect(links.map(({ properties }) => decodeURI(String(properties['href'])))).toEqual(
+      urls.map((url) => new URL(url.replace(/^www/, 'http://www')).href).map(decodeURI),
+    )
+  })
+
   test('renders GFM: tables, task lists, strikethrough, and autolinks', () => {
     const tree = markdownToHast(
       '| a |\n| - |\n| 1 |\n\n- [x] 済み\n\n~~古い~~ https://example.com',
