@@ -73,6 +73,16 @@ export const allText = (node, kind) =>
     .map((one) => textOf(one.node, kind))
     .join('\n')
 
+/** The text of a table cell. Only a workbook calculates, so a formula would be shown as it is. */
+export function cellText(value) {
+  const text = String(value ?? '')
+  if (/^=\s*(?:[A-Z]+\(|\$?[A-Z]{1,3}\$?\d)/.test(text))
+    throw new Error(
+      `A table in a Word file or on a slide does not calculate ${text}. Calculate it in code and give the result`,
+    )
+  return text
+}
+
 export function setText(node, text, kind) {
   node.children = text ? [escapeXml(text)] : []
   if (kind.space && !node.attributes.includes('xml:space')) node.attributes += kind.space

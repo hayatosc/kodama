@@ -14,9 +14,12 @@ import {
   textOf,
   paragraphsOf,
   allText,
+  cellText,
   setText,
 } from 'office-tree'
 import { outlineOf } from 'office-outline'
+import { notesOf, putTable } from 'slide-parts'
+import { addMarginText, addPageNumbers, tableOfContents } from 'word-layout'
 import { acceptChanges, addComment, deleteComments, tracker, withoutHistory } from 'word-review'
 
 /** How much of the start, and of the rest of the end, two texts share. */
@@ -112,10 +115,13 @@ function textNamed(value, name) {
   return value
 }
 
-/** The paragraph with exactly this text, or else the only kind of paragraph that has it. */
+/** The paragraph with exactly this text, or else one that has it; those outside tables come first. */
 function paragraphNamed(roots, text, kind) {
   textNamed(text, 'after, before, like, delete and format')
-  const all = roots.flatMap((root) => paragraphsOf(root, kind))
+  const inTable = ({ parents }) => parents.some(({ name }) => name === `${kind.prefix}:tc`)
+  const all = roots
+    .flatMap((root) => paragraphsOf(root, kind))
+    .toSorted((a, b) => Number(inTable(a)) - Number(inTable(b)))
   const found =
     all.find(({ node }) => textOf(node, kind).trim() === text.trim()) ??
     all.find(({ node }) => textOf(node, kind).includes(text))
@@ -153,7 +159,7 @@ function rowLike(model, values, kind) {
     const [first] = paragraphsOf(body, kind)
     body.children = [
       ...body.children.filter(({ name }) => /^(?:w:tcPr|a:bodyPr|a:lstStyle)$/.test(name)),
-      paragraphLike(first?.node ?? element(`${prefix}:p`), String(values[i] ?? ''), kind),
+      paragraphLike(first?.node ?? element(`${prefix}:p`), cellText(values[i]), kind),
     ]
   }
   return row
@@ -213,10 +219,24 @@ const CHANGES = {
   addRows: ['afterRow'],
   delete: [],
   deleteRow: [],
+  deleteTable: [],
   format: ['bold', 'italic', 'color', 'size'],
 }
-const WORD_CHANGES = { comment: ['on'], deleteComment: [], acceptChanges: [] }
-const SLIDE_CHANGES = { addSlide: ['like', 'after'], deleteSlide: [], moveSlide: ['to'] }
+const WORD_CHANGES = {
+  comment: ['on'],
+  deleteComment: [],
+  acceptChanges: [],
+  header: [],
+  footer: [],
+  pageNumbers: [],
+}
+const SLIDE_CHANGES = {
+  table: [],
+  notes: [],
+  addSlide: ['like', 'after'],
+  deleteSlide: [],
+  moveSlide: ['to'],
+}
 
 function kindOf(change, allowed) {
   const names = Object.keys(allowed).filter((name) => name in change)
@@ -232,7 +252,20 @@ function kindOf(change, allowed) {
   return names[0]
 }
 
-function replaceText(roots, { replace, with: to, in: within }, kind, track) {
+/** The heading with this text and all below it, up to the next heading of its kind. */
+function chapterOf(root, text, roleOf) {
+  const all = child(child(root, 'w:document'), 'w:body')?.children ?? []
+  const styleOf = (node) => numberLookOf(node).pStyle
+  const isHeading = (node) => node.name === 'w:p' && roleOf(node) === 'heading'
+  const start = all.findIndex((node) => isHeading(node) && textOf(node, WORD).includes(text))
+  if (start < 0) return []
+  const length = all
+    .slice(start + 1)
+    .findIndex((node) => isHeading(node) && styleOf(node) === styleOf(all[start]))
+  return [element('', '', all.slice(start, length < 0 ? undefined : start + 1 + length))]
+}
+
+function replaceText(roots, { replace, with: to, in: within }, kind, { track, roleOf } = {}) {
   textNamed(replace, 'replace')
   if (typeof to !== 'string') throw new Error('with must be the new text')
   if (/[\n\t]/.test(to)) throw new Error('with must be one line. Use add for new paragraphs')
@@ -245,10 +278,13 @@ function replaceText(roots, { replace, with: to, in: within }, kind, track) {
       allText(element('', '', [node]), kind).includes(within) ? [element('', '', [node])] : [],
     )
   }
-  let count = 0
-  for (const scope of scopes)
-    for (const { node } of paragraphsOf(scope, kind))
-      count += replaceIn(node, replace, to, kind, track)
+  const replaceAll = (parts) =>
+    parts
+      .flatMap((part) => paragraphsOf(part, kind))
+      .reduce((sum, { node }) => sum + replaceIn(node, replace, to, kind, track), 0)
+  const count =
+    replaceAll(scopes) ||
+    (within !== undefined && roleOf ? replaceAll(chapterOf(roots[0], within, roleOf)) : 0)
   if (count === 0)
     throw new Error(`Nothing has the text ${short(replace)}${within ? ` in ${short(within)}` : ''}`)
 }
@@ -266,7 +302,7 @@ function tableLike(roots, rows, like) {
     like === undefined ? tables[0] : tables.find(({ node }) => allText(node, WORD).includes(like))
   )?.node
   const columns = Math.max(...rows.map((row) => row.length))
-  const texts = rows.map((row) => Array.from({ length: columns }, (_, i) => String(row[i] ?? '')))
+  const texts = rows.map((row) => Array.from({ length: columns }, (_, i) => cellText(row[i])))
   const lines = model?.children.filter(({ name }) => name === 'w:tr') ?? []
   const grid = (child(model, 'w:tblGrid')?.children ?? []).reduce(
     (sum, one) => sum + Number(attribute(one.attributes ?? '', 'w:w') ?? 0),
@@ -385,10 +421,15 @@ function add(roots, { add: given, after, before }, kind, word = {}) {
   const end = anchor && outer >= 0 ? outer + 1 : last
   const headings = new Set()
   const made = list.flatMap((one) => {
-    const { like, table, ...texts } =
+    const { like, table, toc, ...texts } =
       typeof one !== 'string' ? one : anchor ? { text: one, like: after ?? before } : { text: one }
+    if (toc) {
+      if (kind !== WORD) throw new Error('Only a Word file takes a table of contents')
+      return word.contents(typeof toc === 'string' ? toc : '目次')
+    }
     if (table) {
-      if (kind !== WORD) throw new Error('A slide takes no new table here. Use addRows')
+      if (kind !== WORD)
+        throw new Error('For a table on a slide use { table: [[…]], slide: 4 } or addSlide')
       if (!Array.isArray(table) || !table.length || !table.every(Array.isArray))
         throw new Error('table must be an array of rows')
       return [tableLike(roots, table, like), element('w:p')]
@@ -399,7 +440,7 @@ function add(roots, { add: given, after, before }, kind, word = {}) {
       more.length > 0 ||
       !['heading', 'text', 'bullet'].includes(role)
     )
-      throw new Error('add takes { heading }, { text }, { bullet } or { table }, each with a text')
+      throw new Error('add takes { heading }, { text }, { bullet }, { table } or { toc: true }')
     let model = like === undefined ? undefined : paragraphNamed(roots, like, kind).node
     if (!model && kind === SLIDES) model = anchor?.node
     if (!model) model = modelFor(role, text, body, end, word)
@@ -511,10 +552,25 @@ function note(before, after, shown = after) {
     above: shown[after.length - end] ?? 'the end',
   })
 }
-const linesOf = (root, kind) =>
-  paragraphsOf(root, kind)
-    .map(({ node }) => textOf(node, kind))
-    .filter((line) => line.trim())
+
+/** Paragraphs as lines, and each row of a table as one line with its cells. */
+function linesOf(root, kind, labelOf = () => '') {
+  const lines = []
+  let table
+  for (const { node, parents } of paragraphsOf(root, kind)) {
+    const text = textOf(node, kind)
+    const shown = labelOf(node) + text
+    const row = parents.find(({ name }) => name === `${kind.prefix}:tr`)
+    if (!row) {
+      if (text.trim()) lines.push(shown)
+      continue
+    }
+    const cells = row.children.filter(({ name }) => name === `${kind.prefix}:tc`)
+    if (table?.row !== row) lines.push((table = { row, texts: cells.map(() => '') }))
+    table.texts[cells.findIndex((cell) => parents.includes(cell))] += shown
+  }
+  return lines.map((line) => (typeof line === 'string' ? line : `| ${line.texts.join(' | ')} |`))
+}
 
 /** What the changes made so far did, for the result of the code. */
 export function withNotes(result) {
@@ -533,7 +589,7 @@ function editText(roots, change, kind, word) {
 function applyText(roots, change, kind, word) {
   const track = word?.track
   const name = kindOf(change, CHANGES)
-  if (name === 'replace') replaceText(roots, change, kind, track)
+  if (name === 'replace') replaceText(roots, change, kind, word)
   else if (name === 'add') add(roots, change, kind, word)
   else if (name === 'addRows') addRows(roots, change, kind, track)
   else if (name === 'delete') remove(roots, change.delete, kind, track)
@@ -544,6 +600,14 @@ function applyText(roots, change, kind, word) {
       throw new Error('This is the only row of its table')
     if (track) track.removed(found.node)
     else list.splice(index, 1)
+  } else if (name === 'deleteTable') {
+    const { parents } = rowNamed(roots, change.deleteTable, kind)
+    const at = parents.findIndex((one) => one.name === (kind === WORD ? 'w:tbl' : 'p:graphicFrame'))
+    if (track) for (const row of find(parents[at], 'w:tr', ['w:tr'])) track.removed(row.node)
+    else {
+      const siblings = parents[at - 1].children
+      siblings.splice(siblings.indexOf(parents[at]), 1)
+    }
   } else {
     const { node } = paragraphNamed(roots, change.format, kind)
     for (const run of find(node, `${kind.prefix}:r`, [`${kind.prefix}:p`])) {
@@ -588,12 +652,23 @@ export async function editWord(bytes, changes, { track, ...unknown } = {}) {
     untyped: (paragraph, text) => outline.untyped(numberLookOf(paragraph), text),
     shown(root) {
       const next = outline.counter()
-      return paragraphsOf(root, WORD).flatMap(({ node }) => {
-        const text = textOf(node, WORD)
+      return linesOf(root, WORD, (node) => {
         const { label, bullet } = next(numberLookOf(node))
-        if (!text.trim()) return []
-        return [label && !bullet ? `⟨${label}⟩ ${text}` : text]
+        return label && !bullet ? `⟨${label}⟩ ` : ''
       })
+    },
+    contents(title) {
+      const next = outline.counter()
+      const headings = paragraphsOf(roots[0], WORD).flatMap(({ node }) => {
+        const { heading, label, bullet } = next(numberLookOf(node))
+        const isListed = heading && word.roleOf(node) === 'heading' && textOf(node, WORD).trim()
+        return isListed ? [{ node, level: heading, label: bullet ? '' : label }] : []
+      })
+      notes.push({
+        contents:
+          'Word fills in the page numbers when it opens the file, and may ask whether to update the fields',
+      })
+      return tableOfContents(office, roots[0], headings, title)
     },
     track: (track ?? tracksChanges(office)) ? tracker(roots) : undefined,
   }
@@ -612,6 +687,12 @@ export async function editWord(bytes, changes, { track, ...unknown } = {}) {
     else if (name === 'acceptChanges') {
       acceptChanges(roots)
       notes.push({ acceptedChanges: true })
+    } else if (name === 'pageNumbers') {
+      addPageNumbers(office, names, roots)
+      notes.push({ pageNumbers: 'at the bottom of each page' })
+    } else if (name === 'header' || name === 'footer') {
+      addMarginText(office, names, roots, name, textNamed(change[name], name))
+      notes.push({ [name]: change[name] })
     } else editText(roots, change, WORD, word)
   }
   if (word.track) notes.push({ tracked: true })
@@ -665,18 +746,18 @@ function setLines(shape, lines) {
 
 function addSlide(deck, { addSlide: given, like, after }) {
   const { office } = deck
-  const { title, body = [], ...rest } = given ?? {}
-  const lines = Array.isArray(body) ? body : [body]
+  const { title, body = [], table, ...rest } = given ?? {}
+  const lines = table ? [''] : Array.isArray(body) ? body : [body]
   if (
     typeof title !== 'string' ||
     Object.keys(rest).length > 0 ||
     !lines.every((line) => typeof line === 'string')
   )
-    throw new Error('addSlide takes { title: "…", body: ["…"] }')
+    throw new Error('addSlide takes { title: "…", body: ["…"] } or { title: "…", table: [["…"]] }')
   const slides = deck.list()
   const shapesOf = ({ path }) => [...find(deck.tree(path), 'p:sp')].map(({ node }) => node)
   const fits = (slide) =>
-    shapesOf(slide).some(isTitle) && (lines.length === 0 || shapesOf(slide).some(isBody))
+    shapesOf(slide).some(isTitle) && (lines.length === 0 || table || shapesOf(slide).some(isBody))
   const isCover = (slide) => shapesOf(slide).some((shape) => placeholder(shape) === 'ctrTitle')
   const named = like === undefined ? undefined : deck.at(like, 'like')
   const model =
@@ -730,6 +811,21 @@ function addSlide(deck, { addSlide: given, like, after }) {
         (tag) => `${tag}<p14:sldId id="${id}"/>`,
       ),
   )
+  if (table) placeTable(deck, path, table)
+}
+
+function placeTable(deck, path, table) {
+  if (!putTable(deck, path, table, isBody))
+    notes.push({ warning: 'The table is taller than its place. Split it over two slides' })
+}
+
+function setNotes(deck, path, text) {
+  if (typeof text !== 'string') throw new Error('notes must be the text of the notes')
+  const [body] = [...find(deck.tree(notesOf(deck, path)), 'p:sp')].filter(({ node }) =>
+    isBody(node),
+  )
+  if (!body) throw new Error('The notes of this slide have no place for text')
+  setLines(body.node, text.split('\n'))
 }
 
 function deleteSlide(deck, number) {
@@ -776,7 +872,16 @@ export async function editSlides(bytes, changes) {
     if (name === 'addSlide') addSlide(deck, change)
     else if (name === 'deleteSlide') deleteSlide(deck, change.deleteSlide)
     else if (name === 'moveSlide') moveSlide(deck, change)
-    else {
+    else if (name === 'table' || name === 'notes') {
+      const { path } = deck.at(change.slide, 'slide')
+      if (name === 'notes') setNotes(deck, path, change.notes)
+      else {
+        const before = linesOf(deck.tree(path), SLIDES)
+        placeTable(deck, path, change.table)
+        note(before, linesOf(deck.tree(path), SLIDES))
+      }
+      if (name === 'notes') notes.push({ notes: change.notes, slide: change.slide })
+    } else {
       const slides = change.slide === undefined ? deck.list() : [deck.at(change.slide, 'slide')]
       const notes = slides.flatMap(({ path }) =>
         [...deck.office.targets(path).values()].filter((part) => /\/notesSlides\//.test(part)),
@@ -785,7 +890,7 @@ export async function editSlides(bytes, changes) {
       editText(parts.map(deck.tree), change, SLIDES)
     }
     flush()
-    if (name in SLIDE_CHANGES)
+    if (name.endsWith('Slide'))
       notes.push({
         slides: deck.list().map(({ path }) => linesOf(deck.tree(path), SLIDES)[0] ?? ''),
       })

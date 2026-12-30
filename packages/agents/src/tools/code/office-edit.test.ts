@@ -207,6 +207,125 @@ const reviewed = async (changes: unknown[], options: { track?: boolean } = {}) =
   return file
 }
 
+it('adds a table of contents, page numbers and a footer, which the reader tells', async () => {
+  const { file, result } = await edit('docx', [
+    { add: [{ toc: true }], after: 'ご案内' },
+    { pageNumbers: true },
+    { footer: '社外秘' },
+  ])
+  expect(result).toContain('Word fills in the page numbers')
+  const body = bodyOf(file)
+  expect(body).toContain('w:dirty="true"')
+  expect(body.match(/w:anchor="(\w+)"/g)).toHaveLength(2)
+  for (const [, name] of body.matchAll(/w:anchor="(\w+)"/g))
+    expect(body).toContain(`w:name="${name}"`)
+  expect(body).toMatch(/<w:sectPr><w:footerReference [^>]*w:type="default" r:id="rIdChart1"\/>/)
+  expect(partOf(file, 'word/footer1.xml')).toMatch(/instr=" PAGE ".*社外秘/)
+  expect(partOf(file, '[Content_Types].xml')).toContain('/word/footer1.xml')
+  expect(await textOf(file)).toMatch(
+    /ご案内\n目次\n1\. 日程\n2\. 持ち物\n[^]*\[Footer, with page numbers\]/,
+  )
+  await expect(edit('docx', [{ pageNumbers: true }], new Uint8Array(file))).rejects.toThrow(
+    'numbered already',
+  )
+})
+
+it('keeps the empty cells of a table in place, and deletes a whole table', async () => {
+  const { file, result } = await edit('docx', [
+    {
+      add: [
+        {
+          table: [
+            ['課題', '原因', '対策'],
+            ['会場', '', '予約'],
+          ],
+        },
+      ],
+      after: '2. 持ち物',
+    },
+  ])
+  expect(result).toContain('| 課題 | 原因 | 対策 |')
+  expect(await textOf(file)).toContain('課題\t原因\t対策\n会場\t\t予約\n')
+  const { file: without } = await edit('docx', [{ deleteTable: '宿泊費' }], new Uint8Array(file))
+  expect(bodyOf(without).match(/<w:tbl>/g)).toHaveLength(1)
+  expect(await textOf(without)).not.toContain('宿泊費')
+})
+
+it('replaces within the chapter of a heading', async () => {
+  const { file } = await edit('docx', [
+    { add: [{ text: '出発は11月13日' }] },
+    { replace: '11月13日', with: '11月20日', in: '1. 日程' },
+  ])
+  expect(await textOf(file)).toMatch(/11月20日（金）[^]*出発は11月13日/)
+})
+
+it('takes a paragraph before the cell of a table with the same text', async () => {
+  const { file } = await edit('docx', [
+    { add: [{ table: [['品名'], ['保険証'], ['雨具']] }], after: '2. 持ち物' },
+    { delete: '保険証' },
+    { delete: '雨具' },
+  ])
+  expect(await textOf(file)).toContain('2. 持ち物\n品名\n保険証\n雨具\n')
+  expect((await textOf(file)).match(/保険証/g)).toHaveLength(1)
+})
+
+it('puts a real table on a slide', async () => {
+  const { file } = await edit('pptx', [
+    {
+      table: [
+        ['行程', '費用'],
+        ['出発', '1,200円'],
+        ['帰着', ''],
+      ],
+      slide: 1,
+    },
+    {
+      addSlide: {
+        title: '予定',
+        table: [
+          ['月', '内容'],
+          ['1月', '契約'],
+        ],
+      },
+    },
+  ])
+  const slideXml = partOf(file, 'ppt/slides/slide1.xml')
+  expect(slideXml).not.toContain('type="body"')
+  expect(slideXml).toMatch(/<a:pPr algn="r"\/><a:r><a:rPr [^>]*\/><a:t>1,200円/)
+  const text = await textOf(file)
+  expect(text).toContain('日程\n行程\t費用\n出発\t1,200円\n帰着\t\n')
+  expect(text).toContain('[Slide 3]\n予定\n月\t内容\n1月\t契約\n')
+})
+
+it('makes the notes of a slide with the master they need', async () => {
+  const { file } = await edit(
+    'pptx',
+    [
+      { notes: '一行目\n二行目', slide: 1 },
+      { notes: '費用の説明', slide: 2 },
+      { notes: '書き直し', slide: 1 },
+    ],
+    zip({
+      '[Content_Types].xml': '<Types></Types>',
+      'ppt/presentation.xml':
+        '<p:presentation><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst></p:presentation>',
+      'ppt/_rels/presentation.xml.rels':
+        '<Relationships><Relationship Id="rId1" Type="http://x/slide" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="http://x/slide" Target="slides/slide2.xml"/><Relationship Id="rId3" Type="http://x/slideMaster" Target="slideMasters/slideMaster1.xml"/></Relationships>',
+      'ppt/slideMasters/slideMaster1.xml': '<p:sldMaster/>',
+      'ppt/slideMasters/_rels/slideMaster1.xml.rels':
+        '<Relationships><Relationship Id="rId1" Type="http://x/theme" Target="../theme/theme1.xml"/></Relationships>',
+      'ppt/theme/theme1.xml': '<a:theme/>',
+      'ppt/slides/slide1.xml': slide(shape('title', ['日程'])),
+      'ppt/slides/slide2.xml': slide(shape('title', ['費用'])),
+    }),
+  )
+  expect(await textOf(file)).toBe(
+    '[Slide 1]\n日程\n[Notes]\n書き直し\n\n[Slide 2]\n費用\n[Notes]\n費用の説明\n\n',
+  )
+  expect(partOf(file, 'ppt/presentation.xml').match(/<p:notesMasterId /g)).toHaveLength(1)
+  expect(partOf(file, 'ppt/theme/theme2.xml')).toBe('<a:theme/>')
+})
+
 it('tracks changes by whole words, which the reader tells and which can be accepted', async () => {
   const changes = [
     { replace: '11月13日', with: '11月20日' },
@@ -268,6 +387,8 @@ it.each([
   ['docx', { add: [{ heading: '3. 連絡先' }], after: '保険証' }, 'would split a list'],
   ['docx', { replace: '保険証', add: 'x' }, 'Each change needs one of'],
   ['docx', { delete: '保険証', color: 'FF0000' }, 'delete takes nothing else, not color'],
+  ['docx', { addRows: [['合計', '=SUM(B2:B2)']], afterRow: '宿泊費' }, 'does not calculate'],
+  ['pptx', { table: [['合計', '=B2+B3']], slide: 1 }, 'does not calculate'],
   ['pptx', { deleteSlide: 9 }, 'a slide number from 1 to 2'],
 ] as const)('refuses a change to a %s that would be wrong: %o', async (kind, change, reason) => {
   await expect(Promise.resolve(edit(kind, [change]))).rejects.toThrow(reason)
