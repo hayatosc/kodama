@@ -12,6 +12,8 @@ const states = new Map([
   ['not_found', '予約が見つかりません'],
 ])
 
+const DAYS_OFF = ['skip_holidays', 'previous_workday', 'next_workday'] as const
+
 function scheduleRule(value: unknown): ScheduleRule | undefined {
   if (
     !isRecord(value) ||
@@ -20,10 +22,17 @@ function scheduleRule(value: unknown): ScheduleRule | undefined {
   )
     return undefined
   const { kind, start, every, expression, timezone } = value
+  const daysOff = DAYS_OFF.find((one) => one === (value.daysOff ?? value.days_off))
   if (kind === 'once') return { kind, start }
   if (kind === 'interval' && typeof every === 'number' && every > 0) return { kind, start, every }
   if (kind === 'cron' && typeof expression === 'string' && typeof timezone === 'string')
-    return { kind, start, expression, timezone }
+    return {
+      kind,
+      start,
+      expression,
+      timezone,
+      ...(daysOff && { daysOff }),
+    }
   return undefined
 }
 

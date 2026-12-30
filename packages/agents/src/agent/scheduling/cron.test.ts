@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { cronTime, parseCron, validateCronZone } from './cron.ts'
+import { cronTime, type DaysOff, parseCron, validateCronZone } from './cron.ts'
 
 function search(
   expression: string,
@@ -182,4 +182,20 @@ describe('bounded calendar search', () => {
       ),
     ).toBe(Date.parse('2026-03-07T07:30:00Z'))
   })
+})
+
+it('leaves out holidays, or moves runs on days off to a workday, in both directions', () => {
+  const at = (date: string) => Date.parse(`${date}T08:30:00+09:00`)
+  const next = (days: string, daysOff: DaysOff, from: string) =>
+    cronTime(`30 8 ${days}`, 'Asia/Tokyo', at(from), Infinity, true, daysOff)
+  const latest = (days: string, daysOff: DaysOff, to: string) =>
+    cronTime(`30 8 ${days}`, 'Asia/Tokyo', 0, at(to), false, daysOff)
+  expect(next('* * 1-5', 'skip_holidays', '2026-09-19')).toBe(at('2026-09-24'))
+  expect(latest('* * 1-5', 'skip_holidays', '2026-09-23')).toBe(at('2026-09-18'))
+  expect(next('L * *', 'previous_workday', '2027-01-01')).toBe(at('2027-01-29'))
+  expect(next('L * *', 'previous_workday', '2027-01-30')).toBe(at('2027-02-26'))
+  expect(latest('L * *', 'previous_workday', '2027-02-20')).toBe(at('2027-01-29'))
+  expect(next('1 * *', 'next_workday', '2027-01-01')).toBe(at('2027-01-04'))
+  expect(next('10 * *', 'next_workday', '2027-01-05')).toBe(at('2027-01-12'))
+  expect(next('15 * *', 'next_workday', '2027-01-05')).toBe(at('2027-01-15'))
 })

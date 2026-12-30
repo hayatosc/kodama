@@ -38,6 +38,12 @@ export const scheduleParameter = union([
           'Five numeric fields: minute hour day-of-month month day-of-week. Day-of-month L is the last day of the month (0 17 L * *). Day-of-week 2#1 is the first Tuesday of the month and 5L the last Friday. Day-of-month or day-of-week must be *.',
       }),
       timezone: str({ maxLength: 100 }),
+      days_off: opt(
+        union([lit('skip_holidays'), lit('previous_workday'), lit('next_workday')], {
+          description:
+            'Only when the owner says so. skip_holidays: no run on national holidays of Japan (祝日は除いて); weekends follow expression. previous_workday or next_workday: a run on a weekend or such a holiday moves to the workday before or after it, so the last workday of each month is 0 17 L * * with previous_workday, and 毎月25日、休みなら前の営業日 is 0 9 25 * * with it.',
+        }),
+      ),
       ...bounds,
     },
     { open: true },

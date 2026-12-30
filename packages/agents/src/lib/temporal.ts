@@ -25,6 +25,7 @@ declare global {
       dayOfWeek: number
       add(duration: TemporalDurationLike): PlainDate
       toPlainDateTime(time: { hour: number; minute: number }): PlainDateTime
+      toString(): string
     }
     interface PlainDateTime {
       minute: number

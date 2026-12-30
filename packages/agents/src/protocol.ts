@@ -861,7 +861,14 @@ export type SubmissionStatus = { id: number; requestId: string } & (
 export type ScheduleRule =
   | { kind: 'once'; start: number }
   | { kind: 'interval'; start: number; every: number; end?: number }
-  | { kind: 'cron'; start: number; expression: string; timezone: string; end?: number }
+  | {
+      kind: 'cron'
+      start: number
+      expression: string
+      timezone: string
+      daysOff?: 'skip_holidays' | 'previous_workday' | 'next_workday'
+      end?: number
+    }
 
 export type ScheduledTaskState = 'active' | 'paused' | 'completed' | 'cancelled' | 'failed'
 

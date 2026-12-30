@@ -7,6 +7,18 @@ describe('formatRule', () => {
   const cron = (expression: string) =>
     formatRule({ kind: 'cron', start: 0, expression, timezone: 'Asia/Tokyo' }, 'Asia/Tokyo')
 
+  test.each([
+    ['skip_holidays', '毎月末日 17:00（祝日を除く）'],
+    ['previous_workday', '毎月末日 17:00（土日祝なら前の営業日）'],
+    ['next_workday', '毎月末日 17:00（土日祝なら次の営業日）'],
+  ] as const)('tells what happens on days off: %s', (daysOff, words) => {
+    const expression = '0 17 L * *'
+    const timezone = 'Asia/Tokyo'
+    expect(formatRule({ kind: 'cron', start: 0, expression, timezone, daysOff }, timezone)).toBe(
+      words,
+    )
+  })
+
   test('describes common cron schedules in plain words', () => {
     expect(cron('0 9 * * *')).toBe('毎日 09:00')
     expect(cron('30 8 * * 1-5')).toBe('平日 08:30')

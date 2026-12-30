@@ -8,6 +8,12 @@ export function taskLabel(task: ScheduledTaskView): string {
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
 
+const DAYS_OFF = {
+  skip_holidays: '（祝日を除く）',
+  previous_workday: '（土日祝なら前の営業日）',
+  next_workday: '（土日祝なら次の営業日）',
+}
+
 const pad = (value: number) => String(value).padStart(2, '0')
 
 export function formatRule(
@@ -25,7 +31,7 @@ export function formatRule(
     if (minutes % 60 === 0) return `${minutes / 60}時間ごと`
     return `${minutes}分ごと`
   }
-  const words = cronWords(rule.expression)
+  const words = `${cronWords(rule.expression)}${rule.daysOff ? DAYS_OFF[rule.daysOff] : ''}`
   return rule.timezone === deviceZone ? words : `${words}（${rule.timezone}）`
 }
 

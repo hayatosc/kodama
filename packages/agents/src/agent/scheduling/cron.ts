@@ -1,3 +1,9 @@
+import { isJapaneseWorkday, japaneseHoliday } from '../../lib/japanese-holidays.ts'
+
+export const DAYS_OFF = ['skip_holidays', 'previous_workday', 'next_workday'] as const
+/** What happens to a run on a national holiday of Japan, or on any day off for the workdays. */
+export type DaysOff = (typeof DAYS_OFF)[number]
+
 export interface CronFields {
   minutes: number[]
   hours: number[]
@@ -49,6 +55,24 @@ function runsOn(fields: CronFields, date: Temporal.PlainDate): boolean {
         (rule.week === 'last' ? isInLastDays(date, 7) : rule.week === Math.ceil(date.day / 7)),
     )
   )
+}
+
+function runsOnWorkday(
+  fields: CronFields,
+  date: Temporal.PlainDate,
+  daysOff: DaysOff | undefined,
+): boolean {
+  if (daysOff === undefined) return runsOn(fields, date)
+  if (daysOff === 'skip_holidays')
+    return runsOn(fields, date) && japaneseHoliday(date.toString()) === undefined
+  if (!isJapaneseWorkday(date.toString())) return false
+  const days = daysOff === 'previous_workday' ? 1 : -1
+  let moved = date
+  do {
+    if (runsOn(fields, moved)) return true
+    moved = moved.add({ days })
+  } while (!isJapaneseWorkday(moved.toString()))
+  return false
 }
 
 function fieldValues(field: string, minimum: number, maximum: number): number[] {
@@ -124,6 +148,7 @@ export function cronTime(
   lower: number,
   upper: number,
   forward: boolean,
+  daysOff?: DaysOff,
 ): number | undefined {
   const horizon = 8 * 366 * 86_400_000
   if (forward) upper = Math.min(upper, lower + horizon)
@@ -144,7 +169,7 @@ export function cronTime(
     Temporal.PlainDate.compare(date, last) * direction <= 0;
     date = date.add({ days: direction })
   ) {
-    if (!runsOn(fields, date)) continue
+    if (!runsOnWorkday(fields, date, daysOff)) continue
     for (const hour of hours) {
       for (const minute of minutes) {
         const local = date.toPlainDateTime({ hour, minute })

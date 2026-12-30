@@ -198,6 +198,7 @@ const ProposedSchedule = v.variant('kind', [
     kind: v.literal('cron'),
     expression: v.string(),
     timezone: v.string(),
+    days_off: v.optional(v.picklist(['skip_holidays', 'previous_workday', 'next_workday'])),
     ...Bounds,
   }),
 ])
@@ -223,6 +224,7 @@ export function scheduleText(value: unknown): string | undefined {
           start: 0,
           expression: plan.expression,
           timezone: plan.timezone,
+          ...(plan.days_off && { daysOff: plan.days_off }),
         })
   const bounds = [
     plan.start_at && `開始 ${formatMoment(plan.start_at)}`,

@@ -1,4 +1,4 @@
-import { cronTime, parseCron, validateCronZone } from './cron.ts'
+import { cronTime, DAYS_OFF, type DaysOff, parseCron, validateCronZone } from './cron.ts'
 import * as v from 'valibot'
 
 const date = v.string()
@@ -20,6 +20,7 @@ export const ScheduleSchema = v.variant('kind', [
     kind: v.literal('cron'),
     expression: v.pipe(v.string(), v.maxLength(256)),
     timezone: v.pipe(v.string(), v.maxLength(100)),
+    days_off: v.optional(v.picklist(DAYS_OFF)),
     ...bounds,
   }),
 ])
@@ -27,7 +28,14 @@ export type Schedule = v.InferOutput<typeof ScheduleSchema>
 export type ScheduleSpec =
   | { kind: 'once'; start: number }
   | { kind: 'interval'; start: number; every: number; end?: number }
-  | { kind: 'cron'; start: number; expression: string; timezone: string; end?: number }
+  | {
+      kind: 'cron'
+      start: number
+      expression: string
+      timezone: string
+      daysOff?: DaysOff
+      end?: number
+    }
 
 const DAY_MS = 86_400_000
 const YEAR_MS = 365 * DAY_MS
@@ -91,6 +99,7 @@ export function normalizeSchedule(input: Schedule, now: number): ScheduleSpec {
         start,
         expression,
         timezone: input.timezone,
+        ...(input.days_off && { daysOff: input.days_off }),
         ...(end === undefined ? {} : { end }),
       }
     }
@@ -115,6 +124,7 @@ function cronAt(
     forward ? Math.max(spec.start, at + 1) : spec.start,
     Math.min(spec.end === undefined ? Infinity : spec.end - 1, forward ? Infinity : at - 1),
     forward,
+    spec.daysOff,
   )
 }
 

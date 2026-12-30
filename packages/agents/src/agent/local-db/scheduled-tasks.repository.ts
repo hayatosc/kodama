@@ -4,6 +4,7 @@ import { presetScheduleTitle } from '../../control-plane/presets/index.ts'
 import { parseEnum, parseJsonValue } from '../../lib/reylo.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import { DAYS_OFF } from '../scheduling/cron.ts'
 import { executionLimit, type ScheduleSpec } from '../scheduling/schedule-spec.ts'
 import type { LocalDb } from './local.ts'
 import { insertNotificationRow } from './notifications.repository.ts'
@@ -27,6 +28,7 @@ const scheduleSpecSchema = v.variant('kind', [
     start: v.number(),
     expression: v.string(),
     timezone: v.string(),
+    daysOff: v.optional(v.picklist(DAYS_OFF)),
     end: v.optional(v.number()),
   }),
 ])
