@@ -12,10 +12,15 @@
   let {
     for: target,
     text,
+    markdown,
     what,
     compact = false,
     class: className,
-  }: ({ for: string; text?: never } | { for?: never; text: string }) & {
+  }: (
+    | { for: string; text?: never; markdown?: never }
+    | { for?: never; text: string; markdown?: never }
+    | { for?: never; text?: never; markdown: string }
+  ) & {
     what: string
     compact?: boolean
     class?: string
@@ -57,6 +62,23 @@
     }
   }
 
+  async function copyFormatted(content: string): Promise<void> {
+    const copied = import('#shared/lib/streamdown/copy.js').then(({ copyOfMarkdown }) =>
+      copyOfMarkdown(content),
+    )
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': copied.then(({ html }) => new Blob([html], { type: 'text/html' })),
+          'text/plain': copied.then(({ text: plain }) => new Blob([plain], { type: 'text/plain' })),
+        }),
+      ])
+      report('copied')
+    } catch {
+      report('failed')
+    }
+  }
+
   function report(result: 'copied' | 'failed'): void {
     clearTimeout(timer)
     status = result
@@ -83,6 +105,7 @@
     commandfor={target}
     onclick={() => {
       if (text !== undefined) void copy(text)
+      if (markdown !== undefined) void copyFormatted(markdown)
     }}
     aria-label={`${what}を${label}`}
     data-state={status}

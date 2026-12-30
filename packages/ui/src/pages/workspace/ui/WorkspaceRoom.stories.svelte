@@ -1339,10 +1339,12 @@
         'reviewerの応答が届きました。期限を先に決めます。',
       ),
     )
-    const writeText = spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    const write = spyOn(navigator.clipboard, 'write').mockResolvedValue()
     await userEvent.click(canvas.getByRole('button', { name: 'reviewerの返信をコピー' }))
-    await expect(writeText).toHaveBeenCalledWith('**期限**を先に決めます。')
-    writeText.mockRestore()
+    await waitFor(() => expect(write).toHaveBeenCalledOnce())
+    const item = write.mock.calls[0]?.[0][0]
+    await expect(await (await item?.getType('text/plain'))?.text()).toBe('期限を先に決めます。')
+    write.mockRestore()
   }}
 >
   <div class="flex h-dvh">

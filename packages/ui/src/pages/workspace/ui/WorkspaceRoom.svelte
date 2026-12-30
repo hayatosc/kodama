@@ -1316,7 +1316,7 @@
                             {@render directButton(message, chatWith(info.member))}
                             <CopyButton
                               compact
-                              text={message.content}
+                              markdown={message.content}
                               what={`${message.actor.displayName}の返信`}
                             />
                           </div>

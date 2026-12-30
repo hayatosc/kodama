@@ -690,7 +690,7 @@
     {:else}
       {@render entry(item)}
       {#if item.kind === 'assistant' && endsReply(index)}
-        <CopyButton compact text={item.text} what="返信" class="-mt-2 self-start" />
+        <CopyButton compact markdown={item.text} what="返信" class="-mt-2 self-start" />
       {/if}
     {/if}
     {const answered = $derived(answeredRequest(index))}
