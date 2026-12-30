@@ -11,7 +11,7 @@ import { invokeTool, useMockModel } from '../testing/rpc.ts'
 import { updateArtifactExpiresAt } from '../testing/test-db.repository.ts'
 import { sampleDocument, sampleWorkbook } from '../testing/office.ts'
 import { samplePdf } from '../testing/pdf.ts'
-import { createArtifactTools, fileReaders, readArtifactFile } from './artifacts.ts'
+import { asNewPage, createArtifactTools, fileReaders, readArtifactFile } from './artifacts.ts'
 import { isRegisteredTool } from './index.ts'
 
 useMockModel()
@@ -108,6 +108,18 @@ it('writes a calendar file with the line breaks that calendars require', async (
   expect(new TextDecoder().decode(bytes)).toBe(
     'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n',
   )
+})
+
+it('keeps the links of a menu whole in a new page, below every rule of the page', () => {
+  const page = (content: string, mediaType = 'text/html; charset=utf-8') =>
+    new TextDecoder().decode(
+      asNewPage({ filename: 'a.html', mediaType, bytes: new TextEncoder().encode(content) }).bytes,
+    )
+  const made = page('<html><head><title>店</title></head><body></body></html>')
+  expect(made).toMatch(/<title>店<\/title><style>:where\(nav a,.*<\/style><\/head><body>/)
+  expect(page(made)).toBe(made)
+  expect(page('<p>1</p>')).toBe('<p>1</p>')
+  expect(page('<head></head>', 'text/plain')).toBe('<head></head>')
 })
 
 it('marks a CSV file as UTF-8 for Excel, and reads it back without the mark', async () => {

@@ -14,7 +14,7 @@ import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { streamChunks } from '../../lib/stream.ts'
 import { preview, TOOL_OUTPUT_BYTES } from '../../lib/tool-output.ts'
 import { MAX_ARTIFACT_BYTES, MAX_CODE_OUTPUT_FILES } from '../../contracts.ts'
-import { artifactResult, asDeliverable, type ArtifactReceipt } from '../artifacts.ts'
+import { artifactResult, asDeliverable, asNewPage, type ArtifactReceipt } from '../artifacts.ts'
 import type { ArtifactMetadata, ArtifactUpload } from '../../contracts.ts'
 import { ArtifactUploadSchema, ExtensionIdSchema, parseInput } from '../../validation.ts'
 import * as v from 'valibot'
@@ -161,7 +161,8 @@ export function createCodeExecutor(loader: CodeLoader, agentId: string, files?: 
       throw new Error(`code_execution_failed: HTTP ${response.status}`)
     }
     const packed = response.headers.get('content-type')?.startsWith('multipart/form-data')
-    if (fileMode || packed) return fileResponse(response, files, admit, signal)
+    if (fileMode || packed)
+      return fileResponse(response, files, admit, !source.files?.length, signal)
     if (response.body) {
       for await (const chunk of streamChunks(response.body, signal)) output(chunk)
     }
@@ -211,6 +212,7 @@ async function fileResponse(
   response: Response,
   store: CodeFileStore | undefined,
   admit: () => Promise<void>,
+  fromNothing: boolean,
   signal?: AbortSignal,
 ): Promise<ArtifactReceipt> {
   if (!store || !response.body) throw new Error('code_files_unavailable')
@@ -243,14 +245,13 @@ async function fileResponse(
     if (!blob || typeof blob === 'string') throw new Error('code_output_bytes')
     size += blob.size
     if (size > MAX_ARTIFACT_BYTES) throw new Error('code_output_byte_limit')
-    output.push(
-      asDeliverable(
-        parseInput(ArtifactUploadSchema, {
-          ...meta,
-          bytes: new Uint8Array(await blob.arrayBuffer()),
-        }),
-      ),
+    const file = asDeliverable(
+      parseInput(ArtifactUploadSchema, {
+        ...meta,
+        bytes: new Uint8Array(await blob.arrayBuffer()),
+      }),
     )
+    output.push(fromNothing ? asNewPage(file) : file)
   }
   for (const file of output) {
     refuseLostZeros(file)
