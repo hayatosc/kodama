@@ -77,7 +77,8 @@ function taskResult(tool: Tool, text: string, result: Fields | undefined): strin
     return (
       taskText(result.status, asText(result.title), result.summary) || '進捗の詳細を表示できません'
     )
-  if (text.trim() === 'No task checkpoints.') return '記録された作業はありません'
+  if (/^No task checkpoint(?:s| named [a-z0-9-]+)\.$/u.test(text.trim()))
+    return '記録された作業はありません'
   const tasks = Array.from(
     text.matchAll(/^- \[(in_progress|blocked|completed)\] [a-z0-9-]+ \(rev \d+\): (.+)$/gmu),
     ([, status, title]) => taskText(status, title ?? ''),

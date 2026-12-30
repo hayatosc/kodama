@@ -303,7 +303,7 @@ export function taskWriteTool(
   return defineTool({
     name: 'task_write',
     description:
-      'Create or update a durable task progress checkpoint (notes, checklist, blockers, completion) so work survives session resets. It is also where you keep a record the user adds to over days, such as household expenses, weights or a to-do list: one in_progress checkpoint per record, one dated line per entry. For the next entry pass only add, and to correct or remove one pass replace: this saves it, so say that it is recorded. Before you give totals or make a file from a record, get every entry with task_read.',
+      'Create or update a durable task progress checkpoint (notes, checklist, blockers, completion) so work survives session resets. It is also where you keep a record the user adds to over days, such as household expenses, weights or a to-do list: one in_progress checkpoint per record, one dated line per entry. For the next entry pass only add, and to correct or remove one pass replace: this saves it, so say that it is recorded. To delete a record, pass a body without any of its entries, with status completed. Before you give totals or make a file from a record, get every entry with task_read.',
     parameters: obj(
       {
         slug: str({
@@ -406,7 +406,7 @@ export function taskReadTool(deps: WorkingMemoryDeps): ToolRegistration {
       const db = memoryDb(deps.env.MEMORY_DB)
       if (slug !== undefined) {
         const row = isTaskSlug(slug) ? await readTaskProgress(db, deps.agentId(), slug) : undefined
-        if (!row) throw new Error(`No task checkpoint named ${slug}`)
+        if (!row) return { output: [{ type: 'text', text: `No task checkpoint named ${slug}.` }] }
         return {
           output: [
             {

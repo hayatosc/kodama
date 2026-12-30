@@ -546,8 +546,12 @@ describe('working memory tools', () => {
 
   it('lists active and completed checkpoints when task_read has no slug', async () => {
     const agentId = await newAgentId()
-    const empty = scriptedTurn([{ name: 'task_read', arguments: {} }])
+    const empty = scriptedTurn([
+      { name: 'task_read', arguments: { slug: 'shopping-list' } },
+      { name: 'task_read', arguments: {} },
+    ])
     await say(agentId, 'task-list-empty', 'Any tasks?')
+    expect(empty[1]).toContain('No task checkpoint named shopping-list.')
     expect(empty.at(-1)).toContain('No task checkpoints.')
 
     const checkpoint = (slug: string, status: string) => ({

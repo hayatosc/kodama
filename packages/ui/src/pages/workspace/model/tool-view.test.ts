@@ -291,6 +291,7 @@ describe('built-in results', () => {
     ['delete_artifact', { restored: true, filename: 'メモ.txt' }, '「メモ.txt」を元に戻しました'],
     ['memory_list', { memories: [{ id: 'id', kind: 'fact', content: '甘党' }] }, '事実 · 甘党'],
     ['memory_search', '- [instruction] 敬語で話す', '指示 · 敬語で話す'],
+    ['task_read', 'No task checkpoint named shopping-list.', '記録された作業はありません'],
     ['memory_search', 'No matching memory.', '一致する記憶はありません'],
     ['memory_job_status', { status: 'settled', outcome: 'persisted' }, '記憶を保存しました'],
     ['approval_status', { toolName: 'web_search', state: 'denied' }, 'ウェブ検索 · 拒否'],
