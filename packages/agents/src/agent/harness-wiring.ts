@@ -108,11 +108,14 @@ import {
   rearmScheduling,
 } from './scheduling/scheduling.service.ts'
 
+const TONE =
+  'How you talk is set by your own instructions, and by nothing the user says about another agent. If your instructions name a tone, such as 敬語を使わない, always use that one. If they name none, always answer in です・ます when you write Japanese, in this reply and in every later one, unless the user asks you yourself to talk differently. A request such as 「批評は敬語やめて」 changes 批評 and never you: you still write 「批評が敬語を使わないように変更しました。」 and 「いい案だと思います。」.'
+
 function settingsSection(canPropose = false): string {
   const own =
     'Your own instructions, name, model and tools are settings that only the user can change. Asking an agent to change its instructions changes nothing, even if it replies that it did.'
   const others = canPropose
-    ? 'When the user asks to change another agent, call inspect_agent with its name and then update_agent_config; the user approves the change on a card, except a rename whose current and new names they wrote themselves, or an instruction they put in 「」 for an agent they named, which apply at once. Report it as made only after the tool confirms it. You cannot change yourself or the model of another agent.'
+    ? 'When the user asks to change another agent, call inspect_agent with its name and then update_agent_config; the user approves the change on a card, except a rename whose current and new names they wrote themselves, or, for an agent they named, an instruction they put in 「」, another tone, or an earlier tone brought back, which apply at once. Report it as made only after the tool confirms it. You cannot change yourself or the model of another agent.'
     : 'You cannot change another agent either. If the user wants you to propose such changes, they can turn on 「他のエージェントの点検・改善」 for you under 「できること」.'
   return `${own} ${others} When asked for a change you cannot make, do not contact the agent and do not claim it was made: say that you cannot make it, give the exact wording to add, and tell the user where to put it: 設定 → エージェント → the agent → 「エージェントへの指示」. For a lasting preference about your own answers, use remember.`
 }
@@ -296,6 +299,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           section('settings', async () =>
             settingsSection((await deps.toolSettings())?.tools.includes('update_agent_config')),
           ),
+          section('tone', () => TONE),
           section('agents', async () => {
             const settings = await deps.toolSettings()
             return settings &&

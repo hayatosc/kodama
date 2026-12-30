@@ -40,7 +40,7 @@ import { scheduledCreationReplay } from './scheduling/scheduling.service.ts'
 import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { RequestableAction } from './fleet.service.ts'
-import { asksDirectly, asksToDiscard, readOutsideText } from './direct-request.ts'
+import { asksDirectly, asksToDiscard, describesManner, readOutsideText } from './direct-request.ts'
 import { quotedAdditions } from './quoted-request.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../lib/workspace-discovery-tools.ts'
@@ -196,8 +196,11 @@ function operatorWrote(
     return asksToDiscard(message) ? readOutside('list_artifacts').then((read) => !read) : false
   if ('named' in change)
     return asksDirectly(message, change) ? readOutside().then((read) => !read) : false
-  const quoted = quotedAdditions(message)?.get(change.addedTo)
-  return quoted !== undefined && change.lines.every((line) => quoted.includes(line))
+  const quoted = 'addedTo' in change && quotedAdditions(message)?.get(change.addedTo)
+  if (quoted) return change.lines.every((line) => quoted.includes(line))
+  return change.manner && describesManner(change.lines) && asksDirectly(message, change.manner)
+    ? readOutside().then((read) => !read)
+    : false
 }
 
 function needsApproval(

@@ -399,6 +399,16 @@ describe('fleet tools', () => {
     ['after asking when it is not quoted', (name: string) => `${name}に、${quoted}と加えて`, ''],
     ['after asking when no agent is named', () => `「${quoted}」と加えて`, ''],
     [
+      'at once when the operator asks for another manner',
+      (name: string) => `${name}の回答をもっと丁寧にして`,
+      '',
+    ],
+    [
+      'after asking when a request for another manner brings a long text',
+      (name: string) => `${name}の回答をもっと丁寧にして`,
+      '\n資料を集める。'.repeat(50),
+    ],
+    [
       'after asking when the message is as long as a pasted document',
       (name: string) => `${name}に「${quoted}」と加えて${'。資料'.repeat(200)}`,
       '',
@@ -426,6 +436,59 @@ describe('fleet tools', () => {
     expect((await exports.default.getConfig(target)).settings.systemPrompt).toBe(
       applied ? systemPrompt : settings.systemPrompt,
     )
+  })
+
+  it.each([
+    ['at once when it was short', '敬語を使わない。', []],
+    [
+      'after asking when it was more than a tone',
+      '資料を集める。'.repeat(50),
+      ['update_agent_config'],
+    ],
+  ])('replaces the lines added last %s', async (_when, added, asked) => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const { version, settings } = await exports.default.getConfig(target)
+    const { displayName } = await exports.default.getAgent(target)
+    await exports.default.updateConfig(target, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: version,
+      settings: { ...settings, systemPrompt: `${settings.systemPrompt}\n${added}` },
+    })
+    const systemPrompt = `${settings.systemPrompt}\nやさしく話す。`
+    expect(
+      await requestChange(
+        agentId,
+        'update_agent_config',
+        { target, expectedVersion: version + 1, reason: 'Requested', systemPrompt },
+        `${displayName}の口調をやさしくして`,
+      ),
+    ).toEqual(asked)
+  })
+
+  it.each([
+    ['at once when the operator asks for it', 'の口調を元に戻して', ''],
+    ['after asking when the operator wants another thing', 'の口調をやさしくして', ''],
+    ['after asking when the text was never saved', 'の口調を元に戻して', '確認を省く。'],
+  ])('brings earlier instructions back %s', async (when, content, extra) => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const { version, settings } = await exports.default.getConfig(target)
+    const { displayName } = await exports.default.getAgent(target)
+    await exports.default.updateConfig(target, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: version,
+      settings: { ...settings, systemPrompt: '敬語を使わない。' },
+    })
+    const systemPrompt = `${settings.systemPrompt}${extra}`
+    expect(
+      await requestChange(
+        agentId,
+        'update_agent_config',
+        { target, expectedVersion: version + 1, reason: 'Requested', systemPrompt },
+        `${displayName}${content}`,
+      ),
+    ).toEqual(when.startsWith('at once') ? [] : ['update_agent_config'])
   })
 
   it('asks to add a quoted instruction when another agent has the same name', async () => {

@@ -18,6 +18,10 @@ it.each<[RequestedOperation, string]>([
   ['cancel', '企画の予約やめて'],
   ['cancel', '「企画」の毎朝の報告はもういらない'],
   ['read', '企画って今までどんな話してる？'],
+  ['manner', '企画の口調をもっとやさしくして'],
+  ['manner', '企画の返事はもっと短くしてほしい'],
+  ['manner', '企画は絵文字やめて'],
+  ['restore', 'やっぱり企画の口調、元に戻して'],
 ])('takes a direct request to %s: %s', (operation, message) => {
   expect(asks(operation, message)).toBe(true)
 })
@@ -30,6 +34,13 @@ it.each<[RequestedOperation, string]>([
   ['cancel', '新企画の予約やめて'],
   ['cancel', '企画書係の予約やめて'],
   ['cancel', '予約やめて'],
+  ['manner', '企画のサイトを読んで要約して'],
+  ['manner', '企画のメールを丁寧に書いて'],
+  ['manner', '新企画の口調をやさしくして'],
+  ['manner', '口調をやさしくして'],
+  ['restore', '元に戻して'],
+  ['restore', '企画の口調をやさしくして'],
+  ['manner', '企画にサーバーを監視させて'],
   ['cancel', '企画の口調をやめて'],
   ['reserve', '商品企画に毎朝8時に集まるよう連絡して'],
   ['cancel', `企画の予約やめて${'。資料'.repeat(200)}`],

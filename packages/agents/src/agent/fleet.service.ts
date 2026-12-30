@@ -1,12 +1,16 @@
 import * as v from 'valibot'
 import { withoutFullStop } from './quoted-request.ts'
-import type { NamedRequest, RequestedOperation } from './direct-request.ts'
+import { describesManner, type NamedRequest, type RequestedOperation } from './direct-request.ts'
 import { listAgentNames } from '../control-plane/registry.repository.ts'
 import { auditByOpId } from '../control-plane/audit.service.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { agentsNamed, resolveAgentRef } from '../control-plane/registry.service.ts'
-import { getConfig, updateConfig } from '../control-plane/workflows/agents.service.ts'
+import {
+  configHistory,
+  getConfig,
+  updateConfig,
+} from '../control-plane/workflows/agents.service.ts'
 import { deleteAgent } from '../control-plane/workflows/lifecycle.service.ts'
 import type { ManagementCall, ManagementEnv } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
@@ -263,35 +267,49 @@ export type RequestableAction =
   | NamedRequest
   | { discards: 'file' }
   | { stated: readonly string[] }
-  | { addedTo: string; lines: readonly string[] }
+  | { addedTo: string; lines: readonly string[]; manner: NamedRequest | undefined }
+  | { manner: NamedRequest; lines: readonly string[] }
 
 const COMPARED_NAMES = 1_000
+
+const RESTORABLE_VERSIONS = 10
+
+function onlyChanges(input: UpdateAgentConfigInput, field: 'displayName' | 'systemPrompt') {
+  const { target: _target, expectedVersion: _version, reason: _reason, ...changes } = input
+  return Object.entries(changes).every(([key, value]) => key === field || value === undefined)
+}
 
 function undoableUpdate(
   input: UpdateAgentConfigInput,
   name: string,
   prompt: string,
+  manner: NamedRequest | undefined,
 ): RequestableAction | undefined {
   const { displayName, systemPrompt } = input
-  const others = [input.description, input.labels, input.tools, input.toolPolicy, input.choices]
-  if (others.some((value) => value !== undefined)) return undefined
   if (displayName !== undefined)
-    return systemPrompt === undefined ? { stated: [name, displayName] } : undefined
-  const kept = prompt.trimEnd()
-  if (!systemPrompt?.startsWith(kept)) return undefined
-  const added = systemPrompt.slice(kept.length)
+    return onlyChanges(input, 'displayName') ? { stated: [name, displayName] } : undefined
+  if (!onlyChanges(input, 'systemPrompt')) return undefined
+  const lines = addedLines(prompt, systemPrompt)
+  return lines && { addedTo: name, lines, manner }
+}
+
+/** The lines that follow the whole of the earlier instructions, if nothing else differs. */
+function addedLines(before: string, after = ''): string[] | undefined {
+  const kept = before.trimEnd()
+  if (!after.startsWith(kept)) return undefined
+  const added = after.slice(kept.length)
   if (kept && !added.startsWith('\n')) return undefined
   const lines = added
     .split('\n')
     .flatMap((line) => withoutFullStop(line.replace(/^\s*[-・]\s*/u, '')) || [])
-  return lines.length > 0 ? { addedTo: name, lines } : undefined
+  return lines.length > 0 ? lines : undefined
 }
 
 export async function requestableByName(
   env: Pick<FleetEnv, 'MANAGEMENT_DB'>,
   { agentId, displayName }: { agentId: string; displayName: string },
   operation: RequestedOperation,
-): Promise<RequestableAction | undefined> {
+): Promise<NamedRequest | undefined> {
   const db = managementDb(env.MANAGEMENT_DB)
   if ((await agentsNamed(db, displayName)).length !== 1) return undefined
   const otherNames = await listAgentNames(db, agentId, COMPARED_NAMES)
@@ -313,6 +331,34 @@ async function requestableSchedule(
   }
   if (openTasks !== 1) return undefined
   return requestableByName(env, row, operation === 'edit' ? 'change' : 'cancel')
+}
+
+async function requestableUpdate(
+  env: FleetEnv,
+  input: UpdateAgentConfigInput,
+  row: { agentId: string; displayName: string },
+  current: { version: number; settings: AgentSettings },
+): Promise<RequestableAction | undefined> {
+  const db = managementDb(env.MANAGEMENT_DB)
+  if ((await agentsNamed(db, row.displayName)).length !== 1) return undefined
+  const { systemPrompt } = input
+  if (onlyChanges(input, 'systemPrompt') && systemPrompt !== undefined) {
+    const earlier = await configHistory(managementCall(env), row.agentId, {
+      before: current.version,
+      limit: RESTORABLE_VERSIONS,
+    })
+    if (earlier.some(({ settings }) => settings.systemPrompt.trim() === systemPrompt.trim()))
+      return requestableByName(env, row, 'restore')
+    const manner = await requestableByName(env, row, 'manner')
+    const now = current.settings.systemPrompt
+    for (const { settings } of addedLines(now, systemPrompt) || !manner ? [] : earlier) {
+      const replaced = addedLines(settings.systemPrompt, now)
+      const lines = addedLines(settings.systemPrompt, systemPrompt)
+      if (manner && lines && replaced && describesManner(replaced)) return { manner, lines }
+    }
+    return undoableUpdate(input, row.displayName, now, manner)
+  }
+  return undoableUpdate(input, row.displayName, current.settings.systemPrompt, undefined)
 }
 
 async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown, taskId: string) {
@@ -369,14 +415,14 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     row,
     next,
     rename,
-    receipt: { changes: `${changedFields.join('・')}${promptChange?.added ?? ''}`, undo },
+    receipt: {
+      changes: `${changedFields.join('・')}${promptChange?.added ?? ''}`,
+      undo,
+    },
     expectedVersion: current.version,
     reason: input.reason,
     choices: input.choices,
-    requestable:
-      (await agentsNamed(managementDb(env.MANAGEMENT_DB), row.displayName)).length === 1
-        ? undoableUpdate(input, row.displayName, current.settings.systemPrompt)
-        : undefined,
+    requestable: await requestableUpdate(env, input, row, current),
     binding,
     detail: singleLine(
       `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,

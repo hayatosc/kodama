@@ -1,6 +1,6 @@
 import { REQUEST_CHARACTERS } from './quoted-request.ts'
 
-export type RequestedOperation = 'reserve' | 'change' | 'cancel' | 'read'
+export type RequestedOperation = 'reserve' | 'change' | 'cancel' | 'read' | 'manner' | 'restore'
 
 export interface NamedRequest {
   operation: RequestedOperation
@@ -23,8 +23,20 @@ const ASKED_FOR: Record<RequestedOperation, readonly RegExp[]> = {
     RESERVATION,
     /やめ|止め|とめ|取り?消|キャンセル|消し|削除|解除|いらない|不要|cancel|remove|stop/iu,
   ],
+  manner: [
+    /(?:口調|話し方|しゃべり方|文体|言い方|言葉[づ遣]かい|言葉遣い|トーン|返事|返信|回答|答え方?|説明)(?:を|は|も|が|、|って)|敬語|タメ口|ため口|絵文字|\b(?:tone|style|emojis?)\b/iu,
+    /して(?:$|[。、！!\s]|ほしい|おいて|くれ|ください|もら)|変え|直し|やめ|使わ|使って|減らし|増やし|make|change|stop|use/iu,
+  ],
+  restore: [/戻し|戻す|取り?消|undo|revert|restore/iu],
   read: [/話|会話|やり取り|やりとり|履歴|相談|conversation|chat|talk/iu],
 }
+const MANNER_CHARACTERS = 300
+
+/** Whether the lines are short enough to be how an agent talks, and not a new task for it. */
+export function describesManner(lines: readonly string[]): boolean {
+  return lines.reduce((total, line) => total + line.length, 0) <= MANNER_CHARACTERS
+}
+
 const PART_OF_A_WORD = /[\p{Script=Han}\p{Script=Katakana}ー\p{Script=Latin}\p{N}_-]$/u
 const REFERENCE = /^(?:さん|くん|ちゃん)?(?:$|[のにへはもをがとって、,。:：」』”"\s]|から|’s|'s)/u
 
