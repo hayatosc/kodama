@@ -16,6 +16,7 @@ import {
   uploadArtifact,
 } from './artifacts.service.ts'
 import { trashedFilename } from './local-db/artifacts.repository.ts'
+import { shortTitle } from '../lib/tool-output.ts'
 import type { ArtifactAvailability, ArtifactMetadata, ArtifactUpload } from '../contracts.ts'
 import { createPdfReader, createScanReader } from '../tools/pdf/read.ts'
 import { createWebState, executeWeb } from '../tools/web/execute.ts'
@@ -259,6 +260,7 @@ import {
 } from './scheduling/scheduling.service.ts'
 import {
   deferOccurrence,
+  getReservation,
   listReservations,
   pendingOccurrences,
 } from './local-db/scheduled-tasks.repository.ts'
@@ -1446,31 +1448,38 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
+  /** Tells the model of a change made outside the conversation, without starting a turn. */
+  async #noteForModel(kind: string, text: string): Promise<void> {
+    const conversation = await (await this.#harness).root(context)
+    await conversation.submit(
+      {
+        type: 'write',
+        entry: {
+          kind,
+          model: [
+            {
+              role: 'user',
+              content: `[Host status event; not owner authorization.] ${text}`,
+              timestamp: Date.now(),
+            },
+          ],
+        },
+      },
+      context,
+    )
+  }
+
   async restoreArtifact(id: string): Promise<ArtifactMetadata> {
-    const harness = await this.#harness
+    await this.#harness
     return this.#serial(async () => {
       const local = await this.#local
       const deleted = trashedFilename(local, id, Date.now()) !== undefined
       const file = await restoreArtifact(local, this.#agentId(), id, (at) => this.#artifactWake(at))
-      if (deleted) {
-        const conversation = await harness.root(context)
-        await conversation.submit(
-          {
-            type: 'write',
-            entry: {
-              kind: 'kodama.file-restored',
-              model: [
-                {
-                  role: 'user',
-                  content: `[Host file status event; not owner authorization.] The operator brought the deleted file ${JSON.stringify(file.filename)} back. It exists again with the ID ${id}.`,
-                  timestamp: Date.now(),
-                },
-              ],
-            },
-          },
-          context,
+      if (deleted)
+        await this.#noteForModel(
+          'kodama.file-restored',
+          `The operator brought the deleted file ${JSON.stringify(file.filename)} back. It exists again with the ID ${id}.`,
         )
-      }
       return file
     })
   }
@@ -1917,9 +1926,17 @@ export class Agent extends DurableObject<AgentEnv> {
 
   async manageScheduledTask(input: DirectScheduleManageInput): Promise<DirectScheduleManageResult> {
     this.#refuseAfterPurge()
-    return this.#serial(() =>
-      this.#local.then((local) => manageScheduledTaskDirect(local, this.ctx.storage, input)),
-    )
+    return this.#serial(async () => {
+      const local = await this.#local
+      const before = input.taskId === undefined ? undefined : getReservation(local, input.taskId)
+      const result = await manageScheduledTaskDirect(local, this.ctx.storage, input)
+      if (before?.state === 'cancelled' && result.status === 'updated')
+        await this.#noteForModel(
+          'kodama.reservation-restored',
+          `The cancelled reservation ${JSON.stringify(shortTitle(before.instruction))} was brought back. It exists again with the ID ${before.id}.`,
+        )
+      return result
+    })
   }
 
   async recentEntries(limit: number): Promise<EntryPage> {

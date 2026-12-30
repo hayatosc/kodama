@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, fn, screen, userEvent, waitFor } from 'storybook/test'
+  import { expect, fn, userEvent } from 'storybook/test'
   import { tasks, now } from '#testing/workspace.js'
   import UpcomingTasks from './UpcomingTasks.svelte'
   const manage = fn(async () => {})
@@ -46,12 +46,7 @@
     await expect(canvas.queryByRole('button', { name: /追加調査.*停止/ })).toBeNull()
     const cancel = canvas.getByRole('button', { name: '朝のまとめを作って送るを取り消す' })
     await userEvent.click(cancel)
-    await userEvent.click(await screen.findByRole('button', { name: 'キャンセル' }))
-    await expect(manage).toHaveBeenCalledTimes(2)
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-    await userEvent.click(cancel)
-    await userEvent.click(await screen.findByRole('button', { name: '予約を取り消す' }))
-    await waitFor(() => expect(manage).toHaveBeenLastCalledWith('task-morning', 'cancel'))
+    await expect(manage).toHaveBeenLastCalledWith('task-morning', 'cancel')
   }}
 />
 <Story name="Empty" args={{ tasks: [] }} />

@@ -142,6 +142,13 @@ export function getReservation(db: LocalDb, id: string): ScheduledTask | undefin
 
 const MAX_OPEN_RESERVATIONS = 100
 
+function assertRoomForReservation(db: LocalDb): void {
+  if (queries.getOpenScheduledTasksCount.runSync(db.sql).value >= MAX_OPEN_RESERVATIONS)
+    throw new Error(
+      `schedule_quota: maximum ${MAX_OPEN_RESERVATIONS} active or unsettled reservations`,
+    )
+}
+
 export function insertReservation(
   db: LocalDb,
   input: {
@@ -159,11 +166,7 @@ export function insertReservation(
   consumeApproval?: () => void,
 ): ScheduledTask {
   return db.transactionSync(() => {
-    const open = queries.getOpenScheduledTasksCount.runSync(db.sql).value
-    if (open >= MAX_OPEN_RESERVATIONS)
-      throw new Error(
-        `schedule_quota: maximum ${MAX_OPEN_RESERVATIONS} active or unsettled reservations`,
-      )
+    assertRoomForReservation(db)
     if (input.category === 'followup') {
       const followups = queries.getActiveFollowupTasksCount.runSync(db.sql).value
       if (followups >= MAX_ACTIVE_FOLLOWUPS) {
@@ -209,12 +212,7 @@ export function upsertSeededReservation(
       sourceTask: input.sourceTask,
     })
     if (existing === null) {
-      const open = queries.getOpenScheduledTasksCount.runSync(db.sql).value
-      if (open >= MAX_OPEN_RESERVATIONS) {
-        throw new Error(
-          `schedule_quota: maximum ${MAX_OPEN_RESERVATIONS} active or unsettled reservations`,
-        )
-      }
+      assertRoomForReservation(db)
       const { rule, nextDue } = input.resolveSchedule()
       const ruleJson = JSON.stringify(rule)
       const inserted = parseScheduledTask(
@@ -277,12 +275,7 @@ export function upsertSeededReservation(
       }
     }
     if (!isOpen) {
-      const open = queries.getOpenScheduledTasksCount.runSync(db.sql).value
-      if (open >= MAX_OPEN_RESERVATIONS) {
-        throw new Error(
-          `schedule_quota: maximum ${MAX_OPEN_RESERVATIONS} active or unsettled reservations`,
-        )
-      }
+      assertRoomForReservation(db)
     }
     const { rule, nextDue } = input.resolveSchedule()
     const targetState: ScheduledTask['state'] =
@@ -306,14 +299,24 @@ export function upsertSeededReservation(
   })
 }
 
+/** What a cancelled reservation was, so that it can be shown and brought back as it was. */
+interface CancelledReservation {
+  title: string
+  rule: ScheduleSpec
+  state: 'active' | 'paused'
+}
+
 export function cancellationReplay(db: LocalDb, sourceTask: string, id: string) {
-  const row = db.kv.get<{ id: string; inFlight?: string }>(`kodama:cancelled-by:${sourceTask}`)
+  const row = db.kv.get<{ id: string; inFlight?: string; cancelled?: CancelledReservation }>(
+    `kodama:cancelled-by:${sourceTask}`,
+  )
   if (!row) return undefined
   if (row.id !== id) throw new TypeError('schedule_replay_mismatch')
   return {
     status: 'cancelled',
     inFlight: row.inFlight ?? undefined,
     tooLateForCurrent: row.inFlight !== undefined,
+    ...(row.cancelled && { cancelled: row.cancelled }),
   }
 }
 
@@ -327,18 +330,15 @@ export function cancelReservation(
     const raw = queries.getScheduledTaskById.runSync(db.sql, { id })
     if (raw === null) return { status: 'not_found' }
     const row = parseScheduledTask(raw)
-    const stoppable = row.state === 'active' || row.state === 'paused'
     const pending = queries.getUnfinishedOccurrenceIdByTask.runSync(db.sql, { taskId: id })
-    if (stoppable) {
-      consumeApproval?.()
-      queries.updateCancelScheduledTask.runSync(db.sql, { id })
-      if (sourceTask) db.kv.put(`kodama:cancelled-by:${sourceTask}`, { id, inFlight: pending?.id })
-    }
-    return {
-      status: stoppable ? 'cancelled' : row.state,
-      inFlight: pending?.id,
-      tooLateForCurrent: pending !== null,
-    }
+    const running = { inFlight: pending?.id, tooLateForCurrent: pending !== null }
+    if (row.state !== 'active' && row.state !== 'paused') return { status: row.state, ...running }
+    const cancelled = { title: noticeSubject(row), rule: row.rule, state: row.state }
+    consumeApproval?.()
+    queries.updateCancelScheduledTask.runSync(db.sql, { id })
+    if (sourceTask)
+      db.kv.put(`kodama:cancelled-by:${sourceTask}`, { id, inFlight: pending?.id, cancelled })
+    return { status: 'cancelled', ...running, cancelled }
   })
 }
 
@@ -359,16 +359,19 @@ export function updateReservation(
     const raw = queries.getScheduledTaskById.runSync(db.sql, { id })
     if (raw === null) return { status: 'not_found' as const }
     const row = parseScheduledTask(raw)
-    if (row.state !== 'active' && row.state !== 'paused') {
+    const restores =
+      row.state === 'cancelled' && (patch.action === 'resume' || patch.action === 'pause')
+    if (row.state !== 'active' && row.state !== 'paused' && !restores) {
       return { status: row.state, updated: false }
     }
     const rule = patch.rule ?? row.rule
     if (raw.executions >= executionLimit(rule)) throw new Error('schedule_execution_limit')
+    if (restores) assertRoomForReservation(db)
     let nextState: ScheduledTask['state'] = row.state
     if (patch.action === 'pause') nextState = 'paused'
     if (patch.action === 'resume') nextState = 'active'
     const category = rule.kind === 'once' ? row.category : 'schedule'
-    if (category === 'followup' && row.state === 'paused' && nextState === 'active') {
+    if (category === 'followup' && row.state !== 'active' && nextState === 'active') {
       const followups = queries.getActiveFollowupTasksCount.runSync(db.sql).value
       if (followups >= MAX_ACTIVE_FOLLOWUPS) {
         throw new Error(

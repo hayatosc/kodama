@@ -260,6 +260,32 @@
 
   const noteFile = '0197a2a0-0000-7000-8000-0000000000f2'
   const undo = fn(async () => {})
+  const reserve = fn(async () => {})
+  const unreserved = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      userEntry(1, '朝のニュースまとめ、もういらない'),
+      assistantEntry(2, [
+        block.toolCall('stop', 'cancel_scheduled_task', { task_id: 'task-morning' }),
+      ]),
+      toolResultEntry(
+        3,
+        'stop',
+        'cancel_scheduled_task',
+        JSON.stringify({
+          status: 'cancelled',
+          tooLateForCurrent: false,
+          cancelled: {
+            title: '朝のニュースをまとめて送る',
+            rule: { kind: 'cron', start: 1, expression: '0 8 * * *', timezone: 'Asia/Tokyo' },
+            state: 'active',
+          },
+        }),
+      ),
+      assistantEntry(4, [block.text('毎朝8時のニュースまとめを取り消しました。')]),
+    ]),
+    0,
+  )
   const restore = fn(async () => {})
   const discarded = applyEvent(
     emptyLive(),
@@ -541,7 +567,9 @@
   play={async ({ canvas }) => {
     restore.mockClear()
     await expect(canvas.queryByRole('link', { name: /買い物リスト/ })).toBeNull()
-    await userEvent.click(canvas.getByRole('button', { name: /買い物リスト.txt\s*を元に戻す/ }))
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'ファイル「買い物リスト.txt」を元に戻す' }),
+    )
     await expect(restore).toHaveBeenCalledExactlyOnceWith({
       artifactId: noteFile,
       filename: '買い物リスト.txt',
@@ -560,6 +588,22 @@
   play={async ({ canvas }) => {
     await expect(canvas.getByRole('link', { name: /買い物リスト/ })).toBeVisible()
     await expect(canvas.queryByRole('button', { name: /元に戻す/ })).toBeNull()
+  }}
+/>
+
+<Story
+  name="Cancelled reservation can be put back"
+  args={{ live: unreserved, agentId: ids.kodama, reservations: [], onreserve: reserve }}
+  play={async ({ canvas }) => {
+    reserve.mockClear()
+    await userEvent.click(
+      canvas.getByRole('button', { name: '予約「朝のニュースをまとめて送る」を元に戻す' }),
+    )
+    await expect(reserve).toHaveBeenCalledExactlyOnceWith({
+      taskId: 'task-morning',
+      title: '朝のニュースをまとめて送る',
+      undo: 'resume',
+    })
   }}
 />
 

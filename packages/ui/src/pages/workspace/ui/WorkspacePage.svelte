@@ -21,10 +21,17 @@
   import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
   import { held } from '#shared/lib/held.svelte.js'
   import { createMinuteClock } from '#shared/lib/minute-clock.svelte.js'
+  import { taskLabel } from '#shared/lib/schedule.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
   import { Sidebar, type SidebarView } from '#widgets/agent-sidebar/index.js'
+  import {
+    undoOfCancel,
+    type AgentTool,
+    type MemoryRevision,
+    type ReservationMove,
+  } from '#widgets/profile-panel/index.js'
   import { createWorkspaceReads, type InitialReads } from '../api/initial-reads.js'
   import {
     agentDetails,
@@ -101,7 +108,7 @@
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
   import WorkspaceStatusCallouts from './WorkspaceStatusCallouts.svelte'
-  import type { AgentTool, MemoryRevision, ReservationMove } from '#widgets/profile-panel/index.js'
+  import type { CancelledReservation } from '../model/cancelled-reservation.js'
   import type {
     AgentCatalog,
     AgentSummary,
@@ -1028,15 +1035,42 @@
     },
   }
 
+  async function putReservationBack(
+    agentId: string,
+    { taskId, undo }: Pick<CancelledReservation, 'taskId' | 'undo'>,
+  ): Promise<void> {
+    try {
+      const { status } = await manageReservation({ agentId, taskId, operation: undo })
+      if (status === 'updated') toast('予約を元に戻しました', { variant: 'success' })
+      else toast('この予約はもう元に戻せません')
+    } catch (failure) {
+      toast(isRefused(failure) ? '予約を元に戻せませんでした' : '予約を元に戻せたか分かりません', {
+        description: formatFailureReason(failure),
+        variant: 'destructive',
+      })
+    }
+  }
+
   async function moveReservation(
     agentId: string,
     taskId: string,
     operation: ReservationMove,
   ): Promise<void> {
     const words = RESERVATION_WORDS[operation]
+    const task = operationsNow?.tasks.find((row) => row.taskId === taskId)
     try {
       const { status } = await manageReservation({ agentId, taskId, operation })
-      if (status === 'updated' || status === 'cancelled') toast(words.done, { variant: 'success' })
+      const undo = status === 'cancelled' && task && undoOfCancel(task, Date.now())
+      if (undo)
+        toast(words.done, {
+          description: taskLabel(task),
+          action: {
+            label: '元に戻す',
+            onclick: () => void putReservationBack(agentId, { taskId, undo }),
+          },
+        })
+      else if (status === 'updated' || status === 'cancelled')
+        toast(words.done, { variant: 'success' })
       else toast('この予約はすでに終わっています')
     } catch (failure) {
       toast(isRefused(failure) ? words.refused : words.unknown, {
@@ -1337,6 +1371,12 @@
         onundo={(change) => reportUndo(change, agentChanged)}
         files={fileStates?.current}
         onrestore={putFileBack}
+        reservations={operationsNow?.tasks}
+        onreserve={
+          currentAgentId
+            ? (reservation) => putReservationBack(currentAgentId, reservation)
+            : undefined
+        }
         starters={!readable ? [] : readable === mainAgentId ? STARTERS : STARTERS.slice(0, 1)}
         onstart={startWith}
         onretry={

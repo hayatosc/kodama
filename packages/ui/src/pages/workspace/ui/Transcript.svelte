@@ -55,6 +55,10 @@
   import { undoableChange } from '../model/agent-change.js'
   import { resolveTarget } from '../model/agent-reference.js'
   import { createdFiles, type ToolFile } from '../model/builtin-result.js'
+  import {
+    cancelledReservations,
+    type CancelledReservation,
+  } from '../model/cancelled-reservation.js'
   import { deletedFiles, type DeletedFile } from '../model/deleted-files.js'
   import { foldToolRuns, toolRunView } from '../model/tool-runs.js'
   import { toolView } from '../model/tool-view.js'
@@ -86,6 +90,7 @@
     ArtifactAvailability,
     DeferredCallView,
     ResolveDeferredCallRequest,
+    ScheduledTaskView,
   } from '@kodama/agents/protocol'
   import type { Snippet } from 'svelte'
 
@@ -111,6 +116,8 @@
     onundo,
     files = {},
     onrestore,
+    reservations,
+    onreserve,
     starters = [],
     onstart,
   }: {
@@ -139,6 +146,8 @@
     onundo?: (change: AgentChange) => Promise<void>
     files?: Readonly<Record<string, ArtifactAvailability>>
     onrestore?: (file: Required<DeletedFile>) => Promise<void>
+    reservations?: readonly ScheduledTaskView[] | undefined
+    onreserve?: ((reservation: CancelledReservation) => Promise<void>) | undefined
     starters?: readonly string[]
     onstart?: (text: string) => void
   } = $props()
@@ -192,6 +201,9 @@
 
   const replaced = $derived(replacedFiles(live))
   const deletions = $derived(deletedFiles(live))
+  const cancellations = $derived(
+    onreserve && reservations ? cancelledReservations(live, reservations, Date.now()) : undefined,
+  )
   const deleted = $derived(
     new Set(
       [...deletions.values()]
@@ -509,6 +521,20 @@
   {/each}
 {/snippet}
 
+{#snippet putBack(kind: string, name: string, action: () => Promise<void> | undefined)}
+  <Button
+    size="sm"
+    variant="secondary"
+    class="self-start"
+    aria-label={kind === '変更' ? `${name}の変更を元に戻す` : `${kind}「${name}」を元に戻す`}
+    disabled={undoing}
+    onclick={() => void undo(action)}
+  >
+    <Undo2 aria-hidden="true" />
+    {kind}を元に戻す
+  </Button>
+{/snippet}
+
 {#snippet request(call: DeferredCallView)}
   <div data-entry-key={approvalEntryKey(call)} class="flex min-w-0 flex-col gap-3 rounded-xl">
     {#if call.prompt}
@@ -651,32 +677,16 @@
       {/if}
       {const change = $derived(changeOf(item))}
       {#if change}
-        <Button
-          size="sm"
-          variant="secondary"
-          class="self-start"
-          aria-label={`${row.view.summary}の変更を元に戻す`}
-          disabled={undoing}
-          onclick={() => void undo(() => onundo?.(change))}
-        >
-          <Undo2 aria-hidden="true" />
-          変更を元に戻す
-        </Button>
+        {@render putBack('変更', row.view.summary, () => onundo?.(change))}
       {/if}
       {const discarded = $derived(onrestore ? deletions.get(item.key) : undefined)}
       {const filename = $derived(discarded?.filename)}
       {#if discarded && filename && files[discarded.artifactId] === 'deleted'}
-        <Button
-          size="sm"
-          variant="secondary"
-          class="max-w-full gap-0 self-start"
-          disabled={undoing}
-          onclick={() => void undo(() => onrestore?.({ ...discarded, filename }))}
-        >
-          <Undo2 class="me-1.5" aria-hidden="true" />
-          <span class="truncate">{filename}</span>
-          <span class="shrink-0">を元に戻す</span>
-        </Button>
+        {@render putBack('ファイル', filename, () => onrestore?.({ ...discarded, filename }))}
+      {/if}
+      {const cancelled = $derived(cancellations?.get(item.key))}
+      {#if cancelled}
+        {@render putBack('予約', cancelled.title, () => onreserve?.(cancelled))}
       {/if}
     {/if}
   {/if}

@@ -309,6 +309,8 @@ describe('fleet tools', () => {
     if (!task) return
     expect(await request({ operation: 'cancel', taskId: task.taskId })).toEqual([])
     expect((await exports.default.scheduledTasks(target)).tasks[0]?.state).not.toBe('active')
+    expect(await request({ operation: 'resume', taskId: task.taskId })).toEqual([])
+    expect((await exports.default.scheduledTasks(target)).tasks[0]?.state).toBe('active')
   })
 
   it('asks after the same turn has read text from outside', async () => {

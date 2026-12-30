@@ -223,6 +223,7 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
     const summary =
       subject ||
       preview(asText(receipt?.title) || asText(receipt?.instruction)) ||
+      preview(isRecord(receipt?.cancelled) ? asText(receipt.cancelled.title) : '') ||
       changedTime(receipt)
     return { args: {}, summary, result: scheduleResult(receipt) }
   }

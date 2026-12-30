@@ -1471,7 +1471,12 @@ describe('scheduledTasks', () => {
     expect(await states()).toEqual(['active'])
     expect(await manage('cancel')).toEqual({ status: 'cancelled' })
     expect(await states()).toEqual(['cancelled'])
-    expect(await manage('resume')).toEqual({ status: 'cancelled' })
+    expect(await manage('resume')).toEqual({ status: 'updated' })
+    expect(await states()).toEqual(['active'])
+    expect((await exports.default.scheduledTasks(id)).tasks[0]?.nextDue).toBeGreaterThan(0)
+    await manage('cancel')
+    expect(await manage('pause')).toEqual({ status: 'updated' })
+    expect(await states()).toEqual(['paused'])
     expect(
       await exports.default.manageScheduledTask(id, { taskId: 'missing', operation: 'cancel' }),
     ).toEqual({ status: 'not_found' })

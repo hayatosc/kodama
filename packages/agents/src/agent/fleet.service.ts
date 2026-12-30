@@ -579,10 +579,13 @@ export async function checkFleetMutation(
     let found = managedId === undefined
     let openTasks = 0
     if (managedId !== undefined) {
-      const { tasks } = await env.AGENTS.getByName(plan.row.objectName).scheduledTasks({
-        state: 'open',
-      })
-      const task = tasks.find((item) => item.taskId === managedId)
+      const target = env.AGENTS.getByName(plan.row.objectName)
+      const { tasks } = await target.scheduledTasks({ state: 'open' })
+      const restorable =
+        plan.input.operation === 'resume' && !tasks.some((item) => item.taskId === managedId)
+          ? (await target.scheduledTasks({ state: 'cancelled' })).tasks
+          : []
+      const task = [...tasks, ...restorable].find((item) => item.taskId === managedId)
       found = task !== undefined
       openTasks = tasks.length
       plan.detail += task
@@ -758,6 +761,11 @@ export async function executeFleetTool(
   return JSON.stringify({
     agentId: plan.row.agentId,
     displayName: plan.row.displayName,
-    result: { status, taskId: reservationId, ...nextRun(nextDue, timezone) },
+    result: {
+      status,
+      taskId: reservationId,
+      ...nextRun(nextDue, timezone),
+      ...(status === 'cancelled' && { undo: { operation: 'resume', taskId: reservationId } }),
+    },
   })
 }

@@ -42,8 +42,21 @@ export function reservationMoves(task: ScheduledTaskView, now: number): Reservat
     return task.rule.kind === 'once' || task.nextDue === undefined
       ? ['cancel']
       : ['pause', 'cancel']
-  const last = task.rule.kind === 'once' ? task.rule.start : task.rule.end
-  return last === undefined || last > now ? ['resume', 'cancel'] : ['cancel']
+  return hasRunsAhead(task.rule, now) ? ['resume', 'cancel'] : ['cancel']
+}
+
+function hasRunsAhead(rule: ScheduledTaskView['rule'], now: number): boolean {
+  const last = rule.kind === 'once' ? rule.start : rule.end
+  return last === undefined || last > now
+}
+
+/** The move that makes a cancelled reservation what it was before. */
+export function undoOfCancel(
+  before: Pick<ScheduledTaskView, 'rule' | 'state'>,
+  now: number,
+): ReservationMove | undefined {
+  if (!hasRunsAhead(before.rule, now)) return undefined
+  return before.state === 'paused' ? 'pause' : 'resume'
 }
 
 export function currentTasks(tasks: readonly ScheduledTaskView[]): ScheduledTaskView[] {

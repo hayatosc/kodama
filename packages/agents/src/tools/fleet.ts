@@ -161,7 +161,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'manage_agent_schedule',
       description:
-        'Create, pause, resume, edit, or cancel a scheduled task on another working agent. It applies at once when the operator’s own message asks for it and writes the agent’s name, and for a pause or resume they ask for; the host asks for approval of any other call. To reserve work for an agent you are creating, pass reservations to create_agent instead. Cannot modify your own schedules (use schedule_task/update_scheduled_task/cancel_scheduled_task for yourself). The result has nextRun: tell the user the same date, weekday and time in the usual form of their language, without seconds or the UTC offset. The host displays pending approvals; do not announce them in chat.',
+        'Create, pause, resume, edit, or cancel a scheduled task on another working agent. It applies at once when the operator’s own message asks for it and writes the agent’s name, and for a pause or resume they ask for; the host asks for approval of any other call. To bring a cancelled task back, resume it by its taskId; never create it again. To reserve work for an agent you are creating, pass reservations to create_agent instead. Cannot modify your own schedules (use schedule_task/update_scheduled_task/cancel_scheduled_task for yourself). The result has nextRun: tell the user the same date, weekday and time in the usual form of their language, without seconds or the UTC offset. The host displays pending approvals; do not announce them in chat.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),

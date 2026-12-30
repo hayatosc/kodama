@@ -122,6 +122,9 @@ function changeSchedule(
     if (!ownerOnly && target.category !== 'followup') {
       throw new Error('schedule_owner_required: current execution must contain only owner input')
     }
+    if (!ownerOnly && target.state === 'cancelled') {
+      throw new Error('schedule_owner_required: only the owner can bring a cancelled timer back')
+    }
     if (!ownerOnly && input.schedule && input.schedule.kind !== 'once') {
       throw new Error('schedule_owner_required: autonomous updates only allow kind once')
     }

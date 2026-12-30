@@ -5,7 +5,6 @@
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { formatRule, formatNextRun, taskLabel } from '#shared/lib/schedule.js'
-  import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Button, ExpandButton } from '#shared/ui/button/index.js'
   import { currentTasks, reservationMoves, type ReservationMove } from '../model/profile.js'
   import type { ScheduledTaskView } from '@kodama/agents/protocol'
@@ -34,13 +33,11 @@
 
   let heading: HTMLHeadingElement | undefined = $state()
   let busy = $state<string>()
-  let cancelling = $state<ScheduledTaskView>()
-  let confirming = $state(false)
 
   async function manage(
     task: ScheduledTaskView,
     operation: ReservationMove,
-    trigger?: HTMLElement,
+    trigger: HTMLElement,
   ): Promise<void> {
     if (!onmanage || busy) return
     busy = task.taskId
@@ -50,7 +47,7 @@
       busy = undefined
       await tick()
       if (document.activeElement === document.body)
-        (trigger?.isConnected ? trigger : heading)?.focus({ preventScroll: true })
+        (trigger.isConnected ? trigger : heading)?.focus({ preventScroll: true })
     }
   }
 </script>
@@ -114,12 +111,9 @@
                   aria-label={`${taskLabel(task)}を${label}`}
                   title={label}
                   aria-busy={busy === task.taskId}
-                  aria-haspopup={move === 'cancel' ? 'dialog' : undefined}
-                  onclick={(event: MouseEvent & { currentTarget: HTMLElement }) => {
-                    if (move !== 'cancel') return void manage(task, move, event.currentTarget)
-                    cancelling = task
-                    confirming = true
-                  }}
+                  onclick={(event: MouseEvent & { currentTarget: HTMLElement }) =>
+                    void manage(task, move, event.currentTarget)
+                  }
                 >
                   {#if move === 'pause'}
                     <Pause class="size-4" aria-hidden="true" strokeWidth={1.75} />
@@ -147,23 +141,3 @@
     <p class="text-sm text-muted-foreground">予約はありません</p>
   {/if}
 </section>
-
-<AlertDialog.Root bind:open={confirming}>
-  {#if cancelling}
-    {const task = $derived(cancelling)}
-    <AlertDialog.Content onclose={() => (cancelling = undefined)}>
-      <AlertDialog.Header>
-        <AlertDialog.Title>この予約を取り消しますか？</AlertDialog.Title>
-        <AlertDialog.Description>
-          「{taskLabel(task)}」は今後実行されません。取り消した予約は元に戻せません。
-        </AlertDialog.Description>
-      </AlertDialog.Header>
-      <AlertDialog.Footer>
-        <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-        <AlertDialog.Action variant="destructive" onclick={() => void manage(task, 'cancel')}>
-          予約を取り消す
-        </AlertDialog.Action>
-      </AlertDialog.Footer>
-    </AlertDialog.Content>
-  {/if}
-</AlertDialog.Root>
