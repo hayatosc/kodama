@@ -1,14 +1,20 @@
 import { untrack } from 'svelte'
 import { on } from 'svelte/events'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
-import { attachmentError, messageLabel, type DraftFile } from '#features/compose-message/index.js'
+import {
+  attachmentError,
+  fitPhoto,
+  messageLabel,
+  type DraftFile,
+} from '#features/compose-message/index.js'
 import { answerWithin } from '#shared/api/answer-within.js'
 import { formatFailureReason } from '#shared/api/failure.js'
 import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
 import { toastFailure } from '#shared/lib/toast-failure.js'
 import { toast } from '#shared/ui/toast/index.js'
-import { cancelRun, sendInput, uploadAttachment, wasWithdrawn } from '../api/workspace.remote.js'
+import { uploadAttachment } from '../api/upload.js'
+import { cancelRun, sendInput, wasWithdrawn } from '../api/workspace.remote.js'
 import { draftWithRequest } from './direct-request.js'
 import { createDrafts } from './drafts.svelte.js'
 import { createOutbox, type Outgoing } from './outbox.js'
@@ -73,8 +79,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   }
 
   const unknownLabels = new SvelteMap<string, (submissionId: number) => void>()
-  const uploads = new SvelteMap<string, string>()
-  const uploading = $derived([...uploads.values()].some((id) => id === deps.getCurrentAgentId()))
+  const uploads = new SvelteMap<string, { agentId: string; sent: number }>()
+  const uploading = $derived(
+    [...uploads.values()].some(({ agentId }) => agentId === deps.getCurrentAgentId()),
+  )
   const outgoing = createOutgoing()
   const userItems = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
@@ -139,17 +147,21 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const ready: AttachmentRef[] = []
     for (const [index, item] of pending.entries()) {
       if ('missing' in item) throw new Error('Missing attachment')
+      const progress = (sent: number) => {
+        if (!signal.aborted)
+          uploads.set(message.requestId, {
+            agentId: message.agentId,
+            sent: (index + sent) / pending.length,
+          })
+      }
+      progress(0)
       if ('artifactId' in item) {
         ready.push(item)
         continue
       }
-      const bytes = new Uint8Array(await item.file.arrayBuffer())
-      signal.throwIfAborted()
-      const uploaded = await uploadAttachment({
-        agentId: message.agentId,
-        filename: item.filename,
-        mediaType: item.file.type || 'application/octet-stream',
-        bytes,
+      const uploaded = await uploadAttachment(message.agentId, await fitPhoto(item.file), {
+        signal,
+        onprogress: progress,
       })
       signal.throwIfAborted()
       pending[index] = uploaded
@@ -205,7 +217,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     undefined,
     async (message, signal) => {
       const finish = () => uploads.delete(message.requestId)
-      uploads.set(message.requestId, message.agentId)
+      uploads.set(message.requestId, { agentId: message.agentId, sent: 0 })
       on(signal, 'abort', finish, { once: true })
       try {
         return await prepareAttachments(message, signal)
@@ -485,6 +497,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       requestId: echo.requestId,
       text: echo.text,
       attachments: echo.attachments,
+      uploaded: uploads.get(echo.requestId)?.sent,
     })),
   )
 

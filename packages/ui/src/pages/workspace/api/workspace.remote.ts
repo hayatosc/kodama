@@ -1,11 +1,5 @@
 import { command, getRequestEvent, query } from '$app/server'
-import {
-  AttachmentFilename,
-  AttachmentIds,
-  decodeAgentEvent,
-  HandoffRewriteSchema,
-  MAX_ATTACHMENT_BYTES,
-} from '@kodama/agents/events'
+import { AttachmentIds, decodeAgentEvent, HandoffRewriteSchema } from '@kodama/agents/events'
 import * as v from 'valibot'
 import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
 import { MessageContent, WORKSPACE_INSTRUCTIONS_MAX_LENGTH } from '#shared/config/message-limit.js'
@@ -258,24 +252,6 @@ export const restoreFile = command(
 export const previewOffice = command(
   v.object({ agentId: AgentId, artifactId: v.pipe(v.string(), v.uuid()) }),
   ({ agentId, artifactId }) => attempt(() => service().previewOffice(agentId, artifactId)),
-)
-
-export const uploadAttachment = command(
-  v.object({
-    agentId: AgentId,
-    filename: AttachmentFilename,
-    mediaType: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),
-    bytes: v.pipe(
-      v.instance(Uint8Array),
-      v.check((bytes) => bytes.byteLength <= MAX_ATTACHMENT_BYTES),
-    ),
-  }),
-  async ({ agentId, ...file }) => {
-    const { artifactId, filename, size } = await attempt(() =>
-      service().uploadArtifact(agentId, file),
-    )
-    return { artifactId, filename, size }
-  },
 )
 
 export const sendInput = command(
@@ -655,21 +631,6 @@ export const workspaceWorkFiles = query(
   }),
   async ({ workspaceId, workId }) =>
     attempt(() => service().listWorkspaceWorkFiles(workspaceId, workId)),
-)
-
-export const uploadWorkspaceFile = command(
-  v.object({
-    workspaceId: WorkspaceId,
-    requestId: RequestId,
-    filename: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(255)),
-    mediaType: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),
-    bytes: v.pipe(
-      v.instance(Uint8Array),
-      v.check((bytes) => bytes.byteLength <= 10 * 1024 * 1024),
-    ),
-  }),
-  async ({ workspaceId, ...request }) =>
-    attempt(() => service().uploadWorkspaceFile(workspaceId, request)),
 )
 
 export const workspaceFile = query(

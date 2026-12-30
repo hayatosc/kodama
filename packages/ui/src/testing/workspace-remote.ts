@@ -408,3 +408,8 @@ export const importWorkspaceDmArtifact = fn(async () => ({
   expiresAt: Date.now() + 86_400_000,
 }))
 export const agentArtifacts = fn(() => ({ current: [], refresh: fn(async () => undefined) }))
+export const uploadAttachment = fn(async () => ({
+  artifactId: '019f7d30-0000-7000-8000-000000000001',
+  filename: 'note.txt',
+  size: 1,
+}))

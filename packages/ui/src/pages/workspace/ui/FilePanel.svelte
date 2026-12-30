@@ -3,20 +3,24 @@
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import Upload from '@lucide/svelte/icons/upload'
   import { formatFileSize } from '#entities/artifact/index.js'
+  import { fitPhoto } from '#features/compose-message/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
+  import { createRepeatable, requestIds } from '#shared/api/request-ids.js'
   import { formatDayTime } from '#shared/lib/dates.js'
   import { useMount } from '#shared/lib/effects/index.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import { Loading } from '#shared/ui/loading/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import { toast } from '#shared/ui/toast/index.js'
+  import { uploadWorkspaceFile } from '../api/upload.js'
   import {
     agentArtifacts,
     deleteWorkspaceFile,
     importWorkspaceDmArtifact,
-    uploadWorkspaceFile,
   } from '../api/workspace.remote.js'
+  import SendingNote from './SendingNote.svelte'
+  import type { UploadOptions } from '#shared/api/upload.js'
   import type { AgentSummary, ArtifactMetadata, WorkspaceFileView } from '@kodama/agents/protocol'
 
   let {
@@ -44,17 +48,16 @@
   } = $props()
 
   let busy = $state(false)
-  let uploading = $state(false)
+  let uploading = $state<{ sent: number; cancel: () => void }>()
   let error = $state<string | undefined>()
   let confirmDelete = $state<string | undefined>()
   let importing = $state(false)
   let memberId = $state('')
   let artifactId = $state('')
-  const maxFileBytes = 10 * 1024 * 1024
-  let uploadRequestId = $state(crypto.randomUUID())
-  let uploadKey = ''
-  let importRequestId = $state(crypto.randomUUID())
-  let importKey = ''
+  /** Agents cannot look at a larger image. */
+  const SHOWN_IMAGE_BYTES = 4 * 1024 * 1024
+  const uploadIds = requestIds()
+  const repeatable = createRepeatable()
   let artifactCursor = $state<string | undefined>()
   let olderArtifacts = $state<ArtifactMetadata[]>([])
   const artifactsQuery = $derived(
@@ -111,55 +114,55 @@
     if (destroyed) return
     await onrefresh().catch(() => undefined)
   }
+  async function share(file: File, options: UploadOptions): Promise<WorkspaceFileView> {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))
+    const key = JSON.stringify([workspaceId, file.name, file.type, digest.join(',')])
+    const requestId = uploadIds.for(key)
+    const uploaded = await uploadWorkspaceFile({ workspaceId, requestId, file }, options)
+    uploadIds.done(key)
+    return uploaded
+  }
   async function upload(event: Event): Promise<void> {
     const input = event.currentTarget
     if (!(input instanceof HTMLInputElement)) return
-    const file = input.files?.[0]
+    const chosen = Array.from(input.files ?? [])
     input.value = ''
-    if (file === undefined || busy || disabled) return
-    if (file.size > maxFileBytes) {
-      error = 'ファイルサイズが上限を超えています'
-      return
-    }
+    if (chosen.length === 0 || busy || disabled) return
+    const controller = new AbortController()
     busy = true
-    uploading = true
     error = undefined
+    let current: File | undefined
+    let uploaded: WorkspaceFileView | undefined
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer())
-      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-      const mediaType = file.type || 'application/octet-stream'
-      const key = JSON.stringify([workspaceId, file.name, mediaType, digest.join(',')])
-      if (key !== uploadKey) {
-        uploadKey = key
-        uploadRequestId = crypto.randomUUID()
+      for (const [index, file] of chosen.entries()) {
+        current = file
+        const progress = (sent: number) => {
+          uploading = { sent: (index + sent) / chosen.length, cancel: () => controller.abort() }
+        }
+        progress(0)
+        uploaded = await share(await fitPhoto(file, SHOWN_IMAGE_BYTES), {
+          signal: controller.signal,
+          onprogress: progress,
+        })
       }
-      const uploaded = await uploadWorkspaceFile({
-        workspaceId,
-        requestId: uploadRequestId,
-        filename: file.name,
-        mediaType,
-        bytes,
-      })
-      uploadRequestId = crypto.randomUUID()
-      open(uploaded)
-      await refreshFiles()
+      if (uploaded && chosen.length === 1) open(uploaded)
     } catch (failure) {
-      fail(`${file.name}をアップロードできませんでした`, failure)
+      if (!controller.signal.aborted)
+        fail(`${current?.name ?? 'ファイル'}をアップロードできませんでした`, failure)
     } finally {
       busy = false
-      uploading = false
+      uploading = undefined
     }
+    await refreshFiles()
   }
   async function remove(file: WorkspaceFileView): Promise<void> {
     if (busy || disabled) return
     busy = true
     error = undefined
     try {
-      await deleteWorkspaceFile({
-        workspaceId,
-        requestId: crypto.randomUUID(),
-        fileId: file.fileId,
-      })
+      await repeatable(['delete', file.fileId], (requestId) =>
+        deleteWorkspaceFile({ workspaceId, requestId, fileId: file.fileId }),
+      )
       confirmDelete = undefined
       if (destroyed || file.workspaceId !== workspaceId) return
       await refreshFiles()
@@ -171,21 +174,12 @@
   }
   async function importDm(): Promise<void> {
     if (busy || disabled || memberId === '' || artifactId === '') return
-    const key = `${memberId}:${artifactId}`
-    if (key !== importKey) {
-      importKey = key
-      importRequestId = crypto.randomUUID()
-    }
     busy = true
     error = undefined
     try {
-      const imported = await importWorkspaceDmArtifact({
-        workspaceId,
-        requestId: importRequestId,
-        agentId: memberId,
-        artifactId,
-      })
-      importRequestId = crypto.randomUUID()
+      const imported = await repeatable(['import', memberId, artifactId], (requestId) =>
+        importWorkspaceDmArtifact({ workspaceId, requestId, agentId: memberId, artifactId }),
+      )
       importing = false
       artifactId = ''
       open(imported)
@@ -210,16 +204,20 @@
       })}
     >
       <Upload class="size-3.5" aria-hidden="true" />
-      {uploading ? 'アップロード中…' : 'アップロード'}
+      アップロード
       <input
         class="sr-only"
         type="file"
+        multiple
         aria-label="ファイルをアップロード"
         disabled={busy || disabled}
         onchange={(event) => void upload(event)}
       />
     </label>
   </div>
+  {#if uploading}
+    <SendingNote sent={uploading.sent} oncancel={uploading.cancel} />
+  {/if}
   {#if error}<p role="alert" class="text-xs text-destructive">{error}</p>{/if}
   {#if disabled}
     <p class="text-xs text-muted-foreground">アーカイブ中のためファイルは変更できません</p>

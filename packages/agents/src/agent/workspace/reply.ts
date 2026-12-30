@@ -43,7 +43,7 @@ import { REMEMBER_DESCRIPTION } from '../../tools/memory/working.ts'
 import { WEB_FETCH_DESCRIPTION } from '../../tools/web/fetch.ts'
 import { askAll, MAX_MORE } from '../../tools/web/batch.ts'
 import { WEB_SEARCH_DESCRIPTION } from '../../tools/web/search.ts'
-import { MAX_ATTACHMENT_BYTES } from '../../attachments.ts'
+import { MAX_SHOWN_IMAGE_BYTES } from '../../attachments.ts'
 import { MAX_ARTIFACT_BYTES, type ArtifactMetadata } from '../../contracts.ts'
 import type { AgentSettings } from '../../protocol.ts'
 import { appliedSettings, toolSettings } from '../runtime/config-apply.ts'
@@ -73,7 +73,7 @@ const MAX_TOOL_CALLS_PER_STEP = 4
 const MAX_TOOL_RESULT_CHARS = 4_000
 const SKILL_LIST_CHAR_BUDGET = 2_000
 const MAX_PICTURES = 20
-const MAX_PICTURE_CHARS = 2 * Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4
+const MAX_PICTURE_CHARS = 2 * Math.ceil(MAX_SHOWN_IMAGE_BYTES / 3) * 4
 type WebToolName = 'web_search' | 'web_fetch'
 
 const DECLINE = '[[no_add]]'

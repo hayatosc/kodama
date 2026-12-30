@@ -85,6 +85,7 @@
   import ConversationLoading from './ConversationLoading.svelte'
   import DisconnectedCallout from './DisconnectedCallout.svelte'
   import FilePanel from './FilePanel.svelte'
+  import SendingNote from './SendingNote.svelte'
   import WorkDecision from './WorkDecision.svelte'
   import WorkFileLinks from './WorkFileLinks.svelte'
   import WorkPanel from './WorkPanel.svelte'
@@ -724,11 +725,17 @@
         await Promise.allSettled(pendingQueues)
       }
       let fileIds: string[]
+      const uploading = new AbortController()
       try {
-        const shared = await shareRoomFiles(id, draftFilesBefore)
+        const shared = await shareRoomFiles(id, draftFilesBefore, {
+          signal: uploading.signal,
+          onprogress: (sent) =>
+            room.setUpload(id, sent < 1 ? { sent, cancel: () => uploading.abort() } : undefined),
+        })
         room.setFiles(id, shared)
         fileIds = sharedFileIds(shared)
       } catch (error) {
+        if (uploading.signal.aborted) return
         reportSend(id, formatFailureReason(error), 'ファイルを添付できませんでした。')
         return
       }
@@ -1496,7 +1503,7 @@
                         outgoing.files.map(({ filename }) => ({ filename })),
                       )}
                     </Message>
-                    <p role="status" class="text-xs text-muted-foreground">送信中…</p>
+                    <SendingNote sent={outgoing.upload?.sent} oncancel={outgoing.upload?.cancel} />
                   </li>
                 {/if}
               </ol>

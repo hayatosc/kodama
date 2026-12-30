@@ -14,6 +14,7 @@ export {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
 } from './attachments.ts'
+export { MAX_ARTIFACT_BYTES } from './contracts.ts'
 export { isInterimText, withoutInterimText } from './lib/interim-text.ts'
 export { sseFrames } from './lib/sse.ts'
 

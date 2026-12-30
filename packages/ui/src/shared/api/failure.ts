@@ -15,6 +15,7 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   credential_in_use: '使用中の認証情報のため操作できませんでした。',
   credential_not_found: '認証情報が見つかりません。',
   credential_unavailable: '認証情報を利用できませんでした。',
+  file_too_large: 'ファイルが大きすぎます。10 MB以内のファイルを選んでください。',
   invalid_request: '入力内容を確認してやり直してください。',
   forbidden: 'この操作を行う権限がありません。',
   unauthorized: '認証が必要です。ログインし直してください。',

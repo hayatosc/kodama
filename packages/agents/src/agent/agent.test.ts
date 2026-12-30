@@ -240,6 +240,25 @@ describe('agent RPC', () => {
     expect(fetch).toHaveBeenCalledTimes(6)
   })
 
+  it('shows images up to a bound and says which one was left out', async () => {
+    const agentId = await newAgentId()
+    const picture = async (filename: string, megabytes: number) => {
+      const bytes = new Uint8Array(megabytes * 1024 * 1024)
+      bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      const upload = { filename, mediaType: 'image/png', bytes }
+      return (await exports.default.uploadArtifact(agentId, upload)).artifactId
+    }
+    await exports.default.sendAttachedMessage(agentId, {
+      requestId: 'pictures',
+      content: 'Compare these',
+      attachmentIds: [await picture('first.png', 3), await picture('second.png', 5)],
+    })
+    await waitForAnswer(agentId, 'pictures')
+    const body = requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])
+    expect(body.split('data:image/png;base64,')).toHaveLength(2)
+    expect(body).toMatch(/second\.png\\+" is too large to look at here/)
+  })
+
   it('shows the model the pages of an attached scan, and reuses them for a follow-up', async () => {
     const agentId = await newAgentId()
     const file = await exports.default.uploadArtifact(agentId, {

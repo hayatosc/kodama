@@ -1,9 +1,4 @@
-import {
-  AttachmentFilename,
-  AttachmentRef,
-  HandoffRewriteSchema,
-  MAX_ATTACHMENT_BYTES,
-} from '@kodama/agents/events'
+import { AttachmentFilename, AttachmentRef, HandoffRewriteSchema } from '@kodama/agents/events'
 import * as v from 'valibot'
 import { messageLabel, type QueuedMessage } from '#features/compose-message/index.js'
 import { UNLABELED_QUEUE_TEXT } from './live.svelte.js'
@@ -56,12 +51,7 @@ const StoredSend: v.GenericSchema<OptimisticSend> = v.object({
         v.object({
           missing: v.literal(true),
           filename: AttachmentFilename,
-          size: v.pipe(
-            v.number(),
-            v.safeInteger(),
-            v.minValue(0),
-            v.maxValue(MAX_ATTACHMENT_BYTES),
-          ),
+          size: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
         }),
       ]),
     ),

@@ -13,6 +13,7 @@ import type {
 type OutgoingSend = Pick<PendingSend, 'content' | 'mentions' | 'everyone'> & {
   typed: string
   files: readonly DraftFile[]
+  upload?: { sent: number; cancel: () => void } | undefined
 }
 
 function oldestContiguousSeq(messages: readonly WorkspaceMessageView[]): number | undefined {
@@ -558,6 +559,10 @@ export function createWorkspaceRoomState(
     typeWhileSending(id: string, typed: string): void {
       const sending = outgoingSends[id]
       if (sending) outgoingSends = { ...outgoingSends, [id]: { ...sending, typed } }
+    },
+    setUpload(id: string, upload: OutgoingSend['upload']): void {
+      const sending = outgoingSends[id]
+      if (sending) outgoingSends = { ...outgoingSends, [id]: { ...sending, upload } }
     },
     finishSending(id: string): void {
       const typed = outgoingSends[id]?.typed ?? ''

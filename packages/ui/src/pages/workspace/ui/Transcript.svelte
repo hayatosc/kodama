@@ -82,6 +82,7 @@
   } from '../model/transcript.js'
   import ConversationLoading from './ConversationLoading.svelte'
   import FileLink from './FileLink.svelte'
+  import SendingNote from './SendingNote.svelte'
   import type { AgentChange } from '#features/manage-agent/index.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import type { OpeningTranscript } from '../model/opening.js'
@@ -139,6 +140,7 @@
       requestId: string
       text: string
       attachments?: { filename: string }[]
+      uploaded?: number | undefined
     }[]
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
@@ -817,7 +819,7 @@
   {#each optimistic as echo (echo.requestId)}
     <div class="flex flex-col items-end gap-1">
       <Message role="user" sending>{@render userContent(echo)}</Message>
-      <p class="px-1 text-xs text-muted-foreground" role="status">送信中</p>
+      <SendingNote sent={echo.uploaded} />
     </div>
   {/each}
   {#if cue === 'pill'}

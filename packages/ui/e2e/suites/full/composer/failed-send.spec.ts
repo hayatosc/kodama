@@ -72,7 +72,7 @@ test('a send that fails after the chat was left is told by name, and stays in it
   )
   await composer.fill('ROOM_FAILS')
   await composer.press('Enter')
-  await expect(page.getByText('送信中…')).toBeVisible()
+  await expect(page.getByText('送信中', { exact: true })).toBeVisible()
   await open(chat)
   await waitTranscriptLoaded(page)
   roomSend.resolve()

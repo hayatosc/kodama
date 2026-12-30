@@ -1,35 +1,51 @@
-import { downloadWorkspaceFile, uploadWorkspaceFile } from '../api/workspace.remote.js'
-import type { DraftFile } from '#features/compose-message/index.js'
+import { fitPhoto, type DraftFile } from '#features/compose-message/index.js'
+import { uploadWorkspaceFile } from '../api/upload.js'
+import { downloadWorkspaceFile } from '../api/workspace.remote.js'
+import type { UploadOptions } from '#shared/api/upload.js'
 import type { WorkspaceMessageView } from '@kodama/agents/protocol'
 
-const requestIds = new WeakMap<File, string>()
+type SharedFile = Extract<DraftFile, { artifactId: string }>
+type Sharing = { workspaceId: string; requestId: string; file: File; shared?: SharedFile }
 
-function requestIdOf(file: File): string {
-  const known = requestIds.get(file)
-  if (known !== undefined) return known
-  const id = crypto.randomUUID()
-  requestIds.set(file, id)
-  return id
+const sharings = new WeakMap<File, Sharing>()
+
+async function sharingOf(workspaceId: string, file: File): Promise<Sharing> {
+  const known = sharings.get(file)
+  if (known?.workspaceId === workspaceId) return known
+  const sharing = { workspaceId, requestId: crypto.randomUUID(), file: await fitPhoto(file) }
+  sharings.set(file, sharing)
+  return sharing
 }
 
 /** Shares each new file with the room and returns the list with every file uploaded. */
 export async function shareRoomFiles(
   workspaceId: string,
   files: readonly DraftFile[],
-): Promise<Extract<DraftFile, { artifactId: string }>[]> {
+  { signal, onprogress }: UploadOptions = {},
+): Promise<SharedFile[]> {
+  const sent = files.map(() => 0)
   return Promise.all(
-    files.map(async (item) => {
-      if ('artifactId' in item) return item
+    files.map(async (item, index) => {
+      const report = (share: number) => {
+        sent[index] = share
+        onprogress?.(sent.reduce((total, each) => total + each, 0) / files.length)
+      }
       if ('missing' in item) throw new Error('workspace_file_unavailable')
-      const { file, filename, size } = item
-      const shared = await uploadWorkspaceFile({
-        workspaceId,
-        requestId: requestIdOf(file),
-        filename,
-        mediaType: file.type || 'application/octet-stream',
-        bytes: new Uint8Array(await file.arrayBuffer()),
-      })
-      return { artifactId: shared.fileId, filename, size }
+      if ('artifactId' in item) {
+        report(1)
+        return item
+      }
+      const sharing = await sharingOf(workspaceId, item.file)
+      if (sharing.shared === undefined) {
+        const { fileId } = await uploadWorkspaceFile(sharing, {
+          ...(signal && { signal }),
+          onprogress: report,
+        })
+        const { name, size } = sharing.file
+        sharing.shared = { artifactId: fileId, filename: name, size }
+      }
+      report(1)
+      return sharing.shared
     }),
   )
 }

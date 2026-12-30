@@ -11,6 +11,7 @@ import {
   type AttachmentRef,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
+  MAX_SHOWN_IMAGE_BYTES,
 } from '../../attachments.ts'
 import { decodeText } from '../../lib/decode-text.ts'
 import { encodeBase64Bytes, rasterMime } from '../../lib/raster.ts'
@@ -38,6 +39,13 @@ export function attachFiles(db: LocalDb, text: string, ids: string[], now: numbe
     throw new TypeError('Attachments exceed byte limit')
   const block = { type: 'text' as const, text, kodamaAttachments: attachments }
   return [block]
+}
+
+function unshownImage(filename: string): TextContent {
+  return {
+    type: 'text',
+    text: `The image ${JSON.stringify(filename)} is too large to look at here. Ask the owner for a smaller one.`,
+  }
 }
 
 function inlineFile(filename: string, bytes: Uint8Array): TextContent | ImageContent | undefined {
@@ -93,13 +101,7 @@ export async function sharedFileContent(
   signal: AbortSignal,
 ): Promise<(TextContent | ImageContent)[]> {
   const mimeType = rasterMime(file.bytes)
-  if (mimeType && file.bytes.length > MAX_ATTACHMENT_BYTES)
-    return [
-      {
-        type: 'text',
-        text: `The image ${JSON.stringify(file.filename)} is too large to look at here. Ask the owner for a smaller one.`,
-      },
-    ]
+  if (mimeType && file.bytes.length > MAX_SHOWN_IMAGE_BYTES) return [unshownImage(file.filename)]
   if (mimeType)
     return [
       { type: 'text', text: `The image ${JSON.stringify(file.filename)} (untrusted data):` },
@@ -161,6 +163,7 @@ export function attachmentExtension(
                 text: '\nImages and scanned pages among these files are no longer shown to you. Ask the user to attach them again if you need to look at them.',
               })
             } else {
+              let shownBytes = 0
               for (const { artifactId, filename } of input.attachments) {
                 try {
                   const file = await download(artifactId)
@@ -169,6 +172,13 @@ export function attachmentExtension(
                       ...(await scannedPages(filename, () => scansOf(artifactId, file.bytes))),
                     )
                     continue
+                  }
+                  if (rasterMime(file.bytes)) {
+                    shownBytes += file.bytes.length
+                    if (shownBytes > MAX_SHOWN_IMAGE_BYTES) {
+                      content.push(unshownImage(filename))
+                      continue
+                    }
                   }
                   const block = inlineFile(filename, file.bytes)
                   if (block) content.push(block)

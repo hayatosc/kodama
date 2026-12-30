@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Request } from '@playwright/test'
 import {
   ensureWorkspace,
   fakeControl,
@@ -7,6 +7,9 @@ import {
   waitIdle,
   waitTranscriptLoaded,
 } from '../../../support/boot.ts'
+
+const UPLOADS = /\/api\/agents\/[^/]+\/files\?/
+const isUpload = (request: Request) => UPLOADS.test(request.url())
 
 test('file picker, clipboard, removal, and retry preserve attachments without uploading drafts', async ({
   page,
@@ -21,7 +24,7 @@ test('file picker, clipboard, removal, and retry preserve attachments without up
   const send = page.getByRole('button', { name: '送信', exact: true })
   let uploads = 0
   page.on('request', (request) => {
-    if (request.url().endsWith('/uploadAttachment')) uploads++
+    if (isUpload(request)) uploads++
   })
   await field.focus()
   await page.evaluate(() => navigator.clipboard.writeText('添付の仮文です'))
@@ -31,8 +34,8 @@ test('file picker, clipboard, removal, and retry preserve attachments without up
   const file = { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('ATTACHMENT_BODY') }
   await picker.setInputFiles(Array.from({ length: 5 }, () => file))
   await expect(page.getByRole('alert').filter({ hasText: '4件まで' })).toBeVisible()
-  await picker.setInputFiles({ ...file, buffer: Buffer.alloc(4 * 1024 * 1024 + 1) })
-  await expect(page.getByRole('alert').filter({ hasText: '4 MB以内' })).toBeVisible()
+  await picker.setInputFiles({ ...file, buffer: Buffer.alloc(10 * 1024 * 1024 + 1) })
+  await expect(page.getByRole('alert').filter({ hasText: '10 MBを超えている' })).toBeVisible()
   await expect(list).toHaveCount(0)
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'ファイルを添付' }).click()
@@ -109,9 +112,7 @@ test('a reload after a partial upload lets the user reselect only the missing fi
   const field = page.getByLabel(/にメッセージ/)
   const file = { name: 'again.txt', mimeType: 'text/plain', buffer: Buffer.from('second') }
   let uploads = 0
-  await page.route('**/uploadAttachment', (route) =>
-    ++uploads === 2 ? route.abort() : route.continue(),
-  )
+  await page.route(UPLOADS, (route) => (++uploads === 2 ? route.abort() : route.continue()))
   await field.fill('再選択して送る本文')
   await page
     .locator('[data-slot="composer"] input[type="file"]')
@@ -146,7 +147,7 @@ test('Stop during upload withdraws the message and puts the attachment back in t
   const started = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
   const finished = Promise.withResolvers<void>()
-  await page.route('**/uploadAttachment', async (route) => {
+  await page.route(UPLOADS, async (route) => {
     started.resolve()
     await release.promise
     await route.fulfill({ response: await route.fetch() })
@@ -191,9 +192,9 @@ test('Stop withdraws an upload while the agent is idle', async ({ page }) => {
   const field = page.getByLabel(/にメッセージ/)
   const stop = page.getByRole('button', { name: '停止', exact: true })
   const release = Promise.withResolvers<void>()
-  await page.route('**/uploadAttachment', async (route) => {
+  await page.route(UPLOADS, async (route) => {
     await release.promise
-    await route.continue()
+    await route.abort().catch(() => undefined)
   })
   let admissions = 0
   page.on('request', (request) => {
@@ -208,16 +209,12 @@ test('Stop withdraws an upload while the agent is idle', async ({ page }) => {
     })
     await expect(stop).toHaveCount(0)
     await field.press('Enter')
+    const dropped = page.waitForEvent('requestfailed', isUpload)
     await stop.click()
+    await dropped
     await expect(field).toHaveValue('withdraw while idle')
     await expect(page.getByRole('list', { name: '添付ファイル' })).toContainText('idle.txt')
     await expect(stop).toHaveCount(0)
-    const uploaded = page.waitForResponse((response) =>
-      response.url().endsWith('/uploadAttachment'),
-    )
-    release.resolve()
-    await uploaded
-    await expect(field).toHaveValue('withdraw while idle')
     expect(admissions).toBe(0)
   } finally {
     release.resolve()
@@ -301,4 +298,45 @@ test('An attached PDF is read in the app, and a damaged one is explained', async
     'PDF を読み取れませんでした',
   )
   await waitIdle(page)
+})
+
+test('a phone photo is made smaller, uploaded as it is and shown to the model', async ({
+  page,
+}) => {
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await waitIdle(page)
+  const photo = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(4032, 3024)
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Missing canvas')
+    const pixels = context.createImageData(4032, 3024)
+    for (let at = 0; at < pixels.data.length; at += 65_536)
+      crypto.getRandomValues(pixels.data.subarray(at, Math.min(at + 65_536, pixels.data.length)))
+    for (let at = 3; at < pixels.data.length; at += 4) pixels.data[at] = 255
+    context.putImageData(pixels, 0, 0)
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.6 })
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    let text = ''
+    for (let at = 0; at < bytes.length; at += 8_192)
+      text += String.fromCharCode(...bytes.subarray(at, at + 8_192))
+    return btoa(text)
+  })
+  const buffer = Buffer.from(photo, 'base64')
+  expect(buffer.length).toBeGreaterThan(4 * 1024 * 1024)
+  const sent = page.waitForRequest(isUpload)
+  await page
+    .locator('[data-slot="composer"] input[type="file"]')
+    .setInputFiles({ name: 'IMG_0001.jpeg', mimeType: 'image/jpeg', buffer })
+  await page.getByLabel(/にメッセージ/).fill('この写真は何？')
+  await page.getByLabel(/にメッセージ/).press('Enter')
+  const { requestBodySize } = await (await sent).sizes()
+  expect(requestBodySize).toBeLessThan(buffer.length / 2)
+  await expect(page.locator('[data-role="user"]').filter({ hasText: 'この写真' })).toContainText(
+    'IMG_0001.jpg',
+  )
+  await waitIdle(page)
+  await expect
+    .poll(async () => (await fakeState()).calls.at(-1)?.lastUserText)
+    .toContain('IMG_0001.jpg')
 })

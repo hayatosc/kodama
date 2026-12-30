@@ -1,7 +1,11 @@
 import * as v from 'valibot'
+import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 
 export const MAX_ATTACHMENTS = 4
-export const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024
+/** All files of one message together; each one is also bounded by MAX_ARTIFACT_BYTES. */
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+/** Images held in memory at once to show them to a model. */
+export const MAX_SHOWN_IMAGE_BYTES = 4 * 1024 * 1024
 
 export const AttachmentIds = v.pipe(
   v.array(v.pipe(v.string(), v.uuid())),
@@ -24,7 +28,7 @@ export const AttachmentFilename = v.pipe(
 export const AttachmentRef = v.object({
   artifactId: v.pipe(v.string(), v.uuid()),
   filename: AttachmentFilename,
-  size: v.pipe(v.number(), v.safeInteger(), v.minValue(0), v.maxValue(MAX_ATTACHMENT_BYTES)),
+  size: v.pipe(v.number(), v.safeInteger(), v.minValue(0), v.maxValue(MAX_ARTIFACT_BYTES)),
 })
 export type AttachmentRef = v.InferOutput<typeof AttachmentRef>
 
