@@ -12,10 +12,13 @@ export const buttonVariants = variants({
   ],
   variants: {
     variant: {
-      primary: 'bg-primary text-primary-foreground shadow-sm hover:opacity-90',
+      primary: [
+        'bg-live text-primary-foreground shadow-sm hover:brightness-90',
+        'disabled:bg-muted-foreground aria-disabled:bg-muted-foreground',
+      ],
       secondary: 'border-input bg-background shadow-sm hover:bg-accent',
       ghost: 'bg-transparent hover:bg-accent',
-      destructive: 'bg-destructive-soft text-destructive hover:opacity-90',
+      destructive: 'bg-transparent text-destructive hover:bg-destructive-soft',
     },
     size: {
       default: 'min-h-9 px-3 py-1 pointer-coarse:min-h-11',

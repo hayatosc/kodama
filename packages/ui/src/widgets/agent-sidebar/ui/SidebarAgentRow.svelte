@@ -108,7 +108,7 @@
     </span>
     <span class="col-span-2 block truncate text-sm" title={agent.latest}>
       {#if agent.awaitingReply && !grouped}
-        <span class="font-semibold text-running">確認待ち</span>
+        <span class="font-semibold text-live">確認待ち</span>
         {#if agent.latest}<span class="text-muted-foreground">· {agent.latest}</span>{/if}
       {:else}
         <AgentStatusLine status={agent.status} latest={agent.latest} compact={!main} />

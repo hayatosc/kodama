@@ -267,6 +267,29 @@ describe('workspace work schedules', () => {
         mediaType: 'text/plain',
         bytes: new Uint8Array([4, 5, 6]),
       })
+      const deadline = Date.now() + 60_000
+      const clock = vi.spyOn(Date, 'now')
+      const delayedInputs = vi
+        .spyOn(WorkspaceObject.prototype, 'workspaceResolveWorkInputs')
+        .mockImplementationOnce(async () => {
+          clock.mockReturnValue(deadline)
+          return [raceFile]
+        })
+      try {
+        await expect(
+          Promise.resolve(
+            exports.default.createWorkSchedule({
+              ...base,
+              requestId: 'expires-during-validation',
+              startAt: deadline,
+              inputIds: [raceFile.fileId],
+            }),
+          ),
+        ).rejects.toThrow('work_schedule_start_expired')
+      } finally {
+        delayedInputs.mockRestore()
+        clock.mockRestore()
+      }
       const raceSchedule = await exports.default.createWorkSchedule({
         ...base,
         requestId: 'race-cancel',

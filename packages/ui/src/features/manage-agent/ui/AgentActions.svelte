@@ -24,7 +24,7 @@
 {#each movesOf(agent, agents) as action (action)}
   <Button
     {size}
-    variant={action === 'delete' ? 'destructive' : 'secondary'}
+    variant={action === 'delete' ? 'destructive' : size === 'sm' ? 'ghost' : 'secondary'}
     aria-haspopup={confirms(action) ? 'dialog' : undefined}
     onclick={() => {
       if (!confirms(action)) {

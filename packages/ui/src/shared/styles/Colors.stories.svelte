@@ -9,7 +9,7 @@
       docs: {
         description: {
           component:
-            'Every color token in the design system, grouped by job. The screen itself stays black and white; color is reserved for agents (their birds) and for status. Switch the theme in the toolbar to compare light and dark.',
+            'Every color token in the design system, grouped by job. Neutral surfaces frame the content. Blue marks primary actions and focus; color also identifies agents and exceptions. Switch the theme in the toolbar to compare light and dark.',
         },
       },
     },
@@ -74,22 +74,21 @@
         {
           token: 'primary',
           usage: 'bg-primary',
-          use: 'Alias of foreground. Primary buttons and the user’s message pill invert per theme.',
+          use: 'Alias of foreground. The user’s message pill inverts per theme.',
         },
       ],
     },
     {
       title: 'Status',
-      rule: 'Only three status colors exist, and each always comes with a word or an icon. Success stays uncolored on purpose.',
+      rule: 'Keep routine states neutral. Pair status colors with a label or icon.',
       swatches: [
-        { token: 'live', usage: 'text-live', use: 'Active agent, new replies, links.' },
-        { token: 'live-soft', usage: 'bg-live-soft', use: 'Background of the live badge.' },
-        { token: 'running', usage: 'text-running', use: 'Work in progress; its dot blinks.' },
         {
-          token: 'running-soft',
-          usage: 'bg-running-soft',
-          use: 'Background of the running badge.',
+          token: 'live',
+          usage: 'text-live',
+          use: 'Primary actions, active agents, new replies, work in progress and links.',
         },
+        { token: 'live-soft', usage: 'bg-live-soft', use: 'Selected choices and recipients.' },
+        { token: 'running', usage: 'text-running', use: 'Work in progress; its dot blinks.' },
         {
           token: 'destructive',
           usage: 'text-destructive',
@@ -98,7 +97,7 @@
         {
           token: 'destructive-soft',
           usage: 'bg-destructive-soft',
-          use: 'Background of error badges and destructive buttons.',
+          use: 'Error details and destructive hover states.',
         },
       ],
     },

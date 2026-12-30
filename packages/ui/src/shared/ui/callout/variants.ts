@@ -8,9 +8,9 @@ export const calloutVariants = variants({
   variants: {
     variant: {
       neutral: 'bg-card icon:text-muted-foreground',
-      live: 'border-live/30 bg-live-soft icon:text-live',
-      running: 'border-running/30 bg-running-soft icon:text-running',
-      destructive: 'border-destructive/30 bg-destructive-soft icon:text-destructive',
+      live: 'bg-card icon:text-live',
+      running: 'bg-card icon:text-running',
+      destructive: 'bg-card icon:text-destructive',
     },
   },
   defaultVariants: {

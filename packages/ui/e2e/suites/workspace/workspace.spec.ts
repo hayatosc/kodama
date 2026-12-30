@@ -199,7 +199,7 @@ test.describe.serial('Workspace acceptance', () => {
   test('supports participation styles, selector routing, multi-mention and everyone', async () => {
     test.setTimeout(300_000)
     const membersPanel = page.getByRole('complementary')
-    await membersPanel.getByRole('tab', { name: 'メンバー' }).click()
+    await membersPanel.getByRole('tab', { name: 'メンバー', exact: true }).click()
     const researchStyle = membersPanel.getByLabel('research の参加スタイル')
     const reviewerStyle = membersPanel.getByLabel('reviewer の参加スタイル')
     await researchStyle.selectOption('proactive')
@@ -879,6 +879,24 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(phone.getByRole('dialog', { name: 'メンバーと詳細' })).toBeVisible()
     const drawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
     await expect(drawer.getByRole('button', { name: 'reviewer を外す' })).toBeVisible()
+    await phone.setViewportSize({ width: 320, height: 730 })
+    await phone.evaluate(() => {
+      document.documentElement.style.fontSize = '200%'
+    })
+    try {
+      const tabs = drawer.getByRole('tab')
+      await expect(tabs).toHaveCount(4)
+      for (const tab of await tabs.all()) await expect(tab).toBeInViewport({ ratio: 1 })
+      await phone.screenshot({
+        path: test.info().outputPath('members-zoom.png'),
+        animations: 'disabled',
+      })
+    } finally {
+      await phone.evaluate(() => {
+        document.documentElement.style.removeProperty('font-size')
+      })
+      await phone.setViewportSize({ width: 390, height: 844 })
+    }
     const participation = drawer.getByLabel('reviewer の参加スタイル')
     await participation.click()
     await expect(drawer.locator('select:open')).toBeVisible()
@@ -1400,8 +1418,16 @@ test.describe.serial('Workspace acceptance', () => {
     await phone.goto(`/workspaces/${workspaceId}`)
     await expect(phone.getByRole('button', { name: '回答する' })).toBeInViewport({ timeout: 60000 })
     await phone.screenshot({ path: shot('work-question-phone.png') })
+    const theme = await phone.evaluate(() => document.documentElement.dataset.theme)
+    await phone.evaluate(() => {
+      document.documentElement.dataset.theme = 'dark'
+    })
+    await phone.screenshot({ path: shot('work-question-phone-dark.png'), animations: 'disabled' })
+    await phone.evaluate((theme) => {
+      document.documentElement.dataset.theme = theme
+    }, theme)
     await expect(page.getByText(/確認: 確認の依頼/)).toHaveCount(0)
-    const pending = page.getByRole('button', { name: /確認待ち .*件を見る/ })
+    const pending = page.getByRole('button', { name: /確認待ちの作業 .*件を見る/ })
     if (await pending.isVisible()) await pending.click()
     await expect(page.getByRole('button', { name: '回答する' })).toBeInViewport()
     await page.screenshot({ path: shot('work-question-desktop.png') })
@@ -1444,6 +1470,9 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByRole('heading', { name: 'research からの承認依頼' })).toBeVisible({
       timeout: 60_000,
     })
+    await expect(page.getByRole('tab', { name: '作業', exact: true })).toHaveAccessibleDescription(
+      '確認待ちの作業 1件',
+    )
     await expect(page.getByText('許可する操作: ファイルの作成')).toBeVisible()
     await expect(page.getByText('対象: work-report.txt')).toBeVisible()
     await expect(page.getByText(/create_artifact/)).toHaveCount(0)
@@ -1466,6 +1495,18 @@ test.describe.serial('Workspace acceptance', () => {
         .getByText('完了', { exact: true }),
     ).toBeVisible({ timeout: 60_000 })
 
+    const next = page.getByRole('button', { name: '次の作業' })
+    const previous = page.getByRole('button', { name: '前の作業' })
+    const latestWork = page.url()
+    await next.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).not.toHaveURL(latestWork)
+    await expect(next).toBeFocused()
+    await previous.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(latestWork)
+    await expect(previous).toBeFocused()
+    await expect(previous).toBeDisabled()
     await phone.goto(`/workspaces/${workspaceId}?work=${firstWork}`)
     const drawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
     await expect(drawer).toBeVisible({ timeout: 60_000 })
@@ -1485,6 +1526,48 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(drawer).toBeHidden()
     await expect(phone).toHaveURL(/\?message=/)
     await fakeControl({ reset: true }).catch(() => {})
+  })
+
+  test('keeps the reading position when prepending history and follows the latest across reflow', async () => {
+    await page.setViewportSize({ width: 1440, height: 320 })
+    try {
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight))
+        .toBe(0)
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 900 })
+    }
+    await phone.goto(new URL(page.url()).pathname)
+    const history = phone.getByRole('region', { name: '会話履歴' })
+    const older = history.getByRole('button', { name: '以前のメッセージを読み込む' })
+    await expect(older).toBeVisible({ timeout: 60_000 })
+    await history.evaluate((element) => {
+      element.scrollTop = 0
+    })
+    await expect(phone.getByRole('button', { name: '最新へ' })).toBeVisible()
+    const messages = history.locator('li[data-message-id]')
+    const firstId = await messages.first().getAttribute('data-message-id')
+    const anchor = history.locator(`li[data-message-id="${firstId}"]`)
+    const offset = () => anchor.evaluate((element) => element.getBoundingClientRect().top)
+    const previous = await offset()
+    await older.click()
+    await expect(messages.first()).not.toHaveAttribute('data-message-id', firstId ?? '')
+    await expect.poll(async () => Math.abs((await offset()) - previous)).toBeLessThanOrEqual(1)
+    await phone.getByRole('button', { name: '最新へ' }).click()
+    const remaining = () =>
+      history.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)
+    await expect.poll(remaining).toBeLessThanOrEqual(1)
+    await phone.setViewportSize({ width: 320, height: 640 })
+    try {
+      await expect.poll(remaining).toBeLessThanOrEqual(1)
+      const draft = phone.getByRole('textbox', { name: 'メッセージ', exact: true })
+      await draft.fill('長い下書きの折り返しを確認します。\n'.repeat(25))
+      await expect.poll(remaining).toBeLessThanOrEqual(1)
+      await draft.clear()
+      await expect.poll(remaining).toBeLessThanOrEqual(1)
+    } finally {
+      await phone.setViewportSize({ width: 390, height: 844 })
+    }
   })
 
   test('shares, previews and reuses workspace files from the file panel', async () => {
@@ -1799,11 +1882,20 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(d.getByRole('textbox')).toHaveCount(0)
     await d.getByLabel('頻度').selectOption({ label: '毎週' })
     await d.getByLabel('初回').selectOption({ label: '1分後' })
-    await d.getByLabel('実行上限').fill('3')
-    await d.getByLabel('実行上限').blur()
+    const limit = d.getByLabel('実行上限')
+    for (const value of ['', '0', '1.5', '101']) {
+      await limit.fill(value)
+      await limit.blur()
+      await expect(limit).toHaveValue(value)
+      await expect(limit).toHaveAttribute('aria-invalid', 'true')
+      await expect(d.getByRole('button', { name: '確認へ' })).toBeDisabled()
+    }
+    await limit.fill('3')
+    await limit.blur()
     await shot(page, 'schedule-configure')
     await d.getByRole('button', { name: '確認へ' }).click()
     await expect(d).toContainText('毎週')
+    await expect(d).toContainText('上限 3 回')
     await expect(d).toContainText('reviewer')
     await shot(page, 'schedule-confirm')
     await page.setViewportSize({ width: 1120, height: 900 })

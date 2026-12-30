@@ -23,7 +23,7 @@
         'shrink-0 rounded-full text-muted-foreground hover:text-foreground pointer-coarse:size-11',
     },
     icon: { variant: 'secondary', size: 'icon', class: 'shrink-0 rounded-lg' },
-    button: { variant: 'secondary' },
+    button: { variant: 'primary' },
   } as const
 
   let presetOpen = $state(false)

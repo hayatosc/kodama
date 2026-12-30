@@ -6,8 +6,7 @@
   import { formatFailureReason } from '#shared/api/failure.js'
   import { formatDayTime } from '#shared/lib/dates.js'
   import { useMount } from '#shared/lib/effects/index.js'
-  import { cn } from '#shared/lib/utils.js'
-  import { Button } from '#shared/ui/button/index.js'
+  import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -201,10 +200,12 @@
   <div class="flex items-center justify-between gap-2">
     <h2 class="text-xs font-normal text-muted-foreground">ファイル</h2>
     <label
-      class={cn(
-        'inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground',
-        disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-muted',
-      )}
+      class={buttonVariants({
+        size: 'sm',
+        variant: 'secondary',
+        class:
+          'relative cursor-pointer gap-1 rounded-full px-3 text-xs has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-disabled:pointer-events-none has-disabled:opacity-40',
+      })}
     >
       <Upload class="size-3.5" aria-hidden="true" />
       {uploading ? 'アップロード中…' : 'アップロード'}
@@ -249,6 +250,7 @@
             <Button
               variant="ghost"
               size="icon-sm"
+              class="text-muted-foreground hover:bg-destructive-soft hover:text-destructive"
               aria-label={`${file.filename} を削除`}
               disabled={busy || disabled}
               onclick={() => (confirmDelete = file.fileId)}

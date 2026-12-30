@@ -76,7 +76,7 @@
     class={cn(
       'grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground',
       item.status === 'in_progress' && 'bg-live-soft text-live',
-      item.status === 'waiting' && 'bg-running-soft text-running',
+      item.status === 'waiting' && 'bg-live-soft text-live',
       (item.outcome === 'failed' || item.status === 'blocked') &&
         'bg-destructive-soft text-destructive',
     )}
@@ -96,7 +96,7 @@
           class={cn(
             (state === 'failed' || state === 'blocked') && 'text-destructive',
             state === 'in_progress' && 'text-live',
-            state === 'waiting' && 'text-running',
+            state === 'waiting' && 'text-live',
           )}
         >
           {ACTIVITY_STATUS_WORDS[state]}

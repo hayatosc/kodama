@@ -95,11 +95,7 @@
 >
   <h3 id={`${id}-title`} class="flex items-center gap-2 text-sm font-normal">
     {#if call.state === 'pending'}
-      <ShieldQuestionMark
-        class="size-5 shrink-0 text-running"
-        strokeWidth={1.75}
-        aria-hidden="true"
-      />
+      <ShieldQuestionMark class="size-5 shrink-0 text-live" strokeWidth={1.75} aria-hidden="true" />
     {:else}
       <Shield class="size-5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
     {/if}

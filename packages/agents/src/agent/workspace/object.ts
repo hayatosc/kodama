@@ -1151,7 +1151,6 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   async workspaceCreateWorkSchedule(request: WorkScheduleCreateRequest): Promise<WorkScheduleView> {
     const db = await this.#local
     const state = workspaceState(db)
-    const now = Date.now()
     if (state === undefined || state.status !== 'active')
       throw new TypeError('workspace_unavailable')
     const source = workspaceMessageById(db, request.sourceMessageId)
@@ -1231,6 +1230,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       if (raced.payloadHash !== payloadHash) throw new Error('work_schedule_conflict')
       return this.#scheduleView(raced)
     }
+    const now = Date.now()
     if (request.startAt !== undefined && request.startAt <= now) {
       throw new TypeError('work_schedule_start_expired')
     }

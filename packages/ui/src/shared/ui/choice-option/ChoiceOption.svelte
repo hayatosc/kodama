@@ -16,7 +16,7 @@
 <label
   class={cn(
     'flex min-h-10 min-w-0 gap-2.5 rounded-lg px-2.5 py-2 text-sm pointer-coarse:min-h-11',
-    'has-checked:bg-muted has-checked:hover:bg-muted has-enabled:cursor-pointer has-enabled:hover:bg-muted/60 has-disabled:cursor-not-allowed',
+    'has-checked:bg-live-soft has-checked:hover:bg-live-soft has-enabled:cursor-pointer has-enabled:hover:bg-muted/60 has-disabled:cursor-not-allowed',
     detail ? 'items-start' : 'items-center',
   )}
 >

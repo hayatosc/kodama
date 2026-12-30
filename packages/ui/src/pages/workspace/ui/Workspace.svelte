@@ -278,7 +278,7 @@
             role="region"
             aria-label="会話履歴"
             tabindex="0"
-            class="relative flex h-full scrollbar-thin flex-col-reverse overflow-y-auto overscroll-contain px-4 pt-4 pb-2 lg:px-10 xl:pt-12"
+            class="relative flex h-full scrollbar-thin flex-col-reverse overflow-y-auto overscroll-contain px-4 pt-4 pb-2 sm:scrollbar-gutter-stable lg:px-10 xl:pt-12"
           >
             <div
               class="mx-auto flex min-h-full w-full max-w-conversation shrink-0 flex-col justify-end"

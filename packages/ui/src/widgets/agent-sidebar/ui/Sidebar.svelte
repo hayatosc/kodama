@@ -222,7 +222,7 @@
   data-slot="sidebar"
   data-mobile={mobile || undefined}
   class={cn(
-    '@container/sidebar flex h-full min-h-0 scrollbar-thin flex-col gap-0.5 overflow-y-auto overscroll-contain',
+    '@container/sidebar relative flex h-full min-h-0 scrollbar-thin flex-col gap-0.5 overflow-y-auto overscroll-contain',
     mobile ? 'w-full bg-background p-2' : 'w-sidebar bg-sidebar p-3',
     className,
   )}

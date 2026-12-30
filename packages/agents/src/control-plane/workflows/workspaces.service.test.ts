@@ -2918,8 +2918,11 @@ describe('workspace messages and turns RPC', () => {
 
   it('publishes concurrent send and retry replays only once', async () => {
     const { first, workspace } = await setup('pair')
-    const held = Promise.withResolvers<Response>()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => await held.promise)
+    const held = Promise.withResolvers<void>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      await held.promise
+      return textResponse('Done')
+    })
     const detail = streamReader(
       await exports.default.subscribeWorkspace(workspace.workspaceId, { detail: true }),
     )
@@ -2961,7 +2964,20 @@ describe('workspace messages and turns RPC', () => {
         exports.default.retryWorkspaceTurn(workspace.workspaceId, retryRequest),
       ])
       expect(retryLeft.turn.turnId).toBe(retryRight.turn.turnId)
-      await pause(250)
+      held.resolve()
+      await waitForTurn(workspace.workspaceId, retryLeft.turn.turnId, 'completed')
+      await expect
+        .poll(() =>
+          frames
+            .slice(beforeRetry)
+            .some(
+              (frame) =>
+                frame.type === 'turn' &&
+                frame.turn.turnId === retryLeft.turn.turnId &&
+                frame.turn.state === 'completed',
+            ),
+        )
+        .toBe(true)
       const retryFrames = frames.slice(beforeRetry)
       expect(
         retryFrames.filter(
@@ -2972,7 +2988,7 @@ describe('workspace messages and turns RPC', () => {
         ),
       ).toHaveLength(1)
     } finally {
-      held.resolve(textResponse('Done'))
+      held.resolve()
       await detail.close()
       await pump
       vi.restoreAllMocks()

@@ -13,6 +13,7 @@
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { formatToolDisplayName } from '#shared/lib/mcp.js'
   import { preview } from '#shared/lib/preview.js'
+  import { cn } from '#shared/lib/utils.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Button, ExpandButton } from '#shared/ui/button/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
@@ -42,8 +43,9 @@
     isWorkAssigneeAvailable,
     workAssigneeOnSourceChange,
   } from '../model/work-assignee.js'
-  import { awaitsOperator, WORK_STATUS_LABELS } from '../model/work-view.js'
+  import { awaitsOperator } from '../model/work-view.js'
   import WorkFileLinks from './WorkFileLinks.svelte'
+  import WorkStatusLabel from './WorkStatusLabel.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type {
     AgentSummary,
@@ -203,7 +205,14 @@
   let startRecurring = $state(false)
   let startEveryMinutes = $state(1440)
   let startFirstOffsetMinutes = $state(60)
-  let startMaxExecutions = $state(100)
+  let startMaxExecutions = $state<number | undefined>(100)
+  const limitInvalid = $derived(
+    startRecurring &&
+      (startMaxExecutions === undefined ||
+        !Number.isInteger(startMaxExecutions) ||
+        startMaxExecutions < 1 ||
+        startMaxExecutions > 100),
+  )
   let startScheduledAt = $state<number | undefined>()
   let confirmStart = $state(false)
   const schedulesQuery = $derived(workSchedules({ workspaceId }))
@@ -259,6 +268,8 @@
     })
   }
   const position = $derived(works.findIndex((work) => work.workId === selectedId))
+  const previousWork = $derived(works[position - 1])
+  const nextWork = $derived(position < 0 ? undefined : works[position + 1])
   const report = $derived(detail?.history.findLast((entry) => entry.role === 'assistant'))
   let selectedInstruction = $state<{ workId: string; messageId: string }>()
   const instructions = $derived(
@@ -424,7 +435,7 @@
   }
   async function submitStart(): Promise<void> {
     const source = operatorMessages.find((message) => message.messageId === startSourceId)
-    if (source === undefined || !startValid || filesLoading) return
+    if (source === undefined || !startValid || filesLoading || limitInvalid) return
     const submitted = session
     const toolsKey = startFilterTools ? [...startTools].sort().join(',') : 'default'
     if (startFiles.length > MAX_INPUTS) {
@@ -440,21 +451,25 @@
       startScheduledAt = undefined
       return
     }
-    const everySeconds = startEveryMinutes * 60
-    if (startRecurring && startScheduledAt === undefined) {
+    const schedule =
+      startRecurring && startScheduledAt !== undefined && startMaxExecutions !== undefined
+        ? {
+            everySeconds: startEveryMinutes * 60,
+            startAt: startScheduledAt,
+            maxExecutions: startMaxExecutions,
+          }
+        : undefined
+    if (startRecurring && !schedule) {
       error = '初回の予定時刻を確認してください'
       confirmStart = false
       return
     }
-    const startAt = startRecurring
-      ? (startScheduledAt ?? 0)
-      : Date.now() + startFirstOffsetMinutes * 60_000
-    const scheduleKey = startRecurring
-      ? `:${everySeconds}:${startFirstOffsetMinutes}:${startMaxExecutions}:${startAt}`
+    const scheduleKey = schedule
+      ? `:${schedule.everySeconds}:${schedule.maxExecutions}:${schedule.startAt}`
       : ''
     const key = `start:${workspaceId}:${source.messageId}:${startMemberId}:${toolsKey}:${inputIds.join(',')}${scheduleKey}`
     await run(key, async (id) => {
-      if (startRecurring) {
+      if (schedule) {
         await createWorkSchedule({
           requestId: id,
           workspaceId,
@@ -463,9 +478,7 @@
           title: startTitle,
           ...(startFilterTools ? { allowedTools: startTools } : {}),
           ...(inputIds.length > 0 ? { inputIds } : {}),
-          everySeconds,
-          startAt,
-          maxExecutions: startMaxExecutions,
+          ...schedule,
         })
         if (!startOpen || session !== submitted) return
         confirmStart = false
@@ -510,8 +523,8 @@
     >
       <span class="min-w-0 flex-1">
         <span class="line-clamp-2 text-sm font-semibold wrap-anywhere">{work.title}</span>
-        <span class="flex gap-1 text-xs text-muted-foreground">
-          <span class="shrink-0">{WORK_STATUS_LABELS[work.status]} ·</span>
+        <span class="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+          <WorkStatusLabel status={work.status} />
           <span class="truncate">
             {agents.find((agent) => agent.agentId === work.assigneeAgentId)?.displayName ??
               '担当者'}
@@ -528,10 +541,17 @@
 {/snippet}
 
 {#snippet scheduleCard(schedule: WorkScheduleView)}
-  <article class="flex flex-col gap-1.5 rounded-lg border p-2.5 text-xs">
+  <article class="flex min-w-0 flex-col gap-1.5 rounded-lg border p-2.5 text-xs wrap-anywhere">
     <div class="flex items-start justify-between gap-2">
       <p class="min-w-0 font-semibold wrap-break-word">{schedule.title}</p>
-      <span class="shrink-0 text-muted-foreground">{scheduleStates[schedule.state]}</span>
+      <span
+        class={cn(
+          'shrink-0',
+          schedule.state === 'suspended' ? 'text-running' : 'text-muted-foreground',
+        )}
+      >
+        {scheduleStates[schedule.state]}
+      </span>
     </div>
     <p class="text-muted-foreground">
       担当:
@@ -547,7 +567,7 @@
     </p>
     {#if schedule.latestWorkId}
       <a
-        class="self-start underline"
+        class="inline-flex items-center gap-1 self-start underline underline-offset-2"
         href={resolve(
           `/(workspace)/workspaces/[workspaceId]?work=${encodeURIComponent(schedule.latestWorkId)}`,
           { workspaceId },
@@ -557,9 +577,11 @@
         }
       >
         最新の結果:
-        {schedule.latestWorkStatus === undefined
-          ? '確認中'
-          : WORK_STATUS_LABELS[schedule.latestWorkStatus]}
+        {#if schedule.latestWorkStatus === undefined}
+          確認中
+        {:else}
+          <WorkStatusLabel status={schedule.latestWorkStatus} />
+        {/if}
       </a>
     {/if}
     <div class="flex flex-wrap gap-2">
@@ -603,7 +625,7 @@
       {#if !scheduleEnded(schedule)}
         <Button
           size="sm"
-          variant="ghost"
+          variant="destructive"
           disabled={busy}
           aria-haspopup="dialog"
           onclick={() => {
@@ -645,8 +667,8 @@
           variant="ghost"
           size="icon-sm"
           aria-label="前の作業"
-          disabled={position <= 0}
-          onclick={() => openWork(works[position - 1]?.workId)}
+          aria-disabled={!previousWork}
+          onclick={() => previousWork && openWork(previousWork.workId)}
         >
           <ChevronLeft aria-hidden="true" />
         </Button>
@@ -654,8 +676,8 @@
           variant="ghost"
           size="icon-sm"
           aria-label="次の作業"
-          disabled={position < 0 || position + 1 >= works.length}
-          onclick={() => openWork(works[position + 1]?.workId)}
+          aria-disabled={!nextWork}
+          onclick={() => nextWork && openWork(nextWork.workId)}
         >
           <ChevronRight aria-hidden="true" />
         </Button>
@@ -679,7 +701,7 @@
               <p class="line-clamp-4 text-sm/6 whitespace-pre-wrap">{detail.context}</p>
             {/if}
             <p class="flex flex-wrap items-baseline gap-x-2 text-xs/5 text-muted-foreground">
-              <span class="font-semibold text-foreground">{WORK_STATUS_LABELS[detail.status]}</span>
+              <WorkStatusLabel status={detail.status} />
               <span>
                 {agents.find((agent) => agent.agentId === detail.assigneeAgentId)?.displayName ??
                   '担当者'}
@@ -729,7 +751,6 @@
             {#if detail.status === 'paused'}
               <Button
                 size="sm"
-                variant="secondary"
                 disabled={busy}
                 onclick={() =>
                   void run(
@@ -744,7 +765,6 @@
             {#if detail.status === 'failed' && detail.retryable !== false}
               <Button
                 size="sm"
-                variant="secondary"
                 disabled={busy}
                 onclick={() =>
                   void run(
@@ -763,7 +783,7 @@
             }
               <Button
                 size="sm"
-                variant="ghost"
+                variant="destructive"
                 disabled={busy}
                 onclick={() =>
                   void run(`stop:${workspaceId}:${detail.workId}`, (requestId) =>
@@ -818,12 +838,16 @@
                 </li>
               {/each}
               <li class="flex items-center gap-3 text-sm">
-                <span class="mx-1 size-2 rounded-full bg-current"></span
-                >{detail.status === 'waiting_input'
-                  ? '会話で回答待ち'
-                  : detail.status === 'waiting_approval'
-                    ? '会話で承認待ち'
-                    : WORK_STATUS_LABELS[detail.status]}
+                <WorkStatusLabel
+                  status={detail.status}
+                  label={
+                    detail.status === 'waiting_input'
+                      ? '会話で回答待ち'
+                      : detail.status === 'waiting_approval'
+                        ? '会話で承認待ち'
+                        : undefined
+                  }
+                />
               </li>
             </ol>
           </details>
@@ -878,8 +902,8 @@
         <h2 class="text-xs font-normal text-muted-foreground">作業</h2>
         <Button
           size="sm"
-          variant="ghost"
-          class="h-7 rounded-full px-2 text-xs"
+          variant="secondary"
+          class="rounded-full px-3 text-xs"
           disabled={room.workspace?.status !== 'active'}
           onclick={() => {
             startFiles = []
@@ -890,6 +914,14 @@
         </Button>
       </section>
       {#if error}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
+      {#if needsAction.length > 0}
+        <section class="flex flex-col gap-2">
+          <h3 class="text-xs font-semibold">対応が必要</h3>
+          <ul class="flex flex-col gap-2">
+            {#each needsAction as work (work.workId)}{@render workRow(work)}{/each}
+          </ul>
+        </section>
+      {/if}
       {#if schedulesQuery.error && schedulesQuery.current === undefined}
         <p class="text-xs text-destructive" role="alert">
           定期実行を読み込めませんでした。時間をおいて再読み込みしてください。
@@ -906,14 +938,6 @@
         </p>
       {:else if listReady && works.length === 0 && schedules.length > 0}
         <p class="text-sm text-muted-foreground">まだ実行された作業はありません。</p>
-      {/if}
-      {#if needsAction.length > 0}
-        <section class="flex flex-col gap-2">
-          <h3 class="text-xs text-muted-foreground">対応が必要</h3>
-          <ul class="flex flex-col gap-2">
-            {#each needsAction as work (work.workId)}{@render workRow(work)}{/each}
-          </ul>
-        </section>
       {/if}
       {#if active.length > 0}
         <section class="flex flex-col gap-2">
@@ -1087,14 +1111,13 @@
                   type="number"
                   min={1}
                   max={100}
-                  value={startMaxExecutions}
-                  onchange={(event) =>
-                    (startMaxExecutions = Math.min(
-                      100,
-                      Math.max(1, Math.trunc(Number(event.currentTarget.value))),
-                    ))
-                  }
+                  required
+                  bind:value={startMaxExecutions}
+                  aria-invalid={limitInvalid}
                 />
+                {#if limitInvalid}
+                  <Field.Error message="1〜100の整数で入力してください。" />
+                {/if}
               </Field.Root>
             </div>
           {/if}
@@ -1155,7 +1178,7 @@
         <Dialog.Footer>
           {#if startRecurring}
             <Button
-              disabled={!startValid || filesLoading}
+              disabled={!startValid || limitInvalid || filesLoading}
               onclick={() => {
                 startScheduledAt ??= Date.now() + startFirstOffsetMinutes * 60_000
                 error = undefined
@@ -1174,7 +1197,9 @@
           {/if}
         </Dialog.Footer>
       {:else}
-        <div class="flex flex-col gap-3 text-sm">
+        <div
+          class="-mx-1 flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-1 text-sm wrap-anywhere"
+        >
           <p class="font-semibold">次の内容で依頼しますか？</p>
           <p>
             担当:

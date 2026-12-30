@@ -6,7 +6,6 @@
   import AtSign from '@lucide/svelte/icons/at-sign'
   import Check from '@lucide/svelte/icons/check'
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
-  import ClipboardList from '@lucide/svelte/icons/clipboard-list'
   import ClipboardPlus from '@lucide/svelte/icons/clipboard-plus'
   import Forward from '@lucide/svelte/icons/forward'
   import Info from '@lucide/svelte/icons/info'
@@ -79,7 +78,7 @@
   import { roomFilesAsDrafts, shareRoomFiles, sharedFileIds } from '../model/room-files.js'
   import { replyAnnouncement } from '../model/transcript.js'
   import { fileRequestSource } from '../model/work-request.js'
-  import { awaitsOperator, WORK_STATUS_LABELS } from '../model/work-view.js'
+  import { awaitsOperator } from '../model/work-view.js'
   import DisconnectedCallout from './DisconnectedCallout.svelte'
   import FilePanel from './FilePanel.svelte'
   import WorkDecision from './WorkDecision.svelte'
@@ -88,6 +87,7 @@
   import WorkspaceFilePreview from './WorkspaceFilePreview.svelte'
   import WorkspaceMembers from './WorkspaceMembers.svelte'
   import WorkspaceMemories from './WorkspaceMemories.svelte'
+  import WorkStatusLabel from './WorkStatusLabel.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type {
@@ -136,7 +136,8 @@
       filesBefore === undefined ? { workspaceId } : { workspaceId, before: filesBefore },
     ),
   )
-  const workDetailOpen = $derived((page.url.searchParams.get('work') ?? '') !== '')
+  const openWorkId = $derived(page.url.searchParams.get('work') || undefined)
+  const workDetailOpen = $derived(openWorkId !== undefined)
   const openFileId = $derived(page.url.searchParams.get('file') || undefined)
   const fileDetailOpen = $derived(openFileId !== undefined)
   const narrowViewer = new MediaQuery('(width < 56rem)', false)
@@ -166,6 +167,11 @@
     selectedFileQuery?.error === undefined ? selectedFileQuery?.current : undefined,
   )
   let panel = $state('members')
+  let workPanel = $state<HTMLElement | null>(null)
+  watch(
+    () => openWorkId,
+    () => workPanel?.scrollTo({ top: 0 }),
+  )
   const waiting = $derived(works.filter((work) => awaitsOperator(work.status)))
   function changePanel(next: string): void {
     panel = next
@@ -193,9 +199,9 @@
     },
   )
   watch(
-    () => ({ workId: page.url.searchParams.get('work'), wide: desktop.current }),
+    () => ({ workId: openWorkId, wide: desktop.current }),
     ({ workId, wide }) => {
-      if (workId !== null && workId !== '') {
+      if (workId !== undefined) {
         queueMicrotask(() => {
           panel = 'work'
           detailsOpen = !wide
@@ -465,7 +471,7 @@
 
   async function loadOlder(): Promise<void> {
     try {
-      await latest.keepPosition(room.loadOlder)
+      await latest.keepPosition('[data-message-id]', room.loadOlder)
     } catch (error) {
       toast('以前のメッセージを読み込めませんでした', {
         description: formatFailureReason(error),
@@ -1080,7 +1086,8 @@
       !sending &&
       !archived,
   )
-  const optionClass = 'w-full justify-start px-2 text-sm aria-pressed:bg-muted'
+  const optionClass =
+    'w-full justify-start px-2 text-sm aria-pressed:bg-live-soft aria-pressed:text-live'
 </script>
 
 <svelte:window ondragover={drop.ondragover} ondragleave={drop.ondragleave} ondrop={drop.ondrop} />
@@ -1168,8 +1175,8 @@
   {/if}
 {/snippet}
 
-{#snippet retryButton(turnId: string)}
-  <Button variant="secondary" size="sm" class="rounded-full" onclick={() => void retry(turnId)}>
+{#snippet retryButton(turnId: string, variant: 'primary' | 'secondary')}
+  <Button {variant} size="sm" class="rounded-full" onclick={() => void retry(turnId)}>
     <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
     再試行
   </Button>
@@ -1226,7 +1233,7 @@
           role="region"
           aria-label="会話履歴"
           tabindex="0"
-          class="relative min-h-0 flex-1 scrollbar-thin overflow-y-auto overscroll-contain px-4 py-5 sm:px-6"
+          class="relative min-h-0 flex-1 scrollbar-thin overflow-y-auto overscroll-contain px-4 py-5 sm:scrollbar-gutter-stable sm:px-6"
         >
           <div
             {@attach latest.follow}
@@ -1267,7 +1274,7 @@
                     class={cn(
                       'flex flex-col gap-2 outline-none',
                       markedMessageId === message.messageId &&
-                        'rounded-2xl ring-2 ring-primary/40 ring-offset-4 ring-offset-background',
+                        'rounded-2xl ring-2 ring-live/60 ring-offset-4 ring-offset-background',
                     )}
                   >
                     <div
@@ -1322,7 +1329,9 @@
                           </div>
                         </div>
                       {:else}
-                        <p class="rounded-2xl bg-muted px-3.5 py-2 text-sm text-muted-foreground">
+                        <p
+                          class="max-w-full rounded-2xl bg-muted px-3.5 py-2 text-sm wrap-anywhere text-muted-foreground"
+                        >
                           {message.content}
                         </p>
                       {/if}
@@ -1352,20 +1361,13 @@
                       >
                         <button
                           type="button"
-                          class="flex w-fit max-w-full min-w-0 items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:bg-accent"
+                          class="flex w-fit max-w-full min-w-0 items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted"
                           onclick={() => openWorkDetail(work.workId)}
                         >
-                          <ClipboardList
-                            class="size-3.5 shrink-0"
-                            aria-hidden="true"
-                            strokeWidth={1.75}
-                          />
                           <span class="shrink-0 font-semibold text-foreground">作業</span>
                           <span class="min-w-0 truncate">{work.title}</span>
-                          <span class="shrink-0">{info.member.displayName}</span>
-                          <span class="shrink-0 whitespace-nowrap">
-                            {WORK_STATUS_LABELS[work.status]}
-                          </span>
+                          <span class="max-w-[25%] truncate">{info.member.displayName}</span>
+                          <WorkStatusLabel status={work.status} />
                         </button>
                       </div>
                     {/each}
@@ -1399,7 +1401,11 @@
                             </Message>
                           {:else}
                             {const tool = $derived(room.toolInUse(turn.turnId))}
-                            <Message role="thinking" typing>
+                            <Message
+                              role="thinking"
+                              class="min-w-0 wrap-anywhere text-muted-foreground"
+                              typing
+                            >
                               {turn.optional
                                 ? `${info.member.displayName} が補足を検討中…`
                                 : `${info.member.displayName} が${tool ? formatToolActivity(tool) : '返信中'}…`}
@@ -1419,7 +1425,7 @@
                             <Button
                               variant="ghost"
                               size="icon-sm"
-                              class="rounded-full text-muted-foreground"
+                              class="rounded-full"
                               aria-label={
                                 stopsRound
                                   ? 'このラウンドの返信を停止'
@@ -1438,7 +1444,7 @@
                         </div>
                       {:else if turn.state === 'failed'}
                         <div
-                          class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+                          class="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-destructive"
                         >
                           <span>
                             {info.member.displayName} の返信に失敗しました。{formatFailureCause(
@@ -1446,13 +1452,15 @@
                             ) ?? ''}
                           </span>
                           {#if retryable(turn)}
-                            {@render retryButton(turn.turnId)}
+                            {@render retryButton(turn.turnId, 'primary')}
                           {/if}
                         </div>
                       {:else if turn.state === 'cancelled' && retryable(turn)}
-                        <div class="flex items-center gap-2 text-sm text-muted-foreground">
+                        <div
+                          class="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-muted-foreground"
+                        >
                           <span>{info.member.displayName} の返信を停止しました。</span>
-                          {@render retryButton(turn.turnId)}
+                          {@render retryButton(turn.turnId, 'secondary')}
                         </div>
                       {/if}
                     {/each}
@@ -1492,11 +1500,14 @@
           <Button
             variant="secondary"
             size="sm"
-            class="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm"
+            class={cn(
+              'absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm',
+              waiting.length > 0 && 'border-live/40 text-live hover:bg-live-soft',
+            )}
             onclick={() => jumpToLatest()}
           >
             <ArrowDown aria-hidden="true" />
-            {waiting.length > 0 ? `確認待ち ${waiting.length}件を見る` : '最新へ'}
+            {waiting.length > 0 ? `確認待ちの作業 ${waiting.length}件を見る` : '最新へ'}
           </Button>
         {/if}
       </div>
@@ -1554,7 +1565,7 @@
             {/if}
             <form
               class={cn(
-                'flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-lg transition-colors focus-within:border-input',
+                'flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-lg transition-colors focus-within:border-live',
                 drop.dragging && 'border-dashed border-ring',
               )}
               onsubmit={(event) => {
@@ -1597,7 +1608,9 @@
                     aria-label={recipient ? `宛先を変更: ${recipient}` : '宛先を選択'}
                     class={cn(
                       'self-start rounded-full',
-                      recipient ? 'max-w-1/3 bg-muted px-2.5 text-sm' : 'text-muted-foreground',
+                      recipient
+                        ? 'max-w-1/3 bg-live-soft px-2.5 text-sm text-live hover:bg-live-soft'
+                        : 'text-muted-foreground',
                     )}
                   >
                     {#if recipient}
@@ -1614,12 +1627,7 @@
                         <p class="py-1.5">誰に送信しますか？</p>
                       {:else}
                         宛先を選択
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          class="text-primary"
-                          onclick={finishPicking}
-                        >
+                        <Button variant="ghost" size="sm" class="text-live" onclick={finishPicking}>
                           完了
                         </Button>
                       {/if}
@@ -1682,7 +1690,7 @@
                 aria-label="メッセージ"
                 aria-invalid={tooLong}
                 aria-describedby={tooLong ? `${id}-length` : undefined}
-                class="max-h-32 min-h-8 flex-1 resize-none self-center border-0 bg-transparent px-2 py-1 text-base/6 shadow-none outline-none placeholder-shown:truncate"
+                class="max-h-32 min-h-8 flex-1 resize-none self-center overscroll-y-contain border-0 bg-transparent px-2 py-1 text-base/6 shadow-none outline-none placeholder-shown:truncate"
                 oninput={(event) => setDraft(event.currentTarget.value)}
                 onkeydown={(event) => {
                   if (!isSendKey(event, touch.current)) return
@@ -1789,6 +1797,7 @@
           {mainAgentId}
           {saving}
           {close}
+          pendingWorkCount={waiting.length}
           onedit={openEdit}
           onmemory={() => (memoryOpen = true)}
           onarchive={() => void toggleArchive()}
@@ -1817,7 +1826,7 @@
               disabled={workspace.status !== 'active'}
             />
           </Tabs.Content>
-          <Tabs.Content value="work">
+          <Tabs.Content value="work" bind:ref={workPanel}>
             {#if !workDetailOpen}{@render workLoadError()}{/if}
             {@render content()}
           </Tabs.Content>

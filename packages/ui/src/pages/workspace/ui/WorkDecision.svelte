@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MessageCircleQuestionMark from '@lucide/svelte/icons/message-circle-question-mark'
+  import ShieldQuestionMark from '@lucide/svelte/icons/shield-question-mark'
   import { SvelteMap } from 'svelte/reactivity'
   import { formatDeadline } from '#features/resolve-tool-call/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
@@ -76,7 +78,10 @@
 </script>
 
 {#if query.error !== undefined}
-  <div role="alert" class="flex items-center gap-2 text-sm">
+  <div
+    role="alert"
+    class="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-destructive"
+  >
     {author} からの確認を読み込めませんでした
     <Button
       size="sm"
@@ -98,8 +103,15 @@
       class="flex w-full max-w-message min-w-0 flex-col gap-2 self-start rounded-2xl border bg-card p-4 text-sm wrap-anywhere"
       aria-label={`${author} からの確認`}
     >
-      <h3 class="font-semibold text-balance">
-        {author} からの{call.kind === 'question' ? '質問' : '承認依頼'}
+      <h3 class="flex items-start gap-1.5 font-semibold icon:text-live">
+        {#if call.kind === 'question'}
+          <MessageCircleQuestionMark class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        {:else}
+          <ShieldQuestionMark class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        {/if}
+        <span class="min-w-0 text-balance">
+          {author} からの{call.kind === 'question' ? '質問' : '承認依頼'}
+        </span>
       </h3>
       <button
         type="button"

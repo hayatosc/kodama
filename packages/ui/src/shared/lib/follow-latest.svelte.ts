@@ -81,13 +81,21 @@ export function createFollowLatest() {
     },
     resume: () => resumeCurrent?.(),
     settle: () => settleCurrent?.(NEAR_LATEST_PX),
-    async keepPosition(prepend: () => Promise<unknown>): Promise<void> {
+    async keepPosition(anchorSelector: string, prepend: () => Promise<unknown>): Promise<void> {
       const viewport = scroller
-      const fromEnd = viewport ? viewport.scrollHeight - viewport.scrollTop : 0
+      const anchor = viewport?.querySelector(anchorSelector)
+      if (!viewport || !anchor) {
+        await prepend()
+        return
+      }
+      const offset = () => anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+      const top = viewport.scrollTop
+      const before = offset()
       await prepend()
       await tick()
-      if (viewport && viewport === scroller && !atLatest)
-        viewport.scrollTop = viewport.scrollHeight - fromEnd
+      const movedMeanwhile = viewport !== scroller || viewport.scrollTop !== top
+      if (!movedMeanwhile && !atLatest && anchor.isConnected)
+        viewport.scrollTop += offset() - before
     },
   }
 }

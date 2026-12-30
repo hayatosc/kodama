@@ -59,7 +59,7 @@
   aria-haspopup="menu"
   aria-expanded={menu.open}
   popovertarget={menu.id}
-  class={cn('aria-expanded:bg-accent', className)}
+  class={cn(variant !== 'primary' && 'aria-expanded:bg-accent', className)}
   onpointerdown={pointerdown}
   onclick={click}
   onkeydown={keydown}
