@@ -62,6 +62,7 @@
     type ApprovalDecision,
     assistantReplyKeys,
     isSuperseded,
+    replacedFiles,
     replyAnnouncement,
     resultObject,
     unansweredInput,
@@ -181,6 +182,10 @@
     }
   }
 
+  const replaced = $derived(replacedFiles(live))
+  const latestOf = <T extends ToolFile>(files: readonly T[] = []) =>
+    files.filter(({ artifactId }) => !replaced.has(artifactId))
+
   type ToolItem = Extract<TurnItem, { kind: 'tool' }>
   type ToolInputs = [
     progress: AgentLive['tools'][string] | undefined,
@@ -214,8 +219,8 @@
     const progress = live.tools[item.key]
     return (
       !approvalRows.slots.has(item.key) &&
-      !progress?.artifacts?.length &&
-      rowOf(item, progress).files.length === 0 &&
+      latestOf(progress?.artifacts).length === 0 &&
+      latestOf(rowOf(item, progress).files).length === 0 &&
       !createdAgent(item)
     )
   }
@@ -594,7 +599,7 @@
       {@render request(slot)}
     {:else}
       {const row = $derived(rowOf(item, progress))}
-      {const cards = $derived(agentId && loadArtifact ? (progress?.artifacts ?? []) : [])}
+      {const cards = $derived(agentId && loadArtifact ? latestOf(progress?.artifacts) : [])}
       {#if item.name !== 'create_artifact' || cards.length === 0}
         <ToolCall class="w-full max-w-message" name={toolName} {...row.view} />
       {/if}
@@ -603,7 +608,7 @@
           <ArtifactDialog {file} {agentId} load={loadArtifact} {previewOffice} />
         {/each}
       {/if}
-      {@render downloads(row.files)}
+      {@render downloads(latestOf(row.files))}
       {const created = $derived(createdAgent(item))}
       {#if created}
         <Button

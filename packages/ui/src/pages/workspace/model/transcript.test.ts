@@ -24,6 +24,7 @@ import {
   pendingEchoes,
   pendingFollowUps,
   reconcileRestored,
+  replacedFiles,
   replayed,
   isSuperseded,
   replyAnnouncement,
@@ -1154,4 +1155,29 @@ describe('pendingFollowUps', () => {
     expect(pendingFollowUps([{ submissionId: 4 }], [waiting, queued])).toEqual([waiting])
     expect(pendingFollowUps([], [{ ...waiting, phase: 'failed' }])).toEqual([])
   })
+})
+
+test('replaces only the files made again under the same name before the next message', () => {
+  const ids = [1, 2, 3, 4, 5].map((n) => `0000000${n}-0000-7000-8000-000000000000`)
+  const made = (seq: number, id: string | undefined, filename: string) => [
+    assistantEntry(seq, [block.toolCall(`call${seq}`, 'execute_code', { files: [] })]),
+    toolResultEntry(
+      seq + 1,
+      `call${seq}`,
+      'execute_code',
+      JSON.stringify({ result: null, files: [{ artifactId: id, filename }] }),
+    ),
+  ]
+  const live = play([
+    event.snapshot([
+      userEntry(1, '表を直して'),
+      ...made(2, ids[0], '経費.xlsx'),
+      userEntry(4, 'もう一度'),
+      ...made(5, ids[1], '経費.xlsx'),
+      ...made(7, ids[2], '控え.xlsx'),
+      ...made(9, ids[3], '経費.xlsx'),
+      ...made(11, ids[4], '経費.xlsx'),
+    ]),
+  ])
+  expect([...replacedFiles(live)].sort()).toEqual([ids[1], ids[3]])
 })

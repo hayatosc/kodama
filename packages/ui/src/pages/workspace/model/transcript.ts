@@ -635,6 +635,32 @@ export function transcriptView(live: AgentLive): {
   return { items: output.reverse(), reports }
 }
 
+/** Files made again under the same name before the next message; only the last of them is the answer. */
+export function replacedFiles(live: Pick<AgentLive, 'items' | 'tools'>): Set<string> {
+  const replaced = new Set<string>()
+  const latest = new Map<string, string>()
+  for (const item of live.items.toReversed()) {
+    if (
+      item.kind === 'user' ||
+      item.kind === 'peer' ||
+      item.kind === 'scheduled' ||
+      (item.kind === 'event' && item.source !== 'approval')
+    )
+      latest.clear()
+    if (item.kind !== 'tool') continue
+    const progress = live.tools[item.key]
+    if (progress?.state !== 'done') continue
+    const files = progress.artifacts?.length
+      ? progress.artifacts
+      : createdFiles(item.name, item.args, progress.result)
+    for (const { artifactId, filename } of files)
+      if ((latest.get(filename) ?? artifactId) !== artifactId) replaced.add(artifactId)
+    for (const { artifactId, filename } of files)
+      if (!latest.has(filename)) latest.set(filename, artifactId)
+  }
+  return replaced
+}
+
 export function approvalEntryKey(call: DeferredCallView): string {
   return `approval-${call.approvalId}`
 }
