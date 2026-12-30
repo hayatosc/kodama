@@ -289,6 +289,7 @@ describe('create_agent', () => {
         toolPolicy: {
           create_agent: 'allow',
           update_agent_config: 'auto',
+          delete_artifact: 'auto',
           manage_agent_schedule: 'auto',
         },
       })

@@ -249,6 +249,20 @@ it('keeps a discarded file for a week, in which only a restore brings it back', 
   expect(await exports.default.listArtifacts(owner)).toEqual([file])
   expect((await exports.default.downloadArtifact(owner, file.artifactId)).bytes).toEqual(png)
 
+  const dropped = await exports.default.uploadArtifact(owner, {
+    filename: 'empty.zip',
+    mediaType: 'application/zip',
+    bytes: zip,
+  })
+  const stored = async () => (await env.ARCHIVE.list({ prefix: `artifacts/${owner}/` })).objects
+  const before = (await stored()).length
+  await runInDurableObject(env.AGENTS.getByName(owner), async (_instance, state) =>
+    discardArtifact(await openLocalDb(state.storage), owner, dropped.artifactId, wake),
+  )
+  expect(await stored()).toHaveLength(before)
+  await exports.default.deleteArtifact(owner, dropped.artifactId)
+  expect(await stored()).toHaveLength(before - 1)
+
   await discard()
   const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + ARTIFACT_TRASH_MS + 1)
   expect(await availability(owner)).toBe('gone')

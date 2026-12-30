@@ -44,7 +44,12 @@ export function reserveArtifact(db: LocalDb, row: ArtifactRow): void {
 
 export function artifactRow(db: LocalDb, id: string): ArtifactRow | undefined {
   const row = queries.getArtifactById.runSync(db.sql, { id })
-  return row === null ? undefined : parseArtifactRow(row)
+  return row === null || row.deletedAt !== null ? undefined : parseArtifactRow(row)
+}
+
+/** The key of the stored bytes, also of a deleted file that can still be brought back. */
+export function artifactStorageKey(db: LocalDb, id: string): string | undefined {
+  return queries.getArtifactById.runSync(db.sql, { id })?.storageKey
 }
 
 export function readyArtifact(db: LocalDb, id: string): void {

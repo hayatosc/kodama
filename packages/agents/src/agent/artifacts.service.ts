@@ -14,6 +14,7 @@ import {
   artifactCleanupRows,
   artifactMetadata,
   artifactRow,
+  artifactStorageKey,
   deletingArtifact,
   forgetArtifact,
   listArtifacts,
@@ -145,12 +146,12 @@ export async function deleteArtifact(
   id: string,
   wake: ArtifactWake,
 ): Promise<void> {
-  const row = artifactRow(db, parseInput(ExtensionIdSchema, id))
-  if (!row) return
-  if (!row.storageKey.startsWith(prefix(owner))) throw new Error('artifact_unavailable')
+  const storageKey = artifactStorageKey(db, parseInput(ExtensionIdSchema, id))
+  if (storageKey === undefined) return
+  if (!storageKey.startsWith(prefix(owner))) throw new Error('artifact_unavailable')
   await wake(Date.now())
   deletingArtifact(db, id)
-  await bucket.delete(row.storageKey)
+  await bucket.delete(storageKey)
   forgetArtifact(db, id)
   await rearmArtifacts(db, wake)
 }
