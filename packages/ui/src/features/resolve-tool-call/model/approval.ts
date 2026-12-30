@@ -132,6 +132,7 @@ const FIELD_LABELS: Record<string, string> = {
   name: '名前',
   operation: '操作',
   query: '検索する言葉',
+  more_queries: '同時に検索する言葉',
   reason: '理由',
   schedule: '日時',
   sessionMode: '会話',
@@ -147,6 +148,7 @@ const FIELD_LABELS: Record<string, string> = {
   tools: '使えるツール',
   urgency: '急ぎ度',
   url: 'URL',
+  more_urls: '同時に開く URL',
   virtualModules: '追加のコード',
 }
 

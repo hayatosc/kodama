@@ -41,6 +41,7 @@ import { comparableText, containsWords } from '../../lib/comparable-text.ts'
 import { WORKSPACE_FACTS_PER_TURN } from '../../memory/working/remember.service.ts'
 import { REMEMBER_DESCRIPTION } from '../../tools/memory/working.ts'
 import { WEB_FETCH_DESCRIPTION } from '../../tools/web/fetch.ts'
+import { askAll, MAX_MORE } from '../../tools/web/batch.ts'
 import { WEB_SEARCH_DESCRIPTION } from '../../tools/web/search.ts'
 import { MAX_ATTACHMENT_BYTES } from '../../attachments.ts'
 import { MAX_ARTIFACT_BYTES, type ArtifactMetadata } from '../../contracts.ts'
@@ -177,13 +178,18 @@ function skillReadToolDefinition(): Tool {
   }
 }
 
+const MORE = { type: 'array', items: { type: 'string', minLength: 1 }, maxItems: MAX_MORE }
+
 function webSearchToolDefinition(): Tool {
   return {
     name: 'web_search',
     description: WEB_SEARCH_DESCRIPTION,
     parameters: {
       type: 'object',
-      properties: { query: { type: 'string', minLength: 1 } },
+      properties: {
+        query: { type: 'string', minLength: 1 },
+        more_queries: MORE,
+      },
       required: ['query'],
       additionalProperties: false,
     },
@@ -196,7 +202,7 @@ function webFetchToolDefinition(): Tool {
     description: WEB_FETCH_DESCRIPTION,
     parameters: {
       type: 'object',
-      properties: { url: { type: 'string', minLength: 1 } },
+      properties: { url: { type: 'string', minLength: 1 }, more_urls: MORE },
       required: ['url'],
       additionalProperties: false,
     },
@@ -805,13 +811,22 @@ async function executeShortReplyTool(
   }
   if (call.name === 'web_search' || call.name === 'web_fetch') {
     if (!allowedWithoutApproval(current, call.name)) throw new Error('tool_disabled')
-    return deps.web({
-      tool: call.name,
-      argument: stringArgument(call.arguments, call.name === 'web_search' ? 'query' : 'url'),
-      conversation: { root: webRoot(request.workspaceId), model: async () => settings.model },
-      settings,
-      signal,
-    })
+    const web = (tool: WebToolName, argument: string) =>
+      deps.web({
+        tool,
+        argument,
+        conversation: { root: webRoot(request.workspaceId), model: async () => settings.model },
+        settings,
+        signal,
+      })
+    const [key, rest] =
+      call.name === 'web_search'
+        ? (['query', 'more_queries'] as const)
+        : (['url', 'more_urls'] as const)
+    const more = v.safeParse(v.optional(v.array(v.string()), []), call.arguments[rest])
+    if (!more.success) throw new TypeError(`${rest} must be a list of texts`)
+    const { name } = call
+    return askAll(key, stringArgument(call.arguments, key), more.output, (one) => web(name, one))
   }
   if (call.name === 'remember') {
     const checkAllowed = () => {

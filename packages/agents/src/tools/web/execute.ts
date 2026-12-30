@@ -26,11 +26,12 @@ import { fetchPage } from './fetch.ts'
 import { externalEnvelope, searchHomepages } from './search-result.ts'
 
 export const webLimits = {
-  concurrency: 3,
+  concurrency: 5,
   keylessConcurrency: 1,
-  maxQueued: 16,
-  searchesPerMinute: 20,
-  fetchesPerMinute: 30,
+  maxQueued: 32,
+  queueTimeoutMs: 60_000,
+  searchesPerMinute: 40,
+  fetchesPerMinute: 60,
   nativeTimeoutMs: 60_000,
   xaiTimeoutMs: 120_000,
   pageOrKeylessTimeoutMs: 15_000,
@@ -327,20 +328,19 @@ export async function executeWeb(
     if (route) usedModel = model.id
     routeKind = tool === 'web_fetch' ? 'page' : route ? 'native' : 'keyless'
     // Native providers generate an answer after retrieval, unlike keyless search and page fetches.
-    const remaining =
-      (route?.provider === 'xai'
+    const budget =
+      route?.provider === 'xai'
         ? webLimits.xaiTimeoutMs
         : route
           ? webLimits.nativeTimeoutMs
-          : webLimits.pageOrKeylessTimeoutMs) -
-      (Date.now() - startedAt)
-    context.abortSignal?.throwIfAborted()
-    if (remaining <= 0) throw new DOMException('Deadline exceeded', 'TimeoutError')
-    using limit = deadline(remaining, context.abortSignal)
+          : webLimits.pageOrKeylessTimeoutMs
+    using queue = deadline(webLimits.queueTimeoutMs, context.abortSignal)
+    failureSignal = queue.signal
+    // Waiting inside serial would block the active requests' admission checks.
+    releaseSlot = await reserveWeb(webState, tool === 'web_search' && !route, queue.signal)
+    using limit = deadline(budget, context.abortSignal)
     const signal = limit.signal
     failureSignal = signal
-    // Waiting inside serial would block the active requests' admission checks.
-    releaseSlot = await reserveWeb(webState, tool === 'web_search' && !route, signal)
     requireWebEnabled(await settings(), tool, refusal())
     signal.throwIfAborted()
     const admit = async (attemptSignal?: AbortSignal) =>

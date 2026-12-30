@@ -186,7 +186,10 @@ function rows(lines: readonly string[], empty: string, more: unknown): string {
 export function webFailure(name: string, output: string): string | undefined {
   if (name !== 'web_search' && name !== 'web_fetch') return undefined
   const value = parsed(output)
-  if (!isRecord(value) || typeof value.error !== 'string') return undefined
+  if (!isRecord(value)) return undefined
+  const failures = records(value.results).map((search) => webFailure(name, JSON.stringify(search)))
+  if (failures.length > 0 && failures.every((failure) => failure !== undefined)) return failures[0]
+  if (typeof value.error !== 'string') return undefined
   return (
     WEB_FAILURE_WORDS.get(value.error) ??
     (name === 'web_search' ? '検索できませんでした。' : formatFailureReason('web_failed'))
@@ -214,6 +217,14 @@ export function builtinResult(name: string, output: string): string | undefined 
   if (name === 'list_artifacts' && Array.isArray(value))
     return fileNames(value) || 'ファイルはありません'
   if (!isRecord(value)) return undefined
+  if ((name === 'web_search' || name === 'web_fetch') && Array.isArray(value.results))
+    return records(value.results)
+      .map((one) => {
+        const each = JSON.stringify(one)
+        const title = text(one.query) ? `「${text(one.query)}」` : text(one.url)
+        return paragraphs([title, webFailure(name, each) ?? builtinResult(name, each) ?? false])
+      })
+      .join('\n\n')
   switch (name) {
     case 'web_search':
       return isRecord(value.data) ? searchText(value.data) : undefined

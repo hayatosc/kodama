@@ -980,11 +980,19 @@ export function lookOf(
   return { pose: rest }
 }
 
+const withOthers = (subject: string, others: unknown): string =>
+  Array.isArray(others) && others.length > 0 ? `${subject}（ほか${others.length}件）` : subject
+
 export function toolSubject(name: string, args: ToolArgs): string {
   switch (name) {
     case 'web_fetch':
-      return typeof args.url === 'string' ? (URL.parse(args.url)?.hostname ?? '') : ''
+      return typeof args.url === 'string'
+        ? withOthers(URL.parse(args.url)?.hostname ?? '', args.more_urls)
+        : ''
     case 'web_search':
+      return typeof args.query === 'string'
+        ? withOthers(preview(args.query), args.more_queries)
+        : ''
     case 'discover_agents':
     case 'memory_search':
     case 'history_search':

@@ -401,6 +401,27 @@ test('describes workspaces without their internal data', () => {
   })
 })
 
+test('shows every search and page that one call carried', () => {
+  const answers = [
+    { query: '箱根 料金', data: { answer: '1,300円', sources: [] } },
+    { query: '熱海 料金', error: 'timeout' },
+  ]
+  const args = { query: '箱根 料金', more_queries: ['熱海 料金'] }
+  const mixed = completed('web_search', args, JSON.stringify({ results: answers }))
+  expect(mixed.summary).toBe('箱根 料金（ほか1件）')
+  expect(mixed.result).toContain('「箱根 料金」\n\n1,300円')
+  expect(mixed.result).toContain('「熱海 料金」')
+  expect(mixed.result).not.toContain('timeout')
+  const page = { url: 'https://a.example/', data: { title: '料金表', text: '大人 900円' } }
+  const pages = completed(
+    'web_fetch',
+    { url: 'https://a.example/', more_urls: ['https://b.example/', 'https://c.example/'] },
+    JSON.stringify({ results: [page] }),
+  )
+  expect(pages.summary).toBe('a.example（ほか2件）')
+  expect(pages.result).toBe('https://a.example/\n\n料金表\n\n大人 900円')
+})
+
 test('shows holidays and counted days in plain words', () => {
   const { result } = completed(
     'current_time',

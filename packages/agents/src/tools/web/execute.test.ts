@@ -757,9 +757,9 @@ it('preserves admission capacity when keyless attempts are rate limited or a que
   })
 })
 
-it('runs three fetches and a search in one batch with at most three concurrent requests', async () => {
+it('runs six fetches and a search in one batch without passing the limit of concurrent requests', async () => {
   const credentials = await testCredentialStore(await newAgentId())
-  const pages = ['https://example.org/a', 'https://example.org/b', 'https://example.org/c']
+  const pages = Array.from({ length: 6 }, (_, index) => `https://example.org/${index}`)
   let active = 0
   let peak = 0
   vi.mocked(fetch).mockImplementation(async (input) => {
@@ -815,10 +815,10 @@ it('runs three fetches and a search in one batch with at most three concurrent r
       call('web_search', 'question'),
     ])
     expect(results.map((value) => JSON.parse(value))).toEqual(
-      Array.from({ length: 4 }, () => expect.objectContaining({ type: 'untrusted_external_data' })),
+      Array.from({ length: 7 }, () => expect.objectContaining({ type: 'untrusted_external_data' })),
     )
-    expect(peak).toBe(3)
-    expect(web.fetchAdmissions).toHaveLength(3)
+    expect(peak).toBe(webLimits.concurrency)
+    expect(web.fetchAdmissions).toHaveLength(6)
     expect(web.searchAdmissions).toHaveLength(1)
     expect(web.inFlight).toBe(0)
   })
@@ -831,7 +831,9 @@ it('hands slots to eligible waiters and removes cancelled requests without charg
   const releaseKeyless = await reserveWeb(state, true, signal)
   const nextKeyless = reserveWeb(state, true, signal)
   const releaseNative = await reserveWeb(state, false, signal)
-  const releaseOther = await reserveWeb(state, false, signal)
+  const others = await Promise.all(
+    Array.from({ length: webLimits.concurrency - 2 }, () => reserveWeb(state, false, signal)),
+  )
   const cancelled = reserveWeb(state, false, cancel.signal)
   const nextNative = reserveWeb(state, false, signal)
   expect(state.waiting.size).toBe(3)
@@ -844,7 +846,7 @@ it('hands slots to eligible waiters and removes cancelled requests without charg
   const finishKeyless = await nextKeyless
   finish()
   finishKeyless()
-  releaseOther()
+  for (const release of others) release()
   expect(state.waiting.size).toBe(0)
   expect(state.inFlight).toBe(0)
   expect(state.keylessInFlight).toBe(0)
