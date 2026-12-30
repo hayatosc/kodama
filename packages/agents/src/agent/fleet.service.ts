@@ -261,6 +261,7 @@ function buildUpdatedSettings(
 /** What the operator must have written for the action to run without another approval. */
 export type RequestableAction =
   | NamedRequest
+  | { discards: 'file' }
   | { stated: readonly string[] }
   | { addedTo: string; lines: readonly string[] }
 

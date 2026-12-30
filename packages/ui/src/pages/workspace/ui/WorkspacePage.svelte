@@ -35,7 +35,9 @@
     forgetMemory,
     manageReservation,
     downloadArtifact,
+    filesAvailability,
     previewOffice,
+    restoreFile,
     handoffsForRequests,
     readNotifications,
     reviseMemory,
@@ -59,6 +61,12 @@
     refreshMcpLabels,
     toolRows,
   } from '../model/connect.js'
+  import {
+    deletedFiles,
+    lastFileStep,
+    MAX_TRACKED_FILES,
+    type DeletedFile,
+  } from '../model/deleted-files.js'
   import { createAgentEventStream } from '../model/event-stream.svelte.js'
   import {
     canRetryRewrite,
@@ -518,6 +526,37 @@
   const handoffGroups = $derived(
     groupHandoffs(currentAgentId ?? '', handoffRequestIds, handoffQueries),
   )
+  const deletions = $derived(
+    [...deletedFiles(conversation)]
+      .filter(([, { filename }]) => filename !== undefined)
+      .slice(0, MAX_TRACKED_FILES),
+  )
+  const fileStates = $derived(
+    currentAgentId && deletions[0]
+      ? filesAvailability({
+          agentId: currentAgentId,
+          artifactIds: deletions.map(([, { artifactId }]) => artifactId),
+          lastStep: lastFileStep(conversation),
+        })
+      : undefined,
+  )
+
+  async function putFileBack({ artifactId, filename }: Required<DeletedFile>): Promise<void> {
+    if (!currentAgentId) return
+    const states = fileStates
+    try {
+      await restoreFile({ agentId: currentAgentId, artifactId })
+      toast(`「${filename}」を元に戻しました`, { variant: 'success' })
+    } catch (failure) {
+      toast(
+        isRefused(failure)
+          ? 'ファイルを元に戻せませんでした'
+          : 'ファイルを元に戻せたか分かりません',
+        { description: formatFailureReason(failure), variant: 'destructive' },
+      )
+    }
+    if (states) await readAgain(states)
+  }
   const stopped = $derived(unansweredInput(conversation))
   const retryAvailable = $derived(
     !stopped?.handoffRewrite ||
@@ -1296,6 +1335,8 @@
         onopenagent={choose}
         {summaries}
         onundo={(change) => reportUndo(change, agentChanged)}
+        files={fileStates?.current}
+        onrestore={putFileBack}
         starters={!readable ? [] : readable === mainAgentId ? STARTERS : STARTERS.slice(0, 1)}
         onstart={startWith}
         onretry={

@@ -1,6 +1,7 @@
 import type {
   AgentCatalog,
   ArtifactUpload,
+  ArtifactAvailability,
   ArtifactMetadata,
   AgentStatus,
   AgentSummary,
@@ -167,6 +168,11 @@ export interface AgentServiceRpc {
     agentId: string,
     artifactId: string,
   ): Promise<ArtifactMetadata & { bytes: Uint8Array }>
+  restoreArtifact(agentId: string, artifactId: string): Promise<void>
+  artifactsAvailability(
+    agentId: string,
+    artifactIds: readonly string[],
+  ): Promise<Record<string, ArtifactAvailability>>
   previewOffice(agentId: string, artifactId: string): Promise<OfficePreview | null>
   sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse>
   sendHandoffRewrite(

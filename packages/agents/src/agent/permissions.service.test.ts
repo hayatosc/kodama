@@ -1154,7 +1154,7 @@ describe('tool permissions and deferred approvals', () => {
 
     await exports.default.sendMessage(id, {
       requestId: 'req-auto',
-      content: 'Check time then delete missing-1.',
+      content: 'Check the time.',
     })
     await waitForAnswer(id, 'req-auto')
 

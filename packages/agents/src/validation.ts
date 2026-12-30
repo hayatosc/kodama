@@ -100,6 +100,8 @@ const WorkspaceMemberIdsSchema = v.pipe(
 
 export const ExtensionIdSchema = idSchema('extension ID', 128)
 
+export const ArtifactIdsSchema = v.pipe(v.array(ExtensionIdSchema), v.maxLength(100))
+
 export const ArtifactUploadSchema = v.strictObject({
   filename: AttachmentFilename,
   mediaType: v.pipe(v.string(), v.minLength(1), v.maxLength(255), v.regex(/^[\x20-\x7e]+$/)),

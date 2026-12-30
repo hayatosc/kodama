@@ -3,6 +3,7 @@ import * as v from 'valibot'
 import { safeFailure } from './lib/errors.ts'
 import {
   DAILY_MAINTENANCE_CRON,
+  type ArtifactAvailability,
   type ArtifactMetadata,
   type ArtifactUpload,
   type OfficePreview,
@@ -1224,6 +1225,18 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async deleteArtifact(agentId: string, artifactId: string): Promise<void> {
     return (await this.#agent(agentId, 'read')).deleteArtifact(artifactId)
+  }
+
+  async restoreArtifact(agentId: string, artifactId: string): Promise<void> {
+    using _restored = await (await this.#agent(agentId, 'chat')).restoreArtifact(artifactId)
+  }
+
+  async artifactsAvailability(
+    agentId: string,
+    artifactIds: readonly string[],
+  ): Promise<Record<string, ArtifactAvailability>> {
+    using result = await (await this.#agent(agentId, 'read')).artifactsAvailability(artifactIds)
+    return Object.fromEntries(Object.entries(result))
   }
 
   async subscribe(agentId: string): Promise<ReadableStream<Uint8Array>> {

@@ -15,6 +15,7 @@ FROM kodama_artifacts AS a
 CROSS JOIN input
 WHERE a.state = 'ready'
   AND a.expires_at > :now
+  AND a.deleted_at IS NULL
   AND (input.cursor IS NULL OR a.id > input.cursor)
 ORDER BY a.id ASC
 LIMIT :limit;

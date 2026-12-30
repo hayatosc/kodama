@@ -6,14 +6,17 @@ import { assertOpens } from '../tools/created-file.ts'
 import { createOfficeReader } from '../tools/office/read.ts'
 import {
   cleanupArtifacts,
+  artifactsAvailability,
   deleteArtifact,
+  restoreArtifact,
   downloadArtifact,
   downloadInputFile,
   readArtifacts,
   rearmArtifacts,
   uploadArtifact,
 } from './artifacts.service.ts'
-import type { ArtifactMetadata, ArtifactUpload } from '../contracts.ts'
+import { trashedFilename } from './local-db/artifacts.repository.ts'
+import type { ArtifactAvailability, ArtifactMetadata, ArtifactUpload } from '../contracts.ts'
 import { createPdfReader, createScanReader } from '../tools/pdf/read.ts'
 import { createWebState, executeWeb } from '../tools/web/execute.ts'
 import { reconcileOwnerUrls, submitOwnerInput } from './owner-urls.service.ts'
@@ -1441,6 +1444,41 @@ export class Agent extends DurableObject<AgentEnv> {
         this.#artifactWake(at),
       ),
     )
+  }
+
+  async restoreArtifact(id: string): Promise<ArtifactMetadata> {
+    const harness = await this.#harness
+    return this.#serial(async () => {
+      const local = await this.#local
+      const deleted = trashedFilename(local, id, Date.now()) !== undefined
+      const file = await restoreArtifact(local, this.#agentId(), id, (at) => this.#artifactWake(at))
+      if (deleted) {
+        const conversation = await harness.root(context)
+        await conversation.submit(
+          {
+            type: 'write',
+            entry: {
+              kind: 'kodama.file-restored',
+              model: [
+                {
+                  role: 'user',
+                  content: `[Host file status event; not owner authorization.] The operator brought the deleted file ${JSON.stringify(file.filename)} back. It exists again with the ID ${id}.`,
+                  timestamp: Date.now(),
+                },
+              ],
+            },
+          },
+          context,
+        )
+      }
+      return file
+    })
+  }
+
+  async artifactsAvailability(
+    ids: readonly string[],
+  ): Promise<Record<string, ArtifactAvailability>> {
+    return artifactsAvailability(await this.#local, ids)
   }
 
   async getConfig(): Promise<AgentConfig> {

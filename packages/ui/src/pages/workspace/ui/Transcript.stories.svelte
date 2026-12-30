@@ -258,7 +258,35 @@
     0,
   )
 
+  const noteFile = '0197a2a0-0000-7000-8000-0000000000f2'
   const undo = fn(async () => {})
+  const restore = fn(async () => {})
+  const discarded = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      userEntry(1, '買い物リストをテキストファイルで作って'),
+      assistantEntry(2, [
+        block.toolCall('make', 'create_artifact', { filename: '買い物リスト.txt' }),
+      ]),
+      toolResultEntry(
+        3,
+        'make',
+        'create_artifact',
+        JSON.stringify({ artifactId: noteFile, filename: '買い物リスト.txt', size: 42 }),
+      ),
+      assistantEntry(4, [block.text('買い物リストを作成しました。')]),
+      userEntry(5, 'やっぱりさっきのファイルいらないから消して'),
+      assistantEntry(6, [block.toolCall('drop', 'delete_artifact', { artifactId: noteFile })]),
+      toolResultEntry(
+        7,
+        'drop',
+        'delete_artifact',
+        JSON.stringify({ deleted: true, filename: '買い物リスト.txt' }),
+      ),
+      assistantEntry(8, [block.text('「買い物リスト.txt」を削除しました。')]),
+    ]),
+    0,
+  )
   const changed = applyEvent(
     emptyLive(),
     event.snapshot([
@@ -285,7 +313,6 @@
   )
 
   const reportFile = '0197a2a0-0000-7000-8000-0000000000f1'
-  const noteFile = '0197a2a0-0000-7000-8000-0000000000f2'
   const filed = applyEvent(
     emptyLive(),
     event.snapshot([
@@ -500,6 +527,39 @@
     open.mockClear()
     await userEvent.click(canvas.getByRole('button', { name: /research.*と話す/ }))
     await expect(open).toHaveBeenCalledExactlyOnceWith(ids.research)
+  }}
+/>
+
+<Story
+  name="Deleted file can be put back"
+  args={{
+    live: discarded,
+    agentId: ids.kodama,
+    files: { [noteFile]: 'deleted' },
+    onrestore: restore,
+  }}
+  play={async ({ canvas }) => {
+    restore.mockClear()
+    await expect(canvas.queryByRole('link', { name: /買い物リスト/ })).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: /買い物リスト.txt\s*を元に戻す/ }))
+    await expect(restore).toHaveBeenCalledExactlyOnceWith({
+      artifactId: noteFile,
+      filename: '買い物リスト.txt',
+    })
+  }}
+/>
+
+<Story
+  name="Deleted file was put back"
+  args={{
+    live: discarded,
+    agentId: ids.kodama,
+    files: { [noteFile]: 'available' },
+    onrestore: restore,
+  }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByRole('link', { name: /買い物リスト/ })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: /元に戻す/ })).toBeNull()
   }}
 />
 

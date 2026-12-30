@@ -51,6 +51,13 @@ export function asksDirectly(message: string, request: NamedRequest): boolean {
   )
 }
 
+export function asksToDiscard(message: string): boolean {
+  return (
+    message.length <= REQUEST_CHARACTERS &&
+    /消し|消す|消去|削除|捨て|いらない|不要|delete|remove|discard/iu.test(message)
+  )
+}
+
 /** Tools whose results hold no text from outside the workspace settings of the operator. */
 const OWN_RESULTS = new Set([
   'current_time',

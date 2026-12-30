@@ -40,6 +40,7 @@ const REQUESTABLE_TOOLS = new Set([
   'update_agent_config',
   'manage_agent_schedule',
   'read_agent_transcript',
+  'delete_artifact',
 ])
 
 function effectivePriority(settings: AgentSettings, name: string) {

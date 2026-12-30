@@ -58,7 +58,8 @@ import { assertOpens } from '../tools/created-file.ts'
 import { createOfficeReader } from '../tools/office/read.ts'
 import { directConversation, executeWeb, type createWebState } from '../tools/web/execute.ts'
 import {
-  deleteArtifact,
+  discardArtifact,
+  restoreArtifact,
   downloadArtifact,
   readArtifacts,
   uploadArtifact,
@@ -83,7 +84,7 @@ import {
 } from './permissions.service.ts'
 import type { chatRecorder } from './runtime/chat-archive.ts'
 import { CONFIG_VERSION_KEY, toolSettings } from './runtime/config-apply.ts'
-import { artifactRow } from './local-db/artifacts.repository.ts'
+import { artifactRow, trashedFilename } from './local-db/artifacts.repository.ts'
 import { getReservation } from './local-db/scheduled-tasks.repository.ts'
 import { shortTitle } from '../lib/tool-output.ts'
 import { attachmentExtension } from './runtime/attachments.ts'
@@ -127,6 +128,16 @@ export interface PermissionWiringDeps {
   toolSettings: () => Promise<AgentSettings | undefined>
 }
 
+function restores(toolName: string, args: unknown): boolean {
+  return (
+    toolName === 'delete_artifact' &&
+    typeof args === 'object' &&
+    args !== null &&
+    'action' in args &&
+    args.action === 'restore'
+  )
+}
+
 async function ownSubject(
   deps: Pick<PermissionWiringDeps, 'env' | 'local'>,
   toolName: string,
@@ -149,6 +160,12 @@ async function ownSubject(
   }
   if (toolName === 'read_artifact' || toolName === 'delete_artifact') {
     if (!('artifactId' in args) || typeof args.artifactId !== 'string') return undefined
+    if (restores(toolName, args)) {
+      const filename = trashedFilename(await deps.local(), args.artifactId, Date.now())
+      return filename === undefined
+        ? '元に戻せるファイルが見つかりません。'
+        : `削除した「${filename}」を元に戻します。`
+    }
     const file = artifactRow(await deps.local(), args.artifactId)
     if (!file) return '対象のファイルが見つかりません。'
     return `「${file.filename}」を${toolName === 'delete_artifact' ? '削除します' : '読み込みます'}。`
@@ -197,7 +214,14 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
         }
       }
       const subject = await ownSubject(deps, toolName, args)
-      if (subject) return { binding: '', detail: subject }
+      if (subject)
+        return {
+          binding: '',
+          detail: subject,
+          ...(toolName === 'delete_artifact' && {
+            requestable: restores(toolName, args) ? { stated: [] } : { discards: 'file' },
+          }),
+        }
       if (isFleetMutationTool(toolName)) {
         return checkFleetMutation(deps.env, deps.agentId(), toolName, args, String(api.taskId))
       }
@@ -410,10 +434,16 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           const { operation: _operation, ...page } = call
           return { text: JSON.stringify(toolPage(readArtifacts(local, page))) }
         }
-        await deleteArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId, (at) =>
+        if (call.action === 'restore') {
+          const { filename } = await restoreArtifact(local, deps.agentId(), call.artifactId, (at) =>
+            deps.artifactWake(at),
+          )
+          return { text: JSON.stringify({ restored: true, filename }) }
+        }
+        const discarded = await discardArtifact(local, deps.agentId(), call.artifactId, (at) =>
           deps.artifactWake(at),
         )
-        return { text: JSON.stringify({ deleted: true }) }
+        return { text: JSON.stringify({ deleted: true, ...discarded }) }
       })
       if ('text' in result) return result
       const text = await readArtifactFile(

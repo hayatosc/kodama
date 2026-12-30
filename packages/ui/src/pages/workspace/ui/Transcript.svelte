@@ -55,6 +55,7 @@
   import { undoableChange } from '../model/agent-change.js'
   import { resolveTarget } from '../model/agent-reference.js'
   import { createdFiles, type ToolFile } from '../model/builtin-result.js'
+  import { deletedFiles, type DeletedFile } from '../model/deleted-files.js'
   import { foldToolRuns, toolRunView } from '../model/tool-runs.js'
   import { toolView } from '../model/tool-view.js'
   import {
@@ -82,6 +83,7 @@
   import type { OpeningTranscript } from '../model/opening.js'
   import type {
     AgentSummary,
+    ArtifactAvailability,
     DeferredCallView,
     ResolveDeferredCallRequest,
   } from '@kodama/agents/protocol'
@@ -107,6 +109,8 @@
     onopenagent,
     summaries = [],
     onundo,
+    files = {},
+    onrestore,
     starters = [],
     onstart,
   }: {
@@ -133,6 +137,8 @@
     onopenagent?: (agentId: string) => void
     summaries?: readonly AgentSummary[]
     onundo?: (change: AgentChange) => Promise<void>
+    files?: Readonly<Record<string, ArtifactAvailability>>
+    onrestore?: (file: Required<DeletedFile>) => Promise<void>
     starters?: readonly string[]
     onstart?: (text: string) => void
   } = $props()
@@ -174,19 +180,29 @@
     return undoableChange(resultObject(progress.result), summaries)
   }
 
-  async function undo(change: AgentChange): Promise<void> {
+  async function undo(putBack: () => Promise<void> | undefined): Promise<void> {
     if (undoing) return
     undoing = true
     try {
-      await onundo?.(change)
+      await putBack()
     } finally {
       undoing = false
     }
   }
 
   const replaced = $derived(replacedFiles(live))
-  const latestOf = <T extends ToolFile>(files: readonly T[] = []) =>
-    files.filter(({ artifactId }) => !replaced.has(artifactId))
+  const deletions = $derived(deletedFiles(live))
+  const deleted = $derived(
+    new Set(
+      [...deletions.values()]
+        .map(({ artifactId }) => artifactId)
+        .filter((artifactId) => files[artifactId] !== 'available'),
+    ),
+  )
+  const kept = <T extends ToolFile>(shown: readonly T[] = []) =>
+    shown.filter(({ artifactId }) => !deleted.has(artifactId))
+  const latestOf = <T extends ToolFile>(shown: readonly T[] = []) =>
+    kept(shown).filter(({ artifactId }) => !replaced.has(artifactId))
 
   type ToolItem = Extract<TurnItem, { kind: 'tool' }>
   type ToolInputs = [
@@ -199,6 +215,12 @@
     files: ReturnType<typeof createdFiles>
   }
   const rows = new WeakMap<ToolItem, ToolRow & { inputs: ToolInputs }>()
+
+  function titleOf(name: string, args: Record<string, unknown>): string {
+    return name === 'delete_artifact' && args.action === 'restore'
+      ? 'ファイルの復元'
+      : formatToolDisplayName(name, mcpTools)
+  }
 
   function rowOf(item: ToolItem, progress: ToolInputs[0]): ToolRow {
     const settled = progress?.state === 'done' || progress?.state === 'error'
@@ -233,7 +255,7 @@
         item.kind === 'tool'
           ? [
               {
-                name: formatToolDisplayName(item.name, mcpTools),
+                name: titleOf(item.name, item.args),
                 view: rowOf(item, live.tools[item.key]).view,
               },
             ]
@@ -569,7 +591,7 @@
         {@render prose(item.text, false, item.key)}
       {/if}
     </Message>
-    {@render downloads(item.files ?? [])}
+    {@render downloads(kept(item.files))}
   {:else if item.kind === 'attempt-error' && live.retrying && item.key === live.items.at(-1)?.key}
     {const cause = $derived(formatFailureCause(item.detail))}
     <Callout.Root role="status" variant="neutral" class="max-w-message">
@@ -591,7 +613,7 @@
     </Callout.Root>
   {:else}
     {const progress = $derived(live.tools[item.key])}
-    {const toolName = $derived(formatToolDisplayName(item.name, mcpTools))}
+    {const toolName = $derived(titleOf(item.name, item.args))}
     {const slot = $derived(approvalRows.slots.get(item.key))}
     {#if typeof slot === 'string'}
       {const report = $derived(approvalRows.reports.get(item.key))}
@@ -635,10 +657,25 @@
           class="self-start"
           aria-label={`${row.view.summary}の変更を元に戻す`}
           disabled={undoing}
-          onclick={() => void undo(change)}
+          onclick={() => void undo(() => onundo?.(change))}
         >
           <Undo2 aria-hidden="true" />
           変更を元に戻す
+        </Button>
+      {/if}
+      {const discarded = $derived(onrestore ? deletions.get(item.key) : undefined)}
+      {const filename = $derived(discarded?.filename)}
+      {#if discarded && filename && files[discarded.artifactId] === 'deleted'}
+        <Button
+          size="sm"
+          variant="secondary"
+          class="max-w-full gap-0 self-start"
+          disabled={undoing}
+          onclick={() => void undo(() => onrestore?.({ ...discarded, filename }))}
+        >
+          <Undo2 class="me-1.5" aria-hidden="true" />
+          <span class="truncate">{filename}</span>
+          <span class="shrink-0">を元に戻す</span>
         </Button>
       {/if}
     {/if}

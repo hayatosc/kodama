@@ -9,4 +9,4 @@ SELECT
   created_at AS createdAt,
   expires_at AS expiresAt
 FROM kodama_artifacts
-WHERE id = :id;
+WHERE id = :id AND deleted_at IS NULL;

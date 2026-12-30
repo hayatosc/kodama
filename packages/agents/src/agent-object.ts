@@ -279,6 +279,18 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireAgent().deleteArtifact(...args)
   }
 
+  restoreArtifact(
+    ...args: Parameters<Agent['restoreArtifact']>
+  ): ReturnType<Agent['restoreArtifact']> {
+    return this.#requireAgent().restoreArtifact(...args)
+  }
+
+  artifactsAvailability(
+    ...args: Parameters<Agent['artifactsAvailability']>
+  ): ReturnType<Agent['artifactsAvailability']> {
+    return this.#requireAgent().artifactsAvailability(...args)
+  }
+
   getConfig(...args: Parameters<Agent['getConfig']>): ReturnType<Agent['getConfig']> {
     return this.#requireAgent().getConfig(...args)
   }

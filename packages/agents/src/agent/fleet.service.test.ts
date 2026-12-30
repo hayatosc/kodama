@@ -747,6 +747,76 @@ describe('fleet tools', () => {
     expect(pending?.reason).toBe('「集計.csv」を削除します。')
   })
 
+  it.each([
+    ['at once when the operator asks for it', 'auto', 'さっきのファイルいらないから消して', []],
+    ['after asking under the ask policy', 'ask', 'さっきのファイルいらないから消して', ['pending']],
+    [
+      'after asking when the operator wants another thing',
+      'auto',
+      'ファイルを要約して',
+      ['pending'],
+    ],
+  ] as const)('deletes a file %s', async (_when, policy, content, states) => {
+    const id = await newAgentId()
+    const config = await exports.default.getConfig(id)
+    await exports.default.updateConfig(id, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: config.version,
+      settings: {
+        ...config.settings,
+        tools: ['list_artifacts', 'delete_artifact'],
+        toolPolicy: { list_artifacts: 'allow', delete_artifact: policy },
+      },
+    })
+    const { artifactId } = await exports.default.uploadArtifact(id, {
+      filename: '集計.csv',
+      mediaType: 'text/csv',
+      bytes: new TextEncoder().encode('a,b'),
+    })
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'list_artifacts', arguments: {} }),
+      )
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'delete_artifact', arguments: { artifactId } }),
+      )
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(id, { requestId, content })
+    await waitForAnswer(id, requestId)
+    expect((await exports.default.deferredCalls(id)).map(({ state }) => state)).toEqual(states)
+    expect(await exports.default.artifactsAvailability(id, [artifactId])).toEqual({
+      [artifactId]: states.length > 0 ? 'available' : 'deleted',
+    })
+    if (states.length > 0) return
+
+    await exports.default.restoreArtifact(id, artifactId)
+    await exports.default.restoreArtifact(id, artifactId)
+    let seen = ''
+    vi.mocked(fetch).mockImplementationOnce(async (_input, init) => {
+      seen = requestBody(init)
+      return toolCallResponse({ name: 'delete_artifact', arguments: { artifactId } })
+    })
+    const again = crypto.randomUUID()
+    await exports.default.sendMessage(id, { requestId: again, content: 'もう一度消して' })
+    await waitForAnswer(id, again)
+    expect(seen.split('brought the deleted file')).toHaveLength(2)
+    expect(seen.indexOf('brought the deleted file')).toBeLessThan(seen.indexOf('もう一度消して'))
+    expect(await exports.default.artifactsAvailability(id, [artifactId])).toEqual({
+      [artifactId]: 'deleted',
+    })
+
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'delete_artifact', arguments: { artifactId, action: 'restore' } }),
+    )
+    const next = crypto.randomUUID()
+    await exports.default.sendMessage(id, { requestId: next, content: 'やっぱり戻して' })
+    await waitForAnswer(id, next)
+    expect(await exports.default.deferredCalls(id)).toEqual([])
+    expect(await exports.default.artifactsAvailability(id, [artifactId])).toEqual({
+      [artifactId]: 'available',
+    })
+  })
+
   it('applies only selected instruction additions once and verifies the saved config', async () => {
     const target = await newAgentId()
     const { agentId } = await exports.default.createAgentFromPreset({

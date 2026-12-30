@@ -1,4 +1,4 @@
-import { int, obj, opt, str } from '@earendil-works/pi-schema'
+import { int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ArtifactMetadata, ArtifactUpload } from '../contracts.ts'
 import { MAX_ARTIFACT_BYTES } from '../contracts.ts'
@@ -31,7 +31,7 @@ export type ArtifactCall = (
     | { operation: 'create'; upload: ArtifactUpload }
     | { operation: 'read'; artifactId: string; offset?: number }
     | { operation: 'list'; cursor?: string; limit?: number }
-    | { operation: 'delete'; artifactId: string },
+    | { operation: 'delete'; artifactId: string; action?: 'delete' | 'restore' },
   signal?: AbortSignal,
 ) => Promise<ArtifactReceipt>
 
@@ -106,12 +106,15 @@ export function createArtifactTools(call?: ArtifactCall) {
     defineTool({
       name: 'delete_artifact',
       description:
-        'Delete an artifact owned by this agent. This never grants access to another agent’s bytes. Missing IDs are a no-op; storage deletion is retried after interruption.',
-      parameters: obj({ artifactId: str() }, { open: true }),
+        'Delete an artifact owned by this agent, at once when the operator asks for it, or bring a deleted one back. This never grants access to another agent’s bytes. Missing IDs are a no-op. The action is delete unless you set it to restore, which only undoes a deletion of the last 7 days that the operator regrets. The operator can also undo it with the button shown under this step.',
+      parameters: obj(
+        { artifactId: str(), action: opt(oneOf(['delete', 'restore'])) },
+        { open: true },
+      ),
       replay: 'safe',
-      execute: async ({ artifactId }) => {
+      execute: async ({ artifactId, action }) => {
         if (!call) throw new Error('artifacts_unavailable')
-        return artifactResult(await call({ operation: 'delete', artifactId }))
+        return artifactResult(await call({ operation: 'delete', artifactId, action }))
       },
     }),
   ]

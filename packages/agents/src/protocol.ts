@@ -92,6 +92,7 @@ export interface DeferredCallView {
 
 export type {
   AgentNotification,
+  ArtifactAvailability,
   ArtifactMetadata,
   OfficePreview,
   ArtifactUpload,

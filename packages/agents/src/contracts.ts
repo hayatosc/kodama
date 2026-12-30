@@ -2,6 +2,7 @@ export const DAILY_MAINTENANCE_CRON = '17 3 * * *'
 export const MAX_ARTIFACT_BYTES = 10 * 1024 * 1024
 export const MAX_CODE_OUTPUT_FILES = 4
 export const EXTENSION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+export const ARTIFACT_TRASH_MS = 7 * 24 * 60 * 60 * 1000
 export const MAX_CONTACT_RESULT_BYTES = 64 * 1024
 export const MAX_NOTIFICATION_SUMMARY_BYTES = 2048
 export const MAX_OUTBOX_DETAILS_BYTES = 16 * 1024
@@ -47,6 +48,9 @@ export interface OfficePreview {
   complete: boolean
   sections: OfficePreviewSection[]
 }
+
+/** A deleted file can still be brought back; one that is gone cannot. */
+export type ArtifactAvailability = 'available' | 'deleted' | 'gone'
 
 export interface ArtifactMetadata {
   artifactId: string

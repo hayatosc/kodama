@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { asksDirectly, readOutsideText } from './direct-request.ts'
+import { asksDirectly, asksToDiscard, readOutsideText } from './direct-request.ts'
 import type { RequestedOperation } from './direct-request.ts'
 
 const names = ['企画', '新企画', '批評', '企画書係', 'probe']
@@ -41,6 +41,12 @@ it('finds a name that is also written inside a longer one', () => {
   expect(asks('cancel', '新企画はそのままで、企画の予約やめて')).toBe(true)
   expect(asks('cancel', "cancel probe's schedule", 'probe')).toBe(true)
   expect(asks('cancel', 'cancel the probes schedule', 'probe')).toBe(false)
+})
+
+it('knows a request to discard something', () => {
+  expect(asksToDiscard('さっきのファイルいらないから消して')).toBe(true)
+  expect(asksToDiscard('さっきのファイルを要約して')).toBe(false)
+  expect(asksToDiscard(`消して${'。資料'.repeat(200)}`)).toBe(false)
 })
 
 it('knows which results may carry the words of others', () => {

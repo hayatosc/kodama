@@ -40,7 +40,7 @@ import { scheduledCreationReplay } from './scheduling/scheduling.service.ts'
 import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { RequestableAction } from './fleet.service.ts'
-import { asksDirectly, readOutsideText } from './direct-request.ts'
+import { asksDirectly, asksToDiscard, readOutsideText } from './direct-request.ts'
 import { quotedAdditions } from './quoted-request.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../lib/workspace-discovery-tools.ts'
@@ -186,12 +186,14 @@ export function classifyToolRisk(
 function operatorWrote(
   change: RequestableAction,
   asked: readonly string[],
-  readOutside: () => Promise<boolean>,
+  readOutside: (allowed?: string) => Promise<boolean>,
 ): boolean | Promise<boolean> {
   if ('stated' in change)
     return change.stated.every((value) => asked.some((text) => text.includes(value)))
   const [message, ...others] = asked
   if (message === undefined || others.length > 0) return false
+  if ('discards' in change)
+    return asksToDiscard(message) ? readOutside('list_artifacts').then((read) => !read) : false
   if ('named' in change)
     return asksDirectly(message, change) ? readOutside().then((read) => !read) : false
   const quoted = quotedAdditions(message)?.get(change.addedTo)
@@ -478,11 +480,15 @@ export function wrapToolWithPermissions(
         owner &&
         !peerFleet &&
         policy !== 'ask' &&
-        (await operatorWrote(check.requestable, asked, async () => {
+        (await operatorWrote(check.requestable, asked, async (allowed) => {
           const [entry] = provenance?.entries ?? []
           const attached = typeof entry?.model?.[0]?.content !== 'string'
           const used = entry && (await deps.toolsUsedSince?.(entry.id, context))
-          return attached || used === undefined || readOutsideText(used)
+          return (
+            attached ||
+            used === undefined ||
+            readOutsideText(used.filter((name) => name !== allowed))
+          )
         }))
       ) {
         approvedBindings.set(api, check.binding)

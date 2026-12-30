@@ -14,6 +14,7 @@ import { agentService } from '#shared/server/agent-service.server.js'
 import { attempt, rejectWith } from '#shared/server/attempt.server.js'
 import { readSnapshot } from '#shared/server/events.server.js'
 import { applyEdit } from '../model/connect.js'
+import { MAX_TRACKED_FILES } from '../model/deleted-files.js'
 import { openingTranscriptOf } from '../model/opening.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 import type { AgentEvent, HistoryPage, MemoryView } from '@kodama/agents/protocol'
@@ -231,6 +232,25 @@ export const downloadArtifact = command(
       throw error
     }
   },
+)
+
+export const filesAvailability = query(
+  v.object({
+    agentId: AgentId,
+    artifactIds: v.pipe(
+      v.array(v.pipe(v.string(), v.uuid())),
+      v.minLength(1),
+      v.maxLength(MAX_TRACKED_FILES),
+    ),
+    lastStep: v.pipe(v.string(), v.maxLength(255)),
+  }),
+  ({ agentId, artifactIds }) =>
+    attempt(() => service().artifactsAvailability(agentId, artifactIds)),
+)
+
+export const restoreFile = command(
+  v.object({ agentId: AgentId, artifactId: v.pipe(v.string(), v.uuid()) }),
+  ({ agentId, artifactId }) => attempt(() => service().restoreArtifact(agentId, artifactId)),
 )
 
 export const previewOffice = command(

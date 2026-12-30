@@ -237,6 +237,7 @@ export function builtinResult(name: string, output: string): string | undefined 
     case 'read_artifact':
       return artifactText(value)
     case 'delete_artifact':
+      if (value.restored === true) return `「${text(value.filename)}」を元に戻しました`
       return value.deleted === true ? 'ファイルを削除しました' : undefined
     case 'memory_list':
       return rows(

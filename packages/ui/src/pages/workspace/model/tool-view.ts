@@ -320,7 +320,8 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
     summary:
       subject ||
       preview(asText(args.query ?? args.title ?? args.instruction ?? args.filename)) ||
-      (name.startsWith('workspace_') ? preview(asText(receipt?.name)) : ''),
+      (name.startsWith('workspace_') ? preview(asText(receipt?.name)) : '') ||
+      (name === 'delete_artifact' ? preview(asText(receipt?.filename)) : ''),
     result: builtinResult(name, text) ?? text,
   }
 }

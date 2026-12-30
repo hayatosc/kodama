@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { ARTIFACT_UPLOAD_GRACE_MS, artifactRow } from './local-db/artifacts.repository.ts'
 import { openLocalDb } from './local-db/local.ts'
 import { setAlarm } from './runtime/alarms.ts'
-import { EXTENSION_RETENTION_MS, MAX_ARTIFACT_BYTES } from '../contracts.ts'
+import { ARTIFACT_TRASH_MS, EXTENSION_RETENTION_MS, MAX_ARTIFACT_BYTES } from '../contracts.ts'
 import { newAgentId } from '../testing/management.ts'
 import { rejectionInObject } from '../testing/rpc.ts'
 import {
@@ -15,6 +15,7 @@ import {
 import {
   cleanupArtifacts,
   deleteArtifact,
+  discardArtifact,
   downloadArtifact,
   readArtifacts,
   uploadArtifact,
@@ -211,4 +212,48 @@ it('hides expired artifacts before cleanup and refuses even a local row with a f
     expect(artifactRow(db, file.artifactId)).toBeUndefined()
   })
   expect(await env.ARCHIVE.get(`artifacts/${owner}/${file.artifactId}`)).toBeNull()
+})
+
+it('keeps a discarded file for a week, in which only a restore brings it back', async () => {
+  const owner = await newAgentId()
+  const other = await newAgentId()
+  const file = await exports.default.uploadArtifact(owner, {
+    filename: 'pixel.png',
+    mediaType: 'image/png',
+    bytes: png,
+  })
+  const discard = () =>
+    runInDurableObject(env.AGENTS.getByName(owner), async (_instance, state) => {
+      const db = await openLocalDb(state.storage)
+      return discardArtifact(db, owner, file.artifactId, (at) =>
+        setAlarm(state.storage, 'artifacts', at),
+      )
+    })
+  const availability = async (agentId: string) =>
+    (await exports.default.artifactsAvailability(agentId, [file.artifactId]))[file.artifactId]
+
+  expect(await discard()).toEqual({ filename: 'pixel.png' })
+  expect(await discard()).toBeUndefined()
+  expect(await exports.default.listArtifacts(owner)).toEqual([])
+  await expect(
+    Promise.resolve(exports.default.downloadArtifact(owner, file.artifactId)),
+  ).rejects.toThrow('artifact_unavailable')
+  expect(await availability(owner)).toBe('deleted')
+  expect(await availability(other)).toBe('gone')
+  await expect(
+    Promise.resolve(exports.default.restoreArtifact(other, file.artifactId)),
+  ).rejects.toThrow('artifact_unavailable')
+
+  await exports.default.restoreArtifact(owner, file.artifactId)
+  await exports.default.restoreArtifact(owner, file.artifactId)
+  expect(await exports.default.listArtifacts(owner)).toEqual([file])
+  expect((await exports.default.downloadArtifact(owner, file.artifactId)).bytes).toEqual(png)
+
+  await discard()
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + ARTIFACT_TRASH_MS + 1)
+  expect(await availability(owner)).toBe('gone')
+  await expect(
+    Promise.resolve(exports.default.restoreArtifact(owner, file.artifactId)),
+  ).rejects.toThrow('artifact_unavailable')
+  now.mockRestore()
 })
