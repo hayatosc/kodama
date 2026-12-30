@@ -51,7 +51,6 @@
   import { cn } from '#shared/lib/utils.js'
   import { Button, buttonVariants, CopyButton } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
-  import { Skeleton } from '#shared/ui/skeleton/index.js'
   import { undoableChange } from '../model/agent-change.js'
   import { resolveTarget } from '../model/agent-reference.js'
   import { createdFiles, type ToolFile } from '../model/builtin-result.js'
@@ -81,6 +80,7 @@
     type AgentLive,
     type TurnItem,
   } from '../model/transcript.js'
+  import ConversationLoading from './ConversationLoading.svelte'
   import FileLink from './FileLink.svelte'
   import type { AgentChange } from '#features/manage-agent/index.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
@@ -97,6 +97,7 @@
   let {
     live: current,
     settled = true,
+    onreload,
     prose: parsed = {},
     earlier,
     agents,
@@ -123,6 +124,7 @@
   }: {
     live: AgentLive
     settled?: boolean
+    onreload?: () => void
     prose?: OpeningTranscript['prose'] | undefined
     earlier?: EarlierMessages | undefined
     agents: readonly SidebarAgent[]
@@ -702,12 +704,7 @@
   )}
 >
   {#if !live.loaded}
-    <div role="status" class="relative flex max-h-[34dvh] flex-col gap-3">
-      <span class="sr-only">会話を読み込んでいます</span>
-      <Skeleton class="ms-auto h-10 w-2/5 rounded-3xl" />
-      <Skeleton class="h-16 w-3/5 max-w-message rounded-2xl" />
-      <Skeleton class="ms-auto h-10 w-1/3 rounded-3xl" />
-    </div>
+    <ConversationLoading onretry={onreload} />
   {/if}
   {#if older === 0 && earlier?.error}
     <div role="alert" class="flex flex-col items-center gap-2 text-center text-sm">

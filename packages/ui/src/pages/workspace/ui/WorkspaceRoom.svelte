@@ -79,6 +79,7 @@
   import { replyAnnouncement } from '../model/transcript.js'
   import { fileRequestSource } from '../model/work-request.js'
   import { awaitsOperator } from '../model/work-view.js'
+  import ConversationLoading from './ConversationLoading.svelte'
   import DisconnectedCallout from './DisconnectedCallout.svelte'
   import FilePanel from './FilePanel.svelte'
   import WorkDecision from './WorkDecision.svelte'
@@ -108,6 +109,7 @@
     mainAgentId,
     onback,
     onupdated,
+    onreload,
     ondirect,
     disconnected = false,
   }: {
@@ -120,6 +122,7 @@
     mainAgentId?: string
     onback?: () => void
     onupdated?: () => void
+    onreload?: () => void
     ondirect?: (agentId: string, request: string, files: readonly DraftFile[]) => void
   } = $props()
 
@@ -1240,7 +1243,7 @@
             class="mx-auto flex min-h-full w-full max-w-conversation flex-col gap-4"
           >
             {#if !room.loaded}
-              <p class="py-10 text-center text-sm text-muted-foreground">読み込み中…</p>
+              <ConversationLoading onretry={onreload} />
             {:else if messages.length === 0 && !showOutgoing}
               <div class="flex flex-col items-center gap-2 py-16 text-center">
                 <UsersRound
@@ -1833,6 +1836,10 @@
         </WorkspaceMembers>
         {@render memoryDialog()}
         {@render editDialog()}
+      {:else}
+        <div class="p-4">
+          <ConversationLoading label="メンバーと詳細を読み込んでいます" onretry={onreload} />
+        </div>
       {/if}
     {/snippet}
   </Drawer.Panel>

@@ -72,5 +72,9 @@ export function createAgentEventStream(
     recover(): void {
       connection?.recover()
     },
+    /** Connects anew at once, even between two attempts. */
+    reopen(): void {
+      connection?.reopen()
+    },
   }
 }

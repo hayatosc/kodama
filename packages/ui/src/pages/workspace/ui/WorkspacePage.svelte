@@ -1354,6 +1354,7 @@
             }
             onback={() => (workspacePane = 'list')}
             onupdated={() => void refreshRegistry()}
+            onreload={stream.reopen}
             ondirect={askDirectly}
           />
         {/key}
@@ -1420,6 +1421,7 @@
         bind:this={transcript}
         live={conversation}
         settled={received.loaded}
+        onreload={reports ? () => void readAgain(reports) : stream.reopen}
         prose={opening?.prose}
         earlier={reports ? undefined : earlier}
         loadArtifact={downloadArtifact}

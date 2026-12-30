@@ -16,7 +16,7 @@ export function keepStreamOpen(
     /** The connection was dropped long enough ago to tell the user. */
     oncut: () => void
   },
-): { recover: () => void; close: () => void } {
+): { recover: () => void; reopen: () => void; close: () => void } {
   let source: EventSource | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   let notice: ReturnType<typeof setTimeout> | undefined
@@ -65,6 +65,10 @@ export function keepStreamOpen(
     drop()
     open()
   }
+  const reopen = () => {
+    if (source) recover()
+    else open()
+  }
   const recoverSilent = () => {
     if (Date.now() - heardAt > SILENT_STREAM_MS) recover()
   }
@@ -87,6 +91,7 @@ export function keepStreamOpen(
   ]
   return {
     recover,
+    reopen,
     close() {
       for (const stopEach of stopListening) stopEach()
       clearInterval(silence)

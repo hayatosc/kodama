@@ -695,6 +695,11 @@
   asChild
   play={async ({ canvas }) => {
     await expect(canvas.getByRole('heading', { level: 1, name: '別室' })).toBeVisible()
+    const details = canvas.queryByRole('button', { name: 'メンバーと詳細' })
+    if (!details?.checkVisibility()) return
+    await userEvent.click(details)
+    const dialog = await within(document.body).findByRole('dialog', { name: 'メンバーと詳細' })
+    await expect(within(dialog).getByText('メンバーと詳細を読み込んでいます')).toBeInTheDocument()
   }}
 >
   <WorkspaceRoom {workspaceId} name="別室" room={createWorkspaceRoomState()} agents={storyAgents} />

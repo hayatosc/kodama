@@ -5,6 +5,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
+  import ConversationLoading from './ConversationLoading.svelte'
 
   let {
     mode,
@@ -119,10 +120,8 @@
         <Skeleton class="h-4 w-24" />
       </header>
       <div class="flex min-h-0 flex-1 flex-col justify-end gap-3 p-4 lg:px-10 lg:pt-12">
-        <span class="sr-only" role="status">読み込んでいます</span>
-        <div class="mx-auto flex w-full max-w-conversation flex-col gap-3">
-          <Skeleton class="ms-auto h-10 w-2/5 rounded-3xl" />
-          <Skeleton class="h-16 w-3/5 max-w-message rounded-2xl" />
+        <div class="mx-auto w-full max-w-conversation">
+          <ConversationLoading label="読み込んでいます" onretry={onretryregistry} />
         </div>
       </div>
       <div class="shrink-0 px-3 pt-1 pb-composer lg:px-10 lg:pt-4">

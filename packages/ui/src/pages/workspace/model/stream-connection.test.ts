@@ -60,6 +60,17 @@ describe('keeping the event stream open', () => {
     expect(opened).toHaveLength(2)
   })
 
+  test('reopens on request, whether the connection hangs or waits for its next attempt', () => {
+    connection.reopen()
+    expect(opened).toHaveLength(2)
+    expect(opened[0]?.closed).toBe(true)
+    opened[1]?.dispatchEvent(new Event('error'))
+    connection.reopen()
+    expect(opened).toHaveLength(3)
+    vi.advanceTimersByTime(20_000)
+    expect(opened).toHaveLength(3)
+  })
+
   test('tells the user about a cut only after a moment', () => {
     opened[0]?.dispatchEvent(new Event('error'))
     vi.advanceTimersByTime(1_500)
