@@ -796,7 +796,7 @@
         <Button
           size="sm"
           variant="secondary"
-          class="rounded-full border-border px-3 text-xs"
+          class="rounded-full px-3 text-xs"
           disabled={room.workspace?.status !== 'active'}
           onclick={() => {
             startFiles = []

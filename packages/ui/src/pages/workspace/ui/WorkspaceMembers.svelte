@@ -69,7 +69,7 @@
   )
   const action = 'rounded-full text-muted-foreground hover:text-foreground'
   const heading = 'flex-1 text-xs font-normal text-muted-foreground'
-  const tabStyle = 'shrink-0 px-2 data-[state=active]:after:border-border'
+  const tabStyle = 'shrink-0 px-2'
 </script>
 
 {#snippet memberRow(member: WorkspaceMemberView | AgentSummary, joined: boolean)}

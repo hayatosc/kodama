@@ -207,7 +207,7 @@
         size: 'sm',
         variant: 'secondary',
         class:
-          'relative cursor-pointer gap-1 rounded-full border-border px-3 text-xs has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-disabled:pointer-events-none has-disabled:opacity-40',
+          'relative cursor-pointer gap-1 rounded-full px-3 text-xs has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-disabled:pointer-events-none has-disabled:opacity-40',
       })}
     >
       <Upload class="size-3.5" aria-hidden="true" />
