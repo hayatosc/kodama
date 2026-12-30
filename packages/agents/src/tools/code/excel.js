@@ -13,7 +13,7 @@ import {
   shiftFormula,
   storedFormula,
 } from 'excel-formulas'
-import { planRota, rotaPeople } from 'excel-rota'
+import { namesIn, newRotaDays, planRota, rotaColumns, weekdayOf } from 'excel-rota'
 import { addDropdown, addRule, isTotalRow, sortMove, tableOf } from 'excel-rules'
 import {
   attribute,
@@ -780,25 +780,27 @@ const shownValue = (book, cell) =>
 
 const textAt = (sheet, row, column) => String(sheet.rows.get(row)?.cells.get(column)?.value ?? '')
 
-/** The rows that carry a date, in their order, with who a column names for it. */
-const datedRows = (book, sheet, column) =>
-  [...sheet.rows]
+/** The table with a row per date in which people take turns, if the sheet has one. */
+function rotaOf(book, sheet) {
+  const last = Math.max(0, ...[...sheet.rows.values()].flatMap(({ cells }) => [...cells.keys()]))
+  const days = [...sheet.rows]
     .flatMap(([row, { cells }]) => {
       const cell = [...cells.values()].find(
         ({ value, style }) => typeof value === 'number' && book.styles.isDate(style),
       )
-      return cell ? [{ row, date: dateText(cell.value), person: textAt(sheet, row, column) }] : []
+      if (!cell) return []
+      const names = Array.from({ length: last }, (_, i) => namesIn(textAt(sheet, row, i + 1)))
+      return [{ row, date: dateText(cell.value), cells: names }]
     })
     .sort((a, b) => a.date.localeCompare(b.date))
-
-/** The columns in which people take turns from date to date. */
-function rotas(book, sheet) {
-  const last = Math.max(0, ...[...sheet.rows.values()].flatMap(({ cells }) => [...cells.keys()]))
-  return Array.from({ length: last }, (_, i) => i + 1).flatMap((column) => {
-    const days = datedRows(book, sheet, column)
-    const people = rotaPeople(days)
-    return people ? [{ column, days, people }] : []
-  })
+  const found = rotaColumns(days)
+  if (found.length === 0) return undefined
+  const above = Math.min(...days.map(({ row }) => row)) - 1
+  return {
+    columns: found.map((i) => i + 1),
+    shifts: found.map((i) => textAt(sheet, above, i + 1) || columnLetters(i + 1)),
+    days: days.map((day) => ({ ...day, cells: found.map((i) => day.cells[i]) })),
+  }
 }
 
 let holidayOf = () => undefined
@@ -808,53 +810,96 @@ export function useHolidays(named) {
 }
 
 /** A rota with free weekends usually has free holidays too, which its author tends to forget. */
-function refuseWorkOnHolidays(book, sheet) {
-  for (const { days, people } of rotas(book, sheet)) {
-    const working = days.filter(({ person }) => people.includes(person))
-    if (working.some(({ date }) => new Date(date).getUTCDay() % 6 === 0)) continue
-    const holidays = working.flatMap(({ row, date }) =>
-      holidayOf(date) ? [`${date} (${holidayOf(date)}, row ${row})`] : [],
+function refuseWrongRota(book, sheet, worksOnHolidays) {
+  const rota = rotaOf(book, sheet)
+  if (!rota) return
+  const working = rota.days.filter(({ cells }) => cells.flat().length > 0)
+  const twice = working.flatMap(({ date, cells }) => {
+    const names = cells.flat()
+    const name = names.find((one, i) => names.indexOf(one) !== i)
+    return name ? [`${name} works twice on ${date}`] : []
+  })
+  if (twice.length > 0)
+    throw new Error(
+      `Nothing was saved: ${twice.slice(0, 5).join('; ')}. Make the sheet with rota: { from, to, shifts, people, absent } instead of rows, and it fills the days itself`,
     )
-    if (holidays.length > 0)
-      throw new Error(
-        `Nothing was saved: people work on national holidays of Japan: ${holidays.join(', ')}. Make these days off like the weekends, name them in the table and tell the user, or, when the user wants work on them or is not in Japan, add worksOnHolidays: true to this change`,
-      )
-  }
+  if (worksOnHolidays || working.some(({ date }) => new Date(date).getUTCDay() % 6 === 0)) return
+  const holidays = working.flatMap(({ row, date }) =>
+    holidayOf(date) ? [`${date} (${holidayOf(date)}, row ${row})`] : [],
+  )
+  if (holidays.length > 0)
+    throw new Error(
+      `Nothing was saved: people work on national holidays of Japan: ${holidays.join(', ')}. Make these days off like the weekends, name them in the table and tell the user, or, when the user wants work on them or is not in Japan, add worksOnHolidays: true to this change`,
+    )
 }
 
 /** Authors who pick the cells themselves take the wrong row or forget a condition. */
 function refuseRotaCells(book, sheet, change) {
   if (change.rows || Object.keys(change.set ?? {}).length === 0) return
-  for (const { column, days } of rotas(book, sheet)) {
-    const name = Object.keys(change.set).find((one) => {
-      const at = cellAt(one)
-      return at.column === column && days.some(({ row }) => row === at.row)
-    })
-    if (name)
-      throw new Error(
-        `Nothing was saved: ${name} belongs to a rota. Leave column ${columnLetters(column)} out of set and give rota: { absent: { "佐藤": ["2027-01-18", "2027-01-19"] } }, with everybody who cannot work on a date by all that the user has said so far. It fills the days again with nobody on two days in a row and changes as few as it can. To name who works on a date, add assign: { "2027-01-20": "田中" }`,
-      )
-  }
+  const rota = rotaOf(book, sheet)
+  const name = Object.keys(change.set).find((one) => {
+    const at = cellAt(one)
+    return rota?.columns.includes(at.column) && rota.days.some(({ row }) => row === at.row)
+  })
+  if (name)
+    throw new Error(
+      `Nothing was saved: ${name} belongs to a rota. Leave ${rota.columns.map(columnLetters).join(', ')} out of set and give rota: { absent: { "佐藤": ["2027-01-18", "2027-01-19"] } }, with everybody who cannot work on a date by all that the user has said so far. It fills the days again under the conditions of the rota and changes as few as it can. To name who works on a date, add assign: { "2027-01-20": ${rota.shifts.length > 1 ? `{ "${rota.shifts[0]}": "田中" }` : '"田中"'} }`,
+    )
 }
 
 function fillRota(book, sheet, given) {
-  const found = rotas(book, sheet)
-  const [rota] = given.column
-    ? found.filter(({ column }) => column === columnNumber(given.column))
-    : found
+  const rota = rotaOf(book, sheet)
   if (!rota)
     throw new Error(
-      `${sheet.name} has no column${given.column ? ` ${given.column}` : ''} in which people take turns, with a row per date. Use set`,
+      `${sheet.name} has no columns in which people take turns, with a row per date. Make a new rota with from, to, shifts and people, or use set`,
     )
-  const { changed, turns } = planRota(rota.days, given)
-  const rowOf = new Map(rota.days.map(({ date, row }) => [date, row]))
-  for (const { date, to } of changed)
-    setCell(book, sheet, { row: rowOf.get(date), column: rota.column }, to)
+  const { days, turns, conditions } = planRota(rota.days, rota.shifts, given)
+  const changed = days.flatMap(({ date, cells }, i) =>
+    cells.flatMap((names, shift) => {
+      const before = rota.days[i].cells[shift]
+      if (names.length === before.length && names.every((name) => before.includes(name))) return []
+      const at = { row: rota.days[i].row, column: rota.columns[shift] }
+      const [from, to] = [before, names].map((one) => one.join('、') || '休み')
+      setCell(book, sheet, at, to)
+      return [`${date}${rota.shifts.length > 1 ? ` ${rota.shifts[shift]}` : ''}: ${from} → ${to}`]
+    }),
+  )
   notes.push({
     rota: changed.length > 0 ? 'changed' : 'already met everything, so nothing changed',
-    changed: changed.map(({ date, from, to }) => `${date}: ${from} → ${to}`),
+    changed,
     turns,
+    conditions,
   })
+}
+
+const CLOSED_FILL = 'F2F2F2'
+
+/** A new rota as the rows and look of a sheet. */
+function newRota({ rota, format, widths, ...change }) {
+  const { shifts = ['担当'], people } = rota
+  if (!Array.isArray(people) || people.length === 0) throw new Error('A new rota needs people')
+  const days = newRotaDays({ ...rota, shifts }, holidayOf)
+  const { days: filled, turns, conditions } = planRota(days, shifts, { absent: {}, ...rota })
+  const last = columnLetters(shifts.length + 3)
+  const closed = days.flatMap(({ isClosed }, i) =>
+    isClosed ? [[`A${i + 2}:${last}${i + 2}`, { fill: CLOSED_FILL }]] : [],
+  )
+  notes.push({ rota: 'made', turns, conditions, daysOff: closed.length })
+  return {
+    ...change,
+    worksOnHolidays: true,
+    rows: [
+      ['日付', '曜日', ...shifts, '備考'],
+      ...filled.map(({ date, cells }, i) => [
+        date,
+        weekdayOf(date),
+        ...cells.map((names) => (days[i].isClosed ? '休み' : names.join('、'))),
+        days[i].holiday ?? '',
+      ]),
+    ],
+    format: { ...Object.fromEntries(closed), ...format },
+    widths: { A: 14, B: 8, [last]: 18, ...widths },
+  }
 }
 
 /** Shows what was overwritten between its neighbours, which the author may not have looked at. */
@@ -1119,7 +1164,8 @@ const OPTIONS = [
   'renameTo',
 ]
 
-function apply(book, change) {
+function apply(book, given) {
+  const change = given.rota?.from ? newRota(given) : given
   const unknown = Object.keys(change).find((key) => ![...STRUCTURE, ...OPTIONS].includes(key))
   if (unknown)
     throw new Error(`No change named ${unknown}: ${[...STRUCTURE, ...OPTIONS].join(', ')}`)
@@ -1228,7 +1274,7 @@ function apply(book, change) {
   if (change.rows || change.addRows) refuseWrongWeekdays(book, sheet)
   if (change.rows) {
     fitPrint(sheet)
-    if (!change.worksOnHolidays) refuseWorkOnHolidays(book, sheet)
+    refuseWrongRota(book, sheet, change.worksOnHolidays)
     tellMissingDates(book, sheet)
   }
   if (change.renameTo) renameSheet(book, sheet, change.renameTo)

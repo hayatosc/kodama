@@ -415,7 +415,7 @@ describe('a rota', () => {
   it.each([
     [{ set: { C5: '鈴木' } }, 'C5 belongs to a rota'],
     [{ rota: {} }, 'rota needs absent'],
-    [{ rota: { absent: { 山田: ['2027-01-04'] } } }, 'Nobody named 山田'],
+    [{ rota: { absent: { 山田: ['2027-01-04'] } } }, 'Person 山田 is not in the rota'],
     [{ rota: { absent: { 佐藤: ['1/4'] } } }, 'not 1/4'],
     [
       { rota: { absent: { 佐藤: ['2027-01-04'] }, assign: { '2027-01-04': '佐藤' } } },
@@ -423,10 +423,74 @@ describe('a rota', () => {
     ],
     [
       { rota: { absent: Object.fromEntries(names.map((name) => [name, ['2027-01-04']])) } },
-      'Nobody is left for some day',
+      'Nobody is left for 2027-01-04',
     ],
   ])('refuses %o', async (wrong, reason) => {
     await expect(change([sheet, { sheet: '勤務', ...wrong }])).rejects.toThrow(reason)
+  })
+})
+
+describe('a rota with two shifts', () => {
+  const shifts = ['早番', '遅番']
+  const made = {
+    sheet: 'シフト',
+    rota: {
+      from: '2027-01-01',
+      to: '2027-01-31',
+      shifts,
+      people: ['佐藤', '田中', '鈴木', '高橋'],
+      absent: { 田中: ['2027-01-05'] },
+      notNextDay: [['遅番', '早番']],
+    },
+  }
+  const rowsOf = async (changes: unknown[]) =>
+    (await textOf(await change(changes)))
+      .split('\n')
+      .map((line) => line.split('\t').slice(1))
+      .filter(([date]) => date?.startsWith('2027'))
+  const check = (rows: string[][]) => {
+    for (const [i, [date = '', weekday, early, late, note]] of rows.entries()) {
+      const holiday = { '2027-01-01': '元日', '2027-01-11': '成人の日' }[date]
+      expect(note || undefined).toBe(holiday)
+      if (holiday || weekday === '土' || weekday === '日') {
+        expect([early, late]).toEqual(['休み', '休み'])
+        continue
+      }
+      expect(early).not.toBe(late)
+      expect(rows[i - 1]?.[3]).not.toBe(early)
+    }
+    return shifts.map((_, i) => Map.groupBy(rows, (row) => row[2 + i]))
+  }
+
+  it('is made from its conditions with even turns, and says why a day is closed', async () => {
+    const rows = await rowsOf([made])
+    expect(rows).toHaveLength(31)
+    for (const turns of check(rows)) {
+      const counts = made.rota.people.map((name) => turns.get(name)?.length ?? 0)
+      expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1)
+    }
+    expect(rows[4]).not.toContain('田中')
+  })
+
+  it('keeps its habits when it changes, also those that are not told again', async () => {
+    const rota = { absent: { 佐藤: ['2027-01-18', '2027-01-19'] }, cannot: { 鈴木: ['遅番'] } }
+    const [, late] = check(await rowsOf([made, { sheet: 'シフト', rota }]))
+    expect(late?.has('鈴木')).toBe(false)
+    const again = { absent: {}, assign: { '2027-01-20': { 早番: '鈴木' } } }
+    const rows = await rowsOf([made, { sheet: 'シフト', rota }, { sheet: 'シフト', rota: again }])
+    expect(check(rows)[1]?.has('鈴木')).toBe(false)
+    expect(rows[19]?.[2]).toBe('鈴木')
+  })
+
+  it.each([
+    [{ rota: { absent: {}, assign: { '2027-01-20': '鈴木' } } }, 'Name the shift for 2027-01-20'],
+    [
+      { rota: { absent: {}, cannot: { 佐藤: '遅番', 田中: '遅番', 鈴木: '遅番' }, maxInRow: 1 } },
+      'No rota was found that meets every condition',
+    ],
+    [{ set: { C5: '鈴木' } }, 'C5 belongs to a rota'],
+  ])('refuses %o', async (wrong, reason) => {
+    await expect(change([made, { sheet: 'シフト', ...wrong }])).rejects.toThrow(reason)
   })
 })
 
