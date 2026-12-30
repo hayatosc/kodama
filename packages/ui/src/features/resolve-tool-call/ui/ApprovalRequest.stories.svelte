@@ -63,7 +63,7 @@
     onresolve: fn(),
   }}
   play={async ({ canvas, args }) => {
-    await userEvent.click(canvas.getByRole('radio', { name: /この会話中/ }))
+    await userEvent.click(canvas.getByRole('radio', { name: /この会話で24時間/ }))
     await userEvent.click(canvas.getByRole('button', { name: '承認' }))
     await expect(args.onresolve).toHaveBeenCalledWith('approve', { scope: 'session' })
   }}

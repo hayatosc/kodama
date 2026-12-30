@@ -55,8 +55,8 @@
     { value: 'once', label: '今回だけ', detail: 'この内容の実行だけを許可します。' },
     {
       value: 'session',
-      label: 'この会話中',
-      detail: '新しい会話を始めるまで、内容が変わっても確認しません（最長24時間）。',
+      label: 'この会話で24時間',
+      detail: '内容が変わっても確認しません。',
     },
     {
       value: 'always',
