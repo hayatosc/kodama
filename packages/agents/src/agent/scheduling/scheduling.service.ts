@@ -397,7 +397,7 @@ function scheduledDraft(task: ScheduledTask, occurrence: ScheduledOccurrence): S
     type: 'input',
     requestId: occurrence.id,
     whenBusy: 'followUp',
-    content: `[Scheduled ${task.category} ${task.id}; nominal time ${new Date(occurrence.nominalAt).toISOString()}; follow-up hop ${task.followupHop}/${MAX_FOLLOWUP_HOPS}. This is scheduled work, not a new owner message. Call send_outbox only if there is an actionable alert or result for the operator; otherwise finish silently without notifying. You may schedule a one-time follow-up (kind: 'once') within the hop limit, but do not create recurring schedules without owner instruction.]\n${instruction}${proposalGuide}`,
+    content: `[Scheduled ${task.category} ${task.id}; nominal time ${new Date(occurrence.nominalAt).toISOString()}; follow-up hop ${task.followupHop}/${MAX_FOLLOWUP_HOPS}. This is scheduled work, not a new owner message. Call send_outbox only if there is an actionable alert or result for the operator; otherwise finish silently without notifying. The operator reads what you send as your message in this chat, so after sending it end with no further text. Schedule a one-time follow-up (kind: 'once'), within the hop limit, only when the task below is not finished and has to be looked at again; a reminder is finished once it is sent. Do not create recurring schedules without owner instruction.]\n${instruction}${proposalGuide}`,
     entry: {
       kind: 'kodama.scheduled-message',
       data: { taskId: task.id, nominalAt: occurrence.nominalAt, hop: task.followupHop },
