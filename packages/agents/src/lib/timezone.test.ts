@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { comingDates, isTimezone, localTime, weekdayOf } from './timezone.ts'
+import { comingDates, isTimezone, localTime, weekdayOf, nearMonths } from './timezone.ts'
 
 const at = Date.UTC(2026, 11, 25, 15, 4, 5)
 
@@ -35,4 +35,12 @@ it('names the weekday of a written date and refuses one that does not exist', ()
   expect(weekdayOf('2027-03-15')).toBe('Monday')
   expect(weekdayOf('2027-02-29')).toBeUndefined()
   expect(weekdayOf('3月15日')).toBeUndefined()
+})
+
+it('names the months around the end of a year in the time zone of the user', () => {
+  const at = Date.parse('2026-12-31T20:00:00Z')
+  expect(nearMonths(at, 'UTC')).toBe(
+    'Last month (先月) was 2026-11, this month (今月) is 2026-12, next month (来月) is 2027-01 and the month after (再来月) is 2027-02.',
+  )
+  expect(nearMonths(at, 'Asia/Tokyo')).toContain('this month (今月) is 2027-01')
 })

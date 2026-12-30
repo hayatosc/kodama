@@ -45,3 +45,13 @@ export function comingDates(at: number, timeZone: string): string[] {
   const today = Date.parse(`${localDate(at, timeZone)} 00:00:00 +0000`)
   return Array.from({ length: 7 }, (_, index) => localDate(today + (index + 1) * 86_400_000, 'UTC'))
 }
+
+/** Said outright, since a model that counts on from December may skip January. */
+export function nearMonths(at: number, timeZone: string): string {
+  const today = new Date(`${localDate(at, timeZone)} 00:00:00 +0000`)
+  const month = (offset: number) =>
+    new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + offset))
+      .toISOString()
+      .slice(0, 7)
+  return `Last month (先月) was ${month(-1)}, this month (今月) is ${month(0)}, next month (来月) is ${month(1)} and the month after (再来月) is ${month(2)}.`
+}

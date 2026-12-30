@@ -23,7 +23,7 @@ import { devClockNowMs, openaiBaseUrl, type AgentEnv } from '../../env.ts'
 import { deadline } from '../../lib/deadline.ts'
 import { errorText } from '../../lib/errors.ts'
 import { isInterimText, withoutInterimText } from '../../lib/interim-text.ts'
-import { comingDates, localTime } from '../../lib/timezone.ts'
+import { comingDates, nearMonths, localTime } from '../../lib/timezone.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { memoryDb, readableScopes } from '../../memory/store/db.ts'
@@ -498,7 +498,7 @@ function clockSection(now: number, timezone: string | undefined, canLookUpDates:
   const weekdays = canLookUpDates
     ? 'Get the weekday of any other date from current_time with dates, and never write one from memory.'
     : 'Leave out the weekday of any date that is neither listed here nor given by the owner.'
-  const clock = `The current date and time is ${localTime(now, timezone ?? 'UTC')}. The next days are ${comingDates(now, timezone ?? 'UTC').join('; ')}. Your training data is older, so use this for anything about today, weekdays or recent events. ${weekdays} A date without a year means the next one to come: take it so without asking which year.`
+  const clock = `The current date and time is ${localTime(now, timezone ?? 'UTC')}. The next days are ${comingDates(now, timezone ?? 'UTC').join('; ')}. ${nearMonths(now, timezone ?? 'UTC')} Your training data is older, so use this for anything about today, weekdays or recent events. ${weekdays} A date without a year means the next one to come: take it so without asking which year.`
   return timezone === undefined
     ? `${clock} The owner's time zone is unknown.`
     : `${clock} The owner's time zone is ${timezone}. Give every date and time in it, without naming the zone.`

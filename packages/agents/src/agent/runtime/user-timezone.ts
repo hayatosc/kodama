@@ -1,4 +1,4 @@
-import { comingDates, isTimezone, localDate } from '../../lib/timezone.ts'
+import { comingDates, isTimezone, localDate, nearMonths } from '../../lib/timezone.ts'
 
 const TIMEZONE_KEY = 'kodama:user-timezone'
 
@@ -22,7 +22,7 @@ export function timezoneSection(
   const weekdays = canLookUpDates
     ? 'Get the weekday of any other date from current_time with dates, and never write one from memory.'
     : 'Leave out the weekday of any date that is neither listed here nor given by the user.'
-  const date = `Today is ${today}. The next days are ${coming}. Your training data is older, so use this date when you search for or judge anything recent. ${weekdays} A date without a year means the next one to come: take it so without asking which year.`
+  const date = `Today is ${today}. The next days are ${coming}. ${nearMonths(now, timezone ?? 'UTC')} Your training data is older, so use this date when you search for or judge anything recent. ${weekdays} A date without a year means the next one to come: take it so without asking which year.`
   return timezone
     ? `${date} The user's time zone is ${timezone}. Give every date and time in it, without naming the zone, and pass it to ${canLookUpDates ? 'current_time and to reservations' : 'reservations'} unless the user names another one.`
     : date
