@@ -1,5 +1,7 @@
 import * as v from 'valibot'
 import { withoutFullStop } from './quoted-request.ts'
+import type { NamedRequest, RequestedOperation } from './direct-request.ts'
+import { listAgentNames } from '../control-plane/registry.repository.ts'
 import { auditByOpId } from '../control-plane/audit.service.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
@@ -258,9 +260,11 @@ function buildUpdatedSettings(
 
 /** What the operator must have written for the action to run without another approval. */
 export type RequestableAction =
-  | { named: string }
+  | NamedRequest
   | { stated: readonly string[] }
   | { addedTo: string; lines: readonly string[] }
+
+const COMPARED_NAMES = 1_000
 
 function undoableUpdate(
   input: UpdateAgentConfigInput,
@@ -284,20 +288,30 @@ function undoableUpdate(
 
 export async function requestableByName(
   env: Pick<FleetEnv, 'MANAGEMENT_DB'>,
-  name: string,
+  { agentId, displayName }: { agentId: string; displayName: string },
+  operation: RequestedOperation,
 ): Promise<RequestableAction | undefined> {
-  const namesakes = await agentsNamed(managementDb(env.MANAGEMENT_DB), name)
-  return namesakes.length === 1 ? { named: name } : undefined
+  const db = managementDb(env.MANAGEMENT_DB)
+  if ((await agentsNamed(db, displayName)).length !== 1) return undefined
+  const otherNames = await listAgentNames(db, agentId, COMPARED_NAMES)
+  return otherNames.length < COMPARED_NAMES
+    ? { operation, named: displayName, otherNames }
+    : undefined
 }
 
 async function requestableSchedule(
   env: FleetEnv,
   { operation, schedule, instruction, sessionMode }: v.InferOutput<typeof ManageScheduleToolSchema>,
-  name: string,
+  row: { agentId: string; displayName: string },
+  openTasks: number,
 ): Promise<RequestableAction | undefined> {
-  if (operation !== 'pause' && operation !== 'resume') return requestableByName(env, name)
-  const alone = [schedule, instruction, sessionMode].every((value) => value === undefined)
-  return alone ? { stated: [] } : undefined
+  if (operation === 'create') return requestableByName(env, row, 'reserve')
+  if (operation === 'pause' || operation === 'resume') {
+    const alone = [schedule, instruction, sessionMode].every((value) => value === undefined)
+    return alone ? { stated: [] } : undefined
+  }
+  if (openTasks !== 1) return undefined
+  return requestableByName(env, row, operation === 'edit' ? 'change' : 'cancel')
 }
 
 async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown, taskId: string) {
@@ -562,18 +576,20 @@ export async function checkFleetMutation(
     const plan = await planManageSchedule(env, callerId, args, taskId)
     const managedId = plan.input.taskId
     let found = managedId === undefined
+    let openTasks = 0
     if (managedId !== undefined) {
       const { tasks } = await env.AGENTS.getByName(plan.row.objectName).scheduledTasks({
         state: 'open',
       })
       const task = tasks.find((item) => item.taskId === managedId)
       found = task !== undefined
+      openTasks = tasks.length
       plan.detail += task
         ? `（対象の予約「${shortTitle(task.instruction)}」）`
         : '（対象の予約が見つかりません）'
     }
     const requestable = found
-      ? await requestableSchedule(env, plan.input, plan.row.displayName)
+      ? await requestableSchedule(env, plan.input, plan.row, openTasks)
       : undefined
     return {
       detail: plan.detail,

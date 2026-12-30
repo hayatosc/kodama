@@ -61,6 +61,28 @@ export async function currentRunProvenance(harness: Harness, context: Context) {
   return { submissionIds: live.run.inputs, entries: await readInputEntries(harness, ids, context) }
 }
 
+const PAGE = 200
+
+/** The tools whose results the model has already read since the entry. */
+export async function toolsUsedSince(
+  harness: Harness,
+  entry: EntryId,
+  context: Context,
+): Promise<string[] | undefined> {
+  const page = await harness.commit(
+    (tx) =>
+      tx.scanEntries(
+        { conversationId: ROOT_CONVERSATION_ID, minEntryId: entry, order: 'ascending' },
+        PAGE,
+      ),
+    context,
+  )
+  if (page.next !== undefined) return undefined
+  return page.items.flatMap(({ model }) =>
+    (model ?? []).flatMap((message) => (message.role === 'toolResult' ? message.toolName : [])),
+  )
+}
+
 export async function readInputEntries(
   harness: Harness,
   ids: readonly EntryId[],

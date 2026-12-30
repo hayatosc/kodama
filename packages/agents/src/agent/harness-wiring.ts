@@ -89,7 +89,7 @@ import { shortTitle } from '../lib/tool-output.ts'
 import { attachmentExtension } from './runtime/attachments.ts'
 import { backgroundContextExtension } from './runtime/background-context.ts'
 import { chatDiagnosticsExtension } from './runtime/diagnostics.ts'
-import { currentRunProvenance, operatorInput } from './runtime/inputs.ts'
+import { currentRunProvenance, toolsUsedSince, operatorInput } from './runtime/inputs.ts'
 import { mutationInputs } from './approval-resume.ts'
 import {
   assertAllowed,
@@ -164,6 +164,8 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
     now: () => devClockNowMs(deps.env),
     recordChat: deps.recordChat,
     provenance: async (invocation) => currentRunProvenance(await deps.harness(), invocation),
+    toolsUsedSince: async (entry, invocation) =>
+      toolsUsedSince(await deps.harness(), entry, invocation),
     archivedEntry: (id) =>
       archivedEntryById(memoryDb(deps.env.MEMORY_DB), deps.env.ARCHIVE, deps.agentId(), id),
     configVersion: () => deps.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
@@ -181,7 +183,7 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
         const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), args.target)
         const requestable =
           toolName === 'read_agent_transcript'
-            ? await requestableByName(deps.env, target.displayName)
+            ? await requestableByName(deps.env, target, 'read')
             : undefined
         return {
           ...(requestable && { requestable }),

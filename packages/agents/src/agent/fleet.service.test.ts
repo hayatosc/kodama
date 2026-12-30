@@ -270,11 +270,18 @@ describe('fleet tools', () => {
   })
 
   it.each([
-    ['at once when the operator names the agent', (name: string) => `${name}の予約を足して`],
-    ['after asking when no agent is named', () => '予約を足して'],
+    [
+      'at once when the operator asks for it by name',
+      (name: string) => `${name}に1時間ごとの予約を足して。前のはやめて`,
+    ],
+    ['after asking when no agent is named', () => '1時間ごとの予約を足して'],
+    [
+      'after asking when the operator asks for something else',
+      (name: string) => `${name}のサイトを読んで要約して`,
+    ],
     [
       'after asking when the message is as long as a pasted document',
-      (name: string) => `${name}の予約を足して${'。資料'.repeat(200)}`,
+      (name: string) => `${name}に1時間ごとの予約を足して${'。資料'.repeat(200)}`,
     ],
   ])('adds and cancels a reservation of another agent %s', async (when, content) => {
     const target = await newAgentId()
@@ -302,6 +309,38 @@ describe('fleet tools', () => {
     if (!task) return
     expect(await request({ operation: 'cancel', taskId: task.taskId })).toEqual([])
     expect((await exports.default.scheduledTasks(target)).tasks[0]?.state).not.toBe('active')
+  })
+
+  it('asks after the same turn has read text from outside', async () => {
+    const target = await newAgentId()
+    const agentId = await newAgentId()
+    const { displayName } = await exports.default.getAgent(target)
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'list_artifacts', arguments: {} }),
+      )
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'manage_agent_schedule',
+          arguments: {
+            target,
+            operation: 'create',
+            reason: 'Requested',
+            schedule: { kind: 'interval', every_seconds: 3600 },
+            instruction: '新着をまとめる',
+          },
+        }),
+      )
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, {
+      requestId,
+      content: `${displayName}に1時間ごとの予約を足して`,
+    })
+    await waitForAnswer(agentId, requestId)
+    expect((await exports.default.scheduledTasks(target)).tasks).toEqual([])
+    expect(await exports.default.deferredCalls(agentId)).toMatchObject([
+      { toolName: 'manage_agent_schedule', state: 'pending' },
+    ])
   })
 
   it('asks to cancel a reservation that the named agent does not have', async () => {

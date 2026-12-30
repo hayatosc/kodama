@@ -16,6 +16,7 @@ import {
 } from './approval-resume.ts'
 import type { RecordChat } from './local-db/chat.repository.ts'
 import type {
+  EntryId,
   EntryRecord,
   SubmissionId,
   ToolExecutionApi,
@@ -39,7 +40,8 @@ import { scheduledCreationReplay } from './scheduling/scheduling.service.ts'
 import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { RequestableAction } from './fleet.service.ts'
-import { quotedAdditions, REQUEST_CHARACTERS } from './quoted-request.ts'
+import { asksDirectly, readOutsideText } from './direct-request.ts'
+import { quotedAdditions } from './quoted-request.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../lib/workspace-discovery-tools.ts'
 import { HANDOFF_TOOLS } from '../lib/handoff-tools.ts'
@@ -54,6 +56,7 @@ export interface PermissionDeps {
   now?: () => number
   taskWriteReceipt?: (slug: string, taskId: string) => Promise<string | undefined>
   provenance?: (context: Context) => ReturnType<typeof currentRunProvenance>
+  toolsUsedSince?: (entry: EntryId, context: Context) => Promise<string[] | undefined>
   recordChat?: RecordChat
   archivedEntry?: MutationResume['archivedEntry']
   configVersion?: () => number
@@ -180,16 +183,17 @@ export function classifyToolRisk(
   return 'high'
 }
 
-function operatorWrote(change: RequestableAction, asked: readonly string[]): boolean {
-  if ('named' in change)
-    return (
-      asked.length === 1 &&
-      asked.every((text) => text.length <= REQUEST_CHARACTERS && text.includes(change.named))
-    )
+function operatorWrote(
+  change: RequestableAction,
+  asked: readonly string[],
+  readOutside: () => Promise<boolean>,
+): boolean | Promise<boolean> {
   if ('stated' in change)
     return change.stated.every((value) => asked.some((text) => text.includes(value)))
   const [message, ...others] = asked
   if (message === undefined || others.length > 0) return false
+  if ('named' in change)
+    return asksDirectly(message, change) ? readOutside().then((read) => !read) : false
   const quoted = quotedAdditions(message)?.get(change.addedTo)
   return quoted !== undefined && change.lines.every((line) => quoted.includes(line))
 }
@@ -474,7 +478,12 @@ export function wrapToolWithPermissions(
         owner &&
         !peerFleet &&
         policy !== 'ask' &&
-        operatorWrote(check.requestable, asked)
+        (await operatorWrote(check.requestable, asked, async () => {
+          const [entry] = provenance?.entries ?? []
+          const attached = typeof entry?.model?.[0]?.content !== 'string'
+          const used = entry && (await deps.toolsUsedSince?.(entry.id, context))
+          return attached || used === undefined || readOutsideText(used)
+        }))
       ) {
         approvedBindings.set(api, check.binding)
         requestable = true

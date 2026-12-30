@@ -1,0 +1,50 @@
+import { expect, it } from 'vite-plus/test'
+import { asksDirectly, readOutsideText } from './direct-request.ts'
+import type { RequestedOperation } from './direct-request.ts'
+
+const names = ['企画', '新企画', '批評', '企画書係', 'probe']
+const asks = (operation: RequestedOperation, message: string, named = '企画') =>
+  asksDirectly(message, {
+    operation,
+    named,
+    otherNames: names.filter((name) => name !== named),
+  })
+
+it.each<[RequestedOperation, string]>([
+  ['reserve', '企画に毎朝8時に新商品のアイデアを1つ考えてもらうようにして'],
+  ['reserve', '毎週月曜に企画さんから報告してほしい'],
+  ['reserve', '批評と企画に毎日9時の振り返りをお願い'],
+  ['change', '企画のその予約、9時に変えて'],
+  ['cancel', '企画の予約やめて'],
+  ['cancel', '「企画」の毎朝の報告はもういらない'],
+  ['read', '企画って今までどんな話してる？'],
+])('takes a direct request to %s: %s', (operation, message) => {
+  expect(asks(operation, message)).toBe(true)
+})
+
+it.each<[RequestedOperation, string]>([
+  ['reserve', '企画のサイトを読んで要約して'],
+  ['cancel', '企画のサイトを読んで要約して'],
+  ['change', '企画のサイトを読んで要約して'],
+  ['read', '企画のサイトを読んで要約して'],
+  ['cancel', '新企画の予約やめて'],
+  ['cancel', '企画書係の予約やめて'],
+  ['cancel', '予約やめて'],
+  ['cancel', '企画の口調をやめて'],
+  ['reserve', '商品企画に毎朝8時に集まるよう連絡して'],
+  ['cancel', `企画の予約やめて${'。資料'.repeat(200)}`],
+])('does not take as a request to %s: %s', (operation, message) => {
+  expect(asks(operation, message)).toBe(false)
+})
+
+it('finds a name that is also written inside a longer one', () => {
+  expect(asks('cancel', '新企画はそのままで、企画の予約やめて')).toBe(true)
+  expect(asks('cancel', "cancel probe's schedule", 'probe')).toBe(true)
+  expect(asks('cancel', 'cancel the probes schedule', 'probe')).toBe(false)
+})
+
+it('knows which results may carry the words of others', () => {
+  expect(readOutsideText(['discover_agents', 'inspect_agent'])).toBe(false)
+  for (const tool of ['web_fetch', 'web_search', 'read_artifact', 'read_agent_transcript', 'mcp_x'])
+    expect(readOutsideText(['inspect_agent', tool])).toBe(true)
+})
