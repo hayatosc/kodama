@@ -646,6 +646,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
         })),
         ...(timezone === undefined ? {} : { timezone }),
         ...(answeredBy.length === 0 ? {} : { answeredBy }),
+        ...(trigger.mentions.includes(agentId) ? { mentioned: true } : {}),
         ...(started.optional ? { optional: true } : {}),
         ...(replyTarget === undefined
           ? {}
@@ -674,7 +675,7 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
       }
       const currentTurn = workspaceTurn(db, turnId)
       if (currentTurn === undefined || currentTurn.state !== 'running') return
-      if (started.optional && response.text.trim() === '[[no_add]]') {
+      if (response.declined) {
         settled = true
         const declined = declineWorkspaceTurn(db, turnId, Date.now())
         if (declined !== undefined) {

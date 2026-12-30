@@ -195,12 +195,16 @@ export interface WorkspaceReplyRequest {
   files?: readonly WorkspaceReplyFile[]
   replyTo?: WorkspaceReplyReference
   answeredBy?: readonly string[]
+  /** The message names this member, so it always answers. */
+  mentioned?: boolean
   timezone?: string
   optional?: boolean
 }
 
 export interface WorkspaceReplyResponse {
   text: string
+  /** The member had nothing to add, and may leave it at that. */
+  declined?: true
   stopReason: string
   errorMessage?: string
 }

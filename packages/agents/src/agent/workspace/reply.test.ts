@@ -909,6 +909,7 @@ describe('workspace short replies', () => {
     })
     const works: string[] = []
     let each = 'Everyone'
+    let unneeded = '[[no_add]]'
     mockReplies(async (_input, init) => {
       const body = requestBody(init)
       if (body.includes('Work: ')) {
@@ -920,24 +921,35 @@ describe('workspace short replies', () => {
             name: 'start_work',
             arguments: { asked: 'Make a list', each, title: 'List', context: '', files: [] },
           })
-        : textResponse('Done')
+        : textResponse(body.includes('Not started: another') ? unneeded : 'Done')
     })
-    const ask = async (requestId: string, content: string) => {
+    const answers: number[] = []
+    const ask = async (requestId: string, content: string, mentions?: string[]) => {
       const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
         requestId,
         content,
-        everyone: true,
+        ...(mentions === undefined ? { everyone: true } : { mentions }),
       })
       for (const turn of sent.turns) await waitForTurn(room.workspaceId, turn.turnId, 'completed')
+      const { messages, turns } = await exports.default.workspaceTimeline(room.workspaceId, {
+        limit: 50,
+      })
+      const asked = turns.filter((turn) => turn.messageId === sent.message.messageId)
+      answers.push(asked.filter((turn) => turn.declined !== true).length)
+      expect(messages.some(({ content }) => content.includes('[[no_add]]'))).toBe(false)
       const started = await exports.default.listWorks(room.workspaceId)
       return started.filter((work) => work.sourceMessageId === sent.message.messageId)
     }
     expect(await ask('shared-file-one', 'Everyone: Make a list')).toHaveLength(1)
     each = 'one each'
     expect(await ask('shared-file-unsaid', 'Make a list')).toHaveLength(1)
+    unneeded = 'They are making it.'
+    expect(await ask('shared-file-named', 'Make a list', members)).toHaveLength(1)
+    each = ''
     const own = await ask('shared-file-each', 'Make a list, one each')
+    expect(answers).toEqual([1, 1, 2, 2])
     expect(own.map((work) => work.assigneeAgentId).sort()).toEqual([...members].sort())
-    await expect.poll(() => works.length, { timeout: 20_000 }).toBe(4)
+    await expect.poll(() => works.length, { timeout: 20_000 }).toBe(5)
     expect(works.at(-1)).toContain('make only yours')
   }, 60_000)
 
@@ -996,6 +1008,33 @@ describe('workspace short replies', () => {
     expect(toolOutputs(bodies[1] ?? '').join('\n')).toContain(source)
     expect(bodies[3]).not.toContain('No more tool calls are available')
     expect(bodies[4]).toContain('No more tool calls are available')
+  })
+
+  it('asks once more when the model answers with nothing', async () => {
+    const member = await newAgentId()
+    const bodies: string[] = []
+    const answers = ['', 'Saved.', '[[no_add]]', '[[no_add]]']
+    mockReplies(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse(answers.shift() ?? 'Done')
+    })
+    const room = await exports.default.createWorkspace({
+      requestId: 'empty-create',
+      name: 'Empty Room',
+      memberIds: [member],
+    })
+    for (const [requestId, state] of [
+      ['empty-once', 'completed'],
+      ['empty-twice', 'failed'],
+    ] as const) {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId,
+        content: 'Please answer',
+      })
+      await waitForTurn(room.workspaceId, sent.turns[0]?.turnId ?? '', state)
+    }
+    expect(bodies).toHaveLength(4)
+    expect(bodies[1]).toContain('Your answer was empty')
   })
 
   it('posts only the final answer when the model also remarks on its work', async () => {

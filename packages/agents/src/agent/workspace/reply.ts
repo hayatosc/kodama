@@ -74,12 +74,14 @@ const MAX_PICTURES = 20
 const MAX_PICTURE_CHARS = 2 * Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4
 type WebToolName = 'web_search' | 'web_fetch'
 
-const ADD_OR_DECLINE =
-  'Another member already answered this message. If your answer would give the owner the same facts, even in other words or with a source, respond exactly [[no_add]] and nothing else.'
+const DECLINE = '[[no_add]]'
+const ADD_OR_DECLINE = `Another member already answered this message. If your answer would give the owner the same facts, even in other words or with a source, respond exactly ${DECLINE} and nothing else.`
 const OWN_PART =
   'The owner asked every member of the workspace for one of their own. The others make theirs in works of their own: make only yours, from your own ideas, and do not ask for theirs or who takes part.'
 const NOTHING_RAN =
   'Nothing ran: you wrote the arguments of a tool call as text. Call the tool now, or tell the owner that it was not done.'
+const EMPTY_ANSWER =
+  'Your answer was empty. Answer the owner now. If your tools already did what was asked, say so in one short sentence.'
 const ANSWER_NOW = 'No more tool calls are available. Answer now with what you already have.'
 const MODEL_TIMEOUT_MS = 120_000
 const TRANSCRIPT_CHAR_LIMIT = 16_000
@@ -253,7 +255,8 @@ function startWorkToolDefinitions(settings: AgentSettings, request: WorkspaceRep
             type: 'string',
             minLength: 1,
             maxLength: 200,
-            description: "The words of the owner's current message that ask for the file.",
+            description:
+              "The words of the owner's current message that ask for the file. A question, such as which of two is better, asks for none: answer it here, even when it takes a comparison.",
           },
           each: {
             type: 'string',
@@ -474,6 +477,13 @@ function clockSection(now: number, timezone: string | undefined): string {
     : `${clock} The owner's time zone is ${timezone}. Give every date and time in it, without naming the zone.`
 }
 
+function sharedFileText(mayLeaveFile: boolean): string {
+  const made = mayLeaveFile
+    ? `do not mention the file: the owner sees that work already. When the message asks for nothing but that file, respond exactly ${DECLINE} and nothing else. Answer anything else it asks`
+    : 'only say in a few words that they are making it'
+  return ` A file that the message asks for once is made once: when one of them has started making it, do not start a work, and ${made}. But when it asks each member for one of their own (それぞれ, 各自, 1つずつ, 自分の), their files never replace yours: start your own work, even after they made theirs.`
+}
+
 function systemPromptFor(
   settings: AgentSettings,
   displayName: string | undefined,
@@ -485,6 +495,7 @@ function systemPromptFor(
   clock: string,
   reservations: string | undefined,
   files: string | undefined,
+  mayLeaveFile: boolean,
 ): string {
   const sections: string[] = [settings.systemPrompt]
   if (displayName !== undefined)
@@ -513,11 +524,11 @@ function systemPromptFor(
   }
   if (request.optional === true) {
     sections.push(
-      'You are an optional contributor writing after another member answered. Add only a genuinely different perspective, correction, or useful missing fact. If there is nothing new to add, respond exactly [[no_add]] and nothing else.',
+      `You are an optional contributor writing after another member answered. Add only a genuinely different perspective, correction, or useful missing fact. If there is nothing new to add, respond exactly ${DECLINE} and nothing else.`,
     )
   } else if (request.answeredBy !== undefined && request.answeredBy.length > 0) {
     sections.push(
-      `The owner asked several members, and has already read the answers to the current message from ${JSON.stringify(request.answeredBy)}. Repeating a reason they gave is useless to the owner. Give only what is new: a reason, risk, condition or next step they did not mention, or a different choice and why. If you agree, say whom you agree with in a few words and then add the new point; do not restate their choice's reasons.${toolNames.includes('remember') ? ' Remembering is different: nobody can save a memory for you. If the current message asks you to remember something, save exactly what it states, with nothing from earlier messages, and confirm it in one short sentence.' : ''}${toolNames.includes('start_work') ? ' A file that the message asks for once is made once: when one of them has started making it, do not start a work, and only say in a few words that they are making it. But when it asks each member for one of their own (それぞれ, 各自, 1つずつ, 自分の), their files never replace yours: start your own work, even after they made theirs.' : ''}`,
+      `The owner asked several members, and has already read the answers to the current message from ${JSON.stringify(request.answeredBy)}. Repeating a reason they gave is useless to the owner. Give only what is new: a reason, risk, condition or next step they did not mention, or a different choice and why. If you agree, say whom you agree with in a few words and then add the new point; do not restate their choice's reasons.${toolNames.includes('remember') ? ' Remembering is different: nobody can save a memory for you. If the current message asks you to remember something, save exactly what it states, with nothing from earlier messages, and confirm it in one short sentence.' : ''}${toolNames.includes('start_work') ? sharedFileText(mayLeaveFile) : ''}`,
     )
   }
   if (memoryText.length > 0) sections.push(memoryText)
@@ -656,14 +667,36 @@ const FactRequest = v.object({
   facts: v.array(v.pipe(v.string(), v.maxLength(2_000))),
 })
 
+/** Members answer in turn, so a file asked for once may be in the making before the later ones start. */
+async function madeByAnother(
+  deps: WorkspaceReplyDeps,
+  request: WorkspaceReplyRequest,
+  agentId: string,
+): Promise<boolean> {
+  if ((request.answeredBy ?? []).length === 0) return false
+  const links = await deps.env.AGENTS.getByName(
+    workspaceObjectName(request.workspaceId),
+  ).workspaceWorks()
+  const works = await getWorksByIds(
+    managementDb(deps.env.MANAGEMENT_DB),
+    links.filter((work) => work.assigneeAgentId !== agentId).map((work) => work.workId),
+  )
+  return works.some((work) => work.sourceMessageId === request.messageId)
+}
+
 function saidByOwner(request: WorkspaceReplyRequest, words: string): boolean {
   return containsWords(request.ownerText ?? '', words)
 }
 
+const EACH =
+  /各自|各々|おのおの|めいめい|それぞれ(?!の)|[一1１](?:人|つ|個|枚|案)ずつ|\beach of you\b|\bone each\b/iu
 const EVERYONE = /^(?:みんな|みなさん|皆|皆さん|全員|everyone|everybody|all)$/iu
 
 function asksEach(request: WorkspaceReplyRequest, words: string): boolean {
-  return saidByOwner(request, words) && !EVERYONE.test(comparableText(words))
+  return (
+    EACH.test(request.ownerText ?? '') ||
+    (saidByOwner(request, words) && !EVERYONE.test(comparableText(words)))
+  )
 }
 
 function askedFacts(args: Record<string, unknown>, request: WorkspaceReplyRequest): string[] {
@@ -828,19 +861,10 @@ async function executeShortReplyTool(
       )
     if (files.some((id) => !request.files?.some((file) => file.artifactId === id)))
       throw new Error('Not started: a listed file is not shared in this workspace')
-    if (!each && (request.answeredBy ?? []).length > 0) {
-      const others = (await workspace.workspaceWorks()).filter(
-        (work) => work.assigneeAgentId !== agentId,
+    if (!each && (await madeByAnother(deps, request, agentId)))
+      throw new Error(
+        `Not started: another member is already making this file. ${request.mentioned ? 'Tell the owner so in a few words.' : `If the message asks for nothing else, respond exactly ${DECLINE} and nothing else.`}`,
       )
-      const works = await getWorksByIds(
-        managementDb(deps.env.MANAGEMENT_DB),
-        others.map((work) => work.workId),
-      )
-      if (works.some((work) => work.sourceMessageId === request.messageId))
-        throw new Error(
-          'Not started: another member is already making this file. Tell the owner so in a few words.',
-        )
-    }
     return deps.startWork(
       { title, context: each ? `${OWN_PART}\n${context}`.trim() : context, inputIds: files },
       checkAllowed,
@@ -985,6 +1009,11 @@ export async function runWorkspaceReply(
   const scheduleTools = scheduleToolDefinitions(settings, request)
   tools.push(...scheduleTools)
   const timezone = request.timezone ?? userTimezone(deps.storage)
+  const mayLeaveFile =
+    !request.mentioned &&
+    !EACH.test(request.ownerText ?? '') &&
+    (await madeByAnother(deps, request, agentId))
+  const mayDecline = request.optional === true || mayLeaveFile
   const systemPrompt = systemPromptFor(
     settings,
     row.displayName,
@@ -996,6 +1025,7 @@ export async function runWorkspaceReply(
     clockSection(devClockNowMs(deps.env), timezone),
     scheduleTools.length === 0 ? undefined : reservationsSection(local, timezone),
     readsFiles ? filesSection(files, timezone) : undefined,
+    mayLeaveFile,
   )
   const context: Context = {
     systemPrompt,
@@ -1016,7 +1046,15 @@ export async function runWorkspaceReply(
     }
     const response = await retryAssistantCall(
       () =>
-        completeReply(models, model, context, replySignal, storageFailed.promise, onDelta, onReset),
+        completeReply(
+          models,
+          model,
+          context,
+          replySignal,
+          storageFailed.promise,
+          mayDecline ? undefined : onDelta,
+          onReset,
+        ),
       BOUNDED_RETRY_POLICY,
       replySignal,
       { onRetryScheduled: () => onReset?.() },
@@ -1043,12 +1081,23 @@ export async function runWorkspaceReply(
         })
         continue
       }
-      const text = withoutInterimText(response.content)
+      const answer = withoutInterimText(response.content)
         .filter((part) => part.type === 'text')
         .map((part) => part.text)
         .join('\n')
         .trim()
-      return { text, stopReason: response.stopReason }
+      const declined = answer === DECLINE
+      const text = declined && !mayDecline ? '' : answer
+      if (text === '' && !corrected && step < MAX_TOOL_STEPS) {
+        corrected = true
+        context.messages.push({ role: 'user', content: EMPTY_ANSWER, timestamp: Date.now() })
+        continue
+      }
+      return {
+        text,
+        stopReason: response.stopReason,
+        ...(declined && mayDecline ? { declined } : {}),
+      }
     }
     if (step === MAX_TOOL_STEPS) break
     const slowest = toolCalls.find((call) => call.name === 'web_search') ?? firstCall
