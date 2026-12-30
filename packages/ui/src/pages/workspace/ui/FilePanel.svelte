@@ -105,7 +105,7 @@
   function fail(title: string, failure: unknown): void {
     const reason = formatFailureReason(failure)
     if (destroyed) toast(title, { description: reason, variant: 'destructive' })
-    else error = reason
+    else error = `${title}。${reason}`
   }
   function open(file: WorkspaceFileView): void {
     if (!destroyed && file.workspaceId === workspaceId) onselect(file)
@@ -131,11 +131,11 @@
     const controller = new AbortController()
     busy = true
     error = undefined
-    let current: File | undefined
     let uploaded: WorkspaceFileView | undefined
-    try {
-      for (const [index, file] of chosen.entries()) {
-        current = file
+    const failed: { name: string; failure: unknown }[] = []
+    for (const [index, file] of chosen.entries()) {
+      if (controller.signal.aborted) break
+      try {
         const progress = (sent: number) => {
           uploading = { sent: (index + sent) / chosen.length, cancel: () => controller.abort() }
         }
@@ -144,15 +144,17 @@
           signal: controller.signal,
           onprogress: progress,
         })
+      } catch (failure) {
+        if (!controller.signal.aborted) failed.push({ name: file.name, failure })
       }
-      if (uploaded && chosen.length === 1) open(uploaded)
-    } catch (failure) {
-      if (!controller.signal.aborted)
-        fail(`${current?.name ?? 'ファイル'}をアップロードできませんでした`, failure)
-    } finally {
-      busy = false
-      uploading = undefined
     }
+    busy = false
+    uploading = undefined
+    const [first] = failed
+    if (first) {
+      const names = failed.map(({ name }) => name).join('、')
+      fail(`${names}をアップロードできませんでした`, first.failure)
+    } else if (uploaded && chosen.length === 1) open(uploaded)
     await refreshFiles()
   }
   async function remove(file: WorkspaceFileView): Promise<void> {

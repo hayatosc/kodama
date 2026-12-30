@@ -6,7 +6,7 @@ import {
   type AttachmentRef,
 } from '@kodama/agents/events'
 import * as v from 'valibot'
-import { isPhoto, PHOTO_BYTES } from './photo.js'
+import { isPhoto, PHOTO_BYTES, unreadablePhotos } from './photo.js'
 
 export type DraftFile =
   | AttachmentRef
@@ -32,6 +32,23 @@ export function attachmentError(files: DraftFile[]): string | undefined {
     if (!v.is(AttachmentFilename, filename)) return 'ファイル名を変更してから添付してください。'
   }
   return undefined
+}
+
+/** Drops the photos no agent could look at from a draft, and says why. */
+export async function checkPhotos(
+  added: readonly File[],
+  refuse: (files: ReadonlySet<File>, message: string) => void,
+): Promise<void> {
+  const [first, ...others] = await unreadablePhotos(added)
+  if (first === undefined) return
+  refuse(
+    new Set([first, ...others]),
+    `「${first.name}」${others.length > 0 ? `など${others.length + 1}件` : ''}は、このブラウザでは開けない形式（HEIC）の写真です。JPEGで保存し直してから添付してください。`,
+  )
+}
+
+export function withoutFiles(drafts: readonly DraftFile[], files: ReadonlySet<File>): DraftFile[] {
+  return drafts.filter((item) => !('file' in item && files.has(item.file)))
 }
 
 export function messageLabel(text: string, files: readonly DraftFile[] = []): string {

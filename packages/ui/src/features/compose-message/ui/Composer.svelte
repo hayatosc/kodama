@@ -11,7 +11,12 @@
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
-  import { attachmentError, type DraftFile } from '../model/attachments.js'
+  import {
+    attachmentError,
+    checkPhotos,
+    withoutFiles,
+    type DraftFile,
+  } from '../model/attachments.js'
   import { createFileDrop, pasteFiles } from '../model/file-drop.svelte.js'
   import AttachmentChips from './AttachmentChips.svelte'
   import PendingMessage from './PendingMessage.svelte'
@@ -110,7 +115,15 @@
     ]
     const message = attachmentError(next)
     fileError = message ? { token: focusToken, message } : undefined
-    if (!message) attachments = next
+    if (!message) {
+      attachments = next
+      const token = focusToken
+      void checkPhotos(Array.from(files), (refused, reason) => {
+        if (token !== focusToken) return
+        attachments = withoutFiles(attachments, refused)
+        fileError = { token, message: reason }
+      })
+    }
     focusField()
   }
 

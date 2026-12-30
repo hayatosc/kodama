@@ -26,8 +26,10 @@
   import {
     AttachmentChips,
     attachmentError,
+    checkPhotos,
     createFileDrop,
     pasteFiles,
+    withoutFiles,
     type DraftFile,
   } from '#features/compose-message/index.js'
   import { answerWithin } from '#shared/api/answer-within.js'
@@ -397,7 +399,14 @@
       ...Array.from(files, (file) => ({ file, filename: file.name, size: file.size })),
     ]
     fileError = attachmentError(next)
-    if (fileError === undefined) room.setFiles(workspaceId, next)
+    if (fileError === undefined) {
+      const id = workspaceId
+      room.setFiles(id, next)
+      void checkPhotos(Array.from(files), (refused, reason) => {
+        room.setFiles(id, withoutFiles(room.files(id), refused))
+        if (id === workspaceId) fileError = reason
+      })
+    }
     composerBox?.focus({ preventScroll: true })
   }
   function removeFile(file: DraftFile): void {

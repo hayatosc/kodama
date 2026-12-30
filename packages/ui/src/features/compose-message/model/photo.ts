@@ -1,4 +1,5 @@
-const PHOTO_TYPE = /^image\/(?:jpeg|png|webp|heic|heif)$/
+const HEIC_TYPE = /^image\/hei[cf]$/
+const HEIC_NAME = /\.hei[cf]$/i
 const READABLE_TYPE = /^image\/(?:jpeg|png|webp)$/
 const LONGEST_SIDE = 2_048
 const QUALITIES = [0.85, 0.7, 0.55, 0.4]
@@ -6,8 +7,25 @@ const QUALITIES = [0.85, 0.7, 0.55, 0.4]
 /** Four photos of this size still fit what a model is shown at once. */
 export const PHOTO_BYTES = 1024 * 1024
 
-export function isPhoto(file: Blob): boolean {
-  return PHOTO_TYPE.test(file.type)
+/** Browsers that do not know HEIC give such a file no type. */
+function isHeic(file: File): boolean {
+  return HEIC_TYPE.test(file.type) || HEIC_NAME.test(file.name)
+}
+
+export function isPhoto(file: File): boolean {
+  return READABLE_TYPE.test(file.type) || isHeic(file)
+}
+
+/** The iPhone photos among the files that this browser cannot turn into a readable image. */
+export async function unreadablePhotos(files: readonly File[]): Promise<File[]> {
+  const unreadable = await Promise.all(
+    files.filter(isHeic).map(async (file) => {
+      const image = await createImageBitmap(file).catch(() => undefined)
+      image?.close()
+      return image === undefined ? [file] : []
+    }),
+  )
+  return unreadable.flat()
 }
 
 /** Scales a photo to the size models look at. Returns the file itself when it needs no change. */

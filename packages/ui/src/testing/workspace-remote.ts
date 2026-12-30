@@ -1,5 +1,6 @@
 import { fn } from 'storybook/test'
 import { SvelteMap } from 'svelte/reactivity'
+import type { UploadOptions } from '#shared/api/upload.js'
 import type {
   HandoffView,
   WorkspaceFileView,
@@ -375,7 +376,7 @@ export const workspaceWorkFiles = fn(() => ({
   current: emptyWorkFiles,
   refresh: fn(async () => undefined),
 }))
-export const uploadWorkspaceFile = fn(async () => ({
+export const uploadedFile: WorkspaceFileView = {
   fileId: 'file-1',
   workspaceId,
   sourceKind: 'operator' as const,
@@ -385,7 +386,10 @@ export const uploadWorkspaceFile = fn(async () => ({
   state: 'ready' as const,
   createdAt: 1,
   expiresAt: Date.now() + 86_400_000,
-}))
+}
+export const uploadWorkspaceFile = fn(
+  async (_file: unknown, _options?: UploadOptions): Promise<WorkspaceFileView> => uploadedFile,
+)
 export const workspaceFile = fn(() => ({
   current: null,
   refresh: fn(async () => undefined),
