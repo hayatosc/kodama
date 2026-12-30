@@ -94,7 +94,7 @@ afterEach(() => {
 })
 
 const settled = document.createElement('style')
-settled.textContent = `*, *::before, *::after {
+settled.textContent = `*, *::before, *::after, *::details-content {
   transition: none !important;
   animation: none !important;
 }`
