@@ -401,6 +401,19 @@ test('describes workspaces without their internal data', () => {
   })
 })
 
+test('shows holidays and counted days in plain words', () => {
+  const { result } = completed(
+    'current_time',
+    {},
+    'Wed, 30 Dec 2026 16:30:20 +0900\n2027-01-01: Friday (holiday in Japan: 元日)\n2026-12-31 to 2027-01-08: 9 days, 7 weekdays, 6 weekdays without holidays in Japan, 5 for the many companies that close from December 29 to January 3 (tell the user both)\n2026-12-31 to 2027-01-08: 9 days, 7 weekdays',
+  )
+  expect(result.split('\n').slice(1)).toEqual([
+    '2027年1月1日金曜日（元日）',
+    '2026年12月31日〜2027年1月8日：9日間（平日7日、祝日を除くと6日、年末年始も除くと5日）',
+    '2026年12月31日〜2027年1月8日：9日間（平日7日）',
+  ])
+})
+
 test('shows looked-up weekdays the way dates are written', () => {
   const view = completed(
     'current_time',

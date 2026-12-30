@@ -327,14 +327,25 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
 
 /** Writes a line such as `2027-03-15: Monday` the way the owner writes dates. */
 function weekdayWords(line: string): string {
-  const date = /^\d{4}-\d{2}-\d{2}(?=: \w+day$)/.exec(line)?.[0]
-  return date === undefined
-    ? line.replace(/: not a date$/, ': 存在しない日付')
-    : new Date(`${date}T00:00:00Z`).toLocaleDateString('ja-JP', {
-        dateStyle: 'full',
-        timeZone: 'UTC',
-      })
+  const counted =
+    /^([\d-]{10}) to ([\d-]{10}): (\d+) days, (\d+) weekdays(?:, (\d+) weekdays without holidays in Japan(?:, (\d+) for)?)?/.exec(
+      line,
+    )
+  if (counted) {
+    const [, from = '', to = '', days, weekdays, working, open] = counted
+    const rest =
+      (working === undefined ? '' : `、祝日を除くと${working}日`) +
+      (open === undefined ? '' : `、年末年始も除くと${open}日`)
+    return `${dateWords(from, 'long')}〜${dateWords(to, 'long')}：${days}日間（平日${weekdays}日${rest}）`
+  }
+  const [, date, holiday] =
+    /^(\d{4}-\d{2}-\d{2}): \w+day(?: \(holiday in Japan: (.+)\))?$/.exec(line) ?? []
+  if (date === undefined) return line.replace(/: not a date$/, ': 存在しない日付')
+  return `${dateWords(date, 'full')}${holiday ? `（${holiday}）` : ''}`
 }
+
+const dateWords = (date: string, dateStyle: 'full' | 'long') =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString('ja-JP', { dateStyle, timeZone: 'UTC' })
 
 function failureWords(name: string, result: string): string {
   const reason = result.replace(/^<harness>\s*\[\w+\] ([\s\S]*?)\s*<\/harness>$/, '$1')
