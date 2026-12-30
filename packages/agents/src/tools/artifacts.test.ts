@@ -118,6 +118,16 @@ it('keeps the links of a menu whole in a new page, below every rule of the page'
   const made = page('<html><head><title>店</title></head><body></body></html>')
   expect(made).toMatch(/<title>店<\/title><style>:where\(nav a,.*<\/style><\/head><body>/)
   expect(page(made)).toBe(made)
+  const styled = (css: string) =>
+    /<style>(.*?)<\/style>/.exec(page(`<head><style>${css}</style></head>`))?.[1]
+  expect(styled('.a{min-height:680px;height:88vh;color:#fff}')).toMatch(
+    /^\.a\{;?min-height:max\(680px,88vh\);color:#fff\}$/,
+  )
+  expect(styled('@media (max-width:9px){.a{height:100svh}}')).toBe(
+    '@media (max-width:9px){.a{min-height:100svh}}',
+  )
+  for (const css of ['.a{max-height:80vh}', '.a{height:80vh;overflow:auto}', '.a{height:40px}'])
+    expect(styled(css)).toBe(css)
   expect(page('<p>1</p>')).toBe('<p>1</p>')
   expect(page('<head></head>', 'text/plain')).toBe('<head></head>')
 })

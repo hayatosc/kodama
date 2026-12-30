@@ -21,12 +21,28 @@ export type ArtifactReceipt = { text: string; artifacts?: ArtifactMetadata[] }
 const LINE_BREAKS =
   '<style>:where(nav a,:has(>nav)>a){white-space:nowrap}:where(nav,nav ul,:has(>nav)){flex-wrap:wrap}:where(h1,h2,h3){word-break:auto-phrase}:where(p){text-wrap:pretty}</style>'
 
+const FIXED_TO_SCREEN = /(^|;)\s*height:\s*(\d+[sdl]?vh)\s*(?=;|$)/
+
+/** A part as tall as a share of the screen spills its text on a low one, so it may grow instead. */
+const growing = (page: string) =>
+  page.replace(/<style\b[^>]*>[^]*?<\/style>/gi, (style) =>
+    style.replace(/\{([^{}]*)\}/g, (rule, body: string) => {
+      const height = FIXED_TO_SCREEN.exec(body)?.[2]
+      if (!height || /overflow|position:\s*(?:fixed|absolute)/.test(body)) return rule
+      const least = /(?:^|;)\s*min-height:\s*([^;]+)/.exec(body)?.[1]?.trim()
+      const free = body.replace(/(^|;)\s*min-height:[^;]*(?=;|$)/, '$1')
+      return `{${free.replace(FIXED_TO_SCREEN, `$1min-height:${least ? `max(${least},${height})` : height}`)}}`
+    }),
+  )
+
 /** Adds what a page made from nothing needs on a phone; the pages of the user stay as they are. */
 export function asNewPage(file: ArtifactUpload): ArtifactUpload {
   if (!file.mediaType.startsWith('text/html')) return file
-  const text = literalUtf8(file.bytes)
-  const at = text?.search(/<\/head>/i) ?? -1
-  if (text === undefined || at < 0 || text.includes(LINE_BREAKS)) return file
+  const given = literalUtf8(file.bytes)
+  if (given === undefined || given.includes(LINE_BREAKS)) return file
+  const text = growing(given)
+  const at = text.search(/<\/head>/i)
+  if (at < 0) return file
   return {
     ...file,
     bytes: new TextEncoder().encode(text.slice(0, at) + LINE_BREAKS + text.slice(at)),
