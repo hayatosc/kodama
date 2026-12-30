@@ -110,6 +110,27 @@ it('writes a calendar file with the line breaks that calendars require', async (
   )
 })
 
+it('marks a CSV file as UTF-8 for Excel, and reads it back without the mark', async () => {
+  const owner = await textOwner(['create_artifact', 'read_artifact'])
+  const save = async (filename: string, content: string, mediaType?: string) => {
+    await invokeTool(owner, 'create_artifact', { filename, content, mediaType })
+    const file = (await exports.default.listArtifacts(owner)).find(
+      (item) => item.filename === filename,
+    )
+    if (!file) throw new Error('Missing created artifact')
+    return exports.default.downloadArtifact(owner, file.artifactId)
+  }
+  const names = await save('顧客.csv', '氏名\n佐藤', 'text/csv')
+  expect([...names.bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
+  expect(
+    JSON.parse(await invokeTool(owner, 'read_artifact', { artifactId: names.artifactId })),
+  ).toMatchObject({ content: { text: '氏名\n佐藤' } })
+  expect((await save('untyped.csv', '氏名')).bytes[0]).toBe(0xef)
+  expect((await save('marked.csv', '\ufeff氏名', 'text/csv')).bytes.byteLength).toBe(9)
+  expect((await save('latin.csv', 'name,1', 'text/csv')).bytes.byteLength).toBe(6)
+  expect((await save('memo.txt', '氏名')).bytes.byteLength).toBe(6)
+})
+
 it('paginates long filenames without splitting a row or skipping the next artifact', async () => {
   const owner = await textOwner(['list_artifacts'])
   await runInDurableObject(env.AGENTS.getByName(owner), async (_, state) => {

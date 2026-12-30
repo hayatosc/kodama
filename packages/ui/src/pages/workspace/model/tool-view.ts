@@ -355,6 +355,8 @@ function failureWords(name: string, result: string): string {
   const known = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?=:|$)/.exec(reason)?.[0]
   if (known === 'file_does_not_open')
     return '作成したファイルが正しく開けない状態だったため、保存しませんでした。'
+  if (known === 'csv_leading_zero')
+    return 'Excelで開くと番号の先頭の0が消える書き方だったため、保存しませんでした。'
   if (name === 'execute_code' && (!known || known === 'code_build_failed'))
     return 'コードにエラーがあり、最後まで実行できませんでした。'
   return mcpFailureWords(reason)

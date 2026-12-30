@@ -8,11 +8,13 @@ import { arr, map, obj, opt, str, unknown } from '@earendil-works/pi-schema'
 import { defineTool, type ToolExecutionApi } from '@earendil-works/pi-durable'
 import { createWorker } from '@cloudflare/worker-bundler'
 import { utf8ByteLength } from '@earendil-works/chord/output'
+import { decodeText } from '../../lib/decode-text.ts'
 import { sha256Hex } from '../../lib/hash.ts'
+import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { streamChunks } from '../../lib/stream.ts'
 import { preview, TOOL_OUTPUT_BYTES } from '../../lib/tool-output.ts'
 import { MAX_ARTIFACT_BYTES, MAX_CODE_OUTPUT_FILES } from '../../contracts.ts'
-import { artifactResult, type ArtifactReceipt } from '../artifacts.ts'
+import { artifactResult, asDeliverable, type ArtifactReceipt } from '../artifacts.ts'
 import type { ArtifactMetadata, ArtifactUpload } from '../../contracts.ts'
 import { ArtifactUploadSchema, ExtensionIdSchema, parseInput } from '../../validation.ts'
 import * as v from 'valibot'
@@ -240,14 +242,20 @@ async function fileResponse(
     size += blob.size
     if (size > MAX_ARTIFACT_BYTES) throw new Error('code_output_byte_limit')
     output.push(
-      parseInput(ArtifactUploadSchema, {
-        ...meta,
-        bytes: new Uint8Array(await blob.arrayBuffer()),
-      }),
+      asDeliverable(
+        parseInput(ArtifactUploadSchema, {
+          ...meta,
+          bytes: new Uint8Array(await blob.arrayBuffer()),
+        }),
+      ),
     )
   }
-  for (const file of output) await store.check(file, signal)
+  for (const file of output) {
+    refuseLostZeros(file)
+    await store.check(file, signal)
+  }
   const value: unknown = JSON.parse(result)
+  const written = output.flatMap(writtenText)
   const saved: ArtifactMetadata[] = []
   try {
     for (const file of output) {
@@ -256,7 +264,11 @@ async function fileResponse(
     }
     signal?.throwIfAborted()
     if (result.length <= TOOL_OUTPUT_BYTES) {
-      const serialized = JSON.stringify({ result: value, files: saved })
+      const serialized = JSON.stringify({
+        result: value,
+        files: saved,
+        ...(written.length > 0 && { written }),
+      })
       if (utf8ByteLength(serialized) <= TOOL_OUTPUT_BYTES)
         return { text: serialized, artifacts: saved }
     }
@@ -267,6 +279,31 @@ async function fileResponse(
   } catch (error) {
     await Promise.allSettled(saved.map((file) => store.remove(file.artifactId)))
     throw error
+  }
+}
+
+const WRITTEN_CHARS = 600
+const LEADING_ZERO = /(?:^|,)"?(0\d{3,})"?(?=,|\r?$)/m
+
+const KEEPS_DIGITS = /;\s*header=/
+
+function refuseLostZeros({ filename, mediaType, bytes }: ArtifactUpload): void {
+  if (!mediaType.startsWith('text/csv') || KEEPS_DIGITS.test(mediaType)) return
+  const found = LEADING_ZERO.exec(decodeText(bytes)?.text ?? '')?.[1]
+  if (found)
+    throw new TypeError(
+      `csv_leading_zero: ${JSON.stringify(filename)} was not saved. Excel drops the first 0 of ${found}. Write phone numbers with hyphens, make an .xlsx file with the codes as text, or, only when another program needs these digits as they are, save it as text/csv; header=present and tell the user about Excel.`,
+    )
+}
+
+/** Shows what a program wrote, so that the answer describes the file and not the intention. */
+function writtenText({ filename, mediaType, bytes }: ArtifactUpload) {
+  if (!/^text\/(?!html)/.test(mediaType)) return []
+  const text = decodeText(bytes)?.text
+  if (text === undefined) return []
+  return {
+    filename,
+    startsWith: sliceCodePoints(text, 0, WRITTEN_CHARS),
   }
 }
 

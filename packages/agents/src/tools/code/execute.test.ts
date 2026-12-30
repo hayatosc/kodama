@@ -967,6 +967,57 @@ describe('results of runs with files', () => {
   })
 })
 
+it('shows the start of the text files made by code, and refuses digits that Excel shortens', async () => {
+  const run = async (filename: string, mediaType: string, content: string) =>
+    JSON.parse(
+      await collectingExecutor(
+        env.CODE_LOADER,
+        crypto.randomUUID(),
+        fileStore(),
+      )(
+        {
+          code: `export default (input) => ({ files: [{ ...input, bytes: new TextEncoder().encode(input.content) }] })`,
+          input: { filename, mediaType, content },
+          files: [],
+        },
+        allow,
+      ),
+    ).written
+  const digits = '氏名,電話\r\n青木,"0312345678"\r\n'
+  await expect(run('a.csv', 'text/csv', digits)).rejects.toThrow(
+    /csv_leading_zero: "a.csv" was not saved.* 0312345678/,
+  )
+  expect(await run('a.csv', 'text/csv; header=present', digits)).toEqual([
+    { filename: 'a.csv', startsWith: digits },
+  ])
+  expect(await run('b.csv', 'text/csv', '青木,03-1234-5678,0.125,10')).toEqual([
+    { filename: 'b.csv', startsWith: '青木,03-1234-5678,0.125,10' },
+  ])
+  expect((await run('c.txt', 'text/plain', 'あ'.repeat(700)))[0].startsWith).toHaveLength(600)
+  expect(await run('d.html', 'text/html', '<p>1</p>')).toBeUndefined()
+})
+
+it('marks a CSV file made by code as UTF-8, and leaves another encoding alone', async () => {
+  const store = fileStore()
+  await collectingExecutor(
+    env.CODE_LOADER,
+    crypto.randomUUID(),
+    store,
+  )(
+    {
+      code: `export default () => ({ files: [
+        { filename: 'a.csv', mediaType: 'text/csv', bytes: new TextEncoder().encode('青木,1') },
+        { filename: 'b.csv', mediaType: 'text/csv', bytes: new Uint8Array([0x90, 0xc2, 0x96, 0xd8]) },
+      ] })`,
+      files: [],
+    },
+    allow,
+  )
+  const [utf8, shiftJis] = store.write.mock.calls.map(([file]) => file.bytes)
+  expect(utf8?.subarray(0, 3)).toEqual(new Uint8Array([0xef, 0xbb, 0xbf]))
+  expect(shiftJis).toEqual(new Uint8Array([0x90, 0xc2, 0x96, 0xd8]))
+})
+
 it('shows the source around a syntax error in a one-line program', async () => {
   const code = `export default () => { const rows = [f({ cells: [g('備考') }), 2]; return rows }`
   await expect(executeCode({ code }, allow)).rejects.toThrow(
