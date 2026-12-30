@@ -23,6 +23,18 @@ describe('markdownToHast', () => {
     expect(JSON.stringify(tree)).toContain('secret')
   })
 
+  test('keeps short table cells such as dates and times on one line', () => {
+    const tree = markdownToHast(
+      '| 日程 | 進め方・留意点 |\n| - | - |\n| **1日目** | 荷物を預けられるか宿に確認 |\n| 11:00〜13:00 | plain words that may wrap |',
+      new Set(),
+    )
+    const kept = [...find(tree, 'th'), ...find(tree, 'td')].map(
+      ({ properties }) => properties['className'],
+    )
+    const [always, wide] = [['whitespace-nowrap'], ['sm:whitespace-nowrap']]
+    expect(kept).toEqual([always, undefined, always, undefined, wide, undefined])
+  })
+
   test('renders bold text that ends in a symbol right before Japanese text', () => {
     for (const markdown of [
       '気温は**4.8℃**です',

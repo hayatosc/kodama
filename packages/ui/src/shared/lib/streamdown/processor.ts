@@ -10,6 +10,7 @@ import remarkRehype from 'remark-rehype'
 import { unified, type Plugin } from 'unified'
 import { visit } from 'unist-util-visit'
 import { parseBareUrls } from './bare-url.js'
+import { textOf } from './hast.js'
 import type { Element, ElementContent, Root } from 'hast'
 import type { Root as MarkdownRoot } from 'mdast'
 
@@ -119,6 +120,25 @@ function rehypeAccessibleText() {
   }
 }
 
+const DATE_COLUMNS = 8
+const SHORT_CELL_COLUMNS = 12
+const WIDE_CHARACTER =
+  /[\u{1100}-\u{11ff}\u{2e80}-\u{a4cf}\u{ac00}-\u{d7a3}\u{f900}-\u{faff}\u{fe30}-\u{fe4f}\u{ff00}-\u{ff60}\u{20000}-\u{3fffd}]/gu
+
+/** Japanese breaks between any two characters, so a table would split a date or a time in two. */
+function rehypeShortCells() {
+  return (tree: Root) => {
+    visit(tree, 'element', (node) => {
+      if (node.tagName !== 'td' && node.tagName !== 'th') return
+      const text = textOf(node).trim()
+      const columns = text.length + (text.match(WIDE_CHARACTER)?.length ?? 0)
+      if (columns <= DATE_COLUMNS) node.properties['className'] = ['whitespace-nowrap']
+      else if (columns <= SHORT_CELL_COLUMNS)
+        node.properties['className'] = ['sm:whitespace-nowrap']
+    })
+  }
+}
+
 const processor = unified()
   .use(remarkParse)
   .use(remarkGfm, { singleTilde: false })
@@ -139,6 +159,7 @@ const processor = unified()
     allowDataImages: true,
   })
   .use(rehypeAccessibleText)
+  .use(rehypeShortCells)
 
 function decodeCharacterReferences(text: string): string {
   return text.replace(
