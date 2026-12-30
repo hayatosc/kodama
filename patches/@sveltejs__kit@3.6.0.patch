@@ -1,0 +1,13 @@
+diff --git a/src/runtime/client/remote-functions/query/index.js b/src/runtime/client/remote-functions/query/index.js
+index 0d7f881de79289e49c4696689c99d3212504542f..c5548c98b59cfa64eaa9530be7ade12b05ed252a 100644
+--- a/src/runtime/client/remote-functions/query/index.js
++++ b/src/runtime/client/remote-functions/query/index.js
+@@ -26,7 +26,7 @@ export function query(id) {
+ 		return new QueryProxy(id, arg, async (payload) => {
+ 			const url = `${base}/${app_dir}/remote/${id}${payload ? `?payload=${payload}` : ''}`;
+ 
+-			const result = await remote_request(url);
++			const result = await remote_request(url, { cache: 'no-store' });
+ 
+ 			if (result.redirect) {
+ 				// Use internal version to allow redirects to external URLs

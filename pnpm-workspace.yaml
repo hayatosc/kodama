@@ -41,6 +41,8 @@ overrides:
   # workerd 1.20261019.1 and earlier top out before compatibility date 2026-12-01,
   # so they have no native Temporal. 1.20261217.1's newest date is 2026-12-17.
   workerd: 1.20261217.1
+patchedDependencies:
+  '@sveltejs/kit@3.6.0': patches/@sveltejs__kit@3.6.0.patch
 peerDependencyRules:
   allowAny:
     - vite
