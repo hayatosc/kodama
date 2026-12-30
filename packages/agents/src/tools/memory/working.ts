@@ -3,7 +3,8 @@ import { defineTool } from '@earendil-works/pi-durable'
 import type { Harness, ToolRegistration } from '@earendil-works/pi-durable'
 import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'
 import { searchHistory } from '../../memory/archive/history.ts'
-import type { HistoryResult } from '../../memory/archive/history.ts'
+import type { HistoryHit, HistoryResult } from '../../memory/archive/history.ts'
+import { searchSummarized } from '../../memory/summarized.ts'
 import { isSkillName } from '../../memory/skills.ts'
 import { useSkill, visibleSkills } from '../../memory/store/skills.service.ts'
 import { promptRecords } from '../../memory/store/records.repository.ts'
@@ -120,15 +121,16 @@ export function memoryInspectionTools(deps: WorkingMemoryDeps): ToolRegistration
   ]
 }
 
-function formatHistory(result: HistoryResult): string {
+function formatHistory(recent: readonly HistoryHit[], result: HistoryResult): string {
   const lines: string[] = []
-  for (const hit of result.hits) {
+  for (const hit of [...recent, ...result.hits]) {
     lines.push(
       `Entries #${hit.firstEntry}-#${hit.lastEntry} (${new Date(hit.at).toISOString()}):`,
       hit.text,
     )
   }
-  if (lines.length === 0) lines.push('No matching archived history.')
+  if (lines.length === 0)
+    lines.push('No matching earlier messages. Try other words that were probably used.')
   if (result.nextCursor !== undefined) {
     lines.push(
       `(older history not searched; pass cursor=${result.nextCursor} with the same query to continue)`,
@@ -137,11 +139,14 @@ function formatHistory(result: HistoryResult): string {
   return lines.join('\n')
 }
 
-export function historySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
+export function historySearchTool(
+  deps: WorkingMemoryDeps,
+  harness: () => Promise<Harness>,
+): ToolRegistration {
   return defineTool({
     name: 'history_search',
     description:
-      'Search the archived part of this conversation, older than what you can see, for the exact words used. Results are newest first.',
+      'Search the full text of the earlier part of this conversation that you can no longer see or know only from a summary. A summary leaves out details: when the user asks for something said or answered earlier and you cannot see its exact text, such as a name, a number, or an earlier answer to repeat, search here before you answer instead of recreating it or saying that you do not know. Use a few words that were probably used then.',
     parameters: obj(
       {
         query: str({ minLength: 1, maxLength: 500 }),
@@ -161,6 +166,9 @@ export function historySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
     ),
     replay: 'safe',
     execute: async ({ query, before, cursor }) => {
+      const recent =
+        cursor === undefined ? await searchSummarized(await harness(), query, before) : []
+      deps.checkToolCall?.()
       const result = await searchHistory(
         memoryDb(deps.env.MEMORY_DB),
         deps.env.ARCHIVE,
@@ -168,7 +176,7 @@ export function historySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
         query,
         { before, cursor },
       )
-      return { output: [{ type: 'text', text: formatHistory(result) }] }
+      return { output: [{ type: 'text', text: formatHistory(recent, result) }] }
     },
   })
 }

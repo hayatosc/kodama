@@ -68,7 +68,7 @@ function matchChunks(index: SegmentIndex, termSets: TermSet[], before: number | 
   return []
 }
 
-function hitExcerpt(lines: EntryText[], set: TermSet): string {
+export function hitExcerpt(lines: EntryText[], set: TermSet): string {
   const display = lines.map((line) => `#${line.id} ${line.role}: ${line.text}`).join('\n')
   if (display.length <= HIT_TEXT_LIMIT) return display
   const text = lines.map((line) => `${line.role}: ${line.text}`).join('\n')
@@ -88,7 +88,7 @@ function hitExcerpt(lines: EntryText[], set: TermSet): string {
   return sliceCodePoints(text, bestStart, bestStart + HIT_TEXT_LIMIT)
 }
 
-interface HistoryHit {
+export interface HistoryHit {
   firstEntry: number
   lastEntry: number
   at: number

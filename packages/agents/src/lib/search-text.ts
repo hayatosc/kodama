@@ -149,6 +149,18 @@ export function storedTerms(text: string): string[] {
   return [...new Set(storedSearchText(text).split(' '))].filter((term) => term.length > 0)
 }
 
+const PARTICLE_LENGTH_HIRAGANA = /^\p{Script=Hiragana}{1,2}$/u
+
+export function matchableText(text: string): string {
+  return normalizedText(text).normalized.replace(LONG_VOWEL_AFTER_KATAKANA, '$1')
+}
+
+export function matchableTerms(query: string): string[] {
+  const { segments } = words(query)
+  const meaningful = segments.filter((word) => !PARTICLE_LENGTH_HIRAGANA.test(word))
+  return [...new Set(meaningful.length === 0 ? segments : meaningful)]
+}
+
 export interface TermSet {
   terms: string[]
   prefix: boolean

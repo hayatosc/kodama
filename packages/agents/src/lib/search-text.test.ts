@@ -1,6 +1,12 @@
 import { gen, propTest, property } from '../testing/property.ts'
 import { expect, it } from 'vite-plus/test'
-import { indexedTermRanges, searchTermSets, storedTerms } from './search-text.ts'
+import {
+  indexedTermRanges,
+  searchTermSets,
+  storedTerms,
+  matchableTerms,
+  matchableText,
+} from './search-text.ts'
 
 const token = gen.constantFrom(
   'サーバー',
@@ -88,3 +94,10 @@ propTest(
     }
   }),
 )
+
+it('matches the words of a question without its particles or long vowels', () => {
+  expect(matchableTerms('A社の担当は誰')).not.toContain('の')
+  const text = matchableText('コンピューターの担当はＡ社の佐々木さん')
+  for (const term of matchableTerms('コンピュータ A社')) expect(text).toContain(term)
+  expect(matchableTerms('それ')).toEqual(['それ'])
+})

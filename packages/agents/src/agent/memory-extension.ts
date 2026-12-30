@@ -57,7 +57,7 @@ export function createWorkingMemoryExtension(
   const rawTools = [
     memorySearchTool(deps),
     rememberTool(deps, harness),
-    historySearchTool(deps),
+    historySearchTool(deps, harness),
     skillReadTool(deps),
     taskWriteTool(deps, harness),
     taskReadTool(deps),

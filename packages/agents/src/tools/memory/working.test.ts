@@ -289,7 +289,7 @@ describe('working memory tools', () => {
 
     const last = bodies.at(-1) ?? ''
     expect(last).toContain('- [fact] The staging cluster is in Osaka')
-    expect(last).toContain('No matching archived history.')
+    expect(last).toContain('No matching earlier messages.')
     expect(last).toContain('No skill named deploy')
     expect(last).toContain('No skill named Not A Name')
   })
