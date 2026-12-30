@@ -6,6 +6,7 @@ import jbig2 from '../../../node_modules/unpdf/dist/pdfjs-jbig2_nowasm_fallback.
 import decoderLoader from '../../../node_modules/unpdf/dist/pdfjs-loader.mjs?raw'
 import openjpeg from '../../../node_modules/unpdf/dist/pdfjs-openjpeg_nowasm_fallback.mjs?raw'
 import { type IsolateLoader, READ_MS, readInIsolate } from '../read-isolate.ts'
+import { CMAPS } from './cmaps.ts'
 import isolate from './isolate.js?raw'
 
 const SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d]
@@ -94,6 +95,7 @@ function workerCode(): WorkerLoaderWorkerCode {
     mainModule: 'isolate.js',
     modules: {
       'isolate.js': isolate,
+      'cmaps.js': CMAPS,
       'pdfjs.js': pdfjs,
       'unpdf.js': unpdf,
       'pdfjs-decoders-workerd.mjs': { js: decoders },

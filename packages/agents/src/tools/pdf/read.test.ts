@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import { inflateSync } from 'node:zlib'
-import { samplePdf, scannedPdf } from '../../testing/pdf.ts'
+import { namedFontPdf, samplePdf, scannedPdf } from '../../testing/pdf.ts'
 import {
   MAX_PAGE_CHARACTERS,
   MAX_PDF_PAGES,
@@ -27,6 +27,11 @@ it('cuts a page with too much text and still reads the next one', async () => {
   expect(text).toContain('[The rest of this page was not read]')
   expect(text).toContain('[p. 2]\nNext page')
   expect(text.length).toBeLessThan(MAX_PAGE_CHARACTERS + 200)
+})
+
+it('reads Japanese in a font that the file only names', async () => {
+  const { text } = await pdfText(namedFontPdf('90bf8b818f91'), 1000)
+  expect(text).toBe('[p. 1]\n請求書\n\n')
 })
 
 it('stops when the caller gives up', async () => {

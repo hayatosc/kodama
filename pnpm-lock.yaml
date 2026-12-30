@@ -264,6 +264,9 @@ importers:
       entities:
         specifier: 9.0.0
         version: 9.0.0
+      pdfjs-dist:
+        specifier: 'catalog:'
+        version: 6.5.438
       reylo:
         specifier: ^0.13.0
         version: 0.13.0

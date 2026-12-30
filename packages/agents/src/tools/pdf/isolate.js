@@ -2,9 +2,17 @@ import { crc32, deflateSync } from 'node:zlib'
 import { definePDFJSModule, extractImages } from './unpdf.js'
 import * as pdfjs from './pdfjs.js'
 import { loadDecoder } from './pdfjs-decoders-workerd.mjs'
+import cmaps from './cmaps.js'
 
 globalThis[Symbol.for('unpdf.loadImageDecoder')] = loadDecoder
 const ready = definePDFJSModule(async () => pdfjs)
+
+class CharacterTables {
+  async fetch({ kind, filename }) {
+    if (kind !== 'cMapUrl' || !Object.hasOwn(cmaps, filename)) throw new Error('not included')
+    return new Uint8Array(Buffer.from(cmaps[filename], 'base64'))
+  }
+}
 
 export default {
   async fetch(request) {
@@ -17,6 +25,8 @@ export default {
       data: new Uint8Array(await request.arrayBuffer()),
       useSystemFonts: true,
       useWasm: false,
+      useWorkerFetch: false,
+      BinaryDataFactory: CharacterTables,
       isOffscreenCanvasSupported: false,
       isImageDecoderSupported: false,
       ...(limits.pixels && { maxImageSize: limits.pixels }),
