@@ -101,7 +101,7 @@
   }
 
   const toastItem = cn(
-    'flex items-start gap-3 popover-surface p-4',
+    'pointer-events-auto flex items-start gap-3 popover-surface p-4',
     'transition-opacity duration-150 starting:opacity-0',
     'motion-safe:transition-[opacity,translate] motion-safe:starting:translate-y-2',
   )

@@ -7,6 +7,7 @@
     ref = $bindable(null),
     class: className,
     children,
+    onInteractOutside,
     ...restProps
   }: DrawerPrimitive.ContentProps = $props()
 
@@ -37,6 +38,11 @@
   <DrawerPrimitive.Content
     bind:ref
     data-slot="drawer-content"
+    onInteractOutside={(event) => {
+      if (event.target instanceof Element && event.target.closest('[data-slot="toaster"]'))
+        event.preventDefault()
+      onInteractOutside?.(event)
+    }}
     class={cn(
       'group/drawer fixed z-50 flex flex-col bg-background text-foreground shadow-lg outline-none',
       'motion-reduce:animate-none! motion-reduce:transition-none!',

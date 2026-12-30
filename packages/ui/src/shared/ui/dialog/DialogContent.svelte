@@ -6,6 +6,7 @@
   import { closeDialog, containTab, supportsTopLayerExit } from '#shared/lib/top-layer.js'
   import { cn, variants, type WithElementRef } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
+  import { Toaster } from '#shared/ui/toast/index.js'
   import { getDialogState } from './context.js'
   import type { Attachment } from 'svelte/attachments'
   import type { HTMLDialogAttributes } from 'svelte/elements'
@@ -142,6 +143,7 @@
 >
   {#if rendered}
     {@render children?.()}
+    <Toaster />
   {/if}
   {#if showCloseButton}
     <Button
