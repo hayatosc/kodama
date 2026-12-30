@@ -50,6 +50,10 @@ const officeFormats = [
   ['PowerPoint', /\.pptx?$/i],
 ] as const
 
+export function isCalendar({ filename }: ArtifactMetadata): boolean {
+  return /\.ics$/i.test(filename)
+}
+
 export function officeFormat({ filename }: ArtifactMetadata) {
   return officeFormats.find(([, extension]) => extension.test(filename))?.[0]
 }

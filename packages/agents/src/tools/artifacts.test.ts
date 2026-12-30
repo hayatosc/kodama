@@ -95,6 +95,21 @@ it.each([undefined, 'application/json', 'text/markdown; charset="UTF-8"'])(
   },
 )
 
+it('writes a calendar file with the line breaks that calendars require', async () => {
+  const owner = await textOwner(['create_artifact'])
+  await invokeTool(owner, 'create_artifact', {
+    filename: '歯医者.ics',
+    content: 'BEGIN:VCALENDAR\nVERSION:2.0\r\nEND:VCALENDAR\n',
+    mediaType: 'text/calendar; charset=utf-8',
+  })
+  const [file] = await exports.default.listArtifacts(owner)
+  if (!file) throw new Error('Missing created artifact')
+  const { bytes } = await exports.default.downloadArtifact(owner, file.artifactId)
+  expect(new TextDecoder().decode(bytes)).toBe(
+    'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n',
+  )
+})
+
 it('paginates long filenames without splitting a row or skipping the next artifact', async () => {
   const owner = await textOwner(['list_artifacts'])
   await runInDurableObject(env.AGENTS.getByName(owner), async (_, state) => {
