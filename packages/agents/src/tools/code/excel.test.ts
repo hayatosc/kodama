@@ -439,6 +439,7 @@ describe('a rota with two shifts', () => {
       to: '2027-01-31',
       shifts,
       people: ['佐藤', '田中', '鈴木', '高橋'],
+      closed: ['土', '日', '祝'],
       absent: { 田中: ['2027-01-05'] },
       notNextDay: [['遅番', '早番']],
     },
@@ -472,6 +473,20 @@ describe('a rota with two shifts', () => {
     expect(rows[4]).not.toContain('田中')
   })
 
+  it('takes several people a day, and works on holidays unless they are closed', async () => {
+    const rota = {
+      from: '2027-01-09',
+      to: '2027-01-15',
+      people: ['佐藤', '田中', '鈴木'],
+      closed: ['水'],
+      need: 2,
+    }
+    const rows = await rowsOf([{ sheet: '店', rota }])
+    expect(rows.map(([, , names = '']) => names.split('、').length)).toEqual([2, 2, 2, 2, 1, 2, 2])
+    expect(rows[4]?.[2]).toBe('休み')
+    expect(rows[2]?.[3]).toBe('成人の日')
+  })
+
   it('keeps its habits when it changes, also those that are not told again', async () => {
     const rota = { absent: { 佐藤: ['2027-01-18', '2027-01-19'] }, cannot: { 鈴木: ['遅番'] } }
     const [, late] = check(await rowsOf([made, { sheet: 'シフト', rota }]))
@@ -489,6 +504,8 @@ describe('a rota with two shifts', () => {
       'No rota was found that meets every condition',
     ],
     [{ set: { C5: '鈴木' } }, 'C5 belongs to a rota'],
+    [{ rota: { absent: {}, people: ['=1+1'] } }, 'must not start like a formula'],
+    [{ sheet: '別', rota: { ...made.rota, closed: undefined } }, 'needs closed'],
   ])('refuses %o', async (wrong, reason) => {
     await expect(change([made, { sheet: 'シフト', ...wrong }])).rejects.toThrow(reason)
   })

@@ -874,20 +874,13 @@ function fillRota(book, sheet, given) {
 
 const CLOSED_FILL = 'F2F2F2'
 
-/** A new rota as the rows and look of a sheet. */
-function newRota({ rota, format, widths, ...change }) {
+/** The rows of a new rota, also for documents other than workbooks. */
+export function makeRota(rota) {
   const { shifts = ['担当'], people } = rota
   if (!Array.isArray(people) || people.length === 0) throw new Error('A new rota needs people')
   const days = newRotaDays({ ...rota, shifts }, holidayOf)
   const { days: filled, turns, conditions } = planRota(days, shifts, { absent: {}, ...rota })
-  const last = columnLetters(shifts.length + 3)
-  const closed = days.flatMap(({ isClosed }, i) =>
-    isClosed ? [[`A${i + 2}:${last}${i + 2}`, { fill: CLOSED_FILL }]] : [],
-  )
-  notes.push({ rota: 'made', turns, conditions, daysOff: closed.length })
   return {
-    ...change,
-    worksOnHolidays: true,
     rows: [
       ['日付', '曜日', ...shifts, '備考'],
       ...filled.map(({ date, cells }, i) => [
@@ -897,6 +890,21 @@ function newRota({ rota, format, widths, ...change }) {
         days[i].holiday ?? '',
       ]),
     ],
+    closedRows: days.flatMap(({ isClosed }, i) => (isClosed ? [i + 1] : [])),
+    turns,
+    conditions,
+  }
+}
+
+function newRota({ rota, format, widths, ...change }) {
+  const { rows, closedRows, turns, conditions } = makeRota(rota)
+  const last = columnLetters(rows[0].length)
+  const closed = closedRows.map((row) => [`A${row + 1}:${last}${row + 1}`, { fill: CLOSED_FILL }])
+  notes.push({ rota: 'made', turns, conditions, daysOff: closed.length })
+  return {
+    ...change,
+    worksOnHolidays: true,
+    rows,
     format: { ...Object.fromEntries(closed), ...format },
     widths: { A: 14, B: 8, [last]: 18, ...widths },
   }

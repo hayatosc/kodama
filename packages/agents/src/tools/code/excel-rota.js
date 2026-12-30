@@ -244,6 +244,8 @@ export function planRota(days, shifts, given) {
     )
   const present = [...new Set(days.flatMap(({ cells }) => cells.flat()))]
   const everybody = [...new Set([...present, ...(given.people ?? [])])]
+  const formula = everybody.find((name) => /^[=+@]/.test(name))
+  if (formula) throw new Error(`A name must not start like a formula: ${formula}`)
   const leaving = new Set((given.without ?? []).map((name) => pick(everybody, name, 'Person')))
   const people = everybody.filter((person) => !leaving.has(person))
   const isNew = present.length === 0
@@ -351,7 +353,10 @@ export function planRota(days, shifts, given) {
         person,
         shifts.length === 1
           ? counts[0]
-          : Object.fromEntries(shifts.map((shift, i) => [shift, counts[i]])),
+          : {
+              ...Object.fromEntries(shifts.map((shift, i) => [shift, counts[i]])),
+              total: counts.reduce((sum, count) => sum + count, 0),
+            },
       ]
     }),
   )
@@ -359,7 +364,11 @@ export function planRota(days, shifts, given) {
 }
 
 /** The rows of a new rota: closed days stay empty of people and say why. */
-export function newRotaDays({ from, to, shifts, need, closed = ['土', '日', '祝'] }, holidayOf) {
+export function newRotaDays({ from, to, shifts, need, closed }, holidayOf) {
+  if (!Array.isArray(closed))
+    throw new Error(
+      'A new rota needs closed: ["土", "日", "祝"] for an office, only the days that the user named for a shop, which works on holidays, and [] for a home or work on every day',
+    )
   datesOf([from, to])
   const count = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1
   if (!(count >= 1 && count <= MOST_DAYS)) throw new Error(`from ${from} to ${to} is no period`)
@@ -375,7 +384,9 @@ export function newRotaDays({ from, to, shifts, need, closed = ['土', '日', '�
       isClosed,
       holiday,
       cells: shifts.map(() => []),
-      size: shifts.map((shift) => (isClosed ? 0 : (need?.[shift] ?? 1))),
+      size: shifts.map((shift) =>
+        isClosed ? 0 : typeof need === 'number' ? need : (need?.[shift] ?? 1),
+      ),
     }
   })
 }
