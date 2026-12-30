@@ -26,6 +26,31 @@ function countLine(from: string, to: string, isInJapan: boolean): string {
   return `${counted}, ${working} weekdays without holidays in Japan${closed}`
 }
 
+export interface TimeQuestion {
+  timezone?: string | undefined
+  dates?: string[] | undefined
+  count?: { from?: string | undefined; to: string } | undefined
+}
+
+export function readTime({ timezone, dates = [], count }: TimeQuestion, now: number): string {
+  const zone = timezone && isTimezone(timezone) ? timezone : undefined
+  const isInJapan = zone === JAPAN
+  const tomorrow = `${comingDates(now, zone ?? 'UTC')[0]} UTC`
+  return [
+    zone ? localTime(now, zone) : new Date(now).toISOString(),
+    ...dates.map((date) => dayLine(date, isInJapan)),
+    ...(count
+      ? [
+          countLine(
+            count.from ?? new Date(tomorrow).toISOString().slice(0, 10),
+            count.to,
+            isInJapan,
+          ),
+        ]
+      : []),
+  ].join('\n')
+}
+
 export const currentTimeTool = defineTool({
   name: 'current_time',
   description:
@@ -41,18 +66,7 @@ export const currentTimeTool = defineTool({
     { open: true },
   ),
   replay: 'safe',
-  execute: async ({ timezone, dates = [], count }) => {
-    const now = Date.now()
-    const isInJapan = timezone === JAPAN
-    const text =
-      timezone && isTimezone(timezone) ? localTime(now, timezone) : new Date(now).toISOString()
-    const tomorrow = comingDates(now, timezone && isTimezone(timezone) ? timezone : 'UTC')[0] ?? ''
-    const from = count?.from ?? new Date(`${tomorrow} UTC`).toISOString().slice(0, 10)
-    const lines = [
-      text,
-      ...dates.map((date) => dayLine(date, isInJapan)),
-      ...(count ? [countLine(from, count.to, isInJapan)] : []),
-    ]
-    return { output: [{ type: 'text', text: lines.join('\n') }] }
-  },
+  execute: async (asked) => ({
+    output: [{ type: 'text', text: readTime(asked, Date.now()) }],
+  }),
 })

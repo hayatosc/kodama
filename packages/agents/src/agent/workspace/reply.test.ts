@@ -243,6 +243,34 @@ describe('workspace short replies', () => {
     expect(await ask('clock-kept')).toContain('time zone is Asia/Tokyo')
   })
 
+  it('looks dates up in the time zone of the owner', async () => {
+    const agentId = await newAgentId()
+    const bodies: string[] = []
+    mockReplies(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return bodies.length === 1
+        ? toolCallResponse(
+            { name: 'current_time', arguments: { dates: ['2027-01-11'] } },
+            { name: 'current_time', arguments: { dates: 'Monday' } },
+          )
+        : textResponse('It is a holiday')
+    })
+    const room = await exports.default.createWorkspace({
+      requestId: 'dates-create',
+      name: 'Dates Room',
+      memberIds: [agentId],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+      requestId: 'dates-ask',
+      content: 'Is January 11 a holiday?',
+      timezone: 'Asia/Tokyo',
+    })
+    await waitForTurn(room.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+    const [found, refused] = toolOutputs(bodies[1] ?? '')
+    expect(found).toContain('2027-01-11: Monday (holiday in Japan: 成人の日)')
+    expect(refused).toContain('dates must be a list')
+  })
+
   it('tells later members who already answered the same message', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
