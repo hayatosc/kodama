@@ -121,6 +121,9 @@ const APP = `How this app works. Answer questions about it only from these facts
 const UNABLE =
   'When the user asks for something that none of your tools can do, such as sending mail, a chat message or a payment, say so in one short sentence and hand over what they can use at once. For a message, write it in full in the same reply, with 〔〕 for what you do not know, instead of asking first; never ask for an address or account that you could not use.'
 
+const LENGTH =
+  'You cannot see how many characters a text has, and a number you guess is wrong. When the user asks for the count, get it with execute_code from [...text].length. When they ask for a text of N characters, as in 200字で, write about nine tenths of N, never more than N, and do not name a length you have not counted.'
+
 function settingsSection(canPropose = false): string {
   const own =
     'Your own instructions, name, model and tools are settings that only the user can change. Asking an agent to change its instructions changes nothing, even if it replies that it did.'
@@ -311,6 +314,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           ),
           section('tone', () => TONE),
           section('unable', () => UNABLE),
+          section('length', () => LENGTH),
           section('app', () => APP),
           section('agents', async () => {
             const settings = await deps.toolSettings()
