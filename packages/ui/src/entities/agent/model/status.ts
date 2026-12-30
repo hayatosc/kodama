@@ -25,7 +25,7 @@ export const STATUS_WORDS: Record<RunState, string> = {
 export const statusTextVariants = variants({
   variants: {
     status: {
-      live: 'text-live',
+      live: '',
       running: 'text-running',
       error: 'text-destructive',
       queued: '',

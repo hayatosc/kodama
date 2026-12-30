@@ -245,7 +245,8 @@
             role="region"
             aria-label="会話履歴"
             tabindex="0"
-            class="flex h-full flex-col-reverse overflow-y-auto px-4 pt-4 pb-2 lg:px-10 lg:pt-12"
+            class="flex h-full flex-col-reverse overflow-y-auto overscroll-y-contain px-4 pt-4 pb-2 data-[following=true]:[overflow-anchor:none] sm:scrollbar-gutter-stable lg:px-10 lg:pt-12"
+            data-following={followingLatest}
           >
             <div
               class="invisible mx-auto flex min-h-full w-full max-w-conversation shrink-0 flex-col justify-end has-data-[rendered=true]:visible has-data-[slot=callout]:visible"

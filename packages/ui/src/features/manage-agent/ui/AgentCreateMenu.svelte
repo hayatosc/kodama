@@ -39,7 +39,7 @@
       <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
     </DropdownMenu.Trigger>
   {:else}
-    <DropdownMenu.Trigger variant="secondary">
+    <DropdownMenu.Trigger variant="primary">
       <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
       新しいエージェント
     </DropdownMenu.Trigger>

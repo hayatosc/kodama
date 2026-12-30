@@ -437,9 +437,10 @@ describe('workspace shared files', () => {
         assigneeAgentId: reviewer,
         title: '再利用確認',
         context: '再利用確認',
-        inputIds: [file.fileId],
+        inputIds: [file.fileId, file.fileId],
         allowedTools: ['read_artifact'],
       })
+      expect(reuse.inputIds).toEqual([file.fileId])
       await expect
         .poll(async () => (await getWork(management, reuse.workId))?.status, { timeout: 20_000 })
         .toBe('completed')

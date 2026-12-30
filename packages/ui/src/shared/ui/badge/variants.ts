@@ -9,9 +9,9 @@ export const badgeVariants = variants({
     variant: {
       neutral: 'bg-muted text-muted-foreground',
       outline: 'border-border bg-transparent',
-      live: 'bg-live-soft text-live',
-      running: 'bg-running-soft text-running',
-      destructive: 'bg-destructive-soft text-destructive',
+      live: 'bg-muted text-foreground',
+      running: 'bg-muted text-running',
+      destructive: 'bg-muted text-destructive',
     },
   },
   defaultVariants: {

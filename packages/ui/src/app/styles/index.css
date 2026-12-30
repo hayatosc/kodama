@@ -58,7 +58,6 @@ html {
   --color-live: var(--live);
   --color-live-soft: var(--live-soft);
   --color-running: var(--running);
-  --color-running-soft: var(--running-soft);
   --color-agent-orange: var(--agent-orange);
   --color-agent-yellow: var(--agent-yellow);
   --color-agent-green: var(--agent-green);
@@ -184,6 +183,44 @@ html {
   }
   [data-theme='dark'] {
     color-scheme: dark;
+  }
+  @media (forced-colors: none) {
+    :root,
+    [data-theme] {
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
+    @media (hover: hover) and (pointer: fine) and (prefers-contrast: no-preference) {
+      @supports selector(::-webkit-scrollbar) {
+        :root,
+        [data-theme] {
+          scrollbar-color: auto;
+        }
+        ::-webkit-scrollbar {
+          width: 14px;
+          height: 14px;
+        }
+        ::-webkit-scrollbar-thumb {
+          min-width: 32px;
+          min-height: 32px;
+          border: 4px solid transparent;
+          border-radius: 999px;
+          background: var(--scrollbar-thumb) padding-box;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+          border-width: 3px;
+          background-color: var(--muted-foreground);
+        }
+        ::-webkit-scrollbar-corner {
+          background: transparent;
+        }
+      }
+    }
+    @media (prefers-contrast: more) {
+      :root,
+      [data-theme] {
+        scrollbar-color: var(--foreground) var(--background);
+      }
+    }
   }
   :where([dir='rtl']) {
     --slider-dir: to left;
