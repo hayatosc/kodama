@@ -746,7 +746,7 @@
       aria-label="承認待ちの一括操作"
       class="flex w-full max-w-message flex-wrap items-center justify-end gap-2 rounded-xl border bg-card p-3"
     >
-      <p class="me-auto text-sm">
+      <p class="me-auto basis-full text-sm sm:basis-auto">
         承認待ちが{bulk.length}件あります
         <span class="block text-xs text-muted-foreground">どれも今回だけ許可します。</span>
       </p>

@@ -30,8 +30,8 @@
   <figcaption
     class="mono-xs flex min-h-8 items-center justify-between gap-1 border-b ps-3 pe-1.5 text-muted-foreground pointer-coarse:min-h-11"
   >
-    <span class="truncate" title={language}>{language}</span>
-    <CopyButton compact for={copyTarget} what={`${language} のコード`} />
+    <span class="truncate" title={language}>{language || 'コード'}</span>
+    <CopyButton compact for={copyTarget} what={language ? `${language} のコード` : 'コード'} />
   </figcaption>
   <pre id={copyTarget} class="mono-sm m-0 px-3 py-2.5 wrap-anywhere whitespace-pre-wrap"><code
       id={codeId}>{@render children?.()}</code

@@ -41,11 +41,6 @@
   )
 </script>
 
-<ProseCodeBlock
-  {preId}
-  {codeId}
-  language={language || 'text'}
-  data-incomplete={incomplete || undefined}
->
+<ProseCodeBlock {preId} {codeId} {language} data-incomplete={incomplete || undefined}>
   {#each runs as run, index (index)}<span style={run.style || undefined}>{run.content}</span>{/each}
 </ProseCodeBlock>

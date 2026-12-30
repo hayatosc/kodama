@@ -120,7 +120,8 @@ function rehypeAccessibleText() {
   }
 }
 
-const DATE_COLUMNS = 8
+const WORD_COLUMNS = 8
+const NUMBER_COLUMNS = 10
 const SHORT_CELL_COLUMNS = 12
 const WIDE_CHARACTER =
   /[\u{1100}-\u{11ff}\u{2e80}-\u{a4cf}\u{ac00}-\u{d7a3}\u{f900}-\u{faff}\u{fe30}-\u{fe4f}\u{ff00}-\u{ff60}\u{20000}-\u{3fffd}]/gu
@@ -132,7 +133,8 @@ function rehypeShortCells() {
       if (node.tagName !== 'td' && node.tagName !== 'th') return
       const text = textOf(node).trim()
       const columns = text.length + (text.match(WIDE_CHARACTER)?.length ?? 0)
-      if (columns <= DATE_COLUMNS) node.properties['className'] = ['whitespace-nowrap']
+      if (columns <= (/\d/.test(text) ? NUMBER_COLUMNS : WORD_COLUMNS))
+        node.properties['className'] = ['whitespace-nowrap']
       else if (columns <= SHORT_CELL_COLUMNS)
         node.properties['className'] = ['sm:whitespace-nowrap']
     })
