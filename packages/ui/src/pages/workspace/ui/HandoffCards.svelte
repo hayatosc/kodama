@@ -3,6 +3,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { SvelteMap } from 'svelte/reactivity'
+  import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { WORKSPACE_INSTRUCTIONS_MAX_LENGTH } from '#shared/config/message-limit.js'
@@ -235,23 +236,27 @@
           newWorkspace.instructions !== (item.newWorkspace.instructions ?? '') ||
           JSON.stringify(memberIds) !== JSON.stringify(item.newWorkspace.memberIds)
         ) {
-          const updated = await updateHandoff({
-            handoffKey: item.handoffKey,
-            expectedRevision: revision,
-            newWorkspace,
-          })
+          const updated = await answerWithin(
+            updateHandoff({
+              handoffKey: item.handoffKey,
+              expectedRevision: revision,
+              newWorkspace,
+            }),
+          )
           revision = updated.revision
           editingRevision = updated.revision
           remember(updated)
         }
       }
-      const confirmed = await confirmHandoff({
-        handoffKey: item.handoffKey,
-        expectedRevision: revision,
-        ...(item.newWorkspace === undefined && choice !== undefined
-          ? { selectedWorkspaceId: choice }
-          : {}),
-      })
+      const confirmed = await answerWithin(
+        confirmHandoff({
+          handoffKey: item.handoffKey,
+          expectedRevision: revision,
+          ...(item.newWorkspace === undefined && choice !== undefined
+            ? { selectedWorkspaceId: choice }
+            : {}),
+        }),
+      )
       remember(confirmed)
       editingKey = undefined
       await finishHandoffAction({
@@ -274,10 +279,12 @@
     busy = item.handoffKey
     failure = undefined
     try {
-      const dismissed = await dismissHandoff({
-        handoffKey: item.handoffKey,
-        expectedRevision: item.revision,
-      })
+      const dismissed = await answerWithin(
+        dismissHandoff({
+          handoffKey: item.handoffKey,
+          expectedRevision: item.revision,
+        }),
+      )
       remember(dismissed)
       if (editingKey === item.handoffKey) cancelEdit()
       void refresh()
@@ -293,10 +300,12 @@
     busy = item.handoffKey
     failure = undefined
     try {
-      const next = await retryHandoff({
-        handoffKey: item.handoffKey,
-        expectedRevision: item.revision,
-      })
+      const next = await answerWithin(
+        retryHandoff({
+          handoffKey: item.handoffKey,
+          expectedRevision: item.revision,
+        }),
+      )
       remember(next)
       await finishHandoffAction({
         confirmed: next,

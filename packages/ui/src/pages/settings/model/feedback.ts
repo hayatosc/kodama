@@ -1,5 +1,7 @@
-import { formatFailureReason, isRefused, reasonOf } from '#shared/api/failure.js'
+import { answerWithin } from '#shared/api/answer-within.js'
+import { isRefused, reasonOf } from '#shared/api/failure.js'
 import { mcpFailureWords } from '#shared/lib/mcp.js'
+import { toastFailure } from '#shared/lib/toast-failure.js'
 import { toast } from '#shared/ui/toast/index.js'
 import type { ConfigWriteResult, CredentialMetadata } from '@kodama/agents/protocol'
 
@@ -7,15 +9,6 @@ export type Outcome = 'done' | 'refused' | 'unknown'
 
 function outcomeOf(failure: unknown): Exclude<Outcome, 'done'> {
   return isRefused(failure) ? 'refused' : 'unknown'
-}
-
-export function toastFailure(
-  titles: { refused: string; unknown: string },
-  failure: unknown,
-): Exclude<Outcome, 'done'> {
-  const outcome = outcomeOf(failure)
-  toast(titles[outcome], { description: formatFailureReason(failure), variant: 'destructive' })
-  return outcome
 }
 
 export function mcpFailureMessage(titles: { refused: string; unknown: string }, failure: unknown) {
@@ -52,7 +45,7 @@ export async function reportConfigWrite(
   settled: () => Promise<void>,
 ): Promise<Outcome> {
   try {
-    const { version, apply } = await action()
+    const { version, apply } = await answerWithin(action())
     const stored = `バージョン ${version} を保存しました`
     if (apply.state === 'failed' && apply.appliedVersion < version)
       toast(`${stored}が、エージェントに反映できませんでした`, { variant: 'destructive' })

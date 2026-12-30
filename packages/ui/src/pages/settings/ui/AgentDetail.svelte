@@ -16,6 +16,7 @@
   import { AgentActions, AgentPresetCard, reportApplyPreset } from '#features/manage-agent/index.js'
   import { LIFECYCLE_WORDS, newestAgent } from '#features/manage-agent/model/agent.js'
   import { changedName } from '#features/manage-agent/model/name.js'
+  import { answerWithin } from '#shared/api/answer-within.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { reconciled } from '#shared/lib/reconciled.svelte.js'
   import { issueOf, lengthIssue } from '#shared/lib/validation.js'
@@ -161,11 +162,13 @@
           unknown: 'メインエージェントに設定できたか分かりません',
         },
         () =>
-          setMainAgent({
-            agentId: target,
-            ...(current?.agentId === undefined ? {} : { expectedAgentId: current.agentId }),
-            expectedGeneration: current?.generation ?? 0,
-          }),
+          answerWithin(
+            setMainAgent({
+              agentId: target,
+              ...(current?.agentId === undefined ? {} : { expectedAgentId: current.agentId }),
+              expectedGeneration: current?.generation ?? 0,
+            }),
+          ),
       )
       if (receipt) await onchanged(target)
       else await Promise.all([readAgain(mainState), readAgain(agents)])
@@ -185,7 +188,7 @@
           refused: 'アバターを変更できませんでした',
           unknown: 'アバターを変更できたか分かりません',
         },
-        () => setAgentAvatar({ agentId: target, avatar: next }),
+        () => answerWithin(setAgentAvatar({ agentId: target, avatar: next })),
       )
       await onchanged(target)
       if (receipt) avatar.choice = {}
@@ -207,7 +210,7 @@
           refused: '名前を変更できませんでした',
           unknown: '名前を変更できたか分かりません',
         },
-        () => renameAgent({ agentId: target, displayName: next }),
+        () => answerWithin(renameAgent({ agentId: target, displayName: next })),
       )
       await onchanged(target)
       if (receipt) {
@@ -278,11 +281,17 @@
   async function applyPreset(presetId: string): Promise<void> {
     if (applyingPreset !== undefined) return
     applyingPreset = presetId
+    const inputs = { agentId, presetId }
     try {
-      await reportApplyPreset(agentId, { requestId: crypto.randomUUID(), presetId }, async (id) => {
-        await onconfigsettled(id)
-        await onchanged(id)
-      })
+      const applied = await reportApplyPreset(
+        agentId,
+        { requestId: writes.for(inputs), presetId },
+        async (id) => {
+          await onconfigsettled(id)
+          await onchanged(id)
+        },
+      )
+      if (applied) writes.done(inputs)
     } finally {
       if (applyingPreset === presetId) applyingPreset = undefined
     }

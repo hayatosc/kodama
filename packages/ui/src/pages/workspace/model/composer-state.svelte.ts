@@ -3,9 +3,10 @@ import { on } from 'svelte/events'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { attachmentError, messageLabel, type DraftFile } from '#features/compose-message/index.js'
 import { answerWithin } from '#shared/api/answer-within.js'
-import { formatFailureReason, isRefused } from '#shared/api/failure.js'
+import { formatFailureReason } from '#shared/api/failure.js'
 import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
+import { toastFailure } from '#shared/lib/toast-failure.js'
 import { toast } from '#shared/ui/toast/index.js'
 import { cancelRun, sendInput, uploadAttachment, wasWithdrawn } from '../api/workspace.remote.js'
 import { draftWithRequest } from './direct-request.js'
@@ -475,10 +476,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       await outbox.stop(agentId, (id) => answerWithin(cancelRun(id)))
     } catch (error) {
       deps.onFailed()
-      toast(isRefused(error) ? '停止できませんでした' : '停止できたか分かりません', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure({ refused: '停止できませんでした', unknown: '停止できたか分かりません' }, error)
     }
   }
 

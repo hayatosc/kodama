@@ -1,4 +1,4 @@
-import { requestIds } from './admin.js'
+import { requestIds } from '#shared/api/request-ids.js'
 import type { Kept } from '#shared/lib/reconciled.svelte.js'
 import type { AgentSummary, AvatarChoice, RollbackConfigRequest } from '@kodama/agents/protocol'
 

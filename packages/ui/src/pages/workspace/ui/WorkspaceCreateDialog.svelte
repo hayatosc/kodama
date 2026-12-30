@@ -1,7 +1,8 @@
 <script lang="ts">
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { createRepeatable } from '#shared/api/request-ids.js'
   import { WORKSPACE_INSTRUCTIONS_MAX_LENGTH } from '#shared/config/message-limit.js'
+  import { toastFailure } from '#shared/lib/toast-failure.js'
   import { lengthIssue } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
@@ -31,7 +32,7 @@
   const instructionsIssue = $derived(lengthIssue(instructions, WORKSPACE_INSTRUCTIONS_MAX_LENGTH))
   let selected = $state<string[]>([])
   let saving = $state(false)
-  let pendingCreate: { key: string; requestId: string } | undefined
+  const repeatable = createRepeatable()
   const activeSelected = $derived(
     selected.filter((id) => candidates.some((agent) => agent.agentId === id)),
   )
@@ -63,27 +64,28 @@
       instructions: instructions.trim(),
       memberIds: [...activeSelected].sort(),
     }
-    const key = JSON.stringify(payload)
-    const requestId = pendingCreate?.key === key ? pendingCreate.requestId : crypto.randomUUID()
-    pendingCreate = { key, requestId }
     try {
-      const created = await createWorkspace({
-        requestId,
-        name: payload.name,
-        ...(payload.instructions.length > 0 ? { instructions: payload.instructions } : {}),
-        memberIds: payload.memberIds,
-      })
-      pendingCreate = undefined
+      const created = await repeatable(payload, (requestId) =>
+        createWorkspace({
+          requestId,
+          name: payload.name,
+          ...(payload.instructions.length > 0 ? { instructions: payload.instructions } : {}),
+          memberIds: payload.memberIds,
+        }),
+      )
       open = false
       name = ''
       instructions = ''
       selected = []
       oncreated?.(created)
     } catch (error) {
-      toast('ワークスペースを作成できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        {
+          refused: 'ワークスペースを作成できませんでした',
+          unknown: 'ワークスペースを作成できたか分かりません',
+        },
+        error,
+      )
     } finally {
       saving = false
     }

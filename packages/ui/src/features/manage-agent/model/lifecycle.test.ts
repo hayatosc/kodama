@@ -53,8 +53,7 @@ test.each([
     if (outcome === 'unknown') reads.registry.error = reads.detail.error = true
   })
   const done = reportMove(agent, 'delete', refresh)
-  await Promise.resolve()
-  expect(refresh).toHaveBeenCalledWith(agent.agentId)
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalledWith(agent.agentId))
   expect(toast).not.toHaveBeenCalled()
   reread.resolve()
   await done

@@ -25,7 +25,6 @@ import {
   olderHistoryBefore,
   olderHistoryCursors,
   reauthCommand,
-  requestIds,
   usageLabel,
   usageRangeDays,
   usageQueryRange,
@@ -308,22 +307,6 @@ describe('usageAmount', () => {
       '940 以上',
     )
     expect(tokens({ unknown: 1, reported: totals(3, 900), partial: totals(0, 0) })).toBe('900 以上')
-  })
-})
-
-describe('requestIds', () => {
-  it('retains each unresolved ID until its own confirmation or explicit discard', () => {
-    let next = 0
-    const ids = requestIds(() => `id-${++next}`)
-    expect(ids.for({ name: 'a' })).toBe('id-1')
-    expect(ids.for({ name: 'a' })).toBe('id-1')
-    expect(ids.for({ name: 'b' })).toBe('id-2')
-    expect(ids.for({ name: 'a' })).toBe('id-1')
-    ids.done({ name: 'b' })
-    expect(ids.for({ name: 'a' })).toBe('id-1')
-    expect(ids.for({ name: 'b' })).toBe('id-3')
-    ids.discard()
-    expect(ids.for({ name: 'a' })).toBe('id-4')
   })
 })
 

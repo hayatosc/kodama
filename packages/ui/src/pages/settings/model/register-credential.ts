@@ -1,6 +1,7 @@
 import { reasonOf } from '#shared/api/failure.js'
+import { toastFailure } from '#shared/lib/toast-failure.js'
 import { registerCredential } from '../api/settings.remote.js'
-import { reportCredentialChanged, reportRegistration, toastFailure } from './feedback.js'
+import { reportCredentialChanged, reportRegistration } from './feedback.js'
 import type { createRegistrationIds } from './registration-ids.js'
 
 export interface SubmitCredentialRegistrationOptions {

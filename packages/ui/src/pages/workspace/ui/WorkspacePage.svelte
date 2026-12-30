@@ -10,7 +10,7 @@
   import { reportRename, reportUndo } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
   import { answerWithin } from '#shared/api/answer-within.js'
-  import { formatFailureReason, isRefused } from '#shared/api/failure.js'
+  import { formatFailureReason } from '#shared/api/failure.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
   import {
@@ -25,6 +25,7 @@
   import { createMinuteClock } from '#shared/lib/minute-clock.svelte.js'
   import { preview } from '#shared/lib/preview.js'
   import { taskLabel } from '#shared/lib/schedule.js'
+  import { toastFailure } from '#shared/lib/toast-failure.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
@@ -344,10 +345,10 @@
         duration: 4000,
       })
     } catch (failure) {
-      toast(isRefused(failure) ? '記憶を直せませんでした' : '記憶を直せたか分かりません', {
-        description: formatFailureReason(failure),
-        variant: 'destructive',
-      })
+      toastFailure(
+        { refused: '記憶を直せませんでした', unknown: '記憶を直せたか分かりません' },
+        failure,
+      )
     }
     if (memory && readable === agentId) await readAgain(memory)
     return saved
@@ -358,10 +359,10 @@
       await forgetMemory({ agentId, memoryId })
       toast('記憶を削除しました', { variant: 'success' })
     } catch (failure) {
-      toast(isRefused(failure) ? '記憶を削除できませんでした' : '記憶を削除できたか分かりません', {
-        description: formatFailureReason(failure),
-        variant: 'destructive',
-      })
+      toastFailure(
+        { refused: '記憶を削除できませんでした', unknown: '記憶を削除できたか分かりません' },
+        failure,
+      )
     }
     if (memory && readable === agentId) await readAgain(memory)
   }
@@ -619,14 +620,15 @@
     if (!currentAgentId) return
     const states = fileStates
     try {
-      await restoreFile({ agentId: currentAgentId, artifactId })
+      await answerWithin(restoreFile({ agentId: currentAgentId, artifactId }))
       toast(`「${filename}」を元に戻しました`, { variant: 'success' })
     } catch (failure) {
-      toast(
-        isRefused(failure)
-          ? 'ファイルを元に戻せませんでした'
-          : 'ファイルを元に戻せたか分かりません',
-        { description: formatFailureReason(failure), variant: 'destructive' },
+      toastFailure(
+        {
+          refused: 'ファイルを元に戻せませんでした',
+          unknown: 'ファイルを元に戻せたか分かりません',
+        },
+        failure,
       )
     }
     if (states) await readAgain(states)
@@ -756,7 +758,9 @@
           sameEdit,
           rebaseEdit,
           async (expectedVersion, edit, requestId) => {
-            const result = await saveSettings({ agentId, requestId, expectedVersion, ...edit })
+            const result = await answerWithin(
+              saveSettings({ agentId, requestId, expectedVersion, ...edit }),
+            )
             if (result === 'conflict') return result
             if (result === 'invalid-assignment') {
               toast('MCP ツールの割り当てが無効です', {
@@ -783,10 +787,10 @@
             return versionOf(await query, available, working)
           },
           (error) =>
-            toast('設定を保存できませんでした', {
-              description: formatFailureReason(error),
-              variant: 'destructive',
-            }),
+            toastFailure(
+              { refused: '設定を保存できませんでした', unknown: '設定を保存できたか分かりません' },
+              error,
+            ),
           SAVE_DELAY_MS,
         ),
       )
@@ -844,16 +848,14 @@
     if (creatingFirst) return
     creatingFirst = true
     try {
-      await createFirstAgent()
+      await answerWithin(createFirstAgent())
     } catch (error) {
-      toast(
-        isRefused(error)
-          ? 'エージェントを作成できませんでした'
-          : 'エージェントを作成できたか分かりません',
+      toastFailure(
         {
-          description: formatFailureReason(error),
-          variant: 'destructive',
+          refused: 'エージェントを作成できませんでした',
+          unknown: 'エージェントを作成できたか分かりません',
         },
+        error,
       )
       void seedReads.refresh()
     } finally {
@@ -1054,14 +1056,12 @@
     } catch (error) {
       if (page) void readAgain(page)
       void refreshRegistry()
-      toast(
-        isRefused(error)
-          ? '承認・拒否を反映できませんでした'
-          : '承認・拒否を反映できたか分かりません',
+      toastFailure(
         {
-          description: formatFailureReason(error),
-          variant: 'destructive',
+          refused: '承認・拒否を反映できませんでした',
+          unknown: '承認・拒否を反映できたか分かりません',
         },
+        error,
       )
     }
   }
@@ -1113,10 +1113,10 @@
       if (status === 'updated') toast('予約を元に戻しました', { variant: 'success' })
       else toast('この予約はもう元に戻せません')
     } catch (failure) {
-      toast(isRefused(failure) ? '予約を元に戻せませんでした' : '予約を元に戻せたか分かりません', {
-        description: formatFailureReason(failure),
-        variant: 'destructive',
-      })
+      toastFailure(
+        { refused: '予約を元に戻せませんでした', unknown: '予約を元に戻せたか分かりません' },
+        failure,
+      )
     }
   }
 
@@ -1142,10 +1142,7 @@
         toast(words.done, { variant: 'success' })
       else toast('この予約はすでに終わっています')
     } catch (failure) {
-      toast(isRefused(failure) ? words.refused : words.unknown, {
-        description: formatFailureReason(failure),
-        variant: 'destructive',
-      })
+      toastFailure({ refused: words.refused, unknown: words.unknown }, failure)
     }
   }
 

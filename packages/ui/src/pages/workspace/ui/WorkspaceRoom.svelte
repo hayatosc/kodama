@@ -32,6 +32,7 @@
   } from '#features/compose-message/index.js'
   import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureCause, formatFailureReason, reasonOf } from '#shared/api/failure.js'
+  import { createRepeatable } from '#shared/api/request-ids.js'
   import {
     MESSAGE_CONTENT_MAX_LENGTH,
     MessageContent,
@@ -44,6 +45,7 @@
   import { formatToolActivity } from '#shared/lib/mcp.js'
   import { preview } from '#shared/lib/preview.js'
   import { isSendKey } from '#shared/lib/send-key.js'
+  import { toastFailure } from '#shared/lib/toast-failure.js'
   import { cn } from '#shared/lib/utils.js'
   import { lengthIssue } from '#shared/lib/validation.js'
   import { Button, CopyButton } from '#shared/ui/button/index.js'
@@ -850,10 +852,10 @@
         room.applyEvent({ type: 'route', workspaceId: id, messageId, active: false })
       }
     } catch (error) {
-      toast('返信を停止できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        { refused: '返信を停止できませんでした', unknown: '返信を停止できたか分かりません' },
+        error,
+      )
     }
   }
 
@@ -866,27 +868,27 @@
         room.applyEvent({ type: 'route', workspaceId: id, messageId, active: false })
       }
     } catch (error) {
-      toast('返信を停止できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        { refused: '返信を停止できませんでした', unknown: '返信を停止できたか分かりません' },
+        error,
+      )
     }
   }
+
+  const repeatable = createRepeatable()
 
   async function retry(turnId: string): Promise<void> {
     const id = workspaceId
     try {
-      const result = await retryWorkspaceTurn({
-        workspaceId: id,
-        requestId: crypto.randomUUID(),
-        turnId,
-      })
+      const result = await repeatable(['retry', id, turnId], (requestId) =>
+        retryWorkspaceTurn({ workspaceId: id, requestId, turnId }),
+      )
       room.applyEvent({ type: 'turn', workspaceId: id, turn: result.turn })
     } catch (error) {
-      toast('返信を再試行できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        { refused: '返信を再試行できませんでした', unknown: '返信を再試行できたか分かりません' },
+        error,
+      )
     }
   }
 
@@ -945,19 +947,20 @@
     }
     saving = true
     try {
-      const updated = await updateWorkspace({
-        workspaceId: id,
-        requestId: crypto.randomUUID(),
-        ...change,
-      })
+      const updated = await repeatable(['update', id, change], (requestId) =>
+        updateWorkspace({ workspaceId: id, requestId, ...change }),
+      )
       room.setWorkspace(updated)
       if (room.workspaceId === id) editOpen = false
       onupdated?.()
     } catch (error) {
-      toast('ワークスペースを更新できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        {
+          refused: 'ワークスペースを更新できませんでした',
+          unknown: 'ワークスペースを更新できたか分かりません',
+        },
+        error,
+      )
     } finally {
       saving = false
     }
@@ -969,21 +972,20 @@
     if (workspace === undefined || saving) return
     saving = true
     try {
-      const updated = wasArchived
-        ? await restoreWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
-        : await archiveWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
+      const updated = await repeatable(['archive', id, wasArchived], (requestId) =>
+        (wasArchived ? restoreWorkspace : archiveWorkspace)({ workspaceId: id, requestId }),
+      )
       room.setWorkspace(updated)
       everyoneEpoch = null
       onupdated?.()
     } catch (error) {
-      toast(
-        wasArchived
-          ? 'ワークスペースを復元できませんでした'
-          : 'ワークスペースをアーカイブできませんでした',
+      const action = wasArchived ? '復元' : 'アーカイブ'
+      toastFailure(
         {
-          description: formatFailureReason(error),
-          variant: 'destructive',
+          refused: `ワークスペースを${action}できませんでした`,
+          unknown: `ワークスペースを${action}できたか分かりません`,
         },
+        error,
       )
     } finally {
       saving = false
@@ -995,19 +997,20 @@
     if (workspace === undefined || saving) return
     saving = true
     try {
-      const updated = await changeWorkspaceMembers({
-        workspaceId: id,
-        requestId: crypto.randomUUID(),
-        memberIds,
-        expectedMemberIds: workspace.members.map((member) => member.agentId),
-      })
+      const expectedMemberIds = workspace.members.map((member) => member.agentId)
+      const updated = await repeatable(['members', id, memberIds, expectedMemberIds], (requestId) =>
+        changeWorkspaceMembers({ workspaceId: id, requestId, memberIds, expectedMemberIds }),
+      )
       room.setWorkspace(updated)
       onupdated?.()
     } catch (error) {
-      toast('メンバーを変更できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        {
+          refused: 'メンバーを変更できませんでした',
+          unknown: 'メンバーを変更できたか分かりません',
+        },
+        error,
+      )
     } finally {
       saving = false
     }
@@ -1032,12 +1035,9 @@
         })
       }
       try {
-        await setWorkspaceMemberParticipation({
-          workspaceId: id,
-          requestId: crypto.randomUUID(),
-          agentId,
-          participation,
-        })
+        await repeatable(['participation', id, agentId, participation], (requestId) =>
+          setWorkspaceMemberParticipation({ workspaceId: id, requestId, agentId, participation }),
+        )
         onupdated?.()
       } catch (error) {
         const current = room.workspace
@@ -1051,10 +1051,13 @@
             ),
           })
         }
-        toast('参加スタイルを変更できませんでした', {
-          description: formatFailureReason(error),
-          variant: 'destructive',
-        })
+        toastFailure(
+          {
+            refused: '参加スタイルを変更できませんでした',
+            unknown: '参加スタイルを変更できたか分かりません',
+          },
+          error,
+        )
       }
     })
   }
