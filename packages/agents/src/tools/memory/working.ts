@@ -182,7 +182,7 @@ export function historySearchTool(
 }
 
 export const REMEMBER_DESCRIPTION =
-  'Keep durable facts, standing instructions, decisions with reasons, corrections, or lessons learned in long-term memory. Use task_write for active multi-step task progress; never store guesses, secrets, or one-off requests.'
+  'Keep durable facts, standing instructions, decisions with reasons, corrections, or lessons learned in long-term memory. Use task_write for active multi-step task progress and for the entries of a record the user keeps adding to, such as expenses or weights; never store guesses, secrets, or one-off requests.'
 
 export function rememberReceipt(jobId: string): string {
   return JSON.stringify({
@@ -303,7 +303,7 @@ export function taskWriteTool(
   return defineTool({
     name: 'task_write',
     description:
-      'Create or update a durable task progress checkpoint (notes, checklist, blockers, completion) so work survives session resets.',
+      'Create or update a durable task progress checkpoint (notes, checklist, blockers, completion) so work survives session resets. It is also where you keep a record the user adds to over days, such as household expenses, weights or a to-do list: one in_progress checkpoint per record, one dated line per entry. For the next entry pass only add, and to correct or remove one pass replace: this saves it, so say that it is recorded. Before you give totals or make a file from a record, get every entry with task_read.',
     parameters: obj(
       {
         slug: str({
@@ -323,17 +323,39 @@ export function taskWriteTool(
           description:
             'One-line user-facing update with the latest result, next step or blocker. Keep internal notes in the body.',
         }),
-        body: str({
-          minLength: 1,
-          maxLength: 16_000,
-          description: 'Full progress notes, next steps, and blockers',
-        }),
+        body: opt(
+          str({
+            minLength: 1,
+            maxLength: 16_000,
+            description:
+              'Full progress notes, next steps, and blockers. Replaces the saved notes; leave out when you pass add or replace',
+          }),
+        ),
+        add: opt(
+          str({
+            minLength: 1,
+            maxLength: 16_000,
+            description: 'Lines to put at the end of the saved notes',
+          }),
+        ),
+        replace: opt(
+          obj({
+            text: str({ minLength: 1, description: 'Exact text of the saved notes' }),
+            with: str({ description: 'What to put there; empty removes it' }),
+          }),
+        ),
         revision: opt(int({ minimum: 1 })),
       },
       { open: true },
     ),
     replay: 'safe',
-    execute: async ({ slug, title, status, summary, body, revision }, api, context) => {
+    execute: async (
+      { slug, title, status, summary, body, add, replace, revision },
+      api,
+      context,
+    ) => {
+      if (body === undefined && add === undefined && replace === undefined)
+        throw new TypeError('Pass body, add or replace')
       const db = memoryDb(deps.env.MEMORY_DB)
       const inputs = await currentRunInputs(await harness(), context)
       const now = deps.now?.() ?? Date.now()
@@ -355,7 +377,9 @@ export function taskWriteTool(
           title,
           status,
           summary,
-          body,
+          ...(body !== undefined && { body }),
+          ...(add !== undefined && { add }),
+          ...(replace && { replace }),
           ...(revision === undefined ? {} : { revision }),
         },
       )

@@ -12,7 +12,8 @@ export async function listMatchingRecords(
   forAgent: string | undefined,
   limit: number,
   sourceKind?: string,
-): Promise<MemoryRecord[]> {
+  atLeast = terms.length,
+): Promise<{ record: MemoryRecord; matched: number }[]> {
   const own = forAgent === undefined ? null : agentScope(forAgent)
   const params = {
     own,
@@ -21,10 +22,12 @@ export async function listMatchingRecords(
     sourceKind: sourceKind ?? '',
     limit,
   }
-  const rows = prefix
-    ? await queries.listRecordsWithTermPrefix.run(db, params)
-    : await queries.listRecordsWithTermExact.run(db, params)
-  return rows.map(parseMemoryRecord)
+  if (prefix) {
+    const rows = await queries.listRecordsWithTermPrefix.run(db, params)
+    return rows.map((row) => ({ record: parseMemoryRecord(row), matched: terms.length }))
+  }
+  const rows = await queries.listRecordsWithTermExact.run(db, { ...params, atLeast })
+  return rows.map((row) => ({ record: parseMemoryRecord(row), matched: row.matched }))
 }
 
 export async function incrementMemoryRecordUses(

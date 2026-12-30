@@ -29,6 +29,33 @@ export interface TaskProgressWrite {
   revision?: number
 }
 
+export interface TaskBodyChange {
+  body?: string
+  add?: string
+  replace?: { text: string; with: string }
+}
+
+export function changedTaskBody(saved: string | undefined, change: TaskBodyChange): string {
+  let body = change.body ?? saved ?? ''
+  if (change.replace) {
+    const { text, with: replacement } = change.replace
+    const parts = body.split(text)
+    if (parts.length !== 2)
+      throw new TypeError(
+        parts.length === 1
+          ? 'The saved notes do not contain this text. Read them with task_read and copy it exactly'
+          : 'The saved notes contain this text more than once. Copy more of the line',
+      )
+    body = parts.join(replacement)
+  }
+  if (change.add !== undefined) body = `${body.trimEnd()}\n${change.add}`
+  if (body.trim().length > MAX_TASK_BODY)
+    throw new TypeError(
+      `Notes have at most ${MAX_TASK_BODY} characters. Continue in another checkpoint, such as one per month`,
+    )
+  return body
+}
+
 export function checkedTaskProgress(write: TaskProgressWrite): TaskProgressWrite {
   if (!isTaskSlug(write.slug)) throw new TypeError(`Invalid task slug: ${write.slug}`)
   const title = write.title.trim()

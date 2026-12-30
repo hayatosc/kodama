@@ -164,6 +164,14 @@ export function matchableTerms(query: string): string[] {
 export interface TermSet {
   terms: string[]
   prefix: boolean
+  /** How many of the terms a text needs. All of them when left out. */
+  atLeast?: number
+}
+
+/** For a query of many words, no text may hold all of them: the texts with most of them. */
+export function partialTermSet(query: string): TermSet {
+  const terms = matchableTerms(query)
+  return { terms, prefix: false, atLeast: Math.ceil(terms.length / 2) }
 }
 
 export function searchTermSets(query: string): TermSet[] {

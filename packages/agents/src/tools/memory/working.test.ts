@@ -513,6 +513,37 @@ describe('working memory tools', () => {
     expect(JSON.stringify(tool.parameters)).not.toContain('"archived"')
   })
 
+  it('adds to, corrects and removes lines of a running record without sending it all again', async () => {
+    const agentId = await newAgentId()
+    const change = (change: Record<string, unknown>) => ({
+      name: 'task_write',
+      arguments: {
+        slug: 'expenses',
+        title: 'Expenses',
+        status: 'in_progress',
+        summary: 'Up to date',
+        ...change,
+      },
+    })
+    const turn = scriptedTurn([
+      change({ add: '12-30 lunch 850' }),
+      change({ add: '12-30 train 320\n12-31 cafe 520' }),
+      change({ replace: { text: 'cafe 520', with: 'cafe 580' } }),
+      change({ replace: { text: '12-30 train 320\n', with: '' } }),
+      change({ replace: { text: 'taxi', with: 'bus' } }),
+      change({ replace: { text: '12-3', with: '11-3' } }),
+      change({}),
+    ])
+    await say(agentId, 'expenses', 'Keep my expenses')
+
+    expect((await tasks.readTaskProgress(db, agentId, 'expenses'))?.body).toBe(
+      '12-30 lunch 850\n12-31 cafe 580',
+    )
+    expect(turn[5]).toContain('do not contain this text')
+    expect(turn[6]).toContain('more than once')
+    expect(turn[7]).toContain('Pass body, add or replace')
+  })
+
   it('lists active and completed checkpoints when task_read has no slug', async () => {
     const agentId = await newAgentId()
     const empty = scriptedTurn([{ name: 'task_read', arguments: {} }])

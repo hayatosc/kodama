@@ -3,9 +3,10 @@ WITH input AS (
     :own::nullable(text) AS own,
     :scopesJson::text AS scopes_json,
     :termsJson::text AS terms_json,
-    :sourceKind::text AS source_kind
+    :sourceKind::text AS source_kind,
+    :atLeast::integer AS at_least
 ), matches AS (
-  SELECT mt.record_id AS id
+  SELECT mt.record_id AS id, COUNT(DISTINCT word.key) AS matched
   FROM input
   CROSS JOIN json_each(input.terms_json) AS word
   CROSS JOIN memory_terms AS mt
@@ -43,8 +44,8 @@ WITH input AS (
       )
     )
   GROUP BY mt.record_id
-  HAVING COUNT(DISTINCT word.key) = json_array_length(input.terms_json)
-  ORDER BY mt.record_id ASC
+  HAVING COUNT(DISTINCT word.key) >= input.at_least
+  ORDER BY matched DESC, mt.record_id ASC
   LIMIT :limit
 )
 SELECT
@@ -71,6 +72,7 @@ SELECT
   mr.observed_at AS observedAt,
   mr.created_at AS createdAt,
   mr.updated_at AS updatedAt,
-  mr.revision
+  mr.revision,
+  matches.matched
 FROM matches
 INNER JOIN memory_records AS mr ON mr.id = matches.id;

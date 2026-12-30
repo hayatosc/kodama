@@ -374,6 +374,22 @@ describe('searching memory', () => {
     expect(found.map((record) => record.id)).toEqual(ranked.map(({ id }) => id))
   })
 
+  it('falls back to the records with most of the words when none has all of them', async () => {
+    const { scope, agentId } = agentScope()
+    const save = (content: string) =>
+      write({ scope, kind: 'event', content, sourceAgentId: agentId })
+    const most = await save('家計簿: 電気代 8,910円')
+    const some = await save('家計簿: カフェ 520円')
+    await save('柴犬の散歩は朝夕')
+
+    const search = async (query: string) =>
+      (await searchMemory(db, { query, scopes: [scope], now: NOW })).map(({ id }) => id)
+
+    expect(await search('家計簿 電気代 記録方法')).toEqual([most, some])
+    expect(await search('家計簿 カフェ')).toEqual([some])
+    expect(await search('引っ越し 見積もり')).toEqual([])
+  })
+
   it('returns nothing for a query without words', async () => {
     const { scope } = agentScope()
     expect(await searchMemory(db, { query: '、。', scopes: [scope], now: NOW })).toEqual([])
