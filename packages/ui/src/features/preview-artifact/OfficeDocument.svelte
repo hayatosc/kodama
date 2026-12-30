@@ -79,6 +79,11 @@
                 `${charts.length}件`}は、ダウンロードしてExcelなどで開くと表示されます。
             </p>
           {/if}
+          {#if rows?.length && comments.length > 0}
+            <p class="text-sm text-muted-foreground">
+              コメント{comments.length}件は、表の下にあります。
+            </p>
+          {/if}
           {#if rows?.length}
             <PreviewTable {rows} {rowNumbers} label={title} />
           {:else if rows}

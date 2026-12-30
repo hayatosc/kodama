@@ -1,5 +1,6 @@
 import * as v from 'valibot'
 import { type IsolateLoader, READ_MS, readInIsolate } from '../read-isolate.ts'
+import comments from './comments.js?raw'
 import isolate from './isolate.js?raw'
 import numberFormat from './number-format.js?raw'
 import outline from './outline.js?raw'
@@ -54,6 +55,7 @@ function workerCode(): WorkerLoaderWorkerCode {
     mainModule: 'isolate.js',
     modules: {
       'isolate.js': isolate,
+      'comments.js': comments,
       'number-format.js': numberFormat,
       'outline.js': outline,
       'xml.js': xml,

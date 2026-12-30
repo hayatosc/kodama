@@ -27,3 +27,18 @@ export function elements(xml, wanted) {
     if (token.open && token.name === wanted) found.push(token.attributes)
   return found
 }
+
+export function relations(files, part) {
+  const [, folder, file] = /^(.*\/)([^/]+)$/.exec(part)
+  return new Map(
+    elements(files.read(`${folder}_rels/${file}.rels`), 'Relationship').map((attributes) => [
+      attribute(attributes, 'Id'),
+      {
+        type: attribute(attributes, 'Type') ?? '',
+        target: new URL(attribute(attributes, 'Target') ?? '', `file:///${folder}`).pathname.slice(
+          1,
+        ),
+      },
+    ]),
+  )
+}

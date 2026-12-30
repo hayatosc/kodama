@@ -1,3 +1,4 @@
+import { addComments, deleteComments, noteCell, SHAPE } from 'excel-comments'
 import {
   columnLetters,
   columnNumber,
@@ -406,10 +407,10 @@ function moveCells(book, sheet, move) {
           mapAttribute(tag, 'ref', (value) => range(value) ?? value),
         ),
       )
-    else if (/comments[^/]*\.xml$/i.test(part))
+    else if (/comments?[^/]*\.xml$/i.test(part))
       office.parts.set(
         part,
-        xml.replace(/<comment\b[^>]*>[\s\S]*?<\/comment>/g, (block) => {
+        xml.replace(/<(comment|threadedComment)\b[^>]*>[\s\S]*?<\/\1>/g, (block) => {
           const start = /^<[^>]*>/.exec(block)[0]
           const next = mapAttribute(start, 'ref', range)
           return next === '' ? '' : next + block.slice(start.length)
@@ -419,10 +420,15 @@ function moveCells(book, sheet, move) {
       const name = isRow ? 'Row' : 'Column'
       office.parts.set(
         part,
-        xml.replace(
-          new RegExp(`(<x:${name}>)(\\d+)(</x:${name}>)`, 'g'),
-          (_, a, value, b) => a + at(value) + b,
-        ),
+        xml
+          .replace(SHAPE, (shape) => {
+            const cell = noteCell(shape)?.[move.axis]
+            return cell !== undefined && !move.map(cell, cell) ? '' : shape
+          })
+          .replace(
+            new RegExp(`(<(?:\\w+:)?${name}>)(\\d+)(</(?:\\w+:)?${name}>)`, 'g'),
+            (_, a, value, b) => a + at(value) + b,
+          ),
       )
     } else if (/\/drawings\//.test(part)) {
       const name = isRow ? 'row' : 'col'
@@ -855,6 +861,8 @@ const OPTIONS = [
   'widths',
   'freezeRows',
   'merge',
+  'comments',
+  'deleteComments',
   'renameTo',
 ]
 
@@ -934,6 +942,8 @@ function apply(book, change) {
       `<mergeCells>${known}${added.join('')}</mergeCells>`,
     )
   }
+  if (change.deleteComments) deleteComments(book.office, sheet, change.deleteComments)
+  if (change.comments) addComments(book.office, sheet, change.comments)
   if (change.widths) setWidths(sheet, change.widths)
   if (change.freezeRows !== undefined) freezeRows(sheet, change.freezeRows)
   if (change.rows) fitPrint(sheet)

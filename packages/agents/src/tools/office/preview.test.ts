@@ -2,6 +2,8 @@ import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import {
   sampleChartSlides,
+  sampleCommentedSlides,
+  sampleCommentedWorkbook,
   sampleDocument,
   sampleNumberedDocument,
   sampleSlides,
@@ -80,6 +82,28 @@ it('separates comments and tracked changes from the text of a document', async (
       changes: [
         { author: '佐伯', kind: 'deleted', text: '月末' },
         { author: '佐伯', kind: 'inserted', text: '10日' },
+      ],
+    },
+  ])
+})
+
+it('gives the comments of sheets and slides, with their replies', async () => {
+  const [sheet] = (await preview(sampleCommentedWorkbook()))?.sections ?? []
+  expect(sheet).toMatchObject({
+    rows: [['1'], ['2']],
+    comments: [
+      { author: '三輪', on: 'A2', text: '単価は合っていますか', resolved: true },
+      { author: '本多', on: 'A2', text: '直しました', resolved: true },
+      { author: '佐伯', on: 'A1', text: '税抜: 要確認', resolved: false },
+    ],
+  })
+  expect((await preview(sampleCommentedSlides()))?.sections).toMatchObject([
+    { blocks: ['日程'], comments: [{ author: '佐伯', text: '13日で確定', resolved: false }] },
+    {
+      blocks: ['費用'],
+      comments: [
+        { author: '三輪', text: '税込に', resolved: true },
+        { author: '本多', text: '直しました', resolved: true },
       ],
     },
   ])

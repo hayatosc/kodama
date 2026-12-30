@@ -92,6 +92,7 @@
             ['', '', '合計', '¥7,040', '100.0%'],
           ],
           rowNumbers: [1, 2, 3, 1048576],
+          comments: [{ author: '三輪', on: 'C2', text: '税抜の金額ですか', resolved: false }],
         },
         {
           title: '担当別集計',
@@ -118,6 +119,7 @@
     for (const cell of ['交通費', '0901234567'])
       await expect(sheet.getByRole('cell', { name: cell })).not.toHaveStyle({ textAlign: 'end' })
     await expect(dialog.getByText(/^グラフ「担当別の合計」は/)).toBeVisible()
+    await expect(dialog.getByText('三輪：「C2」について')).toBeVisible()
     await userEvent.click(dialog.getByRole('tab', { name: '担当別集計（非表示）' }))
     await expect(await dialog.findByRole('table', { name: '担当別集計' })).toBeVisible()
     await expect(dialog.queryByRole('table', { name: '経費明細' })).toBeNull()

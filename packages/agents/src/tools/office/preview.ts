@@ -29,9 +29,10 @@ function sectionsOf(kind: OfficePreview['kind'], text: string, cut: Cut): Office
   if (kind === 'workbook')
     return split(
       text,
-      /^\[Sheet ("(?:[^"\\]|\\.)*")(, hidden)?(?:, charts: (.+))?; each line .*\]$/,
+      /^\[Sheet ("(?:[^"\\]|\\.)*")(, hidden)?(?:, charts: (.+?))?(?:, \d+ comments below the rows)?; each line .*\]$/,
     ).map(({ head: [, name = '""', hidden, charts], lines }) => {
-      const cells = lines.map((line) => line.split('\t'))
+      const [filled, comments] = withoutComments(lines)
+      const cells = filled.map((line) => line.split('\t'))
       const rows = cut(cells.map((row) => row.slice(1)))
       return {
         title: String(JSON.parse(name)),
@@ -39,10 +40,12 @@ function sectionsOf(kind: OfficePreview['kind'], text: string, cut: Cut): Office
         ...(charts && { charts: v.parse(v.array(v.string()), JSON.parse(`[${charts}]`)) }),
         rows,
         rowNumbers: cells.slice(0, rows.length).map(([number]) => Number(number)),
+        ...comments,
       }
     })
   return split(text, /^\[Slide (\d+)(, hidden)?\]$/).map(
-    ({ head: [, title = '', hidden], lines }) => {
+    ({ head: [, title = '', hidden], lines: all }) => {
+      const [lines, comments] = withoutComments(all)
       const notesAt = lines.indexOf('[Notes]')
       const shown = notesAt < 0 ? lines : lines.slice(0, notesAt)
       const notes =
@@ -52,9 +55,24 @@ function sectionsOf(kind: OfficePreview['kind'], text: string, cut: Cut): Office
         hidden: Boolean(hidden),
         blocks: blocksOf(shown.join('\n'), cut),
         ...(notes.length > 0 && { notes: notes.join('\n') }),
+        ...comments,
       }
     },
   )
+}
+
+function commentsOf(lines: string[]) {
+  return lines.flatMap((line) => {
+    const found = /^(.*?)(?: on "(.*?)")?( \(resolved\))?: (.*)$/.exec(line)
+    if (!found) return []
+    const [, author = '', on, resolved, text = ''] = found
+    return [{ author, ...(on && { on }), text, resolved: Boolean(resolved) }]
+  })
+}
+
+function withoutComments(lines: string[]): [string[], Pick<OfficePreviewSection, 'comments'>] {
+  const at = lines.lastIndexOf('[Comments]')
+  return at < 0 ? [lines, {}] : [lines.slice(0, at), { comments: commentsOf(lines.slice(at + 1)) }]
 }
 
 function documentSection(text: string, cut: Cut): OfficePreviewSection {
@@ -63,13 +81,7 @@ function documentSection(text: string, cut: Cut): OfficePreviewSection {
   for (const part of rest) {
     const [title, ...lines] = part.trimEnd().split('\n')
     if (title === '[Footnotes]') section.footnotes = lines.join('\n')
-    else if (title === '[Comments]')
-      section.comments = lines.flatMap((line) => {
-        const found = /^(.*?)(?: on "(.*?)")?( \(resolved\))?: (.*)$/.exec(line)
-        if (!found) return []
-        const [, author = '', on, resolved, comment = ''] = found
-        return [{ author, ...(on && { on }), text: comment, resolved: Boolean(resolved) }]
-      })
+    else if (title === '[Comments]') section.comments = commentsOf(lines)
     else
       section.changes = lines.flatMap((line) => {
         const found = /^(.*?) (inserted|deleted) "(.*)"$/.exec(line)

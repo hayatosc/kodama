@@ -104,6 +104,64 @@ export const sampleWorkbook = (rows: string, strings = '', styles = '') =>
       '<worksheet><sheetData><row r="1"><c r="A1"><v>9</v></c></row></sheetData></worksheet>',
   })
 
+export const sampleCommentedWorkbook = () =>
+  zip({
+    '[Content_Types].xml': '<Types></Types>',
+    'xl/workbook.xml':
+      '<workbook><sheets><sheet name="売上" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': relationships({
+      rId1: ['worksheet', 'worksheets/sheet1.xml'],
+      rId2: ['person', 'persons/person.xml'],
+    }),
+    'xl/styles.xml': '<styleSheet></styleSheet>',
+    'xl/worksheets/sheet1.xml':
+      '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="2"><c r="A2"><v>2</v></c></row></sheetData><legacyDrawing r:id="rId3"/></worksheet>',
+    'xl/worksheets/_rels/sheet1.xml.rels': relationships({
+      rId1: ['comments', '../comments/comment1.xml'],
+      rId2: ['threadedComment', '../threadedComments/threadedComment1.xml'],
+      rId3: ['vmlDrawing', '../drawings/commentsDrawing1.vml'],
+    }),
+    'xl/drawings/commentsDrawing1.vml': `<xml>${[0, 1]
+      .map(
+        (row) =>
+          `<n1:shape id="_x0000_s${1026 + row}"><n2:ClientData ObjectType="Note"><n2:Row>${row}</n2:Row><n2:Column>0</n2:Column></n2:ClientData></n1:shape>`,
+      )
+      .join('')}</xml>`,
+    'xl/comments/comment1.xml':
+      '<comments><authors><author>佐伯</author><author>tc={T1}</author></authors><commentList><comment ref="A1" authorId="0"><text><r><t>佐伯:</t></r><r><t>\n税抜: 要確認</t></r></text></comment><comment ref="A2" authorId="1"><text><t>[スレッド化されたコメント]</t></text></comment></commentList></comments>',
+    'xl/threadedComments/threadedComment1.xml':
+      '<ThreadedComments><threadedComment ref="A2" personId="{P1}" id="{T1}" done="1"><text>単価は合っていますか</text></threadedComment><threadedComment ref="A2" personId="{P2}" id="{T2}" parentId="{T1}"><text>直しました</text></threadedComment></ThreadedComments>',
+    'xl/persons/person.xml':
+      '<personList><person displayName="三輪" id="{P1}"/><person displayName="本多" id="{P2}"/></personList>',
+  })
+
+export const sampleCommentedSlides = () =>
+  zip({
+    'ppt/presentation.xml':
+      '<p:presentation><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst></p:presentation>',
+    'ppt/_rels/presentation.xml.rels': relationships({
+      rId1: ['slide', 'slides/slide1.xml'],
+      rId2: ['slide', 'slides/slide2.xml'],
+      rId3: ['commentAuthors', 'commentAuthors.xml'],
+      rId4: ['authors', 'authors.xml'],
+    }),
+    'ppt/slides/slide1.xml': '<p:sld><a:p><a:r><a:t>日程</a:t></a:r></a:p></p:sld>',
+    'ppt/slides/slide2.xml': '<p:sld><a:p><a:r><a:t>費用</a:t></a:r></a:p></p:sld>',
+    'ppt/slides/_rels/slide1.xml.rels': relationships({
+      rId1: ['comments', '../comments/comment1.xml'],
+    }),
+    'ppt/slides/_rels/slide2.xml.rels': relationships({
+      rId1: ['comments', '../comments/modernComment_1.xml'],
+    }),
+    'ppt/comments/comment1.xml':
+      '<p:cmLst><p:cm authorId="0" idx="1"><p:pos x="1" y="1"/><p:text>13日で確定</p:text></p:cm></p:cmLst>',
+    'ppt/comments/modernComment_1.xml':
+      '<p188:cmLst><p188:cm id="{C}" authorId="{A}" status="resolved"><p188:replyLst><p188:reply id="{R}" authorId="{B}"><p188:txBody><a:p><a:r><a:t>直しました</a:t></a:r></a:p></p188:txBody></p188:reply></p188:replyLst><p188:txBody><a:p><a:r><a:t>税込に</a:t></a:r></a:p></p188:txBody></p188:cm></p188:cmLst>',
+    'ppt/commentAuthors.xml': '<p:cmAuthorLst><p:cmAuthor id="0" name="佐伯"/></p:cmAuthorLst>',
+    'ppt/authors.xml':
+      '<p188:authorLst><p188:author id="{A}" name="三輪"/><p188:author id="{B}" name="本多"/></p188:authorLst>',
+  })
+
 const points = (values: readonly (string | number)[]) =>
   values.map((value, index) => `<c:pt idx="${index}"><c:v>${value}</c:v></c:pt>`).join('')
 

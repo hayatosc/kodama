@@ -1,7 +1,7 @@
 import { inflateRawSync } from 'node:zlib'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
-import { sampleWorkbook } from '../../testing/office.ts'
+import { sampleCommentedWorkbook, sampleWorkbook } from '../../testing/office.ts'
 import { createOfficeReader } from '../office/read.ts'
 import { createCodeExecutor } from './execute.ts'
 import { evaluate, inserted, moveFormula, shiftFormula } from './excel-formulas.js'
@@ -116,6 +116,40 @@ it('keeps the shared text of a workbook made elsewhere and reads dates', async (
   )
   const text = await textOf(await change([{ sheet: '売上', set: { B2: '2026-10-01' } }], bytes))
   expect(text).toContain('佐伯\t2026-10-01')
+})
+
+it('keeps comments on their cells when rows move or go', async () => {
+  const added = await change(
+    [{ sheet: '売上', addRows: [[9]], after: 1 }],
+    sampleCommentedWorkbook(),
+  )
+  expect(await textOf(added)).toMatch(/三輪 on "A3"[^]*本多 on "A3"[^]*佐伯 on "A1"/)
+  expect(partOf(added, 'xl/drawings/commentsDrawing1.vml').match(/:Row>\d/g)).toEqual([
+    ':Row>0',
+    ':Row>2',
+  ])
+  const less = await change([{ sheet: '売上', deleteRows: [2] }], sampleCommentedWorkbook())
+  expect(await textOf(less)).not.toMatch(/三輪|本多/)
+})
+
+it('adds and deletes comments', async () => {
+  const added = await change(
+    [{ sheet: '売上', comments: { B1: '根拠は?' } }],
+    sampleCommentedWorkbook(),
+  )
+  expect(await textOf(added)).toContain('Kodama on "B1": 根拠は?')
+  const boxes = (file: Uint8Array) => partOf(file, 'xl/drawings/commentsDrawing1.vml')
+  expect(boxes(added)).toContain('<x:Row>0</x:Row><x:Column>1</x:Column>')
+  const fewer = await change([{ sheet: '売上', deleteComments: ['A2', 'B1'] }], added)
+  expect(await textOf(fewer)).not.toMatch(/三輪|本多|Kodama/)
+  expect(await textOf(fewer)).toContain('佐伯 on "A1"')
+  expect(boxes(fewer).match(/:Row>\d/g)).toEqual([':Row>0'])
+  const none = await change([{ sheet: '売上', deleteComments: true }], added)
+  expect(await textOf(none)).not.toContain('[Comments]')
+  expect(partOf(none, 'xl/worksheets/sheet1.xml')).not.toContain('legacyDrawing')
+  await expect(
+    change([{ sheet: '売上', deleteComments: ['C9'] }], sampleCommentedWorkbook()),
+  ).rejects.toThrow('These cells have one: A1, A2')
 })
 
 it('formats a range without an end down to the last row', async () => {

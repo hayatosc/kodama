@@ -1,7 +1,8 @@
 import { inflateRawSync } from 'node:zlib'
+import { commentLines, sheetComments, slideComments } from './comments.js'
 import { builtInFormat, formatNumber } from './number-format.js'
 import { outlineOf } from './outline.js'
-import { attribute, elements, tokens } from './xml.js'
+import { attribute, elements, relations, tokens } from './xml.js'
 
 // The most characters a cell can hold in Excel.
 const MAX_CELL_CHARACTERS = 32_767
@@ -86,21 +87,6 @@ function archive(data, budget) {
       return bytes.toString('utf8')
     },
   }
-}
-
-function relations(files, part) {
-  const [, folder, file] = /^(.*\/)([^/]+)$/.exec(part)
-  return new Map(
-    elements(files.read(`${folder}_rels/${file}.rels`), 'Relationship').map((attributes) => [
-      attribute(attributes, 'Id'),
-      {
-        type: attribute(attributes, 'Type') ?? '',
-        target: new URL(attribute(attributes, 'Target') ?? '', `file:///${folder}`).pathname.slice(
-          1,
-        ),
-      },
-    ]),
-  )
 }
 
 const PARAGRAPH_LOOK = new Set(['pStyle', 'numId', 'ilvl', 'outlineLvl'])
@@ -316,6 +302,7 @@ function* slidesText(files) {
       const notes = [...paragraphs(files.read(target))].filter((line) => line.trim())
       if (notes.length > 0) yield `[Notes]\n${notes.join('')}`
     }
+    yield* commentLines(slideComments(files, slide.target))
     yield '\n'
   }
 }
@@ -412,8 +399,10 @@ function* workbookText(files, formatted) {
     if (!sheet?.type.endsWith('/worksheet')) continue
     const hidden = (attribute(attributes, 'state') ?? 'visible') === 'visible' ? '' : ', hidden'
     const xml = files.read(sheet.target)
-    yield `[Sheet ${JSON.stringify(attribute(attributes, 'name') ?? '')}${hidden}${sheetCharts(files, sheet.target)}; each line is a row number and its cells from column A${lastColumn(xml)}]\n`
+    const comments = sheetComments(files, sheet.target)
+    yield `[Sheet ${JSON.stringify(attribute(attributes, 'name') ?? '')}${hidden}${sheetCharts(files, sheet.target)}${comments.length > 0 ? `, ${comments.length} comments below the rows` : ''}; each line is a row number and its cells from column A${lastColumn(xml)}]\n`
     yield* sheetRows(xml, strings, numberText)
+    yield* commentLines(comments)
     yield '\n'
   }
 }
