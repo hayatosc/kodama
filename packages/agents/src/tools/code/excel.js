@@ -767,6 +767,108 @@ function addColumns(book, sheet, columns, afterColumn) {
   }
 }
 
+const MOST_REPLACED = 8
+const FEWEST_DATES = 10
+
+const dateText = (serial) => new Date((serial - 25_569) * DAY_MS).toISOString().slice(0, 10)
+
+const shownValue = (book, cell) =>
+  typeof cell?.value === 'number' && book.styles.isDate(cell.style)
+    ? dateText(cell.value)
+    : (cell?.value ?? '')
+
+const FEWEST_REPEATS = 3
+
+/** Values that never stood below themselves in their column, as in a rota, and that now do. */
+function newRepeats(sheet, before, replaced) {
+  const now = (row, column) => String(sheet.rows.get(row)?.cells.get(column)?.value ?? '')
+  const earlier = (row, column) =>
+    String(before.get(`${columnLetters(column)}${row}`) ?? now(row, column))
+  const found = new Set()
+  for (const [name] of replaced) {
+    const { row, column } = cellAt(name)
+    const value = now(row, column)
+    const rows = [...sheet.rows.keys()].filter(
+      (one) => value !== '' && earlier(one, column) === value,
+    )
+    if (rows.length < FEWEST_REPEATS || rows.some((one) => rows.includes(one + 1))) continue
+    for (const first of [row - 1, row])
+      if (now(first, column) === value && now(first + 1, column) === value)
+        found.add(
+          `${value} is now in both ${columnLetters(column)}${first} and ${columnLetters(column)}${first + 1}, and was never in two rows in a row before`,
+        )
+  }
+  return [...found]
+}
+
+/** Shows what was overwritten between its neighbours, which the author may not have looked at. */
+function tellReplaced(book, sheet, before, mayRepeat) {
+  const replaced = [...before].filter(([name, was]) => {
+    const { row, column } = cellAt(name)
+    return was !== '' && was !== shownValue(book, sheet.rows.get(row)?.cells.get(column))
+  })
+  if (replaced.length === 0) return
+  const rows = new Set()
+  for (const [name] of replaced.slice(0, MOST_REPLACED)) {
+    const { row } = cellAt(name)
+    for (const near of [row - 1, row, row + 1]) if (sheet.rows.has(near)) rows.add(near)
+  }
+  const repeated = newRepeats(sheet, before, replaced)
+  if (repeated.length > 0 && !mayRepeat)
+    throw new Error(
+      `Nothing was saved: ${repeated.slice(0, MOST_REPLACED).join('; ')}. When the user wants nobody on two days in a row, change other rows in the same set until this is gone, using only people who are free on those days. When repeats are fine, add repeats: true to this change`,
+    )
+  notes.push({
+    replaced: Object.fromEntries(replaced.slice(0, MOST_REPLACED)),
+    rowsNow: Object.fromEntries(
+      [...rows]
+        .sort((a, b) => a - b)
+        .map((row) => [
+          row,
+          inOrder(sheet.rows.get(row).cells).map(([, cell]) => shownValue(book, cell)),
+        ]),
+    ),
+  })
+}
+
+const WEEKDAYS = '土日月火水木金'
+
+/** Programs that read a date in one time zone and its weekday in another are off by a day. */
+function refuseWrongWeekdays(book, sheet) {
+  for (const [row, { cells }] of sheet.rows)
+    for (const [column, cell] of cells) {
+      if (typeof cell.value !== 'number' || !book.styles.isDate(cell.style)) continue
+      const given = /^[(（]?([日月火水木金土])(?:曜日?)?[)）]?$/.exec(
+        cells.get(column + 1)?.value,
+      )?.[1]
+      const right = WEEKDAYS[Math.floor(cell.value) % 7]
+      if (given && given !== right)
+        throw new Error(
+          `${dateText(cell.value)} in row ${row} is ${right}, not ${given}. Read the weekday from new Date(date + 'T00:00:00Z').getUTCDay(), and correct everything that follows from it, such as days off`,
+        )
+    }
+}
+
+/** Tells the gaps of a table with a row per date, which are easy to miss in the program. */
+function tellMissingDates(book, sheet) {
+  const cells = [...sheet.rows.values()].map((row) => row.cells.get(1))
+  const dates = new Set(
+    cells.flatMap((cell) =>
+      typeof cell?.value === 'number' && book.styles.isDate(cell.style) ? [cell.value] : [],
+    ),
+  )
+  const [first, last] = [Math.min(...dates), Math.max(...dates)]
+  const span = last - first + 1
+  if (dates.size < FEWEST_DATES || dates.size === span || dates.size < span / 2) return
+  const missing = {}
+  for (let date = first; date <= last; date++) {
+    if (dates.has(date)) continue
+    const day = WEEKDAYS[date % 7]
+    ;(missing[day] ??= []).push(dateText(date))
+  }
+  notes.push({ rowsFrom: dateText(first), to: dateText(last), datesWithoutRow: missing })
+}
+
 function sortRows(book, sheet, given) {
   calculate(book)
   const move = sortMove(sheet, given)
@@ -946,6 +1048,7 @@ const STRUCTURE = [
   'deleteSheet',
 ]
 const OPTIONS = [
+  'repeats',
   'sheet',
   'headerRow',
   'after',
@@ -1002,8 +1105,10 @@ function apply(book, change) {
   if (change.addRows) addRows(book, sheet, list('addRows'), added)
   if (change.addColumns) addColumns(book, sheet, list('addColumns'), change.afterColumn)
   if (change.sort) sortRows(book, sheet, change.sort)
+  const before = new Map()
   for (const [name, value] of Object.entries(change.set ?? {})) {
     const at = cellAt(name)
+    before.set(name, shownValue(book, sheet.rows.get(at.row)?.cells.get(at.column)))
     const given = added && change.addRows[at.row - added - 1]?.[at.column - 1]
     if (given !== undefined && given !== null && given !== '')
       throw new Error(
@@ -1011,6 +1116,7 @@ function apply(book, change) {
       )
     setCell(book, sheet, at, value)
   }
+  tellReplaced(book, sheet, before, change.repeats)
   const styled = (range, style) => {
     for (const at of cellsIn(range, Math.max(1, ...sheet.rows.keys()))) {
       if (!sheet.rows.get(at.row)?.cells.has(at.column)) setCell(book, sheet, at, null)
@@ -1065,7 +1171,11 @@ function apply(book, change) {
   if (change.comments) addComments(book.office, sheet, change.comments)
   if (change.widths) setWidths(sheet, change.widths)
   if (change.freezeRows !== undefined) freezeRows(sheet, change.freezeRows)
-  if (change.rows) fitPrint(sheet)
+  if (change.rows || change.addRows) refuseWrongWeekdays(book, sheet)
+  if (change.rows) {
+    fitPrint(sheet)
+    tellMissingDates(book, sheet)
+  }
   if (change.renameTo) renameSheet(book, sheet, change.renameTo)
 }
 

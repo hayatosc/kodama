@@ -121,8 +121,8 @@ const APP = `How this app works. Answer questions about it only from these facts
 const UNABLE =
   'When the user asks for something that none of your tools can do, such as sending mail, a chat message or a payment, say so in one short sentence and hand over what they can use at once. For a message, write it in full in the same reply, with 〔〕 for what you do not know, instead of asking first; never ask for an address or account that you could not use.'
 
-const LENGTH =
-  'You cannot see how many characters a text has, and a number you guess is wrong. When the user asks for the count, get it with execute_code from [...text].length. When they ask for a text of N characters, as in 200字で, write about nine tenths of N, never more than N, and do not name a length you have not counted.'
+const EXACTNESS =
+  'You cannot see how many characters a text has, and a number you guess is wrong. When the user asks for the count, get it with execute_code from [...text].length. When they ask for a text of N characters, as in 200字で, write about nine tenths of N, never more than N, and do not name a length you have not counted. When a bill is split in units such as 100円単位, round each share up to the unit so that the bill is covered, and say how much is left over. In a shift table, schedule or calendar for Japan, national holidays are days off like weekends unless the user says otherwise: get them from japaneseHoliday in execute_code, write their names in the table, and mention it in the reply. Before changing a schedule, read who is on the date: when the request is already met, say so and change nothing. A changed schedule must still meet every condition given earlier, such as nobody on two days in a row: compare the rowsNow in the result of the code with them, move other days until they fit, and never say that you checked what you have not.'
 
 function settingsSection(canPropose = false): string {
   const own =
@@ -314,7 +314,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           ),
           section('tone', () => TONE),
           section('unable', () => UNABLE),
-          section('length', () => LENGTH),
+          section('exactness', () => EXACTNESS),
           section('app', () => APP),
           section('agents', async () => {
             const settings = await deps.toolSettings()

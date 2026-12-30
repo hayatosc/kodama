@@ -967,6 +967,35 @@ describe('results of runs with files', () => {
   })
 })
 
+it('refuses a text file with a weekday that is not that of the date', async () => {
+  const run = async (content: string) =>
+    collectingExecutor(
+      env.CODE_LOADER,
+      crypto.randomUUID(),
+      fileStore(),
+    )(
+      {
+        code: `export default (content) => ({ files: [{ filename: 'a.txt', mediaType: 'text/plain', bytes: new TextEncoder().encode(content) }] })`,
+        input: content,
+        files: [],
+      },
+      allow,
+    )
+  await expect(run('2027年1月18日（日）休み')).rejects.toThrow('2027-01-18 is 月, not 日')
+  await expect(run('2027/1/18,"日曜"\r\n')).rejects.toThrow('wrong_weekday')
+  expect(await run('2027年1月18日（月）、2027-01-19,火\n2027-01-20（日本）')).toContain('a.txt')
+})
+
+it('names the national holidays of Japan', async () => {
+  const code = `export default () => ['2027-01-11', '2027-01-12'].map((date) => japaneseHoliday(date) ?? null)`
+  for (const line of [
+    '',
+    `import { japaneseHoliday } from 'japanese-holidays'\n`,
+    `const { japaneseHoliday } = await import("japanese-holidays")\n`,
+  ])
+    expect(JSON.parse(await executeCode({ code: line + code }, allow))).toEqual(['成人の日', null])
+})
+
 it('shows the start of the text files made by code, and refuses digits that Excel shortens', async () => {
   const run = async (filename: string, mediaType: string, content: string) =>
     JSON.parse(

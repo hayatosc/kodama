@@ -275,8 +275,8 @@ it('adds dropdowns and rules that follow the values', async () => {
   expect(partOf(file, 'xl/styles.xml')).toContain('<dxfs count="1"><dxf><fill>')
 })
 
-it('tells the totals it calculated, also for a file made without input', async () => {
-  const execute = createCodeExecutor(env.CODE_LOADER, 'excel-totals', {
+const receiptOf = async (changes: unknown[]) => {
+  const execute = createCodeExecutor(env.CODE_LOADER, 'excel-receipts', {
     read: async () => Promise.reject(new Error('none')),
     text: async () => undefined,
     check: async () => undefined,
@@ -293,14 +293,83 @@ it('tells the totals it calculated, also for a file made without input', async (
   const receipt = await execute(
     {
       code: `import { writeExcel } from 'excel'
-        export default async () => ({ files: [{ filename: 'a.xlsx', mediaType: 'application/octet-stream',
-          bytes: await writeExcel(null, [{ sheet: '店', rows: [['品', '額'], ['茶', 10800], ['器', 117600], ['小計', '=SUM(B2:B3)']] }]) }] })`,
+        export default async (changes) => ({ files: [{ filename: 'a.xlsx', mediaType: 'application/octet-stream',
+          bytes: await writeExcel(null, changes) }] })`,
+      input: changes,
     },
     async () => undefined,
     undefined,
     () => undefined,
   )
-  expect(receipt?.text).toContain('{"total":"店 row 4","cells":{"A":"小計","B":128400}}')
+  return receipt?.text
+}
+
+it('tells the totals it calculated, also for a file made without input', async () => {
+  const rows = [
+    ['品', '額'],
+    ['茶', 10800],
+    ['器', 117600],
+    ['小計', '=SUM(B2:B3)'],
+  ]
+  expect(await receiptOf([{ sheet: '店', rows }])).toContain(
+    '{"total":"店 row 4","cells":{"A":"小計","B":128400}}',
+  )
+})
+
+it('tells what a change replaced, between the rows around it', async () => {
+  const rows = [
+    ['日付', '勤務者'],
+    ['2027-01-26', '佐藤'],
+    ['2027-01-27', '田中'],
+    ['2027-01-28', '鈴木'],
+  ]
+  const text = await receiptOf([
+    { sheet: '勤務', rows },
+    { sheet: '勤務', set: { B3: '佐藤', B4: '鈴木', C2: '有休' } },
+  ])
+  expect(text).toContain(
+    '{"replaced":{"B3":"田中"},"rowsNow":{"2":["2027-01-26","佐藤","有休"],"3":["2027-01-27","佐藤"],"4":["2027-01-28","鈴木"]}}',
+  )
+})
+
+it('refuses a change that breaks a rota in which nobody works two days in a row', async () => {
+  const people = ['佐藤', '田中', '鈴木']
+  const rows = Array.from({ length: 12 }, (_, i) => [`${i + 1}日`, people[i % 3]])
+  const after = (set: object, options?: object) =>
+    receiptOf([
+      { sheet: '勤務', rows },
+      { sheet: '勤務', set, ...options },
+    ])
+  await expect(after({ B5: '佐藤' })).rejects.toThrow('佐藤 is now in both B4 and B5')
+  expect(await after({ B5: '佐藤', B4: '田中' })).toContain('"replaced"')
+  expect(await after({ B5: '佐藤' }, { repeats: true })).toContain('"replaced"')
+})
+
+it('refuses a weekday that is not that of the date beside it', async () => {
+  const table = (weekday: string) => [
+    {
+      sheet: '勤務',
+      rows: [
+        ['日付', '曜日'],
+        ['2027-01-18', weekday],
+      ],
+    },
+  ]
+  await expect(receiptOf(table('日'))).rejects.toThrow('2027-01-18 in row 2 is 月, not 日')
+  expect(await receiptOf(table('月曜日'))).toContain('a.xlsx')
+  expect(await receiptOf(table('日勤'))).toContain('a.xlsx')
+})
+
+it('tells the dates that a table with a row per date leaves out', async () => {
+  const days = Array.from({ length: 14 }, (_, i) => `2027-01-${String(i + 4).padStart(2, '0')}`)
+  const table = (dates: string[]) => [
+    { sheet: '勤務', rows: [['日付'], ...dates.map((date) => [date])] },
+  ]
+  const without = days.filter((date) => !['2027-01-08', '2027-01-09', '2027-01-15'].includes(date))
+  expect(await receiptOf(table(without))).toContain(
+    '"datesWithoutRow":{"金":["2027-01-08","2027-01-15"],"土":["2027-01-09"]}',
+  )
+  expect(await receiptOf(table(days))).not.toContain('datesWithoutRow')
 })
 
 it('names functions newer than the format as Excel stores them', async () => {
