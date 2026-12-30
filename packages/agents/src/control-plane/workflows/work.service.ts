@@ -30,6 +30,7 @@ function sameWorkPayload(
   input: WorkStartRequest,
   sourceContent: string,
   memberGeneration: number,
+  inputIds: readonly string[],
 ): boolean {
   if (record === undefined) return false
   return (
@@ -43,7 +44,7 @@ function sameWorkPayload(
       JSON.stringify(
         input.allowedTools === undefined ? undefined : [...new Set(input.allowedTools)].sort(),
       ) &&
-    JSON.stringify(record.inputIds) === JSON.stringify(input.inputIds ?? [])
+    JSON.stringify([...new Set(record.inputIds)]) === JSON.stringify(inputIds)
   )
 }
 
@@ -99,7 +100,7 @@ export async function startWork(
     throw new TypeError('work_generation_changed')
   }
   const recover = (record: WorkRecord) => {
-    if (!sameWorkPayload(record, input, source.message.content, memberGeneration)) {
+    if (!sameWorkPayload(record, input, source.message.content, memberGeneration, inputIds)) {
       throw new Error('work_conflict')
     }
     if (record.status === 'failed') return record
@@ -140,7 +141,7 @@ export async function startWork(
     sourceContent: source.message.content,
     workspaceRevision: source.revision,
     memberGeneration,
-    inputIds: input.inputIds ?? [],
+    inputIds,
     ...(allowedTools === undefined ? {} : { allowedTools }),
     status: 'queued',
     revision: 1,
