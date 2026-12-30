@@ -10,8 +10,8 @@ import {
   emptyLive,
   failed,
   lookOf,
+  transcriptView,
   type AgentLive,
-  type TurnItem,
 } from './transcript.js'
 import type { AgentPose, RunState } from '#entities/agent/index.js'
 import type { QueuedMessage } from '#features/compose-message/index.js'
@@ -33,7 +33,8 @@ function targetOf(args: unknown): string | undefined {
   return typeof args.target === 'string' ? args.target : undefined
 }
 
-function lastReply(items: readonly TurnItem[]): string | undefined {
+function lastReply(live: AgentLive): string | undefined {
+  const { items } = transcriptView(live)
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index]
     if (item?.kind === 'assistant') return preview(item.text)
@@ -181,7 +182,7 @@ export function createLiveWorkspace(
           (target) => recipient(target)?.displayName,
           (name) => formatToolActivity(name, mcpTools?.()),
         ) ??
-        lastReply(live.items) ??
+        lastReply(live) ??
         row.latest,
       latestAt: at === undefined ? row.latestAt : new Date(at).toISOString(),
     }

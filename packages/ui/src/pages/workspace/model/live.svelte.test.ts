@@ -56,6 +56,25 @@ describe('createLiveWorkspace', () => {
     live.dispose()
   })
 
+  test('a row shows the report of a run that ended without further words', () => {
+    const live = createLiveWorkspace(() => agents)
+    live.dispatch(
+      ids.kodama,
+      event.snapshot([
+        assistantEntry(1, [block.toolCall('call', 'send_outbox', { summary: '水を飲む時間です' })]),
+        toolResultEntry(
+          2,
+          'call',
+          'send_outbox',
+          JSON.stringify({ seq: 1, deliveryState: 'dispatched' }),
+        ),
+        assistantEntry(3, [block.text('')]),
+      ]),
+    )
+    expect(live.agents[0]?.latest).toBe('水を飲む時間です')
+    live.dispose()
+  })
+
   test('an event leaves the rows of the other agents as they were', () => {
     const live = createLiveWorkspace(() => agents)
     live.dispatch(ids.kodama, event.snapshot([assistantEntry(1, [block.text('終わりました')])]))

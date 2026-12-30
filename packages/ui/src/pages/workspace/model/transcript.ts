@@ -274,7 +274,9 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
           return [{ kind: 'thinking', key: blockKey, text: block['thinking'] }]
         }
         if (block['type'] === 'text' && typeof block['text'] === 'string') {
-          return [{ kind: 'assistant', key: blockKey, text: block['text'] }]
+          return block['text'].trim()
+            ? [{ kind: 'assistant', key: blockKey, text: block['text'] }]
+            : []
         }
         if (
           block['type'] === 'toolCall' &&
