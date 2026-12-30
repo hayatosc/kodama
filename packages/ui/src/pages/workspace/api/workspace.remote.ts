@@ -65,6 +65,8 @@ export const unreadCounts = query(async () => {
   return { unread, waiting }
 })
 
+export const waitingWorkspaces = query(() => attempt(() => service().waitingWorkspaces()))
+
 export const missingSeedProviders = query(async () => {
   const rpc = service()
   const [needed, registered, models] = await Promise.all([

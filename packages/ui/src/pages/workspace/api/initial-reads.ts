@@ -16,6 +16,7 @@ import {
   missingSeedProviders,
   openingTranscript,
   unreadCounts,
+  waitingWorkspaces,
   workspace,
 } from './workspace.remote.js'
 import type { RemoteQuery } from '$app/server'
@@ -36,6 +37,7 @@ export type InitialReads = AgentReads & {
   agentId?: string | undefined
   registry?: Streamed<Value<typeof workspace>>
   unread?: Streamed<Value<typeof unreadCounts>>
+  waitingRooms?: Streamed<Value<typeof waitingWorkspaces>>
   catalog?: Streamed<Value<typeof catalog>>
   missingProviders?: Streamed<Value<typeof missingSeedProviders>>
   reports?: Streamed<Value<typeof memoryReports>>
@@ -102,12 +104,14 @@ export async function readInitial(routeAgentId: string | undefined): Promise<Ini
   const [
     [registry, transcript, approvals, missingProviders, reports],
     unread,
+    waitingRooms,
     tools,
     details,
     operations,
   ] = await Promise.all([
     content,
     read(unreadCounts(), content),
+    read(waitingWorkspaces(), content),
     read(catalog(), content),
     readOpened(agentDetails, content),
     readOpened(agentOperations, content),
@@ -117,6 +121,7 @@ export async function readInitial(routeAgentId: string | undefined): Promise<Ini
       routeAgentId ?? (registry && 'value' in registry ? mainAgentIn(registry.value) : undefined),
     registry,
     unread,
+    waitingRooms,
     catalog: tools,
     details,
     approvals,
@@ -155,6 +160,7 @@ export function createWorkspaceReads(initial: InitialReads) {
     },
     registry: createStreamedQuery(workspace, initial.registry),
     unread: createStreamedQuery(unreadCounts, initial.unread),
+    waitingRooms: createStreamedQuery(waitingWorkspaces, initial.waitingRooms),
     catalog: createStreamedQuery(catalog, initial.catalog),
     missingProviders: createStreamedQuery(missingSeedProviders, initial.missingProviders),
     reports: createStreamedQuery(memoryReports, initial.reports),

@@ -82,7 +82,7 @@ describe('formatUnread', () => {
 })
 
 describe('sortWorkspaces', () => {
-  test('puts pinned workspaces first, then working and recent ones', () => {
+  test('puts pinned workspaces first, then waiting, working and recent ones', () => {
     const workspace = (workspaceId: string, extra: Record<string, unknown>) => ({
       workspaceId,
       name: workspaceId,
@@ -97,8 +97,15 @@ describe('sortWorkspaces', () => {
       workspace('old', { updatedAt: ago(600) }),
       workspace('working', { working: true, updatedAt: ago(300) }),
       workspace('pinned', { pinned: true, updatedAt: ago(9000) }),
+      workspace('waiting', { awaitingReply: true, updatedAt: ago(9000) }),
       workspace('recent', { updatedAt: ago(5) }),
     ])
-    expect(sorted.map((item) => item.name)).toEqual(['pinned', 'working', 'recent', 'old'])
+    expect(sorted.map((item) => item.name)).toEqual([
+      'pinned',
+      'waiting',
+      'working',
+      'recent',
+      'old',
+    ])
   })
 })

@@ -1478,12 +1478,15 @@ test.describe.serial('Workspace acceptance', () => {
       document.documentElement.dataset.theme = theme
     }, theme)
     await expect(page.getByText(/確認: 確認の依頼/)).toHaveCount(0)
+    const row = page.locator(`[data-workspace-id="${workspaceId}"]`)
+    await expect(row).toContainText('確認待ち')
     const pending = page.getByRole('button', { name: /確認待ちの作業 .*件を見る/ })
     if (await pending.isVisible()) await pending.click()
     await expect(page.getByRole('button', { name: '回答する' })).toBeInViewport()
     await page.screenshot({ path: shot('work-question-desktop.png') })
     await phone.getByRole('checkbox').first().check()
     await phone.getByRole('button', { name: '回答する' }).click()
+    await expect(row).not.toContainText('確認待ち', { timeout: 60_000 })
     await expect(
       page
         .getByRole('heading', { name: '検索精度に絞る方針を確認する', level: 2 })

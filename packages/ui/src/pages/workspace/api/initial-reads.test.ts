@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/tes
 const remote = vi.hoisted(() => ({
   workspace: vi.fn(),
   unreadCounts: vi.fn(),
+  waitingWorkspaces: vi.fn(),
   catalog: vi.fn(),
   agentDetails: vi.fn(),
   agentApprovals: vi.fn(),
@@ -41,6 +42,7 @@ beforeEach(() => {
   remote.workspace.mockImplementation(() => later({ agents: [MAIN, MEMORY] }, 100))
   for (const read of [
     remote.unreadCounts,
+    remote.waitingWorkspaces,
     remote.catalog,
     remote.agentDetails,
     remote.agentOperations,
@@ -86,6 +88,7 @@ describe('readInitial', () => {
 
   test.each([
     ['unread', remote.unreadCounts],
+    ['waitingRooms', remote.waitingWorkspaces],
     ['catalog', remote.catalog],
     ['details', remote.agentDetails],
     ['operations', remote.agentOperations],

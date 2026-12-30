@@ -56,7 +56,7 @@
   } from '../api/workspace.remote.js'
   import { workActivity } from '../model/activity.js'
   import { resolveAgentRoute } from '../model/agent-route.js'
-  import { createNewsWatch, createRoomWatch } from '../model/away-news.js'
+  import { createAdditionWatch, createNewsWatch, createRoomWatch } from '../model/away-news.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
   import {
     isSavable,
@@ -158,6 +158,7 @@
 
   function refreshRegistry(): Promise<void> {
     void unreadReads.refresh()
+    void blockedReads.refresh()
     return registryReads.refresh()
   }
 
@@ -207,7 +208,9 @@
   const liveWorkspaces = $derived(
     mergeWorkspaceLists(registry.current?.workspaces ?? [], workspaceOverrides, memberProfiles),
   )
-  const waitingRooms = $derived(waitingWorkspacesFromSummaries(liveWorkspaces))
+  const blockedReads = createQueryRefresh<void>(() => reads.waitingRooms)
+  const blockedRooms = $derived(reads.waitingRooms.current ?? [])
+  const waitingRooms = $derived(waitingWorkspacesFromSummaries(liveWorkspaces, blockedRooms))
 
   function upsertWorkspace(summary: WorkspaceSummary): void {
     workspaceOverrides = upsertWorkspaceOverride(
@@ -225,6 +228,7 @@
       status: workspace.status,
       unread: workspace.unreadCount,
       working: workspace.working,
+      awaitingReply: blockedRooms.includes(workspace.workspaceId),
       updatedAt: new Date(workspace.updatedAt).toISOString(),
       members: workspace.members,
       pinned: pinnedWorkspaces[workspace.workspaceId] === true,
@@ -435,17 +439,19 @@
     () => (known ? liveWorkspaces : undefined),
     (rooms) => rooms && watchRooms(rooms),
   )
-  let waitingBefore: readonly string[] | undefined
-  watch(
-    () => unread.current?.waiting,
-    (waiting) => {
-      if (!waiting) return
-      for (const agentId of waiting)
-        if (waitingBefore && !waitingBefore.includes(agentId))
-          notifyAway(agentId, '確認を待っています', 'waiting')
-      waitingBefore = waiting
-    },
+  const WAITING_WORDS = '確認を待っています'
+  const watchWaiting = createAdditionWatch((agentId) =>
+    notifyAway(agentId, WAITING_WORDS, 'waiting'),
   )
+  watch(() => unread.current?.waiting, watchWaiting)
+  const watchBlocked = createAdditionWatch((workspaceId) => {
+    const name = liveWorkspaces.find((room) => room.workspaceId === workspaceId)?.name
+    if (name)
+      deviceNotices.show(name, WAITING_WORDS, `${workspaceId} waiting`, () =>
+        chooseWorkspace(workspaceId),
+      )
+  })
+  watch(() => reads.waitingRooms.current, watchBlocked)
 
   async function allowNotices(): Promise<void> {
     if ((await deviceNotices.ask()) === 'granted')
@@ -490,6 +496,7 @@
           )
           return
         }
+        if (event.type === 'work') void blockedReads.refresh()
         if (event.type === 'summary') {
           upsertWorkspace(event.workspace)
           room.applyEvent(event)
@@ -981,7 +988,7 @@
   }
 
   const attentionCount = $derived(
-    rows.filter((row) => row.awaitingReply || (row.unread ?? 0) > 0).length,
+    rows.filter((row) => row.awaitingReply || (row.unread ?? 0) > 0).length + blockedRooms.length,
   )
   const title = $derived(
     [
@@ -1391,7 +1398,7 @@
   >
     {#if currentAgentId}
       {#if currentAgentId === mainAgentId}
-        <WaitingRooms rooms={waitingRooms} onselect={chooseWorkspace} />
+        <WaitingRooms rooms={waitingRooms} blocked={blockedRooms} onselect={chooseWorkspace} />
       {/if}
       {#snippet handoffs(requestId: string)}
         {const items = $derived(handoffGroups.get(requestId))}

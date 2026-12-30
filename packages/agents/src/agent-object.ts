@@ -743,4 +743,10 @@ export class AgentObject extends DurableObject<AgentEnv> {
   ): ReturnType<WorkspaceDirectoryObject['publishWorkspaceSummary']> {
     return this.#requireDirectory().publishWorkspaceSummary(...args)
   }
+
+  publishWorkspaceWork(
+    ...args: Parameters<WorkspaceDirectoryObject['publishWorkspaceWork']>
+  ): ReturnType<WorkspaceDirectoryObject['publishWorkspaceWork']> {
+    return this.#requireDirectory().publishWorkspaceWork(...args)
+  }
 }

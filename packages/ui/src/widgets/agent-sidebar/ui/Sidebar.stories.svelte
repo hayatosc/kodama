@@ -40,6 +40,7 @@
       working: false,
       updatedAt: new Date().toISOString(),
       pinned: false,
+      awaitingReply: true,
       members: [
         {
           agentId: 'a1',

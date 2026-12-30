@@ -83,9 +83,11 @@ export function mergeWorkspaceLists(
 
 export function waitingWorkspacesFromSummaries(
   summaries: readonly WorkspaceSummary[],
+  blocked: readonly string[] = [],
 ): WorkspaceSummary[] {
   return summaries.filter(
     (workspace) =>
-      workspace.status === 'active' && (workspace.working || workspace.unreadCount > 0),
+      workspace.status === 'active' &&
+      (workspace.working || workspace.unreadCount > 0 || blocked.includes(workspace.workspaceId)),
   )
 }

@@ -41,7 +41,7 @@ import {
   findWorkspaceById,
   projectWorkspaceDirectory,
 } from '../../control-plane/workspace.repository.ts'
-import { listWorkLinksByWorkspace } from '../../control-plane/work.repository.ts'
+import { isWaiting, listWorkLinksByWorkspace } from '../../control-plane/work.repository.ts'
 import { admitAgent } from '../../control-plane/registry.service.ts'
 import {
   currentSettingsByAgentIds,
@@ -2524,7 +2524,19 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
     if (state === undefined || link.workspaceId !== state.workspaceId) {
       throw new Error('workspace_work_link_mismatch')
     }
+    const before = listWorkspaceWorkLinks(db, state.workspaceId).find(
+      (item) => item.workId === link.workId,
+    )
     if (!upsertWorkspaceWorkLink(db, link)) return
+    if (isWaiting(link.status) !== (before !== undefined && isWaiting(before.status)))
+      this.ctx.waitUntil(
+        this.env.AGENTS.getByName(WORKSPACE_DIRECTORY_OBJECT_NAME).publishWorkspaceWork({
+          type: 'work',
+          workspaceId: link.workspaceId,
+          workId: link.workId,
+          revision: link.revision,
+        }),
+      )
     const next = workspaceState(db)
     if (
       next === undefined ||

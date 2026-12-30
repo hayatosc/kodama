@@ -167,6 +167,7 @@ import * as flows from './control-plane/workflows/agents.service.ts'
 import * as presetFlows from './control-plane/workflows/presets.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
 import { seed, seedProviders } from './control-plane/workflows/seed.service.ts'
+import { listWaitingWorkWorkspaces } from './control-plane/work.repository.ts'
 import * as workspaceFlows from './control-plane/workflows/workspaces.service.ts'
 import {
   discoverWorkspaces,
@@ -650,6 +651,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async deleteAgent(agentId: string): Promise<AgentSummary> {
     return lifecycle.deleteAgent(this.#call(), parseAgentId(agentId))
+  }
+
+  async waitingWorkspaces(): Promise<string[]> {
+    return listWaitingWorkWorkspaces(managementDb(this.env.MANAGEMENT_DB))
   }
 
   async listWorkspaces(filter: WorkspaceListFilter = {}): Promise<WorkspaceSummary[]> {

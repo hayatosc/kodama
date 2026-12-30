@@ -187,6 +187,7 @@ export interface AgentServiceRpc {
   cancel(agentId: string): Promise<void>
   history(agentId: string, query: HistoryQuery): Promise<HistoryPage>
   notifications(agentId: string, query?: NotificationQuery): Promise<NotificationPage>
+  waitingWorkspaces(): Promise<string[]>
   notificationSummary(agentId: string): Promise<{ unread: number; awaitingReply: boolean }>
   markAllNotificationsRead(agentId: string): Promise<void>
   scheduledTasks(agentId: string, query?: ScheduledTaskQuery): Promise<ScheduledTaskPage>

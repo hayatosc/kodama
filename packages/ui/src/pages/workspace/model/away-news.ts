@@ -52,3 +52,13 @@ export function createRoomWatch<Room extends RoomState>(settled: (room: Room) =>
     }
   }
 }
+
+/** Passes on each id that joins a list after the list was first seen. */
+export function createAdditionWatch(tell: (id: string) => void) {
+  let before: readonly string[] | undefined
+  return (ids: readonly string[] | undefined): void => {
+    if (!ids) return
+    for (const id of ids) if (before && !before.includes(id)) tell(id)
+    before = ids
+  }
+}

@@ -84,6 +84,7 @@ export type SidebarWorkspace = {
   status: 'active' | 'archived'
   unread: number
   working: boolean
+  awaitingReply?: boolean
   updatedAt: string
   members: readonly WorkspaceMemberView[]
   pinned?: boolean
@@ -93,6 +94,7 @@ export function sortWorkspaces(workspaces: readonly SidebarWorkspace[]): Sidebar
   return workspaces.toSorted(
     (a, b) =>
       Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+      Number(Boolean(b.awaitingReply)) - Number(Boolean(a.awaitingReply)) ||
       Number(b.working) - Number(a.working) ||
       Number(b.status === 'active') - Number(a.status === 'active') ||
       Date.parse(b.updatedAt) - Date.parse(a.updatedAt),

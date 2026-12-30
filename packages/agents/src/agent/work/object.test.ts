@@ -1017,6 +1017,7 @@ describe('independent work runtime', () => {
       await expect
         .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
         .toBe('waiting_input')
+      expect(await exports.default.waitingWorkspaces()).toContain(workspace.workspaceId)
       const pending = await exports.default.workDeferredCalls(workspace.workspaceId, work.workId)
       expect(pending).toHaveLength(1)
       expect(pending[0]?.prompt?.kind).toBe('question')
@@ -1048,6 +1049,7 @@ describe('independent work runtime', () => {
       await expect
         .poll(async () => (await getWork(management, work.workId))?.status, { timeout: 20_000 })
         .toBe('completed')
+      expect(await exports.default.waitingWorkspaces()).not.toContain(workspace.workspaceId)
       expect(bodies.some((body) => body.includes('A案'))).toBe(true)
     } finally {
       if (original !== undefined) vi.mocked(fetch).mockImplementation(original)

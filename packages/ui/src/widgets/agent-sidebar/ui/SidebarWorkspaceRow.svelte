@@ -51,7 +51,13 @@
       </span>
       <SidebarRowMeta unread={workspace.unread} at={workspace.updatedAt} {now} />
     </span>
-    <span class="block truncate text-sm text-muted-foreground">{workspaceDetail(workspace)}</span>
+    <span class="block truncate text-sm text-muted-foreground">
+      {#if workspace.awaitingReply}
+        <span class="font-semibold text-live">確認待ち</span>
+        ·
+      {/if}
+      {workspaceDetail(workspace)}
+    </span>
   </span>
 {/snippet}
 

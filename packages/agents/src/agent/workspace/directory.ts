@@ -67,6 +67,10 @@ export class WorkspaceDirectoryObject extends DurableObject<AgentEnv> {
     }
   }
 
+  publishWorkspaceWork(event: WorkspaceStreamEvent & { type: 'work' }): void {
+    this.#publish(event)
+  }
+
   async publishWorkspaceSummary(summary: WorkspaceSummary): Promise<void> {
     const previous = this.#revisions.get(summary.workspaceId)
     if (previous !== undefined && summary.revision <= previous) return

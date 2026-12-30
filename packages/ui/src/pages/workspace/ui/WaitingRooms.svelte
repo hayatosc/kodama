@@ -8,21 +8,26 @@
 
   let {
     rooms,
+    blocked = [],
     onselect,
   }: {
     rooms: readonly WorkspaceSummary[]
+    blocked?: readonly string[]
     onselect: (workspaceId: string) => void
   } = $props()
 
   let open = $state(false)
 
-  const stateWords = (working: number | boolean, unread: number) =>
-    [working && (working === true ? '返信中' : `返信中 ${working}`), unread > 0 && `未読 ${unread}`]
+  const counted = (word: string, count: number | boolean) =>
+    count && (count === true ? word : `${word} ${count}`)
+  const stateWords = (waiting: number | boolean, working: number | boolean, unread: number) =>
+    [counted('確認待ち', waiting), counted('返信中', working), counted('未読', unread)]
       .filter(Boolean)
       .join('・')
 
   const total = $derived(
     stateWords(
+      rooms.filter((room) => blocked.includes(room.workspaceId)).length,
       rooms.filter((room) => room.working).length,
       rooms.reduce((sum, room) => sum + room.unreadCount, 0),
     ),
@@ -51,12 +56,14 @@
               >
                 <span class="line-clamp-2 min-w-0 text-start wrap-anywhere">{room.name}</span>
                 <span class="shrink-0 text-xs text-muted-foreground">
-                  {stateWords(room.working, room.unreadCount)}
+                  {stateWords(blocked.includes(room.workspaceId), room.working, room.unreadCount)}
                 </span>
               </a>
             </li>
           {:else}
-            <li class="p-2 text-sm text-muted-foreground">返信中や未読の部屋はなくなりました。</li>
+            <li class="p-2 text-sm text-muted-foreground">
+              確認待ちや未読の部屋はなくなりました。
+            </li>
           {/each}
         </ul>
       </Popover.Content>
