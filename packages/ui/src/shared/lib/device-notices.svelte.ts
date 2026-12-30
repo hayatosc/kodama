@@ -14,12 +14,15 @@ export function createDeviceNotices() {
     get askable(): boolean {
       return permission === 'default'
     },
+    get wanted(): boolean {
+      return permission === 'granted' && !document.hasFocus()
+    },
     async ask(): Promise<NotificationPermission> {
       permission = await Notification.requestPermission()
       return permission
     },
     show(title: string, body: string, tag: string, onopen: () => void): void {
-      if (permission !== 'granted' || document.hasFocus()) return
+      if (!this.wanted) return
       const notice = new Notification(title, { body, tag })
       on(notice, 'click', () => {
         window.focus()

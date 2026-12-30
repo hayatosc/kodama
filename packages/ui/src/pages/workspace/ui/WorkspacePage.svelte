@@ -22,6 +22,7 @@
   import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
   import { held } from '#shared/lib/held.svelte.js'
   import { createMinuteClock } from '#shared/lib/minute-clock.svelte.js'
+  import { preview } from '#shared/lib/preview.js'
   import { taskLabel } from '#shared/lib/schedule.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -51,10 +52,11 @@
     reviseMemory,
     resolveApproval,
     saveSettings,
+    workspaceHistory,
   } from '../api/workspace.remote.js'
   import { workActivity } from '../model/activity.js'
   import { resolveAgentRoute } from '../model/agent-route.js'
-  import { createNewsWatch } from '../model/away-news.js'
+  import { createNewsWatch, createRoomWatch } from '../model/away-news.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
   import {
     isSavable,
@@ -410,6 +412,29 @@
       deviceNotices.show(agent.displayName, text, `${agentId} ${tag}`, () => choose(agentId))
   }
   const watchNews = createNewsWatch((agentId, news) => notifyAway(agentId, news.text, news.key))
+  const watchRooms = createRoomWatch((settled: WorkspaceSummary) => {
+    if (deviceNotices.wanted) void notifyRoom(settled)
+  })
+  async function notifyRoom(settled: WorkspaceSummary): Promise<void> {
+    const { workspaceId, name, lastMessageSeq } = settled
+    let text = '返信が届きました'
+    try {
+      const newest = workspaceHistory({ workspaceId, limit: 1 })
+      await newest.refresh()
+      const message = newest.current?.messages.at(-1)
+      if (message?.actor.kind !== 'agent') return
+      text = `${message.actor.displayName}: ${preview(message.content)}`
+    } catch (failure) {
+      console.error('Could not read the reply for a notification', failure)
+    }
+    deviceNotices.show(name, text, `${workspaceId} ${lastMessageSeq}`, () =>
+      chooseWorkspace(workspaceId),
+    )
+  }
+  watch(
+    () => (known ? liveWorkspaces : undefined),
+    (rooms) => rooms && watchRooms(rooms),
+  )
   let waitingBefore: readonly string[] | undefined
   watch(
     () => unread.current?.waiting,

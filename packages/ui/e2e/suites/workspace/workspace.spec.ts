@@ -1045,6 +1045,17 @@ test.describe.serial('Workspace acceptance', () => {
     })
     await ask('離れている間の質問')
     await expect.poll(shown).toEqual([expect.stringMatching(/^Kodama: .*離れている間の質問/)])
+    await desk
+      .getByRole('link', { name: new RegExp(workspaceName) })
+      .first()
+      .click()
+    await expect(desk.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+      timeout: 60_000,
+    })
+    await sendMessage(desk, '離れている間の確認です。')
+    await expect
+      .poll(async () => (await shown())[1], { timeout: 60_000 })
+      .toMatch(new RegExp(`^${workspaceName}: .+: .+`))
     await context.close()
   })
 

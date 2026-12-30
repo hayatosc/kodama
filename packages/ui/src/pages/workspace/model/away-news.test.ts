@@ -9,7 +9,7 @@ import {
   userEntry,
 } from '#testing/events.js'
 import { ids } from '#testing/workspace.js'
-import { createNewsWatch } from './away-news.js'
+import { createNewsWatch, createRoomWatch } from './away-news.js'
 import { applyEvent, emptyLive } from './transcript.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
 
@@ -79,4 +79,21 @@ describe('news for a user who looks elsewhere', () => {
     play(event.runEnd(1))
     expect(told()).toEqual([])
   })
+})
+
+test('a room is told once each time its members come to rest', () => {
+  const settled = vi.fn()
+  const observe = createRoomWatch(settled)
+  const room = (lastMessageSeq: number, working: boolean) => ({
+    workspaceId: 'room',
+    lastMessageSeq,
+    working,
+  })
+  observe([room(4, false)])
+  observe([room(5, true)])
+  observe([room(6, true)])
+  expect(settled).not.toHaveBeenCalled()
+  observe([room(7, false)])
+  observe([room(7, false)])
+  expect(settled.mock.calls).toEqual([[room(7, false)]])
 })
