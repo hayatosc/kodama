@@ -286,11 +286,6 @@ html {
     display: none;
   }
 
-  :where([interestfor]) {
-    interest-delay-start: 0.4s;
-    interest-delay-end: 0.2s;
-  }
-
   :where(.lucide) {
     inline-size: 1rem;
     block-size: 1rem;
