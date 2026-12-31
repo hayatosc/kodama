@@ -11,9 +11,8 @@
   }: CommandPrimitive.InputProps = $props()
 
   const wrapper = cn(
-    'sticky top-0 z-10 -mx-1 -mt-1 mb-1 flex h-10 shrink-0 items-center gap-2',
-    'rounded-t-xl border-b bg-popover px-3 text-muted-foreground',
-    'has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring',
+    'flex h-10 shrink-0 items-center gap-2 border-b px-3 text-muted-foreground',
+    'has-focus-visible:border-ring has-focus-visible:inset-shadow-[0_-1px] has-focus-visible:inset-shadow-ring',
   )
 
   const input = cn(
