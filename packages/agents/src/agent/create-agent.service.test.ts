@@ -170,8 +170,33 @@ describe('create_agent', () => {
     ).rejects.toThrow('schedule_empty')
   })
 
+  it.each([
+    { content: '献立を考えてくれるエージェントを作って', made: true },
+    { content: '献立の相談に乗ってほしい', made: false },
+    { content: 'example.com を読んで、合うエージェントを作って', made: false, reads: true },
+    { content: '献立のエージェントを作って', made: false, tools: ['create_agent'] },
+  ])('makes an agent at once only when asked for it: $content', async (request) => {
+    const id = await newAgentId()
+    if (request.tools) await updateSettings(id, { tools: request.tools })
+    const displayName = `direct-${id.slice(-12)}`
+    if (request.reads)
+      vi.mocked(fetch).mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'execute_code', arguments: { code: 'export default () => 1' } }),
+      )
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'create_agent', arguments: { displayName } }),
+      )
+      .mockImplementationOnce(async () => textResponse('Done.'))
+    await exports.default.sendMessage(id, { requestId: 'direct', content: request.content })
+    await waitForAnswer(id, 'direct')
+    const agents = await exports.default.listAgents()
+    expect(agents.some((agent) => agent.displayName === displayName)).toBe(request.made)
+    expect(await exports.default.deferredCalls(id)).toHaveLength(request.made ? 0 : 1)
+  })
+
   it('asks for approval unless the policy says otherwise', () => {
-    expect(defaultToolPolicy('create_agent')).toBe('ask')
+    expect(defaultToolPolicy('create_agent')).toBe('auto')
     expect(defaultToolPolicy('web_search')).toBe('allow')
     expect(classifyToolRisk('create_agent', {})).toBe('high')
   })
@@ -199,7 +224,7 @@ describe('create_agent', () => {
 
       await exports.default.sendMessage(id, {
         requestId: 'req-create-agent',
-        content: 'Make a research agent.',
+        content: 'I need help with research.',
       })
       await waitForAnswer(id, 'req-create-agent')
 
@@ -258,10 +283,10 @@ describe('create_agent', () => {
         expect(settings.tools).toEqual(creator.settings.tools)
         expect(settings.tools.filter((name) => name === 'current_time')).toHaveLength(1)
         const effective = (name: string) => settings.toolPolicy?.[name] ?? defaultToolPolicy(name)
-        expect(effective('create_agent')).toBe('ask')
         for (const name of ['execute_code', 'web_search', 'create_artifact', 'read_artifact'])
           expect(effective(name)).toBe(expected === 'ask' ? 'ask' : 'allow')
         for (const name of [
+          'create_agent',
           'contact_agent',
           'delete_artifact',
           'schedule_task',

@@ -12,7 +12,7 @@ const rows: AgentTool[] = [
     policy: 'auto',
     standardPolicy: 'auto',
   },
-  { name: 'create_agent', description: '', enabled: true, policy: 'ask', standardPolicy: 'ask' },
+  { name: 'create_agent', description: '', enabled: true, policy: 'auto', standardPolicy: 'auto' },
   { name: 'mcp_registration', description: '', enabled: false, policy: 'deny' },
   { name: 'mcp_external', description: '', enabled: true, policy: 'ask', external: true },
   { name: 'remember', description: '', enabled: false, policy: 'allow', locked: true },

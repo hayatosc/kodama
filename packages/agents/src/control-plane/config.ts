@@ -53,6 +53,7 @@ const DEFAULT_CAPABILITY_TOOLS = [
 ]
 
 const STANDARD_OVERRIDES: Record<string, 'auto'> = {
+  create_agent: 'auto',
   delete_artifact: 'auto',
   contact_agent: 'auto',
   schedule_task: 'auto',

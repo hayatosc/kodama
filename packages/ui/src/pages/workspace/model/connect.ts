@@ -242,6 +242,11 @@ export function sameEdit(a: SettingsEdit, b: SettingsEdit): boolean {
   return key(a) === key(b)
 }
 
+const FALLBACK_POLICIES: Record<string, 'ask' | 'auto'> = {
+  create_agent: 'auto',
+  delete_artifact: 'ask',
+}
+
 export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSettings {
   const external = new Set(settings.mcp?.map((selection) => selection.modelName))
   const editable = edit.tools.filter(
@@ -280,8 +285,7 @@ export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSet
   }
   const remember = editable.find((tool) => tool.name === 'remember')
   for (const tool of editable) {
-    const fallback =
-      tool.name === 'create_agent' || tool.name === 'delete_artifact' ? 'ask' : 'allow'
+    const fallback = FALLBACK_POLICIES[tool.name] ?? 'allow'
     if ((toolPolicy[tool.name] ?? fallback) !== tool.policy) toolPolicy[tool.name] = tool.policy
   }
   return {

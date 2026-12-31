@@ -4,10 +4,8 @@ import { FLEET_MUTATION_TOOL_NAMES, isFleetMutationTool } from '../../tools/flee
 export type ToolPermissions = Pick<AgentSettings, 'tools' | 'toolPolicy' | 'mcp' | 'memoryPolicy'>
 
 export function defaultToolPolicy(name: string): 'ask' | 'auto' | 'allow' {
-  if (name === 'read_agent_transcript') return 'auto'
-  return name === 'create_agent' || name === 'delete_artifact' || isFleetMutationTool(name)
-    ? 'ask'
-    : 'allow'
+  if (name === 'read_agent_transcript' || name === 'create_agent') return 'auto'
+  return name === 'delete_artifact' || isFleetMutationTool(name) ? 'ask' : 'allow'
 }
 
 export const workingExtensionTools = new Set([
@@ -41,6 +39,7 @@ const REQUESTABLE_TOOLS = new Set([
   'manage_agent_schedule',
   'read_agent_transcript',
   'delete_artifact',
+  'create_agent',
 ])
 
 function effectivePriority(settings: AgentSettings, name: string) {

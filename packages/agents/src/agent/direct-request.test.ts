@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { asksDirectly, asksToDiscard, readOutsideText } from './direct-request.ts'
+import { asksDirectly, asksForNewAgent, asksToDiscard, readOutsideText } from './direct-request.ts'
 import type { RequestedOperation } from './direct-request.ts'
 
 const names = ['企画', '新企画', '批評', '企画書係', 'probe']
@@ -64,4 +64,24 @@ it('knows which results may carry the words of others', () => {
   expect(readOutsideText(['discover_agents', 'inspect_agent'])).toBe(false)
   for (const tool of ['web_fetch', 'web_search', 'read_artifact', 'read_agent_transcript', 'mcp_x'])
     expect(readOutsideText(['inspect_agent', tool])).toBe(true)
+})
+
+it.each([
+  ['献立を考えてくれるエージェントを作って', false],
+  ['英語の先生のエージェントを作ってほしい', false],
+  ['ニュース担当を追加して。毎朝7時にまとめを送ってもらいたい', true],
+  ['Create an agent that proofreads my emails', false],
+])('takes a direct request for a new agent: %s', (message, reserves) => {
+  expect(asksForNewAgent(message, reserves)).toBe(true)
+})
+
+it.each([
+  ['エージェントの作り方を教えて', false],
+  ['エージェントはまだ作らないで', false],
+  ['エージェントを作っている会社を調べて', false],
+  ['このサイトを読んで要約して', false],
+  ['献立を考えてくれるエージェントを作って', true],
+  [`エージェントを作って${'。'.repeat(500)}`, false],
+])('does not take it as a request for a new agent: %s', (message, reserves) => {
+  expect(asksForNewAgent(message, reserves)).toBe(false)
 })

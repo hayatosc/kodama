@@ -53,7 +53,7 @@ const catalog: AgentCatalog = {
   tools: [
     { name: 'web_search', description: 'Search the web', policy: 'allow' },
     { name: 'web_fetch', description: 'Read a page', policy: 'allow' },
-    { name: 'create_agent', description: 'Create an agent', policy: 'ask' },
+    { name: 'create_agent', description: 'Create an agent', policy: 'auto' },
   ],
   models: [
     { provider: 'openai', modelId: 'gpt-6-luna', name: 'GPT-6 Luna' },
@@ -138,7 +138,7 @@ describe('settings', () => {
     expect(toolRows(catalog, settings)).toEqual([
       { name: 'web_search', description: 'Search the web', enabled: true, policy: 'ask' },
       { name: 'web_fetch', description: 'Read a page', enabled: false, policy: 'allow' },
-      { name: 'create_agent', description: 'Create an agent', enabled: false, policy: 'ask' },
+      { name: 'create_agent', description: 'Create an agent', enabled: false, policy: 'auto' },
       expect.objectContaining({ name: 'memory_search', enabled: true, locked: true }),
       expect.objectContaining({ name: 'remember', enabled: true, locked: true }),
       ...['history_search', 'skill_read', 'task_write', 'task_read'].map((name) =>

@@ -63,6 +63,22 @@ export function asksDirectly(message: string, request: NamedRequest): boolean {
   )
 }
 
+const NEW_AGENT = [
+  /エージェント|アシスタント|ボット|(?:担当|係)(?:の(?:子|人|鳥))?を|\b(?:agent|assistant|bot)s?\b/iu,
+  /(?:作|つく)って(?:$|[。、！!\s]|ほしい|欲しい|おいて|くれ|ください|もらえ)|(?:作成|用意|追加)(?:$|[。、！!\s]|して(?!い))|(?:作|つく)りたい|増やして|\b(?:create|make|add|set up)\b/iu,
+]
+const NOT_NOW = /(?:作り方|作る前|作らな|つくらな|how (?:do|can|to)|don['’]t)/iu
+
+/** Whether a short message by itself asks for a new agent, and for set times if it gets any. */
+export function asksForNewAgent(message: string, reserves: boolean): boolean {
+  return (
+    message.length <= REQUEST_CHARACTERS &&
+    NEW_AGENT.every((pattern) => pattern.test(message)) &&
+    !NOT_NOW.test(message) &&
+    (!reserves || TIME.test(message))
+  )
+}
+
 export function asksToDiscard(message: string): boolean {
   return (
     message.length <= REQUEST_CHARACTERS &&
@@ -73,6 +89,7 @@ export function asksToDiscard(message: string): boolean {
 /** Tools whose results hold no text from outside the workspace settings of the operator. */
 const OWN_RESULTS = new Set([
   'current_time',
+  'create_agent',
   'discover_agents',
   'inspect_agent',
   'list_scheduled_tasks',

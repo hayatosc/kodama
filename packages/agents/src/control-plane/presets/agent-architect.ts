@@ -31,7 +31,7 @@ const DESIGN_AGENT_SKILL = `Use this playbook whenever the user asks to design o
 
 3. Create & verify:
    - Call create_agent with displayName, tight systemPrompt, proposed permissions, and an avatar that suits its job and voice.
-   - After approval completes, call inspect_agent on the newly created agent to confirm its live config, tools, and status.
+   - Once it exists, call inspect_agent on the newly created agent to confirm its live config, tools, and status.
    - If the agent needs a repeatable multi-step procedure, propose adding a focused skill via write_agent_skill. If it needs a standing check, propose a schedule via manage_agent_schedule with an explicit silence condition.`
 
 const TRANSCRIPT_HEALTHCHECK_SKILL = `Use this playbook during the standing transcript-healthcheck schedule or whenever the user asks to audit fleet conversations for friction.
@@ -95,7 +95,7 @@ export const agentArchitectPreset: AgentPreset = {
   toolPolicyOverrides: {
     inspect_agent: 'allow',
     read_agent_transcript: 'allow',
-    create_agent: 'ask',
+    create_agent: 'auto',
     update_agent_config: 'auto',
     write_agent_skill: 'ask',
     manage_agent_schedule: 'auto',

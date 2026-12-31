@@ -25,6 +25,7 @@ import { errorText } from '../lib/errors.ts'
 import { normalizeSchedule, ScheduleSchema } from './scheduling/schedule-spec.ts'
 import { nextRun } from './scheduling/scheduling.service.ts'
 import { DisplayNameSchema, parseInput } from '../validation.ts'
+import type { RequestableAction } from './fleet.service.ts'
 import { expandsPermissions } from './runtime/tool-permissions.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 
@@ -57,6 +58,7 @@ type ChatAgentPlan =
       synced: ApprovedMcpServer[]
       summary: string
       elevation: boolean
+      requestable?: RequestableAction
       binding: string
       committed: false
     }
@@ -131,14 +133,19 @@ async function planAgentFromChat(
       catalogDigest,
     }))
     .sort((a, b) => a.serverId.localeCompare(b.serverId))
+  const expands = expandsPermissions(creator, settings)
+  const connected = new Set(creator.mcp?.map(({ serverId }) => serverId))
   return {
+    ...(!expands &&
+      synced.every(({ serverId }) => connected.has(serverId)) && {
+        requestable: { creates: 'agent' as const, reserves: reservations.length > 0 },
+      }),
     requestId,
     displayName: input.displayName,
     ...(avatar && { avatar }),
     settings,
     synced,
-    elevation:
-      synced.length > 0 || reservations.length > 0 || expandsPermissions(creator, settings),
+    elevation: synced.length > 0 || reservations.length > 0 || expands,
     binding: await sha256Hex(
       stableArgsJson({
         choices,
@@ -157,7 +164,13 @@ export async function checkAgentFromChat(
   creator: AgentSettings,
   input: unknown,
   taskId: string,
-): Promise<{ detail: string; binding: string; committed: boolean; elevation?: boolean }> {
+): Promise<{
+  detail: string
+  binding: string
+  committed: boolean
+  elevation?: boolean
+  requestable?: RequestableAction
+}> {
   const plan = await planAgentFromChat(env, creatorId, creator, input, taskId)
   if (plan.committed)
     return { detail: 'This task already created its agent.', binding: '', committed: true }
@@ -166,6 +179,7 @@ export async function checkAgentFromChat(
     binding: plan.binding,
     committed: false,
     elevation: plan.elevation,
+    ...(plan.requestable && { requestable: plan.requestable }),
   }
 }
 

@@ -268,6 +268,7 @@ function buildUpdatedSettings(
 export type RequestableAction =
   | NamedRequest
   | { discards: 'file' }
+  | { creates: 'agent'; reserves: boolean }
   | { stated: readonly string[] }
   | { addedTo: string; lines: readonly string[]; manner: NamedRequest | undefined }
   | { manner: NamedRequest; lines: readonly string[] }

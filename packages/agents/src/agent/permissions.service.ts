@@ -40,7 +40,13 @@ import { scheduledCreationReplay } from './scheduling/scheduling.service.ts'
 import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { RequestableAction } from './fleet.service.ts'
-import { asksDirectly, asksToDiscard, describesManner, readOutsideText } from './direct-request.ts'
+import {
+  asksDirectly,
+  asksForNewAgent,
+  asksToDiscard,
+  describesManner,
+  readOutsideText,
+} from './direct-request.ts'
 import { quotedAdditions } from './quoted-request.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../lib/workspace-discovery-tools.ts'
@@ -194,6 +200,8 @@ function operatorWrote(
   if (message === undefined || others.length > 0) return false
   if ('discards' in change)
     return asksToDiscard(message) ? readOutside('list_artifacts').then((read) => !read) : false
+  if ('creates' in change)
+    return asksForNewAgent(message, change.reserves) ? readOutside().then((read) => !read) : false
   if ('named' in change)
     return asksDirectly(message, change) ? readOutside().then((read) => !read) : false
   const quoted = 'addedTo' in change && quotedAdditions(message)?.get(change.addedTo)
