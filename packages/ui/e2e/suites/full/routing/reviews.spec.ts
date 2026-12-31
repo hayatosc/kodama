@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { ensureWorkspace, waitTranscriptLoaded } from '../../../support/boot.ts'
+import { storeReviews } from '../../../support/reviews.ts'
 
 test('the chosen reviews stay after a reload and the chat is one step away', async ({ page }) => {
   await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
@@ -81,4 +82,58 @@ test('a reviewer without a usable model says so and takes another', async ({ bro
   } finally {
     await phone.close()
   }
+})
+
+test('an open review survives a reload and 戻る leads back to the same list', async ({ page }) => {
+  using _reviews = storeReviews([
+    {
+      repo: 'team/mobile',
+      number: 12,
+      title: '通知の既読状態を端末間で同期',
+      findings: [
+        {
+          id: 'a',
+          severity: 'high',
+          path: 'src/read.ts',
+          line: 4,
+          state: 'open',
+          message: '`readAt` が上書きされる\n古い時刻で上書きされます。',
+        },
+      ],
+    },
+    { repo: 'team/docs', number: 7, title: '手順に移行例を追加', findings: [] },
+  ])
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await page.getByRole('button', { name: 'レビュー', exact: true }).click()
+  const list = page.getByRole('list', { name: 'レビュー一覧' })
+  const filters = page.getByRole('navigation', { name: 'レビューの絞り込み' })
+  await filters.getByRole('button', { name: /^team\/mobile/ }).click()
+  const row = list.getByRole('button', { name: /team\/mobile #12/ })
+  await row.click()
+  const finding = page.getByText('古い時刻で上書きされます。')
+  await expect(finding).toBeVisible()
+  await expect(page.getByRole('button', { name: 'レビュー一覧に戻る' })).toBeFocused()
+
+  await page.reload()
+  await expect(finding).toBeVisible()
+  await page.getByRole('button', { name: 'レビュー一覧に戻る' }).click()
+  await expect(row).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'team/mobile', exact: true })).toBeVisible()
+
+  await row.click()
+  await expect(finding).toBeVisible()
+  await page.goBack()
+  await expect(row).toBeVisible()
+  await expect(row).toBeFocused()
+
+  await page.getByRole('button', { name: 'チャット', exact: true }).click()
+  await waitTranscriptLoaded(page)
+  await page.getByRole('button', { name: 'レビュー', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'team/mobile', exact: true })).toBeVisible()
+
+  await filters.getByRole('button', { name: /^すべてのリポジトリ/ }).click()
+  await filters.getByRole('button', { name: /^完了/ }).click()
+  await expect(list.getByRole('button', { name: /team\/docs #7/ })).toBeVisible()
+  await expect(row).toBeHidden()
 })
