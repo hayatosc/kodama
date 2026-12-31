@@ -9,6 +9,20 @@ import type {
   SubmissionId,
 } from '@earendil-works/pi-durable'
 import { managementDb } from '../control-plane/db.ts'
+import { activeMainAgent } from '../control-plane/main-agent.repository.ts'
+import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
+import { createAgentModels } from '../control-plane/models.ts'
+import { openaiBaseUrl } from '../env.ts'
+import {
+  confirmHandoff,
+  handoffReceipts,
+  proposeHandoff,
+} from '../control-plane/workflows/handoff.service.ts'
+import {
+  discoverWorkspaces,
+  workspaceOverview,
+  workspaceStatus,
+} from '../control-plane/workflows/workspace-discovery.service.ts'
 import { findProviderSearchModel } from '../control-plane/search-model.repository.ts'
 import { agentRowByObjectName, resolveAgentRef } from '../control-plane/registry.service.ts'
 import type { agentCredentialStore } from '../credentials/runtime.service.ts'
@@ -20,7 +34,14 @@ import { memoryDb } from '../memory/store/db.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import type { AgentSettings } from '../protocol.ts'
 import { statusTools } from '../tools/status.ts'
+import {
+  HandoffConfirmRequestSchema,
+  HandoffKeySchema,
+  HandoffProposalInputSchema,
+  parseInput,
+} from '../validation.ts'
 import { artifactReadResult } from '../tools/artifacts.ts'
+import type { ArtifactMetadata, ArtifactUpload } from '../contracts.ts'
 import type { createCodeExecutor } from '../tools/code/execute.ts'
 import type { ContactAgent } from '../tools/contact.ts'
 import { executeWeb, type createWebState } from '../tools/web/execute.ts'
@@ -52,7 +73,8 @@ import { CONFIG_VERSION_KEY, toolSettings } from './runtime/config-apply.ts'
 import { attachmentExtension } from './runtime/attachments.ts'
 import { backgroundContextExtension } from './runtime/background-context.ts'
 import { chatDiagnosticsExtension } from './runtime/diagnostics.ts'
-import { currentRunProvenance } from './runtime/inputs.ts'
+import { currentRunProvenance, operatorInput } from './runtime/inputs.ts'
+import { mutationInputs } from './approval-resume.ts'
 import { assertAllowed, toolGuardExtension, type Refusal } from './runtime/restrictions.ts'
 import { USAGE_CONTEXT_KEY } from './runtime/usage.ts'
 import {
@@ -132,8 +154,15 @@ export interface AgentHarnessDeps {
   toolSettings: () => Promise<AgentSettings | undefined>
   assertToolAllowed: () => void
   artifactWake: (at: number | undefined) => Promise<void>
+  onArtifactCreated?: (upload: ArtifactUpload, file: ArtifactMetadata) => Promise<void>
+  readWorkspaceArtifact?: (
+    artifactId: string,
+  ) => Promise<(ArtifactMetadata & { bytes: Uint8Array }) | undefined>
   contactTool: ContactAgent
   permissions: PermissionDeps
+  workTools?: ReadonlySet<string>
+  outboxQuestionOnly?: boolean
+  onToolBlocked?: (toolName: string, reason: string) => void | Promise<void>
 }
 
 export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions {
@@ -163,10 +192,20 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       }),
       defineExtension({
         name: 'kodama-status',
-        tools: wrapToolsWithPermissions(statusTools(deps.env, deps.permissions), deps.permissions),
+        tools: wrapToolsWithPermissions(
+          statusTools(deps.env, deps.permissions).filter(
+            (tool) => deps.workTools === undefined || deps.workTools.has(tool.name),
+          ),
+          deps.permissions,
+        ),
       }),
-      createWorkingMemoryExtension(deps.workingMemory(), deps.harness, deps.permissions),
-      toolGuardExtension(deps.refusal, deps.toolSettings, 'working'),
+      createWorkingMemoryExtension(
+        deps.workingMemory(),
+        deps.harness,
+        deps.permissions,
+        deps.workTools,
+      ),
+      toolGuardExtension(deps.refusal, deps.toolSettings, 'working', deps.onToolBlocked),
     ],
     deps.refusal,
     deps.credentials,
@@ -259,14 +298,18 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
             call.upload,
             (at) => deps.artifactWake(at),
           )
+          await deps.onArtifactCreated?.(call.upload, file)
           return { text: JSON.stringify(file), artifacts: [file] }
         }
-        if (call.operation === 'read')
+        if (call.operation === 'read') {
+          const workspaceArtifact = await deps.readWorkspaceArtifact?.(call.artifactId)
           return {
             text: artifactReadResult(
-              await downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId),
+              workspaceArtifact ??
+                (await downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId)),
             ),
           }
+        }
         if (call.operation === 'list') {
           const { operation: _operation, ...page } = call
           return { text: JSON.stringify(toolPage(readArtifacts(local, page))) }
@@ -327,6 +370,166 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         approvedSelection(api),
       )
     },
+    async (call, api, context) => {
+      assertAllowed(deps.refusal)
+      const settings = await deps.toolSettings()
+      if (!settings?.tools.includes(call.tool) || settings.toolPolicy?.[call.tool] === 'deny')
+        throw new Error('workspace_discovery_disabled')
+      const db = managementDb(deps.env.MANAGEMENT_DB)
+      const agentId = deps.agentId()
+      const authorize = async () => {
+        const currentSettings = await deps.toolSettings()
+        if (
+          !currentSettings?.tools.includes(call.tool) ||
+          currentSettings.toolPolicy?.[call.tool] === 'deny'
+        )
+          throw new Error('workspace_discovery_disabled')
+        const authority = await activeMainAgent(db, agentId, Date.now())
+        if (authority === undefined) throw new Error('workspace_discovery_forbidden')
+        const provenance = await currentRunProvenance(await deps.harness(), context)
+        if (provenance === undefined || provenance.entries.length === 0)
+          throw new Error('workspace_discovery_forbidden')
+        const origin = await mutationInputs(
+          await deps.harness(),
+          context,
+          provenance.entries,
+          mutationResume(api),
+        )
+        const inputs = origin?.map((entry) => operatorInput(entry)) ?? []
+        if (inputs.length === 0 || inputs.some((input) => input === undefined))
+          throw new Error('workspace_discovery_forbidden')
+        return {
+          generation: authority.generation,
+          submissionIds: provenance.submissionIds.join(','),
+          requestIds: inputs.map((input) => input?.requestId ?? '').join(','),
+        }
+      }
+      const initial = await authorize()
+      const result =
+        call.tool === 'discover_workspaces'
+          ? await discoverWorkspaces(deps.env, db, call.input)
+          : call.tool === 'workspace_overview'
+            ? await workspaceOverview(deps.env, db, call.input.workspaceId)
+            : await workspaceStatus(deps.env, db, call.input.workspaceId)
+      const final = await authorize()
+      if (
+        final.generation !== initial.generation ||
+        final.submissionIds !== initial.submissionIds ||
+        final.requestIds !== initial.requestIds
+      )
+        throw new Error('workspace_discovery_forbidden')
+      return JSON.stringify(result)
+    },
+    async (call, api, context) => {
+      assertAllowed(deps.refusal)
+      const settings = await deps.toolSettings()
+      if (!settings?.tools.includes(call.tool) || settings.toolPolicy?.[call.tool] === 'deny')
+        throw new Error('handoff_disabled')
+      const db = managementDb(deps.env.MANAGEMENT_DB)
+      const agentId = deps.agentId()
+      const authorize = async () => {
+        const currentSettings = await deps.toolSettings()
+        if (
+          !currentSettings?.tools.includes(call.tool) ||
+          currentSettings.toolPolicy?.[call.tool] === 'deny'
+        )
+          throw new Error('handoff_disabled')
+        const active = await activeMainAgent(db, agentId, Date.now())
+        if (active === undefined) throw new Error('handoff_forbidden')
+        const provenance = await currentRunProvenance(await deps.harness(), context)
+        if (provenance === undefined || provenance.entries.length === 0)
+          throw new Error('handoff_forbidden')
+        const origin = await mutationInputs(
+          await deps.harness(),
+          context,
+          provenance.entries,
+          mutationResume(api),
+        )
+        const inputs = origin?.map((entry) => operatorInput(entry)) ?? []
+        if (inputs.length === 0 || inputs.some((input) => input === undefined))
+          throw new Error('handoff_forbidden')
+        const last = inputs[inputs.length - 1]
+        if (last === undefined) throw new Error('handoff_forbidden')
+        const rewrites = inputs.flatMap((input) => input?.handoffRewrite ?? [])
+        if (
+          rewrites.length &&
+          (call.tool === 'confirm_handoff' || rewrites.length !== 1 || !last.handoffRewrite)
+        )
+          throw new Error('handoff_confirmation_required')
+        const sourceRequestId = last.requestId ?? provenance.submissionIds.join(',')
+        const fingerprint = [
+          active.generation,
+          provenance.submissionIds.join(','),
+          inputs.map((input) => input?.requestId ?? '').join(','),
+          last.content,
+        ].join('\n')
+        return {
+          fingerprint,
+          authority: {
+            sourceAgentId: agentId,
+            sourceRequestId,
+            sourceSubmissionIds: provenance.submissionIds.map(String),
+            mainAgentId: active.agentId,
+            mainGeneration: active.generation,
+            sourceInputContent: last.content,
+            ...(last.handoffRewrite && { rewrite: last.handoffRewrite }),
+          },
+        }
+      }
+      const initial = await authorize()
+      const callInput: ManagementCall = {
+        env: deps.env,
+        db,
+        models: createAgentModels(deps.credentials, openaiBaseUrl(deps.env)),
+        source: 'operator',
+        now: Date.now(),
+      }
+      const result =
+        call.tool === 'propose_handoff'
+          ? await proposeHandoff(
+              { ...callInput, now: Date.now() },
+              {
+                sourceAgentId: initial.authority.sourceAgentId,
+                sourceRequestId: initial.authority.sourceRequestId,
+                sourceSubmissionIds: initial.authority.sourceSubmissionIds,
+                mainAgentId: initial.authority.mainAgentId,
+                mainGeneration: initial.authority.mainGeneration,
+                ...(initial.authority.rewrite && { rewrite: initial.authority.rewrite }),
+              },
+              parseInput(HandoffProposalInputSchema, call.input),
+            )
+          : call.tool === 'confirm_handoff'
+            ? await (() => {
+                const request = parseInput(HandoffConfirmRequestSchema, {
+                  ...(call.input.expectedRevision === undefined
+                    ? {}
+                    : { expectedRevision: call.input.expectedRevision }),
+                  explicitInput: true,
+                })
+                return confirmHandoff(
+                  callInput,
+                  parseInput(HandoffKeySchema, call.input.handoffKey),
+                  {
+                    ...request,
+                    authority: {
+                      sourceAgentId: initial.authority.sourceAgentId,
+                      sourceRequestId: initial.authority.sourceRequestId,
+                      sourceInputContent: initial.authority.sourceInputContent,
+                    },
+                  },
+                )
+              })()
+            : await handoffReceipts(
+                db,
+                initial.authority.sourceAgentId,
+                initial.authority.sourceRequestId,
+              )
+      const final = await authorize()
+      if (final.fingerprint !== initial.fingerprint) throw new Error('handoff_forbidden')
+      return JSON.stringify(result)
+    },
+    deps.workTools,
+    deps.outboxQuestionOnly === true,
   )
 }
 

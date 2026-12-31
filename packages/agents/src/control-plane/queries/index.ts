@@ -1,3 +1,10 @@
+import getMainAgent from './get_main_agent.sql'
+import getMainAgentPermission from './get_main_agent_permission.sql'
+import insertMainAgentIfAbsent from './insert_main_agent_if_absent.sql'
+import updateMainAgent from './update_main_agent.sql'
+import insertMainAgentInitial from './insert_main_agent_initial.sql'
+import insertMainAgentAudit from './insert_main_agent_audit.sql'
+import listCurrentConfigVersionsByAgentIds from './list_current_config_versions_by_agent_ids.sql'
 import deleteAgentWriteFence from './delete_agent_write_fence.sql'
 import deleteConsistencyCursor from './delete_consistency_cursor.sql'
 import deletePurgeConfigVersions from './delete_purge_config_versions.sql'
@@ -7,7 +14,40 @@ import deletePurgeMcpIntents from './delete_purge_mcp_intents.sql'
 import deletePurgeMcpProposals from './delete_purge_mcp_proposals.sql'
 import deletePurgeMcpRequests from './delete_purge_mcp_requests.sql'
 import deleteProviderSearchModel from './delete_provider_search_model.sql'
+import getWorkspaceByCreateRequestId from './get_workspace_by_create_request_id.sql'
+import getWorkspaceById from './get_workspace_by_id.sql'
+import listWorksForUsageWrap from './list_works_for_usage_wrap.sql'
+import listWorksForUsageAfter from './list_works_for_usage_after.sql'
+import updateHandoff from './update_handoff.sql'
+import insertHandoff from './insert_handoff.sql'
+import listHandoffsBySource from './list_handoffs_by_source.sql'
+import listHandoffsBySourceRequests from './list_handoffs_by_source_requests.sql'
+import getHandoff from './get_handoff.sql'
+import updateWorkReport from './update_work_report.sql'
+import updateWorkStatus from './update_work_status.sql'
+import updateWorkSubmission from './update_work_submission.sql'
+import getWorkByRequest from './get_work_by_request.sql'
+import getWorksByIds from './get_works_by_ids.sql'
+import getWork from './get_work.sql'
+import getWorkOperation from './get_work_operation.sql'
+import listPendingWorkOperations from './list_pending_work_operations.sql'
+import insertWork from './insert_work.sql'
+import finishWorkOperation from './finish_work_operation.sql'
+import reserveWorkOperation from './reserve_work_operation.sql'
+
+import updateWorkStatusGuarded from './update_work_status_guarded.sql'
+import deleteWork from './delete_work.sql'
+import listWorkIdsByAssigneePage from './list_work_ids_by_assignee_page.sql'
+import listWorkLinksByWorkspace from './list_work_links_by_workspace.sql'
+import insertHandoffClaim from './insert_handoff_claim.sql'
+import listOtherActiveWorkspaceNames from './list_other_active_workspace_names.sql'
+import insertWorkspace from './insert_workspace.sql'
+import listWorkspaces from './list_workspaces.sql'
+import listWorkspacesPage from './list_workspaces_page.sql'
+import listAgentsByIds from './list_agents_by_ids.sql'
+import upsertWorkspaceProjection from './upsert_workspace_projection.sql'
 import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
+import deletePurgeHandoffs from './delete_purge_handoffs.sql'
 import getAgentById from './get_agent_by_id.sql'
 import getAgentByObjectName from './get_agent_by_object_name.sql'
 import getAgentBySlug from './get_agent_by_slug.sql'
@@ -45,6 +85,7 @@ import listAgentsForReconcileWrap from './list_agents_for_reconcile_wrap.sql'
 import listAgentsUnstopped from './list_agents_unstopped.sql'
 import listAgentsWrap from './list_agents_wrap.sql'
 import listAudit from './list_audit.sql'
+import listConfigToolsHistory from './list_config_tools_history.sql'
 import listInheritedReadAsks from './list_inherited_read_asks.sql'
 import listConfigVersions from './list_config_versions.sql'
 import listConsistencyCoverage from './list_consistency_coverage.sql'
@@ -78,6 +119,7 @@ import updateStopAttempted from './update_stop_attempted.sql'
 import updateUsageIngestion from './update_usage_ingestion.sql'
 
 export const queries = {
+  listCurrentConfigVersionsByAgentIds,
   deleteAgentWriteFence,
   deleteConsistencyCursor,
   deletePurgeConfigVersions,
@@ -87,7 +129,39 @@ export const queries = {
   deletePurgeMcpProposals,
   deletePurgeMcpRequests,
   deleteProviderSearchModel,
+  getWorkspaceByCreateRequestId,
+  getWorkspaceById,
+  listWorksForUsageWrap,
+  listWorksForUsageAfter,
+  updateHandoff,
+  insertHandoff,
+  listHandoffsBySource,
+  listHandoffsBySourceRequests,
+  getHandoff,
+  updateWorkStatus,
+  updateWorkReport,
+  updateWorkSubmission,
+  getWorkByRequest,
+  getWorksByIds,
+  getWork,
+  insertWork,
+  finishWorkOperation,
+  reserveWorkOperation,
+  getWorkOperation,
+  listPendingWorkOperations,
+  updateWorkStatusGuarded,
+  deleteWork,
+  listWorkIdsByAssigneePage,
+  listWorkLinksByWorkspace,
+  insertHandoffClaim,
+  listOtherActiveWorkspaceNames,
+  insertWorkspace,
+  listWorkspaces,
+  listWorkspacesPage,
+  listAgentsByIds,
+  upsertWorkspaceProjection,
   deletePurgeUsageIngestion,
+  deletePurgeHandoffs,
   getAgentById,
   getAgentByObjectName,
   getAgentBySlug,
@@ -125,6 +199,7 @@ export const queries = {
   listAgentsUnstopped,
   listAgentsWrap,
   listAudit,
+  listConfigToolsHistory,
   listInheritedReadAsks,
   listConfigVersions,
   listConsistencyCoverage,
@@ -156,4 +231,10 @@ export const queries = {
   updateReportAppliedVersion,
   updateStopAttempted,
   updateUsageIngestion,
+  getMainAgent,
+  getMainAgentPermission,
+  insertMainAgentIfAbsent,
+  updateMainAgent,
+  insertMainAgentInitial,
+  insertMainAgentAudit,
 } as const

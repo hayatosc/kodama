@@ -22,7 +22,7 @@
       docs: {
         description: {
           component:
-            'A message in the page: an optional icon, a **Title**, and a **Description**. The tone colors the border, the background, and the icon, and the icon and the words carry the meaning too, never color alone. It has no role of its own; a message that appears later goes inside a live region (`role="status"`, or `role="alert"` when it cannot wait).',
+            'A message in the page: an optional icon, a **Title**, and a **Description**. The tone colors the icon. The words convey the meaning without relying on color. It has no role of its own; a message that appears later goes inside a live region (`role="status"`, or `role="alert"` when it cannot wait).',
         },
       },
     },

@@ -144,10 +144,10 @@
     box-shadow: 0 0 0 2px var(--badge-ring, var(--background));
   }
   .badge.live {
-    background: #2563eb;
+    background: var(--live);
   }
   .badge.error {
-    background: #c42020;
+    background: var(--destructive);
   }
 
   .snore text {

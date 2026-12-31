@@ -3,10 +3,13 @@ import {
   AttachmentFilename,
   AttachmentIds,
   decodeHistoryPage,
+  HandoffRewriteSchema,
   MAX_ATTACHMENT_BYTES,
 } from '@kodama/agents/events'
+import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
+import { isServiceRefusal } from '#shared/api/failure.js'
 import { MessageContent } from '#shared/config/message-limit.js'
 import { McpServerSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
@@ -17,12 +20,36 @@ import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 
 const service = (): AgentServiceRpc => agentService()
 
-const AgentId = v.pipe(v.string(), v.uuid())
+function messageOf(failure: unknown): string {
+  return failure instanceof Error ? failure.message : String(failure)
+}
 
-export const workspace = query(async () => ({
-  agents: await service().listAgents(),
-  operator: getRequestEvent().locals.operator,
-}))
+async function attempt<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call()
+  } catch (failure) {
+    error(isServiceRefusal(failure) ? 400 : 502, messageOf(failure))
+  }
+}
+
+const AgentId = v.pipe(v.string(), v.uuid())
+const WorkspaceId = v.pipe(v.string(), v.uuid())
+const RequestId = v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.regex(/^[A-Za-z0-9_-]+$/))
+const WorkspaceName = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100))
+const WorkspaceInstructions = v.pipe(v.string(), v.maxLength(8_000))
+const WorkspaceParticipation = v.picklist(['proactive', 'normal', 'quiet', 'mentioned'])
+const WorkspaceMemberIds = v.pipe(
+  v.array(AgentId),
+  v.minLength(1),
+  v.maxLength(50),
+  v.check((ids) => new Set(ids).size === ids.length),
+)
+
+export const workspace = query(async () => {
+  const rpc = service()
+  const [agents, workspaces] = await Promise.all([rpc.listAgents(), rpc.listWorkspaces()])
+  return { agents, workspaces, operator: getRequestEvent().locals.operator }
+})
 
 export const unreadCounts = query(async (): Promise<Record<string, number | null>> => {
   const { agents } = await workspace()
@@ -158,6 +185,7 @@ export const sendInput = command(
       requestId: v.pipe(v.string(), v.uuid()),
       content: v.union([MessageContent, v.literal('')]),
       attachmentIds: v.optional(AttachmentIds),
+      handoffRewrite: v.optional(HandoffRewriteSchema),
       whenBusy: v.picklist(['steer', 'followUp']),
       expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
     }),
@@ -166,6 +194,11 @@ export const sendInput = command(
   async ({ agentId, ...message }) => {
     try {
       // Older Workers silently discard unknown fields on sendMessage.
+      if (message.handoffRewrite)
+        return await service().sendHandoffRewrite(agentId, {
+          ...message,
+          handoffRewrite: message.handoffRewrite,
+        })
       if (message.attachmentIds)
         return await service().sendAttachedMessage(agentId, {
           ...message,
@@ -271,4 +304,426 @@ export const saveSettings = command(
       throw error
     }
   },
+)
+
+export const createWorkspace = command(
+  v.object({
+    requestId: RequestId,
+    name: WorkspaceName,
+    instructions: v.optional(WorkspaceInstructions),
+    memberIds: WorkspaceMemberIds,
+  }),
+  async (input) =>
+    attempt(async () => {
+      const created = await service().createWorkspace(input)
+      void workspace().refresh()
+      return created
+    }),
+)
+
+export const updateWorkspace = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    name: v.optional(WorkspaceName),
+    instructions: v.optional(WorkspaceInstructions),
+  }),
+  async ({ workspaceId, ...change }) =>
+    attempt(async () => {
+      const updated = await service().updateWorkspace(workspaceId, change)
+      void workspace().refresh()
+      return updated
+    }),
+)
+
+export const changeWorkspaceMembers = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    memberIds: WorkspaceMemberIds,
+    expectedMemberIds: v.optional(WorkspaceMemberIds),
+  }),
+  async ({ workspaceId, ...change }) =>
+    attempt(async () => {
+      const updated = await service().changeWorkspaceMembers(workspaceId, change)
+      void workspace().refresh()
+      return updated
+    }),
+)
+
+export const archiveWorkspace = command(
+  v.object({ workspaceId: WorkspaceId, requestId: RequestId }),
+  async ({ workspaceId, requestId }) =>
+    attempt(async () => {
+      const archived = await service().archiveWorkspace(workspaceId, { requestId })
+      void workspace().refresh()
+      return archived
+    }),
+)
+
+export const restoreWorkspace = command(
+  v.object({ workspaceId: WorkspaceId, requestId: RequestId }),
+  async ({ workspaceId, requestId }) =>
+    attempt(async () => {
+      const restored = await service().restoreWorkspace(workspaceId, { requestId })
+      void workspace().refresh()
+      return restored
+    }),
+)
+
+export const sendWorkspaceMessage = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    content: MessageContent,
+    mentions: v.optional(v.array(AgentId)),
+    everyone: v.optional(v.boolean()),
+    replyToMessageId: v.optional(v.string()),
+  }),
+  async ({ workspaceId, ...request }) =>
+    attempt(() => service().sendWorkspaceMessage(workspaceId, request)),
+)
+
+export const stopWorkspace = command(
+  v.object({ workspaceId: WorkspaceId, turnId: v.optional(v.string()) }),
+  async ({ workspaceId, turnId }) =>
+    attempt(() => service().stopWorkspace(workspaceId, turnId === undefined ? {} : { turnId })),
+)
+
+export const retryWorkspaceTurn = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    turnId: v.pipe(v.string(), v.minLength(1)),
+  }),
+  async ({ workspaceId, requestId, turnId }) =>
+    attempt(() => service().retryWorkspaceTurn(workspaceId, { requestId, turnId })),
+)
+
+export const workspaceMemories = query(
+  v.object({
+    workspaceId: WorkspaceId,
+    before: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  }),
+  async ({ workspaceId, before }) =>
+    attempt(() =>
+      service().workspaceMemories(workspaceId, before === undefined ? undefined : { before }),
+    ),
+)
+
+export const openWorkspaceMemorySource = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+  }),
+  async ({ workspaceId, memoryId }) =>
+    attempt(() => service().openWorkspaceMemorySource(workspaceId, { memoryId })),
+)
+
+export const loadWorkspaceMemories = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    before: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+    limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100))),
+  }),
+  async ({ workspaceId, before, limit }) =>
+    attempt(() =>
+      service().workspaceMemories(workspaceId, {
+        ...(before === undefined ? {} : { before }),
+        ...(limit === undefined ? {} : { limit }),
+      }),
+    ),
+)
+
+export const mutateWorkspaceMemory = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    action: v.picklist(['correct', 'delete', 'move']),
+    memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+    revision: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    content: v.optional(MessageContent),
+    kind: v.optional(v.picklist(['fact', 'instruction', 'event', 'task'])),
+    importance: v.optional(v.pipe(v.number(), v.minValue(0), v.maxValue(1))),
+    scope: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  }),
+  async ({ workspaceId, ...request }) =>
+    attempt(() => service().mutateWorkspaceMemory(workspaceId, request)),
+)
+
+export const markWorkspaceRead = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    lastReadSeq: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  }),
+  async ({ workspaceId, lastReadSeq }) =>
+    attempt(() => service().markWorkspaceRead(workspaceId, { lastReadSeq })),
+)
+
+export const workspaceHistory = query(
+  v.object({
+    workspaceId: WorkspaceId,
+    before: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+    limit: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(100))),
+  }),
+  async ({ workspaceId, before, limit }) =>
+    service().workspaceTimeline(workspaceId, {
+      ...(before === undefined ? {} : { before }),
+      limit: limit ?? 50,
+    }),
+)
+
+export const setWorkspaceMemberParticipation = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    agentId: AgentId,
+    participation: WorkspaceParticipation,
+  }),
+  async ({ workspaceId, ...request }) =>
+    attempt(() => service().setWorkspaceMemberParticipation(workspaceId, request)),
+)
+
+export const handoffsForRequests = query(
+  v.object({
+    agentId: AgentId,
+    requestIds: v.pipe(v.array(RequestId), v.minLength(1), v.maxLength(20)),
+    revision: v.number(),
+  }),
+  async ({ agentId, requestIds }) =>
+    attempt(async () => {
+      return service().workspaceHandoffReceiptsForRequests(agentId, [...new Set(requestIds)])
+    }),
+)
+
+export const handoffDestination = query(WorkspaceId, async (workspaceId) =>
+  attempt(() => service().handoffDestination(workspaceId)),
+)
+
+const HandoffKey = v.pipe(v.string(), v.minLength(1), v.maxLength(500))
+const HandoffRevision = v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1)))
+
+export const updateHandoff = command(
+  v.object({
+    handoffKey: HandoffKey,
+    expectedRevision: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    newWorkspace: v.object({
+      name: WorkspaceName,
+      instructions: v.optional(WorkspaceInstructions),
+      memberIds: v.optional(WorkspaceMemberIds),
+    }),
+  }),
+  async ({ handoffKey, ...request }) => attempt(() => service().updateHandoff(handoffKey, request)),
+)
+
+export const confirmHandoff = command(
+  v.object({
+    handoffKey: HandoffKey,
+    expectedRevision: HandoffRevision,
+    selectedWorkspaceId: v.optional(WorkspaceId),
+  }),
+  async ({ handoffKey, ...request }) =>
+    attempt(() => service().confirmHandoff(handoffKey, request)),
+)
+
+export const dismissHandoff = command(
+  v.object({ handoffKey: HandoffKey, expectedRevision: HandoffRevision }),
+  async ({ handoffKey, ...request }) =>
+    attempt(() => service().dismissHandoff(handoffKey, request)),
+)
+
+export const retryHandoff = command(
+  v.object({ handoffKey: HandoffKey, expectedRevision: HandoffRevision }),
+  async ({ handoffKey, ...request }) => attempt(() => service().retryHandoff(handoffKey, request)),
+)
+
+export const workspaceFiles = query(
+  v.object({ workspaceId: WorkspaceId, before: v.optional(v.pipe(v.string(), v.minLength(1))) }),
+  async ({ workspaceId, before }) =>
+    attempt(() =>
+      service().listWorkspaceFiles(workspaceId, before === undefined ? {} : { before }),
+    ),
+)
+
+export const workspaceWorkFiles = query(
+  v.object({
+    workspaceId: WorkspaceId,
+    workId: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
+  }),
+  async ({ workspaceId, workId }) =>
+    attempt(() => service().listWorkspaceWorkFiles(workspaceId, workId)),
+)
+
+export const uploadWorkspaceFile = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    filename: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(255)),
+    mediaType: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),
+    bytes: v.pipe(
+      v.instance(Uint8Array),
+      v.check((bytes) => bytes.byteLength <= 10 * 1024 * 1024),
+    ),
+  }),
+  async ({ workspaceId, ...request }) =>
+    attempt(() => service().uploadWorkspaceFile(workspaceId, request)),
+)
+
+export const workspaceFile = query(
+  v.object({ workspaceId: WorkspaceId, fileId: v.pipe(v.string(), v.minLength(1)) }),
+  async ({ workspaceId, fileId }) => attempt(() => service().workspaceFile(workspaceId, fileId)),
+)
+
+export const downloadWorkspaceFile = command(
+  v.object({ workspaceId: WorkspaceId, fileId: v.pipe(v.string(), v.minLength(1)) }),
+  async ({ workspaceId, fileId }) => {
+    try {
+      return (await service().downloadWorkspaceFile(workspaceId, fileId)).bytes
+    } catch (failure) {
+      if (failure instanceof Error && failure.message.includes('workspace_file_unavailable'))
+        return null
+      throw failure
+    }
+  },
+)
+
+export const deleteWorkspaceFile = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    fileId: v.pipe(v.string(), v.minLength(1)),
+  }),
+  async ({ workspaceId, ...request }) =>
+    attempt(() => service().deleteWorkspaceFile(workspaceId, request)),
+)
+
+export const importWorkspaceDmArtifact = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    requestId: RequestId,
+    agentId: AgentId,
+    artifactId: v.pipe(v.string(), v.minLength(1)),
+  }),
+  async ({ workspaceId, ...request }) =>
+    attempt(() => service().importWorkspaceDmArtifact(workspaceId, request)),
+)
+
+export const agentArtifacts = query(
+  v.object({ agentId: AgentId, cursor: v.optional(v.string()) }),
+  async ({ agentId, cursor }) =>
+    attempt(() => service().listArtifacts(agentId, cursor === undefined ? {} : { cursor })),
+)
+
+export const workspaceWorks = query(
+  v.object({ workspaceId: WorkspaceId }),
+  async ({ workspaceId }) => attempt(() => service().listWorks(workspaceId)),
+)
+
+export const workProgress = query(
+  v.object({
+    workspaceId: WorkspaceId,
+    workId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+  }),
+  async ({ workspaceId, workId }) => attempt(() => service().workProgress(workspaceId, workId)),
+)
+
+export const workSchedules = query(
+  v.object({ workspaceId: WorkspaceId }),
+  async ({ workspaceId }) => attempt(() => service().listWorkSchedules(workspaceId)),
+)
+
+export const createWorkSchedule = command(
+  v.object({
+    requestId: RequestId,
+    workspaceId: WorkspaceId,
+    sourceMessageId: v.pipe(v.string(), v.minLength(1)),
+    assigneeAgentId: AgentId,
+    title: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
+    context: v.optional(v.pipe(v.string(), v.maxLength(4000))),
+    allowedTools: v.optional(v.array(v.string())),
+    inputIds: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
+    everySeconds: v.pipe(v.number(), v.integer(), v.minValue(60)),
+    startAt: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    maxExecutions: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100))),
+  }),
+  async (input) => attempt(() => service().createWorkSchedule(input)),
+)
+
+export const controlWorkSchedule = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    scheduleId: v.pipe(v.string(), v.minLength(1)),
+    requestId: RequestId,
+    action: v.picklist(['pause', 'resume', 'cancel']),
+  }),
+  async ({ workspaceId, scheduleId, requestId, action }) =>
+    attempt(() => service().controlWorkSchedule(workspaceId, scheduleId, { requestId, action })),
+)
+
+export const startWork = command(
+  v.object({
+    requestId: RequestId,
+    workspaceId: WorkspaceId,
+    sourceMessageId: v.pipe(v.string(), v.minLength(1)),
+    assigneeAgentId: AgentId,
+    title: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
+    context: v.optional(v.pipe(v.string(), v.maxLength(4000))),
+    allowedTools: v.optional(v.array(v.string())),
+    inputIds: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
+  }),
+  async (input) => attempt(() => service().startWork(input)),
+)
+
+const WorkKey = v.object({
+  workspaceId: WorkspaceId,
+  workId: v.pipe(v.string(), v.minLength(1)),
+  requestId: RequestId,
+})
+
+export const followUpWork = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    workId: v.pipe(v.string(), v.minLength(1)),
+    requestId: RequestId,
+    content: v.pipe(v.string(), v.minLength(1), v.maxLength(16_000)),
+    mode: v.picklist(['followUp', 'steer']),
+  }),
+  async ({ workspaceId, workId, ...request }) =>
+    attempt(() => service().followUpWork(workspaceId, workId, request)),
+)
+
+export const pauseWork = command(WorkKey, async ({ workspaceId, workId, requestId }) =>
+  attempt(() => service().pauseWork(workspaceId, workId, { requestId })),
+)
+export const resumeWork = command(WorkKey, async ({ workspaceId, workId, requestId }) =>
+  attempt(() => service().resumeWork(workspaceId, workId, { requestId })),
+)
+export const stopWork = command(WorkKey, async ({ workspaceId, workId, requestId }) =>
+  attempt(() => service().stopWork(workspaceId, workId, { requestId })),
+)
+export const retryWork = command(WorkKey, async ({ workspaceId, workId, requestId }) =>
+  attempt(() => service().retryWork(workspaceId, workId, { requestId })),
+)
+export const resolveWorkApproval = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    workId: v.pipe(v.string(), v.minLength(1)),
+    requestId: RequestId,
+    approvalId: v.pipe(v.string(), v.minLength(1)),
+    decision: v.picklist(['approve', 'deny']),
+    note: v.optional(v.string()),
+  }),
+  async ({ workspaceId, workId, ...request }) =>
+    attempt(() => service().resolveWorkApproval(workspaceId, workId, request)),
+)
+export const answerWork = command(
+  v.object({
+    workspaceId: WorkspaceId,
+    workId: v.pipe(v.string(), v.minLength(1)),
+    requestId: RequestId,
+    approvalId: v.pipe(v.string(), v.minLength(1)),
+    selected: v.optional(v.array(v.number())),
+  }),
+  async ({ workspaceId, workId, ...request }) =>
+    attempt(() => service().answerWork(workspaceId, workId, request)),
 )

@@ -1,0 +1,1 @@
+UPDATE workspace_work_schedules SET state = :state, executions = :executions, next_due = :nextDue, latest_work_id = :latestWorkId, latest_request_id = :latestRequestId, updated_at = :updatedAt WHERE workspace_id = :workspaceId AND schedule_id = :scheduleId

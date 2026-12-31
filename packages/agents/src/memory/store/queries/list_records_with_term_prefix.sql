@@ -2,7 +2,8 @@ WITH input AS (
   SELECT
     :own::nullable(text) AS own,
     :scopesJson::text AS scopes_json,
-    :termsJson::text AS terms_json
+    :termsJson::text AS terms_json,
+    :sourceKind::text AS source_kind
 ), matches AS (
   SELECT mt.record_id AS id
   FROM input
@@ -13,6 +14,7 @@ WITH input AS (
   WHERE mt.term >= CAST(word.value AS TEXT)
     AND mt.term < CAST(word.value AS TEXT) || char(1114111)
     AND mr.status = 'active'
+    AND (input.source_kind = '' OR mr.source_kind = input.source_kind)
     AND mr.scope IN (SELECT CAST(value AS TEXT) FROM json_each(input.scopes_json))
     AND (
       input.own IS NULL
@@ -56,6 +58,8 @@ SELECT
   mr.status,
   mr.superseded_by AS supersededBy,
   mr.origin,
+  mr.source_kind AS sourceKind,
+  mr.source_meta_json AS sourceMetaJson,
   mr.source_agent_id AS sourceAgentId,
   mr.source_entry_from AS sourceEntryFrom,
   mr.source_entry_to AS sourceEntryTo,

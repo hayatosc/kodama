@@ -34,9 +34,13 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     return agentId ? (drafts[agentId] ?? '') : ''
   })
 
-  function setDraft(text: string): void {
+  const rewrites = new SvelteMap<string, NonNullable<Outgoing['handoffRewrite']>>()
+  function setDraft(text: string, rewrite?: Outgoing['handoffRewrite']): void {
     const agentId = deps.getCurrentAgentId()
-    if (agentId) drafts[agentId] = text
+    if (!agentId) return
+    if (rewrite) rewrites.set(agentId, rewrite)
+    else if (!text.trim()) rewrites.delete(agentId)
+    drafts[agentId] = text
   }
 
   const files = new SvelteMap<string, DraftFile[]>()
@@ -250,6 +254,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     agentId: string
     text: string
     whenBusy: Outgoing['whenBusy']
+    handoffRewrite?: Outgoing['handoffRewrite']
     attachments: DraftFile[]
   }[] = $state.raw([])
   const unsentNow = $derived.by(() => {
@@ -276,6 +281,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     text: string,
     whenBusy: 'steer' | 'followUp',
     attachments: DraftFile[] = [],
+    handoffRewrite?: Outgoing['handoffRewrite'],
   ): Promise<void> {
     const agentId = deps.getCurrentAgentId()
     if (!agentId) return
@@ -287,13 +293,21 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       text,
       attachments,
       whenBusy,
+      ...(handoffRewrite && { handoffRewrite }),
       phase: 'sending',
       seenKeys: userItemKeys(items),
       ...(newestId === undefined ? {} : { newestId }),
     }
     outgoing.add(echo)
     caughtUp()
-    const outcome = await outbox.send(agentId, text, whenBusy, requestId, attachments)
+    const outcome = await outbox.send(
+      agentId,
+      text,
+      whenBusy,
+      requestId,
+      attachments,
+      handoffRewrite,
+    )
     if (outcome.status === 'accepted') {
       outgoing.patch(requestId, { submissionId: outcome.submissionId })
       caughtUp()
@@ -316,9 +330,13 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     caughtUp()
     if (!(drafts[agentId] ?? '').trim() && !files.get(agentId)?.length) {
       drafts[agentId] = text
+      if (handoffRewrite) rewrites.set(agentId, handoffRewrite)
       if (saved.length) files.set(agentId, saved)
     } else
-      unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy, attachments: saved }]
+      unsent = [
+        ...unsent,
+        { id: crypto.randomUUID(), agentId, text, whenBusy, attachments: saved, handoffRewrite },
+      ]
     if (outcome.status !== 'stopped') stopped(agentId, outcome.status)
   }
 
@@ -327,7 +345,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const message = unsent.find((each) => each.id === id)
     if (!message || message.agentId !== agentId) return
     unsent = unsent.filter((each) => each.id !== id)
-    void send(message.text, message.whenBusy, message.attachments)
+    void send(message.text, message.whenBusy, message.attachments, message.handoffRewrite)
   }
 
   function restoreUnsent(id: string): void {
@@ -335,7 +353,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const message = unsent.find((each) => each.id === id)
     if (!message || message.agentId !== agentId || draft.trim() !== '' || attachments.length) return
     unsent = unsent.filter((each) => each.id !== id)
-    setDraft(message.text)
+    setDraft(message.text, message.handoffRewrite)
     setAttachments(message.attachments)
   }
 
@@ -380,6 +398,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const outcome = await outbox.retry({
       agentId: message.agentId,
       content: message.text,
+      ...(message.handoffRewrite && { handoffRewrite: message.handoffRewrite }),
       attachments: message.attachments,
       whenBusy: message.whenBusy,
       requestId,
@@ -458,7 +477,12 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       return transcriptOptimistic
     },
     caughtUp,
-    send,
+    sendDraft(text: string, whenBusy: Outgoing['whenBusy'], attachments: DraftFile[]) {
+      return send(text, whenBusy, attachments, rewrites.get(deps.getCurrentAgentId() ?? ''))
+    },
+    resend(message: Pick<OptimisticSend, 'text' | 'attachments' | 'handoffRewrite'>) {
+      return send(message.text, 'steer', message.attachments, message.handoffRewrite)
+    },
     sendUnsent,
     restoreUnsent,
     dropUnsent,

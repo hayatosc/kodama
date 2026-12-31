@@ -21,6 +21,12 @@ interface ProviderState {
   hold: boolean
   failNext401: number
   chunkDelayMs: number
+  selectorPrimary?: string
+  selectorOptional?: string | null
+  optionalDecline: boolean
+  handoffWorkspaceId?: string
+  handoffSecondWorkspaceId?: string
+  handoffNewName?: string
   nextId: number
   calls: CallRecord[]
 }
@@ -30,6 +36,7 @@ const state: ProviderState = {
   hold: false,
   failNext401: 0,
   chunkDelayMs: 0,
+  optionalDecline: false,
   nextId: 1,
   calls: [],
 }
@@ -261,17 +268,18 @@ function extractionEmissionFor(
   toolNames: string[],
   lastUserText: string,
   parsed: unknown,
+  step = 0,
 ): { name: string; args: Record<string, unknown> } | undefined {
   if (!toolNames.includes('read_entries') || !lastUserText.includes('Job: extract,')) {
     return undefined
   }
   const calls = functionCallNamesAfterLastUser(parsed)
-  if (calls.includes('finish_extraction')) return undefined
-  if (!calls.includes('read_entries')) return { name: 'read_entries', args: {} }
   const joined = allDecodedStrings(parsed).join('\n')
   const markers = [...joined.matchAll(/\((?:end of entries, through|more after) #(\d+)\)/g)]
   const lastMarker = markers.at(-1)
-  if (calls.includes('memory_write')) {
+  if (calls.includes('finish_extraction')) return undefined
+  if (step === 0 && !calls.includes('read_entries')) return { name: 'read_entries', args: {} }
+  if (calls.includes('memory_write') || calls.includes('memory_decline') || step >= 3) {
     return {
       name: 'finish_extraction',
       args: { lastEntryId: lastMarker?.[1] === undefined ? 0 : Number(lastMarker[1]) },
@@ -286,19 +294,31 @@ function extractionEmissionFor(
     text: match[3] ?? '',
   }))
   const cited = entries.filter(
-    (entry) => /EXTRACT\d+TOKEN/.test(entry.text) && entry.id > afterEntry,
+    (entry) => /(?:EXTRACT\d+TOKEN|企業向け専用製品)/.test(entry.text) && entry.id > afterEntry,
   )
   const first = cited[0]
-  if (first === undefined) return { name: 'memory_decline', args: { reason: 'Nothing lasting' } }
-  const maxId = Math.max(...cited.map((entry) => entry.id))
+  if (first === undefined) {
+    if (calls.includes('memory_decline') || step >= 2) {
+      return {
+        name: 'finish_extraction',
+        args: { lastEntryId: lastMarker?.[1] === undefined ? 0 : Number(lastMarker[1]) },
+      }
+    }
+    return { name: 'memory_decline', args: { reason: 'Nothing lasting' } }
+  }
+  const workspaceId = /from workspace ([0-9a-f-]{36})/.exec(lastUserText)?.[1]
   return {
     name: 'memory_write',
     args: {
       kind: 'fact',
-      content: first.text.trim().slice(0, 2_000),
+      content: first.text
+        .replace(/^\[[^\]]*\]\s*/u, '')
+        .trim()
+        .slice(0, 2_000),
       importance: 0.5,
       sourceEntryFrom: first.id,
-      sourceEntryTo: maxId,
+      sourceEntryTo: first.id,
+      ...(workspaceId === undefined ? {} : { scope: `workspace:${workspaceId}` }),
     },
   }
 }
@@ -506,6 +526,133 @@ function samplePdf() {
   return `${pdf}${xref}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF`
 }
 
+function workEmissionFor(
+  toolNames: string[],
+  text: string,
+): { name: string; args: Record<string, unknown> } | undefined {
+  if (!text.includes('Work: ')) return undefined
+  if (text.includes('検索精度に絞る') && toolNames.includes('send_outbox')) {
+    return {
+      name: 'send_outbox',
+      args: {
+        summary: 'どちらの方針で進めますか？',
+        choices: [
+          { label: '方針A', detail: '短く要点だけ報告する' },
+          { label: '方針B', detail: '根拠と手順も含めて報告する' },
+        ],
+      },
+    }
+  }
+  if (text.includes('成果物を残す') && toolNames.includes('create_artifact')) {
+    return {
+      name: 'create_artifact',
+      args: { filename: 'work-report.txt', content: '作業の成果物' },
+    }
+  }
+  if (text.includes('Selected workspace files') && toolNames.includes('read_artifact')) {
+    const match = text.match(/"artifactId":"([^"]+)"/)
+    if (match?.[1] !== undefined) {
+      return { name: 'read_artifact', args: { artifactId: match[1] } }
+    }
+  }
+  return undefined
+}
+
+function workReplyFor(
+  lastUserText: string,
+  userTexts: readonly string[],
+  decodedText: string,
+): string | undefined {
+  const isWork =
+    lastUserText.includes('Work: ') || userTexts.some((text) => text.includes('Work: '))
+  if (!isWork) return undefined
+  if (lastUserText.includes('Operator answered'))
+    return '検索精度は上位5件の再現率、長文要約は根拠を示せた文の割合で比較します。'
+  if (lastUserText.includes('Operator approved deferred tool call'))
+    return '承認を受け取り、作業を完了しました。'
+  if (decodedText.includes('再現率') && decodedText.includes('評価データ100件'))
+    return '添付ファイルの検索精度の比較を確認しました。'
+  return '検索精度は上位5件の再現率、長文要約は根拠を示せた文の割合で比較します。'
+}
+
+function naturalHandoffEmission(
+  toolNames: string[],
+  text: string,
+  step: number,
+): { name: string; args: Record<string, unknown> } | undefined {
+  if (step !== 0 || !toolNames.includes('propose_handoff')) return undefined
+  if (
+    (text.includes('前回の論文比較の続きはどこで話せる？') || text.includes('再現手順も加えて')) &&
+    state.handoffWorkspaceId !== undefined
+  ) {
+    return {
+      name: 'propose_handoff',
+      args: {
+        action: 'send',
+        requestText: text.includes('再現手順も加えて')
+          ? '前回の比較の続きとして、評価指標・計算条件・再現手順を確認してください。'
+          : '前回の比較の続きとして、評価指標と計算条件を確認してください。',
+        summary: '比較の前提・評価指標・計算条件の確認',
+        workspaceIds: state.handoffWorkspaceId,
+        selectedWorkspaceId: state.handoffWorkspaceId,
+      },
+    }
+  }
+  if (
+    text.includes('候補の部屋に比較依頼を送って') &&
+    state.handoffWorkspaceId !== undefined &&
+    state.handoffSecondWorkspaceId !== undefined
+  ) {
+    return {
+      name: 'propose_handoff',
+      args: {
+        action: 'send',
+        requestText: '比較対象の論文について、評価指標と計算条件を確認してください。',
+        workspaceIds: `${state.handoffWorkspaceId},${state.handoffSecondWorkspaceId}`,
+        selectedWorkspaceId: state.handoffWorkspaceId,
+      },
+    }
+  }
+  if (
+    text.includes('比較できる部屋をいくつか見せて') &&
+    state.handoffWorkspaceId !== undefined &&
+    state.handoffSecondWorkspaceId !== undefined
+  ) {
+    return {
+      name: 'propose_handoff',
+      args: {
+        action: 'open',
+        requestText: '比較の続きを進める',
+        workspaceIds: `${state.handoffWorkspaceId},${state.handoffSecondWorkspaceId}`,
+      },
+    }
+  }
+  if (text.includes('この比較の続きを新しい部屋で進めたい') && state.handoffNewName !== undefined) {
+    return {
+      name: 'propose_handoff',
+      args: {
+        action: 'open',
+        requestText: '次の比較を進める',
+        newWorkspaceName: state.handoffNewName,
+        newWorkspaceInstructions: '評価指標の比較を続ける',
+      },
+    }
+  }
+  return undefined
+}
+
+function naturalHandoffReply(text: string): string | undefined {
+  if (text.includes('候補の部屋に比較依頼を送って')) return '投稿先と依頼内容を確認してください。'
+  if (text.includes('前回の論文比較の続きはどこで話せる？'))
+    return '前回の比較は「論文の比較」で続けられます。依頼文を変えたい場合は、ここで教えてください。'
+  if (text.includes('再現手順も加えて')) return '再現手順の確認も依頼に加えました。'
+  if (text.includes('比較できる部屋をいくつか見せて'))
+    return '比較を続けられる部屋が複数あります。目的とメンバーを見比べて、続ける部屋を選んでください。'
+  if (text.includes('この比較の続きを新しい部屋で進めたい'))
+    return '新しい部屋を提案しました。名前や目的、担当を確認してから作成してください。'
+  return undefined
+}
+
 function toolEmissionFor(
   text: string,
 ): { name: string; args: Record<string, unknown> } | undefined {
@@ -543,6 +690,17 @@ function toolEmissionFor(
       name: 'create_artifact',
       args: { filename: 'report.md', mediaType: 'text/markdown', content: markdown },
     }
+  const handoffPropose = after('[e2e:handoff-propose]')
+  if (handoffPropose !== undefined) {
+    try {
+      const parsed: unknown = JSON.parse(handoffPropose)
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        const args: Record<string, unknown> = {}
+        for (const [key, value] of Object.entries(parsed)) args[key] = value
+        return { name: 'propose_handoff', args }
+      }
+    } catch {}
+  }
   const createRest = after('[e2e:create]')
   if (createRest !== undefined) {
     const [displayName = 'Probe Agent', slug, ...promptParts] = createRest
@@ -595,6 +753,16 @@ function toolEmissionFor(
   const rememberRest = after('[e2e:remember]')
   if (rememberRest !== undefined) {
     return { name: 'remember', args: { content: (rememberRest || 'probe memory').slice(0, 2_000) } }
+  }
+  const rememberAt = text.lastIndexOf('覚えて')
+  if (rememberAt >= 0) {
+    const rest = text
+      .slice(rememberAt + 3)
+      .replace(/^[\s:：]+/u, '')
+      .trim()
+    if (rest.length > 0) {
+      return { name: 'remember', args: { content: rest.slice(0, 2_000) } }
+    }
   }
   const contactRest = after('[e2e:contact]')
   if (contactRest !== undefined) {
@@ -850,6 +1018,12 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       releaseHold()
       state.failNext401 = 0
       state.chunkDelayMs = 0
+      state.selectorPrimary = undefined
+      state.selectorOptional = undefined
+      state.optionalDecline = false
+      state.handoffWorkspaceId = undefined
+      state.handoffSecondWorkspaceId = undefined
+      state.handoffNewName = undefined
       state.calls.length = 0
       sharedCaptures.clear()
     }
@@ -866,11 +1040,39 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     if ('chunkDelayMs' in control && typeof control.chunkDelayMs === 'number') {
       state.chunkDelayMs = Math.min(30_000, Math.max(0, control.chunkDelayMs))
     }
+    if ('selectorPrimary' in control) {
+      state.selectorPrimary =
+        typeof control.selectorPrimary === 'string' ? control.selectorPrimary : undefined
+    }
+    if ('selectorOptional' in control) {
+      state.selectorOptional =
+        typeof control.selectorOptional === 'string' ? control.selectorOptional : null
+    }
+    if ('optionalDecline' in control && typeof control.optionalDecline === 'boolean') {
+      state.optionalDecline = control.optionalDecline
+    }
+    if ('handoffWorkspaceId' in control) {
+      state.handoffWorkspaceId =
+        typeof control.handoffWorkspaceId === 'string' ? control.handoffWorkspaceId : undefined
+    }
+    if ('handoffSecondWorkspaceId' in control) {
+      state.handoffSecondWorkspaceId =
+        typeof control.handoffSecondWorkspaceId === 'string'
+          ? control.handoffSecondWorkspaceId
+          : undefined
+    }
+    if ('handoffNewName' in control) {
+      state.handoffNewName =
+        typeof control.handoffNewName === 'string' ? control.handoffNewName : undefined
+    }
     sendJson(res, 200, {
       delayMs: state.delayMs,
       hold: state.hold,
       failNext401: state.failNext401,
       chunkDelayMs: state.chunkDelayMs,
+      selectorPrimary: state.selectorPrimary ?? null,
+      selectorOptional: state.selectorOptional === undefined ? 'auto' : state.selectorOptional,
+      optionalDecline: state.optionalDecline,
       calls: state.calls.length,
     })
     return
@@ -881,6 +1083,9 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       hold: state.hold,
       failNext401: state.failNext401,
       chunkDelayMs: state.chunkDelayMs,
+      selectorPrimary: state.selectorPrimary ?? null,
+      selectorOptional: state.selectorOptional === undefined ? 'auto' : state.selectorOptional,
+      optionalDecline: state.optionalDecline,
       calls: state.calls,
     })
     return
@@ -945,6 +1150,12 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     })
     const fail = state.failNext401 > 0
     if (fail) state.failNext401 -= 1
+    const decodedBeforeHold = allDecodedStrings(parsed).join('\n')
+    if (
+      decodedBeforeHold.includes('You are a routing selector for a group Workspace conversation.')
+    ) {
+      record.kind = 'selector'
+    }
     await waitDelay(req, res)
     await waitHold(req, res)
     if (res.destroyed || record.aborted) return
@@ -963,15 +1174,79 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       return
     }
     record.status = 'completed'
+    const decodedText = allDecodedStrings(parsed).join('\n')
+    if (decodedText.includes('You are a routing selector for a group Workspace conversation.')) {
+      record.kind = 'selector'
+      let candidates: Array<{ agentId: string; displayName: string; participation?: string }> = []
+      try {
+        const payload: unknown = JSON.parse(record.lastUserText)
+        if (
+          typeof payload === 'object' &&
+          payload !== null &&
+          'candidates' in payload &&
+          Array.isArray(payload.candidates)
+        ) {
+          candidates = payload.candidates.filter(
+            (
+              candidate,
+            ): candidate is { agentId: string; displayName: string; participation?: string } =>
+              typeof candidate === 'object' &&
+              candidate !== null &&
+              'agentId' in candidate &&
+              typeof candidate.agentId === 'string' &&
+              'displayName' in candidate &&
+              typeof candidate.displayName === 'string',
+          )
+        }
+      } catch {}
+      const matchCandidate = (value: string | undefined) =>
+        value === undefined
+          ? undefined
+          : candidates.find(
+              (candidate) =>
+                candidate.agentId === value ||
+                candidate.displayName.toLowerCase() === value.toLowerCase(),
+            )
+      const primary =
+        matchCandidate(state.selectorPrimary) ??
+        candidates.find((candidate) => candidate.participation === 'proactive') ??
+        candidates[0]
+      const optional =
+        state.selectorOptional === null
+          ? undefined
+          : (matchCandidate(state.selectorOptional ?? undefined) ??
+            candidates.find(
+              (candidate) =>
+                candidate.agentId !== primary?.agentId && candidate.participation !== 'mentioned',
+            ))
+      if (primary === undefined) {
+        sse(res, 'not json', record.id)
+        return
+      }
+      sse(
+        res,
+        JSON.stringify({
+          primaryAgentId: primary.agentId,
+          optionalAgentId:
+            optional === undefined || optional.agentId === primary.agentId
+              ? null
+              : optional.agentId,
+        }),
+        record.id,
+      )
+      return
+    }
     let emission =
       step === 0
-        ? (curatedEmissionFor(toolNames, record.lastUserText) ??
-          extractionEmissionFor(toolNames, record.lastUserText, parsed) ??
+        ? (naturalHandoffEmission(toolNames, record.lastUserText, step) ??
+          curatedEmissionFor(toolNames, record.lastUserText) ??
+          extractionEmissionFor(toolNames, record.lastUserText, parsed, step) ??
           sharedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
           consolidatedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
+          workEmissionFor(toolNames, record.lastUserText) ??
           toolEmissionFor(record.lastUserText))
         : (sharedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
-          extractionEmissionFor(toolNames, record.lastUserText, parsed) ??
+          extractionEmissionFor(toolNames, record.lastUserText, parsed, step) ??
           consolidatedEmissionFor(step, toolNames, record.lastUserText, parsed, raw))
     if (
       emission === undefined &&
@@ -1007,6 +1282,110 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     if (emission !== undefined) {
       record.kind = 'tool'
       sseToolCall(res, record.id, emission.name, emission.args)
+      return
+    }
+    if (step === 0) {
+      const name = /Your current name is "([^"]+)"/.exec(decodedText)?.[1]
+      const optional = decodedText.includes(
+        'You are an optional contributor writing after another member answered.',
+      )
+      const ownerText =
+        /^Operator message \(owner\):\n([\s\S]*)$/.exec(record.lastUserText)?.[1] ??
+        record.userTexts
+          .map((text) => /^Operator message \(owner\):\n([\s\S]*)$/.exec(text)?.[1])
+          .findLast((text) => text !== undefined)
+      const owner = ownerText?.trim()
+      if (name !== undefined && optional) {
+        record.kind = 'text'
+        const reply = state.optionalDecline
+          ? '[[no_add]]'
+          : '補足担当です。別の観点では、再現手順と評価データの前提を揃えると比較しやすくなります。'
+        sse(res, reply, record.id)
+        return
+      }
+      if (name !== undefined && owner !== undefined && owner.length > 0) {
+        record.kind = 'text'
+        const excerpt = owner.replace(/\s+/g, ' ').slice(0, 80)
+        const lower = name.toLowerCase()
+        const exactReplies: Record<string, Record<string, string>> = {
+          '3本の論文を比較して、それぞれの強みを教えてください。': {
+            research:
+              '調査担当です。3本の比較では、Aが精度、Bが再現性、Cが計算コストで優れています。まずAを基準に、Bで再現性を確認するのが妥当です。',
+          },
+          '評価指標の面で弱点はありますか？': {
+            review:
+              'レビュー担当です。弱点は評価指標の定義が論文ごとに違う点です。精度だけでなく、再現手順とデータ分割を揃えて比較してください。',
+          },
+          '再現性の確認方法も教えてください。': {
+            research:
+              '調査担当です。再現性は同じデータ分割で3回試行し、平均と分散を併記すると確認できます。',
+            review:
+              'レビュー担当です。再現性は同じデータ分割で3回試行し、手順と乱数種を揃えて確認するのが確実です。',
+          },
+          '論文の比較で最初に確認すべき点は？': {
+            research:
+              '調査担当です。まず評価データと前提条件を揃えると、論文ごとの差が見えやすくなります。',
+          },
+          '論文の比較の弱点を挙げてください。': {
+            research:
+              '調査担当です。弱点は、論文ごとにデータセットと評価指標が異なり、単純比較しにくい点です。',
+            review:
+              'レビュー担当です。比較の弱点は計算条件の差です。精度だけでなく再現手順と計算コストも並べて確認してください。',
+          },
+          '論文の比較の進め方を確認してください。': {
+            research:
+              '調査担当です。同じデータ分割で再現性を確認し、精度と計算コストを表にまとめる手順が良さそうです。',
+            review:
+              'レビュー担当です。進め方は、評価指標を定義してから各論文の前提を揃え、再現手順を確認する順番が妥当です。',
+          },
+          '論文比較の前提で揃えるべきものは？': {
+            research:
+              '調査担当です。論文比較の前提では、データ分割・前処理・計算環境の3点を揃える必要があります。',
+          },
+          '論文比較の弱点はどこにある？': {
+            research:
+              '調査担当です。論文比較の弱点は、データセットと評価指標の違いで単純比較できない点です。',
+            review:
+              'レビュー担当です。論文比較の弱点は計算条件の差です。精度だけでなく再現手順と計算コストも並べて確認してください。',
+          },
+          '論文比較の進め方を教えてください。': {
+            research:
+              '調査担当です。同じデータ分割で再現性を確認し、精度と計算コストを表にまとめる手順が良さそうです。',
+            review:
+              'レビュー担当です。評価指標を定義してから各論文の前提を揃え、再現手順を確認する順番が妥当です。',
+          },
+        }
+        const role = lower.includes('review')
+          ? 'review'
+          : lower.includes('research')
+            ? 'research'
+            : lower
+        const reply =
+          exactReplies[owner]?.[role] ??
+          (role === 'review'
+            ? `レビュー担当です。${excerpt} について、前提と抜けを確認しました。次は評価指標を明文化しましょう。`
+            : role === 'research'
+              ? `調査担当です。${excerpt} について、根拠を確認して要点を整理しました。`
+              : `${name}です。${excerpt} を確認しました。`)
+        sse(res, reply, record.id)
+        return
+      }
+    }
+    if (record.lastUserText.includes('覚えて')) {
+      record.kind = 'text'
+      sse(res, '承知しました。レポートは箇条書きで書きます。', record.id)
+      return
+    }
+    const handoffReply = naturalHandoffReply(record.lastUserText)
+    if (handoffReply !== undefined) {
+      record.kind = 'text'
+      sse(res, handoffReply, record.id)
+      return
+    }
+    const workReply = workReplyFor(record.lastUserText, record.userTexts, decodedText)
+    if (workReply !== undefined) {
+      record.kind = 'text'
+      sse(res, workReply, record.id)
       return
     }
     record.kind = 'text'

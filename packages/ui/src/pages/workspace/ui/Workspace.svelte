@@ -3,7 +3,6 @@
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
   import Info from '@lucide/svelte/icons/info'
   import Mail from '@lucide/svelte/icons/mail'
-  import X from '@lucide/svelte/icons/x'
   import { flushSync } from 'svelte'
   import { on } from 'svelte/events'
   import { createSubscriber, MediaQuery } from 'svelte/reactivity'
@@ -11,7 +10,11 @@
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
-  import { Sidebar, type SidebarAgent } from '#widgets/agent-sidebar/index.js'
+  import {
+    Sidebar,
+    type SidebarAgent,
+    type SidebarWorkspace,
+  } from '#widgets/agent-sidebar/index.js'
   import { ProfilePanel } from '#widgets/profile-panel/index.js'
   import type { Flight } from '../model/live.svelte.js'
   import type { AgentSummary } from '@kodama/agents/protocol'
@@ -38,6 +41,11 @@
     onsettings,
     agentSummaries,
     onagentchanged,
+    workspaces = [],
+    currentWorkspaceId,
+    onselectworkspace,
+    oncreateworkspace,
+    ontoggleworkspacepin,
     now: fixedNow,
     class: className,
   }: {
@@ -63,12 +71,16 @@
     onsettings?: (agentId?: string) => void
     agentSummaries?: readonly AgentSummary[]
     onagentchanged?: (agentId: string) => Promise<void>
+    workspaces?: readonly SidebarWorkspace[]
+    currentWorkspaceId?: string
+    onselectworkspace?: (workspaceId: string) => void
+    oncreateworkspace?: () => void
+    ontoggleworkspacepin?: (workspaceId: string) => void
     now?: Date
     class?: string
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
-  const wide = new MediaQuery('(width >= 80rem)', true)
 
   const subscribeMinute = createSubscriber((update) => {
     const minute = 60_000
@@ -257,7 +269,8 @@
             role="region"
             aria-label="会話履歴"
             tabindex="0"
-            class="flex h-full flex-col-reverse overflow-y-auto px-4 pt-4 pb-2 lg:px-10 lg:pt-12"
+            class="flex h-full flex-col-reverse overflow-y-auto overscroll-y-contain px-4 pt-4 pb-2 data-[following=true]:[overflow-anchor:none] sm:scrollbar-gutter-stable lg:px-10 lg:pt-12"
+            data-following={followingLatest}
           >
             <div
               class="invisible mx-auto flex min-h-full w-full max-w-conversation shrink-0 flex-col justify-end has-data-[rendered=true]:visible has-data-[slot=callout]:visible"
@@ -304,51 +317,21 @@
     </main>
   {/if}
 
-  {#if wide.current && !phone.current}
-    <ProfilePanel
-      {...profile}
-      bind:provider
-      bind:model
-      bind:tools
-      bind:tab
-      {now}
-      class="hidden shrink-0 xl:flex"
-    />
-  {:else}
-    <Drawer.Root bind:open={detailsOpen}>
-      <Drawer.Content
-        side={phone.current ? 'bottom' : 'right'}
-        aria-label={`${profile.agent.displayName} の詳細`}
-        showCloseButton={false}
-        class={cn(phone.current ? 'rounded-t-3xl px-4 pt-2 open:gap-2' : 'w-panel p-0')}
-      >
-        {#if phone.current}
-          <div class="mx-auto h-1 w-9 shrink-0 rounded-full bg-input" aria-hidden="true"></div>
-        {/if}
-        <ProfilePanel
-          {...profile}
-          bind:provider
-          bind:model
-          bind:tools
-          bind:tab
-          {now}
-          sheet={phone.current}
-          class={phone.current ? undefined : 'w-full border-s-0'}
-        >
-          {#snippet close()}
-            <Drawer.Close
-              variant={phone.current ? 'ghost' : 'secondary'}
-              size={phone.current ? 'icon' : 'icon-sm'}
-              class={phone.current ? undefined : 'rounded-full'}
-              aria-label="閉じる"
-            >
-              <X aria-hidden="true" strokeWidth={1.75} />
-            </Drawer.Close>
-          {/snippet}
-        </ProfilePanel>
-      </Drawer.Content>
-    </Drawer.Root>
-  {/if}
+  <Drawer.Panel bind:open={detailsOpen} label={`${profile.agent.displayName} の詳細`}>
+    {#snippet children(sheet, close)}
+      <ProfilePanel
+        {...profile}
+        bind:provider
+        bind:model
+        bind:tools
+        bind:tab
+        {now}
+        {sheet}
+        {close}
+        class={sheet ? 'px-4 pt-2' : close ? 'w-full border-s-0' : 'hidden shrink-0 xl:flex'}
+      />
+    {/snippet}
+  </Drawer.Panel>
   {#each flights as item (item.id)}
     <span
       aria-hidden="true"
@@ -372,6 +355,11 @@
     onclose={phone.current ? () => (pane = 'conversation') : undefined}
     summaries={agentSummaries}
     onchanged={onagentchanged}
+    {workspaces}
+    {currentWorkspaceId}
+    {onselectworkspace}
+    {oncreateworkspace}
+    {ontoggleworkspacepin}
     mobile={phone.current}
     {now}
     class={paneClass}

@@ -14,6 +14,8 @@ import type { ContactAgent } from '../tools/contact.ts'
 import type { OutboxSend } from '../tools/outbox.ts'
 import type { CreateAgentCall } from '../tools/create-agent.ts'
 import type { FleetToolHandler } from '../tools/fleet.ts'
+import type { WorkspaceDiscoveryHandler } from '../tools/workspace-discovery.ts'
+import type { HandoffToolHandler } from '../tools/handoff.ts'
 import type { ScheduleTools } from '../tools/scheduled-tasks.ts'
 import { harnessSettings } from './runtime/harness.ts'
 import { guardedModels } from './runtime/restrictions.ts'
@@ -37,6 +39,10 @@ export function createAgentOptions(
   permissions?: PermissionDeps,
   createAgent?: CreateAgentCall,
   fleet?: FleetToolHandler,
+  workspaceDiscovery?: WorkspaceDiscoveryHandler,
+  handoff?: HandoffToolHandler,
+  toolAllowlist?: ReadonlySet<string>,
+  outboxQuestionOnly = false,
 ): HarnessOptions {
   const rawTools = createAgentTools(
     contact,
@@ -48,10 +54,15 @@ export function createAgentOptions(
     outbox,
     createAgent,
     fleet,
+    workspaceDiscovery,
+    handoff,
+    outboxQuestionOnly,
   )
+  const allowedTools =
+    toolAllowlist === undefined ? rawTools : rawTools.filter((tool) => toolAllowlist.has(tool.name))
   const extension = defineExtension({
     name: 'kodama',
-    tools: permissions ? wrapToolsWithPermissions(rawTools, permissions) : rawTools,
+    tools: permissions ? wrapToolsWithPermissions(allowedTools, permissions) : allowedTools,
     sections: [
       section(
         'external-data',

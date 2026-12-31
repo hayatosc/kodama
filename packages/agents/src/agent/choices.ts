@@ -2,6 +2,9 @@ import * as v from 'valibot'
 import { isRecord } from '../lib/record.ts'
 import type { ChoicePrompt, ResolveDeferredCallRequest } from '../protocol.ts'
 
+export const CHOICE_MIN_SELECTIONS = 1
+export const CHOICE_MAX_SELECTIONS = 8
+
 export const ChoicesSchema = v.pipe(
   v.array(
     v.strictObject({
@@ -19,8 +22,8 @@ export const ChoicesSchema = v.pipe(
       ),
     }),
   ),
-  v.minLength(1),
-  v.maxLength(8),
+  v.minLength(CHOICE_MIN_SELECTIONS),
+  v.maxLength(CHOICE_MAX_SELECTIONS),
 )
 
 export function choicePrompt(

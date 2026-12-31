@@ -8,5 +8,6 @@ export interface WorkingMemoryDeps {
   agentId: () => string
   local: () => Promise<LocalDb>
   sharedSpaces: () => Promise<readonly string[]>
+  workspaceId?: () => string | undefined
   now?: () => number
 }

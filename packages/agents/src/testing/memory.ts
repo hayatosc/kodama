@@ -82,7 +82,9 @@ export function context(now = Date.now()): OperationContext {
   return { opId, jobId: opId, runId: opId, actor: 'test', now }
 }
 
-export async function write(record: Omit<NewRecord, 'origin' | 'observedAt'>): Promise<string> {
+export async function write(
+  record: Omit<NewRecord, 'origin' | 'observedAt'> & { observedAt?: number },
+): Promise<string> {
   const result = await applyOperation(db, context(), {
     type: 'write',
     record: { origin: 'remember', observedAt: Date.now(), ...record },

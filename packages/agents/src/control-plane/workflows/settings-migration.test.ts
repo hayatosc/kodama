@@ -5,10 +5,12 @@ import { Agent } from '../../agent/agent.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
 import { credentialCall } from '../../testing/credentials.ts'
-import { management, newAgentId, seedOnce } from '../../testing/management.ts'
+import { management, newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { retireModel } from '../../testing/model.ts'
 import { updateAgentStatus } from '../../testing/test-db.repository.ts'
-import { defaultAgentSettings } from '../config.ts'
+import { defaultAgentSettings, legacyDefaultTools } from '../config.ts'
+import { WORKSPACE_DISCOVERY_TOOLS } from '../../lib/workspace-discovery-tools.ts'
+import { HANDOFF_TOOLS } from '../../lib/handoff-tools.ts'
 import { findAgentById } from '../registry.repository.ts'
 import { getConfig } from './agents.service.ts'
 import { migrateSettingsPage } from './settings-migration.ts'
@@ -138,4 +140,71 @@ it('continues past a full page of explicit asks without rewriting them', async (
   })
   expect(push.mock.calls.length).toBeGreaterThan(1)
   expect((await getConfig(credentialCall(), MEMORY_AGENT_ID)).version).toBe(version + 1)
+})
+
+it('migrates legacy default tools once and preserves explicit deny or deletion', async () => {
+  const call = { ...credentialCall(), source: 'system' as const }
+  const id = uuidv7()
+  await newAgentId(id, { ...defaultAgentSettings(env), tools: legacyDefaultTools() })
+  await migrateSettingsPage(call, '', id)
+  const migrated = await getConfig(call, id)
+  expect(migrated.version).toBe(2)
+  expect(migrated.settings.tools).toEqual([
+    ...legacyDefaultTools(),
+    ...WORKSPACE_DISCOVERY_TOOLS,
+    ...HANDOFF_TOOLS,
+  ])
+  await migrateSettingsPage(call, '', id)
+  expect((await getConfig(call, id)).version).toBe(2)
+
+  await updateSettings(id, {
+    tools: migrated.settings.tools.filter((tool) => tool !== 'discover_workspaces'),
+  })
+  const afterDelete = await getConfig(call, id)
+  await migrateSettingsPage(call, '', id)
+  const preserved = await getConfig(call, id)
+  expect(preserved.version).toBe(afterDelete.version)
+  expect(preserved.settings.tools).not.toContain('discover_workspaces')
+
+  const denyId = uuidv7()
+  await newAgentId(denyId, {
+    ...defaultAgentSettings(env),
+    tools: legacyDefaultTools(),
+    toolPolicy: { discover_workspaces: 'deny' },
+  })
+  await migrateSettingsPage(call, '', denyId)
+  const denied = await getConfig(call, denyId)
+  expect(denied.version).toBe(2)
+  expect(denied.settings.tools).toEqual([...legacyDefaultTools(), ...HANDOFF_TOOLS])
+  expect(denied.settings.toolPolicy?.discover_workspaces).toBe('deny')
+  await migrateSettingsPage(call, '', denyId)
+  expect(await getConfig(call, denyId)).toEqual(denied)
+
+  const blocked = await newAgentId(uuidv7(), {
+    ...defaultAgentSettings(env),
+    tools: legacyDefaultTools(),
+    toolPolicy: { discover_workspaces: 'deny', confirm_handoff: 'deny' },
+  })
+  await migrateSettingsPage(call, '', blocked)
+  expect((await getConfig(call, blocked)).version).toBe(1)
+})
+
+it('does not restore discovery tools that the operator removed', async () => {
+  const call = { ...credentialCall(), source: 'system' as const }
+  const id = uuidv7()
+  await newAgentId(id, defaultAgentSettings(env))
+  await updateSettings(id, { tools: legacyDefaultTools() })
+  const removed = await getConfig(call, id)
+  await migrateSettingsPage(call, '', id)
+  expect(await getConfig(call, id)).toEqual(removed)
+})
+
+it('does not restore handoff tools that the operator removed', async () => {
+  const call = { ...credentialCall(), source: 'system' as const }
+  const id = uuidv7()
+  await newAgentId(id, defaultAgentSettings(env))
+  await updateSettings(id, { tools: [...legacyDefaultTools(), ...WORKSPACE_DISCOVERY_TOOLS] })
+  const removed = await getConfig(call, id)
+  await migrateSettingsPage(call, '', id)
+  expect(await getConfig(call, id)).toEqual(removed)
 })

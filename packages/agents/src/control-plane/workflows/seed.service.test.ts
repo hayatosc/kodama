@@ -49,6 +49,7 @@ async function firstAgent() {
 async function clearSeedRows() {
   const tables = [
     'audit_log',
+    'main_agent',
     'credential_grants',
     'agent_config_versions',
     'agents',

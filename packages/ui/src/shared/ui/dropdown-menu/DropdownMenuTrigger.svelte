@@ -60,7 +60,7 @@
   aria-expanded={menu.open}
   commandfor={menu.id}
   command="toggle-popover"
-  class={cn('aria-expanded:bg-accent', className)}
+  class={cn(variant !== 'primary' && 'aria-expanded:bg-accent', className)}
   onpointerdown={pointerdown}
   onclick={click}
   onkeydown={keydown}

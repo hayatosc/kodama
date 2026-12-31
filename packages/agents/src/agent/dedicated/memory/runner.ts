@@ -9,7 +9,12 @@ import { jobOutcome, recordJobFailure } from '../../../memory/store/job-results.
 import type { AgentEnv } from '../../../env.ts'
 import type { ConsolidationCursor } from '../../../memory/consolidation.service.ts'
 import { consolidateDaily } from '../../../memory/consolidation.service.ts'
-import { parseMemoryJob, MEMORY_AGENT_ID } from '../../../memory/jobs.ts'
+import {
+  extractSourceId,
+  isWorkspaceExtract,
+  parseMemoryJob,
+  MEMORY_AGENT_ID,
+} from '../../../memory/jobs.ts'
 import { waitForAllTasks } from '../../runtime/harness.ts'
 import { USAGE_CONTEXT_KEY } from '../../runtime/usage.ts'
 import type { UsageAttribution } from '../../local-db/usage.repository.ts'
@@ -17,7 +22,10 @@ import type { JobOutcome, JobStatus, MemoryJob } from '../../../memory/jobs.ts'
 import { needsPrune } from '../../../memory/prune/runs.ts'
 import { visitRequiredOverrides } from '../../../memory/store/maintenance.service.ts'
 import { memoryDb } from '../../../memory/store/db.ts'
-import { extractionCheckpoint } from '../../../memory/store/checkpoint.repository.ts'
+import { recordScopesByRun } from '../../../memory/store/records.repository.ts'
+import { workspaceObjectName } from '../../../lib/workspace-object-name.ts'
+import type { WorkspaceExtractionContext } from '../../workspace/types.ts'
+import { sourceExtractionCheckpoint } from '../../../memory/store/checkpoint.repository.ts'
 import type { MemoryDb, Scope } from '../../../memory/store/db.ts'
 import type { LocalDb } from '../../local-db/local.ts'
 import { setAlarm, setAlarmNoLaterThan } from '../../runtime/alarms.ts'
@@ -56,7 +64,11 @@ export async function enqueueJob(ctx: MemoryAgentContext, value: unknown): Promi
   const job = parseMemoryJob(value)
   const checkpoint =
     job.kind === 'extract'
-      ? await extractionCheckpoint(memoryDb(ctx.env.MEMORY_DB), job.sourceAgentId)
+      ? await sourceExtractionCheckpoint(
+          memoryDb(ctx.env.MEMORY_DB),
+          isWorkspaceExtract(job) ? 'workspace' : 'agent',
+          extractSourceId(job),
+        )
       : undefined
   const status = await storeJob(await ctx.local(), job, checkpoint)
   await setAlarmNoLaterThan(ctx.storage, 'jobs', Date.now() + HEARTBEAT_MS)
@@ -137,6 +149,7 @@ async function pruneIfNeeded(ctx: MemoryAgentContext): Promise<void> {
 }
 
 function jobAgentId(job: MemoryJob): string | undefined {
+  if (isWorkspaceExtract(job)) return undefined
   if ('sourceAgentId' in job) return job.sourceAgentId
   return job.scope.startsWith('agent:') ? job.scope.slice('agent:'.length) : undefined
 }
@@ -159,24 +172,56 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   }
   ctx.storage.kv.put(USAGE_CONTEXT_KEY, {
     jobId: row.jobId,
-    chargedAgentId: 'sourceAgentId' in job ? job.sourceAgentId : MEMORY_AGENT_ID,
+    chargedAgentId:
+      !isWorkspaceExtract(job) && 'sourceAgentId' in job ? job.sourceAgentId : MEMORY_AGENT_ID,
     actorKind: 'system',
   } satisfies UsageAttribution)
   let outcome: JobOutcome | 'retry'
   try {
-    outcome = await runModelJob(
-      { harness: await ctx.harness(), admit: ctx.admit, db: memoryDb(ctx.env.MEMORY_DB) },
-      row,
-      job,
-    )
-    if (outcome !== 'retry') await notifySource(ctx, job)
+    const workspace = isWorkspaceExtract(job)
+      ? await ctx.env.AGENTS.getByName(
+          workspaceObjectName(job.sourceWorkspaceId),
+        ).workspaceExtractionContext()
+      : undefined
+    outcome =
+      queued.status === 'queued' && (await skipsWorkspaceExtract(ctx, job, workspace))
+        ? await jobOutcome(memoryDb(ctx.env.MEMORY_DB), row.jobId)
+        : await runModelJob(
+            { harness: await ctx.harness(), admit: ctx.admit, db: memoryDb(ctx.env.MEMORY_DB) },
+            row,
+            job,
+            workspace,
+          )
+    if (outcome !== 'retry') await notifySource(ctx, job, row.jobId)
   } catch (error) {
     console.error('Memory job failed', row.jobId, safeFailure(error))
     outcome = 'retry'
   }
   await waitForAllTasks(await ctx.harness())
   ctx.storage.kv.delete(USAGE_CONTEXT_KEY)
-  if (outcome !== 'retry') return settleJob(local, row.jobId, outcome)
+  if (outcome !== 'retry') {
+    if (job.kind === 'extract' && job.throughEntry !== undefined) {
+      const checkpoint = await sourceExtractionCheckpointForContinuation(ctx, job)
+      if (checkpoint > job.afterEntry && checkpoint < job.throughEntry) {
+        const continuation = isWorkspaceExtract(job)
+          ? {
+              kind: 'extract' as const,
+              sourceKind: 'workspace' as const,
+              sourceWorkspaceId: job.sourceWorkspaceId,
+              afterEntry: checkpoint,
+              throughEntry: job.throughEntry,
+            }
+          : {
+              kind: 'extract' as const,
+              sourceAgentId: job.sourceAgentId,
+              afterEntry: checkpoint,
+              throughEntry: job.throughEntry,
+            }
+        await enqueueJob(ctx, continuation)
+      }
+    }
+    return settleJob(local, row.jobId, outcome)
+  }
   const delay = JOB_RETRY_DELAYS_MS[row.attempts - 1]
   if (delay !== undefined) return retryJob(local, row.jobId, Date.now() + delay)
   local.kv.put(FAILED_JOB_AUDIT_KEY, {
@@ -188,7 +233,43 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   } satisfies FailedJobAudit)
 }
 
-async function notifySource(ctx: MemoryAgentContext, job: MemoryJob): Promise<void> {
+// An archived room, or one where no member allows extraction, keeps its checkpoint, so its entries
+// are read once that changes. A job that
+// starts behind the checkpoint overlaps an earlier job; only its remaining range is continued.
+async function skipsWorkspaceExtract(
+  ctx: MemoryAgentContext,
+  job: MemoryJob,
+  workspace: WorkspaceExtractionContext | undefined,
+): Promise<boolean> {
+  if (!isWorkspaceExtract(job) || workspace === undefined) return false
+  if (workspace.status !== 'active' || !workspace.extracts) return true
+  return (await sourceExtractionCheckpointForContinuation(ctx, job)) > job.afterEntry
+}
+
+async function sourceExtractionCheckpointForContinuation(
+  ctx: MemoryAgentContext,
+  job: Extract<MemoryJob, { kind: 'extract' }>,
+): Promise<number> {
+  return sourceExtractionCheckpoint(
+    memoryDb(ctx.env.MEMORY_DB),
+    isWorkspaceExtract(job) ? 'workspace' : 'agent',
+    extractSourceId(job),
+  )
+}
+
+async function notifySource(ctx: MemoryAgentContext, job: MemoryJob, jobId: string): Promise<void> {
+  if (isWorkspaceExtract(job)) {
+    try {
+      const scopes = await recordScopesByRun(memoryDb(ctx.env.MEMORY_DB), jobId)
+      if (scopes.length === 0) return
+      await ctx.env.AGENTS.getByName(
+        workspaceObjectName(job.sourceWorkspaceId),
+      ).workspaceMemoryChangedFor(scopes)
+    } catch (error) {
+      console.error('Memory change notice failed', job.sourceWorkspaceId, safeFailure(error))
+    }
+    return
+  }
   if (!('sourceAgentId' in job)) return
   try {
     if (await isRemovedAgent(managementDb(ctx.env.MANAGEMENT_DB), job.sourceAgentId)) return
@@ -208,6 +289,7 @@ async function runModelJob(
   deps: ModelJobDeps,
   row: JobRow,
   job: MemoryJob,
+  workspace?: WorkspaceExtractionContext,
 ): Promise<JobOutcome | 'retry'> {
   const { harness } = deps
   const requestId = `${row.jobId}-${row.attempts}`
@@ -224,7 +306,7 @@ async function runModelJob(
     submission = await deps.admit({
       type: 'input',
       requestId,
-      content: jobPrompt(job),
+      content: jobPrompt(job, workspace),
       whenBusy: 'followUp',
     })
   }

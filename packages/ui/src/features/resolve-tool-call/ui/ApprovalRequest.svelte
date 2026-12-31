@@ -64,7 +64,7 @@
   class={cn('flex w-full max-w-message flex-col gap-2 rounded-xl border bg-card p-3', className)}
 >
   <h3 id={`${id}-title`} class="flex items-center gap-2 text-sm font-normal">
-    <ShieldQuestionMark class="text-running" strokeWidth={1.75} aria-hidden="true" />
+    <ShieldQuestionMark class="text-live" strokeWidth={1.75} aria-hidden="true" />
     <span>
       <span class="mono-sm font-semibold">{toolLabel ?? formatToolDisplayName(call.toolName)}</span>
       の実行に承認が必要です

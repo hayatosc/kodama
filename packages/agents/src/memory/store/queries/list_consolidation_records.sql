@@ -7,6 +7,8 @@ SELECT
   status,
   superseded_by AS supersededBy,
   origin,
+  source_kind AS sourceKind,
+  source_meta_json AS sourceMetaJson,
   source_agent_id AS sourceAgentId,
   source_entry_from AS sourceEntryFrom,
   source_entry_to AS sourceEntryTo,

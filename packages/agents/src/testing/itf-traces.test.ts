@@ -1,14 +1,19 @@
-import { execFile } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { availableParallelism, tmpdir } from 'node:os'
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  type CLIProcedure,
+  load,
+  parse,
+  runSimulator,
+  typecheck,
+} from '@informalsystems/quint/dist/src/cliCommands.js'
 import { describe, expect, it } from 'vite-plus/test'
 import { readItf, readReplayTraces } from './itf.ts'
 import type { ItfTrace } from './itf.ts'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
-const quint = join(root, 'node_modules/.bin/quint')
 const traces = join(dirname(fileURLToPath(import.meta.url)), 'itf-traces')
 
 function seeds(count: number): number[] {
@@ -80,75 +85,47 @@ const models: {
   },
 ]
 
-async function mapPool<T, R>(
-  items: readonly T[],
-  limit: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = []
-  let next = 0
-  async function worker(): Promise<void> {
-    while (next < items.length) {
-      const index = next
-      next += 1
-      const item = items[index]
-      if (item === undefined) return
-      results[index] = await fn(item)
-    }
+function unwrap<T>(result: CLIProcedure<T>): T {
+  if (result.isLeft()) {
+    const { msg, stage } = result.value
+    throw new Error([msg, ...stage.errors.map((error) => error.explanation)].join('\n'))
   }
-  const workers = Math.min(Math.max(1, limit), items.length)
-  await Promise.all(Array.from({ length: workers }, () => worker()))
-  return results
-}
-
-function quintTrace(
-  model: (typeof models)[number],
-  seed: number,
-  directory: string,
-): Promise<ItfTrace> {
-  const pattern = join(directory, `${seed}_{seq}.itf.json`)
-  const args = [
-    'run',
-    model.spec,
-    '--main',
-    model.main,
-    '--backend',
-    'typescript',
-    '--max-steps',
-    '12',
-    '--seed',
-    String(seed),
-    '--n-traces',
-    '1',
-    '--mbt',
-    '--out-itf',
-    pattern,
-    '--verbosity',
-    '0',
-    ...(model.noInvariant ? ['--no-invariant'] : []),
-  ]
-  return new Promise((resolve, reject) => {
-    execFile(quint, args, { cwd: root, encoding: 'utf8' }, (error, stdout, stderr) => {
-      if (error) {
-        const detail = `${stdout}${stderr}`.trim()
-        reject(new Error(detail.length > 0 ? detail : error.message))
-        return
-      }
-      try {
-        const file = readFileSync(join(directory, `${seed}_0.itf.json`), 'utf8')
-        const document: unknown = JSON.parse(file)
-        resolve({ seed, steps: readItf(document) })
-      } catch (caught) {
-        const message = caught instanceof Error ? caught.message : String(caught)
-        reject(new Error(`quint trace seed ${seed}: ${message}`))
-      }
-    })
-  })
+  return result.value
 }
 
 async function generate(model: (typeof models)[number]): Promise<ItfTrace[]> {
-  const directory = mkdtempSync(join(tmpdir(), 'kodama-itf-'))
-  return mapPool(model.seeds, availableParallelism(), (seed) => quintTrace(model, seed, directory))
+  const args = {
+    input: join(root, model.spec),
+    main: model.main,
+    backend: 'typescript',
+    init: 'init',
+    step: 'step',
+    maxSteps: 12,
+    maxSamples: 1,
+    nTraces: 1,
+    mbt: true,
+    verbosity: 0,
+    witnesses: [],
+    noInvariant: model.noInvariant,
+  }
+  const loaded = unwrap(await load(args))
+  const parsed = unwrap(await parse(loaded))
+  const checked = unwrap(await typecheck(parsed))
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'kodama-itf-'))
+  const generated: ItfTrace[] = []
+  for (const seed of model.seeds) {
+    const outItf = join(directory.path, `${seed}_{seq}.itf.json`)
+    try {
+      unwrap(await runSimulator({ ...checked, args: { ...args, seed: BigInt(seed), outItf } }))
+      const document: unknown = JSON.parse(
+        readFileSync(join(directory.path, `${seed}_0.itf.json`), 'utf8'),
+      )
+      generated.push({ seed, steps: readItf(document) })
+    } catch (cause) {
+      throw new Error(`Quint trace ${model.name} seed ${seed}`, { cause })
+    }
+  }
+  return generated
 }
 
 describe('Quint ITF traces', () => {

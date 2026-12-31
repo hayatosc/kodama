@@ -3,7 +3,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { tick, untrack } from 'svelte'
-  import { SvelteMap, SvelteSet } from 'svelte/reactivity'
+  import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
   import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
@@ -19,7 +19,9 @@
   } from '#shared/config/settings-route.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
+  import { Button } from '#shared/ui/button/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
+  import { Sidebar } from '#widgets/agent-sidebar/index.js'
   import { createWorkspaceReads, type InitialReads } from '../api/initial-reads.js'
   import {
     agentDetails,
@@ -27,10 +29,12 @@
     createFirstAgent,
     downloadArtifact,
     earlierHistory,
+    handoffsForRequests,
     readNotifications,
     resolveApproval,
     saveSettings,
   } from '../api/workspace.remote.js'
+  import { resolveAgentRoute } from '../model/agent-route.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
   import {
     isSavable,
@@ -47,29 +51,54 @@
     toolRows,
   } from '../model/connect.js'
   import { createAgentEventStream } from '../model/event-stream.svelte.js'
+  import {
+    canRetryRewrite,
+    createHandoffGroups,
+    handoffQueriesForRequests,
+  } from '../model/handoff-requests.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
+  import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
-  import { emptyLive, memoryTranscript } from '../model/transcript.js'
+  import {
+    emptyLive,
+    memoryTranscript,
+    stoppedInput,
+    transcriptItems,
+  } from '../model/transcript.js'
+  import {
+    mergeWorkspaceLists,
+    replaceWorkspaceOverrides,
+    upsertWorkspaceOverride,
+    waitingWorkspacesFromSummaries,
+  } from '../model/workspace-list.js'
+  import HandoffCards from './HandoffCards.svelte'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
+  import WorkspaceCreateDialog from './WorkspaceCreateDialog.svelte'
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
+  import WorkspaceRoom from './WorkspaceRoom.svelte'
   import WorkspaceStatusCallouts from './WorkspaceStatusCallouts.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
   import type {
     AgentCatalog,
     AgentSummary,
+    HandoffView,
     ResolveDeferredCallRequest,
+    WorkspaceSummary,
+    WorkspaceView,
   } from '@kodama/agents/protocol'
 
   let {
     onsettingssaved,
     routeAgentId,
+    routeWorkspaceId,
     initial,
   }: {
     onsettingssaved: () => void
     routeAgentId?: string
+    routeWorkspaceId?: string
     initial: InitialReads
   } = $props()
 
@@ -80,31 +109,130 @@
   const { registry, unread, catalog: tools, missingProviders: firstAgent } = reads
   const registryReads = createQueryRefresh<void>(() => registry)
   const unreadReads = createQueryRefresh<void>(() => unread)
-  const seedReads = createQueryRefresh<void>(() => firstAgent)
-  const catalogReads = createQueryRefresh<void>(() => tools)
-  const detailReads = createQueryRefresh(reads.details)
 
   function refreshRegistry(): Promise<void> {
     void unreadReads.refresh()
     return registryReads.refresh()
   }
 
+  async function refreshAgents(): Promise<AgentSummary[]> {
+    await refreshRegistry()
+    if (registry.error) throw registry.error
+    return registry.current?.agents ?? []
+  }
+  const seedReads = createQueryRefresh<void>(() => firstAgent)
+  const catalogReads = createQueryRefresh<void>(() => tools)
+  const detailReads = createQueryRefresh(reads.details)
+
+  const phone = new MediaQuery('(width < 64rem)', false)
+  let workspacePane = $state<'list' | 'conversation'>('conversation')
+  let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
+  let pinnedWorkspaces = $state<Record<string, boolean>>({})
+  let createWorkspaceOpen = $state(false)
+  let waitingOpen = $state(false)
+  let pinsLoaded = false
+  function loadWorkspacePins(): void {
+    if (pinsLoaded) return
+    pinsLoaded = true
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem('kodama.workspace.pins') ?? '{}')
+      if (typeof stored === 'object' && stored !== null && !Array.isArray(stored)) {
+        pinnedWorkspaces = Object.fromEntries(
+          Object.entries(stored).filter((entry): entry is [string, boolean] => entry[1] === true),
+        )
+      }
+    } catch {
+      pinnedWorkspaces = {}
+    }
+  }
+
+  function toggleWorkspacePin(workspaceId: string): void {
+    const next = { ...pinnedWorkspaces }
+    if (next[workspaceId] === true) delete next[workspaceId]
+    else next[workspaceId] = true
+    pinnedWorkspaces = next
+    try {
+      localStorage.setItem('kodama.workspace.pins', JSON.stringify(next))
+    } catch {
+      return
+    }
+  }
+
+  const memberProfiles = $derived(
+    (registry.current?.agents ?? []).map((agent) => ({
+      agentId: agent.agentId,
+      displayName: agent.displayName,
+      ...(agent.avatar === undefined ? {} : { avatar: agent.avatar }),
+      status: agent.status,
+    })),
+  )
+  const liveWorkspaces = $derived(
+    mergeWorkspaceLists(registry.current?.workspaces ?? [], workspaceOverrides, memberProfiles),
+  )
+  const waitingRooms = $derived(waitingWorkspacesFromSummaries(liveWorkspaces))
+  const waitingWorking = $derived(waitingRooms.filter((workspace) => workspace.working).length)
+  const waitingUnread = $derived(
+    waitingRooms.reduce((total, workspace) => total + workspace.unreadCount, 0),
+  )
+
+  function upsertWorkspace(summary: WorkspaceSummary): void {
+    workspaceOverrides = upsertWorkspaceOverride(
+      workspaceOverrides,
+      summary,
+      registry.current?.workspaces ?? [],
+      memberProfiles,
+    )
+  }
+
+  const sidebarWorkspaces = $derived(
+    liveWorkspaces.map((workspace) => ({
+      workspaceId: workspace.workspaceId,
+      name: workspace.name,
+      status: workspace.status,
+      unread: workspace.unreadCount,
+      working: workspace.working,
+      updatedAt: new Date(workspace.updatedAt).toISOString(),
+      members: workspace.members,
+      pinned: pinnedWorkspaces[workspace.workspaceId] === true,
+    })),
+  )
+  const routeWorkspaceFound = $derived(
+    routeWorkspaceId !== undefined &&
+      liveWorkspaces.some((workspace) => workspace.workspaceId === routeWorkspaceId),
+  )
+  const workspaceNotFound = $derived(
+    Boolean(registry.current && routeWorkspaceId !== undefined && !routeWorkspaceFound),
+  )
+  const room = createWorkspaceRoomState()
+  useMount(() => {
+    room.select(routeWorkspaceId)
+  })
+
   const known = $derived(registry.current)
   const summaries = $derived(known?.agents ?? [])
+  const hasWorkingAgent = $derived(summaries.some((agent) => agent.kind === 'working'))
   const mainAgentId = $derived(mainAgentOf(summaries))
   const rows = $derived(sidebarRows(summaries, unread.current ?? {}, mainAgentId))
   const routeAgentFound = $derived(
     routeAgentId !== undefined && rows.some((row) => row.agentId === routeAgentId),
   )
-  const agentNotFound = $derived(
-    Boolean(known && mainAgentId && routeAgentId !== undefined && !routeAgentFound),
+  const agentRoute = $derived(
+    resolveAgentRoute({
+      registryLoaded: Boolean(registry.current),
+      routeAgentId,
+      routeAgentFound,
+      mainAgentId,
+    }),
   )
+  const agentNotFound = $derived(agentRoute.notFound)
   const currentAgentId = $derived(
-    routeAgentId !== undefined
-      ? routeAgentFound
-        ? routeAgentId
-        : undefined
-      : selectedAgentOf(rows, undefined, mainAgentId),
+    routeWorkspaceId !== undefined
+      ? undefined
+      : routeAgentId !== undefined
+        ? routeAgentFound
+          ? routeAgentId
+          : undefined
+        : selectedAgentOf(rows, undefined, mainAgentId),
   )
   watch(
     () =>
@@ -122,32 +250,6 @@
     },
   )
   const selected = $derived(summaries.find((agent) => agent.agentId === currentAgentId))
-  const readable = $derived(
-    selected?.kind === 'working' && isReadable(selected.status) ? selected.agentId : undefined,
-  )
-  const approvals = $derived(readable ? reads.approvals(readable) : undefined)
-  const approvalPage = $derived(approvals?.current)
-  let approvalsCheckedAt = $state(Date.now())
-  const pendingApprovals = $derived(
-    approvalPage?.calls.filter((call) => call.expiresAt > approvalsCheckedAt) ?? [],
-  )
-  useTimeout(
-    () => {
-      approvalsCheckedAt = Date.now()
-      if (approvals) void readAgain(approvals)
-    },
-    () => {
-      if (!approvals) return null
-      const next = Math.min(...pendingApprovals.map((call) => call.expiresAt))
-      return Number.isFinite(next) ? Math.max(0, next - Date.now()) : null
-    },
-  )
-  const operations = $derived(readable ? reads.operations(readable) : undefined)
-  const operationsNow = $derived(operations?.current)
-  const reports = $derived(
-    selected?.kind === 'dedicated' && isReadable(selected.status) ? reads.reports : undefined,
-  )
-  const reportHistory = $derived(memoryTranscript(reports?.current, Boolean(reports?.error)))
   let shownAgentId = untrack(() => currentAgentId)
   watch(
     () => currentAgentId,
@@ -161,6 +263,44 @@
       if (operations?.ready) void readAgain(operations)
     },
   )
+  function versionOf(
+    { config, mcpServers }: Awaited<ReturnType<typeof agentDetails>>,
+    available: AgentCatalog,
+    working: boolean,
+  ): { version: number; edit: Edit } {
+    return {
+      version: config.version,
+      edit: {
+        provider: config.settings.model.provider,
+        modelId: config.settings.model.modelId,
+        tools: working ? toolRows(available, config.settings, mcpServers) : [],
+      },
+    }
+  }
+  const readable = $derived(
+    selected?.kind === 'working' && isReadable(selected.status) ? selected.agentId : undefined,
+  )
+  const approvals = $derived(readable ? reads.approvals(readable) : undefined)
+  let approvalsCheckedAt = $state(Date.now())
+  const pendingApprovals = $derived(
+    approvals?.current?.calls.filter((call) => call.expiresAt > approvalsCheckedAt) ?? [],
+  )
+  useTimeout(
+    () => {
+      approvalsCheckedAt = Date.now()
+      if (approvals) void readAgain(approvals)
+    },
+    () => {
+      if (!approvals) return null
+      const next = Math.min(...pendingApprovals.map((call) => call.expiresAt))
+      return Number.isFinite(next) ? Math.max(0, next - Date.now()) : null
+    },
+  )
+  const operations = $derived(readable ? reads.operations(readable) : undefined)
+  const reports = $derived(
+    selected?.kind === 'dedicated' && isReadable(selected.status) ? reads.reports : undefined,
+  )
+  const reportHistory = $derived(memoryTranscript(reports?.current, Boolean(reports?.error)))
   const ackInFlight = new SvelteSet<string>()
   watch(
     () => {
@@ -181,6 +321,25 @@
   const stream = createAgentEventStream(
     () => streamKey,
     (agentId, event) => live.dispatch(agentId, event),
+    {
+      getWorkspaceId: () => routeWorkspaceId,
+      onWorkspaceEvent: (event) => {
+        if (event.type === 'list') {
+          workspaceOverrides = replaceWorkspaceOverrides(
+            workspaceOverrides,
+            event.workspaces,
+            memberProfiles,
+          )
+          return
+        }
+        if (event.type === 'summary') {
+          upsertWorkspace(event.workspace)
+          room.applyEvent(event)
+          return
+        }
+        room.applyEvent(event)
+      },
+    },
   )
   const live = createLiveWorkspace(
     () => rows,
@@ -216,38 +375,59 @@
     reports ? reportHistory : currentAgentId ? live.live(currentAgentId) : emptyLive(),
   )
   const conversation = $derived(received.loaded ? received : (opening?.live ?? received))
-
   const details = $derived(currentAgentId ? reads.details(currentAgentId) : undefined)
   const agentsNow = $derived(live.agents)
   const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
   const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
+  const currentTranscript = $derived(
+    reports ? reportHistory : currentAgentId ? live.live(currentAgentId) : undefined,
+  )
+  const handoffRequestKey = $derived(
+    currentTranscript
+      ? [
+          ...new Set(
+            transcriptItems(currentTranscript)
+              .filter(
+                (item): item is Extract<typeof item, { kind: 'user' }> & { requestId: string } =>
+                  item.kind === 'user' && item.requestId !== undefined,
+              )
+              .map((item) => item.requestId),
+          ),
+        ].join('\u0000')
+      : '',
+  )
+  const handoffRequestIds = $derived(
+    handoffRequestKey.length === 0 ? [] : handoffRequestKey.split('\u0000'),
+  )
+  const handoffRevision = $derived(
+    currentTranscript
+      ? transcriptItems(currentTranscript).length * 1000 + (currentTranscript.running ? 1 : 0)
+      : 0,
+  )
+  const handoffQueries = $derived(
+    currentAgentId
+      ? handoffQueriesForRequests(
+          currentAgentId,
+          handoffRequestIds,
+          handoffRevision,
+          handoffsForRequests,
+        )
+      : [],
+  )
+  const groupHandoffs = createHandoffGroups()
+  const handoffGroups = $derived(
+    groupHandoffs(currentAgentId ?? '', handoffRequestIds, handoffQueries),
+  )
+  const stopped = $derived(stoppedInput(conversation))
+  const retryAvailable = $derived(
+    !stopped?.handoffRewrite ||
+      canRetryRewrite(stopped.requestId, handoffRequestIds, handoffQueries),
+  )
   const refusal = $derived(sendRefusal(selected))
 
   type Edit = { provider: string; modelId: string; tools: AgentTool[] }
   const editors = new SvelteMap<string, ReturnType<typeof createSettingsEditor<Edit>>>()
   const editing = $derived(currentAgentId ? editors.get(currentAgentId) : undefined)
-  const stored = $derived(
-    details?.current && tools.current
-      ? versionOf(details.current, tools.current, selected?.kind === 'working')
-      : undefined,
-  )
-  const draft = $derived(editing?.draft ?? stored?.edit)
-  const saved = $derived(editing?.base.edit ?? stored?.edit)
-
-  function versionOf(
-    { config, mcpServers }: Awaited<ReturnType<typeof agentDetails>>,
-    available: AgentCatalog,
-    working: boolean,
-  ): { version: number; edit: Edit } {
-    return {
-      version: config.version,
-      edit: {
-        provider: config.settings.model.provider,
-        modelId: config.settings.model.modelId,
-        tools: working ? toolRows(available, config.settings, mcpServers) : [],
-      },
-    }
-  }
 
   watch(
     () => summaries,
@@ -298,26 +478,26 @@
           sameEdit,
           rebaseEdit,
           async (expectedVersion, edit, requestId) => {
-            const result = await saveSettings({ agentId, requestId, expectedVersion, ...edit })
-            if (result === 'conflict') return result
-            if (result === 'invalid-assignment') {
+            const stored = await saveSettings({ agentId, requestId, expectedVersion, ...edit })
+            if (stored === 'conflict') return stored
+            if (stored === 'invalid-assignment') {
               toast('MCP ツールの割り当てが無効です', {
                 description: '無効な選択を解除するか、ツールを再度割り当ててください。',
                 variant: 'destructive',
               })
               return 'rejected'
             }
-            if (result === 'rejected') {
+            if (stored === 'rejected') {
               toast('設定を保存できませんでした', { variant: 'destructive' })
-              return result
+              return stored
             }
             const applyFailed =
-              result.apply.state === 'failed' && result.apply.appliedVersion < result.version
-            applies.saved(agentId, result.version, applyFailed)
+              stored.apply.state === 'failed' && stored.apply.appliedVersion < stored.version
+            applies.saved(agentId, stored.version, applyFailed)
             onsettingssaved()
             if (applyFailed) toast('設定を反映できませんでした', { variant: 'destructive' })
             void detailReads.refresh(agentId)
-            return { version: result.version, result: applyFailed ? 'unapplied' : 'saved' }
+            return { version: stored.version, result: applyFailed ? 'unapplied' : 'saved' }
           },
           async () => {
             const query = agentDetails(agentId)
@@ -356,6 +536,12 @@
   })
 
   afterNavigate(({ from, to }) => {
+    loadWorkspacePins()
+    const workspaceId = to?.params?.workspaceId
+    if (workspaceId !== undefined) {
+      room.select(workspaceId)
+      workspacePane = 'conversation'
+    }
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
     if (!to || parseSettingsHash(to.url.hash) !== undefined) return
     void refreshRegistry()
@@ -388,7 +574,7 @@
 
   const reloads = createSettingsReload(
     async (agentId) => {
-      const query = agentDetails(agentId)
+      const query = reads.details(agentId)
       await detailReads.refresh(agentId)
       if (query.error) throw query.error
     },
@@ -457,6 +643,18 @@
     void goto(resolve('/(workspace)/agents/[id]', { id: encodeAgentId(agentId) }), { reset: false })
   }
 
+  function chooseWorkspace(workspaceId: string | undefined): void {
+    editing?.flush()
+    if (!workspaceId) return
+    workspacePane = 'conversation'
+    void goto(resolve('/(workspace)/workspaces/[workspaceId]', { workspaceId }), { reset: false })
+  }
+
+  function workspaceCreated(workspace: WorkspaceView): void {
+    upsertWorkspace(workspace)
+    chooseWorkspace(workspace.workspaceId)
+  }
+
   function chooseProvider(next: string): void {
     if (tools.current && editing)
       change({
@@ -489,6 +687,27 @@
       void catalogReads.refresh()
     },
   })
+
+  let dmComposer: ReturnType<typeof Composer> | undefined
+
+  function requestRewrite(
+    item: HandoffView,
+    selectedWorkspaceId: string | undefined,
+    destination: string | undefined,
+  ): void {
+    if (!composerState.draft && !composerState.attachments.length) {
+      const target = destination ? `「${destination}」への` : 'この'
+      composerState.setDraft(
+        `${target}依頼文を書き直して、投稿せずにもう一度提案してください。\n元の依頼：${item.requestText}\n変更点：`,
+        {
+          handoffKey: item.handoffKey,
+          expectedRevision: item.revision,
+          ...(selectedWorkspaceId && { selectedWorkspaceId }),
+        },
+      )
+    }
+    dmComposer?.focusField()
+  }
 
   async function decide({
     approvalId,
@@ -537,24 +756,28 @@
           status: 'live' as const,
           avatar: { ...DEDICATED_IDENTITY, pose: 'idle' as const },
         },
-    tasks: operationsNow?.tasks ?? [],
+    tasks: operations?.current?.tasks ?? [],
     operationsState: !readable
       ? ('unsupported' as const)
       : operations?.error
         ? ('error' as const)
-        : operationsNow
+        : operations?.current
           ? ('ready' as const)
           : ('loading' as const),
     retryOperations: () => {
       if (operations) void readAgain(operations)
     },
-    moreMemories: operationsNow?.moreMemories ?? false,
-    providers: tools.current && saved ? providerOptions(tools.current, saved.provider) : [],
-    models: tools.current && draft ? modelOptions(tools.current, draft.provider, saved) : [],
-    activity: (operationsNow?.notifications ?? []).map((notification) =>
+    moreMemories: operations?.current?.moreMemories ?? false,
+    providers:
+      tools.current && editing ? providerOptions(tools.current, editing.base.edit.provider) : [],
+    models:
+      tools.current && editing
+        ? modelOptions(tools.current, editing.draft.provider, editing.base.edit)
+        : [],
+    activity: (operations?.current?.notifications ?? []).map((notification) =>
       activityOf(notification, { agents: summaries, mcpTools: tools.current?.mcpTools }),
     ),
-    memories: operationsNow?.memories ?? [],
+    memories: operations?.current?.memories ?? [],
     disabled: !editing || reloads.locked(currentAgentId),
     modelUnavailable: Boolean(tools.current && editing && !isSavable(tools.current, editing.draft)),
     saveConflict: editing?.conflict ?? false,
@@ -566,8 +789,31 @@
   })
 </script>
 
+{#snippet workspaceSidebar()}
+  <Sidebar
+    agents={agentsNow}
+    {mainAgentId}
+    account={{ name: registry.current?.operator.email ?? '' }}
+    currentAgentId={undefined}
+    currentWorkspaceId={routeWorkspaceId}
+    linkAgents
+    onselect={choose}
+    onselectworkspace={chooseWorkspace}
+    oncreateworkspace={() => (createWorkspaceOpen = true)}
+    ontoggleworkspacepin={toggleWorkspacePin}
+    onsettings={(agentId) => void openSettings(agentId ? { section: 'agents', agentId } : {})}
+    {summaries}
+    onchanged={agentChanged}
+    workspaces={sidebarWorkspaces}
+    mobile={phone.current}
+    now={new Date()}
+    class={phone.current ? 'h-full w-full' : 'h-full'}
+  />
+{/snippet}
+
 {#snippet composer(mobile: boolean)}
   <Composer
+    bind:this={dmComposer}
     bind:value={() => composerState.draft, composerState.setDraft}
     bind:attachments={() => composerState.attachments, composerState.setAttachments}
     agentName={current?.displayName ?? ''}
@@ -584,8 +830,8 @@
     onsendunsent={composerState.sendUnsent}
     onrestoreunsent={composerState.restoreUnsent}
     ondropunsent={composerState.dropUnsent}
-    onsend={(text, files) => void composerState.send(text, 'steer', files)}
-    onqueue={(text, files) => void composerState.send(text, 'followUp', files)}
+    onsend={(text, files) => void composerState.sendDraft(text, 'steer', files)}
+    onqueue={(text, files) => void composerState.sendDraft(text, 'followUp', files)}
     oncancel={() => void composerState.cancel()}
   />
 {/snippet}
@@ -600,9 +846,11 @@
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
   />
-{:else if known && !mainAgentId}
+{:else if
+  registry.current && !mainAgentId && routeAgentId === undefined && routeWorkspaceId === undefined
+}
   <WorkspaceEmptyStates
-    mode="onboarding"
+    mode={hasWorkingAgent ? 'choose-main' : 'onboarding'}
     missingProviders={firstAgent.current}
     seedError={Boolean(firstAgent.error)}
     {creatingFirst}
@@ -610,8 +858,9 @@
     onretryseed={() => void seedReads.refresh()}
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
+    onopenmain={() => void openSettings({ section: 'agents' })}
   />
-{:else if !known}
+{:else if !registry.current}
   <WorkspaceEmptyStates
     mode="loading"
     onretryregistry={() => void refreshRegistry()}
@@ -626,26 +875,69 @@
     onretryseed={() => void seedReads.refresh()}
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
-    onopenmain={() => choose(mainAgentId)}
+    mainMissing={agentRoute.mainMissing}
+    onopenmain={() =>
+      agentRoute.recovery === 'settings'
+        ? void openSettings({ section: 'agents' })
+        : choose(mainAgentId)
+    }
   />
+{:else if routeWorkspaceId !== undefined}
+  <div class="flex h-dvh w-full overflow-hidden bg-background">
+    {#if !phone.current || workspacePane === 'list'}
+      <div
+        class={
+          phone.current
+            ? 'w-full'
+            : page.url.searchParams.get('file') && !workspaceNotFound
+              ? 'hidden'
+              : 'flex shrink-0'
+        }
+      >
+        {@render workspaceSidebar()}
+      </div>
+    {/if}
+    {#if !phone.current || workspacePane === 'conversation'}
+      {#if workspaceNotFound}
+        <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+          <p class="text-sm text-muted-foreground">ワークスペースが見つかりません。</p>
+          <Button variant="secondary" onclick={() => choose(mainAgentId)}>
+            メインエージェントへ
+          </Button>
+        </div>
+      {:else}
+        {#key routeWorkspaceId}
+          <WorkspaceRoom
+            {refreshAgents}
+            workspaceId={routeWorkspaceId}
+            {room}
+            agents={summaries}
+            {mainAgentId}
+            onback={() => (workspacePane = 'list')}
+            onupdated={() => void refreshRegistry()}
+          />
+        {/key}
+      {/if}
+    {/if}
+  </div>
 {:else}
   <Workspace
     bind:this={workspace}
     agents={agentsNow}
     {mainAgentId}
-    account={{ name: known?.operator.email ?? '' }}
+    account={{ name: registry.current?.operator.email ?? '' }}
     bind:currentAgentId={() => currentAgentId, choose}
     linkAgents
     {profile}
-    bind:provider={() => draft?.provider ?? '', chooseProvider}
+    bind:provider={() => editing?.draft.provider ?? '', chooseProvider}
     bind:model={
-      () => draft?.modelId ?? '',
+      () => editing?.draft.modelId ?? '',
       (modelId) => {
         if (editing) change({ ...editing.draft, modelId })
       }
     }
     bind:tools={
-      () => refreshMcpLabels(draft?.tools ?? [], details?.current?.mcpServers),
+      () => refreshMcpLabels(editing?.draft.tools ?? [], details?.current?.mcpServers),
       (next) => {
         if (editing) change({ ...editing.draft, tools: next })
       }
@@ -657,22 +949,89 @@
     onsettings={(agentId) => void openSettings(agentId ? { section: 'agents', agentId } : {})}
     agentSummaries={summaries}
     onagentchanged={agentChanged}
+    workspaces={sidebarWorkspaces}
+    onselectworkspace={chooseWorkspace}
+    oncreateworkspace={() => (createWorkspaceOpen = true)}
+    ontoggleworkspacepin={toggleWorkspacePin}
   >
     {#if currentAgentId}
+      {#if currentAgentId === mainAgentId}
+        <div class="mb-2 flex justify-end">
+          <Button
+            size="sm"
+            variant="ghost"
+            onclick={() => {
+              waitingOpen = !waitingOpen
+            }}
+          >
+            待ち一覧（返信中 {waitingWorking}・未読 {waitingUnread}）
+          </Button>
+        </div>
+        {#if waitingOpen}
+          <section
+            class="mb-3 max-h-56 overflow-y-auto rounded-2xl border bg-card p-3 text-sm"
+            aria-label="待ち一覧"
+          >
+            {#if waitingRooms.length}
+              <ul class="flex flex-col gap-2">
+                {#each waitingRooms as workspace (workspace.workspaceId)}
+                  <li class="flex items-start justify-between gap-2">
+                    <span class="min-w-0">
+                      <span class="block font-semibold wrap-break-word">{workspace.name}</span>
+                      <span class="mt-1 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
+                        {#if workspace.working}<span>返信中</span>{/if}
+                        {#if workspace.unreadCount > 0}
+                          <span>未読 {workspace.unreadCount}</span>
+                        {/if}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      class="shrink-0 text-primary underline"
+                      onclick={() => chooseWorkspace(workspace.workspaceId)}
+                    >
+                      開く
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="text-muted-foreground">いま待っているワークスペースはありません。</p>
+            {/if}
+          </section>
+        {/if}
+      {/if}
+      {#snippet handoffs(requestId: string)}
+        {const items = $derived(handoffGroups.get(requestId))}
+        {#if items?.length}
+          <HandoffCards
+            agentId={currentAgentId}
+            {requestId}
+            {items}
+            workspaces={liveWorkspaces}
+            agents={summaries}
+            onrewrite={currentAgentId === mainAgentId && !refusal ? requestRewrite : undefined}
+            onchanged={async () => {
+              await Promise.allSettled(handoffQueries.map((query) => query.refresh()))
+            }}
+          />
+        {/if}
+      {/snippet}
       <Transcript
-        live={conversation}
+        live={reports ? reportHistory : conversation}
         settled={received.loaded}
         prose={opening?.prose}
         loadArtifact={downloadArtifact}
         agents={agentsNow}
         agentId={currentAgentId}
+        {handoffs}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}
-        decisions={approvalPage?.decisions}
+        decisions={approvals?.current?.decisions}
         mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
-        onretry={(text, files) => void composerState.send(text, 'steer', files)}
+        onretry={retryAvailable ? (message) => void composerState.resend(message) : undefined}
         onearlier={loadEarlier}
       />
       {#if reports?.error}
@@ -680,7 +1039,7 @@
       {:else if reports?.current?.length === 0}
         <p class="text-sm text-muted-foreground">記憶を整理すると、ここに結果が表示されます。</p>
       {/if}
-      {#if approvalPage?.nextCursor}
+      {#if approvals?.current?.nextCursor}
         <p class="mt-3 text-sm text-muted-foreground">
           ほかにも承認待ちの操作があります。表示中の操作に応答すると続きが表示されます。
         </p>
@@ -700,4 +1059,10 @@
     {/if}
   </Workspace>
 {/if}
+<WorkspaceCreateDialog
+  bind:open={createWorkspaceOpen}
+  agents={summaries}
+  {mainAgentId}
+  oncreated={workspaceCreated}
+/>
 <Toaster />

@@ -110,8 +110,19 @@
 
   const failed = applyEvent(attempt, event.unanswered(1, 'model_error'), 1)
 
+  const handoffRewrite = {
+    handoffKey: 'handoff-original',
+    expectedRevision: 2,
+    selectedWorkspaceId: '8c16236e-df8e-421c-b668-5ab4bfce438e',
+  }
   const stopped = [
-    event.snapshot([userEntry(1, 'やっぱりやめて')]),
+    event.snapshot([
+      {
+        ...userEntry(1, '依頼を書き直して'),
+        kind: 'kodama.operator-message',
+        data: { handoffRewrite },
+      },
+    ]),
     event.runStart(2),
     event.unanswered(2, 'aborted', 1),
     event.runEnd(2),
@@ -221,7 +232,9 @@
     retry.mockClear()
     await expect(canvas.getByText('応答を停止しました')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: '再試行' }))
-    expect(retry).toHaveBeenCalledWith('やっぱりやめて', undefined)
+    expect(retry).toHaveBeenCalledWith(
+      expect.objectContaining({ text: '依頼を書き直して', handoffRewrite }),
+    )
   }}
 />
 

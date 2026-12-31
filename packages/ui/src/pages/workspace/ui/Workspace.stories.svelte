@@ -410,7 +410,7 @@
       live={live.live(currentAgentId)}
       agents={agentsNow}
       approvals={approvals[currentAgentId] ?? []}
-      onretry={(text) => {
+      onretry={({ text }) => {
         emit(currentAgentId, event.entry(userEntry(nextEntry++, text)))
       }}
       onearlier={loadEarlier}
@@ -506,6 +506,7 @@
 
 <Story
   name="Load earlier messages"
+  tags={['!dev', '!autodocs']}
   asChild
   globals={{ viewport: { value: 'desktop', isRotated: false } }}
   play={async ({ canvas }) => {

@@ -1,3 +1,5 @@
+export const WORKSPACE_MENTION_LIMIT = 10
+
 import type { JsonValue } from '@earendil-works/chord/json'
 import type { AssistantMessage, Message, ModelThinkingLevel, Usage } from '@earendil-works/pi-ai'
 import type {
@@ -318,6 +320,20 @@ export interface AgentSummary {
   purgeAfter?: number
   createdAt: number
   updatedAt: number
+  main?: boolean
+  mainGeneration?: number
+}
+
+export interface MainAgentState {
+  agentId?: string
+  generation: number
+  updatedAt?: number
+}
+
+export interface SetMainAgentRequest {
+  agentId: string
+  expectedAgentId?: string
+  expectedGeneration: number
 }
 
 export interface CreateAgentRequest {
@@ -327,6 +343,285 @@ export interface CreateAgentRequest {
   avatar?: AvatarChoice
   settings?: AgentSettings
 }
+
+export type WorkspaceStatus = 'active' | 'archived'
+export type WorkspaceParticipation = 'proactive' | 'normal' | 'quiet' | 'mentioned'
+
+export interface WorkspaceMemberView {
+  agentId: string
+  displayName: string
+  avatar?: AvatarChoice
+  status: AgentStatus
+  participation: WorkspaceParticipation
+}
+
+export interface WorkspaceSummary {
+  workspaceId: string
+  name: string
+  status: WorkspaceStatus
+  members: WorkspaceMemberView[]
+  revision: number
+  lastMessageSeq: number
+  unreadCount: number
+  working: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface WorkspaceView extends WorkspaceSummary {
+  instructions: string
+}
+
+export type WorkspaceFreshness = 'fresh' | 'stale' | 'unavailable'
+
+export interface WorkspaceDiscoveryQuery {
+  query?: string
+  status?: WorkspaceStatus
+  waiting?: boolean
+  cursor?: string
+  limit?: number
+}
+
+export interface WorkspaceDiscoveryItem {
+  workspaceId: string
+  name: string
+  status: WorkspaceStatus
+  goals: string
+  members: WorkspaceMemberView[]
+  createdAt: number
+  updatedAt: number
+  working: boolean
+  lastMessageSeq: number
+  link: string
+  freshness: WorkspaceFreshness
+}
+
+export interface WorkspaceDiscoveryPage {
+  workspaces: WorkspaceDiscoveryItem[]
+  nextCursor?: string
+}
+
+export interface WorkspaceOverviewTopic {
+  seq: number
+  content: string
+  createdAt: number
+}
+
+export interface WorkspaceOverviewDecision {
+  memoryId: string
+  kind: string
+  content: string
+  observedAt: number
+  createdAt: number
+  sourceAvailable: boolean
+}
+
+export interface WorkspaceOverview {
+  available: boolean
+  workspaceId: string
+  name?: string
+  status?: WorkspaceStatus
+  goals?: string
+  members?: WorkspaceMemberView[]
+  createdAt?: number
+  updatedAt?: number
+  working?: boolean
+  lastMessageSeq?: number
+  link?: string
+  recentTopics?: WorkspaceOverviewTopic[]
+  decisions?: WorkspaceOverviewDecision[]
+  works?: WorkspaceWorkSummary[]
+  freshness: WorkspaceFreshness
+}
+
+export interface WorkspaceStatusView {
+  available: boolean
+  workspaceId: string
+  name?: string
+  status?: WorkspaceStatus
+  working?: boolean
+  activeTurnCount?: number
+  lastMessageSeq?: number
+  createdAt?: number
+  updatedAt?: number
+  link?: string
+  works?: WorkspaceWorkSummary[]
+  freshness: WorkspaceFreshness
+}
+
+export interface WorkspaceListFilter {
+  status?: WorkspaceStatus
+  query?: string
+  memberAgentId?: string
+}
+
+export interface CreateWorkspaceRequest {
+  requestId: string
+  name: string
+  instructions?: string
+  memberIds: string[]
+}
+
+export interface UpdateWorkspaceRequest {
+  requestId: string
+  name?: string
+  instructions?: string
+}
+
+export interface ChangeWorkspaceMembersRequest {
+  requestId: string
+  memberIds: string[]
+  /**
+   * Members the caller based its edit on. When given, the edit is refused if the membership has
+   * changed since, so a stale list cannot undo another edit.
+   */
+  expectedMemberIds?: string[]
+}
+
+export interface SetWorkspaceMemberParticipationRequest {
+  requestId: string
+  agentId: string
+  participation: WorkspaceParticipation
+}
+
+export interface WorkspaceLifecycleRequest {
+  requestId: string
+}
+
+export type WorkspaceMessageActor =
+  | { kind: 'operator' }
+  | { kind: 'system' }
+  | { kind: 'agent'; agentId: string; displayName: string; avatar?: AvatarChoice }
+
+export interface WorkspaceMessageView {
+  seq: number
+  messageId: string
+  requestId: string
+  workId?: string
+  actor: WorkspaceMessageActor
+  content: string
+  context?: string
+  mentions: string[]
+  everyone?: boolean
+  replyToMessageId?: string
+  turnId?: string
+  createdAt: number
+}
+
+export type WorkspaceTurnState = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled'
+
+export interface WorkspaceTurnView {
+  turnId: string
+  messageId: string
+  agentId: string
+  state: WorkspaceTurnState
+  attempt: number
+  createdAt: number
+  startedAt?: number
+  settledAt?: number
+  error?: string
+  resultMessageId?: string
+  retryOfTurnId?: string
+  partialText?: string
+  optional?: boolean
+  declined?: boolean
+  slot?: number
+  roundId?: string
+}
+
+export interface WorkspaceSendRequest {
+  requestId: string
+  content: string
+  context?: string
+  mentions?: string[]
+  everyone?: boolean
+  replyToMessageId?: string
+}
+
+export interface WorkspaceSendResponse {
+  message: WorkspaceMessageView
+  turns: WorkspaceTurnView[]
+  needsMemberSelection: boolean
+  routing?: boolean
+  cancelledTurns?: WorkspaceTurnView[]
+}
+
+export interface WorkspaceStopRequest {
+  turnId?: string
+}
+
+export interface WorkspaceStopResponse {
+  stoppedTurnIds: string[]
+  turns: WorkspaceTurnView[]
+  cancelledRouteMessageIds?: string[]
+}
+
+export interface WorkspaceRetryRequest {
+  requestId: string
+  turnId: string
+}
+
+export interface WorkspaceRetryResponse {
+  turn: WorkspaceTurnView
+}
+
+export interface WorkspaceHistoryQuery {
+  before?: number
+  limit?: number
+}
+
+export interface WorkspaceHistoryPage {
+  messages: WorkspaceMessageView[]
+  turns: WorkspaceTurnView[]
+  routingMessageIds?: string[]
+  nextBefore?: number
+  readPosition: number
+  files?: WorkspaceFileView[]
+  filesRevision?: number
+}
+
+export interface WorkspaceMarkReadRequest {
+  lastReadSeq: number
+}
+
+export interface WorkspaceReadPosition {
+  lastReadSeq: number
+}
+
+export interface WorkspaceSubscribeOptions {
+  detail?: boolean
+}
+
+export type WorkspaceStreamEvent =
+  | { type: 'list'; workspaces: WorkspaceSummary[] }
+  | {
+      type: 'snapshot'
+      workspaceId: string
+      workspace: WorkspaceView
+      messages: WorkspaceMessageView[]
+      turns: WorkspaceTurnView[]
+      routingMessageIds?: string[]
+      readPosition: number
+      works?: WorkspaceWorkSummary[]
+      projectRevision?: number
+      files?: WorkspaceFileView[]
+      filesRevision?: number
+    }
+  | {
+      type: 'summary'
+      workspaceId: string
+      /** Instructions are sent to detail subscribers only. */
+      workspace: WorkspaceSummary & { instructions?: string }
+    }
+  | { type: 'message'; workspaceId: string; message: WorkspaceMessageView }
+  | { type: 'turn'; workspaceId: string; turn: WorkspaceTurnView }
+  | { type: 'turn_delta'; workspaceId: string; turnId: string; delta: string }
+  | { type: 'turn_reset'; workspaceId: string; turnId: string }
+  | { type: 'route'; workspaceId: string; messageId: string; active: boolean }
+  | { type: 'read'; workspaceId: string; readPosition: number }
+  | { type: 'work'; workspaceId: string; workId: string; revision: number }
+  | { type: 'files'; workspaceId: string; revision: number; sourceWorkIds?: string[] }
+  | { type: 'schedule'; workspaceId: string; scheduleId: string }
 
 export interface AgentPresetSummary {
   id: string
@@ -404,8 +699,15 @@ export interface SeedResult {
   memoryAgentId: string
 }
 
+export type HandoffRewrite = {
+  handoffKey: string
+  expectedRevision: number
+  selectedWorkspaceId?: string
+}
+
 export interface SendMessageRequest {
   requestId: string
+  handoffRewrite?: HandoffRewrite
   content: string
   attachmentIds?: string[]
   expectedVersion?: number
@@ -627,6 +929,78 @@ export interface MemoryPage {
   nextBefore?: string
 }
 
+export type WorkspaceMemoryScopeKind = 'workspace' | 'agent' | 'shared'
+
+export interface WorkspaceMemorySourceView {
+  kind: 'agent' | 'workspace' | 'memory'
+  id: string
+  entries?: { from: number; to: number }
+  actorKind?: 'operator' | 'agent'
+  actorAgentId?: string | null
+  mentions?: string[]
+  everyone?: boolean
+  replyToMessageId?: string | null
+  available: boolean
+}
+
+export interface WorkspaceMemoryView {
+  memoryId: string
+  scope: string
+  scopeKind: WorkspaceMemoryScopeKind
+  kind: MemoryKind
+  content: string
+  origin: MemoryView['origin']
+  importance: number
+  pinned: boolean
+  required: boolean
+  overrides: boolean
+  observedAt: number
+  createdAt: number
+  revision: number
+  source: WorkspaceMemorySourceView
+}
+
+export interface WorkspaceMemoryQuery {
+  kind?: MemoryKind
+  before?: string
+  limit?: number
+}
+
+export interface WorkspaceMemoryPage {
+  memories: WorkspaceMemoryView[]
+  nextBefore?: string
+  sharedScopes?: string[]
+}
+
+export interface WorkspaceMemoryMutation {
+  requestId: string
+  action: 'correct' | 'delete' | 'move'
+  memoryId: string
+  revision: number
+  content?: string
+  kind?: MemoryKind
+  importance?: number
+  scope?: string
+}
+
+export interface WorkspaceMemoryMutationResult {
+  status: 'applied' | 'conflict' | 'stale' | 'declined'
+  memoryId?: string
+  reason?: string
+}
+
+export interface WorkspaceMemorySourceOpen {
+  memoryId: string
+}
+
+export interface WorkspaceMemorySourceOpenResult {
+  available: boolean
+  quote?: string
+  conversationName?: string
+  seq?: number
+  messageId?: string
+}
+
 export type ConsistencyCheck =
   | 'credential_status'
   | 'coverage'
@@ -826,4 +1200,287 @@ export interface AuditView {
 export interface AuditPage {
   entries: AuditView[]
   nextCursor: number | null
+}
+
+export type HandoffState = 'proposed' | 'sending' | 'opened' | 'sent' | 'dismissed' | 'failed'
+export type HandoffAction = 'open' | 'send'
+
+export interface HandoffNewWorkspace {
+  name: string
+  instructions?: string
+  memberIds: string[]
+}
+
+export interface HandoffDestination {
+  workspaceId: string
+  revision: number
+  name: string
+  instructions: string
+  memberIds: string[]
+  updatedAt: number
+}
+
+export interface HandoffView {
+  handoffKey: string
+  state: HandoffState
+  action: HandoffAction
+  sourceAgentId: string
+  sourceRequestId: string
+  sourceSubmissionIds: string[]
+  sourceLink?: string
+  mainAgentId: string
+  mainGeneration: number
+  candidateWorkspaceIds: string[]
+  selectedWorkspaceId?: string
+  newWorkspace?: HandoffNewWorkspace
+  requestText: string
+  summary?: string
+  resultWorkspaceId?: string
+  resultMessageId?: string
+  destinationLink?: string
+  needsMemberSelection?: boolean
+  error?: string
+  revision: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface HandoffProposalInput {
+  action: HandoffAction
+  requestText: string
+  summary?: string
+  workspaceIds?: string[]
+  selectedWorkspaceId?: string
+  newWorkspace?: {
+    name: string
+    instructions?: string
+    memberIds?: string[]
+  }
+}
+
+export interface HandoffUpdateRequest {
+  expectedRevision: number
+  action?: HandoffAction
+  requestText?: string
+  summary?: string
+  workspaceIds?: string[]
+  selectedWorkspaceId?: string
+  newWorkspace?: {
+    name: string
+    instructions?: string
+    memberIds?: string[]
+  }
+}
+
+export interface HandoffConfirmRequest {
+  expectedRevision?: number
+  selectedWorkspaceId?: string
+  explicitInput?: boolean
+}
+
+export interface HandoffDismissRequest {
+  expectedRevision?: number
+}
+
+export interface HandoffRetryRequest {
+  expectedRevision?: number
+}
+
+export type WorkStatus =
+  | 'queued'
+  | 'running'
+  | 'waiting_input'
+  | 'waiting_approval'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+
+export interface WorkFollowUpRequest {
+  requestId: string
+  content: string
+  mode: 'followUp' | 'steer'
+}
+export interface WorkControlRequest {
+  requestId: string
+}
+export interface WorkApprovalDecisionRequest {
+  requestId: string
+  approvalId: string
+  decision: 'approve' | 'deny'
+  note?: string
+}
+export interface WorkAnswerRequest {
+  requestId: string
+  approvalId: string
+  selected?: number[]
+}
+
+export type WorkScheduleState = 'active' | 'paused' | 'suspended' | 'cancelled' | 'exhausted'
+
+export interface WorkScheduleCreateRequest {
+  requestId: string
+  workspaceId: string
+  sourceMessageId: string
+  assigneeAgentId: string
+  title: string
+  context?: string
+  inputIds?: string[]
+  allowedTools?: string[]
+  everySeconds: number
+  startAt?: number
+  maxExecutions?: number
+}
+
+export interface WorkScheduleControlRequest {
+  requestId: string
+  action: 'pause' | 'resume' | 'cancel'
+}
+
+export interface WorkScheduleView {
+  scheduleId: string
+  workspaceId: string
+  sourceMessageId: string
+  assigneeAgentId: string
+  title: string
+  context: string
+  inputIds: string[]
+  allowedTools?: string[]
+  everySeconds: number
+  startAt: number
+  maxExecutions: number
+  executions: number
+  state: WorkScheduleState
+  nextDue?: number
+  latestWorkId?: string
+  latestRequestId?: string
+  latestWorkStatus?: WorkStatus
+  createdAt: number
+  updatedAt: number
+}
+
+export interface WorkStartRequest {
+  requestId: string
+  workspaceId: string
+  sourceMessageId: string
+  assigneeAgentId: string
+  title: string
+  context?: string
+  inputIds?: string[]
+  allowedTools?: string[]
+}
+
+export const WORK_STATUSES = [
+  'queued',
+  'running',
+  'waiting_input',
+  'waiting_approval',
+  'paused',
+  'completed',
+  'failed',
+  'cancelled',
+] as const
+
+export interface WorkspaceWorkSummary {
+  workId: string
+  workspaceId: string
+  assigneeAgentId: string
+  title: string
+  status: WorkStatus
+  sourceMessageId?: string
+  reportState?: WorkReportState
+  reportMessageId?: string
+  revision: number
+  updatedAt: number
+  link?: string
+}
+
+export interface WorkProgressCall {
+  approvalId: string
+  kind: 'question' | 'approval'
+  question?: string
+  choices?: { index?: number; label: string; detail: string }[]
+  minSelections?: number
+  maxSelections?: number
+  toolName?: string
+  reason?: string
+  target?: string
+  expiresAt?: number
+}
+
+export interface WorkProgressView extends WorkView {
+  pending: WorkProgressCall[]
+  history: { role: 'user' | 'assistant'; text: string }[]
+  retryable?: boolean
+}
+
+export type WorkReportState = 'none' | 'pending' | 'published' | 'retryable' | 'rejected'
+
+export type WorkspaceFileState = 'uploading' | 'ready' | 'deleting' | 'deleted'
+
+export type WorkspaceFileSourceKind = 'operator' | 'dm_import' | 'work'
+
+export interface WorkspaceFileView {
+  fileId: string
+  sourceKind: WorkspaceFileSourceKind
+  workspaceId: string
+  authorAgentId?: string
+  sourceWorkId?: string
+  sourceMessageId?: string
+  filename: string
+  mediaType: string
+  size: number
+  state: WorkspaceFileState
+  createdAt: number
+  expiresAt: number
+}
+
+export interface WorkspaceFileUploadRequest {
+  requestId: string
+  filename: string
+  mediaType: string
+  bytes: Uint8Array
+}
+
+export interface WorkspaceFileDeleteRequest {
+  requestId: string
+  fileId: string
+}
+
+export interface WorkspaceDmImportRequest {
+  requestId: string
+  agentId: string
+  artifactId: string
+}
+
+export interface WorkspaceFileListQuery {
+  before?: string
+  limit?: number
+}
+
+export interface WorkspaceFileDownload {
+  file: WorkspaceFileView
+  bytes: Uint8Array
+}
+
+export interface WorkView {
+  workId: string
+  allowedTools?: string[]
+  workspaceId: string
+  sourceAgentId: string
+  sourceMessageId: string
+  sourceRequestId: string
+  assigneeAgentId: string
+  title: string
+  context: string
+  inputIds: string[]
+  status: WorkStatus
+  submissionId?: number
+  error?: string
+  reportState?: WorkReportState
+  reportMessageId?: string
+  reportError?: string
+  revision: number
+  createdAt: number
+  updatedAt: number
 }

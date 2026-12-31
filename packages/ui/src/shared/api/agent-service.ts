@@ -30,6 +30,12 @@ import type {
   HistoryQuery,
   MemoryPage,
   MemoryReport,
+  WorkspaceMemoryMutation,
+  WorkspaceMemoryMutationResult,
+  WorkspaceMemoryPage,
+  WorkspaceMemoryQuery,
+  WorkspaceMemorySourceOpen,
+  WorkspaceMemorySourceOpenResult,
   MemoryQuery,
   NotificationPage,
   NotificationQuery,
@@ -42,6 +48,50 @@ import type {
   SendMessageResponse,
   SubmissionResponse,
   UpdateConfigRequest,
+  ChangeWorkspaceMembersRequest,
+  CreateWorkspaceRequest,
+  UpdateWorkspaceRequest,
+  WorkspaceHistoryPage,
+  WorkspaceHistoryQuery,
+  WorkspaceLifecycleRequest,
+  WorkspaceListFilter,
+  WorkspaceMarkReadRequest,
+  WorkspaceReadPosition,
+  WorkspaceRetryRequest,
+  WorkspaceRetryResponse,
+  WorkspaceSendRequest,
+  SetMainAgentRequest,
+  SetWorkspaceMemberParticipationRequest,
+  WorkspaceSendResponse,
+  WorkspaceStopRequest,
+  WorkspaceStopResponse,
+  WorkspaceSubscribeOptions,
+  WorkspaceSummary,
+  WorkspaceView,
+  WorkspaceDiscoveryPage,
+  WorkspaceDiscoveryQuery,
+  WorkspaceWorkSummary,
+  WorkspaceFileView,
+  WorkspaceFileUploadRequest,
+  WorkspaceFileDeleteRequest,
+  WorkspaceDmImportRequest,
+  WorkspaceFileDownload,
+  WorkProgressView,
+  WorkView,
+  WorkStartRequest,
+  WorkScheduleCreateRequest,
+  WorkScheduleControlRequest,
+  WorkScheduleView,
+  WorkFollowUpRequest,
+  WorkControlRequest,
+  WorkApprovalDecisionRequest,
+  WorkAnswerRequest,
+  HandoffDestination,
+  HandoffView,
+  HandoffUpdateRequest,
+  HandoffConfirmRequest,
+  HandoffDismissRequest,
+  HandoffRetryRequest,
 } from '@kodama/agents/protocol'
 
 export interface AgentServiceRpc {
@@ -50,18 +100,74 @@ export interface AgentServiceRpc {
     status?: AgentStatus
   }): Promise<AgentSummary[]>
   getAgent(agentId: string): Promise<AgentSummary>
+  getMainAgent(): Promise<{ agentId?: string; generation: number; updatedAt?: number }>
+  setMainAgent(
+    request: SetMainAgentRequest,
+  ): Promise<{ agentId?: string; generation: number; updatedAt?: number }>
   diagnostics(agentId: string, submissionId?: number): Promise<ChatDiagnostics>
   getConfig(agentId: string): Promise<ConfigVersion>
   updateConfig(agentId: string, request: UpdateConfigRequest): Promise<ConfigWriteResult>
   catalog(): Promise<AgentCatalog>
   subscribe(agentId: string): Promise<ReadableStream<Uint8Array>>
   earlierHistory(agentId: string, query: HistoryQuery): Promise<string>
+  listWorkspaces(filter?: WorkspaceListFilter): Promise<WorkspaceSummary[]>
+  getWorkspace(workspaceId: string): Promise<WorkspaceView>
+  createWorkspace(request: CreateWorkspaceRequest): Promise<WorkspaceView>
+  updateWorkspace(workspaceId: string, request: UpdateWorkspaceRequest): Promise<WorkspaceView>
+  changeWorkspaceMembers(
+    workspaceId: string,
+    request: ChangeWorkspaceMembersRequest,
+  ): Promise<WorkspaceView>
+  archiveWorkspace(workspaceId: string, request: WorkspaceLifecycleRequest): Promise<WorkspaceView>
+  restoreWorkspace(workspaceId: string, request: WorkspaceLifecycleRequest): Promise<WorkspaceView>
+  workspaceTimeline(
+    workspaceId: string,
+    query?: WorkspaceHistoryQuery,
+  ): Promise<WorkspaceHistoryPage>
+  sendWorkspaceMessage(
+    workspaceId: string,
+    request: WorkspaceSendRequest,
+  ): Promise<WorkspaceSendResponse>
+  discoverWorkspaces(query?: WorkspaceDiscoveryQuery): Promise<WorkspaceDiscoveryPage>
+  handoffDestination(workspaceId: string): Promise<HandoffDestination | null>
+  getHandoff(handoffKey: string): Promise<HandoffView>
+  workspaceHandoffReceipts(sourceAgentId: string, sourceRequestId: string): Promise<HandoffView[]>
+  workspaceHandoffReceiptsForRequests(
+    sourceAgentId: string,
+    requestIds: readonly string[],
+  ): Promise<HandoffView[]>
+  updateHandoff(handoffKey: string, request: HandoffUpdateRequest): Promise<HandoffView>
+  confirmHandoff(handoffKey: string, request?: HandoffConfirmRequest): Promise<HandoffView>
+  dismissHandoff(handoffKey: string, request?: HandoffDismissRequest): Promise<HandoffView>
+  retryHandoff(handoffKey: string, request?: HandoffRetryRequest): Promise<HandoffView>
+  setWorkspaceMemberParticipation(
+    workspaceId: string,
+    request: SetWorkspaceMemberParticipationRequest,
+  ): Promise<WorkspaceView>
+  stopWorkspace(workspaceId: string, request?: WorkspaceStopRequest): Promise<WorkspaceStopResponse>
+  retryWorkspaceTurn(
+    workspaceId: string,
+    request: WorkspaceRetryRequest,
+  ): Promise<WorkspaceRetryResponse>
+  markWorkspaceRead(
+    workspaceId: string,
+    request: WorkspaceMarkReadRequest,
+  ): Promise<WorkspaceReadPosition>
+  subscribeWorkspaceDirectory(): Promise<ReadableStream<Uint8Array>>
+  subscribeWorkspace(
+    workspaceId: string,
+    options?: WorkspaceSubscribeOptions,
+  ): Promise<ReadableStream<Uint8Array>>
   uploadArtifact(agentId: string, file: ArtifactUpload): Promise<ArtifactMetadata>
   downloadArtifact(
     agentId: string,
     artifactId: string,
   ): Promise<ArtifactMetadata & { bytes: Uint8Array }>
   sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse>
+  sendHandoffRewrite(
+    agentId: string,
+    message: SendMessageRequest & Required<Pick<SendMessageRequest, 'handoffRewrite'>>,
+  ): Promise<SendMessageResponse>
   sendAttachedMessage(
     agentId: string,
     message: SendMessageRequest & { attachmentIds: string[] },
@@ -74,6 +180,15 @@ export interface AgentServiceRpc {
   scheduledTasks(agentId: string, query?: ScheduledTaskQuery): Promise<ScheduledTaskPage>
   memoryReports(): Promise<MemoryReport[]>
   memories(agentId: string, query?: MemoryQuery): Promise<MemoryPage>
+  workspaceMemories(workspaceId: string, query?: WorkspaceMemoryQuery): Promise<WorkspaceMemoryPage>
+  mutateWorkspaceMemory(
+    workspaceId: string,
+    request: WorkspaceMemoryMutation,
+  ): Promise<WorkspaceMemoryMutationResult>
+  openWorkspaceMemorySource(
+    workspaceId: string,
+    request: WorkspaceMemorySourceOpen,
+  ): Promise<WorkspaceMemorySourceOpenResult>
   pendingApprovals(
     agentId: string,
     page?: { cursor?: string; limit?: number },
@@ -85,6 +200,51 @@ export interface AgentServiceRpc {
   resolveDeferredCall(
     agentId: string,
     request: ResolveDeferredCallRequest,
+  ): Promise<ResolveDeferredCallResponse>
+  listWorkspaceFiles(
+    workspaceId: string,
+    query?: { before?: string; limit?: number },
+  ): Promise<WorkspaceFileView[]>
+  listWorkspaceWorkFiles(workspaceId: string, workId: string): Promise<WorkspaceFileView[]>
+  uploadWorkspaceFile(
+    workspaceId: string,
+    request: WorkspaceFileUploadRequest,
+  ): Promise<WorkspaceFileView>
+  workspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileView>
+  downloadWorkspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileDownload>
+  deleteWorkspaceFile(workspaceId: string, request: WorkspaceFileDeleteRequest): Promise<void>
+  importWorkspaceDmArtifact(
+    workspaceId: string,
+    request: WorkspaceDmImportRequest,
+  ): Promise<WorkspaceFileView>
+  listArtifacts(
+    agentId: string,
+    page?: { cursor?: string; limit?: number },
+  ): Promise<ArtifactMetadata[]>
+  listWorks(workspaceId: string): Promise<WorkspaceWorkSummary[]>
+  workProgress(workspaceId: string, workId: string): Promise<WorkProgressView>
+  startWork(request: WorkStartRequest): Promise<WorkView>
+  createWorkSchedule(request: WorkScheduleCreateRequest): Promise<WorkScheduleView>
+  listWorkSchedules(workspaceId: string): Promise<WorkScheduleView[]>
+  controlWorkSchedule(
+    workspaceId: string,
+    scheduleId: string,
+    request: WorkScheduleControlRequest,
+  ): Promise<WorkScheduleView>
+  followUpWork(workspaceId: string, workId: string, request: WorkFollowUpRequest): Promise<WorkView>
+  pauseWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  resumeWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  stopWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  retryWork(workspaceId: string, workId: string, request: WorkControlRequest): Promise<WorkView>
+  resolveWorkApproval(
+    workspaceId: string,
+    workId: string,
+    request: WorkApprovalDecisionRequest,
+  ): Promise<ResolveDeferredCallResponse>
+  answerWork(
+    workspaceId: string,
+    workId: string,
+    request: WorkAnswerRequest,
   ): Promise<ResolveDeferredCallResponse>
 
   seed(): Promise<SeedResult>

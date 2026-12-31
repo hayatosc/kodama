@@ -12,6 +12,9 @@
   const routeAgentId = $derived(
     page.params.id === undefined ? undefined : decodeAgentId(page.params.id),
   )
+  const routeWorkspaceId = $derived(
+    page.params.workspaceId === undefined ? undefined : page.params.workspaceId,
+  )
 </script>
 
 <svelte:head>
@@ -21,6 +24,7 @@
 <WorkspacePage
   bind:this={workspace}
   {routeAgentId}
+  {routeWorkspaceId}
   initial={data.initial}
   onsettingssaved={() => workspaceSaves++}
 />

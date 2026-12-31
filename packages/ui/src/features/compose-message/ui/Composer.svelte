@@ -67,7 +67,7 @@
   let field: HTMLTextAreaElement | undefined
   let focusedToken = ''
 
-  function focusField(): void {
+  export function focusField(): void {
     field?.focus({ preventScroll: true })
   }
 
@@ -420,6 +420,7 @@
         type="button"
         size="icon-sm"
         class="rounded-full"
+        variant="secondary"
         aria-label="停止"
         onclick={() => {
           oncancel()

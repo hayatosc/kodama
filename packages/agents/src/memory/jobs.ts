@@ -4,7 +4,10 @@ import { isScope } from './store/db.ts'
 import type { Scope } from './store/db.ts'
 import { sha256Hex } from '../lib/hash.ts'
 
-const ScopeSchema = v.custom<Scope>(isScope, 'scope must be agent:<id> or shared:<space>')
+const ScopeSchema = v.custom<Scope>(
+  isScope,
+  'scope must be agent:<id>, shared:<space>, or workspace:<id>',
+)
 const EntryIdSchema = v.pipe(v.number(), v.integer(), v.minValue(0))
 
 const MemoryJobSchema = v.variant('kind', [
@@ -17,6 +20,13 @@ const MemoryJobSchema = v.variant('kind', [
   v.object({
     kind: v.literal('extract'),
     sourceAgentId: AgentIdSchema,
+    afterEntry: EntryIdSchema,
+    throughEntry: v.optional(EntryIdSchema),
+  }),
+  v.object({
+    kind: v.literal('extract'),
+    sourceKind: v.literal('workspace'),
+    sourceWorkspaceId: AgentIdSchema,
     afterEntry: EntryIdSchema,
     throughEntry: v.optional(EntryIdSchema),
   }),
@@ -63,9 +73,17 @@ export function jobId(job: MemoryJob): Promise<string> {
         ]),
       )
     case 'extract':
-      return sha256Hex(
-        JSON.stringify([job.kind, job.sourceAgentId, job.afterEntry, job.throughEntry]),
-      )
+      return isWorkspaceExtract(job)
+        ? sha256Hex(
+            JSON.stringify([
+              job.kind,
+              'workspace',
+              job.sourceWorkspaceId,
+              job.afterEntry,
+              job.throughEntry,
+            ]),
+          )
+        : sha256Hex(JSON.stringify([job.kind, job.sourceAgentId, job.afterEntry, job.throughEntry]))
     case 'consolidate':
       return sha256Hex(JSON.stringify([job.kind, job.scope, job.day]))
   }
@@ -79,6 +97,34 @@ export function extractionJobs(
   return throughEntry > checkpoint
     ? [{ kind: 'extract', sourceAgentId, afterEntry: checkpoint, throughEntry }]
     : []
+}
+
+export function workspaceExtractionJobs(
+  workspaceId: string,
+  checkpoint: number,
+  throughEntry: number,
+): MemoryJob[] {
+  return throughEntry > checkpoint
+    ? [
+        {
+          kind: 'extract',
+          sourceKind: 'workspace',
+          sourceWorkspaceId: workspaceId,
+          afterEntry: checkpoint,
+          throughEntry,
+        },
+      ]
+    : []
+}
+
+export function isWorkspaceExtract(
+  job: MemoryJob,
+): job is Extract<MemoryJob, { kind: 'extract'; sourceKind: 'workspace' }> {
+  return job.kind === 'extract' && 'sourceKind' in job && job.sourceKind === 'workspace'
+}
+
+export function extractSourceId(job: Extract<MemoryJob, { kind: 'extract' }>): string {
+  return isWorkspaceExtract(job) ? job.sourceWorkspaceId : job.sourceAgentId
 }
 
 export function parseMemoryJob(value: unknown): MemoryJob {

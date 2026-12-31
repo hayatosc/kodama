@@ -109,6 +109,20 @@
 />
 
 <Story
+  name="Deleted main"
+  args={{ mode: 'agent-not-found', mainMissing: true, onopenmain: fn() }}
+  play={async ({ canvas, args }) => {
+    await expect(canvas.getByText('エージェントが見つかりません')).toBeVisible()
+    await expect(
+      canvas.getByRole('button', { name: '設定でメインエージェントを選ぶ' }),
+    ).toBeVisible()
+    await expect(canvas.queryByRole('textbox')).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: '設定でメインエージェントを選ぶ' }))
+    await expect(args.onopenmain).toHaveBeenCalledOnce()
+  }}
+/>
+
+<Story
   name="Loading"
   args={{ mode: 'loading' }}
   play={async ({ canvas }) => {

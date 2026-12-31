@@ -14,6 +14,7 @@ describe('recordFor', () => {
   it("writes a remembered record to the agent's scope with the job's entries as evidence", () => {
     expect(recordFor(remember, { kind: 'fact', content: ' Prefer tabs ' }, 1)).toEqual({
       scope: `agent:${agentId}`,
+      sourceKind: 'agent',
       sourceAgentId: agentId,
       origin: 'remember',
       sourceEntries: { from: 3, to: 4 },

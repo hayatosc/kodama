@@ -1,0 +1,1 @@
+INSERT OR IGNORE INTO workspace_work_schedule_occurrences (occurrence_id, schedule_id, workspace_id, due_at, request_id, work_id, state, created_at, updated_at) VALUES (:occurrenceId, :scheduleId, :workspaceId, :dueAt, :requestId, NULL, :state, :now, :now)

@@ -15,8 +15,27 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   internal_error: 'サーバー側でエラーが発生しました。時間をおいてやり直してください。',
   attachment_unavailable: '添付ファイルの保存期限が切れたか、削除されています。',
   not_found: '対象が見つかりません。',
+  workspace_members_changed:
+    '別の画面でメンバーが変更されました。最新のメンバーを確認してやり直してください。',
   conflict: '別の更新と競合しました。確認してやり直してください。',
   offline: 'ネットワークに接続できませんでした。接続を確認してやり直してください。',
+  workspace_no_available_members:
+    '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
+  workspace_member_selection_required: '返信するメンバーを選んでください。',
+  workspace_member_unavailable:
+    'このメンバーは Workspace に参加していないため送信できません。宛先を確認してください。',
+  handoff_conflict: '提案の内容が更新されています。最新の内容を確認してやり直してください。',
+  handoff_authority_lost: 'メインエージェントが変わったため、この提案は確定できません。',
+  handoff_confirmation_required: 'この提案はカードから確定してください。',
+  handoff_destination_required: '続けるワークスペースを選択してください。',
+  handoff_destination_unavailable:
+    'このワークスペースには送信できません。アーカイブされていないか、返信できるメンバーがいるかを確認してください。',
+  handoff_ineligible_recipient: '担当にできないエージェントが含まれています。',
+  handoff_too_many_members: '担当エージェントが多すぎます。人数を減らしてください。',
+  workspace_member_mentioned_only:
+    'このメンバーは「指名時のみ」に設定されています。メッセージで指名して送り直してください。',
+  agent_unavailable:
+    'このエージェントは現在返信できない状態です。メンバーの状態を確認してください。',
 }
 
 const INTERNAL_CODE_PATTERN = /^[a-z][a-z0-9_.-]*(?::\s*.*)?$/
@@ -27,6 +46,10 @@ const FALLBACK_FAILURE_MESSAGE = '時間をおいてもう一度お試しくだ�
 const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^slug is taken(?::|$)/i, 'このスラッグはすでに使われています'],
   [/^Unknown agent(?::|$)/i, 'エージェントが見つかりません。'],
+  [
+    /^Unknown workspace message(?::|$)/i,
+    '返信先のメッセージが見つかりません。返信先を解除してやり直してください。',
+  ],
   [/^Unknown credential(?::|$)/i, '認証情報が見つかりません。'],
   [/^Unknown server(?::|$)/i, 'MCP サーバーが見つかりません。'],
 ]
