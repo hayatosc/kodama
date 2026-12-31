@@ -23,7 +23,7 @@ pnpm monorepo (`packages/agents`, `packages/ui`). `pnpm check` is the gate: type
 
 ## Commands
 
-Toolchain is pinned in `mise.toml` (Node 24, pnpm 12.14.0). Run `mise install && pnpm install`.
+Toolchain is pinned in `mise.toml` (Node 26, pnpm 12.31.0). Run `mise install && pnpm install`.
 
 - `pnpm check` — typecheck, lint, format check, policy, and tests (`pnpm typecheck:compat` runs `tsc` for agents).
 - `pnpm --filter @kodama/agents db:prepare` / `cf:types` — rebuild Reylo `.d.sql.ts` / Worker types.

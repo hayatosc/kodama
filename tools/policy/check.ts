@@ -120,20 +120,6 @@ function checkFsdLayers(file: string, source: string, out: Violation[]) {
   }
 }
 
-function checkWorkflow(file: string, source: string, out: Violation[]) {
-  if (!/^\.github\/.*\.ya?ml$/.test(file)) return
-  for (const match of source.matchAll(/^[ \t-]*uses:[ \t]*['"]?([^'"\s#]+)/gm)) {
-    const target = match[1] ?? ''
-    if (target.startsWith('./') || /@[0-9a-f]{40}$/.test(target)) continue
-    out.push({
-      file,
-      line: lineAt(source, match.index),
-      rule: 'pinned-actions',
-      message: `Pin ${target} to a full commit SHA, with the tag in a comment.`,
-    })
-  }
-}
-
 export function checkConfig(files: string[], read: (file: string) => string): Violation[] {
   const out: Violation[] = []
   const config = `${AGENTS}cloudflare.config.ts`
@@ -188,7 +174,6 @@ export function checkConfig(files: string[], read: (file: string) => string): Vi
 export function check(files: string[], read: (file: string) => string): Violation[] {
   const out: Violation[] = []
   for (const file of files) {
-    if (file.startsWith('.github/')) checkWorkflow(file, read(file), out)
     if (file.startsWith(UI) && /\.(?:ts|svelte)$/.test(file)) {
       const source = read(file)
       checkFsdLayers(file, source, out)

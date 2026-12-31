@@ -2,6 +2,7 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
+import manifest from '../../../package.json' with { type: 'json' }
 import { holdStatus, newAgentId, updateSettings } from '../../testing/management.ts'
 import { textResponse, toolCallResponse } from '../../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
@@ -278,7 +279,7 @@ it('archives via the alarm after eviction, using each event’s original version
         version: {
           workerVersion: env.WORKER_VERSION.id,
           commit: '1234567890abcdef1234567890abcdef12345678',
-          piDurable: '1.11.0',
+          piDurable: manifest.dependencies['@earendil-works/pi-durable'],
           configVersion: version,
         },
       }),

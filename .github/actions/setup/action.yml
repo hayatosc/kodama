@@ -1,75 +1,20 @@
 name: Set up the toolchain
-description: Install the tools pinned in mise.toml, the workspace dependencies, and the Quint evaluator.
+description: Install the pinned toolchain and dependencies for the selected job.
 inputs:
-  github-token:
-    description: Token for the Quint evaluator release. Quint's own downloader calls the GitHub API with no token.
-    required: true
   dependencies:
-    description: >
-      workspace installs every project. With policy-cache reuse, the
-      supply-chain check runs when the verdict is missing.
-      quint installs the root package only, which is what the spec runner needs,
-      and requires a verdict saved by a full install.
+    description: Install the workspace or the Quint runner.
     required: false
     default: workspace
-  policy-cache:
-    description: >
-      reuse restores pnpm's lockfile verdict and, on a miss, runs the
-      supply-chain check as part of the install and saves the new verdict.
-      require restores a verdict and fails if it is missing. Empty always
-      runs the check and leaves the verdict uncached.
+  browser:
+    description: Install Playwright Chromium.
     required: false
-    default: ''
-  policy-cache-key:
-    description: Cache key for the lockfile verdict. Required when policy-cache is set.
-    required: false
-    default: ''
+    default: 'false'
 runs:
   using: composite
   steps:
-    - name: Check setup inputs
-      shell: bash
-      env:
-        DEPENDENCIES: ${{ inputs.dependencies }}
-        POLICY_CACHE: ${{ inputs.policy-cache }}
-        POLICY_CACHE_KEY: ${{ inputs.policy-cache-key }}
-      run: |
-        case "$DEPENDENCIES" in
-          workspace|quint) ;;
-          *)
-            echo "dependencies must be workspace or quint" >&2
-            exit 1
-            ;;
-        esac
-        case "$POLICY_CACHE" in
-          ''|reuse|require) ;;
-          *)
-            echo "policy-cache must be reuse, require, or empty" >&2
-            exit 1
-            ;;
-        esac
-        if [ -n "$POLICY_CACHE" ] && [ -z "$POLICY_CACHE_KEY" ]; then
-          echo "policy-cache-key is required when policy-cache is set" >&2
-          exit 1
-        fi
-        if [ "$DEPENDENCIES" = quint ] && [ "$POLICY_CACHE" != require ]; then
-          echo "the quint install requires a verdict from a full install" >&2
-          exit 1
-        fi
-        if [ "$DEPENDENCIES" = workspace ] && [ "$POLICY_CACHE" = require ]; then
-          echo "a full install records the verdict; it does not require a saved one" >&2
-          exit 1
-        fi
-    # Node.js and pnpm come from mise.toml.
     - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
-    # pnpm records a passing supply-chain check in this file, keyed by the lockfile
-    # contents and the policy. A later install of the same lockfile reuses it instead
-    # of scanning every entry again. The file is a few kilobytes. The rest of the
-    # pnpm metadata cache is not stored. A miss still runs the check inside
-    # `pnpm install --frozen-lockfile`.
     - name: Locate the lockfile verdict
       id: policy-verdict
-      if: inputs.policy-cache != ''
       shell: bash
       run: |
         dir="$(pnpm cache path --silent)"
@@ -77,56 +22,49 @@ runs:
         echo "file=${dir}/lockfile-verified.jsonl" >> "$GITHUB_OUTPUT"
     - name: Restore the lockfile verdict
       id: policy-restore
-      if: inputs.policy-cache != ''
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.policy-verdict.outputs.file }}
-        key: ${{ inputs.policy-cache-key }}
-        fail-on-cache-miss: ${{ inputs.policy-cache == 'require' }}
+        key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
     - name: Install dependencies
       shell: bash
       env:
         DEPENDENCIES: ${{ inputs.dependencies }}
+        RUNNER_KIND: ${{ runner.environment }}
+        VERDICT_HIT: ${{ steps.policy-restore.outputs.cache-hit }}
+        VERDICT_FILE: ${{ steps.policy-verdict.outputs.file }}
       run: |
-        if [ "$DEPENDENCIES" = quint ]; then
+        if [ "$RUNNER_KIND" = self-hosted ]; then
+          export pnpm_config_store_dir="${RUNNER_TOOL_CACHE:?}/pnpm-store/${GITHUB_REPOSITORY:?}"
+          echo "pnpm_config_store_dir=$pnpm_config_store_dir" >> "$GITHUB_ENV"
+        fi
+        if [ "$DEPENDENCIES" = quint ] && [ "$VERDICT_HIT" = true ] && [ -s "$VERDICT_FILE" ]; then
           pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --filter .
         else
           pnpm install --frozen-lockfile
         fi
-    - name: Require the lockfile verdict
-      if: inputs.policy-cache != ''
-      shell: bash
-      env:
-        FILE: ${{ steps.policy-verdict.outputs.file }}
-      run: |
-        if [ ! -s "$FILE" ]; then
-          echo "missing lockfile verdict at $FILE" >&2
-          exit 1
-        fi
-    # Several jobs can miss at once. Only one save of a key succeeds; the others
-    # already ran the check, and the saved verdict is the one the next run reuses.
+        test -s "$VERDICT_FILE"
     - name: Save the lockfile verdict
-      if: inputs.policy-cache == 'reuse' && steps.policy-restore.outputs.cache-hit != 'true'
+      if: steps.policy-restore.outputs.cache-hit != 'true'
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.policy-verdict.outputs.file }}
-        key: ${{ inputs.policy-cache-key }}
+        key: ${{ steps.policy-restore.outputs.cache-primary-key }}
     - name: Resolve the Quint evaluator version
+      if: inputs.dependencies == 'quint'
       id: quint-evaluator
       shell: bash
       run: echo "version=$(node -p "require('@informalsystems/quint/dist/src/rust/binaryManager.js').QUINT_EVALUATOR_VERSION")" >> "$GITHUB_OUTPUT"
-    # actions/cache does not restore a sibling pull request's cache, so a miss still has to
-    # download. gh uses the token; the binary is placed where quint looks, so quint never calls
-    # the GitHub API itself.
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.dependencies == 'quint'
       with:
         path: ~/.quint/rust-evaluator-${{ steps.quint-evaluator.outputs.version }}
-        key: quint-evaluator-${{ runner.os }}-${{ steps.quint-evaluator.outputs.version }}
+        key: quint-evaluator-${{ runner.os }}-${{ runner.arch }}-${{ steps.quint-evaluator.outputs.version }}
     - name: Install the Quint evaluator
+      if: inputs.dependencies == 'quint'
       shell: bash
       env:
-        GH_TOKEN: ${{ inputs.github-token }}
         QUINT_EVALUATOR_VERSION: ${{ steps.quint-evaluator.outputs.version }}
       run: |
         version="${QUINT_EVALUATOR_VERSION:?}"
@@ -135,18 +73,27 @@ runs:
           echo "Rust evaluator ${version} is already installed"
           exit 0
         fi
-        if [ -z "${GH_TOKEN}" ]; then
-          echo "GH_TOKEN is required to download the Quint evaluator"
-          exit 1
-        fi
         mkdir -p "${dest}"
-        cpu=$(node -p "process.arch === 'arm64' ? 'aarch64' : 'x86_64'")
-        asset="quint_evaluator-${cpu}-unknown-linux-gnu.tar.gz"
-        gh release download "evaluator/${version}" \
-          --repo quint-co/quint \
-          --pattern "${asset}" \
-          --dir "${dest}" \
-          --clobber
-        tar -xzf "${dest}/${asset}" -C "${dest}"
+        asset="quint_evaluator-$(uname -m)-unknown-linux-gnu.tar.gz"
+        curl --fail --location --retry 3 --output "${dest}/${asset}" \
+          "https://github.com/quint-co/quint/releases/download/evaluator/${version}/${asset}"
+        tar -xzf "${dest}/${asset}" -C "${dest}" quint_evaluator
         chmod +x "${dest}/quint_evaluator"
         rm -f "${dest}/${asset}"
+    - name: Resolve the Playwright version
+      if: inputs.browser == 'true'
+      id: playwright
+      shell: bash
+      working-directory: packages/ui
+      run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+    - name: Restore Playwright browsers
+      if: inputs.browser == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+    - name: Install Chromium
+      if: inputs.browser == 'true'
+      shell: bash
+      working-directory: packages/ui
+      run: pnpm exec playwright install chromium
